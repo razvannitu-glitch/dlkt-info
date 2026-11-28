@@ -1,0 +1,60 @@
+name: DLKT INFO native Safari homepage audit
+on:
+  push:
+    branches:
+      - 'audit/dlkt-homepage-native-safari-20261129'
+permissions:
+  contents: read
+concurrency:
+  group: dlkt-native-safari-homepage-audit
+  cancel-in-progress: false
+jobs:
+  native-safari:
+    name: Exact candidate native macOS Safari refresh and layout
+    runs-on: macos-15
+    timeout-minutes: 12
+    if: github.repository == 'razvannitu-glitch/dlkt-info' && github.ref == 'refs/heads/audit/dlkt-homepage-native-safari-20261129'
+    steps:
+      - name: Checkout isolated audit harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: audit-harness
+          persist-credentials: false
+      - name: Checkout exact tested release candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 'ce28cef9bfe5eeb26b01893e086501fd75104d8b'
+          path: candidate
+          persist-credentials: false
+      - name: Set up Node 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Verify immutable checkout and harness syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C audit-harness rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C candidate rev-parse HEAD)" = 'ce28cef9bfe5eeb26b01893e086501fd75104d8b'
+          test "$(git -C candidate rev-parse 'HEAD^{tree}')" = '8a1a3a6d4d2e68dca346fb80c120f7c589909f9c'
+          test -z "$(git -C candidate status --porcelain --untracked-files=all)"
+          node --check audit-harness/.github/audit/dlkt-native-safari.mjs
+      - name: Build exact candidate locally without production secrets
+        working-directory: candidate
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm run package:local && npm run qa:prelaunch && npm run build
+      - name: Enable Apple native WebDriver on disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x /usr/bin/safaridriver
+          sudo -n /usr/bin/safaridriver --enable
+      - name: Measure native Safari on isolated loopback fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          node audit-harness/.github/audit/dlkt-native-safari.mjs "$GITHUB_WORKSPACE/candidate"
+          test "$(git -C candidate rev-parse HEAD)" = 'ce28cef9bfe5eeb26b01893e086501fd75104d8b'
+          test "$(git -C candidate rev-parse 'HEAD^{tree}')" = '8a1a3a6d4d2e68dca346fb80c120f7c589909f9c'
+          test -z "$(git -C candidate status --porcelain --untracked-files=all)"
