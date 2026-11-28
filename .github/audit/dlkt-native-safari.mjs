@@ -106,14 +106,19 @@ async function main(){
   assert.ok(populated(before)&&before.scroll>100,'genuinely populated and scrolled document');
   await webdriver('POST',session+'/refresh',{});
   const after=await waitPopulated(before);
+  console.log('DLKT_NATIVE_SAFARI_RELOAD_OBSERVATION '+JSON.stringify({before,after}));
   assert.equal(after.href,before.href);
   assert.equal(after.navigation,'reload','native refresh navigation');
   assert.ok(after.scroll<=1,'refresh starts at top without test-side reset');
+  const observations=[];
   for(let i=0;i<10;i++){
    await pause(150);
    const settled=await state();
-   assert.ok(populated(settled)&&settled.timeOrigin===after.timeOrigin&&settled.href===before.href&&settled.scroll<=1,'refresh remains at top after content settles');
+   const detail=await evaluate("(()=>({restoration:history.scrollRestoration,activeElement:document.activeElement?.id??'',height:document.documentElement.scrollHeight,viewport:innerHeight}))()");
+   observations.push({sample:i+1,state:settled,detail,populated:populated(settled),sameDocument:settled.timeOrigin===after.timeOrigin,sameURL:settled.href===before.href,top:settled.scroll<=1});
   }
+  console.log('DLKT_NATIVE_SAFARI_SETTLEMENT '+JSON.stringify(observations));
+  assert.ok(observations.every(o=>o.populated&&o.sameDocument&&o.sameURL&&o.top),'refresh remains at top after content settles');
   console.log('DLKT_NATIVE_SAFARI_PASS '+JSON.stringify({browser:'safari',version:opened.capabilities.browserVersion,platform:'macOS',scope:'native desktop Safari, loopback controlled data only; not iOS or hosted',width:initial.width,glanceHeight:measured.layout.glance.height,toolbarHeight:measured.layout.toolbar.height,dualUtilitiesFit:true,beforeScroll:before.scroll,afterScroll:after.scroll,settledScroll:(await state()).scroll,locale:after.locale,city:after.city,sourceScope:after.scope}));
  }finally{
   try{if(session!==null)await webdriver('DELETE',session);}catch{/* ephemeral runner cleans up native driver */}
