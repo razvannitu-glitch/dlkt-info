@@ -16,7 +16,7 @@ import { attachInsight, pruneInsights } from './insight-browser.js';
 import { safeLocale } from './reader.js';
 import { object, validCity, currentLocalSnapshot, localCardLabel, localCoverageNotes } from './local-contracts.js';
 import { DAILY_VERSION, DAILY_TOPICS, validProfile, profileKey, localDay, validZone, validTopicSnapshot } from './daily-contracts.js';
-import { selectDaily, feedbackMatches } from './daily-selection.js';
+import { selectDaily, feedbackMatches, nextDailyFeedback } from './daily-selection.js';
 import { DAILY_INTERESTS, DAILY_LENGTHS, RECOMMENDED_DAILY_TOPICS, interestState, toggleInterest } from './daily-interests.js';
 const get = (id) => { const n = document.getElementById(id); if (!n)
     throw Error('DAILY_ELEMENT_MISSING'); return n; };
@@ -443,19 +443,19 @@ finally {
 async function rate(item, action) {
     if (!profile || !selection || busy)
         return;
+    const next = nextDailyFeedback(item, feedback, action, Date.now(), profile.timezone);
+    if (next === null) {
+        announce('This feedback could not be recorded within the local storage limit. Your current selection is unchanged.');
+        return;
+    }
     busy = true;
     controls();
     const previous = [...feedback];
-    const exists = feedback.some(f => feedbackMatches(item, f) && f.action === action);
-    const today = localDay(Date.now(), profile.timezone);
-    feedback = feedback.filter(f => !((f.id === item.id || feedbackMatches(item, f)) && f.action === action) && (f.action === 'useful' || f.day === today));
-    if (!exists)
-        feedback.push({ id: item.id, signature: item.signature, action, day: today, timezone: profile.timezone });
-    feedback = feedback.slice(-2000);
+    feedback = next;
     if (!sharedPreview && saved && profileKey(saved.profile) === profileKey(profile) && !await persist({ version: DAILY_VERSION, profile: saved.profile, edition: saved.edition, feedback }))
         feedback = previous;
     else
-        announce(action === 'not-today' ? 'This topic is hidden until the next date in your selected time zone, including additional coverage.' : 'Usefulness noted. This is explicit feedback, not a claim that you read every card.');
+        announce(action === 'not-today' ? 'This topic is hidden until the next date in your selected time zone, including additional coverage. A corrected known listing may reappear.' : 'Usefulness noted. This is explicit feedback, not a claim that you read every card.');
     selection = selectDaily(profile, topics, local, baseline, feedback, Date.now());
     busy = false;
     render();
