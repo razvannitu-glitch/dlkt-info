@@ -1043,11 +1043,11 @@
       "id": "M-04",
       "track": "M",
       "priority": 1,
-      "state": "READY",
+      "state": "REVIEW",
       "dependsOn": [],
       "scope": "Maintain the owner-mandated 20-question venture validation protocol and prepare the smallest evidence-backed paid-value experiment; preserve the Bernie DLKT global product and ICEO separation.",
       "acceptance": "Exactly 20 stable questions scored 0–5 with scope and evidence, calculated maturity band, critical vetoes, dated conflicting/unknown evidence, and preregistered pilot limits and denominators. Separate free adoption from actual paid purchase and renewal. No substantial investment based on synthetic evidence; no outreach, live tracking, price, spending, billing or production activation without explicit approval.",
-      "nextAction": "Read current validation protocol/register before choosing work. Initial 20/100 is hypothesis/documentation only, not product quality or probability. Review high-impact WHY/NEED/VALUE/WILLINGNESS_TO_PAY/PROFITABILITY assumptions and prepare consent-safe paired experiment materials within proposed 14-day/20-hour/EUR0 incremental cap. No actual participant contact, enrollment, tracking or payment. Coordinate M-02, E-01 and P-02 rather than duplicate product work. Do not close revenue/retention gates without real evidence.",
+      "nextAction": "Review the prepared PILOT-01 execution packet, reconcile M-02/E-01/P-02, confirm owner-approved monthly offer, lawful private channel/retention, reviewer and resource feasibility. Obtain explicit recruitment and research approval before any participant contact/data collection. Pilot remains PROPOSED_NOT_STARTED, commercial score 20/100 and vetoes unchanged. No production, telemetry, source or payment activation.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-venture-validation-protocol.md",
@@ -1072,6 +1072,12 @@
           "sha": "0b4c69393f12f8377ee6d05b13782c626ab989c4",
           "status": "REVIEW",
           "detail": "Read full historical acceptance record including later integration schema checkpoints; actual paid value, hosted authentication, financial/fiscal and recovery gates remain open in the record. No fresh provider read."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-pilot-01-execution-packet.md",
+          "sha": null,
+          "status": "PROPOSED",
+          "detail": "Execution packet with pre-start gates, consent and blank diary/review templates, paired comparison, fixed denominators, stop rules and tabletop decision cases. No participants or market evidence; readiness not approved."
         }
       ],
       "approval": "none"
