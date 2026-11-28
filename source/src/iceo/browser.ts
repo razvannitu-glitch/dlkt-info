@@ -680,7 +680,7 @@ function renderDiscovery():void {
   if(delays.length&&document.visibilityState==='visible')discoveryExpiry=setTimeout(renderDiscovery,Math.min(...delays));
   host.replaceChildren();
   required<HTMLElement>('#home-news-language-caption').textContent=language==='ro'?'Limba stirilor':language==='it'?'Lingua delle notizie':'News language';
-  required<HTMLElement>('#home-news-language-label').textContent=newsSourceScope==='all'?(language==='ro'?'Toate limbile':language==='it'?'Tutte le lingue':'All languages'):languageLabel(language);
+  required<HTMLElement>('#home-news-language-label').textContent=newsSourceScope==='all'?originalSourcesLabel:languageLabel(language);
   const sourceScopeButton=required<HTMLButtonElement>('#home-news-source-scope');
   sourceScopeButton.textContent=newsSourceScope==='edition'?(language==='ro'?'Toate limbile':language==='it'?'Tutte le lingue':'All languages'):language==='ro'?`Surse in ${languageLabel(language)}`:language==='it'?`Fonti in ${languageLabel(language)}`:`Sources in ${languageLabel(language)}`;
   sourceScopeButton.dataset.sourceScope=newsSourceScope;
