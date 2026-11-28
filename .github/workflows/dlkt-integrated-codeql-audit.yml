@@ -27,7 +27,7 @@ jobs:
           set -euo pipefail
           test "$(git -C audit-harness rev-parse HEAD)" = "$GITHUB_SHA"
           printf '%s\n' \
-            '9f5356ed50f353dbccedd11f6b5de08169733213faa090a02a51726cd92f4994  audit-harness/.github/audit/dlkt-codeql-compare.py' \
+            '055bf39fb34fbb9a48f9466d36c012dd34a6ac44af46af37c58057360c462aa3  audit-harness/.github/audit/dlkt-codeql-compare.py' \
             '49f985590d569e0077d2498f2b0512a6fe5aede255c4a5387481a92450afbed1  audit-harness/.github/audit/dlkt-codeql-recipient.pem' | sha256sum --check
           python3 "audit-harness/.github/audit/dlkt-codeql-compare.py" --self-test
       - name: Checkout immutable release candidate
@@ -88,4 +88,6 @@ jobs:
           test -z "$(git -C candidate status --porcelain)"
           test -z "$(git -C baseline status --porcelain)"
           # The raw findings never leave the temporary runner unencrypted.
-          python3 "$GITHUB_WORKSPACE/audit-harness/.github/audit/dlkt-codeql-compare.py" "$root" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/audit-harness/.github/audit/dlkt-codeql-recipient.pem"
+          python3 "$GITHUB_WORKSPACE/audit-harness/.github/audit/dlkt-codeql-compare.py" "$root" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/audit-harness/.github/audit/dlkt-codeql-recipient.pem" \
+            '2005ad5cf04f6ea0f04080eeb66a99f6d895b55d' '8f74f34fe21d388595f584e319441d648cc760f6' \
+            '7c7c0e803cf641e016b20605b34c2c720fbd9fdf' '409c869ea9f3bfac9a6540cf139fc0428a088993'

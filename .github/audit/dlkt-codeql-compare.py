@@ -29,6 +29,24 @@ def digest(value):
     return hashlib.sha256(value).hexdigest()
 
 
+def validate_git_identity(actual_sha, actual_tree, expected_sha, expected_tree, dirty):
+    # A report must identify the scanned checkout, never a remembered commit.
+    values = (actual_sha, actual_tree, expected_sha, expected_tree)
+    require(all(isinstance(value, str) and len(value) == 40
+                and all(char in '0123456789abcdef' for char in value) for value in values))
+    require(actual_sha == expected_sha and actual_tree == expected_tree and not dirty)
+    return {'sha': actual_sha, 'tree': actual_tree}
+
+
+def verified_git_identity(root, expected_sha, expected_tree):
+    def git(*args):
+        return subprocess.check_output(['git', '-C', str(root), *args], stderr=subprocess.DEVNULL)
+    actual_sha = git('rev-parse', '--verify', 'HEAD').decode('ascii').strip()
+    actual_tree = git('rev-parse', '--verify', 'HEAD^{tree}').decode('ascii').strip()
+    return validate_git_identity(actual_sha, actual_tree, expected_sha, expected_tree,
+                                 git('status', '--porcelain', '--untracked-files=all'))
+
+
 def tracked(root):
     output = subprocess.check_output(['git', '-C', str(root), 'ls-tree', '-r', '-z', 'HEAD'], stderr=subprocess.DEVNULL)
     files = {}
@@ -273,6 +291,21 @@ def counters(items, key, values):
 
 
 def self_test():
+    require(validate_git_identity('a' * 40, 'b' * 40, 'a' * 40, 'b' * 40, b'')
+            == {'sha': 'a' * 40, 'tree': 'b' * 40})
+    for invalid in (
+        ('c' * 40, 'b' * 40, 'a' * 40, 'b' * 40, b''),
+        ('a' * 40, 'c' * 40, 'a' * 40, 'b' * 40, b''),
+        ('a' * 40, 'b' * 40, 'a' * 40, 'b' * 40, b' M file'),
+        ('x' * 40, 'b' * 40, 'x' * 40, 'b' * 40, b''),
+        ('a' * 39, 'b' * 40, 'a' * 39, 'b' * 40, b''),
+    ):
+        try:
+            validate_git_identity(*invalid)
+        except ValueError:
+            continue
+        raise ValueError('invalid Git identity accepted')
+    print('DLKT_CODEQL_IDENTITY_SELF_TEST_PASS')
     root = pathlib.Path('/tmp/dlkt-audit-fixture').resolve()
     files = {'source/src/demo.ts': 'a' * 40, 'source/public/demo.js': 'b' * 40}
     rules = {'js/demo': {'properties': {'security-severity': '8.0'}}}
@@ -330,11 +363,22 @@ def main():
     workspace = pathlib.Path(sys.argv[2]).resolve()
     certificate = pathlib.Path(sys.argv[3]).resolve()
     require(digest(subprocess.check_output(['openssl', 'x509', '-in', str(certificate), '-outform', 'DER'], stderr=subprocess.DEVNULL)) == 'c5a660069412a6c75b5eeb65b1ec901b1e4dcff815870dfa333b27bba3dcea2e')
-    base, br = summarize(json.loads((root / 'baseline.sarif').read_text(encoding='utf-8')), workspace / 'baseline', tracked(workspace / 'baseline'))
-    candidate, cr = summarize(json.loads((root / 'candidate.sarif').read_text(encoding='utf-8')), workspace / 'candidate', tracked(workspace / 'candidate'))
+    baseline_root, candidate_root = workspace / 'baseline', workspace / 'candidate'
+    baseline_id = verified_git_identity(baseline_root, sys.argv[4], sys.argv[5])
+    candidate_id = verified_git_identity(candidate_root, sys.argv[6], sys.argv[7])
+    require(baseline_id != candidate_id and baseline_root.resolve() != candidate_root.resolve())
+    baseline_files, candidate_files = tracked(baseline_root), tracked(candidate_root)
+    base, br = summarize(json.loads((root / 'baseline.sarif').read_text(encoding='utf-8')), baseline_root, baseline_files)
+    candidate, cr = summarize(json.loads((root / 'candidate.sarif').read_text(encoding='utf-8')), candidate_root, candidate_files)
+    require(verified_git_identity(baseline_root, sys.argv[4], sys.argv[5]) == baseline_id)
+    require(verified_git_identity(candidate_root, sys.argv[6], sys.argv[7]) == candidate_id)
     require(br == cr)
     matched = compare(base, candidate)
-    report = {'format': 'dlkt-codeql-private-triage-v1', 'baselineSha': '2005ad5cf04f6ea0f04080eeb66a99f6d895b55d', 'candidateSha': 'ab84af3578888b43dccbd8598883f6feeb75b570', 'baseline': base, 'candidate': candidate}
+    report = {'format': 'dlkt-codeql-private-triage-v1',
+              'baselineSha': baseline_id['sha'], 'baselineTree': baseline_id['tree'],
+              'candidateSha': candidate_id['sha'], 'candidateTree': candidate_id['tree'],
+              'baseline': base, 'candidate': candidate}
+    unresolved = [item for item in candidate if item['comparison'] != 'exact-recorded-evidence-match']
     plain = gzip.compress(canonical(report), mtime=0)
     require(len(plain) <= MAX_REPORT)
     sealed = subprocess.run(['openssl', 'cms', '-encrypt', '-binary', '-aes-256-gcm', '-outform', 'DER', str(certificate)], input=plain, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout
@@ -342,6 +386,17 @@ def main():
     encoded = base64.b64encode(sealed).decode('ascii')
     chunks = [encoded[i:i+1000] for i in range(0, len(encoded), 1000)]
     aggregate = {'scope': 'strict recorded SARIF evidence and referenced tracked blob equality; not exploitability', 'baselineSha': report['baselineSha'], 'candidateSha': report['candidateSha'], 'baselineTotal': len(base), 'candidateTotal': len(candidate), 'ruleMetadataCount': len(br), 'exactMatches': matched['exact-recorded-evidence-match'], 'candidateUnmatched': matched['unmatched'], 'candidateUnresolvedLocations': matched['unresolved-location'], 'baselineUnmatchedOrUnresolved': len(base)-matched['exact-recorded-evidence-match'], 'candidateSeverity': counters(candidate, 'severity', LEVELS), 'candidateSurfaces': counters(candidate, 'surface', SURFACES), 'rawFindingsUploaded': False, 'releaseApproval': False}
+    # Additional bounded diagnostics only. Never waive a finding or disclose a
+    # rule, source path, message, data-flow trace or raw SARIF in public logs.
+    aggregate.update({
+        'baselineTree': baseline_id['tree'], 'candidateTree': candidate_id['tree'],
+        'unmatchedSeverity': counters(unresolved, 'severity', LEVELS),
+        'unmatchedSurfaces': counters(unresolved, 'surface', SURFACES),
+        'unmatchedWithChangedReferencedBlob': sum(
+            1 for item in unresolved if item['locations'] and any(
+                baseline_files.get(point['path']) != candidate_files.get(point['path'])
+                for point in item['locations'])),
+    })
     print('DLKT_CODEQL_DIFFERENTIAL ' + json.dumps(aggregate, separators=(',', ':')))
     print('DLKT_CODEQL_SEALED_BEGIN ' + json.dumps({'bytes': len(sealed), 'sha256': digest(sealed), 'chunks': len(chunks)}, separators=(',', ':')))
     for i, chunk in enumerate(chunks, 1):
@@ -358,7 +413,7 @@ if __name__ == '__main__':
         if sys.argv[1:] == ['--self-test']:
             self_test()
             sys.exit(0)
-        require(len(sys.argv) == 4)
+        require(len(sys.argv) == 8)
         sys.exit(main())
     except Exception:
         print('DLKT_CODEQL_COMPARISON_FAILED', file=sys.stderr)
