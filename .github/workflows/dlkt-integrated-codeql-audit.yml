@@ -1,19 +1,19 @@
-name: DLKT INFO isolated CodeQL comparison
+name: DLKT INFO standalone homepage hotfix CodeQL comparison
 on:
   push:
     branches:
-      - 'audit/dlkt-integrated-codeql-20261128'
+      - 'audit/dlkt-homepage-hotfix-codeql-20261128'
 permissions:
   contents: read
 concurrency:
-  group: dlkt-integrated-codeql-audit
+  group: dlkt-homepage-hotfix-codeql-audit
   cancel-in-progress: false
 jobs:
   differential-static-audit:
     name: Exact candidate versus production-base security scan
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    if: github.repository == 'razvannitu-glitch/dlkt-info' && github.ref == 'refs/heads/audit/dlkt-integrated-codeql-20261128'
+    if: github.repository == 'razvannitu-glitch/dlkt-info' && github.ref == 'refs/heads/audit/dlkt-homepage-hotfix-codeql-20261128'
     steps:
       - name: Checkout isolated audit harness
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,7 +33,7 @@ jobs:
       - name: Checkout immutable release candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 'ab84af3578888b43dccbd8598883f6feeb75b570'
+          ref: '7c7c0e803cf641e016b20605b34c2c720fbd9fdf'
           path: candidate
           persist-credentials: false
       - name: Checkout immutable comparison base
@@ -46,8 +46,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C candidate rev-parse HEAD)" = 'ab84af3578888b43dccbd8598883f6feeb75b570'
-          test "$(git -C candidate rev-parse 'HEAD^{tree}')" = '3eb630ddb383cceef979e8a27106e74727bf237e'
+          test "$(git -C candidate rev-parse HEAD)" = '7c7c0e803cf641e016b20605b34c2c720fbd9fdf'
+          test "$(git -C candidate rev-parse 'HEAD^{tree}')" = '409c869ea9f3bfac9a6540cf139fc0428a088993'
           test "$(git -C baseline rev-parse HEAD)" = '2005ad5cf04f6ea0f04080eeb66a99f6d895b55d'
           test "$(git -C baseline rev-parse 'HEAD^{tree}')" = '8f74f34fe21d388595f584e319441d648cc760f6'
           test -z "$(git -C candidate status --porcelain)"
