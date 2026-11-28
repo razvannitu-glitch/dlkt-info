@@ -567,7 +567,7 @@
       "dependsOn": [],
       "scope": "Audit actual reader behavior, accessibility and existing design contract.",
       "acceptance": "Check keyboard/focus, small screen layout, scrolling, loading/error states, canonical distribution and locale retention; preserve visual identity unless specifically approved.",
-      "nextAction": "Standalone UX-only PR #123 at 7c7c0e8 passed 2799/2799 exact committed tests, 15/15 static controls, ordinary review without findings and two matching offline Chromium runs across seven widths, including unassisted reload settled at zero. Separate security assessment requested, not confirmed; native Safari/hosted unverified. Live 2005ad5c unchanged; candidate no deployments, SSO protected non-custom domains, rollback listing HTTP 403. Staging decision packet recorded; require actual security/editorial/recovery prerequisites, verified no production writes/scheduled side effects and explicit staging authority, then separate production decision. Preserve #116/#122 and no duplicate hotfix branch. Resume bounded Actionability research without source activation while release remains held.",
+      "nextAction": "Standalone UX-only PR #123 at 7c7c0e8 passed 2799/2799 exact committed tests, 15/15 static controls, ordinary review without findings and two matching offline Chromium runs across seven widths, including unassisted reload settled at zero. Separate security assessment requested, not confirmed; native Safari/hosted unverified. Live 2005ad5c unchanged; candidate no deployments, SSO protected non-custom domains, rollback listing HTTP 403. Staging decision packet recorded; require actual security/editorial/recovery prerequisites, verified no production writes/scheduled side effects and explicit staging authority, then separate production decision. Preserve #116/#122 and no duplicate hotfix branch. Resume bounded Actionability research without source activation while release remains held. Security request triggered another ordinary review, not a separately identified security assessment; alternate authorized independent security review remains needed.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292352",
@@ -704,8 +704,8 @@
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/123#issuecomment-7245899613",
           "sha": "7c7c0e803cf641e016b20605b34c2c720fbd9fdf",
-          "status": "REQUESTED",
-          "detail": "Separate scoped security review requested; verdict not established."
+          "status": "REVIEW_REQUESTED",
+          "detail": "Separate scoped security review requested; subsequent exact-head review-state shows ordinary code_review running and security_review null. Not dedicated certification. Do not retry unchanged."
         }
       ],
       "approval": "none"
