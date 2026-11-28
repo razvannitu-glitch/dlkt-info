@@ -567,7 +567,7 @@
       "dependsOn": [],
       "scope": "Audit actual reader behavior, accessibility and existing design contract.",
       "acceptance": "Check keyboard/focus, small screen layout, scrolling, loading/error states, canonical distribution and locale retention; preserve visual identity unless specifically approved.",
-      "nextAction": "Standalone UX-only head 891503f: first generation 86/86 packaging + 2712/2713 application; single missing reload-asset temporary fixture fixed by exact reviewed #122 test blob. Canonical retry 46190097065 compiled/synced/regenerated; verify complete results, import verified manifest/pin only if generated parity holds, then isolated draft PR, exact-head CI/Chromium and independent review. Preserve #116/#122 and explicit deployment gates. Native Safari remains unverified.",
+      "nextAction": "Standalone UX-only PR #123 at 7c7c0e8: corrected generator 2799/2799, verified export/import limited to manifest and pin, twelve exact #122 blobs and unchanged other baseline pin entries. Complete exact committed CI, Chromium, ordinary independent review and applicable security/hosted/recovery checks. Preserve #116/#122 and explicit deployment gates. No production mutation. Native Safari unverified.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292352",
@@ -670,6 +670,18 @@
           "sha": "891503f307dc7864748b5ad3020daacc0baf28bd",
           "status": "IN_PROGRESS",
           "detail": "Strict compilation, asset sync and regenerated pin/manifest succeeded; full verification pending."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46190097065/job/141118696317",
+          "sha": "891503f307dc7864748b5ad3020daacc0baf28bd",
+          "status": "PASS",
+          "detail": "2799/2799 generator tests, package verified, zero failures/skips and npm audit zero."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/123",
+          "sha": "7c7c0e803cf641e016b20605b34c2c720fbd9fdf",
+          "status": "REVIEW",
+          "detail": "Verified main-based two-file export/import; 16 scoped paths, 12 exact reviewed blobs, draft; final CI/browser/review pending."
         }
       ],
       "approval": "none"
