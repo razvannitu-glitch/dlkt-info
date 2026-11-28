@@ -1047,7 +1047,7 @@
       "dependsOn": [],
       "scope": "Maintain the owner-mandated 20-question venture validation protocol and prepare the smallest evidence-backed paid-value experiment; preserve the Bernie DLKT global product and ICEO separation.",
       "acceptance": "Exactly 20 stable questions scored 0–5 with scope and evidence, calculated maturity band, critical vetoes, dated conflicting/unknown evidence, and preregistered pilot limits and denominators. Separate free adoption from actual paid purchase and renewal. No substantial investment based on synthetic evidence; no outreach, live tracking, price, spending, billing or production activation without explicit approval.",
-      "nextAction": "Review PILOT-01 execution packet and competitive-intelligence substitution test; reconcile existing private profile/ICEO and M-02/E-01/P-02 dependencies. Prepare a bounded offline evidence/decision fixture without new telemetry or features; confirm monthly offer, lawful private channel/retention, reviewer and resource feasibility. Obtain explicit recruitment/research approval before any contact or data collection. Pilot PROPOSED_NOT_STARTED, score 20/100, all vetoes unchanged.",
+      "nextAction": "Review actual offline acceptance-oracle excerpt receipt; run exact-module Node harness and integrated grouped-publication correction reproduction before any claimed proof of superiority. F05 helper-level mismatch must not be hidden; reconcile intended Not today/material change semantics with P-01 before isolated correction. Real Companion materiality/applicability remain unmeasured. Keep PILOT-01 proposed/not started, score 20/100; confirm approved offer, data handling, reviewer and resource feasibility. No production/source/payment/telemetry changes.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-venture-validation-protocol.md",
@@ -1084,6 +1084,12 @@
           "sha": null,
           "status": "OBSERVED",
           "detail": "First-party documentary review of eight substitutes and proposed strong-baseline comparison; no actual usage, paid conversion, runtime competitor test or superiority claim. Q07/Q08/Q09 evidence updated without score inflation."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-proof-of-value-offline-20261128.md",
+          "sha": null,
+          "status": "OBSERVED",
+          "detail": "Exact source-matched pure excerpt execution: 23/24 synthetic oracle checks; 1 mismatch, F05 grouped feedback/material correction. Full application/competitor runtime, independent review and user outcomes not tested. Reproducible harness prepared, not run in Node/CI."
         }
       ],
       "approval": "none"

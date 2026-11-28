@@ -1,0 +1,315 @@
+{
+  "schemaVersion": 1,
+  "scope": "Synthetic acceptance-oracle comparison of source-matched pure excerpts; not an application/browser or competitor runtime benchmark",
+  "sourceCommit": "ab84af3578888b43dccbd8598883f6feeb75b570",
+  "sourceFiles": [
+    {
+      "path": "source/public/comparison.js",
+      "blobSha": "f361221f41cfd65d83490b3cc4595a3baff7b91d"
+    },
+    {
+      "path": "source/public/reader.js",
+      "blobSha": "e6f2fa789e0435c11e919a4a840912031b8317d8"
+    },
+    {
+      "path": "source/public/daily-selection.js",
+      "blobSha": "4bf1b8737edcff3d888b76af3941ad96d801b527"
+    },
+    {
+      "path": "source/public/daily-contracts.js",
+      "blobSha": "fe40a2b3f905bd6d98c76822b06cffd46fd3829b"
+    }
+  ],
+  "sourceChecks": [
+    {
+      "name": "metadataChanges",
+      "exact": true
+    },
+    {
+      "name": "normalizeFocus",
+      "exact": true
+    },
+    {
+      "name": "euroDay",
+      "exact": true
+    },
+    {
+      "name": "validDay",
+      "exact": true
+    },
+    {
+      "name": "classifyNotice",
+      "exact": true
+    },
+    {
+      "name": "topicSignature",
+      "exact": true
+    },
+    {
+      "name": "storyFeedbackKey",
+      "exact": true
+    },
+    {
+      "name": "feedbackMatches",
+      "exact": true
+    },
+    {
+      "name": "validZone",
+      "exact": true
+    },
+    {
+      "name": "localDay",
+      "exact": true
+    },
+    {
+      "name": "isHidden",
+      "exact": true
+    },
+    {
+      "name": "FIELDS",
+      "exact": true
+    },
+    {
+      "name": "STORY_FEEDBACK_VERSION",
+      "exact": true
+    }
+  ],
+  "execution": "V8 static function declarations, exact substring matched against immutable public JS blobs. Context absent by design; cardContent is an explicit rejecting sentinel and never exercised. Story key fixture supplied; full grouping/selection not executed.",
+  "cases": [
+    {
+      "id": "D01",
+      "area": "metadata",
+      "description": "Unchanged observation",
+      "expected": [],
+      "observed": [],
+      "pass": true
+    },
+    {
+      "id": "D02",
+      "area": "metadata",
+      "description": "Refresh timestamp/hash alone",
+      "expected": [],
+      "observed": [],
+      "pass": true
+    },
+    {
+      "id": "D03",
+      "area": "metadata",
+      "description": "Version update",
+      "expected": [
+        "version"
+      ],
+      "observed": [
+        "version"
+      ],
+      "pass": true
+    },
+    {
+      "id": "D04",
+      "area": "metadata",
+      "description": "Deadline changes",
+      "expected": [
+        "deadline"
+      ],
+      "observed": [
+        "deadline"
+      ],
+      "pass": true
+    },
+    {
+      "id": "D05",
+      "area": "metadata",
+      "description": "Eligibility correction in summary",
+      "expected": [
+        "summary"
+      ],
+      "observed": [
+        "summary"
+      ],
+      "pass": true
+    },
+    {
+      "id": "D06",
+      "area": "metadata",
+      "description": "Correction retains before/after",
+      "expected": [
+        {
+          "field": "summary",
+          "before": "Initial synthetic scope.",
+          "after": "Corrected eligibility: restricted to a different cohort."
+        }
+      ],
+      "observed": [
+        {
+          "field": "summary",
+          "before": "Initial synthetic scope.",
+          "after": "Corrected eligibility: restricted to a different cohort."
+        }
+      ],
+      "pass": true
+    },
+    {
+      "id": "D07",
+      "area": "metadata",
+      "description": "Missing prior summary is distinct from known",
+      "expected": [
+        {
+          "field": "summary",
+          "before": null,
+          "after": "Initial synthetic scope."
+        }
+      ],
+      "observed": [
+        {
+          "field": "summary",
+          "before": null,
+          "after": "Initial synthetic scope."
+        }
+      ],
+      "pass": true
+    },
+    {
+      "id": "O01",
+      "area": "notice",
+      "description": "Future listed deadline, status not inferred",
+      "expected": "deadline-ahead",
+      "observed": "deadline-ahead",
+      "pass": true
+    },
+    {
+      "id": "O02",
+      "area": "notice",
+      "description": "Deadline today",
+      "expected": "deadline-today",
+      "observed": "deadline-today",
+      "pass": true
+    },
+    {
+      "id": "O03",
+      "area": "notice",
+      "description": "Expired opportunity",
+      "expected": "expired",
+      "observed": "expired",
+      "pass": true
+    },
+    {
+      "id": "O04",
+      "area": "notice",
+      "description": "Award with misleading future deadline",
+      "expected": "awarded",
+      "observed": "awarded",
+      "pass": true
+    },
+    {
+      "id": "O05",
+      "area": "notice",
+      "description": "Cancelled with misleading future deadline",
+      "expected": "cancelled",
+      "observed": "cancelled",
+      "pass": true
+    },
+    {
+      "id": "O06",
+      "area": "notice",
+      "description": "Unknown deadline",
+      "expected": "unconfirmed",
+      "observed": "unconfirmed",
+      "pass": true
+    },
+    {
+      "id": "O07",
+      "area": "notice",
+      "description": "Impossible date",
+      "expected": "unconfirmed",
+      "observed": "unconfirmed",
+      "pass": true
+    },
+    {
+      "id": "O08",
+      "area": "notice",
+      "description": "Stale source with future date",
+      "expected": "unconfirmed",
+      "observed": "unconfirmed",
+      "pass": true
+    },
+    {
+      "id": "O09",
+      "area": "notice",
+      "description": "Ordinary release not a procurement notice",
+      "expected": "not-applicable",
+      "observed": "not-applicable",
+      "pass": true
+    },
+    {
+      "id": "F01",
+      "area": "feedback",
+      "description": "Same item suppressed today",
+      "expected": true,
+      "observed": true,
+      "pass": true
+    },
+    {
+      "id": "F02",
+      "area": "feedback",
+      "description": "Refresh alone stays suppressed",
+      "expected": true,
+      "observed": true,
+      "pass": true
+    },
+    {
+      "id": "F03",
+      "area": "feedback",
+      "description": "Ungrouped material correction reappears",
+      "expected": false,
+      "observed": false,
+      "pass": true
+    },
+    {
+      "id": "F04",
+      "area": "feedback",
+      "description": "Same thread new representative remains suppressed",
+      "expected": true,
+      "observed": true,
+      "pass": true
+    },
+    {
+      "id": "F05",
+      "area": "feedback",
+      "description": "Same thread material eligibility correction should reappear",
+      "expected": false,
+      "observed": true,
+      "pass": false
+    },
+    {
+      "id": "F06",
+      "area": "feedback",
+      "description": "Different thread not suppressed",
+      "expected": false,
+      "observed": false,
+      "pass": true
+    },
+    {
+      "id": "F07",
+      "area": "feedback",
+      "description": "Next local day not suppressed",
+      "expected": false,
+      "observed": false,
+      "pass": true
+    },
+    {
+      "id": "F08",
+      "area": "feedback",
+      "description": "Useful does not suppress",
+      "expected": false,
+      "observed": false,
+      "pass": true
+    }
+  ],
+  "summary": {
+    "total": 24,
+    "passed": 23,
+    "failed": 1
+  },
+  "independentReview": false,
+  "commercialEvidence": false
+}
