@@ -328,8 +328,15 @@
       ],
       "scope": "Prepare and authorize isolated protected staging.",
       "acceptance": "Explicit user authorization; exact candidate, isolated approved environment, protection preserved, read-only smoke scope and rollback procedure; verify no public alias movement and no writes to production DB.",
-      "nextAction": "Produce a precise staging decision packet; no deployment before authorization.",
-      "evidence": [],
+      "nextAction": "Release decision packet for #123: ordinary Preview/custom staging blocked by unchanged production-only build attestation; zero custom environments observed. Possible staged production build without domain assignment requires exact authorized target, verified read-only data/schedule isolation, SSO, actual recovery, independent security and editorial clearance; otherwise separately designed isolated staging attestation. Do not modify environment, credentials, settings or deploy before explicit authorization.",
+      "evidence": [
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-release-safety-recovery-20261128.md",
+          "sha": "7c7c0e803cf641e016b20605b34c2c720fbd9fdf",
+          "status": "BLOCKED",
+          "detail": "No authorized compatible staging environment; exact production identity check rejects ordinary preview and custom staging. Preserve dependency and explicit staging gates."
+        }
+      ],
       "approval": "explicit-staging"
     },
     {
@@ -567,7 +574,7 @@
       "dependsOn": [],
       "scope": "Audit actual reader behavior, accessibility and existing design contract.",
       "acceptance": "Check keyboard/focus, small screen layout, scrolling, loading/error states, canonical distribution and locale retention; preserve visual identity unless specifically approved.",
-      "nextAction": "Standalone UX-only PR #123 at 7c7c0e8 passed 2799/2799 exact committed tests, 15/15 static controls, ordinary review without findings and two matching offline Chromium runs across seven widths, including unassisted reload settled at zero. Separate security assessment requested, not confirmed; native Safari/hosted unverified. Live 2005ad5c unchanged; candidate no deployments, SSO protected non-custom domains, rollback listing HTTP 403. Staging decision packet recorded; require actual security/editorial/recovery prerequisites, verified no production writes/scheduled side effects and explicit staging authority, then separate production decision. Preserve #116/#122 and no duplicate hotfix branch. Resume bounded Actionability research without source activation while release remains held. Security request triggered another ordinary review, not a separately identified security assessment; alternate authorized independent security review remains needed.",
+      "nextAction": "PR #123 remains offline accepted; second ordinary review no findings, security_review null. Exact main-based recovery audit: 9/9 scoped integrity checks, 8/8 early identity synthetic cases, schema/config unchanged, prior exact-main CI 2793/2793. Hosted build intentionally production-only; zero custom environments, no approved isolated staging. No duplicate code changes. Require distinct independent security, owner confirmation of rollback permission/eligibility and verified isolation/authorization for any staged build. Native Safari and deployed artifact readback unverified. See Release Safety & Recovery. Resume bounded Actionability without release mutation.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292352",
@@ -706,6 +713,18 @@
           "sha": "7c7c0e803cf641e016b20605b34c2c720fbd9fdf",
           "status": "REVIEW_REQUESTED",
           "detail": "Separate scoped security review requested; subsequent exact-head review-state shows ordinary code_review running and security_review null. Not dedicated certification. Do not retry unchanged."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/123#issuecomment-7245937519",
+          "sha": "7c7c0e803cf641e016b20605b34c2c720fbd9fdf",
+          "status": "PASS",
+          "detail": "Second ordinary review completed without findings; dedicated security review remains null."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-release-safety-recovery-20261128.md",
+          "sha": "7c7c0e803cf641e016b20605b34c2c720fbd9fdf",
+          "status": "OBSERVED",
+          "detail": "Exact delta and fail-closed early identity audit, nine integrity/eight synthetic checks; production-only hosted build, no runtime acceptance or independent security certification."
         }
       ],
       "approval": "none"
@@ -1072,7 +1091,7 @@
       "dependsOn": [],
       "scope": "Prepare rollback and protected-release operating checklist.",
       "acceptance": "Identify current alias and actual active receipt, last known-good rollback candidate, approved environment, backup/restore evidence or explicit NOT TESTED; no promotion or restore. Never equate Vercel READY deployment with public alias.",
-      "nextAction": "Reconfirmed active www.dlkt.ee alias on dlkt-info (DLKT Group OÜ), deployment dpl_GbXYPoLSrNwH3QeMgPdCEgxtbAea, READY production main 2005ad5c; SSO protection applies to non-custom-domain deployments. Vercel rollback-candidate listing returned HTTP 403 (deploymentRollback read permission); no authorized fallback demonstrated. Last-known-good rollback artifact and backup/restore remain NOT TESTED; require permitted read evidence and approved protected validation scope before staging decision. No protection, alias, backup, restore or infrastructure change.",
+      "nextAction": "Current official READY 2005ad5 deployment reidentified; ordinary READY production inventory returned five records, not eligibility. Exact-main historical CI 2793/2793, 15/15 static and verified local build. Direct deployment file and file-tree retrieval returned 404; live artifact readback incomplete. Prior rollback eligibility query HTTP 403, not retried. Require permitted owner verification of eligibility/access and separately approved recovery drill; DB backup/restore and RTO/RPO remain unknown. No production mutation.",
       "evidence": [
         {
           "url": "https://www.dlkt.ee",
@@ -1090,6 +1109,18 @@
           "url": "https://vercel.com/dlkt-group-ou/dlkt-info/deployments",
           "status": "BLOCKED",
           "detail": "Scoped rollback-candidate list returned HTTP 403 for deploymentRollback. No verified rollback target or restore evidence; access restriction respected."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46013082344/job/140553235907",
+          "sha": "2005ad5cf04f6ea0f04080eeb66a99f6d895b55d",
+          "status": "OBSERVED",
+          "detail": "Exact-main historical source reconstruction CI, 2793/2793 and 15/15 static; not actual rollback."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-release-safety-recovery-20261128.md",
+          "sha": "7c7c0e803cf641e016b20605b34c2c720fbd9fdf",
+          "status": "OBSERVED",
+          "detail": "Deployment inventory and inaccessible artifact readback; actual rollback eligibility and restore unverified."
         }
       ],
       "approval": "none"
