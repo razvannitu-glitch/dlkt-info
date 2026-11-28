@@ -328,7 +328,7 @@
       ],
       "scope": "Prepare and authorize isolated protected staging.",
       "acceptance": "Explicit user authorization; exact candidate, isolated approved environment, protection preserved, read-only smoke scope and rollback procedure; verify no public alias movement and no writes to production DB.",
-      "nextAction": "Release decision packet for #123: ordinary Preview/custom staging blocked by unchanged production-only build attestation; zero custom environments observed. Possible staged production build without domain assignment requires exact authorized target, verified read-only data/schedule isolation, SSO, actual recovery, independent security and editorial clearance; otherwise separately designed isolated staging attestation. Do not modify environment, credentials, settings or deploy before explicit authorization.",
+      "nextAction": "Release decision packet for #123: ordinary Preview/custom staging blocked by unchanged production-only build attestation; zero custom environments observed. Possible staged production build without domain assignment requires exact authorized target, verified read-only data/schedule isolation, SSO, actual recovery, independent security and editorial clearance; otherwise separately designed isolated staging attestation. Do not modify environment, credentials, settings or deploy before explicit authorization. Owner instruction 2026-11-28: requested homepage corrections must be delivered on the official public domain, not left as drafts; prioritize exact #123 over parallel feature work. Vercel team membership confirms owner; latest matching activity-log setting is autoAssignCustomDomains=false and SSO protects deployment URLs. Earlier unrelated production-target staged build was READY without public alias; its build attested read-only readiness and its scoped 24h runtime log grouping had no rows (not proof of schedule isolation). Current native Schedules synchronize on deploy; do not assume alias isolation prevents production writes. Exact #123 independent CodeQL comparison started; separate security verdict and rollback access remain unverified. No staging execution or weakening of gates.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-release-safety-recovery-20261128.md",
@@ -349,7 +349,7 @@
       ],
       "scope": "Certify hosted recovery and regression behavior.",
       "acceptance": "Exact release receipt and manifest; canonical and API status, duplicate/mismatch denial, locale/credit/clipboard, expiry and geo context; protected transport authorized, no mutation; record real browser/HTTP evidence and limits.",
-      "nextAction": "Run hosted tests only under separate approved staging scope; fail closed on protection or transport blockers.",
+      "nextAction": "Run hosted tests only under separate approved staging scope; fail closed on protection or transport blockers. User-facing acceptance requires exact public-domain readback, a real plain reload from scrolled populated homepage, preserved location/language/source scope and native Safari/desktop/mobile layout validation. Offline Chromium and a staged build alone do not satisfy LIVE acceptance.",
       "evidence": [],
       "approval": "authorized-staging-only"
     },
@@ -365,7 +365,7 @@
       ],
       "scope": "Make production release decision, not an automatic promotion.",
       "acceptance": "Explicit approval for exact SHA and environment; successful hosted gates, source rights review, rollback target and monitored post-release checks. No unresolved release blockers.",
-      "nextAction": "Present one decision with evidence and residual risks; execute only if separately authorized.",
+      "nextAction": "Present one decision with evidence and residual risks; execute only if separately authorized. Owner now explicitly requests LIVE delivery of homepage refresh and circled controls; scope is standalone #123 and subsequent explicitly requested design completion, not approval of integrated #116 or other unrelated drafts. Preserve safety, recovery, isolation, editorial and security gates; no broader release authorized. Do not mark user-facing requests complete before exact public-domain validation.",
       "evidence": [],
       "approval": "explicit-production"
     },
@@ -574,7 +574,7 @@
       "dependsOn": [],
       "scope": "Audit actual reader behavior, accessibility and existing design contract.",
       "acceptance": "Check keyboard/focus, small screen layout, scrolling, loading/error states, canonical distribution and locale retention; preserve visual identity unless specifically approved.",
-      "nextAction": "PR #123 remains offline accepted; second ordinary review no findings, security_review null. Exact main-based recovery audit: 9/9 scoped integrity checks, 8/8 early identity synthetic cases, schema/config unchanged, prior exact-main CI 2793/2793. Hosted build intentionally production-only; zero custom environments, no approved isolated staging. No duplicate code changes. Require distinct independent security, owner confirmation of rollback permission/eligibility and verified isolation/authorization for any staged build. Native Safari and deployed artifact readback unverified. See Release Safety & Recovery. Resume bounded Actionability without release mutation.",
+      "nextAction": "PR #123 remains offline accepted; second ordinary review no findings, security_review null. Exact main-based recovery audit: 9/9 scoped integrity checks, 8/8 early identity synthetic cases, schema/config unchanged, prior exact-main CI 2793/2793. Hosted build intentionally production-only; zero custom environments, no approved isolated staging. No duplicate code changes. Require distinct independent security, owner confirmation of rollback permission/eligibility and verified isolation/authorization for any staged build. Native Safari and deployed artifact readback unverified. See Release Safety & Recovery. Resume bounded Actionability without release mutation. Superseding priority: stop unrelated feature work until the requested homepage correction is delivered safely on LIVE. Exact #123 isolated CodeQL security-extended differential scan started (audit harness 91c38669a4d32d6086729fca17a7a3f52797da6d, run 46193472839). All six exact-head GitHub checks successful; Vercel branch vulnerability inventory empty, not proof of a scan or independent certification. Full circled top context-bar redesign and native Safari remain unverified/incomplete; do not overclaim.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292352",
@@ -725,6 +725,12 @@
           "sha": "7c7c0e803cf641e016b20605b34c2c720fbd9fdf",
           "status": "OBSERVED",
           "detail": "Exact delta and fail-closed early identity audit, nine integrity/eight synthetic checks; production-only hosted build, no runtime acceptance or independent security certification."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46193472839",
+          "sha": "7c7c0e803cf641e016b20605b34c2c720fbd9fdf",
+          "status": "IN_PROGRESS",
+          "detail": "Separate pinned CodeQL security-extended baseline/candidate audit; both exact Git trees and comparator self-test steps completed, scanner outcome pending. Does not alter the application or approve release."
         }
       ],
       "approval": "none"
@@ -1091,7 +1097,7 @@
       "dependsOn": [],
       "scope": "Prepare rollback and protected-release operating checklist.",
       "acceptance": "Identify current alias and actual active receipt, last known-good rollback candidate, approved environment, backup/restore evidence or explicit NOT TESTED; no promotion or restore. Never equate Vercel READY deployment with public alias.",
-      "nextAction": "Current official READY 2005ad5 deployment reidentified; ordinary READY production inventory returned five records, not eligibility. Exact-main historical CI 2793/2793, 15/15 static and verified local build. Direct deployment file and file-tree retrieval returned 404; live artifact readback incomplete. Prior rollback eligibility query HTTP 403, not retried. Require permitted owner verification of eligibility/access and separately approved recovery drill; DB backup/restore and RTO/RPO remain unknown. No production mutation.",
+      "nextAction": "Current official READY 2005ad5 deployment reidentified; ordinary READY production inventory returned five records, not eligibility. Exact-main historical CI 2793/2793, 15/15 static and verified local build. Direct deployment file and file-tree retrieval returned 404; live artifact readback incomplete. Prior rollback eligibility query HTTP 403, not retried. Require permitted owner verification of eligibility/access and separately approved recovery drill; DB backup/restore and RTO/RPO remain unknown. No production mutation. New evidence: Vercel confirms owner membership and the latest matching activity-log event sets autoAssignCustomDomains=false; exact public production still 2005ad5c. A prior unrelated staged production build had only a branch alias and read-only build attestation. Connector rollback eligibility remains forbidden (403 in previous scoped read); owner-level recovery availability not tested. No rollback, settings or domain mutation.",
       "evidence": [
         {
           "url": "https://www.dlkt.ee",
