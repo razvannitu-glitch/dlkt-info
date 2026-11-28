@@ -567,7 +567,7 @@
       "dependsOn": [],
       "scope": "Audit actual reader behavior, accessibility and existing design contract.",
       "acceptance": "Check keyboard/focus, small screen layout, scrolling, loading/error states, canonical distribution and locale retention; preserve visual identity unless specifically approved.",
-      "nextAction": "Owner UX-only release path: isolated exact production-main candidate cf3ffab4 (one commit ahead, 13 scoped paths, 11 byte-identical reviewed #122 blobs and QA-only splice). Generator 46189589078 compiled/synced/regenerated, full verification pending; ordinary stale-pin CI rejected SOURCE_FILE_SET. Verify successful export/digests and exact main-based manifest/pin, create isolated draft PR, exact-head CI/Chromium and independent review. Preserve #122 acceptance and #116 certification head; no production/staging deployment or merge. Native Safari remains unverified. Resume Actionability once prioritized UX path has bounded acceptance and documented release blockers.",
+      "nextAction": "Standalone UX-only head 891503f: first generation 86/86 packaging + 2712/2713 application; single missing reload-asset temporary fixture fixed by exact reviewed #122 test blob. Canonical retry 46190097065 compiled/synced/regenerated; verify complete results, import verified manifest/pin only if generated parity holds, then isolated draft PR, exact-head CI/Chromium and independent review. Preserve #116/#122 and explicit deployment gates. Native Safari remains unverified.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292352",
@@ -652,6 +652,24 @@
           "sha": "cf3ffab41b14cdd8eebeaff2870ec67e536c8825",
           "status": "IN_PROGRESS",
           "detail": "Strict compilation, asset sync, manifest and pin generated; full release verification pending."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46189589078/job/141117104098",
+          "sha": "cf3ffab41b14cdd8eebeaff2870ec67e536c8825",
+          "status": "FAIL",
+          "detail": "One missing entry-reload.js fixture asset; 86/86 + 2712/2713, no successful export."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/commit/891503f307dc7864748b5ad3020daacc0baf28bd",
+          "sha": "891503f307dc7864748b5ad3020daacc0baf28bd",
+          "status": "DRAFT",
+          "detail": "Exact #122 test blob reused after comparison; no application behavior change."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46190097065/job/141118696317",
+          "sha": "891503f307dc7864748b5ad3020daacc0baf28bd",
+          "status": "IN_PROGRESS",
+          "detail": "Strict compilation, asset sync and regenerated pin/manifest succeeded; full verification pending."
         }
       ],
       "approval": "none"
