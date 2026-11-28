@@ -62,7 +62,7 @@
   "expectedSchemaFingerprint": "fc6df8a25190ef8c4b4f906873a3015b7aa805e21ce1a44f9117b8eefeed3b91",
   "reviewPublicationMode": "human-review-private-no-auto-publication",
   "revision": "iceo-primary-mesh-1",
-  "createdAt": "2026-11-28T22:04:40.819Z",
+  "createdAt": "2026-11-28T22:10:45.875Z",
   "palette": {
     "black": "#000000",
     "white": "#FFFFFF",
@@ -382,7 +382,7 @@
     "public/personal-relevance.js": "3874c6558e651f77e681d1c515df4fb3eaa4e411ea01129230bd40f6d82a5509",
     "public/personal-session.js": "ef6cdbedd64050108c73b8c17bbfa2b33da9eaf2297e9d6a54f9fab19a309f09",
     "public/privacy.html": "ddc230e85e7928cdd2942aea5d2598a605dd31b5ad9e7c74e420cb866c6d045e",
-    "public/reader-theme.css": "6bfb73c3b3784e89303669daf975ce83df4addca5bb968d69cf894c80c428f79",
+    "public/reader-theme.css": "5ad4105583586962a65bbc534ae306a53ba0627aaa89b5296be3e608cc9968bc",
     "public/reader-theme.js": "36ff4bc788b30544d65e3e2f3e5a6b79b372cf44a7c90620c9007b79ae07e879",
     "public/reader.js": "a1422f41b1cd6943fad7d1f21f8d0b1d43486563b84264d3541bdcb07ae7218a",
     "public/reading-follow.css": "b817d1074b52240fd86062c589dc436730ae0e38f9aa29aacc4d185fccefe756",
