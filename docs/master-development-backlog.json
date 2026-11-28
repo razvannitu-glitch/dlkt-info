@@ -760,11 +760,11 @@
       "id": "E-01",
       "track": "E",
       "priority": 1,
-      "state": "READY",
+      "state": "REVIEW",
       "dependsOn": [],
       "scope": "Reconcile editorial measurement candidates and consent/privacy contracts.",
       "acceptance": "Inspect exact heads of #103 and #105; distinguish exposure, outbound source intent and actual article reads; consent, minimization, withdrawal, retention, no identity linkage, no public telemetry activation.",
-      "nextAction": "Review existing code, CI and proposed data contracts; choose consolidated lab path or record blocker, avoid duplicating measurement work.",
+      "nextAction": "Use existing #103 sealed aggregate lab and #105 disabled actual-reader intent boundary as separate complementary contracts; do not generate a third measurement stack. Exact #103 all five runs passed, dedicated 44 synthetic SQL/adapter/readback tests; #105 exact corrected head all four workflows passed, including offline Chromium. Complete code-level compatibility/identity and numerator/denominator reconciliation and independent consent, retention/withdrawal, disclosure/reidentification, coordinator/coverage, cost/abuse review before considering a real pilot. Outbound intent is not article reading or unique users; no telemetry activation or synthetic live dashboard.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/103",
@@ -775,6 +775,18 @@
           "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/105",
           "sha": "4bae4103963eb277c2fc6f3dc2258a6af23e25c1",
           "status": "DRAFT"
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46028735764/job/140606767775",
+          "sha": "52acc6867a806f7be7296cce1f389457c2b4e097",
+          "status": "PASS",
+          "detail": "Dedicated disposable DB integration, 14+8+14+8=44 tests, zero failures/skips, authenticated fixture connections, atomic replay/revocation, fixed-window sealing/suppression, controlled readback and synthetic Control shell. No independent review or real consent, anonymity, contributor uniqueness or live proof."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46030985788/job/140614408592",
+          "sha": "4bae4103963eb277c2fc6f3dc2258a6af23e25c1",
+          "status": "PASS",
+          "detail": "Exact corrected #105 offline Chromium workflow completed successfully (including measured browser step); all four head-associated workflows completed success. Specific source-intent scenario report not separately decoded in this cycle; no live collection."
         }
       ],
       "approval": "none"
@@ -783,16 +795,22 @@
       "id": "E-02",
       "track": "E",
       "priority": 2,
-      "state": "READY",
+      "state": "REVIEW",
       "dependsOn": [],
       "scope": "Reconcile editorial observation ledger laboratory.",
       "acceptance": "Verify #94 exact-head SQL and concurrency evidence, role separation, time/replay/deletion boundaries; synthetic evidence is not production readiness.",
-      "nextAction": "Inspect existing lab and its outstanding security/producer gates; no production migration.",
+      "nextAction": "Exact #94 laboratory five associated workflows successful. Dedicated SQL and independent-session markers, 4/4 historical replay and 34/34 adapter integration cases verified from logs. Reuse lab; finish code-level role, scope, retention/deletion and recovery review, reconcile #92 dependency and independent security/producer evidence; real source receipt, authorized reviewers and external restore not proven. No production migration or activation.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/94",
           "sha": "50e7d39ee283dbfe08ffb94ea76767bdecbb9e7f",
           "status": "DRAFT"
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/45987911348",
+          "sha": "50e7d39ee283dbfe08ffb94ea76767bdecbb9e7f",
+          "status": "PASS",
+          "detail": "Three dedicated jobs completed: SQL/parallel marker job 140468114647, historical replay job 140468115020 4/4, transaction adapter job 140468115085 34/34, zero failures/skips for counted tests. Disposable lab; synthetic roles/receipts and database-local archive do not prove production RLS, real reviewer authorization, retention or independent restore."
         }
       ],
       "approval": "none"
@@ -816,11 +834,11 @@
       "id": "M-01",
       "track": "M",
       "priority": 1,
-      "state": "READY",
+      "state": "REVIEW",
       "dependsOn": [],
       "scope": "Reconcile existing Premium foundation, runtime guard and billing lab.",
       "acceptance": "Review #78 and its constituent PRs, exact CI, fiscal and runtime gate evidence. Distinguish sandbox, configured and tested real journeys; no billing activation.",
-      "nextAction": "Read existing consolidated acceptance record; inventory open acceptance gates, dependency and production drift.",
+      "nextAction": "Read current #78, #67/#73/#76 metadata and historical consolidated acceptance record including later checkpoints. Exact #78 three associated integration/TLS/SQL runs successful; #76 exact release run 2693/2693, zero failures/skips, npm audit zero. Main 2005ad5c is 71 commits ahead of original consolidation base 375fec49 with 92 changed paths including both integrity manifests; never copy stale generated files. No fresh Stripe, fiscal or DB verification performed; later historical checkpoints supersede early zero-schema description. Before any new implementation, reconcile actual current gates G1–G9 (hosted authenticated runtime, real sandbox payment/delivery, fiscal, quota/recovery and cutover), and review independently. No billing/DB activation, new price, spending or merge.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/78",
@@ -838,6 +856,24 @@
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/76",
           "status": "DRAFT"
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/45872419229",
+          "sha": "0b4c69393f12f8377ee6d05b13782c626ab989c4",
+          "status": "OBSERVED",
+          "detail": "Exact #78 integration verification, TLS transport 45872419316 and billing SQL 45872419219 reported completed success in run metadata; no fresh provider receipts or commercial proof."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/45844923531/job/139995979430",
+          "sha": "40f87673479e24d6c2d4300e0b47b4563a45d45e",
+          "status": "PASS",
+          "detail": "Exact #76 release job logs 52+2641=2693 tests, zero failures/skips, npm audit zero. Runtime positive evidence still unconfirmed."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/compare/375fec4952b3b5b75aab9a59b5491dbf882f451a...2005ad5cf04f6ea0f04080eeb66a99f6d895b55d",
+          "sha": "2005ad5cf04f6ea0f04080eeb66a99f6d895b55d",
+          "status": "OBSERVED",
+          "detail": "Current main 71 commits ahead, 92 paths changed including SOURCE-PIN and release manifest; consolidation drift requires later exact-tree reconciliation, not automatic integration."
         }
       ],
       "approval": "none"
@@ -1077,7 +1113,7 @@
       "dependsOn": [],
       "scope": "Maintain the owner-mandated 20-question venture validation protocol and prepare the smallest evidence-backed paid-value experiment; preserve the Bernie DLKT global product and ICEO separation.",
       "acceptance": "Exactly 20 stable questions scored 0–5 with scope and evidence, calculated maturity band, critical vetoes, dated conflicting/unknown evidence, and preregistered pilot limits and denominators. Separate free adoption from actual paid purchase and renewal. No substantial investment based on synthetic evidence; no outreach, live tracking, price, spending, billing or production activation without explicit approval.",
-      "nextAction": "Canonical generation 46186284650 completed on isolated input 32f0584: F05 correction and advanced comparison/reload/re-dismissal regression passed, 164 packaging + 2725 application tests (2889/2889), zero failures/skips and npm audit zero; strict compilation, release verification, package build and generated-text export steps succeeded. Verify export framing/digest, scope, prior/new file hashes, manifest and pin membership before importing; then exact final-tree release CI/browser and independent review. Candidate generation is not an adopted final tree or proof of customer value. Preserve #116 HOLD and PILOT-01 proposed/not started, score 20/100. No source/payment/telemetry changes.",
+      "nextAction": "Reconciled existing isolated PR #121 at 8be5a363b8c106ad2a7e2ad55f834ff5269230f9, exact base ab84af3. Independently reassembled 93 ordered export frames/285659 bytes and recomputed SHA-256, verified all four imported files against actual input and final bytes, six changed source hashes, 1076-entry canonical pin digest and all 1024 manifest bindings. Exact committed-head release CI 46186604714 passed 2889/2889, zero failures/skips, npm audit reports zero; both F05 regression cases passed. Ordinary independent review is running and applicable offline browser evidence not yet present in inspected run list. Do not adopt or duplicate. Keep #116 HOLD and PILOT-01 proposed/not started, score 20/100. No source/payment/telemetry changes.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-venture-validation-protocol.md",
@@ -1144,6 +1180,24 @@
           "sha": "32f0584c2f3b7e967a0f82ca89fbcadd0a5936ba",
           "status": "PASS",
           "detail": "Exact push-run input SHA confirmed by Actions run metadata. Generated-tree verification passed: 164/164 packaging + 2725/2725 application tests, no failures/skips, npm audit reports zero; named F05 regression tests 16/17 passed. Export step completed, but generated text import and final-tree review not yet attested."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/121",
+          "sha": "8be5a363b8c106ad2a7e2ad55f834ff5269230f9",
+          "status": "REVIEW",
+          "detail": "Exact eight-path diff, two commits ahead, zero behind. Existing draft; generated export 93 frames/285659 bytes SHA256 0cce249cafb18754dfb1fe37965b8705df2f21e3550e287c80ba48561b20a369 independently verified including old/new bytes; four generated paths only, six changed source hashes, canonical pin 72598a039c3622677174e4027a3cc3def0a62731b309fef32320a8e1df6cea3c, 1076 pin entries and 1024 manifest bindings. Unchanged news registry hash. Unchanged file bytes outside changed scope not individually rehashed in this independent export check."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46186604714/job/141107825153",
+          "sha": "8be5a363b8c106ad2a7e2ad55f834ff5269230f9",
+          "status": "PASS",
+          "detail": "Exact committed-head run metadata and job logs: 164 + 2725 tests, all pass, zero failures/skips, npm audit zero; F05 named regression cases passed. Package build/static preflight step succeeded; no hosted or independent review claim."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/121#issuecomment-7245324910",
+          "sha": "8be5a363b8c106ad2a7e2ad55f834ff5269230f9",
+          "status": "IN_PROGRESS",
+          "detail": "Independent ordinary code review running on exact SHA; no verdict. Offline browser not in inspected head run list."
         }
       ],
       "approval": "none"
