@@ -574,7 +574,7 @@
       "dependsOn": [],
       "scope": "Audit actual reader behavior, accessibility and existing design contract.",
       "acceptance": "Check keyboard/focus, small screen layout, scrolling, loading/error states, canonical distribution and locale retention; preserve visual identity unless specifically approved.",
-      "nextAction": "Prioritize exact standalone full homepage UX PR #124 at 3f1288862a8b26381d3b247e163841d72c3607f3 against production 2005ad5c. #123 remains immutable and must not also merge. Latest generated and exact committed release CI passed 2800/2800 tests, no failures/skips, npm audit reports zero; 15/15 static controls and verified local package. Exact offline Chromium PASS all seven widths, both visible utility labels fit at every width, first useful card at 553.27/505.27/372.08 px (320/390/1440); actual ordinary reload 4905→0 at 390 and 2078→0 at 1440, locale/city/source scope retained. Two browser-observed defects corrected without loosening tests: 320px city-action min inline padding and 390px dual-utility overflow. Exact 17-path main-based candidate, no DB/schema/API/source registry/auth/billing/dependency/config changes; source pin fe245f696a7a49a1684d1ba69eeb2a320f2e9c010f8141989a71afc4e43a8dba. Earlier corrected #123 CodeQL returned 21 baseline/21 candidate findings, 20 strict matches, one high unmatched research-QA finding with changed referenced blob, zero classified runtime/public-assets findings; no waiver. New exact #124 scan includes diagnostic-only unique unchanged QA context mapping and preserves strict triage gate, raw findings sealed. Ordinary independent review requested on exact #124. Native Safari, hosted readback, recovery eligibility and scheduler isolation remain unverified. Next complete security/review/release gates, stage only exact candidate, then verify LIVE; stop unrelated feature work. Independent ordinary exact #124 review completed without findings. Diagnostic-only CodeQL demonstrates unmatched high QA finding maps to unique unchanged context but all 21 test/QA findings retain strict triage hold. Reuse earlier zero-finding security hardening from 50dd376/181c5f0, 15 byte-identical blobs and two verified exact-context patches on isolated #124 descendant 918c6f0af7ff0aa966d043a759cf22ee3a945efb. All unchanged source blobs verified; no runtime/UI mutation. Authored CI 90/90 packaging then stale source-set gate; canonical generator 46196879112 active. Import only exact verified generated integrity files, then revalidate browser, release and CodeQL on final candidate. Do not waive findings or promote an old/rejected candidate.",
+      "nextAction": "Prioritize exact standalone full homepage UX PR #124 at 3f1288862a8b26381d3b247e163841d72c3607f3 against production 2005ad5c. #123 remains immutable and must not also merge. Latest generated and exact committed release CI passed 2800/2800 tests, no failures/skips, npm audit reports zero; 15/15 static controls and verified local package. Exact offline Chromium PASS all seven widths, both visible utility labels fit at every width, first useful card at 553.27/505.27/372.08 px (320/390/1440); actual ordinary reload 4905→0 at 390 and 2078→0 at 1440, locale/city/source scope retained. Two browser-observed defects corrected without loosening tests: 320px city-action min inline padding and 390px dual-utility overflow. Exact 17-path main-based candidate, no DB/schema/API/source registry/auth/billing/dependency/config changes; source pin fe245f696a7a49a1684d1ba69eeb2a320f2e9c010f8141989a71afc4e43a8dba. Earlier corrected #123 CodeQL returned 21 baseline/21 candidate findings, 20 strict matches, one high unmatched research-QA finding with changed referenced blob, zero classified runtime/public-assets findings; no waiver. New exact #124 scan includes diagnostic-only unique unchanged QA context mapping and preserves strict triage gate, raw findings sealed. Ordinary independent review requested on exact #124. Native Safari, hosted readback, recovery eligibility and scheduler isolation remain unverified. Next complete security/review/release gates, stage only exact candidate, then verify LIVE; stop unrelated feature work. Independent ordinary exact #124 review completed without findings. Diagnostic-only CodeQL demonstrates unmatched high QA finding maps to unique unchanged context but all 21 test/QA findings retain strict triage hold. Reuse earlier zero-finding security hardening from 50dd376/181c5f0, 15 byte-identical blobs and two verified exact-context patches on isolated #124 descendant 918c6f0af7ff0aa966d043a759cf22ee3a945efb. All unchanged source blobs verified; no runtime/UI mutation. Authored CI 90/90 packaging then stale source-set gate; canonical generator 46196879112 active. Import only exact verified generated integrity files, then revalidate browser, release and CodeQL on final candidate. Do not waive findings or promote an old/rejected candidate. Canonical QA-only hardening generation passed 2807/2807. Verified import completed at ce28cef9bfe5eeb26b01893e086501fd75104d8b (source pin 733b0e160998e05a7a180329fcffb7fd129589385506abc1f161c3230c704d6d); exact release, offline Chromium and strict CodeQL are running. If all technical gates pass, independently review exact hardening delta, consolidate one release candidate without merging obsolete #123/#124 separately, then satisfy remaining authorized staging/recovery/schedule and LIVE validation gates. No additional feature work or runtime change.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292352",
@@ -845,6 +845,36 @@
           "sha": "918c6f0af7ff0aa966d043a759cf22ee3a945efb",
           "status": "IN_PROGRESS",
           "detail": "Canonical generation strict compile, public asset synchronization, release manifest and source pin steps passed; full generated-tree verification not yet confirmed."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46196879112/job/141139988884",
+          "sha": "918c6f0af7ff0aa966d043a759cf22ee3a945efb",
+          "status": "PASS",
+          "detail": "Canonical generated tree 90/90 packaging and 2717/2717 application tests, zero failures/skips; npm audit reports zero; verified local public build. Export 76 frames/232879 bytes, SHA256 8735a276c966bd5fe0cdddc14ceebcd6b3ea9037ad657e84b108e25365831d72."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/commit/ce28cef9bfe5eeb26b01893e086501fd75104d8b",
+          "sha": "ce28cef9bfe5eeb26b01893e086501fd75104d8b",
+          "status": "REVIEW",
+          "detail": "Exact generated import, only SOURCE-PIN and release manifest; 1074 source entries, 1022 manifest entries, 13 intended source-pin changes, 12 hardened test blobs and hashes match previously verified integrated security tree, registry and schema metadata unchanged. Source pin 733b0e160998e05a7a180329fcffb7fd129589385506abc1f161c3230c704d6d. Initial import attempt exceeded tool-call bound before any branch update; successful bounded retry with exact tree/byte verification. Preserve #124 head until final candidate gates pass."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46197335751",
+          "sha": "ce28cef9bfe5eeb26b01893e086501fd75104d8b",
+          "status": "IN_PROGRESS",
+          "detail": "Exact committed release verification started."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46197335725",
+          "sha": "ce28cef9bfe5eeb26b01893e086501fd75104d8b",
+          "status": "IN_PROGRESS",
+          "detail": "Exact committed offline Chromium regression verification started."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46197377049",
+          "sha": "ce28cef9bfe5eeb26b01893e086501fd75104d8b",
+          "status": "IN_PROGRESS",
+          "detail": "Existing strict CodeQL comparator unchanged; workflow rebound only to exact hardened commit/tree via audit head 0f180f1c48dde9ad1692b7f15266bd9b8a90005a. No security verdict yet."
         }
       ],
       "approval": "none"
