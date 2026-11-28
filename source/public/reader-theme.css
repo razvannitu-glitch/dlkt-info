@@ -385,7 +385,7 @@ body[data-entry-view=start] .reader-shell{padding-top:16px}
 #today-glance .glance-heading{grid-template-columns:fit-content(180px) minmax(0,1fr) fit-content(280px) auto;gap:4px 10px}
 #today-glance .glance-location{padding-inline-start:0;border:0}
 #today-glance .glance-calendar time{font-size:13px;font-weight:500;color:var(--reader-muted);overflow-wrap:anywhere}
-#today-glance #glance-city{padding:5px 8px;line-height:1.4}
+#today-glance #glance-city{padding:5px var(--reader-control-inline);line-height:1.4}
 #today-glance .glance-utilities{overflow:visible;justify-content:flex-end}
 #today-glance .glance-actions{padding-inline-start:8px;border-inline-start:1px solid var(--reader-hairline);gap:6px}
 #today-glance #glance-city-label{font-size:14px}
@@ -505,7 +505,7 @@ html:is([data-reader-theme=prism],[data-reader-theme=night]) #home-local-cards .
  #today-glance .glance-calendar{margin:0;min-width:0;max-width:none}
  #today-glance .glance-calendar time{font-size:12px;line-height:1.4;text-align:start}
  #today-glance .glance-location{display:block;min-width:0;padding:0;border:0}
- #today-glance #glance-city{width:100%;max-width:100%;min-height:44px;justify-content:flex-start;padding:5px 8px;text-align:start;overflow:visible}
+ #today-glance #glance-city{width:100%;max-width:100%;min-height:44px;justify-content:flex-start;padding:5px var(--reader-control-inline);text-align:start;overflow:visible}
  #today-glance #glance-city .glance-city-copy{min-width:0;overflow:visible;white-space:normal}
  #today-glance #glance-city-label{font-size:14px;line-height:1.3;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
  #today-glance .glance-zone{font-size:12px;line-height:1.3;white-space:normal;overflow:visible;text-overflow:clip}
