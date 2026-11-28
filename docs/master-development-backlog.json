@@ -1270,7 +1270,7 @@
       "dependsOn": [],
       "scope": "Maintain the owner-mandated 20-question venture validation protocol and prepare the smallest evidence-backed paid-value experiment; preserve the Bernie DLKT global product and ICEO separation.",
       "acceptance": "Exactly 20 stable questions scored 0–5 with scope and evidence, calculated maturity band, critical vetoes, dated conflicting/unknown evidence, and preregistered pilot limits and denominators. Separate free adoption from actual paid purchase and renewal. No substantial investment based on synthetic evidence; no outreach, live tracking, price, spending, billing or production activation without explicit approval.",
-      "nextAction": "F05 isolated PR #121 at 8be5a363: baseline reproduced; 2889/2889 exact committed tests, 15/15 static controls, verified pin, independent ordinary code review without findings and exact-head offline Chromium PASS at 7 widths. Keep separate from #116, #119 and #120 while release/security/editorial and adoption gates remain unresolved; no main merge or deployment. Actionability research documented (16/16 synthetic decisions, two historical receipts held); next current rights-reviewed sample for each PILOT-01 task with independent reviewer under existing approved limits. Score 20/100 and PILOT-01 PROPOSED_NOT_STARTED, no source activation, payment, personal data or telemetry.",
+      "nextAction": "F05 isolated PR #121 at 8be5a363: baseline reproduced; 2889/2889 exact committed tests, 15/15 static controls, verified pin, independent ordinary code review without findings and exact-head offline Chromium PASS at 7 widths. Keep separate from #116, #119 and #120 while release/security/editorial and adoption gates remain unresolved; no main merge or deployment. Actionability research documented (16/16 synthetic decisions, two historical receipts held); three current first-party candidate samples prepared for the three PILOT-01 tasks (tool discovery, documented deadline delta, adjacent tender); all HOLD_EVIDENCE; general EU reuse policy observed, exact rights/editorial approval and independent reviewer absent. 22/22 bounded rubric checks (16 original, 3 current gate decisions, 3 hypothetical). Next independently qualify current exact evidence/rights and operational status, obtain a usable reviewed corpus before comparison. Score 20/100 and PILOT-01 PROPOSED_NOT_STARTED, no source activation, payment, personal data or telemetry.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-venture-validation-protocol.md",
@@ -1379,6 +1379,12 @@
           "sha": "8be5a363b8c106ad2a7e2ad55f834ff5269230f9",
           "status": "PASS",
           "detail": "Completed exact-head OFFLINE_BROWSER_PASS at 320/360/390/430/440/768/1440, document widths 320/360/390/430/440/753/1425, controlled local reader/profile transport, artifacts uploaded. No hosted or specific grouped correction DOM journey certification."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-actionability-current-samples-20261128.md",
+          "sha": null,
+          "status": "OBSERVED",
+          "detail": "Three current first-party research candidates, all held; one documented +7-day deadline change, tool discovery and adjacent tender listing. Exact operational targets unavailable; 22/22 bounded decision checks. No independent rights/editorial approval, source activation, participant, paid demand or application test."
         }
       ],
       "approval": "none"

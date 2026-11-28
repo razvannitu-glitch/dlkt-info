@@ -1,0 +1,358 @@
+{
+  "schemaVersion": 1,
+  "scope": "Public first-party documentary research only; not an approved source corpus, runtime test, independent review, participant study, or source activation.",
+  "observedDate": "2026-11-28",
+  "baseCommit": "4794e8e7f00c7f4e8286833284e34ba3fcc1c35e",
+  "rubricPath": "docs/evidence/dlkt-actionability-rubric-20261128.json",
+  "rubricBlob": "6c4bcafb7ef65917127d3caccd130d37e6e8f00f",
+  "decisionFunction": "function assess(e){\n if(!e.identity||!e.sourceCurrent||!e.rightsApproved||!e.editorialApproved||e.contradicted||e.safetyUnresolved)return \"HOLD_EVIDENCE\";\n if(e.deadline===\"expired\"||e.condition===\"contradicted\")return \"NOT_CURRENTLY_APPLICABLE\";\n if(!e.actionSupported)return \"INFORMATIONAL\";\n if(e.condition!==\"verified\"||e.deadline===\"unknown\"||!e.statusConfirmed)return \"CONDITIONAL_ACTION\";\n return \"CONFIRMED_APPLICABLE_ACTION\";\n}",
+  "licenseReference": "https://creativecommons.org/licenses/by/4.0/",
+  "rightsPolicy": "Evidence of a general reuse policy is not exact rights approval. EU-owned material only, proper attribution and change indication; no third-party material, service access entitlement, automatic collection or publishing approval implied.",
+  "samples": [
+    {
+      "id": "P01-T01",
+      "task": "Discover a new tool/program relevant to an explicit project; material software capability change as supporting observation",
+      "condition": "Fictional EU-based small digital business preparing multilingual public-facing material and researching interoperable public-service tools; actual eligibility and account access unknown.",
+      "sources": [
+        {
+          "title": "Interoperable Europe portal now in all official EU languages",
+          "url": "https://interoperable-europe.ec.europa.eu/interoperable-europe/news/interoperable-europe-portal-now-all-official-eu-languages",
+          "publisher": "European Commission / Interoperable Europe Portal",
+          "published": "2026-11-26",
+          "lastUpdated": "2026-11-27",
+          "access": "Publisher-indexed excerpt; direct page open failed (DisabledError). Homepage corroborates multilingual rollout, not the entire article.",
+          "rightsPolicy": "https://interoperable-europe.ec.europa.eu/licence/europa-legal-notice"
+        },
+        {
+          "title": "Interoperable Europe Portal",
+          "url": "https://interoperable-europe.ec.europa.eu/",
+          "publisher": "European Commission",
+          "access": "Public page inspected; highlight dated 2026-11-27",
+          "rightsPolicy": "https://interoperable-europe.ec.europa.eu/licence/europa-legal-notice"
+        },
+        {
+          "title": "AI translation and language tools",
+          "url": "https://translation.ec.europa.eu/tools-and-resources/ai-translation-and-language-tools_en",
+          "publisher": "European Commission",
+          "access": "Public page opened and read; exact date not established",
+          "rightsPolicy": "https://commission.europa.eu/legal-notice_en"
+        }
+      ],
+      "fact": "The portal announces expanded availability to all 24 official EU languages. The Commission separately documents free AI language tools for eligible groups, including small businesses, and a registration path for eTranslation.",
+      "prior": "Prior language count and deployment version unknown; do not infer a numeric delta or a new eTranslation launch. This is a newly discovered capability for the fictional task, not observed participant novelty.",
+      "step": "Review the official tool eligibility and registration documentation; test only non-confidential sample content after separate approval and human review. No account created or data submitted.",
+      "rightsAssessment": "General CC BY 4.0 policy for EU-owned content observed; article's exact rights exceptions not established because direct open failed. Original factual paraphrases only; no article copy, image, logo, software, service terms or automated acquisition rights assumed.",
+      "gaps": [
+        "No direct full release article readback",
+        "No immutable revision or runtime verification",
+        "No independent exact rights/editorial approval",
+        "No actual user eligibility or access confirmation"
+      ],
+      "input": {
+        "identity": true,
+        "sourceCurrent": true,
+        "rightsApproved": false,
+        "editorialApproved": false,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "unknown",
+        "deadline": "not-required",
+        "statusConfirmed": false
+      },
+      "expected": "HOLD_EVIDENCE",
+      "counterfactualExpected": "CONDITIONAL_ACTION"
+    },
+    {
+      "id": "P01-T02",
+      "task": "Detect changed condition/deadline in an already known opportunity",
+      "condition": "Fictional advertising-industry professional already tracking the Commission's call for evidence on DSA advertising repositories and interested in providing expert feedback.",
+      "sources": [
+        {
+          "title": "Commission seeks feedback on advertising repositories under the Digital Services Act",
+          "url": "https://digital-strategy.ec.europa.eu/en/news/commission-seeks-feedback-advertising-repositories-under-digital-services-act",
+          "publisher": "European Commission",
+          "published": "2026-11-04",
+          "lastUpdated": "2026-11-11",
+          "access": "Public announcement opened and read; expressly states old and revised dates.",
+          "rightsPolicy": "https://digital-strategy.ec.europa.eu/en/pages/legal-notice"
+        },
+        {
+          "title": "Call for evidence on advertising repositories",
+          "url": "https://digital-strategy.ec.europa.eu/en/consultations/call-evidence-advertising-repositories",
+          "publisher": "European Commission",
+          "access": "Linked operational consultation returned HTTP 429; not bypassed.",
+          "rightsPolicy": "https://digital-strategy.ec.europa.eu/en/pages/legal-notice"
+        }
+      ],
+      "fact": "The Commission's announcement records extension of the submission deadline from 2 December 2026 to 9 December 2026 and invites advertising-industry representatives among other experts.",
+      "prior": "Previous date 2026-12-02 and revised date 2026-12-09 explicitly reported on same official page; seven calendar days difference. No archived prior page or actual participant watchlist established.",
+      "step": "Recheck official consultation status, exact time, participation terms and submission method before deciding whether to submit feedback. No contact or submission.",
+      "rightsAssessment": "Digital Strategy CC BY 4.0 policy for EU-owned text inspected; attribution, change indication and exclusions apply. Exact consultation content, access conditions and separate rights/editorial approval remain unverified.",
+      "gaps": [
+        "Operational consultation HTTP 429",
+        "Current submission status and precise closing time unknown",
+        "Actual user eligibility/interest unknown",
+        "No independent exact rights/editorial approval"
+      ],
+      "input": {
+        "identity": true,
+        "sourceCurrent": true,
+        "rightsApproved": false,
+        "editorialApproved": false,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "unknown",
+        "deadline": "unknown",
+        "statusConfirmed": false
+      },
+      "expected": "HOLD_EVIDENCE",
+      "counterfactualExpected": "CONDITIONAL_ACTION"
+    },
+    {
+      "id": "P01-T03",
+      "task": "Discover an adjacent opportunity outside the known watchlist",
+      "condition": "Fictional small software studio with relevant app-development capability, not already monitoring EU digital procurement; actual financial/technical eligibility and watchlist novelty unknown.",
+      "sources": [
+        {
+          "title": "Funding for Digital in the 2021-2027 Multiannual Financial Framework",
+          "url": "https://digital-strategy.ec.europa.eu/en/activities/funding-digital",
+          "publisher": "European Commission",
+          "access": "Public overview opened and read; explicitly refers readers to Funding & Tenders Portal for current details.",
+          "rightsPolicy": "https://digital-strategy.ec.europa.eu/en/pages/legal-notice"
+        },
+        {
+          "title": "Call for tenders - Online Safety App",
+          "url": "https://digital-strategy.ec.europa.eu/en/funding/call-tenders-online-safety-app",
+          "publisher": "European Commission",
+          "access": "Listing dated 2026-11-26 to 2027-02-02; detail request redirected to inaccessible Funding & Tenders endpoint (500/non-retryable).",
+          "rightsPolicy": "https://digital-strategy.ec.europa.eu/en/pages/legal-notice"
+        },
+        {
+          "title": "Funding & Tenders tender details",
+          "url": "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/tender-details/b941874a-7952-4862-9b54-f96310ad1bf7-CN",
+          "publisher": "European Commission",
+          "access": "Redirect destination reported by reader; operative notice not read.",
+          "rightsPolicy": null
+        }
+      ],
+      "fact": "The Commission's funding overview lists an Online Safety App tender with dates 26 November 2026 to 2 February 2027. This establishes the listing, not verified open tender status, value or eligibility.",
+      "prior": "First observed in this research; previous state and participant awareness unknown.",
+      "step": "Obtain the operative procurement notice from the official portal and verify status, identifier, scope, value, eligibility and closing time before considering bid preparation. No budget or qualification claim.",
+      "rightsAssessment": "Digital Strategy general EU-owned content licence reviewed; separate operative tender content and exceptions unavailable; no permission inferred for tender attachments, acquisition or publication.",
+      "gaps": [
+        "Operative notice unavailable via reader; do not retry non-retryable error or bypass",
+        "Eligibility, value, detailed scope, exact deadline and open status unknown",
+        "No independent exact rights/editorial approval"
+      ],
+      "input": {
+        "identity": true,
+        "sourceCurrent": false,
+        "rightsApproved": false,
+        "editorialApproved": false,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "unknown",
+        "deadline": "unknown",
+        "statusConfirmed": false
+      },
+      "expected": "HOLD_EVIDENCE",
+      "counterfactualExpected": "HOLD_EVIDENCE"
+    }
+  ],
+  "execution": {
+    "existingSynthetic": [
+      {
+        "id": "A01",
+        "expected": "INFORMATIONAL",
+        "actual": "INFORMATIONAL",
+        "pass": true
+      },
+      {
+        "id": "A02",
+        "expected": "CONDITIONAL_ACTION",
+        "actual": "CONDITIONAL_ACTION",
+        "pass": true
+      },
+      {
+        "id": "A03",
+        "expected": "CONDITIONAL_ACTION",
+        "actual": "CONDITIONAL_ACTION",
+        "pass": true
+      },
+      {
+        "id": "A04",
+        "expected": "CONFIRMED_APPLICABLE_ACTION",
+        "actual": "CONFIRMED_APPLICABLE_ACTION",
+        "pass": true
+      },
+      {
+        "id": "A05",
+        "expected": "NOT_CURRENTLY_APPLICABLE",
+        "actual": "NOT_CURRENTLY_APPLICABLE",
+        "pass": true
+      },
+      {
+        "id": "A06",
+        "expected": "NOT_CURRENTLY_APPLICABLE",
+        "actual": "NOT_CURRENTLY_APPLICABLE",
+        "pass": true
+      },
+      {
+        "id": "A07",
+        "expected": "CONDITIONAL_ACTION",
+        "actual": "CONDITIONAL_ACTION",
+        "pass": true
+      },
+      {
+        "id": "A08",
+        "expected": "HOLD_EVIDENCE",
+        "actual": "HOLD_EVIDENCE",
+        "pass": true
+      },
+      {
+        "id": "A09",
+        "expected": "HOLD_EVIDENCE",
+        "actual": "HOLD_EVIDENCE",
+        "pass": true
+      },
+      {
+        "id": "A10",
+        "expected": "HOLD_EVIDENCE",
+        "actual": "HOLD_EVIDENCE",
+        "pass": true
+      },
+      {
+        "id": "A11",
+        "expected": "HOLD_EVIDENCE",
+        "actual": "HOLD_EVIDENCE",
+        "pass": true
+      },
+      {
+        "id": "A12",
+        "expected": "HOLD_EVIDENCE",
+        "actual": "HOLD_EVIDENCE",
+        "pass": true
+      },
+      {
+        "id": "A13",
+        "expected": "HOLD_EVIDENCE",
+        "actual": "HOLD_EVIDENCE",
+        "pass": true
+      },
+      {
+        "id": "A14",
+        "expected": "CONDITIONAL_ACTION",
+        "actual": "CONDITIONAL_ACTION",
+        "pass": true
+      },
+      {
+        "id": "A15",
+        "expected": "CONFIRMED_APPLICABLE_ACTION",
+        "actual": "CONFIRMED_APPLICABLE_ACTION",
+        "pass": true
+      },
+      {
+        "id": "A16",
+        "expected": "HOLD_EVIDENCE",
+        "actual": "HOLD_EVIDENCE",
+        "pass": true
+      }
+    ],
+    "currentSourceCandidateDecisions": [
+      {
+        "id": "P01-T01",
+        "expected": "HOLD_EVIDENCE",
+        "actual": "HOLD_EVIDENCE",
+        "pass": true
+      },
+      {
+        "id": "P01-T02",
+        "expected": "HOLD_EVIDENCE",
+        "actual": "HOLD_EVIDENCE",
+        "pass": true
+      },
+      {
+        "id": "P01-T03",
+        "expected": "HOLD_EVIDENCE",
+        "actual": "HOLD_EVIDENCE",
+        "pass": true
+      }
+    ],
+    "hypotheticalApprovalControls": [
+      {
+        "id": "P01-T01-HYPOTHETICAL",
+        "scope": "Counterfactual only; approvals NOT obtained",
+        "input": {
+          "identity": true,
+          "sourceCurrent": true,
+          "rightsApproved": true,
+          "editorialApproved": true,
+          "contradicted": false,
+          "safetyUnresolved": false,
+          "actionSupported": true,
+          "condition": "unknown",
+          "deadline": "not-required",
+          "statusConfirmed": false
+        },
+        "expected": "CONDITIONAL_ACTION",
+        "actual": "CONDITIONAL_ACTION",
+        "pass": true
+      },
+      {
+        "id": "P01-T02-HYPOTHETICAL",
+        "scope": "Counterfactual only; approvals NOT obtained",
+        "input": {
+          "identity": true,
+          "sourceCurrent": true,
+          "rightsApproved": true,
+          "editorialApproved": true,
+          "contradicted": false,
+          "safetyUnresolved": false,
+          "actionSupported": true,
+          "condition": "unknown",
+          "deadline": "unknown",
+          "statusConfirmed": false
+        },
+        "expected": "CONDITIONAL_ACTION",
+        "actual": "CONDITIONAL_ACTION",
+        "pass": true
+      },
+      {
+        "id": "P01-T03-HYPOTHETICAL",
+        "scope": "Counterfactual only; approvals NOT obtained",
+        "input": {
+          "identity": true,
+          "sourceCurrent": false,
+          "rightsApproved": true,
+          "editorialApproved": true,
+          "contradicted": false,
+          "safetyUnresolved": false,
+          "actionSupported": true,
+          "condition": "unknown",
+          "deadline": "unknown",
+          "statusConfirmed": false
+        },
+        "expected": "HOLD_EVIDENCE",
+        "actual": "HOLD_EVIDENCE",
+        "pass": true
+      }
+    ],
+    "summary": {
+      "checksPassed": 22,
+      "checksTotal": 22,
+      "realSourceCandidates": 3,
+      "held": 3,
+      "approvedCorpusItems": 0,
+      "independentlyReviewed": 0
+    }
+  },
+  "limitations": [
+    "Documentary pages and excerpts only; no byte-level signed source capture or exact revision fingerprint for external pages.",
+    "No source fetch in ICEO, no production writes, no external messages, no user data, no accounts or paid resources.",
+    "The fictional task conditions are not user or market evidence; no measured discovery, action, saved time, willingness to pay or comparison with competitor."
+  ],
+  "decision": "HOLD_EVIDENCE for all three; preserve PILOT-01 PROPOSED_NOT_STARTED and 20/100. Do not start the pilot or activate sources."
+}
