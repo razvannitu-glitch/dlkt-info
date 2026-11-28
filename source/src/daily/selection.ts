@@ -4,6 +4,7 @@ import {TOPIC_DESCRIPTIONS} from '../iceo/topics.js';
 import {sourceMatchesCardTopic,sourceRelevantToTopics,sourcesCoverTopic} from '../iceo/source-relevance.js';
 import type {EvidenceCard,IceoSnapshot} from '../iceo/contracts.js';
 import {metadataChanges,type MetadataChange} from '../iceo/comparison.js';
+import {cardContent} from '../iceo/card-validation.js';
 import {selectReadingCards,type ReadingCard} from '../iceo/reader.js';
 import {groupStories,storyThreadKey} from '../iceo/story-grouping.js';
 import {localEventEligible,type LocalSnapshot,type LocalCard} from '../local/contracts.js';
@@ -32,7 +33,72 @@ export function feedbackMatches(item:FeedbackItem,feedback:Pick<DailyFeedback,'i
  if(feedback.signature===item.signature&&(feedback.id===item.id||item.id.startsWith('topic:')&&feedback.id.startsWith('topic:')&&storyFeedbackKey(item.signature)!==null))return true;
  return item.topic!==undefined&&item.topic!==null&&[item.topic.card,...item.topic.related].some(card=>feedback.id==='topic:'+card.id&&feedback.signature===topicSignature(card));
 }
-export function isHidden(item:FeedbackItem,feedback:readonly DailyFeedback[],now:number,zone:string):boolean{return feedback.some(f=>feedbackMatches(item,f)&&f.action==='not-today'&&f.day===localDay(now,zone)&&f.timezone===zone);}
+// A dismissal remembers only the exact comparable fields of originals known when
+// the user hid the thread. Stable usefulness feedback keeps its existing meaning.
+const STORY_DISMISSAL_VERSION='dlkt-daily-story-dismissal-2';
+const FEEDBACK_LIMIT=24000;
+interface StoryDismissal {readonly key:string;readonly revisions:ReadonlyMap<string,string>}
+function metadataRevision(card:EvidenceCard):string {
+ return JSON.stringify([card.identity,card.title,card.date,card.dateLabel,card.deadline,card.version,card.sourceUrl,card.publisher,card.summary??null,card.byline??null,card.licenseUrl??null,cardContent(card).context??null]);
+}
+function storyDismissal(signature:string):StoryDismissal|null {
+ if(signature.length>FEEDBACK_LIMIT||!signature.startsWith(`["${STORY_DISMISSAL_VERSION}",`))return null;
+ try{
+  const value:unknown=JSON.parse(signature);
+  if(!Array.isArray(value)||value.length!==3||value[0]!==STORY_DISMISSAL_VERSION||typeof value[1]!=='string'||!value[1]||!Array.isArray(value[2])||!value[2].length||JSON.stringify(value)!==signature)return null;
+  const revisions=new Map<string,string>();
+  for(const entry of value[2]){
+   if(!Array.isArray(entry)||entry.length!==2||typeof entry[0]!=='string'||!/^[a-f0-9]{24}$/u.test(entry[0])||typeof entry[1]!=='string'||!entry[1]||revisions.has(entry[0]))return null;
+   revisions.set(entry[0],entry[1]);
+  }
+  return {key:value[1],revisions};
+ }catch{return null;}
+}
+function dismissalSignature(item:DailyItem):string|null {
+ if(item.topic===null)return null;
+ const key=storyFeedbackKey(item.signature);
+ if(key===null)return item.signature.length<=FEEDBACK_LIMIT?item.signature:null;
+ const members=[item.topic.card,...item.topic.related].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+ const revisions:[string,string][]=[];
+ let size=JSON.stringify([STORY_DISMISSAL_VERSION,key,[]]).length;
+ for(const member of members){
+  const revision:[string,string]=[member.id,metadataRevision(member)];
+  size+=JSON.stringify(revision).length+(revisions.length?1:0);
+  // Never silently fall back to thread-wide suppression if the record is too big.
+  if(size>FEEDBACK_LIMIT)return null;
+  revisions.push(revision);
+ }
+ return JSON.stringify([STORY_DISMISSAL_VERSION,key,revisions]);
+}
+function dismissalTargets(item:FeedbackItem,feedback:Pick<DailyFeedback,'id'|'signature'>):boolean {
+ const dismissal=storyDismissal(feedback.signature);
+ if(dismissal!==null)return feedback.id.startsWith('topic:')&&storyFeedbackKey(item.signature)===dismissal.key;
+ return feedbackMatches(item,feedback)||Boolean(item.topic&&[item.topic.card,...item.topic.related].some(card=>feedback.id==='topic:'+card.id));
+}
+function dismissalMatches(item:FeedbackItem,feedback:DailyFeedback):boolean {
+ const dismissal=storyDismissal(feedback.signature);
+ // A legacy dismissal lacks a revision baseline. Preserve its existing same-day behavior.
+ if(dismissal===null)return feedbackMatches(item,feedback);
+ if(!item.topic||!dismissalTargets(item,feedback))return false;
+ // Additional or removed coverage, and a representative swap, are not known-member corrections.
+ return [item.topic.card,...item.topic.related].every(card=>{
+  const before=dismissal.revisions.get(card.id);
+  return before===undefined||before===metadataRevision(card);
+ });
+}
+export function isHidden(item:FeedbackItem,feedback:readonly DailyFeedback[],now:number,zone:string):boolean {
+ const day=localDay(now,zone);
+ return feedback.some(f=>f.action==='not-today'&&f.day===day&&f.timezone===zone&&dismissalMatches(item,f));
+}
+/** Explicit feedback update; a changed item may be dismissed again. No passive writes. */
+export function nextDailyFeedback(item:DailyItem,feedback:readonly DailyFeedback[],action:DailyFeedback['action'],now:number,zone:string):DailyFeedback[]|null {
+ const today=localDay(now,zone),signature=action==='not-today'?dismissalSignature(item):item.signature;
+ if(signature===null||signature.length>FEEDBACK_LIMIT)return null;
+ const exists=action==='useful'&&feedback.some(f=>f.action===action&&feedbackMatches(item,f));
+ const next=feedback.filter(f=>!((f.id===item.id||(action==='not-today'?dismissalTargets(item,f):feedbackMatches(item,f)))&&f.action===action)&&(f.action==='useful'||f.day===today));
+ if(!exists)next.push({id:item.id,signature,action,day:today,timezone:zone});
+ return next.slice(-2000);
+}
 const labels=TOPIC_DESCRIPTIONS;
 export function selectDaily(p:DailyProfile,topic:IceoSnapshot|null,local:LocalSnapshot|null,previous:DailyEdition|null,feedback:readonly DailyFeedback[],now:number):DailySelection {
  if(!validProfile(p)||!Number.isFinite(now))throw Error('DAILY_PROFILE_INVALID');
