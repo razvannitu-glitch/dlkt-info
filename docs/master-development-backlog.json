@@ -1047,7 +1047,7 @@
       "dependsOn": [],
       "scope": "Maintain the owner-mandated 20-question venture validation protocol and prepare the smallest evidence-backed paid-value experiment; preserve the Bernie DLKT global product and ICEO separation.",
       "acceptance": "Exactly 20 stable questions scored 0–5 with scope and evidence, calculated maturity band, critical vetoes, dated conflicting/unknown evidence, and preregistered pilot limits and denominators. Separate free adoption from actual paid purchase and renewal. No substantial investment based on synthetic evidence; no outreach, live tracking, price, spending, billing or production activation without explicit approval.",
-      "nextAction": "Review the prepared PILOT-01 execution packet, reconcile M-02/E-01/P-02, confirm owner-approved monthly offer, lawful private channel/retention, reviewer and resource feasibility. Obtain explicit recruitment and research approval before any participant contact/data collection. Pilot remains PROPOSED_NOT_STARTED, commercial score 20/100 and vetoes unchanged. No production, telemetry, source or payment activation.",
+      "nextAction": "Review PILOT-01 execution packet and competitive-intelligence substitution test; reconcile existing private profile/ICEO and M-02/E-01/P-02 dependencies. Prepare a bounded offline evidence/decision fixture without new telemetry or features; confirm monthly offer, lawful private channel/retention, reviewer and resource feasibility. Obtain explicit recruitment/research approval before any contact or data collection. Pilot PROPOSED_NOT_STARTED, score 20/100, all vetoes unchanged.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-venture-validation-protocol.md",
@@ -1078,6 +1078,12 @@
           "sha": null,
           "status": "PROPOSED",
           "detail": "Execution packet with pre-start gates, consent and blank diary/review templates, paired comparison, fixed denominators, stop rules and tabletop decision cases. No participants or market evidence; readiness not approved."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-competitive-intelligence-20261128.md",
+          "sha": null,
+          "status": "OBSERVED",
+          "detail": "First-party documentary review of eight substitutes and proposed strong-baseline comparison; no actual usage, paid conversion, runtime competitor test or superiority claim. Q07/Q08/Q09 evidence updated without score inflation."
         }
       ],
       "approval": "none"

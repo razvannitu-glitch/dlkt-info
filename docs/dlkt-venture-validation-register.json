@@ -95,6 +95,11 @@
       "type": "known-release-risk",
       "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46176361325",
       "detail": "Observed canonical public card failures on previous production build. Distinct hosted recovery and independent security certification required."
+    },
+    "competitive20261128": {
+      "type": "first-party-documentary-comparison",
+      "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-competitive-intelligence-20261128.md",
+      "detail": "Eight substitute products/services checked against provider documentation 2026-11-28 (Google News, Google Alerts, Inoreader, Feedly, Visualping, Ground News, ChatGPT, Perplexity). Includes prior-run memory/change comparisons, source transparency, rule-driven monitoring and plan examples; not a runtime benchmark, customer adoption, price validation or proof of feature absence."
     }
   },
   "questions": [
@@ -188,11 +193,12 @@
       "section": "II",
       "question": "How do customers solve the problem today, including doing nothing?",
       "score": 2,
-      "answer": "Official Google News documentation establishes a meaningful existing substitute with personalization and local coverage. Other substitutes and actual switching behavior remain unmeasured.",
+      "answer": "Official Google News documentation establishes a meaningful existing substitute with personalization and local coverage. Other substitutes and actual switching behavior remain unmeasured. 2026-11-28: broader first-party comparison establishes monitoring, RSS automation, source transparency, change detection and recurring AI agents as documented substitutes. Actual customer stack, use, switching and spend remain unmeasured.",
       "evidence": [
-        "competitor"
+        "competitor",
+        "competitive20261128"
       ],
-      "nextTest": "Record each participant's current free/paid substitutes, including manual searches, newsletters and non-consumption; compare observed outcomes.",
+      "nextTest": "Record actual current free/paid substitutes (including already-paid AI agents, manual checking, newsletters and non-consumption); compare ordinary stack without deliberately weakening baseline.",
       "critical": false,
       "scope": "first commercial pilot; not a whole-market verdict"
     },
@@ -202,12 +208,13 @@
       "section": "II",
       "question": "Why choose DLKT over alternatives?",
       "score": 1,
-      "answer": "Hypothesis: discovery beyond known interests plus explainable, source-bound personal impact and delta intelligence is more useful than feed personalization alone.",
+      "answer": "Hypothesis: discovery beyond known interests plus explainable, source-bound personal impact and delta intelligence is more useful than feed personalization alone. 2026-11-28: competitor evidence challenges uniqueness of personalization, alerts, summaries, context, change monitoring and persistent agents. Test the existing one-evolving-situation-card, source-bound applicability/action and low-effort orchestration hypothesis; no observed superiority.",
       "evidence": [
         "vision",
-        "competitor"
+        "competitor",
+        "competitive20261128"
       ],
-      "nextTest": "Blind-judge matched results from existing alternatives and DLKT on relevance, novelty, applicability, trust and time.",
+      "nextTest": "Use PILOT-01 matched-day paired useful discoveries and checking effort, plus source-validity and actual action diagnostics; compare the user's real baseline including strong existing AI alternatives. No inferred competitor feature absence.",
       "critical": false,
       "scope": "first commercial pilot; not a whole-market verdict"
     },
@@ -217,12 +224,13 @@
       "section": "II",
       "question": "What remains if a much larger competitor copies the product?",
       "score": 1,
-      "answer": "Potential assets: reviewed source relationships, reliable provenance, evaluated information graph, user-controlled preferences and feedback. None establishes a durable moat yet.",
+      "answer": "Potential assets: reviewed source relationships, reliable provenance, evaluated information graph, user-controlled preferences and feedback. None establishes a durable moat yet. 2026-11-28: established information providers and AI agents create replication and substitution risk; candidate assets remain unproven, no exclusive rights or defensibility claim.",
       "evidence": [
         "rights",
-        "vision"
+        "vision",
+        "competitive20261128"
       ],
-      "nextTest": "Measure repeatable advantages and identify legitimate partner/distribution access; avoid unsupported exclusivity or proprietary-data claims.",
+      "nextTest": "Measure repeatable user benefit, legitimate reusable evidence and distribution relationships, attributable acquisition/service economics and privacy-safe quality; no lock-in or moat assertion from feature list.",
       "critical": false,
       "scope": "first commercial pilot; not a whole-market verdict"
     },
