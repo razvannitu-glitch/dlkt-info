@@ -1,6 +1,7 @@
 """Read-only CodeQL comparison. Public output is aggregate only."""
 import base64
 import collections
+import difflib
 import gzip
 import hashlib
 import json
@@ -211,7 +212,119 @@ def location_diagnostic(loc, run, reason):
             result['indexedLocation'] = small(artifacts[index].get('location', {}))
     return result
 
-def finding(result, run, root, files, rules):
+QA_SPAN_PATH = 'scripts/qa-browser.mjs'
+
+
+class UnmappedEvidence(Exception):
+    pass
+
+
+def make_qa_span_mapper(base_lines, candidate_lines, base_oid, candidate_oid):
+    """Diagnostic only: map unique, unchanged, contiguous QA source context.
+
+    Keep all other recorded SARIF fields, regions, columns, paths, fingerprints
+    and messages. A missing, changed or ambiguous region cannot qualify.
+    This never changes the strict finding signature or release decision.
+    """
+    require(base_oid != candidate_oid and len(base_lines) <= 10000 and len(candidate_lines) <= 10000)
+    mapping = {}
+    matcher = difflib.SequenceMatcher(None, base_lines, candidate_lines, autojunk=False)
+    for old, new, size in matcher.get_matching_blocks():
+        for offset in range(size):
+            mapping[new + offset] = old + offset
+
+    def unique_window(lines, start, stop):
+        window = lines[start:stop]
+        if not window:
+            return False
+        return sum(lines[i:i + len(window)] == window
+                   for i in range(len(lines) - len(window) + 1)) == 1
+
+    def map_region(region):
+        if not isinstance(region, dict):
+            raise UnmappedEvidence()
+        start = region.get('startLine')
+        end = region.get('endLine', start)
+        if type(start) is not int or type(end) is not int or not 1 <= start <= end <= len(candidate_lines):
+            raise UnmappedEvidence()
+        first, stop = start - 1, end
+        context_first, context_stop = max(0, first - 2), min(len(candidate_lines), stop + 2)
+        old_first = mapping.get(context_first)
+        if old_first is None:
+            raise UnmappedEvidence()
+        old_stop = old_first + context_stop - context_first
+        if any(mapping.get(index) != old_first + index - context_first
+               for index in range(context_first, context_stop)):
+            raise UnmappedEvidence()
+        if (base_lines[old_first:old_stop] != candidate_lines[context_first:context_stop]
+                or not unique_window(base_lines, old_first, old_stop)
+                or not unique_window(candidate_lines, context_first, context_stop)):
+            raise UnmappedEvidence()
+        mapped = dict(region)
+        mapped['startLine'] = mapping[first] + 1
+        if 'endLine' in mapped:
+            mapped['endLine'] = mapping[stop - 1] + 1
+        return mapped
+
+    def signature(evidence):
+        changed = False
+
+        def walk(value):
+            nonlocal changed
+            if isinstance(value, list):
+                return [walk(item) for item in value]
+            if not isinstance(value, dict):
+                return value
+            out = {key: walk(item) for key, item in value.items()}
+            artifact = value.get('artifactLocation')
+            if isinstance(artifact, dict) and artifact.get('path') == QA_SPAN_PATH:
+                if artifact != {'path': QA_SPAN_PATH, 'blob': candidate_oid}:
+                    raise UnmappedEvidence()
+                out['region'] = map_region(value.get('region'))
+                out['artifactLocation'] = {'path': QA_SPAN_PATH, 'blob': base_oid}
+                changed = True
+            return out
+
+        try:
+            mapped = walk(evidence)
+        except UnmappedEvidence:
+            return None
+        return digest(canonical(mapped)) if changed else None
+
+    return signature
+
+
+def qa_mapper_from_checkouts(baseline_root, candidate_root, baseline_files, candidate_files):
+    base_oid = baseline_files.get(QA_SPAN_PATH)
+    candidate_oid = candidate_files.get(QA_SPAN_PATH)
+    if base_oid is None or candidate_oid is None or base_oid == candidate_oid:
+        return None
+
+    def read(root):
+        data = subprocess.check_output(['git', '-C', str(root), 'show', 'HEAD:' + QA_SPAN_PATH],
+                                       stderr=subprocess.DEVNULL)
+        require(0 < len(data) <= 512 * 1024 and b'\x00' not in data)
+        return data.decode('utf-8').split('\n')
+
+    return make_qa_span_mapper(read(baseline_root), read(candidate_root), base_oid, candidate_oid)
+
+
+def count_mapped_diagnostics(base, candidate):
+    remaining = collections.Counter(item['signature'] for item in base if item['signature'] is not None)
+    for item in candidate:
+        if item['comparison'] == 'exact-recorded-evidence-match':
+            remaining[item['signature']] -= 1
+    count = 0
+    for item in candidate:
+        alternate = item.get('unchangedQaSpanSignature')
+        if item['comparison'] == 'unmatched' and alternate is not None and remaining[alternate] > 0:
+            remaining[alternate] -= 1
+            item['diagnosticMappedUnchangedContext'] = True
+            count += 1
+    return count
+
+
+def finding(result, run, root, files, rules, qa_mapper=None):
     rule_id = result.get('ruleId')
     require(isinstance(rule_id, str) and rule_id in rules)
     level = severity(rules[rule_id])
@@ -247,13 +360,15 @@ def finding(result, run, root, files, rules):
     require(isinstance(result.get('locations'), list) and bool(result['locations']))
     primary = points[0]['path'] if points else ''
     signature = digest(canonical(evidence)) if points and not unresolved else None
+    alternate = qa_mapper(evidence) if qa_mapper is not None and signature is not None else None
     return {'rule': rule_id, 'severity': level, 'surface': surface(primary), 'signature': signature,
+            'unchangedQaSpanSignature': alternate,
             'unresolvedLocations': unresolved, 'locations': list({canonical(p): p for p in points}.values())[:64],
             'locationDiagnostics': diagnostics,
             'message': str(result.get('message', {}).get('text', ''))[:800]}
 
 
-def summarize(doc, root, files):
+def summarize(doc, root, files, qa_mapper=None):
     require(doc.get('version') == '2.1.0' and isinstance(doc.get('runs'), list) and doc['runs'])
     items = []
     rules_seen = set()
@@ -267,7 +382,7 @@ def summarize(doc, root, files):
             require(invocation.get('executionSuccessful') is not False)
             require(not any(n.get('level') == 'error' for n in invocation.get('toolExecutionNotifications', [])))
         require(isinstance(run.get('results'), list))
-        items.extend(finding(item, run, root, files, rules) for item in run['results'])
+        items.extend(finding(item, run, root, files, rules, qa_mapper) for item in run['results'])
     return items, rules_seen
 
 
@@ -291,6 +406,31 @@ def counters(items, key, values):
 
 
 def self_test():
+    sample = ['function f(){', '  const a = 1;', '  // unique context', '  run(a);', '  return a;', '}']
+    old_oid, new_oid = '1' * 40, '2' * 40
+    mapper = make_qa_span_mapper(sample, ['// insertion'] + sample, old_oid, new_oid)
+    def evidence(oid, line, column=3):
+        return {'ruleId': 'fixture', 'locations': [{'physicalLocation': {
+            'artifactLocation': {'path': QA_SPAN_PATH, 'blob': oid},
+            'region': {'startLine': line, 'endLine': line, 'startColumn': column}}}]}
+    old_signature = digest(canonical(evidence(old_oid, 4)))
+    require(mapper(evidence(new_oid, 5)) == old_signature)
+    require(mapper(evidence(new_oid, 1)) is None)
+    require(mapper(evidence(new_oid, 5, 4)) != old_signature)
+    changed_lines = ['// insertion'] + sample
+    changed_lines[4] = '  different(a);'
+    require(make_qa_span_mapper(sample, changed_lines, old_oid, new_oid)(evidence(new_oid, 5)) is None)
+    missing = evidence(new_oid, 5)
+    del missing['locations'][0]['physicalLocation']['region']
+    require(mapper(missing) is None)
+    ambiguous = sample + sample
+    require(make_qa_span_mapper(ambiguous, ['// insertion'] + ambiguous, old_oid, new_oid)(evidence(new_oid, 5)) is None)
+    baseline_fixture = [{'signature': old_signature}]
+    candidate_fixture = [{'signature': 'different', 'comparison': 'unmatched', 'unchangedQaSpanSignature': old_signature},
+                         {'signature': 'different2', 'comparison': 'unmatched', 'unchangedQaSpanSignature': old_signature}]
+    require(count_mapped_diagnostics(baseline_fixture, candidate_fixture) == 1)
+    require(candidate_fixture[0]['comparison'] == 'unmatched')
+    print('DLKT_CODEQL_QA_CONTEXT_SELF_TEST_PASS')
     require(validate_git_identity('a' * 40, 'b' * 40, 'a' * 40, 'b' * 40, b'')
             == {'sha': 'a' * 40, 'tree': 'b' * 40})
     for invalid in (
@@ -369,11 +509,13 @@ def main():
     require(baseline_id != candidate_id and baseline_root.resolve() != candidate_root.resolve())
     baseline_files, candidate_files = tracked(baseline_root), tracked(candidate_root)
     base, br = summarize(json.loads((root / 'baseline.sarif').read_text(encoding='utf-8')), baseline_root, baseline_files)
-    candidate, cr = summarize(json.loads((root / 'candidate.sarif').read_text(encoding='utf-8')), candidate_root, candidate_files)
+    qa_mapper = qa_mapper_from_checkouts(baseline_root, candidate_root, baseline_files, candidate_files)
+    candidate, cr = summarize(json.loads((root / 'candidate.sarif').read_text(encoding='utf-8')), candidate_root, candidate_files, qa_mapper)
     require(verified_git_identity(baseline_root, sys.argv[4], sys.argv[5]) == baseline_id)
     require(verified_git_identity(candidate_root, sys.argv[6], sys.argv[7]) == candidate_id)
     require(br == cr)
     matched = compare(base, candidate)
+    mapped_diagnostics = count_mapped_diagnostics(base, candidate)
     report = {'format': 'dlkt-codeql-private-triage-v1',
               'baselineSha': baseline_id['sha'], 'baselineTree': baseline_id['tree'],
               'candidateSha': candidate_id['sha'], 'candidateTree': candidate_id['tree'],
@@ -390,6 +532,8 @@ def main():
     # rule, source path, message, data-flow trace or raw SARIF in public logs.
     aggregate.update({
         'baselineTree': baseline_id['tree'], 'candidateTree': candidate_id['tree'],
+        'unmatchedStrictlyMappedToUniqueUnchangedQaContext': mapped_diagnostics,
+        'qaContextDiagnosticOnly': True,
         'unmatchedSeverity': counters(unresolved, 'severity', LEVELS),
         'unmatchedSurfaces': counters(unresolved, 'surface', SURFACES),
         'unmatchedWithChangedReferencedBlob': sum(

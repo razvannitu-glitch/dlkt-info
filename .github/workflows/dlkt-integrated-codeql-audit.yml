@@ -27,13 +27,13 @@ jobs:
           set -euo pipefail
           test "$(git -C audit-harness rev-parse HEAD)" = "$GITHUB_SHA"
           printf '%s\n' \
-            '055bf39fb34fbb9a48f9466d36c012dd34a6ac44af46af37c58057360c462aa3  audit-harness/.github/audit/dlkt-codeql-compare.py' \
+            'a5adb7f1fd8a806f2d09fb37c149c342a86bd1d2d11bad857756eab3ce0c02a7  audit-harness/.github/audit/dlkt-codeql-compare.py' \
             '49f985590d569e0077d2498f2b0512a6fe5aede255c4a5387481a92450afbed1  audit-harness/.github/audit/dlkt-codeql-recipient.pem' | sha256sum --check
           python3 "audit-harness/.github/audit/dlkt-codeql-compare.py" --self-test
       - name: Checkout immutable release candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: '7c7c0e803cf641e016b20605b34c2c720fbd9fdf'
+          ref: '3f1288862a8b26381d3b247e163841d72c3607f3'
           path: candidate
           persist-credentials: false
       - name: Checkout immutable comparison base
@@ -46,8 +46,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C candidate rev-parse HEAD)" = '7c7c0e803cf641e016b20605b34c2c720fbd9fdf'
-          test "$(git -C candidate rev-parse 'HEAD^{tree}')" = '409c869ea9f3bfac9a6540cf139fc0428a088993'
+          test "$(git -C candidate rev-parse HEAD)" = '3f1288862a8b26381d3b247e163841d72c3607f3'
+          test "$(git -C candidate rev-parse 'HEAD^{tree}')" = '5c087a8a1497472fa32ed4d414b1e3887561cfac'
           test "$(git -C baseline rev-parse HEAD)" = '2005ad5cf04f6ea0f04080eeb66a99f6d895b55d'
           test "$(git -C baseline rev-parse 'HEAD^{tree}')" = '8f74f34fe21d388595f584e319441d648cc760f6'
           test -z "$(git -C candidate status --porcelain)"
@@ -90,4 +90,4 @@ jobs:
           # The raw findings never leave the temporary runner unencrypted.
           python3 "$GITHUB_WORKSPACE/audit-harness/.github/audit/dlkt-codeql-compare.py" "$root" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/audit-harness/.github/audit/dlkt-codeql-recipient.pem" \
             '2005ad5cf04f6ea0f04080eeb66a99f6d895b55d' '8f74f34fe21d388595f584e319441d648cc760f6' \
-            '7c7c0e803cf641e016b20605b34c2c720fbd9fdf' '409c869ea9f3bfac9a6540cf139fc0428a088993'
+            '3f1288862a8b26381d3b247e163841d72c3607f3' '5c087a8a1497472fa32ed4d414b1e3887561cfac'
