@@ -451,6 +451,38 @@ function readerProbe(expected){
    categoryVisible:visible(document.querySelector('#home-news-category')),filtersToggleVisible:visible(document.querySelector('#home-news-options-toggle'))},
   controls:controls.map(node=>({id:node.id||node.className,tag:node.tagName,...rect(node)}))};
 }
+const glanceControlOrder=['glance-city','glance-weather-quick','glance-forex-quick','glance-read','reader-language','reader-theme-toggle'];
+function assertGlanceControlGeometry(controls,width,{requireBoth=false}={}){
+ const observed=controls.filter(control=>glanceControlOrder.includes(control.id));
+ const required=glanceControlOrder.filter(id=>id!=='glance-forex-quick'||requireBoth||observed.some(control=>control.id===id));
+ assert.deepEqual(observed.map(control=>control.id),required,'glance DOM focus order at '+width+'px');
+ for(const control of observed){
+  assert.ok(control.width>=43.5&&control.height>=43.5,'glance target size at '+width+'px: '+JSON.stringify(control));
+  assert.ok(control.left>=-1&&control.right<=width+1,'glance target fits viewport at '+width+'px: '+JSON.stringify(control));
+ }
+ for(let i=1;i<observed.length;i++){
+  const before=observed[i-1],after=observed[i];
+  const overlap=Math.min(before.bottom,after.bottom)-Math.max(before.top,after.top);
+  if(overlap>1)assert.ok(after.left>=before.right-1,'glance reading order must match DOM in the same Romanian row at '+width+'px');
+  else assert.ok(after.top>=before.bottom-1,'glance reading order must match DOM across Romanian rows at '+width+'px');
+ }
+}
+function glanceDualUtilityProbe(){
+ // Layout stress only: the controlled transport does not supply a forex quote.
+ // Expose an invented label synchronously, inspect geometry, then restore exactly.
+ const weather=document.getElementById('glance-weather-quick'),forex=document.getElementById('glance-forex-quick');
+ if(!(weather instanceof HTMLButtonElement)||!(forex instanceof HTMLButtonElement)||weather.hidden)throw Error('DLKT_GLANCE_FIXTURE_WEATHER_MISSING');
+ const saved={hidden:forex.hidden,text:forex.textContent};
+ try{
+  forex.textContent='1 € = 5,1234 RON';forex.hidden=false;
+  const nodes=[...document.querySelectorAll('#glance-city,#glance-weather-quick,#glance-forex-quick,#glance-read,#reader-language,#reader-theme-toggle')];
+  const controls=nodes.filter(node=>!node.hidden&&node.getBoundingClientRect().width>0&&node.getBoundingClientRect().height>0).map(node=>{
+   const r=node.getBoundingClientRect();return {id:node.id,left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};
+  });
+  const utilityTextFits=[weather,forex].every(node=>node.scrollWidth<=node.clientWidth+1&&node.scrollHeight<=node.clientHeight+1);
+  return {scope:'synthetic dual-utility layout only; not a market quote',controls,utilityTextFits,documentWidth:document.documentElement.scrollWidth};
+ }finally{forex.hidden=saved.hidden;forex.textContent=saved.text;}
+}
 function assertReaderGeometry(measured,format,fixture){
  const width=format.width;
  assert.ok(measured.documentWidth<=width+2,'news document overflows at '+width+'px');
@@ -1794,6 +1826,13 @@ async function run(){
    assert.ok(fixture.localRequests>previousLocalRequests,'each page loads the local fixture through the actual API path');
    await evaluate(cdp,'(()=>{window.scrollTo(0,0);return true;})()');
    const news=await measureReader(cdp,fixture);
+   assertGlanceControlGeometry(news.controls,f.width);
+   const dualGlance=await evaluate(cdp,'('+glanceDualUtilityProbe.toString()+')()');
+   assertGlanceControlGeometry(dualGlance.controls,f.width,{requireBoth:true});
+   assert.equal(dualGlance.utilityTextFits,true,'both utility labels fit at '+f.width+'px');
+   assert.ok(dualGlance.documentWidth<=f.width+2,'dual utilities do not overflow the document at '+f.width+'px');
+   const maxGlanceHeight=f.width<=379?174:f.width<=760?124:f.width<=900?118:64;
+   assert.ok(news.layout.glance.height<=maxGlanceHeight,'compact single-signal glance height at '+f.width+'px: '+news.layout.glance.height);
    await emitVisualPreview(cdp,'top',f.width);
    writeFileSync(join(outputDir,'measured-'+f.width+'.json'),JSON.stringify(news,null,2)+'\n',{mode:0o600});
    try{assertReaderGeometry(news,f,fixture);assertReadingLayout(news,f,fixture);if(f.width===440)assertReadingDetails(news,f,{requireFallback:true});}catch(error){
@@ -1834,7 +1873,7 @@ async function run(){
     const actionLocales=[390,1440].includes(f.width)?await verifyActionLocales(cdp,f):null;
     const readingUpdates=[390,1440].includes(f.width)?await verifyReadingUpdates(cdp,f,fixture,'http://'+HOST+':'+binding.port,outputDir):null;
     const ownedExposure=[390,1440].includes(f.width)?await verifyKnowledgeExposure(cdp,f,fixture,'http://'+HOST+':'+binding.port,outputDir):null;
-    observations.push({viewport:f.width,devicePixelRatio:f.dpr??1,visualScale:news.details.visualScale,documentWidth:m.scroll,menuTested:navigation.compact,brandVisible:true,reducedMotion:true,screenshot,cardScreenshot,news,navigation,sourceLanguage,disclosures,night,explore,typography,titleLinks,actionStates,actionLocales,readingUpdates,ownedExposure});
+    observations.push({viewport:f.width,devicePixelRatio:f.dpr??1,visualScale:news.details.visualScale,documentWidth:m.scroll,menuTested:navigation.compact,brandVisible:true,reducedMotion:true,screenshot,cardScreenshot,news,dualGlance,navigation,sourceLanguage,disclosures,night,explore,typography,titleLinks,actionStates,actionLocales,readingUpdates,ownedExposure});
    }catch(error){
     try{
      const failedImage=(await cdp('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})).data;

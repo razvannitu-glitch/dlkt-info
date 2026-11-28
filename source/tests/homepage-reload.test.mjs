@@ -61,3 +61,18 @@ test('compact editorial rail preserves one visible category, period, scope and e
  assert.match(rail,/id="home-news-language-caption" class="news-control-label sr-only"/u);
  assert.match(rail,/id="home-city"[^>]+aria-controls="place-dialog"/u);
 });
+
+test('homepage context, current utilities and reader settings share one logical DOM order',()=>{
+ const html=readFileSync(new URL('../public/iceo.html',import.meta.url),'utf8');
+ const rail=html.slice(html.indexOf('<section id="today-glance"'),html.indexOf('<main class="reader-shell">'));
+ const ids=['glance-date','glance-city','glance-weather-quick','glance-forex-quick','glance-read','reader-language','reader-theme-toggle'];
+ let previous=-1;
+ for(const id of ids){
+  const marker='id="'+id+'"';assert.equal(rail.split(marker).length,2,id);
+  const position=rail.indexOf(marker);assert.ok(position>previous,'logical control order: '+id);previous=position;
+ }
+ assert.match(rail,/id="glance-city"[^>]+aria-controls="place-dialog"/u);
+ assert.match(rail,/id="glance-weather-quick"[^>]+aria-controls="glance-detail"/u);
+ assert.match(rail,/id="glance-forex-quick"[^>]+aria-controls="glance-detail"/u);
+ assert.match(rail,/id="glance-read"[^>]+aria-controls="glance-list"/u);
+});
