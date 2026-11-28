@@ -606,7 +606,7 @@ html:is([data-reader-theme=prism],[data-reader-theme=night]) #entry-options>summ
  #today-glance .glance-heading:has(#glance-weather-quick:not([hidden])):has(#glance-forex-quick:not([hidden])){
   grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);grid-template-areas:'date city' 'utilities utilities' 'actions actions'
  }
- #today-glance .glance-heading:has(#glance-weather-quick:not([hidden])):has(#glance-forex-quick:not([hidden])) .glance-actions{justify-content:flex-start}
+ #today-glance .glance-heading:has(#glance-weather-quick:not([hidden])):has(#glance-forex-quick:not([hidden])) .glance-actions{justify-self:stretch;justify-content:flex-start}
 }
 @media(max-width:379px){
  #today-glance .glance-heading{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);grid-template-areas:'date city' 'utilities utilities' 'actions actions';row-gap:4px}
