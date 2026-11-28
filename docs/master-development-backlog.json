@@ -1047,7 +1047,7 @@
       "dependsOn": [],
       "scope": "Maintain the owner-mandated 20-question venture validation protocol and prepare the smallest evidence-backed paid-value experiment; preserve the Bernie DLKT global product and ICEO separation.",
       "acceptance": "Exactly 20 stable questions scored 0–5 with scope and evidence, calculated maturity band, critical vetoes, dated conflicting/unknown evidence, and preregistered pilot limits and denominators. Separate free adoption from actual paid purchase and renewal. No substantial investment based on synthetic evidence; no outreach, live tracking, price, spending, billing or production activation without explicit approval.",
-      "nextAction": "Review actual offline acceptance-oracle excerpt receipt; run exact-module Node harness and integrated grouped-publication correction reproduction before any claimed proof of superiority. F05 helper-level mismatch must not be hidden; reconcile intended Not today/material change semantics with P-01 before isolated correction. Real Companion materiality/applicability remain unmeasured. Keep PILOT-01 proposed/not started, score 20/100; confirm approved offer, data handling, reviewer and resource feasibility. No production/source/payment/telemetry changes.",
+      "nextAction": "F05 reproduced on the exact #116 public module tree (baseline 159/160 packaging tests, one F05 failure). Candidate 32f0584 uses versioned known-member dismissal metadata; finish canonical generated verification 46186284650, import only verified output, exact-tree CI and independent review before integration. Preserve release HOLD. Then examine actual reviewed source-bound actionability/applicability with explicit unknowns. Keep PILOT-01 proposed/not started and score 20/100; no production/source/payment/telemetry changes.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-venture-validation-protocol.md",
@@ -1090,6 +1090,24 @@
           "sha": null,
           "status": "OBSERVED",
           "detail": "Exact source-matched pure excerpt execution: 23/24 synthetic oracle checks; 1 mismatch, F05 grouped feedback/material correction. Full application/competitor runtime, independent review and user outcomes not tested. Reproducible harness prepared, not run in Node/CI."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46186091463/job/141106197781",
+          "sha": "5e89edb7e43cda51671376a617e84abf08efc69d",
+          "status": "OBSERVED",
+          "detail": "Full selectDaily baseline: 159/160 packaging tests, only F05 failed (expected 1 visible corrected grouped card, actual 0); unchanged/additional coverage control passed."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46186284650/job/141106811785",
+          "sha": "32f0584c2f3b7e967a0f82ca89fbcadd0a5936ba",
+          "status": "DRAFT",
+          "detail": "Isolated candidate strict TS compilation and generated reader assets/manifest/pin steps passed; full generated verification in progress. No final acceptance or production change."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-material-change-intelligence-20261128.md",
+          "sha": null,
+          "status": "OBSERVED",
+          "detail": "Scoped reproduction, candidate semantics, legacy and resource limits, pending exact-tree gates."
         }
       ],
       "approval": "none"
