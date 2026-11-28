@@ -269,12 +269,15 @@ test('the bounded reading stops at one corpus limit and only an explicit reset d
  assert.equal(requests.length,before+1);assert.equal(requests.at(-1).init.cache,'no-store');
 });
 
-test('all-sources location copy names the context country without describing the whole feed as national',()=>{
+test('compact context names the country and edition coverage without repeating the separate original-language status',()=>{
  const source=browserSource(),start=source.indexOf("required('#home-location').textContent ="),end=source.indexOf('const discoveryDelay',start);assert.ok(start>=0&&end>start);
  const label={textContent:''},environment={server:{page:{}},coverage:{national:20},editionCountry:'Romania',nationalLabel:'surse nationale',internationalLabel:'surse internationale',
   newsSourceScope:'all',originalSourcesLabel:'Toate sursele · limbi originale',language:'ro',languageLabel:()=> 'romana',required:()=>label};
- runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania · Toate sursele · limbi originale');
- environment.newsSourceScope='edition';runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania · surse nationale · romana');
+ runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania');
+ environment.newsSourceScope='edition';runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania · surse nationale');
+ environment.coverage.national=0;runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania · surse internationale');
+ const labelStart=source.indexOf("required('#home-news-language-label').textContent"),labelEnd=source.indexOf('const sourceScopeButton',labelStart);assert.ok(labelStart>=0&&labelEnd>labelStart);
+ environment.newsSourceScope='all';runInNewContext(source.slice(labelStart,labelEnd),environment);assert.equal(label.textContent,'Toate sursele · limbi originale');
 });
 
 test('the public continuation mirror matches the compiled controller exactly',()=>{

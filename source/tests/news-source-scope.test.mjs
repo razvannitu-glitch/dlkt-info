@@ -85,7 +85,7 @@ test('the real home source control starts all, preserves the chosen interface la
  context.renderDiscovery=()=>{renders++;runInNewContext(labels,context);};
  runInNewContext(handlers,context);context.renderDiscovery();
  assert.equal(nodes.get('#home-news-language-label').textContent,'Toate sursele · limbi originale');
- assert.equal(nodes.get('#home-news-source-scope').textContent,'Surse in romana');assert.equal(nodes.get('#home-news-english').hidden,false);assert.equal(nodes.get('#home-news-english').lang,'ro');
+ assert.equal(nodes.get('#home-news-source-scope').textContent,'Surse in romana');assert.equal(nodes.get('#home-news-english').hidden,false);assert.equal(nodes.get('#home-news-english').lang,'ro');assert.equal(nodes.get('#home-news-english').textContent,'Editie EN');assert.equal(nodes.get('#home-news-english').attributes['aria-label'],'Interfata si surse in engleza');
  listeners.get('#home-news-source-scope:click')();
  assert.equal(context.newsSourceScope,'edition');assert.equal(context.language,'ro');
  assert.equal(nodes.get('#home-news-language-label').textContent,'romana');assert.equal(nodes.get('#home-news-source-scope').textContent,'Toate limbile');

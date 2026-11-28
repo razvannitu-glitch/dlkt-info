@@ -1238,7 +1238,9 @@ function renderDiscovery() {
         pruneInsights();
         return;
     }
-    const anchors = [...target.querySelectorAll('article')].flatMap(node => { const rect = node.getBoundingClientRect(); return rect.top < innerHeight && rect.bottom > 0 ? [{ node, top: rect.top }] : []; });
+    // At the top, late local data must not move the reader to a previously visible card.
+    // Preserve a visible reading anchor only when the viewport is already scrolled.
+    const anchors = window.scrollY > 1 ? [...target.querySelectorAll('article')].flatMap(node => { const rect = node.getBoundingClientRect(); return rect.top < innerHeight && rect.bottom > 0 ? [{ node, top: rect.top }] : []; }) : [];
     const now = Date.now();
     const localNeedsCheck = contextualLocalState === 'unavailable' || contextualLocal !== null && now - Date.parse(contextualLocal.checkedAt) >= 300_000;
     if (contextualCity && contextualLocalState !== 'loading' && localNeedsCheck && document.visibilityState === 'visible' && now - lastLocalLanguageRefresh >= 120_000) {
@@ -1293,7 +1295,7 @@ function renderDiscovery() {
     const allSourcesLabel = language === 'ro' ? 'Toate sursele' : language === 'it' ? 'Tutte le fonti' : 'All sources';
     const originalSourcesLabel = language === 'ro' ? 'Toate sursele · limbi originale' : language === 'it' ? 'Tutte le fonti · lingue originali' : 'All sources · original languages';
     required('#home-location').textContent = server.page && coverage
-        ? [editionCountry, ...(newsSourceScope === 'all' ? [originalSourcesLabel] : [coverage.national > 0 ? nationalLabel : internationalLabel, languageLabel(language)])].filter(Boolean).join(' · ')
+        ? [editionCountry, ...(newsSourceScope === 'all' ? [] : [coverage.national > 0 ? nationalLabel : internationalLabel])].filter(Boolean).join(' · ')
         : contextualCity ? `${contextualCity.name} · ${countryLabel(contextualCity.countryCode, contextualCity.country)}${contextualLocation === 'estimated' ? ' · approximate' : ''}`
             : contextualLocationPending ? tr('lookupLoading') : tr('chooseCity');
     const discoveryDelay = nextDailyEditionDelay(today, now), returnDelay = checkpoint ? nextReturnDelay(snapshot, selectReturnBrief(checkpoint, null, now, false).topics, now) : null;
@@ -1311,6 +1313,7 @@ function renderDiscovery() {
     sourceScopeButton.textContent = newsSourceScope === 'edition' ? (language === 'ro' ? 'Toate limbile' : language === 'it' ? 'Tutte le lingue' : 'All languages') : language === 'ro' ? `Surse in ${languageLabel(language)}` : language === 'it' ? `Fonti in ${languageLabel(language)}` : `Sources in ${languageLabel(language)}`;
     sourceScopeButton.dataset.sourceScope = newsSourceScope;
     const englishButton = required('#home-news-english');
+    englishButton.textContent = language === 'ro' ? 'Editie EN' : language === 'it' ? 'Edizione EN' : 'English edition';
     englishButton.hidden = newsSourceScope === 'edition' && language === 'en';
     englishButton.setAttribute('aria-label', language === 'ro' ? 'Interfata si surse in engleza' : language === 'it' ? 'Interfaccia e fonti in inglese' : 'Switch interface and sources to English');
     englishButton.lang = language === 'ro' ? 'ro' : language === 'it' ? 'it' : 'en';
@@ -1563,7 +1566,7 @@ function renderDiscovery() {
     editionDetails.hidden = loadingPhase !== 'hidden';
     const editionSummary = editionDetails.querySelector('summary');
     if (editionSummary)
-        editionSummary.textContent = language === 'ro' ? 'Despre editie' : 'About this edition';
+        editionSummary.textContent = language === 'ro' ? 'Despre editie' : language === 'it' ? "Informazioni sull'edizione" : 'About this edition';
     const detailCopy = required('#discovery-details-copy');
     const locationDetail = contextualCity ? ` City: ${contextualCity.name}, ${contextualCity.country}. ${contextualLocation === 'estimated' ? 'Approximate city from your connection; no precise location is known.' : contextualLocation === 'saved' ? 'Using your saved city.' : 'Chosen for this visit.'}` : '';
     if (detailCopy.textContent !== noteText + locationDetail)
