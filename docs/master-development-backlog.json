@@ -574,7 +574,7 @@
       "dependsOn": [],
       "scope": "Audit actual reader behavior, accessibility and existing design contract.",
       "acceptance": "Check keyboard/focus, small screen layout, scrolling, loading/error states, canonical distribution and locale retention; preserve visual identity unless specifically approved.",
-      "nextAction": "Current single standalone candidate #124 exact head ce28cef9bfe5eeb26b01893e086501fd75104d8b on main 2005ad5c. Exact committed 2807/2807, 15/15 static, seven-width offline Chromium and actual refresh PASS; strict exact CodeQL 21 baseline to zero candidate findings; ordinary independent review PASS. Native Safari 27.2/macOS at 1440: initial composite settlement failure with insufficient detail; two subsequent executions on unchanged application passed, including three distinct genuine reloads (1377/2755/2066→0) and 60/60 subsequent snapshots. No new code change warranted from these results. Distinct dedicated security review remains null despite documented request; do not re-trigger same ineffective command or relabel ordinary review. Current production alias and exact rollback candidate metadata confirmed, same current Owner identity performed earlier rollback via ChatGPT. Historical access is not a present permission test; direct rollback inventory previously 403. No current project-specific schedule readback through available connector; native Schedules can target nonproduction and static schedules may remain active. Empty runtime logs are insufficient evidence. Next actionable dependency is owner-level schedule/data isolation and recovery authorization, and dedicated review/explicit release decision. Preserve exact candidate; no further duplicate audits or new functionality without concrete defect.",
+      "nextAction": "Current single standalone candidate #124 exact head ce28cef9bfe5eeb26b01893e086501fd75104d8b on main 2005ad5c. Exact committed 2807/2807, 15/15 static, seven-width offline Chromium and actual refresh PASS; strict exact CodeQL 21 baseline to zero candidate findings; ordinary independent review PASS. Native Safari 27.2/macOS at 1440: initial composite settlement failure with insufficient detail; two subsequent executions on unchanged application passed, including three distinct genuine reloads (1377/2755/2066→0) and 60/60 subsequent snapshots. No new code change warranted from these results. Distinct dedicated security review remains null despite documented request; do not re-trigger same ineffective command or relabel ordinary review. Current production alias and exact rollback candidate metadata confirmed, same current Owner identity performed earlier rollback via ChatGPT. Historical access is not a present permission test; direct rollback inventory previously 403. No current project-specific schedule readback through available connector; native Schedules can target nonproduction and static schedules may remain active. Empty runtime logs are insufficient evidence. Next actionable dependency is owner-level schedule/data isolation and recovery authorization, and dedicated review/explicit release decision. Preserve exact candidate; no further duplicate audits or new functionality without concrete defect. The standalone PR live monitor passes only the existing public homepage and anonymous boundary, not the protected candidate or canonical knowledge gate.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292352",
@@ -929,6 +929,12 @@
           "sha": "ce28cef9bfe5eeb26b01893e086501fd75104d8b",
           "status": "PASS",
           "detail": "Exact unchanged application; native Safari 27.2/macOS 1440px, three distinct genuine reload positions 1377/2755/2066→0, 60/60 settlement observations, max scroll 0, locale/city/source scope retained, dual utilities fit. No test-side reset after refresh. Controlled loopback; no iOS/hosted proof. Initial unexplained failure remains historical residual risk."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46197902709/job/141143201930",
+          "sha": "ce28cef9bfe5eeb26b01893e086501fd75104d8b",
+          "status": "OBSERVED",
+          "detail": "Reconciled the #124 PR-associated live monitor log: four anonymous public homepage widths passed, 21 cards each and no mutating first-party requests; the target was www.dlkt.ee, not the candidate (current public alias still main 2005ad5c). No refresh-on-candidate, native iOS or exact hosted artifact acceptance; no direct NSW canonical probe in standalone workflow. Distinguish narrower baseline health from release acceptance."
         }
       ],
       "approval": "none"
@@ -1064,7 +1070,7 @@
       "dependsOn": [],
       "scope": "Audit viral card sharing recovery and distribution contracts.",
       "acceptance": "Verify exact canonical identity, expiry, visible attribution, privacy-preserving links and fallback. Offline acceptance is not hosted recovery.",
-      "nextAction": "Exact #116 offline knowledge distribution checks are reconciled; do not duplicate share implementation. Eight layouts and twelve controlled checks passed including visible credit/content, exact expiry/timer/restoration, fallback copy denial, admission/digest and expired reference denial. Hosted NSW direct HTTP gate remains FAIL on old public production (not candidate). Remaining F-05: protected exact-candidate canonical routes and metadata, authorized distribution fallback and expiry, anonymous access and no private data in shared links. No publication or tracking activation.",
+      "nextAction": "Exact #116 offline knowledge distribution checks are reconciled; do not duplicate share implementation. Eight layouts and twelve controlled checks passed including visible credit/content, exact expiry/timer/restoration, fallback copy denial, admission/digest and expired reference denial. Hosted NSW direct HTTP gate remains FAIL on old public production (not candidate). Remaining F-05: protected exact-candidate canonical routes and metadata, authorized distribution fallback and expiry, anonymous access and no private data in shared links. No publication or tracking activation. Do not interpret the standalone #124 live monitor's success as NSW recovery: it does not run the integrated canonical-route probe.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/101",
@@ -1086,6 +1092,12 @@
           "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
           "status": "FAIL",
           "detail": "Direct public knowledge HTTP job failed exact NSW route step; public reader browser failed on old production. Anonymous account fixture and live boundary ran successfully. No candidate hosted validation."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46197902709/job/141143201930",
+          "sha": "ce28cef9bfe5eeb26b01893e086501fd75104d8b",
+          "status": "OBSERVED",
+          "detail": "The #124 standalone live monitor success is not a canonical NSW recovery: exact workflow at ce28cef9 contains only the anonymous-public-reader job and has no direct public knowledge HTTP probe or exact expected commit/manifest recovery input. The integrated ab84af3 workflow has these gates and prior live NSW failure. Preserve unresolved hosted distribution evidence; no new publication or activation."
         }
       ],
       "approval": "none"
@@ -1265,7 +1277,7 @@
       "dependsOn": [],
       "scope": "Map operating health and independent monitoring.",
       "acceptance": "Measure actual observable scheduler/refresh continuity, errors and public readbacks; distinguish skipped monitors, missing evidence and real incidents; no production writes.",
-      "nextAction": "Reconfirmed latest integrated public freshness watch 46176361210 passed and distinct public reader monitor 46176361325 failed on current old production alias; these are discrete observations, not proof of continuous cadence. Attempted historical workflow-run enumeration via connector was unsupported (HTTP 400). Use allowed recent-run listing/read-only monitor logs for continuity; do not infer missing intervals or availability.",
+      "nextAction": "Reconfirmed latest integrated public freshness watch 46176361210 passed and distinct public reader monitor 46176361325 failed on current old production alias; these are discrete observations, not proof of continuous cadence. Attempted historical workflow-run enumeration via connector was unsupported (HTTP 400). Use allowed recent-run listing/read-only monitor logs for continuity; do not infer missing intervals or availability. Preserve separate homepage and knowledge-route monitoring scopes. The newer standalone public homepage/anonymous boundary observation passed; direct NSW and continuous cadence remain unverified. Do not waive integrated direct knowledge gates.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292394",
@@ -1283,6 +1295,12 @@
           "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
           "status": "FAIL",
           "detail": "Distinct public reader monitor remains failure on old active production revision; no proof of recovery."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46197902709/job/141143201930",
+          "sha": "ce28cef9bfe5eeb26b01893e086501fd75104d8b",
+          "status": "OBSERVED",
+          "detail": "2026-11-28 22:41Z public homepage monitor on #124 test harness passed 4/4 viewports (320/390/768/1440), 21 cards and 20 source links each, zero mutating first-party requests; 8/8 anonymous fixtures and 20/20 live anonymous HTTP checks passed. Current official alias independently resolves to READY main 2005ad5c. This is a discrete public baseline observation, not hosted candidate proof or continuous uptime. The standalone workflow lacks the direct NSW knowledge job and integrated monitor recovery mode; cannot compare overall green status to the integrated failure as a recovery."
         }
       ],
       "approval": "none"
