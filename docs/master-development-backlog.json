@@ -563,11 +563,11 @@
       "id": "X-01",
       "track": "X",
       "priority": 1,
-      "state": "READY",
+      "state": "IN_PROGRESS",
       "dependsOn": [],
       "scope": "Audit actual reader behavior, accessibility and existing design contract.",
       "acceptance": "Check keyboard/focus, small screen layout, scrolling, loading/error states, canonical distribution and locale retention; preserve visual identity unless specifically approved.",
-      "nextAction": "Exact #116 offline Chromium report confirms seven widths (320/360/390/430/440/768/1440), no horizontal overflow, keyboard navigation, reduced motion, source/disclosure controls, saved navigation and measured reload at 390/1440 with retained locale. No repeat implementation. Remaining acceptance: manual visual and assistive-technology review, browser/device diversity (especially physical Safari zoom/text autosizing), and protected hosted interaction/error states under F-05. Programmatic layout and fixture results do not prove full accessibility or production reliability.",
+      "nextAction": "Owner priority 28 Nov: compact circled homepage control area and ensure plain reload returns to top. Both live aliases at 2005ad5c lack existing early reload guard; #116 includes it. Authored isolated bf667d13 consolidates controls/context, preserves visible source scope and existing behavior, adds legacy navigation timing fallback and geometry/regression tests. Generator 46187864265 in progress; ordinary pre-generation CI correctly failed stale pin. Complete verified generated import, exact committed CI, Chromium, ordinary independent review and authorized Safari verification. Preserve prior #116 acceptance evidence, other X-01 gaps and release HOLD; prioritize before Actionability continuation. No production change.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292352",
@@ -580,6 +580,18 @@
           "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
           "status": "OBSERVED",
           "detail": "OFFLINE_BROWSER_PASS; document widths 320/360/390/430/440/753/1425 respectively; actual packaged reader and controlled transport. Reload assertions at 390/1440, keyboard and reduced motion. Report explicitly excludes manual visual review, physical Safari zoom, hosted account isolation and actual publisher availability."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/commit/bf667d13b48287e1fbf2c6d24784660a900af5eb",
+          "sha": "bf667d13b48287e1fbf2c6d24784660a900af5eb",
+          "status": "DRAFT",
+          "detail": "Owner-requested compact controls and reload preservation, seven-path authored candidate; full verification not yet complete."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46187864265/job/141111723853",
+          "sha": "bf667d13b48287e1fbf2c6d24784660a900af5eb",
+          "status": "IN_PROGRESS",
+          "detail": "Strict TypeScript and generated modules/manifest/pin succeeded at observation; full generated verification pending."
         }
       ],
       "approval": "none"
