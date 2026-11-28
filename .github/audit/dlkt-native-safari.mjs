@@ -99,27 +99,38 @@ async function main(){
   qa.assertGlanceControlGeometry(dual.controls,initial.width,{requireBoth:true});
   assert.equal(dual.utilityTextFits,true);
   assert.ok(dual.documentWidth<=initial.width+2);
-  // Test-side scrolling is only allowed before the genuine refresh command.
-  await evaluate("(()=>{window.scrollTo(0,document.documentElement.scrollHeight);return true;})()");
-  await pause(400);
-  const before=await state();
-  assert.ok(populated(before)&&before.scroll>100,'genuinely populated and scrolled document');
-  await webdriver('POST',session+'/refresh',{});
-  const after=await waitPopulated(before);
-  console.log('DLKT_NATIVE_SAFARI_RELOAD_OBSERVATION '+JSON.stringify({before,after}));
-  assert.equal(after.href,before.href);
-  assert.equal(after.navigation,'reload','native refresh navigation');
-  assert.ok(after.scroll<=1,'refresh starts at top without test-side reset');
-  const observations=[];
-  for(let i=0;i<10;i++){
-   await pause(150);
-   const settled=await state();
-   const detail=await evaluate("(()=>({restoration:history.scrollRestoration,activeElement:document.activeElement?.id??'',height:document.documentElement.scrollHeight,viewport:innerHeight}))()");
-   observations.push({sample:i+1,state:settled,detail,populated:populated(settled),sameDocument:settled.timeOrigin===after.timeOrigin,sameURL:settled.href===before.href,top:settled.scroll<=1});
+  // Three real reloads from different reading positions. Never reset scroll
+  // after the refresh; preserve the original ten-sample acceptance test.
+  const cases=[
+   {name:'middle',fraction:0.5},
+   {name:'bottom',fraction:1},
+   {name:'late-middle',fraction:0.75}
+  ];
+  const results=[];
+  for(const item of cases){
+   await evaluate('(()=>{window.scrollTo(0,Math.floor((document.documentElement.scrollHeight-innerHeight)*'+item.fraction+'));return true;})()');
+   await pause(400);
+   const before=await state();
+   assert.ok(populated(before)&&before.scroll>100,'genuinely populated and scrolled document: '+item.name);
+   await webdriver('POST',session+'/refresh',{});
+   const after=await waitPopulated(before);
+   console.log('DLKT_NATIVE_SAFARI_RELOAD_OBSERVATION '+JSON.stringify({case:item.name,before,after}));
+   assert.equal(after.href,before.href);
+   assert.equal(after.navigation,'reload','native refresh navigation');
+   assert.ok(after.scroll<=1,'refresh starts at top without test-side reset');
+   const observations=[];
+   // Use one state snapshot at each observation. Extra diagnostics cannot
+   // introduce a second asynchronous observation gap within the snapshot.
+   for(let i=0;i<20;i++){
+    await pause(150);
+    const settled=await state();
+    observations.push({sample:i+1,state:settled,populated:populated(settled),sameDocument:settled.timeOrigin===after.timeOrigin,sameURL:settled.href===before.href,top:settled.scroll<=1});
+   }
+   console.log('DLKT_NATIVE_SAFARI_SETTLEMENT '+JSON.stringify({case:item.name,observations}));
+   assert.ok(observations.every(o=>o.populated&&o.sameDocument&&o.sameURL&&o.top),'refresh remains at top after content settles: '+item.name);
+   results.push({case:item.name,beforeScroll:before.scroll,afterScroll:after.scroll,settledScroll:observations.at(-1).state.scroll,observations:observations.length,locale:after.locale,city:after.city,sourceScope:after.scope});
   }
-  console.log('DLKT_NATIVE_SAFARI_SETTLEMENT '+JSON.stringify(observations));
-  assert.ok(observations.every(o=>o.populated&&o.sameDocument&&o.sameURL&&o.top),'refresh remains at top after content settles');
-  console.log('DLKT_NATIVE_SAFARI_PASS '+JSON.stringify({browser:'safari',version:opened.capabilities.browserVersion,platform:'macOS',scope:'native desktop Safari, loopback controlled data only; not iOS or hosted',width:initial.width,glanceHeight:measured.layout.glance.height,toolbarHeight:measured.layout.toolbar.height,dualUtilitiesFit:true,beforeScroll:before.scroll,afterScroll:after.scroll,settledScroll:(await state()).scroll,locale:after.locale,city:after.city,sourceScope:after.scope}));
+  console.log('DLKT_NATIVE_SAFARI_PASS '+JSON.stringify({browser:'safari',version:opened.capabilities.browserVersion,platform:'macOS',scope:'native desktop Safari, loopback controlled data only; not iOS or hosted',width:initial.width,glanceHeight:measured.layout.glance.height,toolbarHeight:measured.layout.toolbar.height,dualUtilitiesFit:true,results}));
  }finally{
   try{if(session!==null)await webdriver('DELETE',session);}catch{/* ephemeral runner cleans up native driver */}
   if(driver&&driver.exitCode===null)driver.kill('SIGTERM');
