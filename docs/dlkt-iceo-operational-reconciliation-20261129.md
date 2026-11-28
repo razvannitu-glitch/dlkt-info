@@ -1,0 +1,31 @@
+# ICEO operational reconciliation — 29 November 2026
+
+Scope: read-only production observation, exact public deployment 2005ad5cf04f6ea0f04080eeb66a99f6d895b55d. Standalone homepage candidate ce28cef9bfe5eeb26b01893e086501fd75104d8b remains unchanged, draft and unpublished. This record is not a security clearance, an authorization for a deployment, or a representation of continuous availability.
+
+## Evidence and distinctions
+
+The owner-provided production Schedules screen at 01:01:17 Europe/Bucharest (23:01:17 UTC on 28 November) displayed one static active ICEO schedule, every two minutes, one-minute jitter, 360 runs, 3.3% error rate and 17-second average duration over its selected last-12-hours view. A failed HTTP 503 execution at 00:50:21 local targeted the current production deployment's refresh endpoint. The same schedule subsequently completed repeatedly. The owner UI exposes Disable and Instant Rollback controls; neither operation was performed, and neither control proves current successful action permission or isolation on a future staged production deployment.
+
+Vercel runtime logs were queried only for the exact existing production deployment and the interval 2026-11-28 22:49:45Z to 22:51:15Z. One matching warning at 22:50:42.568Z was recorded:
+
+`DLKT_ICEO_REFRESH_PHASE_FAILED snapshot-readback CONTINUOUS_READBACK_FAILED`
+
+The production Supabase reference was independently matched to the SHA-256 reference attested in the exact deployed `lib/production-attestation.mjs`, rather than the separate integration project. A bounded SELECT, with no snapshot contents, credentials, personal records or writer operations, returned the scheduled run starting at 22:50:21.305397Z as `succeeded`, with a recorded digest and finish at 22:50:42.255142Z. The five other recorded scheduled runs in the surrounding bounded query were likewise succeeded with a digest. The failure at HTTP level thus occurred after a durable success record for the time-correlated execution. This does not establish that each downstream public client observed that revision. It does not identify which readback predicate rejected the result.
+
+In the twelve-hour interval 2026-11-28 11:01:17Z through 23:01:17Z (exclusive), the durable ledger query returned 360 scheduled claims: 358 succeeded with recorded digests, one failed without a digest, and one expired without a digest. Dashboard HTTP executions and durable claims are different measurements; they can differ through busy/duplicate/unclaimed requests and acknowledgement failures. The counts and time window are comparable evidence, not an exact execution-ID join of every record. Do not assign all dashboard failures to the single observed post-commit readback mismatch.
+
+A separate bounded SELECT on the singleton state returned a committed snapshot, revision 4978, last scheduled success 2026-11-28 23:26:52.462168Z, 52 seconds before the database observation, with no retry timestamp. This is point-in-time freshness of the durable snapshot, not validation of individual source accuracy, browser rendering, or all geographic editions.
+
+## Source and failure interpretation
+
+The exact LIVE `source/api/iceo-refresh.ts` (blob d06a584b5362c22e86034b13e90800c84d1aaf1d) maps a thrown refresh failure to HTTP 503 and Retry-After 60; it intentionally does not expose upstream failure details publicly.
+
+The exact `source/src/iceo/daily-cache.ts` (blob 9a11069c338ed67b74b34bd8711ea97aef42a0f9), lines 335–358, has two paths capable of throwing CONTINUOUS_READBACK_FAILED. In typed unavailable publication acknowledgement recovery it requires the exact digest/generation, ready state, no retry time, a database refresh time at least as recent as the run start, and, for scheduled triggers, a matching database scheduled-success timestamp. In ordinary publication confirmation it requires the acknowledged digest and nonregressing confirmed revision, and the same digest when revisions match. The existing code also requires exact corpus epoch/digest/revision/generation readback before emitting a persisted success receipt. These are integrity gates, not dispensable availability checks.
+
+The observed warning is consistent with either branch's readback predicate failing after the database recorded success. The logs do not establish which predicate failed, why it failed, whether an acknowledgement was lost, or whether the committed corpus readback was available. No database or application defect beyond this observed discrepancy is asserted. Existing tests in `source/tests/continuous-refresh.test.mjs` and `source/tests/news-corpus-integration.test.mjs` cover rejection of mismatched/old/newer/nonready snapshots, timestamp mismatch, corpus binding, lost acknowledgement reconciliation without repeated publication, and redaction. Source inspection is not a newly executed test.
+
+## Next bounded engineering step
+
+Keep the homepage candidate frozen. Establish a separate incident-level evidence contract: distinguish HTTP acknowledgement, durable publish outcome, confirmed snapshot identity, confirmed corpus identity, and public-reader freshness. In a separate reviewed QA branch only after the release/operational gate is cleared, add bounded non-sensitive diagnostic reason labels for the exact existing predicate failures (not raw digests, data, URLs, credential material, or stacks); add fixture assertions that each label corresponds to one existing rejection and that no success is reported without the full snapshot/corpus checks. Reproduce a relevant mismatch using actual permitted evidence before altering publication semantics. Do not retry publication, weaken fence/lease/digest/epoch checks, suppress 503, increase the schedule frequency, or convert database success alone into a successful HTTP receipt.
+
+No new Vercel build, sandbox, schedule invocation, production write, deployment, promotion, rollback or account-setting change was initiated in this cycle. The running named-sandbox inventory for this project returned zero entries in its scoped view; that is not a team-wide usage audit. The current billing charge export exceeded the provider response size limit, so no complete project cost attribution was established. Avoid further unapproved paid infrastructure activity; reconcile billing and authorized recovery/scheduler isolation before release.
