@@ -7,7 +7,9 @@
   const topTarget=()=>location.hash===''||location.hash==='#top';
   if(!['/','/index.html','/iceo.html'].includes(location.pathname)||!topTarget())return;
   const navigation=performance?.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming|undefined;
-  if(navigation?.type!=='reload')return;
+  // Older WebKit navigation timing may expose only the legacy numeric type.
+  const reloading=navigation===undefined?performance?.navigation?.type===1:navigation.type==='reload';
+  if(!reloading)return;
   let previous:ScrollRestoration|undefined;
   try{
     if('scrollRestoration' in history){previous=history.scrollRestoration;history.scrollRestoration='manual';}

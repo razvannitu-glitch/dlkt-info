@@ -4,11 +4,11 @@ import {readFileSync} from 'node:fs';
 import {Script} from 'node:vm';
 const compiled=readFileSync(new URL('../.build/src/entry/reload.js',import.meta.url),'utf8').replace(/^export \{\};\r?\n?/gmu,'');
 const script=new Script(compiled,{filename:'entry-reload.js'});
-function harness({type='reload',hash='',pathname='/',restoration='auto'}={}){
+function harness({type='reload',hash='',pathname='/',restoration='auto',legacyOnly=false,legacyType=0}={}){
  const window=new EventTarget(),document=new EventTarget(),frames=new Map();
  let scroll=900,id=0,calls=0;
  Object.assign(window,{location:{hash,pathname},history:{scrollRestoration:restoration},
-  performance:{getEntriesByType:name=>name==='navigation'?[{type}]:[]},
+  performance:{...(legacyOnly?{}:{getEntriesByType:name=>name==='navigation'?[{type}]:[]}),navigation:{type:legacyType}},
   scrollTo(options){assert.equal(options.top,0);assert.equal(options.left,0);assert.equal(options.behavior,'instant');scroll=0;calls++;},
   requestAnimationFrame(fn){frames.set(++id,fn);return id;},cancelAnimationFrame(n){frames.delete(n);}});
  script.runInNewContext({window,document});
@@ -42,4 +42,22 @@ test('homepage loads the independent synchronous guard before CSS; no styling or
  const html=readFileSync(new URL('../public/iceo.html',import.meta.url),'utf8');
  const tag='<script src="/entry-reload.js"></script>';assert.equal(html.split(tag).length,2);
  assert.ok(html.indexOf(tag)<html.indexOf('rel="stylesheet"'));
+});
+
+test('legacy navigation timing supports reload without overriding modern history navigation',()=>{
+ const old=harness({legacyOnly:true,legacyType:1});assert.equal(old.scroll,0);
+ for(const legacyType of [0,2,255]){const h=harness({legacyOnly:true,legacyType});assert.equal(h.calls,0);}
+ const modern=harness({type:'back_forward',legacyType:1});assert.equal(modern.calls,0);
+ const linked=harness({legacyOnly:true,legacyType:1,hash:'#know/example'});assert.equal(linked.calls,0);
+});
+
+test('compact editorial rail preserves one visible category, period, scope and edition receipt',()=>{
+ const html=readFileSync(new URL('../public/iceo.html',import.meta.url),'utf8');
+ const rail=html.slice(html.indexOf('<div id="home-news-toolbar"'),html.indexOf('<p id="discovery-status"'));
+ for(const id of ['home-news-category','home-news-options','home-news-language','home-location','home-city','home-news-progress','discovery-details'])assert.equal(rail.split('id="'+id+'"').length,2,id);
+ assert.ok(rail.indexOf('id="home-news-language"')>rail.indexOf('</details>'),'source language remains outside period disclosure');
+ assert.ok(rail.indexOf('class="news-context-line"')>rail.indexOf('id="home-news-language"'));
+ assert.match(rail,/id="home-news-category-label" class="news-control-label sr-only"/u);
+ assert.match(rail,/id="home-news-language-caption" class="news-control-label sr-only"/u);
+ assert.match(rail,/id="home-city"[^>]+aria-controls="place-dialog"/u);
 });

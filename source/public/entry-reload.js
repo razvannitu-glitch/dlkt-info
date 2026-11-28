@@ -8,7 +8,9 @@
     if (!['/', '/index.html', '/iceo.html'].includes(location.pathname) || !topTarget())
         return;
     const navigation = performance?.getEntriesByType?.('navigation')[0];
-    if (navigation?.type !== 'reload')
+    // Older WebKit navigation timing may expose only the legacy numeric type.
+    const reloading = navigation === undefined ? performance?.navigation?.type === 1 : navigation.type === 'reload';
+    if (!reloading)
         return;
     let previous;
     try {

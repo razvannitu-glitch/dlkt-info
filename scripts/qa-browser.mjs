@@ -519,6 +519,10 @@ function assertReadingLayout(measured,format,fixture,{compact=true}={}){
  assert.equal(measured.layout.filtersToggleVisible,true,'secondary filters have a visible action');
  if(compact){
   assert.equal(measured.layout.filtersOpen,false,'initial geometry measures the closed filters');
+  if(format.width>=1152){
+   assert.ok(measured.layout.sourceLanguage.height<=64,'wide desktop source scope must occupy one compact control row');
+   assert.ok(measured.layout.toolbar.height<=138,'wide desktop consolidated toolbar must fit within 138px: '+measured.layout.toolbar.height);
+  }
   assert.ok(measured.firstUsefulTop!==null,'a useful card is measured');
   // Keep the previous content budget while accounting exactly for the newly visible language row.
   // Raw positions and the measured row height/gap remain in the report; no fixed offset is guessed.
