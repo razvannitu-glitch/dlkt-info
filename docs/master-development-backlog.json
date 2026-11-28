@@ -567,7 +567,7 @@
       "dependsOn": [],
       "scope": "Audit actual reader behavior, accessibility and existing design contract.",
       "acceptance": "Check keyboard/focus, small screen layout, scrolling, loading/error states, canonical distribution and locale retention; preserve visual identity unless specifically approved.",
-      "nextAction": "Owner priority 28 Nov: compact circled homepage control area and ensure plain reload returns to top. Both live aliases at 2005ad5c lack existing early reload guard; #116 includes it. Authored isolated bf667d13 consolidates controls/context, preserves visible source scope and existing behavior, adds legacy navigation timing fallback and geometry/regression tests. Generator 46187864265 in progress; ordinary pre-generation CI correctly failed stale pin. Complete verified generated import, exact committed CI, Chromium, ordinary independent review and authorized Safari verification. Preserve prior #116 acceptance evidence, other X-01 gaps and release HOLD; prioritize before Actionability continuation. No production change.",
+      "nextAction": "Owner UX priority: both live aliases 2005ad5c lack existing early reload guard. Isolated compact rail + legacy timing candidate 3395f7e; first generation passed 158/158 packaging, 2725/2727 app with two old-copy mismatches; explicit original languages status retained once and context tests strengthened. Second canonical generator 46188076093 running. Import only verified exports after pass, exact-tree CI and Chromium geometry/reload comparison vs #116, ordinary independent review; actual Safari remains unverified. Keep #116 and commercial HOLD, no production mutation.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292352",
@@ -592,6 +592,18 @@
           "sha": "bf667d13b48287e1fbf2c6d24784660a900af5eb",
           "status": "IN_PROGRESS",
           "detail": "Strict TypeScript and generated modules/manifest/pin succeeded at observation; full generated verification pending."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46187864265/job/141111723853",
+          "sha": "bf667d13b48287e1fbf2c6d24784660a900af5eb",
+          "status": "FAIL",
+          "detail": "First generator passed 158 packaging, 2725/2727 application; two exact-copy failures. No generated export."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46188076093/job/141112377583",
+          "sha": "3395f7e96af64fd9965fa26d84d4f0029cfcd708",
+          "status": "IN_PROGRESS",
+          "detail": "Second generation on scope-preserving copy correction; compiled and regenerated at observation, full tests not confirmed."
         }
       ],
       "approval": "none"
