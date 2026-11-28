@@ -522,12 +522,24 @@
       "dependsOn": [],
       "scope": "Verify location, locale and local selection boundaries.",
       "acceptance": "Fixtures for estimated IP hint vs manual choice, stale requests, permission denial, coordinate coarsening, unavailable coverage, refresh/navigation, independent editorial language; no precise location leakage or fabricated location.",
-      "nextAction": "Review existing #115/integrated tests and build gap matrix. Only fix reproducible defects in isolated branches.",
+      "nextAction": "Exact #116 release CI and Chromium coverage mapped: estimated IP hints, manual selection winning over a late current-location response, coarse coordinates and uncertainty rejection, same-origin POST, no coordinate return or cookie, unknown city and source failure, explicit locale overriding late automatic hints, and reload persistence have bounded evidence. Remaining acceptance: demonstrate browser permission-denial/manual recovery, stale local fetch cancellation on rapid city change, and unavailable coverage in real interaction across locales; inspect existing tests first, add only an isolated gap fixture if absent. Hosted IP/device and location privacy evidence remain unverified.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/115",
           "sha": "838fefb0c2cbba7c458b5ced18375af5d6332ea2",
           "status": "DRAFT"
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46176361278/job/141075873867",
+          "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
+          "status": "PASS",
+          "detail": "Exact release logs: 158 + 2725 tests passed, zero failures/skips. Named location tests 509, 1525–1536 and locale tests 1127/1135 cover controlled API/startup boundaries; not hosted privacy or device proof."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46176361296/job/141075874000",
+          "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
+          "status": "OBSERVED",
+          "detail": "LOCALE_PREFERENCE_BROWSER_PASS on compiled locale controller and localStorage with controlled country events: manual/restored city preserves language, conflicting URL and late country cannot override manual locale, real reload persists. Browser geolocation denial and rapid stale local-fetch interaction are not attested by this report."
         }
       ],
       "approval": "none"
@@ -555,13 +567,19 @@
       "dependsOn": [],
       "scope": "Audit actual reader behavior, accessibility and existing design contract.",
       "acceptance": "Check keyboard/focus, small screen layout, scrolling, loading/error states, canonical distribution and locale retention; preserve visual identity unless specifically approved.",
-      "nextAction": "Reconcile #115 and exact integrated Chromium reports; distinguish offline fixtures from hosted/human review.",
+      "nextAction": "Exact #116 offline Chromium report confirms seven widths (320/360/390/430/440/768/1440), no horizontal overflow, keyboard navigation, reduced motion, source/disclosure controls, saved navigation and measured reload at 390/1440 with retained locale. No repeat implementation. Remaining acceptance: manual visual and assistive-technology review, browser/device diversity (especially physical Safari zoom/text autosizing), and protected hosted interaction/error states under F-05. Programmatic layout and fixture results do not prove full accessibility or production reliability.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292352",
           "sha": "b376b9791aebb2c207e17a270e29d0b1818e1dd5",
           "status": "PASS",
           "detail": "Offline only."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46176361296/job/141075874000",
+          "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
+          "status": "OBSERVED",
+          "detail": "OFFLINE_BROWSER_PASS; document widths 320/360/390/430/440/753/1425 respectively; actual packaged reader and controlled transport. Reload assertions at 390/1440, keyboard and reduced motion. Report explicitly excludes manual visual review, physical Safari zoom, hosted account isolation and actual publisher availability."
         }
       ],
       "approval": "none"
@@ -697,7 +715,7 @@
       "dependsOn": [],
       "scope": "Audit viral card sharing recovery and distribution contracts.",
       "acceptance": "Verify exact canonical identity, expiry, visible attribution, privacy-preserving links and fallback. Offline acceptance is not hosted recovery.",
-      "nextAction": "Reuse #101 and #116 evidence; map residual hosted tests to F-05 rather than duplicating implementation.",
+      "nextAction": "Exact #116 offline knowledge distribution checks are reconciled; do not duplicate share implementation. Eight layouts and twelve controlled checks passed including visible credit/content, exact expiry/timer/restoration, fallback copy denial, admission/digest and expired reference denial. Hosted NSW direct HTTP gate remains FAIL on old public production (not candidate). Remaining F-05: protected exact-candidate canonical routes and metadata, authorized distribution fallback and expiry, anonymous access and no private data in shared links. No publication or tracking activation.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/101",
@@ -707,6 +725,18 @@
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292410",
           "status": "FAIL",
           "detail": "Existing public monitor failure."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46176361296/job/141075874000",
+          "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
+          "status": "OBSERVED",
+          "detail": "KNOWLEDGE_DISTRIBUTION_BROWSER_PASS: eight layouts in en/ro/it including actual branch NSW admission and synthetic legacy/renderer controls, twelve checks, unexpectedIO=0. Controlled clock and clipboard; no real social posting or hosted recovery."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46176361325",
+          "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
+          "status": "FAIL",
+          "detail": "Direct public knowledge HTTP job failed exact NSW route step; public reader browser failed on old production. Anonymous account fixture and live boundary ran successfully. No candidate hosted validation."
         }
       ],
       "approval": "none"
@@ -1047,7 +1077,7 @@
       "dependsOn": [],
       "scope": "Maintain the owner-mandated 20-question venture validation protocol and prepare the smallest evidence-backed paid-value experiment; preserve the Bernie DLKT global product and ICEO separation.",
       "acceptance": "Exactly 20 stable questions scored 0–5 with scope and evidence, calculated maturity band, critical vetoes, dated conflicting/unknown evidence, and preregistered pilot limits and denominators. Separate free adoption from actual paid purchase and renewal. No substantial investment based on synthetic evidence; no outreach, live tracking, price, spending, billing or production activation without explicit approval.",
-      "nextAction": "F05 reproduced on the exact #116 public module tree (baseline 159/160 packaging tests, one F05 failure). Candidate 32f0584 uses versioned known-member dismissal metadata; finish canonical generated verification 46186284650, import only verified output, exact-tree CI and independent review before integration. Preserve release HOLD. Then examine actual reviewed source-bound actionability/applicability with explicit unknowns. Keep PILOT-01 proposed/not started and score 20/100; no production/source/payment/telemetry changes.",
+      "nextAction": "Canonical generation 46186284650 completed on isolated input 32f0584: F05 correction and advanced comparison/reload/re-dismissal regression passed, 164 packaging + 2725 application tests (2889/2889), zero failures/skips and npm audit zero; strict compilation, release verification, package build and generated-text export steps succeeded. Verify export framing/digest, scope, prior/new file hashes, manifest and pin membership before importing; then exact final-tree release CI/browser and independent review. Candidate generation is not an adopted final tree or proof of customer value. Preserve #116 HOLD and PILOT-01 proposed/not started, score 20/100. No source/payment/telemetry changes.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-venture-validation-protocol.md",
@@ -1108,6 +1138,12 @@
           "sha": null,
           "status": "OBSERVED",
           "detail": "Scoped reproduction, candidate semantics, legacy and resource limits, pending exact-tree gates."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46186284650/job/141106811785",
+          "sha": "32f0584c2f3b7e967a0f82ca89fbcadd0a5936ba",
+          "status": "PASS",
+          "detail": "Exact push-run input SHA confirmed by Actions run metadata. Generated-tree verification passed: 164/164 packaging + 2725/2725 application tests, no failures/skips, npm audit reports zero; named F05 regression tests 16/17 passed. Export step completed, but generated text import and final-tree review not yet attested."
         }
       ],
       "approval": "none"
