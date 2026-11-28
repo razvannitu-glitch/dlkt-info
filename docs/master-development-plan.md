@@ -8,6 +8,10 @@ Build a useful, trustworthy, globally relevant and commercially sustainable dail
 
 This planning ref is a persistent coordination ledger, deliberately separate from the release source. It is not a new release candidate, not an automatic approval, and not a source of authority to bypass user instructions. The companion `docs/master-development-backlog.json` is the canonical work queue for this planning ref. State in the ledger is a dated observation, never a substitute for reading live sources.
 
+## Product and venture validation mandate
+
+The owner's Bernie DLKT principle and the 20-question anti-failure framework are preserved in [Venture Validation Protocol](./dlkt-venture-validation-protocol.md) and its [current evidence register](./dlkt-venture-validation-register.json). Read both at each cycle alongside the backlog. Prioritize material uncertainty reduction and evidence-backed value before substantial commercial investment; distinguish technical acceptance from real customer and commercial evidence. Reassess the 20 answers before increasing scope/spend or making product launch/scale decisions. Critical vetoes and existing release/approval boundaries override aggregate evidence scores. The proposed research pilot is not authorization for recruitment, personal-data processing, telemetry, charges, infrastructure or publication. Preserve the worldwide free product and a separate, private personal-intelligence paid proposition; no automatic price, design or scope change.
+
 ## Immutable starting evidence
 
 The integrated draft is [PR #116](https://github.com/razvannitu-glitch/dlkt-info/pull/116), initial head `b376b9791aebb2c207e17a270e29d0b1818e1dd5`, initial main `2005ad5cf04f6ea0f04080eeb66a99f6d895b55d`. Exact-head release CI: 2,879 tests passed, zero failures/skips; 15/15 static checks; npm audit reported zero. Offline Chromium and public ICEO freshness monitoring passed; comparative CodeQL reported 21 findings on the baseline and zero on this candidate. Ordinary independent Code Review found no issues. A separately identified security review is not confirmed. These are bounded observations, not proof of absence of vulnerabilities.

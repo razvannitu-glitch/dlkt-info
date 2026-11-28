@@ -1,0 +1,454 @@
+{
+  "schemaVersion": 1,
+  "product": "DLKT INFO",
+  "engine": "ICEO",
+  "repository": "razvannitu-glitch/dlkt-info",
+  "observationDate": "2026-11-28",
+  "scope": "Conservative initial evidence register for the proposed public/free plus paid personal intelligence business model; no complete live commercial-data audit.",
+  "ownerReference": {
+    "videoUrl": "https://youtu.be/YpMfhcTB0LQ?si=qrf_YxF30hQL4OBK",
+    "principle": "DLKT INFO should reorganize, contextualize, distribute and monetize information as a coherent worldwide product; ICEO is its enabling engine. Owner-confirmed analogy to Bernie Ecclestone's transformation of Formula 1. No recovered transcript, no claim of quoting the video."
+  },
+  "scoring": {
+    "levels": {
+      "0": "Unknown",
+      "1": "Hypothesis",
+      "2": "Research/documentation",
+      "3": "Preliminary market validation",
+      "4": "Commercial validation",
+      "5": "Repeatable validation"
+    },
+    "thresholds": [
+      {
+        "min": 0,
+        "max": 39,
+        "label": "Insufficiently validated concept"
+      },
+      {
+        "min": 40,
+        "max": 59,
+        "label": "Speculative opportunity"
+      },
+      {
+        "min": 60,
+        "max": 74,
+        "label": "Commercial-experiment candidate"
+      },
+      {
+        "min": 75,
+        "max": 89,
+        "label": "Solid foundation"
+      },
+      {
+        "min": 90,
+        "max": 100,
+        "label": "Strong operating evidence"
+      }
+    ],
+    "score": 20,
+    "maximum": 100,
+    "classification": "Insufficiently validated concept",
+    "interpretation": "Ordinal evidence maturity; neither probability of success nor product-quality score. Equal weights; critical vetoes override sum. Technical acceptance cannot raise commercial evidence without relevant observations."
+  },
+  "sources": {
+    "vision": {
+      "type": "owner-mandate",
+      "detail": "Owner-supplied strategic direction and 20-question validation framework, current conversation 2026-11-28. This is a product mandate, not customer evidence.",
+      "url": "https://youtu.be/YpMfhcTB0LQ?si=qrf_YxF30hQL4OBK"
+    },
+    "competitor": {
+      "type": "first-party-documentation",
+      "url": "https://support.google.com/googlenews/answer/9005749?hl=en",
+      "detail": "Official Google News Help, inspected 2026-11-28: existing language/region selection, local coverage, followed topics/sources and personalization from settings and activity. One verified substitute; not exhaustive market/competitor analysis."
+    },
+    "premium": {
+      "type": "historical-acceptance-record",
+      "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/0b4c69393f12f8377ee6d05b13782c626ab989c4/docs/premium-integration-acceptance-20261126.md",
+      "detail": "26 November consolidated record, later checkpoints supersede early snapshots. Existing dedicated sandbox catalog, isolated Supabase integration schema/roles and extensive lab evidence; hosted authenticated runtime, actual payment acceptance, fiscal, recovery and cutover gates still open. Historical receipts not a fresh provider read."
+    },
+    "measurement": {
+      "type": "draft-contract",
+      "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/103",
+      "detail": "Isolated editorial measurement foundation; synthetic/lab evidence, not proof of actual retention or commercial conversion."
+    },
+    "distribution": {
+      "type": "draft-contract",
+      "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/105",
+      "detail": "Disabled actual-reader source-intent boundary; outbound intent is not a verified article read or purchase."
+    },
+    "speed": {
+      "type": "technical-controlled-benchmark",
+      "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46181355401/job/141091405949",
+      "detail": "Exact ordered outputs equal across synthetic pools; 5000-row median merge/selection wall 857.175 to 193.460 ms, CPU 875.726 to 210.068 ms. Three paired measurements; no production cost or customer value inference."
+    },
+    "coverage": {
+      "type": "bounded-public-observation",
+      "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46175296397/job/141072506991",
+      "detail": "Pinned observation: 244 catalog entities, not 244 covered markets; 49/51 source definitions available, 287 eligible publications in one partial snapshot, 111 with unresolved publisher geography. Does not establish global demand or rights."
+    },
+    "rights": {
+      "type": "technical-editorial-policy",
+      "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/ab84af3578888b43dccbd8598883f6feeb75b570/docs/iceo-information-intelligence-20261126.md",
+      "detail": "Evidence-first editorial admission, source rights review and fail-closed boundaries. No new authorization inferred."
+    },
+    "release": {
+      "type": "known-release-risk",
+      "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46176361325",
+      "detail": "Observed canonical public card failures on previous production build. Distinct hosted recovery and independent security certification required."
+    }
+  },
+  "questions": [
+    {
+      "id": "01",
+      "key": "WHY",
+      "section": "I",
+      "question": "Why must this product exist? What real, frequent, important and costly problem does it solve?",
+      "score": 1,
+      "answer": "Hypothesis: fragmented information discovery creates avoidable checking, repeated headlines and missed useful developments. Frequency and cost are unmeasured.",
+      "evidence": [
+        "vision"
+      ],
+      "nextTest": "Record actual current checking routines, time spent and missed relevant changes before introducing DLKT.",
+      "critical": true,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "02",
+      "key": "WHO",
+      "section": "I",
+      "question": "Who needs it, uses it, decides and pays?",
+      "score": 1,
+      "answer": "Initial paid segment proposed: independent digital professionals and small-business decision makers who already monitor recurring professional changes. User, buyer and payer initially the same person. Broad public remains a separate free audience hypothesis.",
+      "evidence": [
+        "vision"
+      ],
+      "nextTest": "Recruit qualified non-team participants using predeclared criteria; test whether this segment has the claimed recurring need.",
+      "critical": true,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "03",
+      "key": "NEED",
+      "section": "I",
+      "question": "Is it a necessity or attraction? What is lost without it?",
+      "score": 1,
+      "answer": "Hypothesis: actionable change detection and opportunity discovery are more necessary than another general news feed.",
+      "evidence": [
+        "vision"
+      ],
+      "nextTest": "Compare normal information routines with the paired DLKT experience; log actual missed or useful decisions, not stated enthusiasm.",
+      "critical": true,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "04",
+      "key": "NOW",
+      "section": "I",
+      "question": "Why would the customer buy now instead of later?",
+      "score": 1,
+      "answer": "Potential triggers are real upcoming deadlines, project decisions and active professional monitoring needs; no verified urgency.",
+      "evidence": [
+        "vision"
+      ],
+      "nextTest": "Measure immediate voluntary use and reason for accepting or declining a priced continuation.",
+      "critical": false,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "05",
+      "key": "VALUE",
+      "section": "I",
+      "question": "What concrete measurable benefit is delivered?",
+      "score": 1,
+      "answer": "Proposed benefit: less checking time and more relevant verified opportunities or changes. The controlled ICEO benchmark proves computation efficiency only, not saved customer time.",
+      "evidence": [
+        "speed"
+      ],
+      "nextTest": "Use matched periods and participant-confirmed useful discoveries; record checking time, source verification and actions separately.",
+      "critical": true,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "06",
+      "key": "MARKET",
+      "section": "II",
+      "question": "How many eligible, reachable and paying customers exist?",
+      "score": 0,
+      "answer": "No defensible eligible/reachable/paid denominator established in reviewed evidence. Geographic registry coverage is not market size.",
+      "evidence": [
+        "coverage"
+      ],
+      "nextTest": "Define a bottom-up reachable segment and validate willingness to pay; do not extrapolate pilot percentages to the world.",
+      "critical": false,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "07",
+      "key": "COMPETITION",
+      "section": "II",
+      "question": "How do customers solve the problem today, including doing nothing?",
+      "score": 2,
+      "answer": "Official Google News documentation establishes a meaningful existing substitute with personalization and local coverage. Other substitutes and actual switching behavior remain unmeasured.",
+      "evidence": [
+        "competitor"
+      ],
+      "nextTest": "Record each participant's current free/paid substitutes, including manual searches, newsletters and non-consumption; compare observed outcomes.",
+      "critical": false,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "08",
+      "key": "DIFFERENTIATION",
+      "section": "II",
+      "question": "Why choose DLKT over alternatives?",
+      "score": 1,
+      "answer": "Hypothesis: discovery beyond known interests plus explainable, source-bound personal impact and delta intelligence is more useful than feed personalization alone.",
+      "evidence": [
+        "vision",
+        "competitor"
+      ],
+      "nextTest": "Blind-judge matched results from existing alternatives and DLKT on relevance, novelty, applicability, trust and time.",
+      "critical": false,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "09",
+      "key": "DEFENSIBILITY",
+      "section": "II",
+      "question": "What remains if a much larger competitor copies the product?",
+      "score": 1,
+      "answer": "Potential assets: reviewed source relationships, reliable provenance, evaluated information graph, user-controlled preferences and feedback. None establishes a durable moat yet.",
+      "evidence": [
+        "rights",
+        "vision"
+      ],
+      "nextTest": "Measure repeatable advantages and identify legitimate partner/distribution access; avoid unsupported exclusivity or proprietary-data claims.",
+      "critical": false,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "10",
+      "key": "TIMING",
+      "section": "II",
+      "question": "Are technological, economic and behavioral conditions ready?",
+      "score": 1,
+      "answer": "Technical feasibility is partially evidenced; buyer timing and readiness to change habits are unverified.",
+      "evidence": [
+        "speed",
+        "competitor"
+      ],
+      "nextTest": "Interview about current triggers and compare conversion now with actual postponement reasons.",
+      "critical": false,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "11",
+      "key": "ACQUISITION",
+      "section": "III",
+      "question": "How can eligible users be reached, and what is paid-customer acquisition cost?",
+      "score": 1,
+      "answer": "Proposed first channel: permissioned direct invitations and useful attributable sharing. No measured funnel, CAC or permission to contact anyone.",
+      "evidence": [
+        "vision",
+        "measurement"
+      ],
+      "nextTest": "Track outreach-to-qualified-enrollment-to-paid conversion and operator time only in an authorized experiment.",
+      "critical": false,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "12",
+      "key": "FRICTION",
+      "section": "III",
+      "question": "What prevents buying or using the product?",
+      "score": 1,
+      "answer": "Potential blockers: unclear distinction from free news, setup effort, trust, price, fatigue and profile privacy. Relative importance unmeasured.",
+      "evidence": [
+        "competitor",
+        "premium"
+      ],
+      "nextTest": "Record voluntary onboarding completion, time, objections, consent choices and abandonment without dark patterns.",
+      "critical": false,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "13",
+      "key": "RETENTION",
+      "section": "III",
+      "question": "Why would users return and pay again?",
+      "score": 1,
+      "answer": "Hypothesis: fresh personally useful changes and recurring Radar conditions create a natural habit. Lab and technical audience measurement do not establish paid retention.",
+      "evidence": [
+        "measurement",
+        "distribution"
+      ],
+      "nextTest": "Measure self-initiated use across days, useful events on different days and later actual paid renewal.",
+      "critical": true,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "14",
+      "key": "VIRALITY",
+      "section": "III",
+      "question": "Why would people recommend the product?",
+      "score": 1,
+      "answer": "Hypothesis: share an individually useful, attributable discovery; never require referral for access. Technical links and intent are not referred visits.",
+      "evidence": [
+        "distribution",
+        "release"
+      ],
+      "nextTest": "Count unsolicited recommendations, completed shares and verified referred visits separately, only with approved measurement.",
+      "critical": false,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "15",
+      "key": "WILLINGNESS_TO_PAY",
+      "section": "IV",
+      "question": "What will people actually pay?",
+      "score": 1,
+      "answer": "An existing sandbox price configuration is a pricing hypothesis, not a customer's payment. No verified purchase/renewal evidence was established in the inspected commercial record.",
+      "evidence": [
+        "premium"
+      ],
+      "nextTest": "Test explicit willingness at the unchanged owner-approved user-facing amount; actual authorized payment and later renewal are required for level 4 or 5.",
+      "critical": true,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "16",
+      "key": "PROFITABILITY",
+      "section": "IV",
+      "question": "What remains after acquisition, production, operations, support, refunds and taxes?",
+      "score": 0,
+      "answer": "No verified per-paying-customer net revenue, variable cost, CAC or contribution margin. Offline CPU savings cannot substitute for costs.",
+      "evidence": [
+        "premium",
+        "speed"
+      ],
+      "nextTest": "Measure collected net receipts and attributable costs in a real bounded pilot, with labor/time and shared cost allocation shown separately.",
+      "critical": true,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "17",
+      "key": "SCALABILITY",
+      "section": "IV",
+      "question": "Can 100x customers be served with costs growing slower than revenue?",
+      "score": 1,
+      "answer": "Shared verified corpus and per-user matching are a plausible architecture; no representative user-load test or unit economics for the paid product.",
+      "evidence": [
+        "speed"
+      ],
+      "nextTest": "Test exact 1x/10x/100x matched workloads with privacy, rate, resource and support limits; compare measured cost per active subscriber before scaling.",
+      "critical": true,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "18",
+      "key": "RISK",
+      "section": "V",
+      "question": "What can destroy the business and how is loss prevented?",
+      "score": 2,
+      "answer": "Documented technical release, source rights, privacy, billing/hosted authentication, fiscal and recovery risks exist. Risk register is incomplete; legal and financial conclusions remain open.",
+      "evidence": [
+        "rights",
+        "premium",
+        "release"
+      ],
+      "nextTest": "Maintain explicit risk owner, trigger, evidence, mitigation, residual risk and veto; obtain independent legal/security review where needed.",
+      "critical": true,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "19",
+      "key": "VALIDATION",
+      "section": "V",
+      "question": "What is the smallest real commercial experiment before substantial investment?",
+      "score": 1,
+      "answer": "A bounded paired, consent-based pilot is designed below. No participants enrolled, prices charged or experiment run by this record.",
+      "evidence": [
+        "vision"
+      ],
+      "nextTest": "Run only after separate authorization of participants, scope, data handling and budget; then report denominators, results and failures.",
+      "critical": true,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    },
+    {
+      "id": "20",
+      "key": "KILL_CRITERIA",
+      "section": "V",
+      "question": "What time, budget and results justify continue, pivot or stop?",
+      "score": 1,
+      "answer": "Proposed predeclared operational thresholds are not historical market findings or owner-approved expenditure.",
+      "evidence": [
+        "vision"
+      ],
+      "nextTest": "Approve thresholds before collecting data, stop at the cap, preserve negative results and require a new explicit decision before another investment.",
+      "critical": true,
+      "scope": "first commercial pilot; not a whole-market verdict"
+    }
+  ],
+  "criticalGates": [
+    {
+      "id": "G-DEMAND",
+      "state": "UNVERIFIED",
+      "reason": "Recurring real need and actual paid demand are not demonstrated."
+    },
+    {
+      "id": "G-RIGHTS",
+      "state": "HOLD",
+      "reason": "Item-level reuse and distribution rights and editorial review required; no new source activation."
+    },
+    {
+      "id": "G-PRIVACY",
+      "state": "HOLD",
+      "reason": "Private profile, consent, deletion, tenant isolation and separate security acceptance required."
+    },
+    {
+      "id": "G-ECONOMICS",
+      "state": "UNVERIFIED",
+      "reason": "Contribution margin, actual acquisition cost, paid renewal and load economics unknown."
+    },
+    {
+      "id": "G-BILLING",
+      "state": "HOLD",
+      "reason": "Real sandbox/runtime, tax/consumer and restore gates in existing Premium acceptance record remain open."
+    },
+    {
+      "id": "G-RELEASE",
+      "state": "HOLD",
+      "reason": "Existing integrated draft security, editorial, protected hosted and recovery approvals remain mandatory."
+    }
+  ],
+  "decision": {
+    "state": "GO_FOR_BOUNDED_RESEARCH_ONLY",
+    "spendAuthorized": false,
+    "externalOutreachAuthorized": false,
+    "liveTrackingAuthorized": false,
+    "paymentsAuthorized": false,
+    "releaseAuthorized": false,
+    "reason": "Continue safe reversible analysis/fixture and release-safety work; no substantial commercial investment or launch based on current evidence."
+  },
+  "pilot": {
+    "id": "PILOT-01",
+    "state": "PROPOSED_NOT_STARTED",
+    "segment": "Independent digital professionals and small-business decision makers already checking at least three days a week for professional information relevant to a current project.",
+    "targetEnrolled": 20,
+    "minimumPairedComplete": 15,
+    "durationDays": 14,
+    "operatorHourCap": 20,
+    "incrementalPaidSpendCapEUR": 0,
+    "allocation": "Two matched 7-day periods, usual routine A and evidence-bound DLKT prototype B; randomize/counterbalance order where feasible, record order and carryover limitations; retain all enrolled denominators. No live telemetry; consent-safe self-reports and minimal audit receipts only.",
+    "thresholds": {
+      "minParticipantsWithThreeDistinctVerifiedUsefulDiscoveries": 12,
+      "minParticipantsWithSelfInitiatedUseOnThreeInterventionDays": 10,
+      "minExplicitPricedContinuationAcceptances": 5,
+      "minimumReviewedAccuracyPct": 95,
+      "maxCriticalFalseOrPrivacyRightsViolations": 0
+    },
+    "conditions": "Proposed screening targets, not statistical guarantees. Preregister item review rubric and eligible population, all outcomes and missingness; no coercive follow-up. At most three independently verified actionable personal items per day when supply justifies it; no filler. Use common corpus and bounded manual matching; stop before exceeding operator cap. Do not quote/change a price until owner-approved amount, currency, tax and entitlement wording confirmed. Acceptance of a priced offer is not an actual transaction.",
+    "nextDecision": "Meet minimum sample and all thresholds with zero critical violation: consider separately authorized limited paid pilot, not automatic activation. One remediable miss: pivot one variable and seek explicit repeat authorization. Critical failure, exhausted cap or no viable differentiation/demand: stop current pilot path, document causes. Incomplete sample means inconclusive, not pass or automatic failure."
+  },
+  "revisionPolicy": "Preserve prior dated evidence and contrary findings, distinguish observed, historical, hypothesis and unknown. Recalculate score on evidence changes before next material investment, at each product milestone and periodic business decision. Maintain separate public adoption and paid conversion/renewal cohorts. No personal data in repository. Read current plan and register at cycle start; existing release and external-action approval boundaries always prevail."
+}

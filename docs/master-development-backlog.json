@@ -823,7 +823,7 @@
       ],
       "scope": "Validate value proposition and commercial model before activating payment.",
       "acceptance": "Identify paying segment, recurring problem, distinct paid benefit, pricing hypothesis, variable cost and acquisition/retention assumptions; seek evidence, no promised revenue.",
-      "nextAction": "Prioritize one low-cost demand-validation experiment; no spending or real charge.",
+      "nextAction": "Use the canonical venture-validation protocol and M-04 evidence register. Reconcile M-01 and E-01 dependencies; the proposed first paid-segment pilot and decision thresholds are not authorization for recruitment, measurement, pricing or charges. No payment activation until actual commercial, fiscal, privacy, security and release gates are satisfied.",
       "evidence": [],
       "approval": "none"
     },
@@ -935,13 +935,13 @@
       "id": "I-04",
       "track": "I",
       "priority": 1,
-      "state": "IN_PROGRESS",
+      "state": "VALIDATED",
       "dependsOn": [
         "I-01"
       ],
       "scope": "Maximum Intelligence per Request: reduce repeated work in the existing bounded global acquisition planner without weakening editorial, source or rights gates.",
       "acceptance": "Exact baseline/candidate output parity for complete merged and selected records, stable ordering, duplicate and retention semantics; no changed request budget or source authorization; benchmark paired offline CPU and wall time, canonical generated integrity, exact committed-head release/browser and independent code review. No production performance or financial claim without measurement.",
-      "nextAction": "Review isolated #120 head e57ecc6c7e83a4c75188fa433cb8133555ac6c2b, base ab84af3. Generator and controlled benchmark passed on authored code; verify exact final release CI 46181526644/46181590852, offline Chromium 46181590856, and independent review requested 7244604196. Keep separate from #119 and current #116 certification. Reconcile only after exact evidence and review; no automatic main merge or deployment.",
+      "nextAction": "Exact isolated #120 final e57ecc6c passed release CI 2884/2884, 15/15 static controls, offline Chromium and ordinary independent Code Review without findings; controlled benchmark parity passed on unchanged authored code. Bounded optimization validated, not adopted or released; no production latency/cost claim. Preserve current #116 certification head and coordinate with #119 before any controlled integration.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/commit/88173bde62695418d872be7c5ce642f46e412443",
@@ -990,6 +990,24 @@
           "sha": "e57ecc6c7e83a4c75188fa433cb8133555ac6c2b",
           "status": "IN_PROGRESS",
           "detail": "Exact committed-head offline Chromium."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46181526644/job/141091944337",
+          "sha": "e57ecc6c7e83a4c75188fa433cb8133555ac6c2b",
+          "status": "PASS",
+          "detail": "Final-head release CI: 158 + 2726 = 2884 tests, zero failures/skips, npm audit reports zero; 15/15 static controls."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46181590856/job/141092135699",
+          "sha": "e57ecc6c7e83a4c75188fa433cb8133555ac6c2b",
+          "status": "PASS",
+          "detail": "Exact-head offline Chromium and knowledge distribution fixture checks passed."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/120#issuecomment-7244624875",
+          "sha": "e57ecc6c7e83a4c75188fa433cb8133555ac6c2b",
+          "status": "PASS",
+          "detail": "Exact-head ordinary independent Code Review completed, no findings or unresolved findings. Separate security review not established."
         }
       ],
       "approval": "none"
@@ -1017,6 +1035,43 @@
           "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
           "status": "OBSERVED",
           "detail": "Existing bounded acquisition planner, 17 IPTC categories, reviewed language opportunities and original metadata gate. Reuse rather than create a parallel ingestion engine."
+        }
+      ],
+      "approval": "none"
+    },
+    {
+      "id": "M-04",
+      "track": "M",
+      "priority": 1,
+      "state": "READY",
+      "dependsOn": [],
+      "scope": "Maintain the owner-mandated 20-question venture validation protocol and prepare the smallest evidence-backed paid-value experiment; preserve the Bernie DLKT global product and ICEO separation.",
+      "acceptance": "Exactly 20 stable questions scored 0–5 with scope and evidence, calculated maturity band, critical vetoes, dated conflicting/unknown evidence, and preregistered pilot limits and denominators. Separate free adoption from actual paid purchase and renewal. No substantial investment based on synthetic evidence; no outreach, live tracking, price, spending, billing or production activation without explicit approval.",
+      "nextAction": "Read current validation protocol/register before choosing work. Initial 20/100 is hypothesis/documentation only, not product quality or probability. Review high-impact WHY/NEED/VALUE/WILLINGNESS_TO_PAY/PROFITABILITY assumptions and prepare consent-safe paired experiment materials within proposed 14-day/20-hour/EUR0 incremental cap. No actual participant contact, enrollment, tracking or payment. Coordinate M-02, E-01 and P-02 rather than duplicate product work. Do not close revenue/retention gates without real evidence.",
+      "evidence": [
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-venture-validation-protocol.md",
+          "sha": null,
+          "status": "PROPOSED",
+          "detail": "Owner framework preserved, strategic video reference explicitly distinguished from unavailable transcript, proposed pilot and decision rules."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-venture-validation-register.json",
+          "sha": null,
+          "status": "OBSERVED",
+          "detail": "Initial bounded 20-question evidence register; 20/100 (16 hypothesis, 2 documentation, 2 unknown), no claimed commercial validation."
+        },
+        {
+          "url": "https://support.google.com/googlenews/answer/9005749?hl=en",
+          "sha": null,
+          "status": "OBSERVED",
+          "detail": "Official competitor documentation confirms existing personalization, local news and source/topic following; no exclusivity claim."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/0b4c69393f12f8377ee6d05b13782c626ab989c4/docs/premium-integration-acceptance-20261126.md",
+          "sha": "0b4c69393f12f8377ee6d05b13782c626ab989c4",
+          "status": "REVIEW",
+          "detail": "Read full historical acceptance record including later integration schema checkpoints; actual paid value, hosted authentication, financial/fiscal and recovery gates remain open in the record. No fresh provider read."
         }
       ],
       "approval": "none"
