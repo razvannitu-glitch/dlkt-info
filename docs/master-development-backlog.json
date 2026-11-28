@@ -328,7 +328,7 @@
       ],
       "scope": "Prepare and authorize isolated protected staging.",
       "acceptance": "Explicit user authorization; exact candidate, isolated approved environment, protection preserved, read-only smoke scope and rollback procedure; verify no public alias movement and no writes to production DB.",
-      "nextAction": "Release decision packet for #123: ordinary Preview/custom staging blocked by unchanged production-only build attestation; zero custom environments observed. Possible staged production build without domain assignment requires exact authorized target, verified read-only data/schedule isolation, SSO, actual recovery, independent security and editorial clearance; otherwise separately designed isolated staging attestation. Do not modify environment, credentials, settings or deploy before explicit authorization. Owner instruction 2026-11-28: requested homepage corrections must be delivered on the official public domain, not left as drafts; prioritize exact #123 over parallel feature work. Vercel team membership confirms owner; latest matching activity-log setting is autoAssignCustomDomains=false and SSO protects deployment URLs. Earlier unrelated production-target staged build was READY without public alias; its build attested read-only readiness and its scoped 24h runtime log grouping had no rows (not proof of schedule isolation). Current native Schedules synchronize on deploy; do not assume alias isolation prevents production writes. Exact #123 independent CodeQL comparison started; separate security verdict and rollback access remain unverified. No staging execution or weakening of gates. Provider's 5 November 2026 Schedules public-beta announcement confirms new schedules can run in production, preview or custom environments. DLKT uses `schedules` rather than legacy `crons`; legacy cron-only isolation assumptions are insufficient. No project-specific schedule readback capability established; preserve explicit isolation gate before staging.",
+      "nextAction": "Release decision packet for #123: ordinary Preview/custom staging blocked by unchanged production-only build attestation; zero custom environments observed. Possible staged production build without domain assignment requires exact authorized target, verified read-only data/schedule isolation, SSO, actual recovery, independent security and editorial clearance; otherwise separately designed isolated staging attestation. Do not modify environment, credentials, settings or deploy before explicit authorization. Owner instruction 2026-11-28: requested homepage corrections must be delivered on the official public domain, not left as drafts; prioritize exact #123 over parallel feature work. Vercel team membership confirms owner; latest matching activity-log setting is autoAssignCustomDomains=false and SSO protects deployment URLs. Earlier unrelated production-target staged build was READY without public alias; its build attested read-only readiness and its scoped 24h runtime log grouping had no rows (not proof of schedule isolation). Current native Schedules synchronize on deploy; do not assume alias isolation prevents production writes. Exact #123 independent CodeQL comparison started; separate security verdict and rollback access remain unverified. No staging execution or weakening of gates. Provider's 5 November 2026 Schedules public-beta announcement confirms new schedules can run in production, preview or custom environments. DLKT uses `schedules` rather than legacy `crons`; legacy cron-only isolation assumptions are insufficient. No project-specific schedule readback capability established; preserve explicit isolation gate before staging. Standalone refined candidate #124 at 3f1288862a8b26381d3b247e163841d72c3607f3 is now technically accepted offline (2800/2800 and seven-width browser PASS). Keep existing explicit isolated staging, security and recovery requirements; verify the exact candidate rather than obsolete #123. No approved isolation or owner-level rollback permission evidence yet.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-release-safety-recovery-20261128.md",
@@ -349,7 +349,7 @@
       ],
       "scope": "Certify hosted recovery and regression behavior.",
       "acceptance": "Exact release receipt and manifest; canonical and API status, duplicate/mismatch denial, locale/credit/clipboard, expiry and geo context; protected transport authorized, no mutation; record real browser/HTTP evidence and limits.",
-      "nextAction": "Run hosted tests only under separate approved staging scope; fail closed on protection or transport blockers. User-facing acceptance requires exact public-domain readback, a real plain reload from scrolled populated homepage, preserved location/language/source scope and native Safari/desktop/mobile layout validation. Offline Chromium and a staged build alone do not satisfy LIVE acceptance.",
+      "nextAction": "Run hosted tests only under separate approved staging scope; fail closed on protection or transport blockers. User-facing acceptance requires exact public-domain readback, a real plain reload from scrolled populated homepage, preserved location/language/source scope and native Safari/desktop/mobile layout validation. Offline Chromium and a staged build alone do not satisfy LIVE acceptance. Exact #124 offline acceptance establishes ordinary reload and complete responsive context rail with both utility controls. Native Safari and actual hosted source/locale/recovery behavior still require protected staging and official-domain validation.",
       "evidence": [],
       "approval": "authorized-staging-only"
     },
@@ -365,7 +365,7 @@
       ],
       "scope": "Make production release decision, not an automatic promotion.",
       "acceptance": "Explicit approval for exact SHA and environment; successful hosted gates, source rights review, rollback target and monitored post-release checks. No unresolved release blockers.",
-      "nextAction": "Present one decision with evidence and residual risks; execute only if separately authorized. Owner now explicitly requests LIVE delivery of homepage refresh and circled controls; scope is standalone #123 and subsequent explicitly requested design completion, not approval of integrated #116 or other unrelated drafts. Preserve safety, recovery, isolation, editorial and security gates; no broader release authorized. Do not mark user-facing requests complete before exact public-domain validation.",
+      "nextAction": "Present one decision with evidence and residual risks; execute only if separately authorized. Owner now explicitly requests LIVE delivery of homepage refresh and circled controls; scope is standalone #123 and subsequent explicitly requested design completion, not approval of integrated #116 or other unrelated drafts. Preserve safety, recovery, isolation, editorial and security gates; no broader release authorized. Do not mark user-facing requests complete before exact public-domain validation. Release only the complete standalone #124 if all existing gates pass; do not merge #123 separately or promote #116. User expects verified public behavior, not a PR. No production authorization for unrelated features.",
       "evidence": [],
       "approval": "explicit-production"
     },
@@ -574,7 +574,7 @@
       "dependsOn": [],
       "scope": "Audit actual reader behavior, accessibility and existing design contract.",
       "acceptance": "Check keyboard/focus, small screen layout, scrolling, loading/error states, canonical distribution and locale retention; preserve visual identity unless specifically approved.",
-      "nextAction": "PR #123 remains offline accepted; second ordinary review no findings, security_review null. Exact main-based recovery audit: 9/9 scoped integrity checks, 8/8 early identity synthetic cases, schema/config unchanged, prior exact-main CI 2793/2793. Hosted build intentionally production-only; zero custom environments, no approved isolated staging. No duplicate code changes. Require distinct independent security, owner confirmation of rollback permission/eligibility and verified isolation/authorization for any staged build. Native Safari and deployed artifact readback unverified. See Release Safety & Recovery. Resume bounded Actionability without release mutation. Superseding priority: stop unrelated feature work until the requested homepage correction is delivered safely on LIVE. Exact #123 isolated CodeQL security-extended differential scan started (audit harness 91c38669a4d32d6086729fca17a7a3f52797da6d, run 46193472839). All six exact-head GitHub checks successful; Vercel branch vulnerability inventory empty, not proof of a scan or independent certification. Full circled top context-bar redesign and native Safari remain unverified/incomplete; do not overclaim. First CodeQL scan completed both exact checkout trees but failed triage (21 baseline, 21 candidate, 20 strict matches, one unmatched; 18 test and three research-QA candidate findings, zero classified runtime/public-asset findings). Comparator defect: hardcoded stale candidate SHA in aggregate and sealed report, despite correct checkout assertions. Do not use as acceptance. Audit-only commit d9d5f0d5c0aed19fd5b7ba35b31991a09258df4f binds report to verified clean commit/tree identities, adds mismatch/dirty/invalid identity negative self-tests and bounded unmatched breakdown; keeps fail-closed exit and encrypted report. Corrected run 46194301733 is active. Separate UX refinement atop unchanged #123 at e4fbe040bc03dbdd1caf26e97f920541d2aedac8 changes only homepage HTML/CSS, static tests and offline QA; aligns date/city, utilities and settings DOM/visual order, reduces initial space, retains controls and reload guard, adds seven-width dual-utility layout checks and density bounds. Strict TypeScript and generation steps passed; generated-tree release verification active. Initial raw authored-tree verify failed stale pin at public/iceo.html after 86/86 packaging checks; regenerate/import exact verified artifacts, then exact-tree CI and browser QA. No final UX/security approval or deployment. First regeneration 46194492396 completed 86/86 packaging + 2713/2714 app tests; one failure was the exact old CSS grid-template regex in reader-geography-layout.test.mjs. Updated only that test in e821820062554e21bcafae6c84d75cf4c7700dae to assert the intended two/three-row layout, dual utility and narrow-screen cases, overflow-visible and complete heading scope. Seven scoped assertions executed against exact authored HTML/CSS and passed; exact file readback verified. Second regeneration 46194761751 active; no final generated export or actual browser verdict. Preserve #123 and main.",
+      "nextAction": "Prioritize exact standalone full homepage UX PR #124 at 3f1288862a8b26381d3b247e163841d72c3607f3 against production 2005ad5c. #123 remains immutable and must not also merge. Latest generated and exact committed release CI passed 2800/2800 tests, no failures/skips, npm audit reports zero; 15/15 static controls and verified local package. Exact offline Chromium PASS all seven widths, both visible utility labels fit at every width, first useful card at 553.27/505.27/372.08 px (320/390/1440); actual ordinary reload 4905→0 at 390 and 2078→0 at 1440, locale/city/source scope retained. Two browser-observed defects corrected without loosening tests: 320px city-action min inline padding and 390px dual-utility overflow. Exact 17-path main-based candidate, no DB/schema/API/source registry/auth/billing/dependency/config changes; source pin fe245f696a7a49a1684d1ba69eeb2a320f2e9c010f8141989a71afc4e43a8dba. Earlier corrected #123 CodeQL returned 21 baseline/21 candidate findings, 20 strict matches, one high unmatched research-QA finding with changed referenced blob, zero classified runtime/public-assets findings; no waiver. New exact #124 scan includes diagnostic-only unique unchanged QA context mapping and preserves strict triage gate, raw findings sealed. Ordinary independent review requested on exact #124. Native Safari, hosted readback, recovery eligibility and scheduler isolation remain unverified. Next complete security/review/release gates, stage only exact candidate, then verify LIVE; stop unrelated feature work.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292352",
@@ -761,6 +761,60 @@
           "sha": "e821820062554e21bcafae6c84d75cf4c7700dae",
           "status": "IN_PROGRESS",
           "detail": "Test-only reconciliation, seven scoped positive checks; generated full CI and actual browser QA pending."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46194301733/job/141131927516",
+          "sha": "7c7c0e803cf641e016b20605b34c2c720fbd9fdf",
+          "status": "FAIL",
+          "detail": "Corrected exact identity CodeQL report: 21 baseline and candidate findings, 20 strict matches, one high unmatched research-QA finding with changed referenced blob; no runtime/public-asset findings classified. Fail-closed triage remains."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46194761751/job/141133341861",
+          "sha": "e821820062554e21bcafae6c84d75cf4c7700dae",
+          "status": "PASS",
+          "detail": "Canonical generated tree 2800/2800, no failures/skips, npm audit zero; verified 76 ordered export frames/232431 bytes, exact two-file generated import f3b388e."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46195082755/job/141134341388",
+          "sha": "f3b388eecc2e30574a46f5d947b45526f80d2b8a",
+          "status": "FAIL",
+          "detail": "Exact browser 320px city action padding 8px violates existing 12px minimum; corrected in bb7852a."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46195555734/job/141135808119",
+          "sha": "8389ea4d1bc6161920da5b62f7e16f5bc5d5887e",
+          "status": "FAIL",
+          "detail": "320/360 passed; 390px dual-utility settings track overflow, corrected in 5f4d957 by explicit stretch; no test relaxation."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46195739275/job/141136387151",
+          "sha": "5f4d9573386fa723c799b3b45e2c4f3ca96508c5",
+          "status": "PASS",
+          "detail": "Generated tree 2800/2800; 76 export frames/232431 bytes SHA256 79dd771e05554474b5cacb4a28f5f113c3531c538c7d8c4dec2cc5ee9d8be54b; exact source and manifest readback, only intended CSS and manifest changed pin entries."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46195988937/job/141137180347",
+          "sha": "3f1288862a8b26381d3b247e163841d72c3607f3",
+          "status": "PASS",
+          "detail": "Exact committed 2800/2800, zero failures/skips, npm audit zero, 15/15 static controls, verified local package."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46195988853/job/141137179974",
+          "sha": "3f1288862a8b26381d3b247e163841d72c3607f3",
+          "status": "PASS",
+          "detail": "Exact offline browser at all seven widths, dual-utility geometry fit, 44px targets, retained label and reading behavior. Glance heights 156.78/108.78/58.78 at 320/390/1440. Reload settles at 0 at 390 and 1440 without test-side reset. Not native Safari or hosted validation."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46196168696",
+          "sha": "548f9e673747640d446d4764bd406d1b636f7140",
+          "status": "IN_PROGRESS",
+          "detail": "New exact #124 CodeQL diagnostic, tests for unique unchanged QA source-context mapping, keeps strict signatures and fail-closed exit. Comparator self-tests and exact-tree verification passed; scan pending."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/124",
+          "sha": "3f1288862a8b26381d3b247e163841d72c3607f3",
+          "status": "REVIEW",
+          "detail": "Standalone complete UX draft, exact 17-path diff to main; #123 unchanged. Independent ordinary review requested at issuecomment-7246686955; security/operational clearance and LIVE deployment pending."
         }
       ],
       "approval": "none"
@@ -1127,7 +1181,7 @@
       "dependsOn": [],
       "scope": "Prepare rollback and protected-release operating checklist.",
       "acceptance": "Identify current alias and actual active receipt, last known-good rollback candidate, approved environment, backup/restore evidence or explicit NOT TESTED; no promotion or restore. Never equate Vercel READY deployment with public alias.",
-      "nextAction": "Current official READY 2005ad5 deployment reidentified; ordinary READY production inventory returned five records, not eligibility. Exact-main historical CI 2793/2793, 15/15 static and verified local build. Direct deployment file and file-tree retrieval returned 404; live artifact readback incomplete. Prior rollback eligibility query HTTP 403, not retried. Require permitted owner verification of eligibility/access and separately approved recovery drill; DB backup/restore and RTO/RPO remain unknown. No production mutation. New evidence: Vercel confirms owner membership and the latest matching activity-log event sets autoAssignCustomDomains=false; exact public production still 2005ad5c. A prior unrelated staged production build had only a branch alias and read-only build attestation. Connector rollback eligibility remains forbidden (403 in previous scoped read); owner-level recovery availability not tested. No rollback, settings or domain mutation. Vercel official Instant Rollback documentation confirms previous deployments served on production domain can be eligible and Owner/Member roles on Pro/Enterprise can roll back eligible builds. Observed current deployment and owner membership support possible recovery, but connector eligibility access remains 403 and actual rollback authority/schedule state unverified. No operation attempted.",
+      "nextAction": "Current official READY 2005ad5 deployment reidentified; ordinary READY production inventory returned five records, not eligibility. Exact-main historical CI 2793/2793, 15/15 static and verified local build. Direct deployment file and file-tree retrieval returned 404; live artifact readback incomplete. Prior rollback eligibility query HTTP 403, not retried. Require permitted owner verification of eligibility/access and separately approved recovery drill; DB backup/restore and RTO/RPO remain unknown. No production mutation. New evidence: Vercel confirms owner membership and the latest matching activity-log event sets autoAssignCustomDomains=false; exact public production still 2005ad5c. A prior unrelated staged production build had only a branch alias and read-only build attestation. Connector rollback eligibility remains forbidden (403 in previous scoped read); owner-level recovery availability not tested. No rollback, settings or domain mutation. Vercel official Instant Rollback documentation confirms previous deployments served on production domain can be eligible and Owner/Member roles on Pro/Enterprise can roll back eligible builds. Observed current deployment and owner membership support possible recovery, but connector eligibility access remains 403 and actual rollback authority/schedule state unverified. No operation attempted. Latest exact refined candidate remains main-based and does not change schema, APIs, scheduler configuration or production attestation. Vercel Schedules beta supports multiple environments; official release docs confirm staged custom-domain promotion, not scheduler isolation. Direct schedules documentation unavailable from web reader. Existing owner/alias evidence and connector rollback eligibility 403 unchanged. Require authorized owner-level confirmation of recovery and actual scheduler/data isolation.",
       "evidence": [
         {
           "url": "https://www.dlkt.ee",
