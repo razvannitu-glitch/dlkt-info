@@ -563,11 +563,11 @@
       "id": "X-01",
       "track": "X",
       "priority": 1,
-      "state": "IN_PROGRESS",
+      "state": "REVIEW",
       "dependsOn": [],
       "scope": "Audit actual reader behavior, accessibility and existing design contract.",
       "acceptance": "Check keyboard/focus, small screen layout, scrolling, loading/error states, canonical distribution and locale retention; preserve visual identity unless specifically approved.",
-      "nextAction": "Owner UX priority: both live aliases 2005ad5c lack existing early reload guard. Isolated compact rail + legacy timing candidate 3395f7e; first generation passed 158/158 packaging, 2725/2727 app with two old-copy mismatches; explicit original languages status retained once and context tests strengthened. Second canonical generator 46188076093 running. Import only verified exports after pass, exact-tree CI and Chromium geometry/reload comparison vs #116, ordinary independent review; actual Safari remains unverified. Keep #116 and commercial HOLD, no production mutation.",
+      "nextAction": "Owner UX priority: PR #122 exact 86ed657, compact controls and reuse of plain-reload guard; final generator 2885/2885, zero failures/skips, npm audit zero; verified four generated files, ten changed pin hashes and 1024 manifest bindings. Exact committed CI 46188638685, Chromium 46188638753 and independent ordinary review requested; resolve findings, compare actual geometry to #116, no claim of native Safari verification. Keep #116 and commercial HOLD; no main merge/deploy. Resume Actionability after UX gate.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292352",
@@ -604,6 +604,18 @@
           "sha": "3395f7e96af64fd9965fa26d84d4f0029cfcd708",
           "status": "IN_PROGRESS",
           "detail": "Second generation on scope-preserving copy correction; compiled and regenerated at observation, full tests not confirmed."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46188076093/job/141112377583",
+          "sha": "3395f7e96af64fd9965fa26d84d4f0029cfcd708",
+          "status": "PASS",
+          "detail": "Canonical generated tree passed 2885/2885, strict TypeScript and local build; verified export imported into exact final candidate."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/122",
+          "sha": "86ed65714fb24d7c2eeaa782560bcd48abe072df",
+          "status": "REVIEW",
+          "detail": "13-path isolated draft, verified generated export/readback, final CI and browser/review pending."
         }
       ],
       "approval": "none"
