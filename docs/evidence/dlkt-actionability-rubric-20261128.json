@@ -1,0 +1,381 @@
+{
+  "schemaVersion": 1,
+  "scope": "Non-runtime research assessment, explicit input statuses only; no extraction, market evidence or authorization.",
+  "asOf": "2026-11-28T20:30:45.449Z",
+  "sourceCommit": "ab84af3578888b43dccbd8598883f6feeb75b570",
+  "sourcePath": "docs/evidence/knowledge-claim-observation-20261126.json",
+  "sourceBlob": "165dc72d35fc24f26e3a831a54d549657d41c6fa",
+  "decisionFunction": "function assess(e){\n if(!e.identity||!e.sourceCurrent||!e.rightsApproved||!e.editorialApproved||e.contradicted||e.safetyUnresolved)return \"HOLD_EVIDENCE\";\n if(e.deadline===\"expired\"||e.condition===\"contradicted\")return \"NOT_CURRENTLY_APPLICABLE\";\n if(!e.actionSupported)return \"INFORMATIONAL\";\n if(e.condition!==\"verified\"||e.deadline===\"unknown\"||!e.statusConfirmed)return \"CONDITIONAL_ACTION\";\n return \"CONFIRMED_APPLICABLE_ACTION\";\n}",
+  "syntheticCases": [
+    {
+      "id": "A01",
+      "description": "Listing/source link only",
+      "input": {
+        "identity": true,
+        "sourceCurrent": true,
+        "rightsApproved": true,
+        "editorialApproved": true,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": false,
+        "condition": "verified",
+        "deadline": "not-required",
+        "statusConfirmed": true
+      },
+      "expected": "INFORMATIONAL",
+      "actual": "INFORMATIONAL",
+      "pass": true
+    },
+    {
+      "id": "A02",
+      "description": "Software release, installed version and compatibility unknown",
+      "input": {
+        "identity": true,
+        "sourceCurrent": true,
+        "rightsApproved": true,
+        "editorialApproved": true,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "unknown",
+        "deadline": "not-required",
+        "statusConfirmed": false
+      },
+      "expected": "CONDITIONAL_ACTION",
+      "actual": "CONDITIONAL_ACTION",
+      "pass": true
+    },
+    {
+      "id": "A03",
+      "description": "Future listed tender deadline; open status and eligibility unknown",
+      "input": {
+        "identity": true,
+        "sourceCurrent": true,
+        "rightsApproved": true,
+        "editorialApproved": true,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "unknown",
+        "deadline": "future",
+        "statusConfirmed": false
+      },
+      "expected": "CONDITIONAL_ACTION",
+      "actual": "CONDITIONAL_ACTION",
+      "pass": true
+    },
+    {
+      "id": "A04",
+      "description": "Synthetic verified open tender, eligible user and future deadline",
+      "input": {
+        "identity": true,
+        "sourceCurrent": true,
+        "rightsApproved": true,
+        "editorialApproved": true,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "verified",
+        "deadline": "future",
+        "statusConfirmed": true
+      },
+      "expected": "CONFIRMED_APPLICABLE_ACTION",
+      "actual": "CONFIRMED_APPLICABLE_ACTION",
+      "pass": true
+    },
+    {
+      "id": "A05",
+      "description": "Expired deadline",
+      "input": {
+        "identity": true,
+        "sourceCurrent": true,
+        "rightsApproved": true,
+        "editorialApproved": true,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "verified",
+        "deadline": "expired",
+        "statusConfirmed": true
+      },
+      "expected": "NOT_CURRENTLY_APPLICABLE",
+      "actual": "NOT_CURRENTLY_APPLICABLE",
+      "pass": true
+    },
+    {
+      "id": "A06",
+      "description": "Condition contradicted",
+      "input": {
+        "identity": true,
+        "sourceCurrent": true,
+        "rightsApproved": true,
+        "editorialApproved": true,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "contradicted",
+        "deadline": "not-required",
+        "statusConfirmed": true
+      },
+      "expected": "NOT_CURRENTLY_APPLICABLE",
+      "actual": "NOT_CURRENTLY_APPLICABLE",
+      "pass": true
+    },
+    {
+      "id": "A07",
+      "description": "Publisher geography only",
+      "input": {
+        "identity": true,
+        "sourceCurrent": true,
+        "rightsApproved": true,
+        "editorialApproved": true,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "unknown",
+        "deadline": "not-required",
+        "statusConfirmed": true
+      },
+      "expected": "CONDITIONAL_ACTION",
+      "actual": "CONDITIONAL_ACTION",
+      "pass": true
+    },
+    {
+      "id": "A08",
+      "description": "Unreviewed source identity/revision",
+      "input": {
+        "identity": false,
+        "sourceCurrent": true,
+        "rightsApproved": true,
+        "editorialApproved": true,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "verified",
+        "deadline": "not-required",
+        "statusConfirmed": true
+      },
+      "expected": "HOLD_EVIDENCE",
+      "actual": "HOLD_EVIDENCE",
+      "pass": true
+    },
+    {
+      "id": "A09",
+      "description": "Stale observation",
+      "input": {
+        "identity": true,
+        "sourceCurrent": false,
+        "rightsApproved": true,
+        "editorialApproved": true,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "verified",
+        "deadline": "not-required",
+        "statusConfirmed": true
+      },
+      "expected": "HOLD_EVIDENCE",
+      "actual": "HOLD_EVIDENCE",
+      "pass": true
+    },
+    {
+      "id": "A10",
+      "description": "Rights unconfirmed",
+      "input": {
+        "identity": true,
+        "sourceCurrent": true,
+        "rightsApproved": false,
+        "editorialApproved": true,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "verified",
+        "deadline": "not-required",
+        "statusConfirmed": true
+      },
+      "expected": "HOLD_EVIDENCE",
+      "actual": "HOLD_EVIDENCE",
+      "pass": true
+    },
+    {
+      "id": "A11",
+      "description": "Editorial approval missing",
+      "input": {
+        "identity": true,
+        "sourceCurrent": true,
+        "rightsApproved": true,
+        "editorialApproved": false,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "verified",
+        "deadline": "not-required",
+        "statusConfirmed": true
+      },
+      "expected": "HOLD_EVIDENCE",
+      "actual": "HOLD_EVIDENCE",
+      "pass": true
+    },
+    {
+      "id": "A12",
+      "description": "Conflicting evidence",
+      "input": {
+        "identity": true,
+        "sourceCurrent": true,
+        "rightsApproved": true,
+        "editorialApproved": true,
+        "contradicted": true,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "verified",
+        "deadline": "not-required",
+        "statusConfirmed": true
+      },
+      "expected": "HOLD_EVIDENCE",
+      "actual": "HOLD_EVIDENCE",
+      "pass": true
+    },
+    {
+      "id": "A13",
+      "description": "Safety boundary unresolved",
+      "input": {
+        "identity": true,
+        "sourceCurrent": true,
+        "rightsApproved": true,
+        "editorialApproved": true,
+        "contradicted": false,
+        "safetyUnresolved": true,
+        "actionSupported": true,
+        "condition": "verified",
+        "deadline": "not-required",
+        "statusConfirmed": true
+      },
+      "expected": "HOLD_EVIDENCE",
+      "actual": "HOLD_EVIDENCE",
+      "pass": true
+    },
+    {
+      "id": "A14",
+      "description": "Missing essential timing",
+      "input": {
+        "identity": true,
+        "sourceCurrent": true,
+        "rightsApproved": true,
+        "editorialApproved": true,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "verified",
+        "deadline": "unknown",
+        "statusConfirmed": true
+      },
+      "expected": "CONDITIONAL_ACTION",
+      "actual": "CONDITIONAL_ACTION",
+      "pass": true
+    },
+    {
+      "id": "A15",
+      "description": "Verified action without essential deadline",
+      "input": {
+        "identity": true,
+        "sourceCurrent": true,
+        "rightsApproved": true,
+        "editorialApproved": true,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "verified",
+        "deadline": "not-required",
+        "statusConfirmed": true
+      },
+      "expected": "CONFIRMED_APPLICABLE_ACTION",
+      "actual": "CONFIRMED_APPLICABLE_ACTION",
+      "pass": true
+    },
+    {
+      "id": "A16",
+      "description": "Expired deadline with missing rights",
+      "input": {
+        "identity": true,
+        "sourceCurrent": true,
+        "rightsApproved": false,
+        "editorialApproved": true,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": true,
+        "condition": "verified",
+        "deadline": "expired",
+        "statusConfirmed": true
+      },
+      "expected": "HOLD_EVIDENCE",
+      "actual": "HOLD_EVIDENCE",
+      "pass": true
+    }
+  ],
+  "historicalReceipts": [
+    {
+      "id": "dlkt-elsewhere-nsw-fuelcheck",
+      "revision": 1,
+      "candidateDigest": "772d754d42ceb10260b4c02c1b4c97fcb1949ddbf61d6b0cd17fb2b88fa1c88b",
+      "sourceUrl": "https://www.nsw.gov.au/legal-and-justice/consumer-rights-and-protection/advertising-product-packaging-and-pricing-laws/fuel-pricing-discounts-and-signage/check-fuel-prices",
+      "observedAt": "2026-11-26T20:19:55.467Z",
+      "ageHours": 48.18,
+      "receiptState": "observed-for-review",
+      "receiptActivationAllowed": false,
+      "reviewRequired": {
+        "semantic": true,
+        "rights": true,
+        "translation": true
+      },
+      "input": {
+        "identity": true,
+        "sourceCurrent": false,
+        "rightsApproved": false,
+        "editorialApproved": false,
+        "contradicted": false,
+        "safetyUnresolved": true,
+        "actionSupported": false,
+        "condition": "unknown",
+        "deadline": "unknown",
+        "statusConfirmed": false
+      },
+      "actual": "HOLD_EVIDENCE",
+      "reason": "Historical laboratory receipt alone establishes neither a current exact approval nor personal applicability. Separate existing release permissions are not assessed by this receipt."
+    },
+    {
+      "id": "dlkt-elsewhere-nz-unit-pricing",
+      "revision": 1,
+      "candidateDigest": "e42b9287c79f455ec5ee9c2b8654f76038b849c3ba40eda4a2eb4612880d5999",
+      "sourceUrl": "https://www.comcom.govt.nz/regulated-industries/grocery/information-for-consumers/",
+      "observedAt": "2026-11-26T20:19:56.962Z",
+      "ageHours": 48.18,
+      "receiptState": "observed-for-review",
+      "receiptActivationAllowed": false,
+      "reviewRequired": {
+        "semantic": true,
+        "rights": true,
+        "translation": true
+      },
+      "input": {
+        "identity": true,
+        "sourceCurrent": false,
+        "rightsApproved": false,
+        "editorialApproved": false,
+        "contradicted": false,
+        "safetyUnresolved": false,
+        "actionSupported": false,
+        "condition": "unknown",
+        "deadline": "unknown",
+        "statusConfirmed": false
+      },
+      "actual": "HOLD_EVIDENCE",
+      "reason": "Historical laboratory receipt alone establishes neither a current exact approval nor personal applicability. Separate existing release permissions are not assessed by this receipt."
+    }
+  ],
+  "summary": {
+    "syntheticPassed": 16,
+    "syntheticTotal": 16,
+    "historicalHeld": 2,
+    "historicalTotal": 2
+  }
+}
