@@ -563,11 +563,11 @@
       "id": "X-01",
       "track": "X",
       "priority": 1,
-      "state": "REVIEW",
+      "state": "IN_PROGRESS",
       "dependsOn": [],
       "scope": "Audit actual reader behavior, accessibility and existing design contract.",
       "acceptance": "Check keyboard/focus, small screen layout, scrolling, loading/error states, canonical distribution and locale retention; preserve visual identity unless specifically approved.",
-      "nextAction": "PR #122 exact 86ed657: 2885/2885 committed tests, 15/15 static controls, ordinary review no findings, Chromium 7 widths passed, first useful card 37–154.69px higher across tested widths; plain reload at 390/1440 returned and settled at zero with preferences retained. Native Safari/hosted/manual acceptance remains open. Live main 2005ad5c unchanged. #122 depends on #116 (9 commits/87 paths from main, nine overlapping UX paths); no direct production merge. Preserve release/security/editorial and explicit F-04/F-05/F-06 gates; assess bounded UX-only release path versus integrated release before adoption. Continue next Actionability evidence stage without source activation.",
+      "nextAction": "Owner UX-only release path: isolated exact production-main candidate cf3ffab4 (one commit ahead, 13 scoped paths, 11 byte-identical reviewed #122 blobs and QA-only splice). Generator 46189589078 compiled/synced/regenerated, full verification pending; ordinary stale-pin CI rejected SOURCE_FILE_SET. Verify successful export/digests and exact main-based manifest/pin, create isolated draft PR, exact-head CI/Chromium and independent review. Preserve #122 acceptance and #116 certification head; no production/staging deployment or merge. Native Safari remains unverified. Resume Actionability once prioritized UX path has bounded acceptance and documented release blockers.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292352",
@@ -634,6 +634,24 @@
           "sha": "86ed65714fb24d7c2eeaa782560bcd48abe072df",
           "status": "PASS",
           "detail": "Exact offline Chromium 7 widths; first useful card higher at all widths, reload settles at zero at 390/1440, existing controls preserved. Native Safari/hosted unverified."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/commit/cf3ffab41b14cdd8eebeaff2870ec67e536c8825",
+          "sha": "cf3ffab41b14cdd8eebeaff2870ec67e536c8825",
+          "status": "DRAFT",
+          "detail": "Main-based independent UX-only candidate, 13 scoped paths, no unrelated integrated stack."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46189589090/job/141117104165",
+          "sha": "cf3ffab41b14cdd8eebeaff2870ec67e536c8825",
+          "status": "FAIL",
+          "detail": "86/86 packaging checks then stale source pin SOURCE_FILE_SET; no bypass."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46189589078/job/141117104098",
+          "sha": "cf3ffab41b14cdd8eebeaff2870ec67e536c8825",
+          "status": "IN_PROGRESS",
+          "detail": "Strict compilation, asset sync, manifest and pin generated; full release verification pending."
         }
       ],
       "approval": "none"
