@@ -563,11 +563,11 @@
       "id": "X-01",
       "track": "X",
       "priority": 1,
-      "state": "IN_PROGRESS",
+      "state": "REVIEW",
       "dependsOn": [],
       "scope": "Audit actual reader behavior, accessibility and existing design contract.",
       "acceptance": "Check keyboard/focus, small screen layout, scrolling, loading/error states, canonical distribution and locale retention; preserve visual identity unless specifically approved.",
-      "nextAction": "Standalone UX-only PR #123 at 7c7c0e8: corrected generator 2799/2799, verified export/import limited to manifest and pin, twelve exact #122 blobs and unchanged other baseline pin entries. Complete exact committed CI, Chromium, ordinary independent review and applicable security/hosted/recovery checks. Preserve #116/#122 and explicit deployment gates. No production mutation. Native Safari unverified.",
+      "nextAction": "Standalone UX-only PR #123 at 7c7c0e8 passed 2799/2799 exact committed tests, 15/15 static controls, ordinary review without findings and two matching offline Chromium runs across seven widths, including unassisted reload settled at zero. Separate security assessment requested, not confirmed; native Safari/hosted unverified. Live 2005ad5c unchanged; candidate no deployments, SSO protected non-custom domains, rollback listing HTTP 403. Staging decision packet recorded; require actual security/editorial/recovery prerequisites, verified no production writes/scheduled side effects and explicit staging authority, then separate production decision. Preserve #116/#122 and no duplicate hotfix branch. Resume bounded Actionability research without source activation while release remains held.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292352",
@@ -682,6 +682,30 @@
           "sha": "7c7c0e803cf641e016b20605b34c2c720fbd9fdf",
           "status": "REVIEW",
           "detail": "Verified main-based two-file export/import; 16 scoped paths, 12 exact reviewed blobs, draft; final CI/browser/review pending."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46190425931/job/141119709813",
+          "sha": "7c7c0e803cf641e016b20605b34c2c720fbd9fdf",
+          "status": "PASS",
+          "detail": "Exact committed 2799/2799, 15/15 static, package verified."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/123#issuecomment-7245859109",
+          "sha": "7c7c0e803cf641e016b20605b34c2c720fbd9fdf",
+          "status": "PASS",
+          "detail": "Ordinary review completed without findings; distinct security assessment not certified."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46190425962/job/141119710039",
+          "sha": "7c7c0e803cf641e016b20605b34c2c720fbd9fdf",
+          "status": "PASS",
+          "detail": "Offline Chromium seven widths, actual reload at 390/1440px returns to and settles at zero. Matches PR workflow 46190431258."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/123#issuecomment-7245899613",
+          "sha": "7c7c0e803cf641e016b20605b34c2c720fbd9fdf",
+          "status": "REQUESTED",
+          "detail": "Separate scoped security review requested; verdict not established."
         }
       ],
       "approval": "none"
