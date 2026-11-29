@@ -2,6 +2,7 @@ import test from 'node:test';
 import {parseDocument,DomUtils} from 'htmlparser2';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {LOCALES,t} from '../.build/src/i18n/locale.js';
 import {runInNewContext} from 'node:vm';
 import {validNewsPage,validNewsSourceScope,newsOriginalLanguage,NEWS_PAGE_VERSION} from '../.build/src/iceo/news-page-contracts.js';
 import {NEWS_CATEGORIES,newsCategory} from '../.build/src/iceo/news-taxonomy.js';
@@ -67,13 +68,14 @@ test('the real home source control starts all, preserves the chosen interface la
  const source=readFileSync('.build/src/iceo/browser.js','utf8'),html=readFileSync('public/iceo.html','utf8');
  assert.match(source,/let newsSourceScope = 'all';/u);
  assert.match(html,/id="home-news-source-scope"[^>]*class="text-button"/u);
- const copyStart=source.indexOf('const allSourcesLabel ='),copyEnd=source.indexOf("required('#home-location').textContent",copyStart);
- const labelsStart=source.indexOf("required('#home-news-language-label').textContent"),labelsEnd=source.indexOf("const periodPicker = required('#home-news-period');",labelsStart);
+ const copyStart=source.indexOf('const originalSourcesLabel ='),copyEnd=source.indexOf("required('#home-location').textContent",copyStart);
+ const labelsStart=source.indexOf("required('#home-news-language-caption').textContent"),labelsEnd=source.indexOf("const periodPicker = required('#home-news-period');",labelsStart);
  const handlers=source.split('\n').filter(line=>/^required\('#home-news-(?:source-scope|english)'\)\.addEventListener\('click'/u.test(line)).join('\n');
  assert.ok(copyStart>=0&&copyEnd>copyStart&&labelsStart>=0&&labelsEnd>labelsStart&&handlers.split('\n').length===2);
  const nodes=new Map(),listeners=new Map();let renders=0;
  const context={language:'ro',newsSourceScope:'all',newsFilter:'07000000',newsPeriod:'today',Event,
-  languageLabel:language=>({ro:'romana',en:'English',it:'italiano'})[language]??language,
+  languageLabel:value=>new Intl.DisplayNames([context.language],{type:'language',fallback:'none'}).of(value)??value,
+  tr:(key,params)=>t(context.language,key,params),
   required(selector){
    if(!nodes.has(selector))nodes.set(selector,{dataset:{},attributes:{},textContent:'',hidden:false,
     setAttribute(name,value){this.attributes[name]=value;},addEventListener(event,callback){listeners.set(selector+':'+event,callback);},
@@ -85,10 +87,10 @@ test('the real home source control starts all, preserves the chosen interface la
  context.renderDiscovery=()=>{renders++;runInNewContext(labels,context);};
  runInNewContext(handlers,context);context.renderDiscovery();
  assert.equal(nodes.get('#home-news-language-label').textContent,'Toate sursele · limbi originale');
- assert.equal(nodes.get('#home-news-source-scope').textContent,'Surse in romana');assert.equal(nodes.get('#home-news-english').hidden,false);assert.equal(nodes.get('#home-news-english').lang,'ro');assert.equal(nodes.get('#home-news-english').textContent,'Editie EN');assert.equal(nodes.get('#home-news-english').attributes['aria-label'],'Interfata si surse in engleza');
+ assert.equal(nodes.get('#home-news-source-scope').textContent,'Surse în română');assert.equal(nodes.get('#home-news-english').hidden,false);assert.equal(nodes.get('#home-news-english').lang,'ro');assert.equal(nodes.get('#home-news-english').textContent,'Ediție EN');assert.equal(nodes.get('#home-news-english').attributes['aria-label'],'Interfață și surse în engleză');
  listeners.get('#home-news-source-scope:click')();
  assert.equal(context.newsSourceScope,'edition');assert.equal(context.language,'ro');
- assert.equal(nodes.get('#home-news-language-label').textContent,'romana');assert.equal(nodes.get('#home-news-source-scope').textContent,'Toate limbile');
+ assert.equal(nodes.get('#home-news-language-label') .textContent,'română');assert.equal(nodes.get('#home-news-source-scope').textContent,'Toate limbile');
  listeners.get('#home-news-source-scope:click')();assert.equal(context.newsSourceScope,'all');
  listeners.get('#home-news-english:click')();assert.equal(context.newsSourceScope,'edition');assert.equal(context.language,'en');
  assert.equal(nodes.get('#home-news-language-label').textContent,'English');assert.equal(nodes.get('#home-news-english').hidden,true);assert.equal(nodes.get('#home-news-english').lang,'en');
@@ -96,6 +98,17 @@ test('the real home source control starts all, preserves the chosen interface la
  const before=renders;listeners.get('#home-news-english:click')();
  assert.equal(context.newsSourceScope,'edition');assert.equal(context.language,'en');assert.equal(renders,before+1,'English still changes scope when the interface is already English');
  assert.equal(context.newsFilter,'07000000');assert.equal(context.newsPeriod,'today');
+ for(const {code} of LOCALES){
+  context.language=code;context.newsSourceScope='all';context.renderDiscovery();
+  assert.equal(nodes.get('#home-news-language-caption').textContent,t(code,'homeNewsSourceLanguage'));
+  assert.equal(nodes.get('#home-news-language-label').textContent,t(code,'homeOriginalSources'));
+  assert.equal(nodes.get('#home-news-source-scope').textContent,t(code,'homeSourcesInLanguage',{language:context.languageLabel(code)}));
+  assert.equal(nodes.get('#home-news-english').lang,code);
+  assert.equal(nodes.get('#home-news-english').attributes['aria-label'],t(code,'homeSwitchEnglishEdition'));
+  listeners.get('#home-news-source-scope:click')();assert.equal(context.language,code);assert.equal(context.newsSourceScope,'edition');
+  assert.equal(nodes.get('#home-news-source-scope').textContent,t(code,'homeAllSourceLanguages'));
+ }
+
 });
 
 test('source language choices stay outside period details and do not imply translation',()=>{

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {t} from '../.build/src/i18n/locale.js';
 import {runInNewContext} from 'node:vm';
 import {NewsContinuation,NEWS_READING_MAX_ITEMS,NEWS_REFRESH_MAX_PAGES} from '../.build/src/iceo/news-continuation.js';
 import {NewsContinuation as BrowserContinuation} from '../public/news-continuation.js';
@@ -223,9 +224,9 @@ test('Today crossing local midnight keeps the previous day only as explicitly re
  assert.equal(reading.model.view().retainedCount,1);assert.equal(reading.model.view().activeReceivedCount,1);
  assert.equal(reading.model.view().page.day.date,'2026-11-24');assert.equal(reading.model.editionFor(old.key).day.date,'2026-11-23');
  const source=browserSource(),start=source.indexOf('const progressCopy ='),end=source.indexOf('if (progress.textContent',start);
- const environment={server:reading.model.view(),visible:reading.model.view().items,topCount:1,language:'ro',format:new Intl.NumberFormat('ro')};
+ const environment={server:reading.model.view(),visible:reading.model.view().items,topCount:1,language:'ro',tr:(key,params)=>t('ro',key,params)};
  runInNewContext(source.slice(start,end)+'\nthis.copy=progressCopy;',environment);
- assert.match(environment.copy,/2 subiecte in lectura.*1 din 1.*editia curenta/u);
+ assert.equal(environment.copy,'2 subiecte în lectură · 1 din 1 încărcate în ediția curentă');
  assert.match(source,/Lectura pastrata.*Verificarile originale raman neschimbate/u);
 });
 
