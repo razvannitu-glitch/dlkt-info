@@ -80,3 +80,17 @@ test('parent abort terminates a stuck request without retry or leaking a respons
  assert.equal(calls,1);assert.equal(observed.aborted,true);
  await assert.rejects(transport.pending(4,controller.signal),{code:'HISTORY_TRANSPORT_UNAVAILABLE'});assert.equal(calls,1);
 });
+
+
+test('expired or not-yet-active rights run cleanup only and do not consume pending epoch receipts',async()=>{
+ const calls=[],transport={
+  async purge(){calls.push('purge');return 0;},
+  async pending(){assert.fail('inactive rights must not scan the corpus');},
+  async read(){assert.fail('inactive rights must not read the corpus');},
+  async capture(){assert.fail('inactive rights must not write receipts');},
+ };
+ for(const rights of [[{...decision,expiresAt:iso(NOW)}],[{...decision,reviewedAt:iso(NOW+1),expiresAt:iso(NOW+DAY)}]]){
+  assert.deepEqual(await runHistoryArchive(transport,rights,()=>NOW),{state:'disabled',reason:'rights'});
+ }
+ assert.deepEqual(calls,['purge','purge']);
+});

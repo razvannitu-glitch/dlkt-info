@@ -3,7 +3,7 @@ import type {PersistenceFetch} from '../persistence/contracts.js';
 import {NEWS_CORPUS_MAX_BYTES,type NewsCorpusEpoch} from './news-corpus.js';
 import {validNewsCorpusEpoch} from './news-corpus-store.js';
 import {HistoryArchiveWorker,type HistoryArchivePort,type HistoryEpochReader,type HistoryWorkerReceipt} from './news-history-worker.js';
-import {HISTORY_RIGHTS_GRANTS,type HistoryCapture,type HistoryRightsGrant} from './news-history.js';
+import {HISTORY_RIGHTS_GRANTS,activeHistoryRights,type HistoryCapture,type HistoryRightsGrant} from './news-history.js';
 
 /** Server-only transport for the exact permanent archive SQL contract. Not a route,
  * schedule or deployed capability. Only server-owned callers
@@ -113,8 +113,8 @@ export type HistoryRunResult=
  |Readonly<{state:'blocked';reason:'cleanup'}>
  |Readonly<{state:'completed';purged:number;worker:HistoryWorkerReceipt}>;
 
-/** Invocation boundary for a future authenticated schedule. The default
- * registry is empty: no capture calls until real retention rights exist.
+/** Invocation boundary for the authenticated worker. No capture calls
+ * unless at least one scoped retention approval is currently active.
  * An explicitly configured transport still purges revoked/expired records
  * before refusing capture, even if the last grant has been removed. */
 export async function runHistoryArchive(transport:HistoryTransport|null,rights:readonly HistoryRightsGrant[]=HISTORY_RIGHTS_GRANTS,
@@ -125,7 +125,8 @@ export async function runHistoryArchive(transport:HistoryTransport|null,rights:r
  try{purged=await transport.purge(controller.signal);}
  catch{return Object.freeze({state:'blocked',reason:'cleanup'});}
  finally{clearTimeout(timeout);controller.abort();}
- if(rights.length===0)return Object.freeze({state:'disabled',reason:'rights'});
- const worker=await new HistoryArchiveWorker(transport,transport,rights,clock).run();
+ const active=activeHistoryRights(clock(),rights);
+ if(active.length===0)return Object.freeze({state:'disabled',reason:'rights'});
+ const worker=await new HistoryArchiveWorker(transport,transport,active,clock).run();
  return Object.freeze({state:'completed',purged,worker});
 }

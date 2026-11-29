@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {HISTORY_DAYS,HISTORY_RETENTION_MS,HISTORY_RIGHTS_GRANTS,historicalNewsDays,historicalNewsDay,captureNewsHistory,selectHistoricalEdition} from '../.build/src/iceo/news-history.js';
+import {HISTORY_DAYS,HISTORY_RETENTION_MS,HISTORY_RIGHTS_GRANTS,activeHistoryRights,historicalNewsDays,historicalNewsDay,captureNewsHistory,selectHistoricalEdition} from '../.build/src/iceo/news-history.js';
 import {publicSnapshotDigest} from '../.build/src/iceo/refresh-ledger.js';
 import {article,epoch,local,NOW,iso} from './fixtures/news-corpus.mjs';
+import {ICEO_SOURCES} from '../.build/src/iceo/registry.js';
+import {extract} from '../.build/src/iceo/extract.js';
 
 const H=3600000,D=24*H;
 const grant=(patch={})=>({...{id:'controlled-dw-history',revision:1,kind:'global',publisher:'DW',origin:'https://www.dw.com',pathPrefix:'/en/',sourceIds:['news-unclassified'],evidenceUrl:'https://example.com/controlled-history-rights',reviewedAt:iso(NOW-2*D),expiresAt:iso(NOW+20*D),retentionApproved:true,commercialHistoricalDisplayApproved:true,fields:'original-title-link-metadata'},...patch});
@@ -31,7 +33,8 @@ test('seven completed days exclude Today and future dates; use real DST and sele
 
 test('default deny; only a committed current epoch with explicit scoped archive rights can be projected',()=>{
  const original=globalCard(10),input=epoch([original]),before=JSON.stringify(input);
- assert.equal(HISTORY_RIGHTS_GRANTS.length,0);
+ assert.equal(HISTORY_RIGHTS_GRANTS.length,1);
+ assert.equal(activeHistoryRights(NOW).length,0,'a future review cannot authorize past fixture capture');
  const denied=captureNewsHistory(input,NOW);
  assert.deepEqual([denied.considered,denied.admitted,denied.omitted],[1,0,1]);
  assert.equal(captureNewsHistory(input,NOW,[grant({origin:'https://dw.com'})]).admitted,0);
@@ -97,4 +100,31 @@ test('resolve latest committed revision before calendar filtering; reject confli
  const conflict=rehash(latest,{original:{...latest.original,title:'Conflicting stored title'}});
  assert.equal(select([latest,conflict],'2026-11-22').records.length,0);
  assert.equal(select([latest,prior],'2026-11-22').records.length,1);
+});
+
+
+test('reviewed SAnews pilot admits only its credited original news headlines within the decision window',()=>{
+ const approved=HISTORY_RIGHTS_GRANTS[0],now=Date.parse(approved.reviewedAt)+60_000;
+ const source=ICEO_SOURCES.find(s=>s.id==='sanews');assert.ok(source);
+ assert.equal(approved.evidenceUrl,source.termsUrl);
+ assert.equal(approved.publisher,source.publisher);
+ assert.deepEqual(approved.sourceIds,['sanews']);
+ assert.equal(approved.pathPrefix,'/south-africa/');
+ assert.equal(activeHistoryRights(now).length,1);
+ assert.equal(activeHistoryRights(Date.parse(approved.expiresAt)).length,0);
+ const make=path=>extract('<rss><channel><title>'+source.feed.title+'</title><link>'+source.feed.homeOrigin+'/</link><item><title>Controlled public funding announcement '+path+'</title><link>'+source.feed.homeOrigin+path+'controlled-archive-fixture</link><pubDate>'+new Date(now-H).toUTCString()+'</pubDate><description><![CDATA[<p>Controlled original publisher paragraph.</p>]]></description></item></channel></rss>',source,now).cards;
+ const eligible=make('/south-africa/'),feature=make('/features/');
+ assert.equal(eligible.length,1);assert.equal(feature.length,1);
+ const unrelated=article(913,{now,published:now-H});
+ const committed=epoch([...eligible,...feature,unrelated],[],{now});
+ const capture=captureNewsHistory(committed,now);
+ assert.deepEqual([capture.considered,capture.admitted,capture.omitted],[3,1,2]);
+ assert.equal(capture.records[0].original.sourceUrl,eligible[0].sourceUrl);
+ assert.equal(capture.records[0].original.title,eligible[0].title);
+ assert.equal(capture.records[0].original.attribution,eligible[0].attribution);
+ assert.equal(Object.hasOwn(capture.records[0].original,'summary'),false);
+ assert.equal(capture.records[0].grantDigest,publicSnapshotDigest(approved));
+ const day=historicalNewsDays(now+D,'UTC')[0].date;
+ assert.equal(selectHistoricalEdition(capture.records,day,now+D,null).records.length,1);
+ assert.equal(selectHistoricalEdition(capture.records,day,now+D,null,[]).records.length,0);
 });

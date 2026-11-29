@@ -64,7 +64,12 @@ export interface HistoryRightsGrant{
  readonly commercialHistoricalDisplayApproved:true;
  readonly fields:'original-title-link-metadata';
 }
-export const HISTORY_RIGHTS_GRANTS:readonly HistoryRightsGrant[]=Object.freeze([]);
+/** Pilot only: the publisher's media reuse policy permits credited reuse at no cost.
+ * Original government reporting from the registered news feed, not Features,
+ * photos, third-party excerpts, article bodies, or unreviewed sources. */
+export const HISTORY_RIGHTS_GRANTS:readonly HistoryRightsGrant[]=Object.freeze([
+ Object.freeze({...{"id":"sanews-first-party-titles-20261129","revision":1,"kind":"global","publisher":"SAnews","origin":"https://www.sanews.gov.za","pathPrefix":"/south-africa/","sourceIds":["sanews"],"evidenceUrl":"https://www.sanews.gov.za/content/user-policy","reviewedAt":"2026-11-29T22:16:09.528Z","expiresAt":"2026-12-29T22:16:09.528Z","retentionApproved":true,"commercialHistoricalDisplayApproved":true,"fields":"original-title-link-metadata"} as const,sourceIds:Object.freeze(['sanews'])}),
+]);
 
 export interface HistoricalNewsPayload{
  readonly kind:'global'|'local';
@@ -152,6 +157,15 @@ function sourceRightsEnd(original:HistoricalNewsPayload):number{
 function registry(grants:readonly HistoryRightsGrant[]):readonly HistoryRightsGrant[]{
  if(!Array.isArray(grants)||grants.length>MAX_GRANTS||!grants.every(validGrant)||new Set(grants.map(grant=>grant.id)).size!==grants.length)throw Error('NEWS_HISTORY_RIGHTS_INVALID');
  return grants;
+}
+/** Do not scan or advance archive receipts when no approved source is active. */
+export function activeHistoryRights(now:number,grants:readonly HistoryRightsGrant[]=HISTORY_RIGHTS_GRANTS):readonly HistoryRightsGrant[]{
+ if(!clock(now))throw Error('NEWS_HISTORY_CLOCK_INVALID');
+ return Object.freeze(registry(grants).filter(grant=>Date.parse(grant.reviewedAt)<=now&&now<Date.parse(grant.expiresAt)
+  &&grant.sourceIds.every(id=>{
+   const cutoff=grant.kind==='global'?ICEO_SOURCES.find(source=>source.id===id)?.rightsReviewBy:newsFeed(id)?.rightsReviewBy;
+   return cutoff!==undefined&&/^\d{4}-\d\d-\d\d$/u.test(cutoff)&&now<Date.parse(cutoff+'T00:00:00.000Z')+DAY;
+  })));
 }
 function matchingGrant(original:HistoricalNewsPayload,grants:readonly HistoryRightsGrant[],now:number):HistoryRightsGrant|null{
  const url=https(original.sourceUrl);if(!url)return null;
