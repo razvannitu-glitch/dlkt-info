@@ -212,21 +212,41 @@ test('a late aborted response cannot append cards or poison the new reading dedu
  assert.equal(model.view().items.length,3,'the rejected late item remained unseen');assert.equal(model.view().items[2].card.id,entry(999).card.id);
 });
 
-test('Today crossing local midnight keeps the previous day only as explicitly retained reading',async()=>{
+test('Today automatically changes calendar context at local midnight and never retains yesterday',async()=>{
  const city=findCity('683506');assert.ok(city);
- const before=Date.parse('2026-11-23T21:59:59.000Z'),first=article(800,{now:before,language:'ro',published:before-5000});
- const reading=actualReader([first],{now:before}),selected={...context,language:'ro',cityId:city.id,city,period:'today'};
- await reading.model.start(selected);const old=reading.model.view().items[0];assert.ok(old);
- const receipt=reading.model.editionFor(old.key);assert.equal(receipt.day.date,'2026-11-23');
- const after=before+2000;reading.publish([article(801,{now:after,language:'ro',published:after-500})],after);await reading.model.start(selected,true);
- assert.equal(reading.model.view().error,null);assert.equal(reading.model.view().items.length,2);assert.strictEqual(reading.model.view().items[0],old);
- assert.equal(reading.model.view().retainedCount,1);assert.equal(reading.model.view().activeReceivedCount,1);
- assert.equal(reading.model.view().page.day.date,'2026-11-24');assert.equal(reading.model.editionFor(old.key).day.date,'2026-11-23');
- const source=browserSource(),start=source.indexOf('const progressCopy ='),end=source.indexOf('if (progress.textContent',start);
- const environment={server:reading.model.view(),visible:reading.model.view().items,topCount:1,language:'ro',format:new Intl.NumberFormat('ro')};
- runInNewContext(source.slice(start,end)+'\nthis.copy=progressCopy;',environment);
- assert.match(environment.copy,/2 subiecte in lectura.*1 din 1.*editia curenta/u);
- assert.match(source,/Lectura pastrata.*Verificarile originale raman neschimbate/u);
+ for(const Controller of [NewsContinuation,BrowserContinuation]){
+  const before=Date.parse('2026-11-23T21:59:59.000Z'),first=article(800,{now:before,language:'ro',published:before-5000});
+  const reading=actualReader([first],{now:before,Controller}),selected={...context,language:'ro',cityId:city.id,city,period:'today'};
+  await reading.model.start(selected);const old=reading.model.view().items[0];assert.ok(old);
+  const receipt=reading.model.editionFor(old.key);assert.equal(receipt.day.date,'2026-11-23');
+  const after=before+2000,newCard=article(801,{now:after,language:'ro',published:after-500}),yesterday=article(800,{now:after,language:'ro',published:before-5000});
+  reading.publish([yesterday,newCard],after);
+  assert.equal(reading.model.view().items.length,0,'old-day cards are hidden before another fetch');
+  assert.equal(reading.model.view().page,null);
+  await reading.model.start(selected);
+  assert.equal(reading.model.view().error,null);assert.equal(reading.model.view().items.length,1);
+  assert.equal(reading.model.view().items[0].card.id,newCard.id);
+  assert.equal(reading.model.view().retainedCount,0);assert.equal(reading.model.view().activeReceivedCount,1);
+  assert.equal(reading.model.view().page.day.date,'2026-11-24');assert.equal(reading.model.editionFor(old.key),null);
+  assert.equal(reading.requests.at(-1).init.cache,'no-store');
+  assert.equal(new URL(reading.requests.at(-1).url,'https://www.dlkt.ee').searchParams.has('cursor'),false);
+  await reading.model.start({...selected,period:'recent'});
+  assert.equal(reading.model.view().error,null);
+  assert.deepEqual(new Set(reading.model.view().items.map(item=>item.card.id)),new Set([old.card.id,newCard.id]));
+ }
+});
+test('an explicit next action after midnight cannot renew a previous-day cursor or aliases',async()=>{
+ const city=findCity('683506');assert.ok(city);
+ const before=Date.parse('2026-11-23T21:59:59.000Z'),old=article(810,{now:before,language:'ro',published:before-5000});
+ const reading=actualReader([old],{now:before}),selected={...context,language:'ro',cityId:city.id,city,period:'today'};
+ await reading.model.start(selected);
+ const after=before+2000,fresh=article(811,{now:after,language:'ro',published:after-500});
+ reading.publish([article(810,{now:after,language:'ro',published:before-5000}),fresh],after);
+ await reading.model.next(true);
+ assert.equal(reading.model.view().error,null);assert.equal(reading.model.view().page.day.date,'2026-11-24');
+ assert.deepEqual(reading.model.view().items.map(item=>item.card.id),[fresh.id]);
+ assert.equal(reading.model.view().retainedCount,0);
+ assert.equal(new URL(reading.requests.at(-1).url,'https://www.dlkt.ee').searchParams.has('cursor'),false);
 });
 
 test('calendar eligibility is revalidated after local midnight for both exposed and unexposed facts',()=>{

@@ -68,7 +68,7 @@ test('the real home source control starts all, preserves the chosen interface la
  assert.match(source,/let newsSourceScope = 'all';/u);
  assert.match(html,/id="home-news-source-scope"[^>]*class="text-button"/u);
  const copyStart=source.indexOf('const allSourcesLabel ='),copyEnd=source.indexOf("required('#home-location').textContent",copyStart);
- const labelsStart=source.indexOf("required('#home-news-language-label').textContent"),labelsEnd=source.indexOf("const periodPicker = required('#home-news-period');",labelsStart);
+ const labelsStart=source.indexOf("const selectedSourcesLabel ="),labelsEnd=source.indexOf("const periodPicker = required('#home-news-period');",labelsStart);
  const handlers=source.split('\n').filter(line=>/^required\('#home-news-(?:source-scope|english)'\)\.addEventListener\('click'/u.test(line)).join('\n');
  assert.ok(copyStart>=0&&copyEnd>copyStart&&labelsStart>=0&&labelsEnd>labelsStart&&handlers.split('\n').length===2);
  const nodes=new Map(),listeners=new Map();let renders=0;
@@ -84,14 +84,14 @@ test('the real home source control starts all, preserves the chosen interface la
  const labels='(function(){'+source.slice(copyStart,copyEnd)+source.slice(labelsStart,labelsEnd)+'})()';
  context.renderDiscovery=()=>{renders++;runInNewContext(labels,context);};
  runInNewContext(handlers,context);context.renderDiscovery();
- assert.equal(nodes.get('#home-news-language-label').textContent,'Toate sursele · limbi originale');
- assert.equal(nodes.get('#home-news-source-scope').textContent,'Surse in romana');assert.equal(nodes.get('#home-news-english').hidden,false);assert.equal(nodes.get('#home-news-english').lang,'ro');assert.equal(nodes.get('#home-news-english').textContent,'Editie EN');assert.equal(nodes.get('#home-news-english').attributes['aria-label'],'Interfata si surse in engleza');
+ assert.equal(nodes.get('#home-news-language-label').textContent,'Toate sursele');
+ assert.equal(nodes.get('#home-news-source-scope').textContent,'Surse în romana');assert.equal(nodes.get('#home-news-english').hidden,false);assert.equal(nodes.get('#home-news-english').lang,'ro');assert.equal(nodes.get('#home-news-english').textContent,'Ediție EN');assert.equal(nodes.get('#home-news-english').attributes['aria-label'],'Interfață și surse în engleză');
  listeners.get('#home-news-source-scope:click')();
  assert.equal(context.newsSourceScope,'edition');assert.equal(context.language,'ro');
- assert.equal(nodes.get('#home-news-language-label').textContent,'romana');assert.equal(nodes.get('#home-news-source-scope').textContent,'Toate limbile');
+ assert.equal(nodes.get('#home-news-language-label').textContent,'Surse în romana');assert.equal(nodes.get('#home-news-source-scope').textContent,'Toate sursele');
  listeners.get('#home-news-source-scope:click')();assert.equal(context.newsSourceScope,'all');
  listeners.get('#home-news-english:click')();assert.equal(context.newsSourceScope,'edition');assert.equal(context.language,'en');
- assert.equal(nodes.get('#home-news-language-label').textContent,'English');assert.equal(nodes.get('#home-news-english').hidden,true);assert.equal(nodes.get('#home-news-english').lang,'en');
+ assert.equal(nodes.get('#home-news-language-label').textContent,'Sources in English');assert.equal(nodes.get('#home-news-english').hidden,true);assert.equal(nodes.get('#home-news-english').lang,'en');
  listeners.get('#home-news-source-scope:click')();assert.equal(context.newsSourceScope,'all');assert.equal(context.language,'en');assert.equal(nodes.get('#home-news-english').hidden,false);
  const before=renders;listeners.get('#home-news-english:click')();
  assert.equal(context.newsSourceScope,'edition');assert.equal(context.language,'en');assert.equal(renders,before+1,'English still changes scope when the interface is already English');

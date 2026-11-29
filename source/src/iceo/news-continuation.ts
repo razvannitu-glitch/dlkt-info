@@ -1,7 +1,7 @@
 import {validNewsPage,validNewsStorySourcesPage,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
 import type {NewsStreamFilter,NewsStreamItem} from './news-stream.js';
 import type {City} from '../local/contracts.js';
-import type {NewsPeriod} from './news-day.js';
+import {currentNewsDayWindow,type NewsDayWindow,type NewsPeriod} from './news-day.js';
 import {readingCard} from './reader.js';
 import {editorialCategory} from './editorial-categories.js';
 import {storyThreadKey,romanianIncidentRecord,romanianIncidentThreadKey,printedLocalIncidentPlace} from './story-grouping.js';
@@ -12,7 +12,7 @@ export interface NewsContinuationView {
  readonly error:'unavailable'|'invalid'|'expired'|null;readonly initialized:boolean;
  readonly activeReceivedCount:number;readonly retainedCount:number;readonly manualContinuation:boolean;readonly limitReached:boolean;readonly canContinue:boolean;
 }
-const contextKey=(context:NewsContinuationContext):string=>JSON.stringify([context.language,context.cityId,context.city?.countryCode??null,context.city?.timezone??'UTC',context.filter,context.period??'recent',context.sourceScope??'edition']);
+const contextKey=(context:NewsContinuationContext,day:NewsDayWindow|null):string=>JSON.stringify([context.language,context.cityId,context.city?.countryCode??null,context.city?.timezone??'UTC',context.filter,context.period??'recent',context.sourceScope??'edition',day?.date??null]);
 const MAX_PAGE_BYTES=NEWS_MAX_RESPONSE_BYTES;
 async function jsonBody(response:Response,signal:AbortSignal):Promise<unknown>{
  if(!(response.headers.get('content-type')??'').toLowerCase().includes('application/json'))throw Error('NEWS_PAGE_INVALID');
@@ -142,6 +142,7 @@ function retainReadingOwner(owners:Map<string,string|null>,seen:ReadonlySet<stri
 export class NewsContinuation {
  private context:NewsContinuationContext|null=null;
  private key='';private generation=0;
+ private dayWindow:NewsDayWindow|null=null;
  private page:NewsPage|null=null;
  private activePage:NewsPage|null=null;
  private activeItems:readonly NewsPageItem[]=[];
@@ -163,7 +164,12 @@ export class NewsContinuation {
  private controller:AbortController|null=null;
  private pending:Promise<void>|null=null;
  constructor(private readonly fetcher:typeof fetch=fetch,private readonly clock:()=>number=Date.now,private readonly changed:()=>void=()=>{}){}
+ private dayChanged(at:number):boolean {
+  return this.dayWindow!==null&&(at<Date.parse(this.dayWindow.start)||at>=Date.parse(this.dayWindow.end));
+ }
  view():NewsContinuationView {
+  // A prior calendar day's reading is never exposed as Today's edition, even before a new fetch starts.
+  if(this.dayChanged(this.clock()))return Object.freeze({page:null,items:Object.freeze([]),loading:false,error:null,initialized:false,activeReceivedCount:0,retainedCount:0,manualContinuation:false,limitReached:false,canContinue:false});
   const expired=this.error==='expired'||this.activePage!==null&&Date.parse(this.activePage.expiresAt)<=this.clock();
   return Object.freeze({page:this.page,items:this.items,loading:this.loading,
    error:this.error??(expired?'expired':null),
@@ -178,14 +184,16 @@ export class NewsContinuation {
  /** Fresh source access is independent of a change's historical receipt and notice. */
  currentSourcesFor(key:string):NewsReadingSourceContext|null {return this.currentSources.get(key)??null;}
  start(context:NewsContinuationContext,restart=false):Promise<void>{
-  const key=contextKey(context),same=this.key===key&&this.context!==null;
+  const day=context.period==='today'?currentNewsDayWindow(this.clock(),context.city?.timezone??'UTC',this.dayWindow):null;
+  const rollover=this.dayWindow!==null&&day!==null&&this.dayWindow.date!==day.date;
+  const key=contextKey(context,day),same=this.key===key&&this.context!==null;
   if(same&&!restart)return this.pending??Promise.resolve();
-  this.controller?.abort();this.generation++;this.context=Object.freeze({...context,sourceScope:context.sourceScope??'edition'});this.key=key;
+  this.controller?.abort();this.generation++;this.context=Object.freeze({...context,sourceScope:context.sourceScope??'edition'});this.key=key;this.dayWindow=day;
   if(!same){
    this.page=null;this.items=Object.freeze([]);this.seen.clear();this.itemEditions.clear();this.owners.clear();this.novelty.clear();this.updates.clear();this.currentSources.clear();this.updateUnits=0;this.limitReached=false;
   }
   this.retainedCount=same?this.items.length:0;
-  this.activePage=null;this.activeItems=Object.freeze([]);this.usedCursors.clear();this.freshStart=restart;
+  this.activePage=null;this.activeItems=Object.freeze([]);this.usedCursors.clear();this.freshStart=restart||rollover;
   this.loading=false;this.error=null;this.pending=null;this.manualContinuation=false;
   return this.next();
  }
@@ -195,6 +203,8 @@ export class NewsContinuation {
   this.key='';return this.start(context,true);
  }
  async next(recoverExpired=false):Promise<void>{
+  // Midnight changes the context, not merely the cursor; reset all previous-day aliases and evidence.
+  if(this.context!==null&&this.dayChanged(this.clock()))return this.start(this.context,true);
   if(this.loading)return this.pending??Promise.resolve();
   if(!this.context||this.limitReached)return;
   const expired=this.error==='expired'||this.activePage!==null&&Date.parse(this.activePage.expiresAt)<=this.clock();
@@ -240,6 +250,7 @@ export class NewsContinuation {
       this.error='expired';this.manualContinuation=true;return;
      }
      if(!validNewsPage(value,this.clock(),context.city)||value.language!==context.language||value.cityId!==context.cityId||value.countryCode!==(context.city?.countryCode??null)||value.filter!==context.filter||value.period!==(context.period??'recent')||(value.sourceScope??'edition')!==(context.sourceScope??'edition'))throw Error('NEWS_PAGE_INVALID');
+     if(this.dayWindow!==null&&(value.day?.date!==this.dayWindow.date||value.day.timeZone!==this.dayWindow.timeZone||this.dayChanged(this.clock())))throw Error('NEWS_PAGE_INVALID');
      if(Date.parse(value.expiresAt)<=this.clock()){this.error='expired';this.manualContinuation=true;return;}
      const prior=this.activePage;
      if(prior&&(value.epoch!==prior.epoch||value.revision!==prior.revision||value.generatedAt!==prior.generatedAt||value.startedAt!==prior.startedAt

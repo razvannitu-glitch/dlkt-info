@@ -20,7 +20,7 @@ import {KNOWLEDGE_CARDS} from './knowledge-catalog.js';
 import {selectInlineKnowledge,isInlineKnowledgeCurrent,appendEligibleKnowledge,interleaveKnowledge,readKnowledgeSeen,writeKnowledgeSeen,type InlineKnowledge} from './knowledge-stream.js';
 import {nextKnowledgeBoundary} from './knowledge.js';
 import {observeKnowledgeExposure,KNOWLEDGE_EXPOSURE_LIMIT} from './knowledge-exposure.js';
-import type {NewsPeriod} from './news-day.js';
+import {currentNewsDayWindow,newsPublishedInDay,type NewsDayWindow,type NewsPeriod} from './news-day.js';
 import {NewsReadingState} from './news-reading-state.js';
 import {DiscoveryLoading,renderDiscoveryLoading,bindDiscoveryLoadingActions,type DiscoveryLoadingElements} from './loading.js';
 import {selectHomeLanguage} from './home-local.js';
@@ -88,7 +88,9 @@ let newsMasonry:NewsMasonry|null=null;
 const newsContinuation=new NewsContinuation(fetch,Date.now,()=>queueMicrotask(renderDiscovery));
 let restartNewsEdition=false;
 let newsFilter:NewsStreamFilter='all',stopNewsObserver:()=>void=()=>{};
-let newsPeriod:NewsPeriod='recent';
+// The homepage is a calendar-day edition; older reports require an explicit Recent choice.
+let newsPeriod:NewsPeriod='today';
+let homeDayWindow:NewsDayWindow|null=null;
 let newsSourceScope:NewsSourceScope='all';
 let newsInteractionKey='',newsInteractionRevision=0;
 const inlineKnowledgeSeen=readKnowledgeSeen();
@@ -627,10 +629,11 @@ function renderDiscovery():void {
   const interests=visitInterests??savedInterests;
   const context={countryCode:contextualCity?.countryCode??null,preferredTopics:interests,...(city?{city}:{})};
   const language=getLocale(),globalContext={countryCode:null,preferredTopics:[]};
-  const local=selectHomeLanguage(contextualLocal,contextualCity,now,language);
+  homeDayWindow=newsPeriod==='today'?currentNewsDayWindow(now,contextualCity?.timezone??'UTC',homeDayWindow):null;
+  const local=selectHomeLanguage(contextualLocal,contextualCity,now,language,homeDayWindow);
   const awaitingLocal=contextualLocationPending||contextualCity!==null&&contextualLocalState==='loading';
-  const candidate=snapshot?selectContextualToday(newsSourceScope==='all'?consistentCards(snapshot.cards):selectNewsLanguage(snapshot.cards,language),globalContext,now):{first:[],more:[]};
-  const contextKey=JSON.stringify([language,newsSourceScope,context.countryCode,city?.id??null,newsPeriod,[...interests].sort()]);
+  const candidate=snapshot?selectContextualToday((newsSourceScope==='all'?consistentCards(snapshot.cards):selectNewsLanguage(snapshot.cards,language)).filter(card=>homeDayWindow===null||newsPublishedInDay(card.date,homeDayWindow)),globalContext,now):{first:[],more:[]};
+  const contextKey=JSON.stringify([language,newsSourceScope,context.countryCode,city?.id??null,newsPeriod,homeDayWindow?.date??null,[...interests].sort()]);
   const live=liveEdition.present(candidate,contextKey,now,applyPublicUpdate,newsReading.hasVisibleLocal(now));
   const today=live.selection,reading=newsReading.present(today,local.cards,contextKey,language,now,applyPublicUpdate);
   void newsContinuation.start({language,sourceScope:newsSourceScope,cityId:contextualCity?.id??null,filter:newsFilter,period:newsPeriod,...(contextualCity?{city:contextualCity}:{})},restartNewsEdition);restartNewsEdition=false;applyPublicUpdate=false;
@@ -656,7 +659,7 @@ function renderDiscovery():void {
     discoveryLoadingElements.status.textContent=tr(editionState==='unavailable'?'storiesUnavailable':'checkingSources');
   }
   const suppressLocalPending=(loadingPhase==='initial'||loadingPhase==='slow')&&!local.supporting.length;
-  required<HTMLElement>('#today-heading').textContent=newsPeriod==='today'?(language==='ro'?'Stirile de azi':language==='it'?'Notizie di oggi':"Today's news"):(language==='ro'?'Stiri recente':language==='it'?'Notizie recenti':'Recent news');
+  required<HTMLElement>('#today-heading').textContent=newsPeriod==='today'?(language==='ro'?'Știrile de azi':language==='it'?'Notizie di oggi':"Today's news"):(language==='ro'?'Știri recente':language==='it'?'Notizie recenti':'Recent news');
   const editionCountry=server.page?.countryCode?countryLabel(server.page.countryCode):null,coverage=server.page?.coverage;
   const countryProfile=newsSourceScope==='edition'&&contextualCity&&contextualCity.countryCode!=='ZZ'?countryEditionProfile(
     {code:contextualCity.countryCode,name:contextualCity.country},language,
@@ -666,31 +669,32 @@ function renderDiscovery():void {
   const nationalLabel=language==='ro'?'surse nationale':language==='it'?'fonti nazionali':'national sources';
   const internationalLabel=language==='ro'?'surse internationale':language==='it'?'fonti internazionali':'international sources';
   const allSourcesLabel=language==='ro'?'Toate sursele':language==='it'?'Tutte le fonti':'All sources';
-  const originalSourcesLabel=language==='ro'?'Toate sursele · limbi originale':language==='it'?'Tutte le fonti · lingue originali':'All sources · original languages';
+  const originalSourcesLabel=language==='ro'?'Toate sursele':language==='it'?'Tutte le fonti':'All sources';
   required<HTMLElement>('#home-location').textContent=server.page&&coverage
     ?[editionCountry,...(newsSourceScope==='all'?[]:[coverage.national>0?nationalLabel:internationalLabel])].filter(Boolean).join(' · ')
     :contextualCity?`${contextualCity.name} · ${countryLabel(contextualCity.countryCode,contextualCity.country)}${contextualLocation==='estimated'?' · approximate':''}`
     :contextualLocationPending?tr('lookupLoading'):tr('chooseCity');
   const discoveryDelay=nextDailyEditionDelay(today,now),returnDelay=checkpoint?nextReturnDelay(snapshot,selectReturnBrief(checkpoint,null,now,false).topics,now):null;
-  const localBoundaries=[local.expiresAt,reading.expiresAt,server.page?Date.parse(server.page.expiresAt):null].filter((time):time is number=>time!==null&&time>now);
+  const localBoundaries=[local.expiresAt,reading.expiresAt,homeDayWindow?Date.parse(homeDayWindow.end):null,server.page?Date.parse(server.page.expiresAt):null].filter((time):time is number=>time!==null&&time>now);
   const localDelay=localBoundaries.length?Math.max(25,Math.min(...localBoundaries)-now+25):null;
   const knowledgeBoundary=nextKnowledgeBoundary(KNOWLEDGE_CARDS,now,server.page?.day?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone);
   const knowledgeDelay=knowledgeBoundary===null?null:Math.max(25,knowledgeBoundary-now+25);
   const delays=[discoveryDelay,returnDelay,localDelay,knowledgeDelay,following.nextDelay(now)].filter((n):n is number=>n!==null);
   if(delays.length&&document.visibilityState==='visible')discoveryExpiry=setTimeout(renderDiscovery,Math.min(...delays));
   host.replaceChildren();
-  required<HTMLElement>('#home-news-language-caption').textContent=language==='ro'?'Limba stirilor':language==='it'?'Lingua delle notizie':'News language';
-  required<HTMLElement>('#home-news-language-label').textContent=newsSourceScope==='all'?originalSourcesLabel:languageLabel(language);
+  required<HTMLElement>('#home-news-language-caption').textContent=tr('navSources');
+  const selectedSourcesLabel=language==='ro'?`Surse în ${languageLabel(language)}`:language==='it'?`Fonti in ${languageLabel(language)}`:`Sources in ${languageLabel(language)}`;
+  required<HTMLElement>('#home-news-language-label').textContent=newsSourceScope==='all'?originalSourcesLabel:selectedSourcesLabel;
   const sourceScopeButton=required<HTMLButtonElement>('#home-news-source-scope');
-  sourceScopeButton.textContent=newsSourceScope==='edition'?(language==='ro'?'Toate limbile':language==='it'?'Tutte le lingue':'All languages'):language==='ro'?`Surse in ${languageLabel(language)}`:language==='it'?`Fonti in ${languageLabel(language)}`:`Sources in ${languageLabel(language)}`;
+  sourceScopeButton.textContent=newsSourceScope==='edition'?originalSourcesLabel:selectedSourcesLabel;
   sourceScopeButton.dataset.sourceScope=newsSourceScope;
   const englishButton=required<HTMLButtonElement>('#home-news-english');
-  englishButton.textContent=language==='ro'?'Editie EN':language==='it'?'Edizione EN':'English edition';
+  englishButton.textContent=language==='ro'?'Ediție EN':language==='it'?'Edizione EN':'English edition';
   englishButton.hidden=newsSourceScope==='edition'&&language==='en';
-  englishButton.setAttribute('aria-label',language==='ro'?'Interfata si surse in engleza':language==='it'?'Interfaccia e fonti in inglese':'Switch interface and sources to English');
+  englishButton.setAttribute('aria-label',language==='ro'?'Interfață și surse în engleză':language==='it'?'Interfaccia e fonti in inglese':'Switch interface and sources to English');
   englishButton.lang=language==='ro'?'ro':language==='it'?'it':'en';
   const periodPicker=required<HTMLSelectElement>('#home-news-period');
-  required<HTMLLabelElement>('#home-news-period-label').textContent=language==='ro'?'Perioada':language==='it'?'Periodo':'Period';
+  required<HTMLLabelElement>('#home-news-period-label').textContent=language==='ro'?'Perioadă':language==='it'?'Periodo':'Period';
   const todayOption=periodPicker.querySelector<HTMLOptionElement>('option[value="today"]'),recentOption=periodPicker.querySelector<HTMLOptionElement>('option[value="recent"]');
   if(todayOption)todayOption.textContent=language==='ro'?'Azi':language==='it'?'Oggi':'Today';
   if(recentOption)recentOption.textContent=language==='ro'?'Recent':language==='it'?'Recenti':'Recent';

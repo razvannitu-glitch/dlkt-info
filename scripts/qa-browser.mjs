@@ -288,7 +288,7 @@ async function newsFixture(){
    activeCards=[...(stage===3?[...current].reverse():current),distinct,english,...specialists];activeNow=checked;activeStoryCount=7;
    const revision=++updateRevision,storedUpdate=epoch(activeCards,[],{now:checked,id:String(revision),revision});
    memory.epochs.set(storedUpdate.epoch,storedUpdate);memory.latest=storedUpdate.epoch;
-   const selectedUpdate=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'recent',sourceScope:'all'});
+   const selectedUpdate=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'today',sourceScope:'all'});
    const group=selectedUpdate.items.find(item=>item.card.id===reports[0].id||item.story?.related.some(source=>source.card.id===reports[0].id));
    assert.ok(group?.story,'the actual page service groups the controlled original reports');
    assert.equal(group.story.sourceTotal,stage===0?2:3);assert.equal(selectedUpdate.total,7);
@@ -301,7 +301,7 @@ async function newsFixture(){
   reset(){memory.latest=stored.epoch;activeCards=cards;activeNow=now;activeStoryCount=7;lastNewsEpoch=null;},
   get lastNewsEpoch(){return lastNewsEpoch;}
  };
- const selected=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'recent',sourceScope:'all'});
+ const selected=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'today',sourceScope:'all'});
  assert.equal(selected.articleTotal,9,'all nine originals are eligible before testing layout');
  assert.equal(selected.total,7,'three reports share one event; six distinct reports remain separate');
  const groups=selected.items.filter(item=>item.story?.sourceTotal===3);assert.equal(groups.length,1);
@@ -343,7 +343,7 @@ async function newsFixture(){
    activeNow=checked;
    const revision=++updateRevision,ownedEpoch=epoch(activeCards,[],{now:checked,id:String(revision),revision});
    memory.epochs.set(ownedEpoch.epoch,ownedEpoch);memory.latest=ownedEpoch.epoch;
-   const selectedOwned=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'recent',sourceScope:'all'});
+   const selectedOwned=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'today',sourceScope:'all'});
    assert.equal(selectedOwned.articleTotal,20,'owned-card mode contains exactly20 controlled original articles');
    assert.equal(selectedOwned.total,20,'the real service keeps all20 synthetic events distinct');
    assert.equal(selectedOwned.items.length,20,'one real page provides20 stories and reaches the eleventh-news insertion');
@@ -391,8 +391,8 @@ async function selectControlledEdition(call,fixture){
  }
  await evaluate(call,'(()=>{const picker=document.querySelector("#reader-language");picker.value="ro";picker.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
  for(let attempt=0;attempt<80;attempt++){
-  const current=await evaluate(call,'(()=>{const root=document.querySelector("#discovery-cards");return {scope:root?.dataset.sourceScope,count:root?.querySelectorAll("article[data-news-stream-key]:not([data-knowledge-id])").length,city:document.querySelector("#glance-city-label")?.textContent,localIds:[...document.querySelectorAll("#home-local-cards article[data-local-id]")].map(card=>card.dataset.localId)};})()');
-  if(current.scope==='all'&&current.count===fixture.storyCount&&current.city===fixture.city.name&&JSON.stringify(current.localIds)===JSON.stringify(fixture.localIds))return;
+  const current=await evaluate(call,'(()=>{const root=document.querySelector("#discovery-cards");return {period:document.querySelector("#home-news-period")?.value,scope:root?.dataset.sourceScope,count:root?.querySelectorAll("article[data-news-stream-key]:not([data-knowledge-id])").length,city:document.querySelector("#glance-city-label")?.textContent,localIds:[...document.querySelectorAll("#home-local-cards article[data-local-id]")].map(card=>card.dataset.localId)};})()');
+  if(current.period==='today'&&current.scope==='all'&&current.count===fixture.storyCount&&current.city===fixture.city.name&&JSON.stringify(current.localIds)===JSON.stringify(fixture.localIds))return;
   if(attempt===79)throw Error('DLKT_UI_NEWS_FIXTURE_TIMEOUT_'+JSON.stringify(current));await pause(100);
  }
 }

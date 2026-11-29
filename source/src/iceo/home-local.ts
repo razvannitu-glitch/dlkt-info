@@ -2,6 +2,7 @@ import {CITY_NEWS_FEEDS,validLocalNewsArticle,NEWS_WINDOW_MS} from '../local/new
 import {currentLocalSnapshot,validCity,object,stamp,localEventEligible,type City,type LocalCard,type LocalSnapshot} from '../local/contracts.js';
 
 import {newsLanguageMatches} from './news-sources.js';
+import {newsPublishedInDay,type NewsDayWindow} from './news-day.js';
 
 export interface HomeLocalSelection {
   readonly cards:readonly LocalCard[];
@@ -135,10 +136,13 @@ export interface HomeLanguageSelection extends HomeLocalSelection {
   readonly supporting:readonly LocalCard[];
 }
 /** Reuse checked city records. A publication aged24–72h stays local, outside the24h top. */
-export function selectHomeLanguage(snapshot:unknown,city:City|null,now:number,language:string):HomeLanguageSelection {
+export function selectHomeLanguage(snapshot:unknown,city:City|null,now:number,language:string,day:NewsDayWindow|null=null):HomeLanguageSelection {
   const selected=selectHomeLocal(snapshot,city,now);
   const cards=selected.cards.filter(card=>{
+    // Editorial dates are distinct from the latest check or the validity of operational information.
+    if(day!==null&&card.kind==='municipal-news'&&card.context?.sourceDate!==day.date)return false;
     if(card.kind!=='local-news')return true;
+    if(day!==null&&(!card.news||!newsPublishedInDay(card.news.publishedAt,day)))return false;
     const feed=CITY_NEWS_FEEDS.find(value=>value.id===card.news?.sourceId);
     return feed!==undefined&&newsLanguageMatches(feed.language,language);
   });

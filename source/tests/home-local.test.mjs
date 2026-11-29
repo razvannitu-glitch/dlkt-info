@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {selectHomeLocal} from '../.build/src/iceo/home-local.js';
+import {selectHomeLocal,selectHomeLanguage} from '../.build/src/iceo/home-local.js';
+import {newsDayWindow} from '../.build/src/iceo/news-day.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {currentLocalSnapshot} from '../.build/src/local/contracts.js';
 import {localReading,localDiscoveryLabel} from '../.build/src/local/presentation.js';
@@ -109,4 +110,26 @@ test('city news does not hide additional eligible events of the same kind',()=>{
   assert.equal(selected.cards.length,12);
   assert.deepEqual(new Set(selected.cards),new Set(value.cards));
   assert.equal(JSON.stringify(value),before);
+});
+
+test('Today excludes earlier municipal publications without hiding current operational records or upcoming events',()=>{
+ const day=newsDayWindow(now,palma.timezone),weather=forecast(palma),scheduled=event('today-event','2026-11-18T13:00:00Z');
+ const value=snapshot(palma,[announcement('previous','2026-11-17'),announcement('two-days','2026-11-16'),weather,notice,scheduled,announcement('current','2026-11-18')]);
+ assert.equal(currentLocalSnapshot(value,palma,now),true);
+ const before=JSON.stringify(value),current=selectHomeLanguage(value,palma,now,'ro',day),recent=selectHomeLanguage(value,palma,now,'ro');
+ assert.deepEqual(new Set(current.supporting.map(card=>card.id)),new Set([weather.id,notice.id,scheduled.id,'current']));
+ assert.ok(recent.supporting.some(card=>card.id==='previous'));assert.ok(recent.supporting.some(card=>card.id==='two-days'));
+ assert.equal(JSON.stringify(value),before);
+});
+test('fresh source checks do not turn yesterday or two days ago into Today local news',()=>{
+ for(const age of [86400000,2*86400000]){
+  const local=localNewsFixture(1,{now,published:now-age}),base=bucharestSnapshot();
+  const records=local.snapshot.articles.map(article=>newsCard(article,bucharest));
+  const value={...base,cards:[...base.cards,...records],newsSources:local.snapshot.sources};
+  assert.equal(currentLocalSnapshot(value,bucharest,now),true);
+  assert.equal(selectHomeLanguage(value,bucharest,now,'ro').cards.filter(card=>card.kind==='local-news').length,1);
+  const current=selectHomeLanguage(value,bucharest,now,'ro',newsDayWindow(now,bucharest.timezone));
+  assert.equal(current.cards.some(card=>card.kind==='local-news'),false);
+  assert.equal(current.supporting.length,base.cards.length);
+ }
 });
