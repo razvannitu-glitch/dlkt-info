@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
 import {validKnowledgeCard} from '../.build/src/iceo/knowledge.js';
-import {INLINE_KNOWLEDGE_INTERVAL,selectInlineKnowledge,interleaveKnowledge} from '../.build/src/iceo/knowledge-stream.js';
+import {INLINE_KNOWLEDGE_INTERVAL,selectInlineKnowledge,selectIndependentKnowledge,interleaveKnowledge} from '../.build/src/iceo/knowledge-stream.js';
 
 const now=Date.parse('2026-11-23T12:00:00.000Z');
 const context={cityId:'683506',countryCode:'RO'};
@@ -148,4 +148,28 @@ test('successive20-news page appends preserve the entire previously displayed pr
  }
  assert.equal(previous.filter(item=>item.kind==='knowledge').length,11);
  assert.equal(new Set(previous.filter(item=>item.kind==='knowledge').map(item=>item.item.card.id)).size,11);
+});
+
+test('independent discoveries do not require news, select one per available format and retain provenance',()=>{
+ const formats=['did-you-know','recipe','care','useful','elsewhere','on-this-day'];
+ const cards=formats.flatMap((format,i)=>[0,1].map(n=>freeze({...fact('separate-'+i+'-'+n),format,...(format==='on-this-day'?{calendarDay:'11-23'}:{})})));
+ const result=selectIndependentKnowledge(cards,context,now,'independent');
+ assert.equal(result.length,6);assert.deepEqual(new Set(result.map(item=>item.card.format)),new Set(formats));
+ assert.ok(result.every(item=>cards.includes(item.card)));
+ assert.deepEqual(interleaveKnowledge([],result),[],'independent discoveries are not inserted into empty Today');
+ const seen=new Set(result.map(item=>item.card.id));
+ assert.deepEqual(selectIndependentKnowledge(cards,context,now,'independent',seen,result),result,'refresh preserves exposed cards in the same context');
+ const next=selectIndependentKnowledge(cards,context,now,'independent',seen);
+ assert.equal(next.length,6);assert.ok(next.every(item=>!seen.has(item.card.id)));
+ assert.equal(selectIndependentKnowledge(cards,context,now,'independent',new Set(cards.map(card=>card.id))).length,0);
+ assert.equal(selectIndependentKnowledge(cards,context,now+86400000,'independent').some(item=>item.card.format==='on-this-day'),false);
+});
+test('independent discovery removes expired or excluded records and never revives a reviewed identity',()=>{
+ const current=fact('separate-current'),expired=freeze({...fact('separate-expired'),reviewBy:new Date(now+1).toISOString()});
+ const previous=selectIndependentKnowledge([expired],context,now,'independent');
+ assert.equal(previous.length,1);
+ const result=selectIndependentKnowledge([current,expired],context,now+1,'independent',new Set([expired.id]),previous);
+ assert.deepEqual(result.map(item=>item.card.id),[current.id]);
+ assert.deepEqual(selectIndependentKnowledge([],context,now,'independent',new Set(),result),[]);
+ assert.throws(()=>selectIndependentKnowledge([current],context,now,'independent',new Set(['../bad'])),/HISTORY_INVALID/);
 });

@@ -3,14 +3,22 @@ import {knowledgeLanguage,knowledgeRightsForCard,type KnowledgeCard,type Knowled
 import type {KnowledgeScope} from './knowledge-stream.js';
 
 const labels={
- en:{know:'Did you know?',history:'On this day',recipe:'Recipe idea',care:'Together for good',useful:'One useful thing',elsewhere:'Works elsewhere',context:'The useful bit',source:'Open source',careSource:'See official initiative',careNotice:'Independent information. No DLKT partnership or fundraising is implied.',checked:'Checked',global:'General knowledge',adapted:'Original DLKT synthesis and translations',terms:'Source terms'},
- ro:{know:'Stiati ca?',history:'S-a intamplat azi',recipe:'Idee de reteta',care:'Impreuna pentru bine',useful:'Un lucru util',elsewhere:'Functioneaza in alta parte',context:'Ce merita retinut',source:'Deschide sursa',careSource:'Vezi initiativa oficiala',careNotice:'Informare independenta. Nu este anuntat un parteneriat si DLKT nu colecteaza donatii.',checked:'Verificat',global:'Fapt general',adapted:'Sinteza originala si traduceri DLKT',terms:'Termenii sursei'},
- it:{know:'Lo sapevi?',history:'Accadde oggi',recipe:'Idea ricetta',care:'Insieme per il bene',useful:'Una cosa utile',elsewhere:'Funziona altrove',context:'Da ricordare',source:'Apri la fonte',careSource:'Vedi iniziativa ufficiale',careNotice:'Informazione indipendente. Nessuna partnership DLKT o raccolta fondi e implicata.',checked:'Verificato',global:'Conoscenza generale',adapted:'Sintesi originale e traduzioni DLKT',terms:'Condizioni della fonte'},
+ en:{discover:'Useful discoveries',know:'Did you know?',history:'On this day',recipe:'Recipe idea',care:'Together for good',useful:'One useful thing',elsewhere:'Works elsewhere',context:'The useful bit',source:'Open source',careSource:'See official initiative',careNotice:'Independent information. No DLKT partnership or fundraising is implied.',checked:'Checked',global:'General knowledge',adapted:'Original DLKT synthesis and translations',terms:'Source terms'},
+ ro:{discover:'Descoperiri utile',know:'Stiati ca?',history:'S-a intamplat azi',recipe:'Idee de reteta',care:'Impreuna pentru bine',useful:'Un lucru util',elsewhere:'Functioneaza in alta parte',context:'Ce merita retinut',source:'Deschide sursa',careSource:'Vezi initiativa oficiala',careNotice:'Informare independenta. Nu este anuntat un parteneriat si DLKT nu colecteaza donatii.',checked:'Verificat',global:'Fapt general',adapted:'Sinteza originala si traduceri DLKT',terms:'Termenii sursei'},
+ it:{discover:'Scoperte utili',know:'Lo sapevi?',history:'Accadde oggi',recipe:'Idea ricetta',care:'Insieme per il bene',useful:'Una cosa utile',elsewhere:'Funziona altrove',context:'Da ricordare',source:'Apri la fonte',careSource:'Vedi iniziativa ufficiale',careNotice:'Informazione indipendente. Nessuna partnership DLKT o raccolta fondi e implicata.',checked:'Verificato',global:'Conoscenza generale',adapted:'Sintesi originale e traduzioni DLKT',terms:'Condizioni della fonte'},
 } as const;
 function make<K extends keyof HTMLElementTagNameMap>(tag:K,className:string,text=''):HTMLElementTagNameMap[K]{
  const node=document.createElement(tag);node.className=className;node.textContent=text;return node;
 }
-/** The sole knowledge surface is an inline card selected by the news stream's fixed cadence. */
+/** The heading is separate from Today's news and uses the actual card language. */
+export function independentKnowledgeHeading():HTMLElement {
+ const language=knowledgeLanguage(getLocale());
+ const node=make('div','discovery-section-label');
+ node.id='home-knowledge-heading';node.lang=language;
+ node.append(make('h2','',labels[language].discover));
+ return node;
+}
+/** Reuse the reviewed knowledge card presentation in both reading lanes. */
 export function knowledgeCardNode(card:KnowledgeCard,scope:KnowledgeScope):HTMLElement {
  const rights=knowledgeRightsForCard(card);
  const language=knowledgeLanguage(getLocale()),copy=labels[language],value=card.copy[language];

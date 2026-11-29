@@ -175,3 +175,19 @@ test('homepage has only the exact Today calendar choice until a verified date ar
  assert.match(source,/const value=event.target.value;if\(value!=='today'\)return;/u);
  assert.match(source,/const day=homeDayWindow\?\?server.page\?\.day/u);
 });
+
+test('independent discoveries are outside Today, retain calendar and category eligibility and work without a news page',()=>{
+ const source=readFileSync('src/iceo/browser.ts','utf8');
+ const block=source.slice(source.indexOf('const independentContext='),source.indexOf('if(contextualCity&&!suppressLocalPending)extrasHost.append(commercialCardNode'));
+ assert.ok(block.length>0);
+ assert.match(block,/card\.publishAt===undefined\|\|!newsPublishedInDay\(card\.publishAt,independentDay\)/u);
+ assert.match(block,/newsFilter==='all'\|\|card\.category===newsFilter/u);
+ assert.match(block,/selectIndependentKnowledge\(independentCatalog,independentContext,now/u);
+ assert.match(block,/extrasHost\.append\(independentKnowledgeHeading\(\)\)/u);
+ assert.match(block,/node\.dataset\.editionPart='knowledge'/u);
+ assert.match(block,/extrasHost\.append\(node\)/u);
+ assert.doesNotMatch(block,/server\.page|visible\.length|loadingPhase|host\.append\(node\)/u);
+ assert.match(source,/observeKnowledgeExposure\(section,id=>/u);
+ const css=readFileSync('public/knowledge.css','utf8');
+ assert.match(css,/#home-local-extras>\.knowledge-card\{position:relative;/u);
+});
