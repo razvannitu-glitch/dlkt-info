@@ -230,14 +230,14 @@ begin
   select count(*) into matches from dlkt_info_private.news_history_rights_lab rights
    where rights.decision->>'kind'=original->>'kind' and rights.decision->>'publisher'=original->>'publisher'
     and left(url,length((rights.decision->>'origin')||(rights.decision->>'pathPrefix')))=(rights.decision->>'origin')||(rights.decision->>'pathPrefix')
-    and rights.decision->'sourceIds' @> original->'sourceIds'
+    and (rights.decision->'sourceIds') @> (original->'sourceIds')
     and (rights.decision->>'reviewedAt')::timestamptz<=captured and (rights.decision->>'expiresAt')::timestamptz>n
     and rights.source_review_until>n and (rights.revoked_at is null or rights.revoked_at>n);
   select * into g from dlkt_info_private.news_history_rights_lab where grant_id=r->>'grantId';
   if matches<>1 or not found or g.decision_digest is distinct from r->>'grantDigest'
    or g.decision->>'kind' is distinct from original->>'kind' or g.decision->>'publisher' is distinct from original->>'publisher'
    or left(url,length((g.decision->>'origin')||(g.decision->>'pathPrefix'))) is distinct from (g.decision->>'origin')||(g.decision->>'pathPrefix')
-   or not (g.decision->'sourceIds' @> original->'sourceIds') or (g.decision->>'reviewedAt')::timestamptz>captured
+   or not ((g.decision->'sourceIds') @> (original->'sourceIds')) or (g.decision->>'reviewedAt')::timestamptz>captured
    or (g.revoked_at is not null and g.revoked_at<=n)
   then raise exception using errcode='42501',message='HISTORY_RIGHTS_DENIED'; end if;
   deadline:=least(published+interval '216 hours',(g.decision->>'expiresAt')::timestamptz,g.source_review_until);
