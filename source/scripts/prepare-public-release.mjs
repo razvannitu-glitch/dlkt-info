@@ -33,9 +33,9 @@ export function preparePublicRelease(root,authorization){
   writeFileSync(join(dest,'release.json'),JSON.stringify(receipt,null,2)+'\n');
 
   writeFileSync(join(dest,'robots.txt'),['facebookexternalhit','Facebot','Twitterbot'].map(agent=>`User-agent: ${agent}\nAllow: /card/\nAllow: /api/card-image\nDisallow: /\n`).join('\n')+'\nUser-agent: *\nDisallow: /\n');
-  for(const file of readdirSync(join(root,'api'))){if(!['iceo.ts','iceo-refresh.ts','news-page.ts','admin.ts','audience.ts','insight.ts','edition.ts','account.ts','account-session.ts','local.ts','places.ts','card.ts','glance.ts','card-image.ts','article-photo.ts','wallet.ts','connections.ts','share-archive.ts'].includes(file))rmSync(join(root,'api',file),{recursive:true,force:true});}
+  for(const file of readdirSync(join(root,'api'))){if(!['iceo.ts','iceo-refresh.ts','news-history-refresh.ts','news-page.ts','admin.ts','audience.ts','insight.ts','edition.ts','account.ts','account-session.ts','local.ts','places.ts','card.ts','glance.ts','card-image.ts','article-photo.ts','wallet.ts','connections.ts','share-archive.ts'].includes(file))rmSync(join(root,'api',file),{recursive:true,force:true});}
   copyFileSync(join(root,'vercel.public.json'),join(root,'vercel.json'));
-  return {version:pkg.version,api:['/api/iceo','/api/iceo-refresh','/api/news-page','/api/admin','/api/audience','/api/insight','/api/edition','/api/account','/api/account-session','/api/local','/api/places','/api/card','/api/glance','/api/card-image','/api/article-photo','/api/wallet','/api/connections','/api/share-archive'],automaticJobs:1,publicFiles:readdirSync(dest).sort()};
+  return {version:pkg.version,api:['/api/iceo','/api/iceo-refresh','/api/news-history-refresh','/api/news-page','/api/admin','/api/audience','/api/insight','/api/edition','/api/account','/api/account-session','/api/local','/api/places','/api/card','/api/glance','/api/card-image','/api/article-photo','/api/wallet','/api/connections','/api/share-archive'],automaticJobs:1,publicFiles:readdirSync(dest).sort()};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
   if(process.env.VERCEL!=='1'||process.env.VERCEL_PROJECT_ID!==PROJECT)throw new Error('PUBLIC_BUILD_CONTEXT_REQUIRED');

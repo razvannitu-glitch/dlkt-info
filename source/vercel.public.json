@@ -45,6 +45,9 @@
     "api/iceo-refresh.ts": {
       "maxDuration": 80
     },
+    "api/news-history-refresh.ts": {
+      "maxDuration": 45
+    },
     "api/share-archive.ts": {
       "maxDuration": 60
     },
