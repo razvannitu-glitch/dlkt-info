@@ -192,7 +192,7 @@ test('a second expiry stops one recovery and cannot cause an automatic request l
  await model.start(context);const prefix=[...model.view().items];await model.next(true);
  assert.equal(calls,3,'one stale continuation and one fresh attempt only');assert.equal(model.view().error,'expired');
  assert.equal(model.view().manualContinuation,true);assert.deepEqual(model.view().items,prefix);
- const source=browserSource(),start=source.indexOf('if (sentinel &&'),end=source.indexOf('const publicationState',start);assert.ok(start>=0&&end>start);
+ const source=browserSource(),start=source.indexOf('if (sentinel &&'),end=source.indexOf('const detailParts = [];',start);assert.ok(start>=0&&end>start);
  let observed=0;const environment={sentinel:{},server:model.view(),observeNewsStream(){observed++;return()=>{};},showNewsPage(){throw Error('Unexpected automatic retry');}};
  runInNewContext(source.slice(start,end),environment);assert.equal(observed,0);
  await model.next();assert.equal(calls,3,'ordinary next cannot silently renew an expired cursor');

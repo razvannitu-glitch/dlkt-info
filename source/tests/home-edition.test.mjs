@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {t} from '../.build/src/i18n/locale.js';
 import {appendPublicEdition,appendPublicContinuation,dailyEditionSummary,publicEditionState} from '../.build/src/iceo/home-edition.js';
 import {selectContextualToday} from '../.build/src/iceo/contextual-today.js';
 import {PUBLIC_TOPICS} from '../.build/src/iceo/topics.js';
@@ -139,7 +140,8 @@ test('homepage renders all server-ordered native pages and keeps operational rec
   assert.match(body,/showNewsPage\(true\)/u);assert.match(body,/home-news-category/u);
   assert.match(body,/newsCategoryLabel\(category.id,language\)/u);assert.match(body,/stream.counts\[category.id\]/u);
   assert.match(body,/publicEditionState\(today,\{snapshotState:snapshot\?\.state\?\?null,loading:loading\|\|!initialCheckStarted,failed:lastLoadFailed\}\)/u);
-  assert.match(body,/retained source checks are not newly verified/u);
+  assert.match(body,/if\(lastLoadFailed&&snapshot\)detailParts\.push\(tr\('homeRefreshRetained'\)\)/u,'failed refresh must disclose retained source-check provenance');
+  assert.match(t('en','homeRefreshRetained'),/earlier source checks have not been renewed/u);
   const newsLoop=body.indexOf('for(const entry of interleaveKnowledge(visible,inlineKnowledgeSelection))');
   const localLoop=body.indexOf('local.supporting.forEach(');
   assert.ok(newsLoop>=0&&localLoop>newsLoop,'both rendering paths exist and operational records stay separate from server-ordered news');
