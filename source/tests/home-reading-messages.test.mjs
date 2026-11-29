@@ -50,7 +50,7 @@ test('compiled empty results preserve period, source scope, coverage and unavail
   for(const scope of ['all','edition'])for(const period of ['today','recent']){
    const key=scope==='all'?(period==='today'?'homeEmptyTodayAll':'homeEmptyRecentAll'):(period==='today'?'homeEmptyTodayEdition':'homeEmptyRecentEdition');
    const nodes=render({newsSourceScope:scope,newsPeriod:period});assert.equal(nodes.length,1,code);
-   assert.equal(nodes[0].textContent,t(code,key,{recent:t(code,'homeRecentPeriod')}),code+':'+scope+':'+period);
+   assert.equal(nodes[0].textContent,period==='today'?t(code,key,{recent:t(code,'homeRecentPeriod')}):t(code,key),code+':'+scope+':'+period);
    assert.equal(nodes[0].id,'home-edition-empty',code);
    const unavailable=render({newsSourceScope:scope,newsPeriod:period,editionState:'unavailable',
     countryProfile:{state:'unconnected',countryName:'Romania'}});
@@ -82,7 +82,7 @@ test('compiled continuation feedback preserves action identity, precedence and d
    language:code,tr:(key,params)=>t(code,key,params),visible:scenario.empty?[]:[{}],
    server:{limitReached:false,error:null,loading:false,canContinue:false,manualContinuation:false,...scenario.state}};
   runInNewContext(controlsBlock,context);
-  const expected=scenario.keys.map(key=>t(code,key,{count:Math.min(NEWS_PAGE_SIZE,remainingCount),remaining:remainingCount}));
+  const expected=scenario.keys.map(key=>key==='showMore'?t(code,key,{count:Math.min(NEWS_PAGE_SIZE,remainingCount),remaining:remainingCount}):t(code,key));
   assert.deepEqual(controls.childNodes.map(node=>node.textContent),expected,code+':'+scenario.name);
   const buttons=controls.childNodes.filter(node=>node.tag==='button');
   assert.equal(buttons.length,scenario.action?1:0,code+':'+scenario.name);

@@ -758,8 +758,9 @@ function renderDiscovery():void {
     host.append(node);
   }
   if(!visible.length&&loadingPhase==='hidden'){
-    const message=make('p','discovery-section-label privacy-note',editionState==='unavailable'?tr('storiesUnavailable'):
-      tr(newsSourceScope==='all'?(newsPeriod==='today'?'homeEmptyTodayAll':'homeEmptyRecentAll'):(newsPeriod==='today'?'homeEmptyTodayEdition':'homeEmptyRecentEdition'),{recent:tr('homeRecentPeriod')}));
+    const message=make('p','discovery-section-label privacy-note',editionState==='unavailable'?tr('storiesUnavailable'):newsPeriod==='today'
+      ?tr(newsSourceScope==='all'?'homeEmptyTodayAll':'homeEmptyTodayEdition',{recent:tr('homeRecentPeriod')})
+      :tr(newsSourceScope==='all'?'homeEmptyRecentAll':'homeEmptyRecentEdition'));
     if(editionState!=='unavailable'&&countryProfile?.state==='unconnected')message.textContent=tr('homeNationalSourcesUnavailable',{language:languageLabel(language),country:countryProfile.countryName,recent:tr('homeRecentPeriod')});
     message.id='home-edition-'+editionState;host.append(message);
   }
