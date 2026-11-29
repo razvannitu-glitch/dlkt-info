@@ -15,8 +15,8 @@ test('the shipped catalog identifies all30 locales and four RTL interfaces witho
   for(const value of LOCALES){assert.ok(Object.isFrozen(value));assert.ok(value.nativeName.trim());assert.equal(Intl.getCanonicalLocales(value.code)[0],value.code);}
 });
 
-test('all30 dictionaries contain exactly157 messages and20 categories with identical placeholder contracts',()=>{
-  assert.equal(MESSAGE_KEYS.length,157);assert.equal(new Set(MESSAGE_KEYS).size,157);
+test('all30 dictionaries contain exactly179 messages and20 categories with identical placeholder contracts',()=>{
+  assert.equal(MESSAGE_KEYS.length,179);assert.equal(new Set(MESSAGE_KEYS).size,179);
   assert.equal(PUBLIC_EDITORIAL_CATEGORIES.length,20);
   assert.deepEqual(Object.keys(MESSAGES),expected);assert.deepEqual(Object.keys(CATEGORY_LABELS),expected);
   for(const locale of expected){
@@ -217,4 +217,20 @@ test('all shipped locales supply authored loading phases and update copy without
  }
  assert.equal(t('ro','homeShowUpdates'),'Arată noutățile');
  assert.equal(t('ja','homeSlowTitle'),'接続中です。');
+});
+
+test('all 30 locales author complete original-source stream and coverage messages',()=>{
+ const keys=["homeRetainedLinksExpired","homeRetainedReading","homeEmptyTodayEdition","homeEmptyRecentEdition","homeEmptyTodayAll","homeEmptyRecentAll","homeNationalNotConnectedHint","homeReadingLimit","homeNewReading","homeExpiredContinuation","homeContinueUnseen","homeFindingUnseen","homeRetryLoading","homeFindUnseen","homeManualContinuation","homeContinuationError","homeReadingExhausted","homeCheckNewStories","homeCoverageBreakdown","homeNoVerifiedLocal","homeNationalNotConnected","homeNationalNoEligible"];
+ for(const locale of expected)for(const key of keys){
+  assert.ok(MESSAGE_KEYS.includes(key));
+  const params=Object.fromEntries(messageParameters(MESSAGES.en[key]).map(name=>[name,['count','national','local','international'].includes(name)?1234:name==='recent'?t(locale,'homeRecentPeriod'):'東京']));
+  const message=t(locale,key,params);
+  assert.ok(message.trim(),locale+':'+key);
+  assert.doesNotMatch(message,/\{[a-zA-Z]+\}/u);
+  if(locale!=='en')assert.notEqual(MESSAGES[locale][key],MESSAGES.en[key],locale+':'+key);
+  if(Object.values(params).includes(1234))assert.ok(message.includes(new Intl.NumberFormat(locale).format(1234)),locale+':'+key);
+  if(Object.values(params).includes('東京'))assert.ok(message.includes('東京'),locale+':'+key);
+ }
+ assert.equal(t('ro','homeNewReading'),'Începe o lectură nouă');
+ assert.match(t('ar','homeNationalNotConnected',{country:'東京'}),/\u2068東京\u2069/u);
 });
