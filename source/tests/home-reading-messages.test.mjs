@@ -44,7 +44,7 @@ test('compiled empty results preserve period, source scope, coverage and unavail
   const render=(overrides={})=>{
    const host=new ElementFixture('div');
    const context={host,make,visible:[],loadingPhase:'hidden',editionState:'empty',newsPeriod:'today',newsSourceScope:'all',
-    countryProfile:null,language:code,languageLabel:()=> 'language '+code,tr:(key,params)=>t(code,key,params),...overrides};
+    countryProfile:null,language:code,languageLabel:()=> 'language '+code,countryLabel:(country,name)=>{assert.equal(country,'RO');assert.equal(name,'Romania');return 'România';},tr:(key,params)=>t(code,key,params),...overrides};
    runInNewContext(emptyBlock,context);return host.childNodes;
   };
   for(const scope of ['all','edition'])for(const period of ['today','recent']){
@@ -53,12 +53,12 @@ test('compiled empty results preserve period, source scope, coverage and unavail
    assert.equal(nodes[0].textContent,period==='today'?t(code,key,{recent:t(code,'homeRecentPeriod')}):t(code,key),code+':'+scope+':'+period);
    assert.equal(nodes[0].id,'home-edition-empty',code);
    const unavailable=render({newsSourceScope:scope,newsPeriod:period,editionState:'unavailable',
-    countryProfile:{state:'unconnected',countryName:'Romania'}});
+    countryProfile:{state:'unconnected',countryCode:'RO',countryName:'Romania'}});
    assert.equal(unavailable.length,1,code);assert.equal(unavailable[0].textContent,t(code,'storiesUnavailable'),code);
    assert.equal(unavailable[0].id,'home-edition-unavailable',code);
   }
-  const national=render({newsSourceScope:'edition',countryProfile:{state:'unconnected',countryName:'Romania'}});
-  assert.equal(national[0].textContent,t(code,'homeNationalSourcesUnavailable',{language:'language '+code,country:'Romania',recent:t(code,'homeRecentPeriod')}),code);
+  const national=render({newsSourceScope:'edition',countryProfile:{state:'unconnected',countryCode:'RO',countryName:'Romania'}});
+  assert.equal(national[0].textContent,t(code,'homeNationalSourcesUnavailable',{language:'language '+code,country:'România',recent:t(code,'homeRecentPeriod')}),code);
   for(const phase of ['initial','slow','error'])assert.equal(render({loadingPhase:phase}).length,0,code+':'+phase);
   assert.equal(render({visible:[{}]}).length,0,code+':visible reports suppress empty copy');
  }

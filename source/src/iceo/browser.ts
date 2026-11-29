@@ -6,7 +6,7 @@ import {photoNode,integratePhotoHeadline} from '../media/browser.js';
 import {setupExplore,type ExploreController} from '../explore/browser.js';
 import {contextForCard} from './context.js';
 import {nextDailyEditionDelay,selectContextualToday} from './contextual-today.js';
-import {LiveEdition,editionCardSignature,editionStorySignature,editionUpdateLabel,PUBLIC_EDITION_POLL_MS,publicEditionPollDelay} from './live-edition.js';
+import {LiveEdition,editionCardSignature,editionStorySignature,PUBLIC_EDITION_POLL_MS,publicEditionPollDelay} from './live-edition.js';
 import {publicEditionState} from './home-edition.js';
 import {observeNewsStream,NEWS_PAGE_SIZE,type NewsStreamFilter} from './news-stream.js';
 import {NewsContinuation,continuationItems} from './news-continuation.js';
@@ -598,10 +598,7 @@ function retainedNewsSourcesNode(item:NewsPageItem,page:NewsPage,language:string
     if(citation){const original=make('a','text-button',tr('openSource'));original.href=url;original.target='_blank';original.rel='noopener noreferrer';row.append(original);}
     list.append(row);
   }
-  const note=make('p','news-story-sources-status',language==='ro'
-    ?'Linkuri pastrate din lectura anterioara. Verificarea acestei editii a expirat.'
-    :language==='it'?'Link conservati dalla lettura precedente. La verifica di questa edizione è scaduta.'
-    :'Links kept from the earlier reading. This edition check has expired.');
+  const note=make('p','news-story-sources-status',tr('homeRetainedLinksExpired'));
   details.append(summary,list,note);return details;
 }
 function renderDiscovery():void {
@@ -761,7 +758,7 @@ function renderDiscovery():void {
     const message=make('p','discovery-section-label privacy-note',editionState==='unavailable'?tr('storiesUnavailable'):newsPeriod==='today'
       ?tr(newsSourceScope==='all'?'homeEmptyTodayAll':'homeEmptyTodayEdition',{recent:tr('homeRecentPeriod')})
       :tr(newsSourceScope==='all'?'homeEmptyRecentAll':'homeEmptyRecentEdition'));
-    if(editionState!=='unavailable'&&countryProfile?.state==='unconnected')message.textContent=tr('homeNationalSourcesUnavailable',{language:languageLabel(language),country:countryProfile.countryName,recent:tr('homeRecentPeriod')});
+    if(editionState!=='unavailable'&&countryProfile?.state==='unconnected')message.textContent=tr('homeNationalSourcesUnavailable',{language:languageLabel(language),country:countryLabel(countryProfile.countryCode,countryProfile.countryName),recent:tr('homeRecentPeriod')});
     message.id='home-edition-'+editionState;host.append(message);
   }
   const streamEnd=document.createElement('div');
@@ -819,21 +816,29 @@ function renderDiscovery():void {
   const publicationState=stream.total?`${stream.total} stories from ${server.page?.articleTotal??0} original articles ${newsSourceScope==='all'?'in their source languages':'in the selected language'} are available from connected sources. ${topCount} match the category filter; ${server.activeReceivedCount} have been checked in this edition. The reading contains ${visible.length} displayed stories, including ${server.retainedCount} retained from earlier editions without renewing their original source checks. Reports confidently identified as the same event share one card with their original source links. Different events remain separate.`:editionState==='unavailable'?'Publications could not be checked. Refresh to try again.':editionState==='pending'?'Checking connected publications…':newsSourceScope==='all'?'No current publications are available from connected sources.':'No current publications meet this language selection.';
   const sourceState=loading&&!automaticPublicLoad?' Checking for updates…':lastLoadFailed&&snapshot?' Refresh unavailable; retained source checks are not newly verified.':snapshot?.state==='partial'?' Some source coverage is incomplete.':'';
   const localState=(localNewsCount?` ${localNewsCount} local reports are among the articles loaded so far.`:'')+(awaitingLocal?' Local information is being checked.':local.supporting.length?` ${local.supporting.length} supporting local records are available below.`:contextualCity?' Local coverage is shown below.':'');
-  const updateParts=[live.changes.total?editionUpdateLabel(live.changes):'',reading.pending?`${reading.pending} local report changes`:'' ].filter(Boolean);
-  const updates=newsUpdates?` ${updateParts.join(' · ')}. Select Show updates when you are ready; your reading position stays stable.`:'';
+  const updateParts=[
+    live.changes.added?tr('homeUpdatesAdded',{count:live.changes.added}):'',
+    live.changes.updated?tr('homeUpdatesChanged',{count:live.changes.updated}):'',
+    live.changes.removed?tr('homeUpdatesRemoved',{count:live.changes.removed}):'',
+    reading.pending?tr('homeUpdatesLocal',{count:reading.pending}):'',
+  ].filter(Boolean);
+  const updates=newsUpdates?' '+updateParts.join(' · ')+'. '+tr('homeUpdateInstruction',{action:tr('homeShowUpdates')}):'';
   const editionGeneratedAt=server.page?.generatedAt??snapshot?.generatedAt;
   const noteText=(editionGeneratedAt?`${formatted(editionGeneratedAt,true)} · Source check ${formatted(editionGeneratedAt)}. `:'')+publicationState+sourceState+localState+updates;
   if(loadingPhase==='hidden'){
     const checkedTime=server.page?new Intl.DateTimeFormat(getLocale(),{hour:'2-digit',minute:'2-digit'}).format(new Date(server.page.generatedAt)):null;
     const compact=getLocale()==='en'?compactEditionStatus({state:editionState,count:topCount,continuation:0,checkedTime,refreshing:loading&&!automaticPublicLoad,refreshFailed:lastLoadFailed&&snapshot!==null,partial:true,updates:newsUpdates})
       :editionState==='unavailable'?tr('storiesUnavailable'):editionState==='pending'&&!topCount?tr('loadingStories')
-      :[tr('matchingStories',{count:topCount}),checkedTime?tr('checkedAt',{time:checkedTime}):'',lastLoadFailed&&snapshot?tr('refreshUnavailable'):loading&&!automaticPublicLoad?tr('checkingUpdates'):'',tr('partialCoverage')].filter(Boolean).join(' · ');
+      :[tr('matchingStories',{count:topCount}),checkedTime?tr('checkedAt',{time:checkedTime}):'',lastLoadFailed&&snapshot?tr('refreshUnavailable'):loading&&!automaticPublicLoad?tr('checkingUpdates'):'',tr('partialCoverage'),newsUpdates?tr('homeUpdatesAvailable',{count:newsUpdates}):''].filter(Boolean).join(' · ');
     if(note.textContent!==compact)note.textContent=compact;
   }
   const editionDetails=required<HTMLDetailsElement>('#discovery-details');editionDetails.hidden=loadingPhase!=='hidden';
   const editionSummary=editionDetails.querySelector('summary');if(editionSummary)editionSummary.textContent=tr('homeAboutEdition');
   const detailCopy=required<HTMLElement>('#discovery-details-copy');
-  const locationDetail=contextualCity?` City: ${contextualCity.name}, ${contextualCity.country}. ${contextualLocation==='estimated'?'Approximate city from your connection; no precise location is known.':contextualLocation==='saved'?'Using your saved city.':'Chosen for this visit.'}`:'';
+  const locationDetail=contextualCity?' '+tr(
+    contextualLocation==='estimated'?'homeLocationEstimated':contextualLocation==='saved'?'homeLocationSaved':'homeLocationSelected',
+    {city:contextualCity.name,country:countryLabel(contextualCity.countryCode,contextualCity.country)}
+  ):'';
   if(detailCopy.textContent!==noteText+locationDetail)detailCopy.textContent=noteText+locationDetail;
   let languages=editionDetails.querySelector<HTMLElement>('#edition-language-coverage');
   if(!languages){languages=make('div','');languages.id='edition-language-coverage';editionDetails.append(languages);}
@@ -841,18 +846,11 @@ function renderDiscovery():void {
   if(server.page){
     languages.append(make('p','privacy-note',((server.page.sourceScope??'edition')==='all'?originalSourcesLabel:languageLabel(server.page.language))+' · '+tr('matchingStories',{count:server.page.total})+' · '+tr('partialCoverage')));
     if(coverage){
-      const number=new Intl.NumberFormat(language),national=number.format(coverage.national),localCount=number.format(coverage.local),international=number.format(coverage.international);
-      languages.append(make('p','privacy-note',language==='ro'
-        ?`Subiecte din editii nationale: ${national} · Subiecte locale verificate: ${localCount} · Subiecte din surse internationale: ${international}. Tara descrie editia sursei, nu locul fiecarui eveniment.`
-        :language==='it'?`Notizie da edizioni nazionali: ${national} · Notizie locali verificate: ${localCount} · Notizie da fonti internazionali: ${international}. Il paese descrive l'edizione della fonte, non il luogo di ogni evento.`
-        :`Stories from national editions: ${national} · Verified local stories: ${localCount} · Stories from international sources: ${international}. The country describes the publisher edition, not the location of every event.`));
-      if(coverage.local===0)languages.append(make('p','privacy-note',language==='ro'?'Nicio stire locala verificata in aceasta editie.':language==='it'?'Nessuna notizia locale verificata in questa edizione.':'No verified local news in this edition.'));
+      languages.append(make('p','privacy-note',tr('homeCoverageBreakdown',{national:coverage.national,local:coverage.local,international:coverage.international})));
+      if(coverage.local===0)languages.append(make('p','privacy-note',tr('homeNoVerifiedLocal')));
       if(countryProfile&&coverage.national===0){
         const unconnected=countryProfile.state==='unconnected';
-        languages.append(make('p','privacy-note',language==='ro'
-          ?unconnected?`Nu sunt inca conectate surse nationale pentru ${countryProfile.countryName} in aceasta limba.`:'Sursele nationale sunt configurate, dar nu au articole eligibile in aceasta editie.'
-          :language==='it'?unconnected?`Non sono ancora collegate fonti nazionali per ${countryProfile.countryName} in questa lingua.`:'Le fonti nazionali sono configurate, ma non hanno articoli idonei in questa edizione.'
-          :unconnected?`National sources for ${countryProfile.countryName} are not connected in this language yet.`:'National sources are configured but have no eligible articles in this edition.'));
+        languages.append(make('p','privacy-note',unconnected?tr('homeNationalNotConnected',{country:countryLabel(countryProfile.countryCode,countryProfile.countryName)}):tr('homeNationalNoEligible')));
       }
     }
   }
