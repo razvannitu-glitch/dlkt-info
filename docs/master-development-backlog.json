@@ -542,7 +542,7 @@
       "dependsOn": [],
       "scope": "Verify location, locale and local selection boundaries.",
       "acceptance": "Fixtures for estimated IP hint vs manual choice, stale requests, permission denial, coordinate coarsening, unavailable coverage, refresh/navigation, independent editorial language; no precise location leakage or fabricated location.",
-      "nextAction": "Exact #116 release CI and Chromium coverage mapped: estimated IP hints, manual selection winning over a late current-location response, coarse coordinates and uncertainty rejection, same-origin POST, no coordinate return or cookie, unknown city and source failure, explicit locale overriding late automatic hints, and reload persistence have bounded evidence. Remaining acceptance: demonstrate browser permission-denial/manual recovery, stale local fetch cancellation on rapid city change, and unavailable coverage in real interaction across locales; inspect existing tests first, add only an isolated gap fixture if absent. Hosted IP/device and location privacy evidence remain unverified.",
+      "nextAction": "Exact #116 release CI and Chromium coverage mapped: estimated IP hints, manual selection winning over a late current-location response, coarse coordinates and uncertainty rejection, same-origin POST, no coordinate return or cookie, unknown city and source failure, explicit locale overriding late automatic hints, and reload persistence have bounded evidence. Remaining acceptance: demonstrate browser permission-denial/manual recovery, stale local fetch cancellation on rapid city change, and unavailable coverage in real interaction across locales; inspect existing tests first, add only an isolated gap fixture if absent. Hosted IP/device and location privacy evidence remain unverified. 2026-11-29 reconciliation: reuse existing clear-entry browser fixture rather than duplicate permission-denial/outage/wrong-city tests; obtain exact-tree execution evidence in authorized offline environment. Exact current release log proves Explore rapid-city cancellation (test 982), but not local-loader response race in native browser. Add only a separate local-loader race/locale fixture if absent after harness inventory; maintain READY. No Vercel build or acquisition required.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/115",
@@ -560,6 +560,24 @@
           "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
           "status": "OBSERVED",
           "detail": "LOCALE_PREFERENCE_BROWSER_PASS on compiled locale controller and localStorage with controlled country events: manual/restored city preserves language, conflicting URL and late country cannot override manual locale, real reload persists. Browser geolocation denial and rapid stale local-fetch interaction are not attested by this report."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/ab84af3578888b43dccbd8598883f6feeb75b570/source/tests/browser/clear-entry.mjs",
+          "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
+          "status": "OBSERVED",
+          "detail": "Existing browser fixture lines 71–80 simulates geolocation refusal and checks manual-route guidance, HTTP 503 city-search failure, recovery of manual suggestions and wrong-city response rejection. Current exact-head Chromium job runs scripts/qa-browser.mjs; no matching clear-entry case execution markers in retrieved logs. Do not equate fixture existence with exact-head execution."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46176361278/job/141075873867",
+          "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
+          "status": "PASS",
+          "detail": "Exact release logs additionally confirm test 982 rapid Tokyo→Paris selection with aborted request and ignored late response in Explore DOM harness; test 509 manual selection over late startup; test 1533 unavailable source explicit. Explore is not the local snapshot loader and the harness is not native browser coverage."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/ab84af3578888b43dccbd8598883f6feeb75b570/source/src/local/browser.ts",
+          "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
+          "status": "OBSERVED",
+          "detail": "Local loader aborts previous request and ignores stale sequence before result, error or finally changes (line 69); browser geolocation error path preserves manual selection (line 59). Static code inspection only."
         }
       ],
       "approval": "none"
@@ -1529,7 +1547,7 @@
       ],
       "scope": "Measure and improve evidence-grounded global information retrieval and catalog quality; distinguish acquisition discovery from reader query retrieval.",
       "acceptance": "Baseline the existing canonical corpus and category/locale/period/provenance filters. Design a bounded offline evaluation with curated multilingual query intents, exact source identities, event/source geography separation, graded relevance and explicit unknown or no-match outcomes; compare precision/recall at k only against known judged fixtures. Evaluate verified unique information yield per acquisition request, catalog coverage, freshness, duplicated stories, deterministic results and measured resource cost. No invented editorial demand or superiority; no production search endpoint, tracking, paid services or new acquisition without authorization.",
-      "nextAction": "Read canonical news-page, corpus, source classification, ranking and discovery contracts; identify the minimal reusable retrieval extension and evaluation corpus. Current inspected news-page accepts lang/category/city/cursor/period/sourceScope, not arbitrary text query. Establish quality baselines before proposing runtime search or classification changes. Coordinate with P-02 and E-01 rather than duplicate personalization or telemetry.",
+      "nextAction": "Read canonical news-page, corpus, source classification, ranking and discovery contracts; identify the minimal reusable retrieval extension and evaluation corpus. Current inspected news-page accepts lang/category/city/cursor/period/sourceScope, not arbitrary text query. Establish quality baselines before proposing runtime search or classification changes. Coordinate with P-02 and E-01 rather than duplicate personalization or telemetry. 2026-11-29 source inspection identified existing snapshot lexical query path (reader.ts and browser.ts) as reusable comparison baseline. Use curated offline query cases covering exact title, publisher/identity, Romanian diacritics, multilingual word order, unrelated query/no-match, expired and wrong-scope records, and grouped duplicates; judge only known eligible original records. Evaluate candidate lexical alternatives against existing substring matcher before design of corpus-wide query contract. No measured precision/recall yet, no runtime/API/cache change.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/ab84af3578888b43dccbd8598883f6feeb75b570/source/src/iceo/news-page.ts",
@@ -1542,6 +1560,24 @@
           "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
           "status": "OBSERVED",
           "detail": "Existing bounded acquisition planner, 17 IPTC categories, reviewed language opportunities and original metadata gate. Reuse rather than create a parallel ingestion engine."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/ab84af3578888b43dccbd8598883f6feeb75b570/source/src/iceo/reader.ts",
+          "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
+          "status": "OBSERVED",
+          "detail": "Existing selectReadingCards performs NFKC, English-locale lowercase and whitespace collapse, then contiguous substring search across title/publisher/identity/version and explicit topics; freshness/eligibility and diversity follow. This is snapshot record search, not full-corpus paginated search, semantic retrieval, or evaluated multilingual relevance."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/ab84af3578888b43dccbd8598883f6feeb75b570/source/src/iceo/browser.ts",
+          "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
+          "status": "OBSERVED",
+          "detail": "Existing render() selects locale-qualified snapshot.cards and calls selectReadingCards; public discovery uses separate NewsContinuation. Reuse snapshot matcher as offline lexical baseline rather than duplicate ingestion or expose new endpoint."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/ab84af3578888b43dccbd8598883f6feeb75b570/source/src/iceo/news-page.ts",
+          "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
+          "status": "OBSERVED",
+          "detail": "Current ordered-edition cache and signed cursors bind epoch/digest, locale, city/country, filter, period, scope and expiration; no text-query dimension. A server search change cannot safely reuse unmodified cursor/context identity; avoid adding query to public cache by default."
         }
       ],
       "approval": "none"
