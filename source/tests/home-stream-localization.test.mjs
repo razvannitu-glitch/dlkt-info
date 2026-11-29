@@ -74,7 +74,7 @@ test('compiled continuation controls preserve action identities, branch preceden
 
 test('compiled geography coverage keeps publisher edition distinct from event location in every locale',()=>{
  const raw=block("languages.append(make('p', 'privacy-note', tr('homeCoverageBreakdown'","const anchor = anchors.find(");
- const source=raw.replace(/\s*}\s*}\s*$/u,'');
+ const source=raw.replace(/\s*\}\s*\}\s*$/u,'');
  assert.notEqual(source,raw,'strip two enclosing coverage/page braces');
  for(const {code} of LOCALES){
   const scenarios=[
