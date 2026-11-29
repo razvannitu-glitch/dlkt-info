@@ -792,7 +792,7 @@ function cardNode(view, index, total, saved, automaticInsights = true, followPre
             context.append(originalLanguage);
         }
         else if (showOriginalLanguage) {
-            const originalLanguage = make('p', '', getLocale() === 'ro' ? 'Limba sursei neprecizata' : getLocale() === 'it' ? 'Lingua della fonte non specificata' : 'Source language unspecified');
+            const originalLanguage = make('p', '', tr('homeUnknownSourceLanguage'));
             originalLanguage.dataset.originalLanguage = 'unknown';
             context.append(originalLanguage);
         }
@@ -1206,10 +1206,7 @@ function retainedNewsSourcesNode(item, page, language) {
         }
         list.append(row);
     }
-    const note = make('p', 'news-story-sources-status', language === 'ro'
-        ? 'Linkuri pastrate din lectura anterioara. Verificarea acestei editii a expirat.'
-        : language === 'it' ? 'Link conservati dalla lettura precedente. La verifica di questa edizione è scaduta.'
-            : 'Links kept from the earlier reading. This edition check has expired.');
+    const note = make('p', 'news-story-sources-status', tr('homeRetainedLinksExpired'));
     details.append(summary, list, note);
     return details;
 }
@@ -1230,7 +1227,7 @@ function renderDiscovery() {
     target.setAttribute('aria-busy', String(loading || newsContinuation.view().loading));
     if (document.body.dataset.entryView !== 'start') {
         section.dataset.loading = 'hidden';
-        renderDiscoveryLoading(discoveryLoadingElements, 'hidden');
+        renderDiscoveryLoading(discoveryLoadingElements, 'hidden', tr);
         newsMasonry?.disconnect();
         newsMasonry = null;
         target.replaceChildren();
@@ -1272,35 +1269,29 @@ function renderDiscovery() {
     const topCount = server.page?.filteredTotal ?? 0, remainingCount = Math.max(0, topCount - server.activeReceivedCount), readingTotal = server.retainedCount > 0 ? visible.length : topCount, localNewsCount = server.items.filter(item => item.kind === 'local').length;
     target.dataset.newsLanguage = language;
     target.dataset.sourceScope = newsSourceScope;
-    button.textContent = newsUpdates ? (language === 'ro' ? 'Arata noutatile' : 'Show updates') + ' · ' + new Intl.NumberFormat(language).format(newsUpdates) : tr('refresh');
+    button.textContent = newsUpdates ? tr('homeShowUpdates') + ' · ' + new Intl.NumberFormat(language).format(newsUpdates) : tr('refresh');
     button.setAttribute('aria-label', button.textContent);
     const globalEditionState = publicEditionState(today, { snapshotState: snapshot?.state ?? null, loading: loading || !initialCheckStarted, failed: lastLoadFailed });
     const editionState = visible.length > 0 ? 'ready' : server.page ? (topCount > 0 ? 'ready' : 'empty') : server.loading ? 'pending' : server.error ? 'unavailable' : globalEditionState;
     const loadingPhase = discoveryLoading.phase({ pending: editionState === 'pending', unavailable: editionState === 'unavailable', firstCount: visible.length, moreCount: remainingCount });
     section.dataset.loading = loadingPhase;
-    renderDiscoveryLoading(discoveryLoadingElements, loadingPhase);
+    renderDiscoveryLoading(discoveryLoadingElements, loadingPhase, tr);
     note.classList.add('sr-only');
     toolbar.hidden = false;
     discoveryLoadingElements.hint.textContent = tr('originalContentNote');
     discoveryLoadingElements.personalise.textContent = tr('navPersonalise');
     discoveryLoadingElements.retry.textContent = tr('refresh');
-    if (getLocale() !== 'en' && loadingPhase !== 'hidden') {
-        discoveryLoadingElements.title.textContent = tr(editionState === 'unavailable' ? 'storiesUnavailable' : 'loadingStories');
-        discoveryLoadingElements.copy.textContent = tr(editionState === 'unavailable' ? 'refreshHint' : 'homeContext');
-        discoveryLoadingElements.status.textContent = tr(editionState === 'unavailable' ? 'storiesUnavailable' : 'checkingSources');
-    }
     const suppressLocalPending = (loadingPhase === 'initial' || loadingPhase === 'slow') && !local.supporting.length;
-    required('#today-heading').textContent = newsPeriod === 'today' ? (language === 'ro' ? 'Știrile de azi' : language === 'it' ? 'Notizie di oggi' : "Today's news") : (language === 'ro' ? 'Știri recente' : language === 'it' ? 'Notizie recenti' : 'Recent news');
+    required('#today-heading').textContent = tr(newsPeriod === 'today' ? 'homeTodayNews' : 'homeRecentNews');
     const editionCountry = server.page?.countryCode ? countryLabel(server.page.countryCode) : null, coverage = server.page?.coverage;
     const countryProfile = newsSourceScope === 'edition' && contextualCity && contextualCity.countryCode !== 'ZZ' ? countryEditionProfile({ code: contextualCity.countryCode, name: contextualCity.country }, language, server.page?.countryCode === contextualCity.countryCode && server.page.language === language ? coverage : undefined) : null;
     section.dataset.countryEditionState = countryProfile?.state ?? 'unknown';
-    const nationalLabel = language === 'ro' ? 'surse nationale' : language === 'it' ? 'fonti nazionali' : 'national sources';
-    const internationalLabel = language === 'ro' ? 'surse internationale' : language === 'it' ? 'fonti internazionali' : 'international sources';
-    const allSourcesLabel = language === 'ro' ? 'Toate sursele' : language === 'it' ? 'Tutte le fonti' : 'All sources';
-    const originalSourcesLabel = language === 'ro' ? 'Toate sursele' : language === 'it' ? 'Tutte le fonti' : 'All sources';
+    const nationalLabel = tr('homeNationalSources');
+    const internationalLabel = tr('homeInternationalSources');
+    const originalSourcesLabel = tr('homeOriginalSources');
     required('#home-location').textContent = server.page && coverage
         ? [editionCountry, ...(newsSourceScope === 'all' ? [] : [coverage.national > 0 ? nationalLabel : internationalLabel])].filter(Boolean).join(' · ')
-        : contextualCity ? `${contextualCity.name} · ${countryLabel(contextualCity.countryCode, contextualCity.country)}${contextualLocation === 'estimated' ? ' · approximate' : ''}`
+        : contextualCity ? `${contextualCity.name} · ${countryLabel(contextualCity.countryCode, contextualCity.country)}${contextualLocation === 'estimated' ? ' · ' + tr('homeApproximate') : ''}`
             : contextualLocationPending ? tr('lookupLoading') : tr('chooseCity');
     const discoveryDelay = nextDailyEditionDelay(today, now), returnDelay = checkpoint ? nextReturnDelay(snapshot, selectReturnBrief(checkpoint, null, now, false).topics, now) : null;
     const localBoundaries = [local.expiresAt, reading.expiresAt, homeDayWindow ? Date.parse(homeDayWindow.end) : null, server.page ? Date.parse(server.page.expiresAt) : null].filter((time) => time !== null && time > now);
@@ -1312,38 +1303,38 @@ function renderDiscovery() {
         discoveryExpiry = setTimeout(renderDiscovery, Math.min(...delays));
     host.replaceChildren();
     required('#home-news-language-caption').textContent = tr('navSources');
-    const selectedSourcesLabel = language === 'ro' ? `Surse în ${languageLabel(language)}` : language === 'it' ? `Fonti in ${languageLabel(language)}` : `Sources in ${languageLabel(language)}`;
+    const selectedSourcesLabel = tr('homeSourcesInLanguage', { language: languageLabel(language) });
     required('#home-news-language-label').textContent = newsSourceScope === 'all' ? originalSourcesLabel : selectedSourcesLabel;
     const sourceScopeButton = required('#home-news-source-scope');
     sourceScopeButton.textContent = newsSourceScope === 'edition' ? originalSourcesLabel : selectedSourcesLabel;
     sourceScopeButton.dataset.sourceScope = newsSourceScope;
     const englishButton = required('#home-news-english');
-    englishButton.textContent = language === 'ro' ? 'Ediție EN' : language === 'it' ? 'Edizione EN' : 'English edition';
+    englishButton.textContent = tr('homeEnglishEdition');
     englishButton.hidden = newsSourceScope === 'edition' && language === 'en';
-    englishButton.setAttribute('aria-label', language === 'ro' ? 'Interfață și surse în engleză' : language === 'it' ? 'Interfaccia e fonti in inglese' : 'Switch interface and sources to English');
-    englishButton.lang = language === 'ro' ? 'ro' : language === 'it' ? 'it' : 'en';
+    englishButton.setAttribute('aria-label', tr('homeSwitchEnglishEdition'));
+    englishButton.lang = language;
     const periodPicker = required('#home-news-period');
-    required('#home-news-period-label').textContent = language === 'ro' ? 'Perioadă' : language === 'it' ? 'Periodo' : 'Period';
+    required('#home-news-period-label').textContent = tr('homePeriod');
     const todayOption = periodPicker.querySelector('option[value="today"]'), recentOption = periodPicker.querySelector('option[value="recent"]');
     if (todayOption)
-        todayOption.textContent = language === 'ro' ? 'Azi' : language === 'it' ? 'Oggi' : 'Today';
+        todayOption.textContent = tr('navToday');
     if (recentOption)
-        recentOption.textContent = language === 'ro' ? 'Recent' : language === 'it' ? 'Recenti' : 'Recent';
+        recentOption.textContent = tr('homeRecentPeriod');
     periodPicker.value = newsPeriod;
-    required('#home-news-options-label').textContent = language === 'ro' ? 'Filtre' : language === 'it' ? 'Filtri' : 'Filters';
+    required('#home-news-options-label').textContent = tr('homeFilters');
     required('#home-news-options-period').textContent = (newsPeriod === 'today' ? todayOption : recentOption)?.textContent ?? '';
     const day = server.page?.day, dayNote = required('#home-news-day');
     dayNote.textContent = day
         ? new Intl.DateTimeFormat(language, { day: 'numeric', month: 'long', year: 'numeric', timeZone: day.timeZone }).format(new Date(day.start)) + ' · ' + day.timeZone
-        : newsPeriod === 'recent' ? (language === 'ro' ? 'Cele mai recente articole eligibile din sursele conectate' : language === 'it' ? 'Gli articoli recenti disponibili dalle fonti collegate' : 'Recent eligible reports from connected sources') : '';
+        : newsPeriod === 'recent' ? (tr('homeRecentReports')) : '';
     const filterLabel = required('#home-news-category-label');
-    filterLabel.textContent = language === 'ro' ? 'Categorie' : language === 'it' ? 'Categoria' : 'Category';
+    filterLabel.textContent = tr('category');
     const picker = required('#home-news-category');
     const countsKey = JSON.stringify([language, newsSourceScope, stream.total, stream.counts]);
     if (picker.dataset.countsKey !== countsKey) {
         const options = [];
         const addOption = (value, label, count) => { const option = make('option', '', label + ' · ' + new Intl.NumberFormat(language).format(count)); option.value = value; options.push(option); };
-        addOption('all', language === 'ro' ? 'Toate categoriile' : language === 'it' ? 'Tutte le categorie' : 'All categories', stream.total);
+        addOption('all', tr('allCategories'), stream.total);
         for (const category of NEWS_CATEGORIES)
             addOption(category.id, newsCategoryLabel(category.id, language), stream.counts[category.id] ?? 0);
         addOption('other', tr('otherTopics'), stream.counts.other ?? 0);
@@ -1351,16 +1342,13 @@ function renderDiscovery() {
         picker.dataset.countsKey = countsKey;
     }
     picker.value = newsFilter;
-    const progress = required('#home-news-progress'), format = new Intl.NumberFormat(language);
+    const progress = required('#home-news-progress');
     const progressCopy = server.retainedCount > 0
-        ? language === 'ro' ? `${format.format(visible.length)} subiecte in lectura · ${format.format(server.activeReceivedCount)} din ${format.format(topCount)} parcurse in editia curenta`
-            : language === 'it' ? `${format.format(visible.length)} notizie nella lettura · ${format.format(server.activeReceivedCount)} di ${format.format(topCount)} esaminate nell'edizione corrente`
-                : `${format.format(visible.length)} stories in your reading · ${format.format(server.activeReceivedCount)} of ${format.format(topCount)} checked in the current edition`
-        : language === 'ro' ? `${format.format(visible.length)} din ${format.format(topCount)} subiecte afisate` : language === 'it' ? `${format.format(visible.length)} di ${format.format(topCount)} notizie mostrate` : `${format.format(visible.length)} of ${format.format(topCount)} stories shown`;
+        ? tr('homeRetainedProgress', { visible: visible.length, received: server.activeReceivedCount, total: topCount })
+        : tr('homeShownProgress', { visible: visible.length, total: topCount });
     if (progress.textContent !== progressCopy)
         progress.textContent = progressCopy;
-    const articleScope = language === 'ro' ? (newsSourceScope === 'all' ? 'articole originale, in limbile surselor' : 'articole originale in aceasta limba') : language === 'it' ? (newsSourceScope === 'all' ? 'articoli originali, nelle lingue delle fonti' : 'articoli originali in questa lingua') : (newsSourceScope === 'all' ? 'original articles in their source languages' : 'original articles in this language');
-    progress.title = language === 'ro' ? `${format.format(stream.total)} subiecte din ${format.format(server.page?.articleTotal ?? 0)} ${articleScope}` : language === 'it' ? `${format.format(stream.total)} notizie da ${format.format(server.page?.articleTotal ?? 0)} ${articleScope}` : `${format.format(stream.total)} stories from ${format.format(server.page?.articleTotal ?? 0)} ${articleScope}`;
+    progress.title = tr(newsSourceScope === 'all' ? 'homeArticleCountAll' : 'homeArticleCountEdition', { stories: stream.total, articles: server.page?.articleTotal ?? 0 });
     host.dataset.editionState = editionState;
     host.dataset.dailyCoverage = 'connected-sources';
     const inlinePage = server.page;
@@ -1373,10 +1361,7 @@ function renderDiscovery() {
         inlineKnowledgeSelection = appendEligibleKnowledge(inlineKnowledgeSelection, KNOWLEDGE_CARDS, { cityId: inlinePage.cityId, countryCode: inlinePage.countryCode, timeZone: inlinePage.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, now, inlinePage.epoch + ':' + inlinePage.revision, inlineKnowledgeSeen);
     }
     if (server.retainedCount > 0)
-        host.append(make('p', 'discovery-section-label privacy-note', language === 'ro'
-            ? `Lectura pastrata · ${format.format(server.retainedCount)} subiecte din editiile anterioare. Verificarile originale raman neschimbate.`
-            : language === 'it' ? `Lettura conservata · ${format.format(server.retainedCount)} notizie delle edizioni precedenti. Le verifiche originali restano invariate.`
-                : `Kept reading · ${format.format(server.retainedCount)} stories from earlier editions. Original source checks remain unchanged.`));
+        host.append(make('p', 'discovery-section-label privacy-note', tr('homeRetainedReading', { count: server.retainedCount })));
     let newsIndex = 0;
     for (const entry of interleaveKnowledge(visible, inlineKnowledgeSelection)) {
         if (entry.kind === 'knowledge') {
@@ -1387,7 +1372,7 @@ function renderDiscovery() {
         }
         const item = entry.item, index = newsIndex++, originalItem = pageItemByKey.get(item.key), originalPage = newsContinuation.editionFor(item.key);
         if (server.retainedCount > 0 && index === server.retainedCount)
-            host.append(make('p', 'discovery-section-label', language === 'ro' ? 'Subiecte nevazute din editia actualizata' : language === 'it' ? "Notizie non ancora viste dall'edizione aggiornata" : 'Unseen stories from the updated edition'));
+            host.append(make('p', 'discovery-section-label', tr('homeUnseenUpdatedStories')));
         let node;
         if (item.kind === 'global') {
             node = cardNode(item.view, index, readingTotal, undefined, false, 'related', originalPage?.day?.timeZone ?? contextualCity?.timezone ?? 'UTC', newsSourceScope === 'all');
@@ -1408,7 +1393,7 @@ function renderDiscovery() {
                 title.setAttribute('translate', 'no');
             }
             if (newsSourceScope === 'all') {
-                const sourceLanguageNote = make('p', 'card-date', originalLanguage ? languageLabel(originalLanguage) : language === 'ro' ? 'Limba sursei neprecizata' : language === 'it' ? 'Lingua della fonte non specificata' : 'Source language unspecified');
+                const sourceLanguageNote = make('p', 'card-date', originalLanguage ? languageLabel(originalLanguage) : tr('homeUnknownSourceLanguage'));
                 sourceLanguageNote.dataset.originalLanguage = originalLanguage ?? 'unknown';
                 title?.after(sourceLanguageNote);
             }
@@ -1449,41 +1434,41 @@ function renderDiscovery() {
         host.append(node);
     }
     if (!visible.length && loadingPhase === 'hidden') {
-        const message = make('p', 'discovery-section-label privacy-note', editionState === 'unavailable' ? tr('storiesUnavailable') : newsPeriod === 'today' ? (language === 'ro' ? 'Nu sunt inca articole verificate pentru aceasta zi, categorie si limba. Alege Recent pentru articolele anterioare.' : language === 'it' ? 'Nessun articolo verificato per questo giorno, categoria e lingua. Scegli Recenti per gli articoli precedenti.' : 'No checked articles match this day, category and language yet. Choose Recent for earlier reports.') : (language === 'ro' ? 'Nu sunt articole verificate pentru aceasta categorie si limba. Acoperirea surselor este partiala.' : language === 'it' ? 'Nessun articolo verificato per questa categoria e lingua. La copertura delle fonti è parziale.' : 'No checked articles match this category and language. Source coverage is partial.'));
-        if (editionState !== 'unavailable' && newsSourceScope === 'all')
-            message.textContent = newsPeriod === 'today'
-                ? (language === 'ro' ? 'Nu sunt inca articole verificate pentru aceasta zi si categorie in sursele conectate. Alege Recent pentru articolele anterioare.' : language === 'it' ? 'Nessun articolo verificato per questo giorno e categoria nelle fonti collegate. Scegli Recenti per gli articoli precedenti.' : 'No checked articles match this day and category in connected sources yet. Choose Recent for earlier reports.')
-                : (language === 'ro' ? 'Nu sunt articole verificate pentru aceasta categorie in sursele conectate. Acoperirea surselor este partiala.' : language === 'it' ? 'Nessun articolo verificato per questa categoria nelle fonti collegate. La copertura delle fonti è parziale.' : 'No checked articles match this category in connected sources. Source coverage is partial.');
-        if (editionState !== 'unavailable' && countryProfile?.state === 'unconnected')
-            message.textContent = language === 'ro'
-                ? `Pentru ${countryProfile.countryName} nu sunt inca conectate surse nationale in ${languageLabel(language)}. Poti incerca perioada Recent sau optiunea English.`
-                : language === 'it' ? `Per ${countryProfile.countryName} non sono ancora collegate fonti nazionali in ${languageLabel(language)}. Prova Recenti oppure English.`
-                    : `National sources in ${languageLabel(language)} are not connected for ${countryProfile.countryName} yet. Try Recent or another reading language.`;
+        let copy;
+        if (editionState === 'unavailable')
+            copy = tr('storiesUnavailable');
+        else if (countryProfile?.state === 'unconnected')
+            copy = tr('homeNationalNotConnectedHint', { country: countryLabel(countryProfile.countryCode, countryProfile.countryName), language: languageLabel(language), recent: tr('homeRecentPeriod') });
+        else if (newsPeriod === 'today')
+            copy = tr(newsSourceScope === 'all' ? 'homeEmptyTodayAll' : 'homeEmptyTodayEdition', { recent: tr('homeRecentPeriod') });
+        else
+            copy = tr(newsSourceScope === 'all' ? 'homeEmptyRecentAll' : 'homeEmptyRecentEdition');
+        const message = make('p', 'discovery-section-label privacy-note', copy);
         message.id = 'home-edition-' + editionState;
         host.append(message);
     }
     const streamEnd = document.createElement('div');
     if (server.limitReached) {
-        streamEnd.append(make('p', 'privacy-note', language === 'ro' ? 'Ai ajuns la limita acestei lecturi. Poti incepe o lectura noua; sursele raman disponibile in cardurile afisate.' : language === 'it' ? 'Hai raggiunto il limite di questa lettura. Puoi iniziarne una nuova; le fonti restano disponibili nelle schede mostrate.' : 'This reading has reached its limit. You can start a new reading; source links remain in the displayed cards.'));
-        const reset = make('button', 'secondary', language === 'ro' ? 'Incepe o lectura noua' : language === 'it' ? 'Inizia una nuova lettura' : 'Start a new reading');
+        streamEnd.append(make('p', 'privacy-note', tr('homeReadingLimit')));
+        const reset = make('button', 'secondary', tr('homeNewReading'));
         reset.type = 'button';
         reset.dataset.newsReset = 'true';
         streamEnd.append(reset);
     }
     else if (server.error === 'expired') {
-        streamEnd.append(make('p', 'privacy-note', language === 'ro' ? 'Actualizeaza editia pentru urmatoarele subiecte nevazute. Lectura pastrata ramane pe ecran.' : 'Update the edition for the next unseen stories. Your kept reading stays on screen.'));
-        const update = make('button', 'secondary', language === 'ro' ? 'Continua cu subiecte nevazute' : 'Continue with unseen stories');
+        streamEnd.append(make('p', 'privacy-note', tr('homeExpiredContinuation')));
+        const update = make('button', 'secondary', tr('homeContinueUnseen'));
         update.type = 'button';
         update.id = 'home-more-button';
         update.dataset.publicMore = 'true';
         streamEnd.append(update);
     }
     else if (server.loading || server.error || server.canContinue) {
-        const label = server.loading ? (language === 'ro' ? 'Se cauta urmatoarele subiecte nevazute…' : 'Finding the next unseen stories…') : server.error ? (language === 'ro' ? 'Reincearca incarcarea' : 'Retry loading') : server.manualContinuation ? (language === 'ro' ? 'Cauta urmatoarele nevazute' : 'Find the next unseen stories') : tr('showMore', { count: Math.min(NEWS_PAGE_SIZE, remainingCount), remaining: remainingCount });
+        const label = server.loading ? tr('homeFindingUnseen') : server.error ? tr('homeRetryLoading') : server.manualContinuation ? tr('homeFindUnseen') : tr('showMore', { count: Math.min(NEWS_PAGE_SIZE, remainingCount), remaining: remainingCount });
         if (server.manualContinuation)
-            streamEnd.append(make('p', 'privacy-note', language === 'ro' ? 'Lectura este pastrata. Continua pentru urmatoarele subiecte nevazute.' : 'Your reading is kept. Continue looking for the next unseen stories.'));
+            streamEnd.append(make('p', 'privacy-note', tr('homeManualContinuation')));
         if (server.error)
-            streamEnd.append(make('p', 'privacy-note', language === 'ro' ? 'Urmatorul lot nu a putut fi incarcat. Ordinea articolelor afisate este pastrata.' : 'The next page could not be loaded. The reports already shown keep their order.'));
+            streamEnd.append(make('p', 'privacy-note', tr('homeContinuationError')));
         const next = make('button', 'secondary', label);
         next.type = 'button';
         next.disabled = server.loading;
@@ -1492,8 +1477,8 @@ function renderDiscovery() {
         streamEnd.append(next);
     }
     else if (visible.length) {
-        streamEnd.append(make('p', 'privacy-note', language === 'ro' ? 'Nu mai sunt subiecte nevazute in editia verificata. Lectura ta ramane pe ecran.' : language === 'it' ? "Non ci sono altre notizie non viste nell'edizione verificata. La tua lettura resta sullo schermo." : 'No unseen stories remain in the checked edition. Your reading stays on screen.'));
-        const update = make('button', 'secondary', language === 'ro' ? 'Cauta subiecte noi' : 'Check for new stories');
+        streamEnd.append(make('p', 'privacy-note', tr('homeReadingExhausted')));
+        const update = make('button', 'secondary', tr('homeCheckNewStories'));
         update.type = 'button';
         update.dataset.newsRestart = 'true';
         streamEnd.append(update);
@@ -1552,18 +1537,48 @@ function renderDiscovery() {
     const sentinel = controls.querySelector('#home-more-button');
     if (sentinel && !server.loading && (server.error === null || server.error === 'expired') && !server.manualContinuation && !server.limitReached && server.canContinue && server.page?.nextCursor)
         stopNewsObserver = observeNewsStream(sentinel, () => { void showNewsPage(false); });
-    const publicationState = stream.total ? `${stream.total} stories from ${server.page?.articleTotal ?? 0} original articles ${newsSourceScope === 'all' ? 'in their source languages' : 'in the selected language'} are available from connected sources. ${topCount} match the category filter; ${server.activeReceivedCount} have been checked in this edition. The reading contains ${visible.length} displayed stories, including ${server.retainedCount} retained from earlier editions without renewing their original source checks. Reports confidently identified as the same event share one card with their original source links. Different events remain separate.` : editionState === 'unavailable' ? 'Publications could not be checked. Refresh to try again.' : editionState === 'pending' ? 'Checking connected publications…' : newsSourceScope === 'all' ? 'No current publications are available from connected sources.' : 'No current publications meet this language selection.';
-    const sourceState = loading && !automaticPublicLoad ? ' Checking for updates…' : lastLoadFailed && snapshot ? ' Refresh unavailable; retained source checks are not newly verified.' : snapshot?.state === 'partial' ? ' Some source coverage is incomplete.' : '';
-    const localState = (localNewsCount ? ` ${localNewsCount} local reports are among the articles loaded so far.` : '') + (awaitingLocal ? ' Local information is being checked.' : local.supporting.length ? ` ${local.supporting.length} supporting local records are available below.` : contextualCity ? ' Local coverage is shown below.' : '');
-    const updateParts = [live.changes.total ? editionUpdateLabel(live.changes) : '', reading.pending ? `${reading.pending} local report changes` : ''].filter(Boolean);
-    const updates = newsUpdates ? ` ${updateParts.join(' · ')}. Select Show updates when you are ready; your reading position stays stable.` : '';
-    const editionGeneratedAt = server.page?.generatedAt ?? snapshot?.generatedAt;
-    const noteText = (editionGeneratedAt ? `${formatted(editionGeneratedAt, true)} · Source check ${formatted(editionGeneratedAt)}. ` : '') + publicationState + sourceState + localState + updates;
+    // Edition generation and per-source verification are different facts. Never use a separate snapshot as a news-edition timestamp.
+    const detailParts = [];
+    if (server.page)
+        detailParts.push(tr('homeEditionGenerated', { time: formatted(server.page.generatedAt) }) + '.');
+    if (stream.total) {
+        detailParts.push(tr(newsSourceScope === 'all' ? 'homeArticleCountAll' : 'homeArticleCountEdition', { stories: stream.total, articles: server.page?.articleTotal ?? 0 }) + '.');
+        detailParts.push(tr('homeRetainedProgress', { visible: visible.length, received: server.activeReceivedCount, total: topCount }) + '.');
+        if (server.retainedCount)
+            detailParts.push(tr('homeRetainedReading', { count: server.retainedCount }));
+        detailParts.push(tr('homeEditionGrouping'));
+    }
+    else if (editionState === 'unavailable' || (!server.page && server.error && !server.loading))
+        detailParts.push(tr('storiesUnavailable'), tr('refreshHint'));
+    else if (server.loading || editionState === 'pending')
+        detailParts.push(tr('checkingSources'));
+    else if (server.page)
+        detailParts.push(tr(newsSourceScope === 'all' ? 'homeEditionEmptyAll' : 'homeEditionEmptyLanguage'));
+    else
+        detailParts.push(tr('coveragePending'));
+    if (lastLoadFailed && snapshot)
+        detailParts.push(tr('homeRefreshRetained'));
+    else if (loading && !automaticPublicLoad)
+        detailParts.push(tr('checkingUpdates'));
+    if (snapshot?.state === 'partial' || server.page)
+        detailParts.push(tr('partialCoverage') + '.');
+    if (localNewsCount)
+        detailParts.push(tr('homeLocalReadingCount', { count: localNewsCount }));
+    if (awaitingLocal)
+        detailParts.push(tr('homeLocalChecking'));
+    else if (local.supporting.length)
+        detailParts.push(tr('homeLocalSupporting', { count: local.supporting.length }));
+    else if (contextualCity)
+        detailParts.push(tr('homeLocalCoverageBelow'));
+    if (newsUpdates) {
+        const updateParts = [editionUpdateLabel(live.changes, tr), reading.pending ? tr('homeUpdateLocal', { count: reading.pending }) : ''].filter(Boolean);
+        if (updateParts.length)
+            detailParts.push(updateParts.join(' · ') + '.');
+        detailParts.push(tr('homeUpdateApplyHint', { action: tr('homeShowUpdates') }));
+    }
     if (loadingPhase === 'hidden') {
-        const checkedTime = server.page ? new Intl.DateTimeFormat(getLocale(), { hour: '2-digit', minute: '2-digit' }).format(new Date(server.page.generatedAt)) : null;
-        const compact = getLocale() === 'en' ? compactEditionStatus({ state: editionState, count: topCount, continuation: 0, checkedTime, refreshing: loading && !automaticPublicLoad, refreshFailed: lastLoadFailed && snapshot !== null, partial: true, updates: newsUpdates })
-            : editionState === 'unavailable' ? tr('storiesUnavailable') : editionState === 'pending' && !topCount ? tr('loadingStories')
-                : [tr('matchingStories', { count: topCount }), checkedTime ? tr('checkedAt', { time: checkedTime }) : '', lastLoadFailed && snapshot ? tr('refreshUnavailable') : loading && !automaticPublicLoad ? tr('checkingUpdates') : '', tr('partialCoverage')].filter(Boolean).join(' · ');
+        const editionTime = server.page ? new Intl.DateTimeFormat(getLocale(), { hour: '2-digit', minute: '2-digit' }).format(new Date(server.page.generatedAt)) : null;
+        const compact = compactEditionStatus({ state: editionState, count: topCount, continuation: 0, editionTime, refreshing: loading && !automaticPublicLoad, refreshFailed: lastLoadFailed && snapshot !== null, partial: true, updates: newsUpdates }, tr);
         if (note.textContent !== compact)
             note.textContent = compact;
     }
@@ -1571,11 +1586,20 @@ function renderDiscovery() {
     editionDetails.hidden = loadingPhase !== 'hidden';
     const editionSummary = editionDetails.querySelector('summary');
     if (editionSummary)
-        editionSummary.textContent = language === 'ro' ? 'Despre editie' : language === 'it' ? "Informazioni sull'edizione" : 'About this edition';
+        editionSummary.textContent = tr('homeAboutEdition');
     const detailCopy = required('#discovery-details-copy');
-    const locationDetail = contextualCity ? ` City: ${contextualCity.name}, ${contextualCity.country}. ${contextualLocation === 'estimated' ? 'Approximate city from your connection; no precise location is known.' : contextualLocation === 'saved' ? 'Using your saved city.' : 'Chosen for this visit.'}` : '';
-    if (detailCopy.textContent !== noteText + locationDetail)
-        detailCopy.textContent = noteText + locationDetail;
+    if (contextualCity) {
+        detailParts.push(tr('homeLocationCity', { city: contextualCity.name, country: countryLabel(contextualCity.countryCode, contextualCity.country) }));
+        if (contextualLocation === 'estimated')
+            detailParts.push(tr('homeLocationEstimated'));
+        else if (contextualLocation === 'saved')
+            detailParts.push(tr('homeLocationSaved'));
+        else if (contextualLocation === 'selected')
+            detailParts.push(tr('homeLocationSelected'));
+    }
+    const noteText = detailParts.join(' ');
+    if (detailCopy.textContent !== noteText)
+        detailCopy.textContent = noteText;
     let languages = editionDetails.querySelector('#edition-language-coverage');
     if (!languages) {
         languages = make('div', '');
@@ -1586,19 +1610,12 @@ function renderDiscovery() {
     if (server.page) {
         languages.append(make('p', 'privacy-note', ((server.page.sourceScope ?? 'edition') === 'all' ? originalSourcesLabel : languageLabel(server.page.language)) + ' · ' + tr('matchingStories', { count: server.page.total }) + ' · ' + tr('partialCoverage')));
         if (coverage) {
-            const number = new Intl.NumberFormat(language), national = number.format(coverage.national), localCount = number.format(coverage.local), international = number.format(coverage.international);
-            languages.append(make('p', 'privacy-note', language === 'ro'
-                ? `Subiecte din editii nationale: ${national} · Subiecte locale verificate: ${localCount} · Subiecte din surse internationale: ${international}. Tara descrie editia sursei, nu locul fiecarui eveniment.`
-                : language === 'it' ? `Notizie da edizioni nazionali: ${national} · Notizie locali verificate: ${localCount} · Notizie da fonti internazionali: ${international}. Il paese descrive l'edizione della fonte, non il luogo di ogni evento.`
-                    : `Stories from national editions: ${national} · Verified local stories: ${localCount} · Stories from international sources: ${international}. The country describes the publisher edition, not the location of every event.`));
+            languages.append(make('p', 'privacy-note', tr('homeCoverageBreakdown', { national: coverage.national, local: coverage.local, international: coverage.international })));
             if (coverage.local === 0)
-                languages.append(make('p', 'privacy-note', language === 'ro' ? 'Nicio stire locala verificata in aceasta editie.' : language === 'it' ? 'Nessuna notizia locale verificata in questa edizione.' : 'No verified local news in this edition.'));
+                languages.append(make('p', 'privacy-note', tr('homeNoVerifiedLocal')));
             if (countryProfile && coverage.national === 0) {
                 const unconnected = countryProfile.state === 'unconnected';
-                languages.append(make('p', 'privacy-note', language === 'ro'
-                    ? unconnected ? `Nu sunt inca conectate surse nationale pentru ${countryProfile.countryName} in aceasta limba.` : 'Sursele nationale sunt configurate, dar nu au articole eligibile in aceasta editie.'
-                    : language === 'it' ? unconnected ? `Non sono ancora collegate fonti nazionali per ${countryProfile.countryName} in questa lingua.` : 'Le fonti nazionali sono configurate, ma non hanno articoli idonei in questa edizione.'
-                        : unconnected ? `National sources for ${countryProfile.countryName} are not connected in this language yet.` : 'National sources are configured but have no eligible articles in this edition.'));
+                languages.append(make('p', 'privacy-note', unconnected ? tr('homeNationalNotConnected', { country: countryLabel(countryProfile.countryCode, countryProfile.countryName) }) : tr('homeNationalNoEligible')));
             }
         }
     }
@@ -1648,7 +1665,7 @@ async function showNewsPage(focus) {
             if (rect.top < 0 || rect.bottom > innerHeight)
                 title.scrollIntoView({ block: 'nearest', behavior: 'auto' });
         }
-        announcement.textContent = getLocale() === 'ro' ? 'Mai multe stiri sunt disponibile mai jos.' : 'More current reports are available below.';
+        announcement.textContent = tr('homeMoreReportsAvailable');
     }
 }
 required('#discovery').addEventListener('click', event => {

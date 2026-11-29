@@ -126,14 +126,14 @@ export class LiveEdition {
         return Object.freeze({ selection: this.visible, changes: editionChanges(this.visible, candidate) });
     }
 }
-export function editionUpdateLabel(changes) {
+export function editionUpdateLabel(changes, translate) {
     const parts = [];
     if (changes.added)
-        parts.push(`${changes.added} new`);
+        parts.push(translate('homeUpdateAdded', { count: changes.added }));
     if (changes.updated)
-        parts.push(`${changes.updated} updated`);
+        parts.push(translate('homeUpdateChanged', { count: changes.updated }));
     if (changes.removed)
-        parts.push(`${changes.removed} no longer selected`);
+        parts.push(translate('homeUpdateRemoved', { count: changes.removed }));
     return parts.join(' · ');
 }
 export function publicEditionPollDelay(failures) {
