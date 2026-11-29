@@ -8,6 +8,7 @@ import {NEWS_CATEGORIES} from '../.build/src/iceo/news-taxonomy.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {newsDayWindow} from '../.build/src/iceo/news-day.js';
+import {t} from '../.build/src/i18n/locale.js';
 const now=Date.parse('2026-11-22T20:00:00.000Z'),iso=new Date(now).toISOString();
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const context={language:'en',cityId:null,filter:'all'};
@@ -175,7 +176,7 @@ function continuationActions(model,selected){
   closest(selector){return selector==='[data-news-restart]'&&this.dataset.newsRestart?this:selector==='[data-public-more]'&&this.dataset.publicMore?this:null;}
  }
  const controls=new Element('div');
- const environment={Element,language:selected.language,getLocale:()=>selected.language,newsInteractionRevision:0,announcement:{textContent:''},newsSourceScope:selected.sourceScope??'edition',newsFilter:selected.filter,newsPeriod:selected.period??'recent',
+ const environment={Element,language:selected.language,getLocale:()=>selected.language,tr:(key,params)=>t(selected.language,key,params),newsInteractionRevision:0,announcement:{textContent:''},newsSourceScope:selected.sourceScope??'edition',newsFilter:selected.filter,newsPeriod:selected.period??'recent',
   contextualCity:selected.city??null,contextualLocalState:'loaded',restartNewsEdition:false,applyPublicUpdate:false,
   document:{visibilityState:'visible',body:{dataset:{entryView:'start'}},createElement:tag=>new Element(tag)},
   controls,make:(tag,_class,text)=>Object.assign(new Element(tag),{textContent:text}),

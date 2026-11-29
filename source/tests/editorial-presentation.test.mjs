@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {editorialCardPresentation,compactEditionStatus} from '../.build/src/iceo/editorial-presentation.js';
 import {readingCard} from '../.build/src/iceo/reader.js';
+import {LOCALES,t} from '../.build/src/i18n/locale.js';
 
 const now=Date.parse('2026-11-21T12:00:00Z');
 const base={id:'presentation-fixture',identity:'fixture:editorial',title:'A controlled headline',kind:'publication',topic:'world',publisher:'Fixture publisher',sourceUrl:'https://example.com/article',sourceIds:['news-world'],date:'2026-11-21T10:00:00Z',dateLabel:'Published',observedAt:'2026-11-21T11:00:00Z',sourceState:'verified',contentHash:'a'.repeat(64),attribution:'Fixture attribution',boundary:'Fixture boundary'};
@@ -36,25 +37,38 @@ test('source-specific product, regulatory and cyber-security limits remain visib
  }
  assert.equal(present().safetyNote,null);
 });
-const status={state:'ready',count:30,continuation:61,checkedTime:'18:32',refreshing:false,refreshFailed:false,partial:false,updates:0};
-test('edition status is compact without replacing its source-check timestamp',()=>{
- assert.equal(compactEditionStatus(status),'30 stories · Checked 18:32');
- assert.equal(compactEditionStatus({...status,updates:2}),'30 stories · Checked 18:32 · 2 updates available');
+const status={state:'ready',count:30,continuation:61,editionTime:'18:32',refreshing:false,refreshFailed:false,partial:false,updates:0};
+test('edition status is compact and describes edition generation, not an article-level source check',()=>{
+ for(const {code} of LOCALES){
+  const tr=(key,params)=>t(code,key,params),base=[tr('matchingStories',{count:30}),tr('homeEditionGenerated',{time:'18:32'})];
+  assert.equal(compactEditionStatus(status,tr),base.join(' · '),code);
+  assert.equal(compactEditionStatus({...status,updates:2},tr),[...base,tr('homeUpdateCount',{count:2})].join(' · '),code);
+ }
 });
-test('a failed refresh keeps the previous check explicit and preserves partial coverage',()=>{
- const result=compactEditionStatus({...status,refreshFailed:true,partial:true});
- assert.match(result,/Checked 18:32/);assert.match(result,/previous check/);assert.match(result,/Partial coverage/);
- assert.doesNotMatch(result,/Updated|all clear/i);
+test('failed refresh takes priority over refreshing and retains edition time and partial coverage',()=>{
+ for(const {code} of LOCALES){
+  const tr=(key,params)=>t(code,key,params);
+  const result=compactEditionStatus({...status,refreshFailed:true,refreshing:true,partial:true},tr);
+  assert.ok(result.includes(tr('homeEditionGenerated',{time:'18:32'})),code);
+  assert.ok(result.includes(tr('refreshUnavailable')),code);assert.ok(result.includes(tr('partialCoverage')),code);
+  assert.equal(result.includes(tr('checkingUpdates')),false,code);
+ }
 });
-test('loading, failed acquisition and successful empty results remain distinct',()=>{
- assert.match(compactEditionStatus({...status,state:'pending',count:0,continuation:0}),/Loading/);
- assert.match(compactEditionStatus({...status,state:'unavailable',count:0}),/could not be checked.*Refresh/);
- assert.match(compactEditionStatus({...status,state:'empty',count:0}),/No current stories.*incomplete/);
- assert.match(compactEditionStatus({...status,count:0,continuation:1}),/^1 current story below/);
+test('loading, failed acquisition and successful empty results remain distinct in every locale',()=>{
+ for(const {code} of LOCALES){
+  const tr=(key,params)=>t(code,key,params);
+  assert.equal(compactEditionStatus({...status,state:'pending',count:0,continuation:0},tr),tr('loadingStories'),code);
+  assert.equal(compactEditionStatus({...status,state:'unavailable',count:0},tr),[tr('storiesUnavailable'),tr('refreshHint')].join(' '),code);
+  assert.equal(compactEditionStatus({...status,state:'empty',count:0,continuation:0,editionTime:null,updates:2},tr),[tr('matchingStories',{count:0}),tr('partialCoverage'),tr('homeUpdateCount',{count:2})].join(' · '),code);
+  assert.ok(compactEditionStatus({...status,count:0,continuation:1},tr).startsWith(tr('matchingStories',{count:1})),code);
+ }
 });
-test('refresh with retained stories keeps the count, previous check, coverage and pending updates',()=>{
- const manual=compactEditionStatus({...status,state:'pending',refreshing:true,partial:true,updates:2});
- assert.match(manual,/30 stories/);assert.match(manual,/Checked 18:32/);assert.match(manual,/Checking for updates/);assert.match(manual,/Partial coverage/);assert.match(manual,/2 updates/);
- const automatic=compactEditionStatus({...status,state:'pending',refreshing:false,partial:true});
- assert.match(automatic,/30 stories.*Checked 18:32.*Partial coverage/);assert.doesNotMatch(automatic,/Loading/);
+test('refresh with retained stories keeps the count, edition time, coverage and pending updates',()=>{
+ for(const {code} of LOCALES){
+  const tr=(key,params)=>t(code,key,params);
+  const manual=compactEditionStatus({...status,state:'pending',refreshing:true,partial:true,updates:2},tr);
+  assert.equal(manual,[tr('matchingStories',{count:30}),tr('homeEditionGenerated',{time:'18:32'}),tr('checkingUpdates'),tr('partialCoverage'),tr('homeUpdateCount',{count:2})].join(' · '),code);
+  const automatic=compactEditionStatus({...status,state:'pending',refreshing:false,partial:true},tr);
+  assert.equal(automatic,[tr('matchingStories',{count:30}),tr('homeEditionGenerated',{time:'18:32'}),tr('partialCoverage')].join(' · '),code);
+ }
 });
