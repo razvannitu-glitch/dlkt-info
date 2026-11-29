@@ -614,7 +614,7 @@ function renderDiscovery():void {
   const support=required<HTMLElement>('#home-local-cards'),supportHost=document.createElement('div'),extras=required<HTMLElement>('#home-local-extras'),extrasHost=document.createElement('div'),controls=required<HTMLElement>('#home-more-controls'),toolbar=required<HTMLElement>('#home-news-toolbar');
   button.disabled=loading;
   target.setAttribute('aria-busy',String(loading||newsContinuation.view().loading));
-  if(document.body.dataset.entryView!=='start'){section.dataset.loading='hidden';renderDiscoveryLoading(discoveryLoadingElements,'hidden');newsMasonry?.disconnect();newsMasonry=null;target.replaceChildren();support.replaceChildren();extras.replaceChildren();controls.replaceChildren();toolbar.hidden=true;pruneInsights();return;}
+  if(document.body.dataset.entryView!=='start'){section.dataset.loading='hidden';renderDiscoveryLoading(discoveryLoadingElements,'hidden',tr);newsMasonry?.disconnect();newsMasonry=null;target.replaceChildren();support.replaceChildren();extras.replaceChildren();controls.replaceChildren();toolbar.hidden=true;pruneInsights();return;}
   // At the top, late local data must not move the reader to a previously visible card.
   // Preserve a visible reading anchor only when the viewport is already scrolled.
   const anchors=window.scrollY>1?[...target.querySelectorAll<HTMLElement>('article')].flatMap(node=>{const rect=node.getBoundingClientRect();return rect.top<innerHeight&&rect.bottom>0?[{node,top:rect.top}]:[];}):[];
@@ -640,21 +640,16 @@ function renderDiscovery():void {
   const newsUpdates=live.changes.total+reading.pending;
   const topCount=server.page?.filteredTotal??0,remainingCount=Math.max(0,topCount-server.activeReceivedCount),readingTotal=server.retainedCount>0?visible.length:topCount,localNewsCount=server.items.filter(item=>item.kind==='local').length;
   target.dataset.newsLanguage=language;target.dataset.sourceScope=newsSourceScope;
-  button.textContent=newsUpdates?(language==='ro'?'Arata noutatile':'Show updates')+' · '+new Intl.NumberFormat(language).format(newsUpdates):tr('refresh');
+  button.textContent=newsUpdates?tr('homeShowUpdates')+' · '+new Intl.NumberFormat(language).format(newsUpdates):tr('refresh');
   button.setAttribute('aria-label',button.textContent);
   const globalEditionState=publicEditionState(today,{snapshotState:snapshot?.state??null,loading:loading||!initialCheckStarted,failed:lastLoadFailed});
   const editionState=visible.length>0?'ready':server.page?(topCount>0?'ready':'empty'):server.loading?'pending':server.error?'unavailable':globalEditionState;
   const loadingPhase=discoveryLoading.phase({pending:editionState==='pending',unavailable:editionState==='unavailable',firstCount:visible.length,moreCount:remainingCount});
   section.dataset.loading=loadingPhase;
-  renderDiscoveryLoading(discoveryLoadingElements,loadingPhase);
+  renderDiscoveryLoading(discoveryLoadingElements,loadingPhase,tr);
   note.classList.add('sr-only');toolbar.hidden=false;
   discoveryLoadingElements.hint.textContent=tr('originalContentNote');
   discoveryLoadingElements.personalise.textContent=tr('navPersonalise');discoveryLoadingElements.retry.textContent=tr('refresh');
-  if(getLocale()!=='en'&&loadingPhase!=='hidden'){
-    discoveryLoadingElements.title.textContent=tr(editionState==='unavailable'?'storiesUnavailable':'loadingStories');
-    discoveryLoadingElements.copy.textContent=tr(editionState==='unavailable'?'refreshHint':'homeContext');
-    discoveryLoadingElements.status.textContent=tr(editionState==='unavailable'?'storiesUnavailable':'checkingSources');
-  }
   const suppressLocalPending=(loadingPhase==='initial'||loadingPhase==='slow')&&!local.supporting.length;
   required<HTMLElement>('#today-heading').textContent=tr(newsPeriod==='today'?'homeTodayNews':'homeRecentNews');
   const editionCountry=server.page?.countryCode?countryLabel(server.page.countryCode):null,coverage=server.page?.coverage;
@@ -894,7 +889,7 @@ async function showNewsPage(focus:boolean):Promise<void> {
   if(focus&&newsContinuation.view().items.length>previousCount){
     const added=[...target.querySelectorAll<HTMLElement>('[data-news-stream-key]')].find(node=>!before.has(node.dataset.newsStreamKey));
     const title=added?.querySelector<HTMLElement>('h3');if(title){title.tabIndex=-1;title.focus({preventScroll:true});const rect=title.getBoundingClientRect();if(rect.top<0||rect.bottom>innerHeight)title.scrollIntoView({block:'nearest',behavior:'auto'});}
-    announcement.textContent=getLocale()==='ro'?'Mai multe stiri sunt disponibile mai jos.':'More current reports are available below.';
+    announcement.textContent=tr('homeMoreReportsAvailable');
   }
 }
 required<HTMLElement>('#discovery').addEventListener('click',event=>{

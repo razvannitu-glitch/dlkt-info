@@ -15,8 +15,8 @@ test('the shipped catalog identifies all30 locales and four RTL interfaces witho
   for(const value of LOCALES){assert.ok(Object.isFrozen(value));assert.ok(value.nativeName.trim());assert.equal(Intl.getCanonicalLocales(value.code)[0],value.code);}
 });
 
-test('all30 dictionaries contain exactly147 messages and20 categories with identical placeholder contracts',()=>{
-  assert.equal(MESSAGE_KEYS.length,147);assert.equal(new Set(MESSAGE_KEYS).size,147);
+test('all30 dictionaries contain exactly157 messages and20 categories with identical placeholder contracts',()=>{
+  assert.equal(MESSAGE_KEYS.length,157);assert.equal(new Set(MESSAGE_KEYS).size,157);
   assert.equal(PUBLIC_EDITORIAL_CATEGORIES.length,20);
   assert.deepEqual(Object.keys(MESSAGES),expected);assert.deepEqual(Object.keys(CATEGORY_LABELS),expected);
   for(const locale of expected){
@@ -206,4 +206,15 @@ test('homepage control copy exists for every shipped locale and localizes the co
  assert.equal(t('ro','homeShownProgress',{visible:10,total:20}),'10 din 20 subiecte afișate');
  assert.equal(t('ja','homeRecentNews'),'最新ニュース');
  assert.match(t('ar','homeSourcesInLanguage',{language:'日本語'}),/\u2068日本語\u2069/u);
+});
+
+test('all shipped locales supply authored loading phases and update copy without an English fallback',()=>{
+ const keys=["homeLoadingTitle","homeLoadingDescription","homeLoadingAnnouncement","homeSlowTitle","homeSlowDescription","homeErrorTitle","homeErrorDescription","homeErrorAnnouncement","homeShowUpdates","homeMoreReportsAvailable"];
+ for(const locale of expected)for(const key of keys){
+  assert.ok(MESSAGE_KEYS.includes(key));
+  assert.ok(t(locale,key).trim());
+  if(locale!=='en')assert.notEqual(t(locale,key),t('en',key),locale+':'+key);
+ }
+ assert.equal(t('ro','homeShowUpdates'),'Arată noutățile');
+ assert.equal(t('ja','homeSlowTitle'),'接続中です。');
 });
