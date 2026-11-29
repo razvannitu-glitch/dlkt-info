@@ -152,7 +152,7 @@ begin
  select * into old_receipt from dlkt_info_private.news_history_receipts_lab where fence=fence_id;
  if found then
   if old_receipt.batch_digest<>batch or old_receipt.revision<>rev then raise exception using errcode='55000',message='HISTORY_CAPTURE_IMMUTABLE'; end if;
-  return jsonb_build_object('epoch',fence_id::text,'revision',rev,'considered',considered,'admitted',admitted,'omitted',considered-admitted,'replayed',true);
+  return jsonb_build_object('epoch',fence_id::text,'revision',rev,'considered',considered,'admitted',admitted,'omitted',considered-admitted,'epochDigest',old_receipt.epoch_digest,'batchDigest',batch,'replayed',true);
  end if;
  if exists(select 1 from dlkt_info_private.news_history_receipts_lab where revision>=rev)
  then raise exception using errcode='55000',message='HISTORY_CAPTURE_ORDER'; end if;
@@ -163,6 +163,12 @@ begin
   and published_at is not null and expires_at>n for share;
  if not found or captured<date_trunc('milliseconds',e.published_at) or captured>=e.expires_at
  then raise exception using errcode='55000',message='HISTORY_EPOCH_NOT_COMMITTED'; end if;
+ -- Never skip an earlier still-retained committed epoch. Missing/expired epochs
+ -- are not evidence of full coverage and are not recreated.
+ if exists(select 1 from dlkt_info_private.news_corpus_epochs candidate
+  where candidate.revision is not null and candidate.published_at<=n and candidate.expires_at>n
+   and candidate.revision<rev and candidate.revision>coalesce((select max(r.revision) from dlkt_info_private.news_history_receipts_lab r),0))
+ then raise exception using errcode='55000',message='HISTORY_CAPTURE_ORDER'; end if;
  if considered<>jsonb_array_length(e.corpus->'cards')+
   coalesce((select sum(jsonb_array_length(v->'snapshot'->'articles')) from jsonb_array_elements(e.corpus->'local') a(v)),0)
  then raise exception using errcode='22023',message='HISTORY_COUNT_INVALID'; end if;
@@ -254,7 +260,7 @@ begin
  if (select count(*) from dlkt_info_private.news_history_latest_lab)>45000
  then raise exception using errcode='54000',message='HISTORY_RECORD_CAPACITY'; end if;
  insert into dlkt_info_private.news_history_receipts_lab values(fence_id,rev,e.digest,batch,captured,considered,admitted);
- return jsonb_build_object('epoch',fence_id::text,'revision',rev,'considered',considered,'admitted',admitted,'omitted',considered-admitted,'replayed',false);
+ return jsonb_build_object('epoch',fence_id::text,'revision',rev,'considered',considered,'admitted',admitted,'omitted',considered-admitted,'epochDigest',e.digest,'batchDigest',batch,'replayed',false);
 end $$;
 
 -- Private, bounded keyset read. A trusted adapter must bind city to its reviewed
@@ -291,3 +297,27 @@ end $$;
 revoke all on function dlkt_info_private.history_canonical(jsonb),dlkt_info_private.history_digest(jsonb),dlkt_info_private.history_exact(jsonb,text[]),dlkt_info_private.history_stamp(text),
  dlkt_info_private.history_purge_lab(),dlkt_info_private.history_capture_lab(jsonb),dlkt_info_private.history_page_lab(date,text,text,integer,timestamptz,text)
  from public,anon,authenticated,service_role;
+
+
+-- A separate bounded archive worker reads committed references, never claims
+-- the live acquisition lease and never receives uncommitted/staged content.
+create function dlkt_info_private.history_pending_epochs_lab(p_limit integer)
+returns jsonb language plpgsql stable security invoker set search_path='' as $$
+declare n timestamptz:=statement_timestamp(); result jsonb;
+begin
+ if p_limit is null or p_limit not between 1 and 8 then
+  raise exception using errcode='22023',message='HISTORY_PENDING_LIMIT_INVALID';
+ end if;
+ select coalesce(jsonb_agg(jsonb_build_object('epoch',e.fence::text,'revision',e.revision,'digest',e.digest,
+  'expiresAt',to_char(e.expires_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) order by e.revision),'[]'::jsonb)
+ into result from (
+  select candidate.fence,candidate.revision,candidate.digest,candidate.expires_at
+  from dlkt_info_private.news_corpus_epochs candidate
+  where candidate.revision is not null and candidate.published_at<=n and candidate.expires_at>n
+   and candidate.revision>coalesce((select max(r.revision) from dlkt_info_private.news_history_receipts_lab r),0)
+  order by candidate.revision limit p_limit
+ ) e;
+ return result;
+end $$;
+
+revoke all on function dlkt_info_private.history_pending_epochs_lab(integer) from public,anon,authenticated,service_role;

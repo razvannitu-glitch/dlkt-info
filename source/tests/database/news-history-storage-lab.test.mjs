@@ -4,6 +4,7 @@ import {readFile,readdir} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {captureNewsHistory,selectHistoricalEdition} from '../../.build/src/iceo/news-history.js';
+import {HistoryArchiveWorker} from '../../.build/src/iceo/news-history-worker.js';
 import {publicSnapshotDigest} from '../../.build/src/iceo/refresh-ledger.js';
 import {buildNewsCorpus} from '../../.build/src/iceo/news-corpus.js';
 import {ICEO_SOURCES} from '../../.build/src/iceo/registry.js';
@@ -66,6 +67,7 @@ test('private tables have RLS and no caller grants, including service_role and e
   await assert.rejects(asRole(role,()=>db.exec("select dlkt_info_private.history_capture_lab('{}'::jsonb)")),{code:'42501'});
   await assert.rejects(asRole(role,()=>db.exec("select dlkt_info_private.history_page_lab(current_date-1,'UTC',null,20)")),{code:'42501'});
   await assert.rejects(asRole(role,()=>db.exec('select dlkt_info_private.history_purge_lab()')),{code:'42501'});
+  await assert.rejects(asRole(role,()=>db.exec('select dlkt_info_private.history_pending_epochs_lab(4)')),{code:'42501'});
  }
  const rows=(await db.query("select relname,relrowsecurity from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='dlkt_info_private' and relname in ('news_history_latest_lab','news_history_receipts_lab','news_history_rights_lab')")).rows;
  assert.equal(rows.length,3);assert.ok(rows.every(r=>r.relrowsecurity));
@@ -95,7 +97,7 @@ test('staged epoch, forged original and forged rights fail atomically; real comm
  await assert.rejects(capture(batch),{code:'42501'});
  await db.exec('update dlkt_info_private.news_history_rights_lab set revoked_at=null');
  const receipt=await capture(batch);
- assert.deepEqual(receipt,{epoch:committed.epoch,revision:committed.revision,considered:2,admitted:2,omitted:0,replayed:false});
+ assert.deepEqual(receipt,{epoch:committed.epoch,revision:committed.revision,considered:2,admitted:2,omitted:0,epochDigest:batch.epochDigest,batchDigest:publicSnapshotDigest(batch),replayed:false});
  assert.deepEqual(await capture(batch),{...receipt,replayed:true});
  assert.equal(await count('news_history_latest_lab'),2);assert.equal(await count('news_history_receipts_lab'),1);
  await assert.rejects(capture({...batch,capturedAt:iso(Date.parse(batch.capturedAt)-1)}),{code:'55000'});
@@ -156,4 +158,28 @@ test('a later observed but unadmitted original invalidates its old record withou
  assert.equal(remaining.length,1);assert.equal(remaining[0].original.id,first.corpus.cards[1].id);
  assert.equal((await capture(originalBatch)).replayed,true);
  assert.equal((await page(dayAt(yesterday))).length,1);
+});
+
+
+test('separate archive worker reads only committed epochs, handles ordered backlog and leaves the live publication ledger unchanged',async()=>{
+ const now=Date.now(),yesterday=todayStart(now)-1,decision=rights(now);await grant(decision);
+ const firstStage=await stage([article(201,{now,published:yesterday})],[],now);
+ const pending=limit=>scalar('select dlkt_info_private.history_pending_epochs_lab($1::integer) value',[limit]);
+ assert.deepEqual(await pending(4),[],'a staged epoch is not an archive candidate');
+ const first=await publish(firstStage),later=Date.now();
+ const second=await publish(await stage([article(202,{now:later,published:yesterday})],[],later));
+ assert.deepEqual((await pending(4)).map(x=>x.epoch),[first.epoch,second.epoch]);
+ await assert.rejects(capture(payload(second,[decision])),{code:'55000'},'cannot skip a retained earlier committed epoch');
+ const before=await scalar('select to_jsonb(s) value from dlkt_info_private.public_refresh_state s where singleton');
+ const calls=[];
+ const store={async pending(limit,signal){assert.ok(!signal.aborted);return pending(limit);},
+  async capture(batch,signal){assert.ok(!signal.aborted);calls.push('capture:'+batch.epoch);return capture(batch);}};
+ const corpus={async read(id,signal){assert.ok(!signal.aborted);calls.push('read:'+id);return rpc('select public.dlkt_info_read_news_corpus($1::bigint) value',[id]);}};
+ const worker=new HistoryArchiveWorker(store,corpus,[decision]);
+ const result=await worker.run();
+ assert.equal(result.state,'processed');assert.equal(result.processed,2);assert.equal(result.admitted,2);
+ assert.deepEqual(calls,['read:'+first.epoch,'capture:'+first.epoch,'read:'+second.epoch,'capture:'+second.epoch]);
+ assert.equal((await worker.run()).state,'idle');
+ assert.equal((await page(dayAt(yesterday))).length,2);
+ assert.deepEqual(await scalar('select to_jsonb(s) value from dlkt_info_private.public_refresh_state s where singleton'),before);
 });
