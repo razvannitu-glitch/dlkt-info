@@ -1272,7 +1272,7 @@
       "dependsOn": [],
       "scope": "Reconcile existing Premium foundation, runtime guard and billing lab.",
       "acceptance": "Review #78 and its constituent PRs, exact CI, fiscal and runtime gate evidence. Distinguish sandbox, configured and tested real journeys; no billing activation.",
-      "nextAction": "Read current #78, #67/#73/#76 metadata and historical consolidated acceptance record including later checkpoints. Exact #78 three associated integration/TLS/SQL runs successful; #76 exact release run 2693/2693, zero failures/skips, npm audit zero. Main 2005ad5c is 71 commits ahead of original consolidation base 375fec49 with 92 changed paths including both integrity manifests; never copy stale generated files. No fresh Stripe, fiscal or DB verification performed; later historical checkpoints supersede early zero-schema description. Before any new implementation, reconcile actual current gates G1–G9 (hosted authenticated runtime, real sandbox payment/delivery, fiscal, quota/recovery and cutover), and review independently. No billing/DB activation, new price, spending or merge.",
+      "nextAction": "Read current #78, #67/#73/#76 metadata and historical consolidated acceptance record including later checkpoints. Exact #78 three associated integration/TLS/SQL runs successful; #76 exact release run 2693/2693, zero failures/skips, npm audit zero. Main 2005ad5c is 71 commits ahead of original consolidation base 375fec49 with 92 changed paths including both integrity manifests; never copy stale generated files. No fresh Stripe, fiscal or DB verification performed; later historical checkpoints supersede early zero-schema description. Before any new implementation, reconcile actual current gates G1–G9 (hosted authenticated runtime, real sandbox payment/delivery, fiscal, quota/recovery and cutover), and review independently. No billing/DB activation, new price, spending or merge. 2026-11-29 exact historical gate reconciliation: #78 0b4c693 contains the later hosted integration-only routing and role migration receipts (19/19 RLS tables, 43 functions, 14 runtime roles, zero enabled logins, zero entitlement functions per dated 26 Nov readback). G2 isolated routing/role delta satisfied historically, not production migration or current provider confirmation; G1/G3/G4/G5 remain partial and G6/G7/G8/G9 remain blocked pending actual authenticated transport, signed sandbox payment delivery and positive financial entitlement, subscription-scoped invalidation/restart and revocation/retention, fiscal and recovery evidence, independently reviewed cutover. No fresh external provider read or change. Exact #78 push runs independently read: 2732/2732 release tests, 164/164 isolated payment tests, nine distinct disposable TCP/TLS tests (8 pass plus one deferred wrong-hostname case separately passed); ledger/concurrency and simulated Stripe/PostgreSQL pipeline jobs successful. Current main versus #78 from common base: 92 vs 102 changed paths, six overlaps; cache source and regression test byte-identical, two generated manifests require regeneration, two Vercel configs diverge. Main canonical config changed functions and rewrites while lab changed only its branch-specific deployment-disabled git rule. Never overwrite main config with lab version or import old manifests; reconcile only after gates/authority and preserve no-deployment isolation. No additional feature or integration warranted now.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/78",
@@ -1308,6 +1308,30 @@
           "sha": "2005ad5cf04f6ea0f04080eeb66a99f6d895b55d",
           "status": "OBSERVED",
           "detail": "Current main 71 commits ahead, 92 paths changed including SOURCE-PIN and release manifest; consolidation drift requires later exact-tree reconciliation, not automatic integration."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/45872419229/job/140091020910",
+          "sha": "0b4c69393f12f8377ee6d05b13782c626ab989c4",
+          "status": "OBSERVED",
+          "detail": "Exact push-run metadata and actual logs: 52 packaging + 2680 app tests passed, zero failures/skips, npm audit reports zero; full generation, branch deployment-disabled assertion and local package build successful. Historical candidate, not latest-main acceptance."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/45872419219",
+          "sha": "0b4c69393f12f8377ee6d05b13782c626ab989c4",
+          "status": "OBSERVED",
+          "detail": "Exact push run: 164/164 payment evidence tests and successful separate ledger/concurrency and combined application/disposable PostgreSQL jobs; simulated Stripe, not provider payment."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/45872419316/job/140090956734",
+          "sha": "0b4c69393f12f8377ee6d05b13782c626ab989c4",
+          "status": "OBSERVED",
+          "detail": "Eight of nine transport tests passed first invocation; explicitly deferred hostname-negative case passed independently. No hosted credential-based login proven."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/compare/2005ad5cf04f6ea0f04080eeb66a99f6d895b55d...0b4c69393f12f8377ee6d05b13782c626ab989c4",
+          "sha": "0b4c69393f12f8377ee6d05b13782c626ab989c4",
+          "status": "OBSERVED",
+          "detail": "28 vs 71 commits diverged; six changed-path overlaps against common base: two identical cache/test blobs, two generated manifests, two divergent Vercel configs. Main functions/rewrites must be preserved; lab only adds deployment-disabled branch rule. No code change."
         }
       ],
       "approval": "none"
