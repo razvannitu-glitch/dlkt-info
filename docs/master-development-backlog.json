@@ -1886,7 +1886,7 @@
       ],
       "scope": "Extend existing central catalog and owned presentation bindings until every supported locale has complete native experience; no parallel locale resolver, no unrelated design or source policy changes.",
       "acceptance": "All owned visible/accessible strings native, complete key/parameter parity, no silent fallback, correct lang/dir and regional values; manual choice persists across routes/reload/session and late hints. Each bounded increment exact CI/browser/independent review, linguistic review and no misleading state. Entire phase remains incomplete until full surface coverage.",
-      "nextAction": "Phase 2A authored in isolated descendant of frozen #124: 22 new catalog keys × 30 locales, 147 total, home rail labels/counts/provenance captions, preserve all existing source filtering, English shortcut and handlers. RO native diacritics. Original generator 46265477349 failed two test-infrastructure defects (regex escaping; extracted reading-continuity fixture lacked tr); test-only correction 9abe1ea1. Canonical generation 46265801995 active. Do not mark accepted until generated export, exact final CI and layout/linguistic review. Continue remaining home empty/detail/status text and other surfaces only after bounded acceptance.",
+      "nextAction": "Phase 2A authored in isolated descendant of frozen #124: 22 new catalog keys × 30 locales, 147 total, home rail labels/counts/provenance captions, preserve all existing source filtering, English shortcut and handlers. RO native diacritics. Original generator 46265477349 failed two test-infrastructure defects (regex escaping; extracted reading-continuity fixture lacked tr); test-only correction 9abe1ea1. Canonical generation 46265801995 active. Do not mark accepted until generated export, exact final CI and layout/linguistic review. Continue remaining home empty/detail/status text and other surfaces only after bounded acceptance. Corrected generated release passed 90/90 packaging + 2718/2718 application tests (2808 total), no skipped/failures, npm audit reports zero; strict compilation and local build verified. Canonical 164-frame/502716-byte export SHA256 2abd1a4af556135db464e791e25b6eb392a50da006adf819abf5a2196cdf5c97 verified. Four exact generated artifacts imported and read back at bd93e3a49ebd8dc1c28e79a8baf53812d0846535; source pin 91d03eb434e5f25e27cd0d8abc5be72004a1fff4826e0560af3befb35249003b; 1074 source entries, 1022 manifest entries, eight intended pinned changes, source registry unchanged. Exact committed release 46266222716 and offline Chromium 46266222726 active. PR #124 remains frozen. New multilingual rows require linguistic and responsive all-locale QA; no real article translation, no provider activation, no release authorization.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/9abe1ea1cd4cda26aa5896dd260e16117b1d8292/docs/universal-language-intelligence-20261129.md",
@@ -1905,6 +1905,30 @@
           "sha": "9abe1ea1cd4cda26aa5896dd260e16117b1d8292",
           "status": "IN_PROGRESS",
           "detail": "Two test-file-only corrections; generation active."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46265801995/job/141355368815",
+          "sha": "9abe1ea1cd4cda26aa5896dd260e16117b1d8292",
+          "status": "PASS",
+          "detail": "Generated tree 2808/2808, no skipped/failures, strict TS, npm audit zero and verified local build."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/commit/bd93e3a49ebd8dc1c28e79a8baf53812d0846535",
+          "sha": "bd93e3a49ebd8dc1c28e79a8baf53812d0846535",
+          "status": "REVIEW",
+          "detail": "Exact generated four-file import and SHA-256 readback. 22 new home control keys, 660 authored locale entries, 147 total keys. Native linguistic review, full route coverage and editorial translation not certified."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46266222716",
+          "sha": "bd93e3a49ebd8dc1c28e79a8baf53812d0846535",
+          "status": "IN_PROGRESS",
+          "detail": "Exact committed release verification."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46266222726",
+          "sha": "bd93e3a49ebd8dc1c28e79a8baf53812d0846535",
+          "status": "IN_PROGRESS",
+          "detail": "Exact committed existing offline Chromium regression QA; not an all-30-locale browser sweep."
         }
       ],
       "approval": "none"
