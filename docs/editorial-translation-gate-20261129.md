@@ -1,0 +1,9 @@
+# Editorial translation admission gate (source-only candidate)
+
+Base: 3e0f49445f82c329d9fd6d38e16cfe87ce38f6c4. This increment introduces a server-only, provider-independent admission and response-correlation module for exact reviewed publication titles and existing excerpts. It is not wired to public routes, storage, acquisition, or a provider. No source-specific translation grant is issued. No full article bodies, account data, or legal documents enter the projection contract.
+
+A trusted internal registry must supply exact identity/content-bound, field-specific transmission and publication approvals, item-level language evidence, review/expiry and translator version. The deterministic key partitions the cache by these inputs and the target locale; provider payloads contain only the authorized original fields and languages. A response must correlate to the current grant and revision and cannot add fields, masquerade unchanged text as a translation, or replace original records. An expired or revoked grant fails closed on revalidation. Syntactic output checks do not certify meaning or language; actual review, budget/rate limits, durable cache, provider terms and rights decisions are still required before activation.
+
+Vercel environment variable names/targets were inspected without decrypting credentials; no translation-provider configuration was found at this checkpoint. This is a dependency and rights hold, not a live translation claim. No new provider spend, schema, CSS, routes, source registry, auth, billing or production changes. Tests are synthetic and do not establish native linguistic or live provider acceptance.
+
+Run the existing canonical generator and exact integrated release gates. Import verified generated files and pin only after independent verification. Do not merge this source-only candidate or bypass release gates.
