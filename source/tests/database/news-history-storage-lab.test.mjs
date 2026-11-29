@@ -13,7 +13,7 @@ import {CITY_NEWS_FEEDS} from '../../.build/src/local/news-policy.js';
 import {article,snapshot,local,iso} from '../fixtures/news-corpus.mjs';
 
 const writer='test-only-news-history-lab-writer-123456789012345678901234567890',D=86400000;
-let db;
+let db,schemaAclBefore;
 const sha=text=>createHash('sha256').update(text).digest('hex');
 const scalar=async(sql,args=[])=>(await db.query(sql,args)).rows[0].value;
 async function asRole(role,fn){await db.exec('set role '+role);try{return await fn();}finally{await db.exec('reset role');}}
@@ -53,6 +53,7 @@ before(async()=>{
  for(const file of (await readdir('supabase/migrations')).filter(name=>name.endsWith('.sql')).sort())await db.exec(await readFile('supabase/migrations/'+file,'utf8'));
  // Deliberately separate from migrations and production readiness.
  await db.exec(await readFile('scripts/news-history-storage-lab.sql','utf8'));
+ schemaAclBefore=(await db.query("select r.role,has_schema_privilege(r.role,'dlkt_info_private','USAGE') as allowed from unnest(array['anon','authenticated','service_role','untrusted_visitor']) r(role) order by r.role")).rows;
  await db.exec(await readFile('scripts/news-history-transport-lab.sql','utf8'));
  await db.query('insert into dlkt_info_private.share_archive_writer(key_hash) values($1)',[sha(writer)]);
 });
@@ -195,10 +196,11 @@ test('archive transport RPCs require their own expiring machine key and never gr
  await archiveHeaders(archiveKey);
  await assert.rejects(pending(),{code:'42501'},'no key row means no access');
  await keySetup();
+ assert.equal(schemaAclBefore.find(entry=>entry.role==='anon').allowed,false,'anon cannot resolve private routines directly');
  for(const wrong of ['',writer,'D'.repeat(43)]){await archiveHeaders(wrong);await assert.rejects(pending(),{code:'42501'});}
  await archiveHeaders(archiveKey);assert.deepEqual(await pending(),[]);
  for(const role of ['anon','authenticated','service_role','untrusted_visitor']){
-  assert.equal(await scalar("select has_schema_privilege($1,'dlkt_info_private','USAGE') value",[role]),false);
+  assert.equal(await scalar("select has_schema_privilege($1,'dlkt_info_private','USAGE') value",[role]),schemaAclBefore.find(entry=>entry.role===role).allowed,'existing schema permissions must remain unchanged');
   await assert.rejects(asRole(role,()=>db.exec('select * from dlkt_info_private.news_history_worker_key_lab')),{code:'42501'});
   await assert.rejects(asRole(role,()=>db.exec('select dlkt_info_private.history_worker_pending_lab(4)')),{code:'42501'});
   if(role!=='anon')await assert.rejects(asRole(role,()=>db.exec('select public.dlkt_info_history_pending_lab(4)')),{code:'42501'});

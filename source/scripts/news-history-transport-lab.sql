@@ -1,6 +1,6 @@
 -- INTEGRATION LAB ONLY: do not apply as a production migration.
 -- Exposed SQL invoker wrappers call fixed, pre-parsed private definer routines.
--- The private schema remains inaccessible to API roles. Every privileged
+-- No existing schema privilege is expanded. Every privileged
 -- operation independently authenticates an expiring machine-only capability.
 -- No service_role key, account JWT, collector writer or source grant is reused.
 
