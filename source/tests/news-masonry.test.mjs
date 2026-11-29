@@ -8,6 +8,7 @@ import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
 import {newsReadingUpdatesNode} from '../.build/src/iceo/news-story-browser.js';
 import {selectInlineKnowledge,interleaveKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent} from '../.build/src/iceo/knowledge-stream.js';
 import {newsOriginalLanguage} from '../.build/src/iceo/news-page-contracts.js';
+import {t as translateMessage} from '../.build/src/i18n/locale.js';
 
 test('two hundred variable-height articles retain DOM order and exact gaps beyond grid track limits',()=>{
  const heights=Array.from({length:200},(_,index)=>260.25+(index%7)*67.5),positions=newsMasonryPositions(heights,2);
@@ -134,7 +135,7 @@ test('manual continuation awaits its page and focuses after final placement whil
    assert.deepEqual(next.slice(0,placements.length),placements,'existing geometry survives append');
    placements=next;nodes=[...state.items];laidOut=true;renders++;
   },
-  announcement,getLocale:()=>language};
+  announcement,getLocale:()=>language,tr:(key,params)=>translateMessage(language,key,params)};
  runInNewContext(body+'\nthis.manual = showNewsPage(true);',context);
  assert.equal(requests,1);assert.equal(renders,0);assert.equal(focuses,0);assert.equal(scrolls,0);assert.deepEqual(nodes,[old]);
  finishNext([old,added]);await context.manual;

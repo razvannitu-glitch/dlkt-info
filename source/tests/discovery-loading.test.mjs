@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DiscoveryLoading,DISCOVERY_SLOW_MS,discoveryLoadingPhase,renderDiscoveryLoading,bindDiscoveryLoadingActions} from '../.build/src/iceo/loading.js';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import {DiscoveryLoading,DISCOVERY_SLOW_MS,discoveryLoadingPhase,renderDiscoveryLoading as renderLocalizedDiscoveryLoading,bindDiscoveryLoadingActions} from '../.build/src/iceo/loading.js';
+
+import {LOCALES,t} from '../.build/src/i18n/locale.js';
+
+const renderDiscoveryLoading=(view,phase)=>renderLocalizedDiscoveryLoading(view,phase,key=>t('en',key));
 
 const pending={pending:true,unavailable:false,firstCount:0,moreCount:0};
 const empty={...pending,pending:false};
@@ -236,4 +242,61 @@ test('retry moves focus to the stable page heading before the existing refresh h
  renderDiscoveryLoading(view,'error');focus.owner.activeElement=view.retry;view.retry.click();
  assert.equal(refreshes,1);assert.equal(view.retry.hidden,true);
  assert.equal(focus.owner.activeElement,focus.retryTarget);
+});
+
+test('every supported locale renders initial, slow and error distinctly; repeated same-locale rendering never rewrites the copy',()=>{
+ const phases={initial:['homeLoadingTitle','homeLoadingDescription','homeLoadingAnnouncement'],slow:['homeSlowTitle','homeSlowDescription','homeSlowDescription'],error:['homeErrorTitle','homeErrorDescription','homeErrorAnnouncement']};
+ for(const {code} of LOCALES){
+  const view=elements(),translate=key=>t(code,key);
+  for(const [phase,keys] of Object.entries(phases)){
+   renderLocalizedDiscoveryLoading(view,phase,translate);
+   const fields=[view.title,view.copy,view.status];
+   assert.deepEqual(fields.map(node=>node.textContent),keys.map(translate),code+':'+phase);
+   assert.equal(view.retry.hidden,phase!=='error');
+   assert.equal(view.personalise.hidden,phase==='error');
+   const writes=fields.map(node=>node.textWrites);
+   renderLocalizedDiscoveryLoading(view,phase,translate);
+   assert.deepEqual(fields.map(node=>node.textWrites),writes,code+':'+phase);
+  }
+  assert.notEqual(translate('homeLoadingTitle'),translate('homeSlowTitle'),code);
+  assert.notEqual(translate('homeSlowTitle'),translate('homeErrorTitle'),code);
+ }
+ const view=elements();
+ renderLocalizedDiscoveryLoading(view,'slow',key=>t('en',key));
+ renderLocalizedDiscoveryLoading(view,'slow',key=>t('ar',key));
+ assert.equal(view.title.textContent,t('ar','homeSlowTitle'));
+ assert.equal(view.panel.phaseWrites,1,'language changes must not restart the waiting phase');
+});
+
+test('the compiled discovery wiring preserves each localized loading phase and update action',()=>{
+ const source=readFileSync('.build/src/iceo/browser.js','utf8');
+ const start=source.indexOf('const loadingPhase ='),end=source.indexOf('const suppressLocalPending =',start);
+ const updateStart=source.indexOf('button.textContent = newsUpdates'),updateEnd=source.indexOf('const globalEditionState =',updateStart);
+ assert.ok(start>=0&&end>start&&updateStart>=0&&updateEnd>updateStart,'exercise the actual compiled page wiring');
+ const phases={initial:['homeLoadingTitle','homeLoadingDescription','homeLoadingAnnouncement'],slow:['homeSlowTitle','homeSlowDescription','homeSlowDescription'],error:['homeErrorTitle','homeErrorDescription','homeErrorAnnouncement']};
+ for(const {code} of LOCALES){
+  const view=elements(),runtime=controlledClock(),loading=new DiscoveryLoading(()=>{},runtime.clock);
+  view.status.classList.add=name=>view.status.classes.add(name);
+  const context={language:code,editionState:'pending',visible:[],remainingCount:0,discoveryLoading:loading,
+   discoveryLoadingElements:view,renderDiscoveryLoading:renderLocalizedDiscoveryLoading,tr:(key,params)=>t(code,key,params),
+   section:{dataset:{}},note:view.status,toolbar:{hidden:true}};
+  const render=runInNewContext('(function(){'+source.slice(start,end)+'})',context);
+  loading.begin();
+  for(const [phase,keys] of Object.entries(phases)){
+   if(phase==='slow')runtime.advance(DISCOVERY_SLOW_MS);
+   if(phase==='error'){loading.finish();context.editionState='unavailable';}
+   render();
+   assert.equal(context.section.dataset.loading,phase,code);
+   assert.deepEqual([view.title,view.copy,view.status].map(node=>node.textContent),keys.map(key=>t(code,key)),code+':'+phase);
+   assert.equal(view.personalise.textContent,t(code,'navPersonalise'),code);
+   assert.equal(view.retry.textContent,t(code,'refresh'),code);
+  }
+  const button={textContent:'',setAttribute(name,value){this[name]=value;}};
+  const updateContext={button,language:code,newsUpdates:21,tr:context.tr,Intl};
+  const update=runInNewContext('(function(){'+source.slice(updateStart,updateEnd)+'})',updateContext);
+  update();assert.equal(button.textContent,t(code,'homeShowUpdates')+' · '+new Intl.NumberFormat(code).format(21),code);
+  assert.equal(button['aria-label'],button.textContent,code);
+  updateContext.newsUpdates=0;update();assert.equal(button.textContent,t(code,'refresh'),code);
+  assert.equal(button['aria-label'],button.textContent,code);
+ }
 });

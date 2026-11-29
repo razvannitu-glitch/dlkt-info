@@ -15,8 +15,8 @@ test('the shipped catalog identifies all30 locales and four RTL interfaces witho
   for(const value of LOCALES){assert.ok(Object.isFrozen(value));assert.ok(value.nativeName.trim());assert.equal(Intl.getCanonicalLocales(value.code)[0],value.code);}
 });
 
-test('all30 dictionaries contain exactly125 messages and20 categories with identical placeholder contracts',()=>{
-  assert.equal(MESSAGE_KEYS.length,125);assert.equal(new Set(MESSAGE_KEYS).size,125);
+test('all30 dictionaries contain exactly198 messages and20 categories with identical placeholder contracts',()=>{
+  assert.equal(MESSAGE_KEYS.length,198);assert.equal(new Set(MESSAGE_KEYS).size,198);
   assert.equal(PUBLIC_EDITORIAL_CATEGORIES.length,20);
   assert.deepEqual(Object.keys(MESSAGES),expected);assert.deepEqual(Object.keys(CATEGORY_LABELS),expected);
   for(const locale of expected){
@@ -184,4 +184,79 @@ test('reader locale priority is valid manual preference, entry URL, current coun
     assert.equal(resolveLocale(url+'&'+invalid,['fr'],{manualLocale:'ro',countryCode:'RO'}),'ro',invalid);
     assert.equal(resolveLocale(url+'&'+invalid,['fr'],{countryCode:'RO'}),'en','invalid explicit entry still fails closed: '+invalid);
   }
+});
+
+// The new control labels and dynamic counts use the same central catalog, not a second fallback dictionary.
+test('homepage control copy exists for every shipped locale and localizes the complete count sentence',()=>{
+ const homeKeys=["homeTodayNews","homeRecentNews","homeNationalSources","homeInternationalSources","homeOriginalSources","homeNewsSourceLanguage","homeAllSourceLanguages","homeSourcesInLanguage","homeEnglishEdition","homeSwitchEnglishEdition","homePeriod","homeRecentPeriod","homeFilters","homeRecentReports","homeApproximate","homeShownProgress","homeRetainedProgress","homeArticleCountAll","homeArticleCountEdition","homeUnknownSourceLanguage","homeAboutEdition","homeUnseenUpdatedStories"];
+ for(const locale of expected){
+  for(const key of homeKeys){
+   assert.ok(MESSAGE_KEYS.includes(key));
+   const names=messageParameters(MESSAGES.en[key]);
+   const input=Object.fromEntries(names.map(name=>[name,name==='language'?'東京':1234]));
+   const output=t(locale,key,input);
+   assert.ok(output.trim(),locale+':'+key);
+   assert.doesNotMatch(output,/\{[a-zA-Z]+\}/u,locale+':'+key);
+   if(names.some(name=>name!=='language'))assert.ok(output.includes(new Intl.NumberFormat(locale).format(1234)),locale+':'+key);
+  }
+  if(locale!=='en')assert.notEqual(MESSAGES[locale].homeNewsSourceLanguage,MESSAGES.en.homeNewsSourceLanguage,locale);
+ }
+ assert.equal(t('ro','homeTodayNews'),'Știrile de azi');
+ assert.equal(t('ro','homeSourcesInLanguage',{language:'română'}),'Surse în română');
+ assert.equal(t('ro','homeShownProgress',{visible:10,total:20}),'10 din 20 subiecte afișate');
+ assert.equal(t('ja','homeRecentNews'),'最新ニュース');
+ assert.match(t('ar','homeSourcesInLanguage',{language:'日本語'}),/\u2068日本語\u2069/u);
+});
+
+test('all shipped locales supply authored loading phases and update copy without an English fallback',()=>{
+ const keys=["homeLoadingTitle","homeLoadingDescription","homeLoadingAnnouncement","homeSlowTitle","homeSlowDescription","homeErrorTitle","homeErrorDescription","homeErrorAnnouncement","homeShowUpdates","homeMoreReportsAvailable"];
+ for(const locale of expected)for(const key of keys){
+  assert.ok(MESSAGE_KEYS.includes(key));
+  assert.ok(t(locale,key).trim());
+  if(locale!=='en')assert.notEqual(t(locale,key),t('en',key),locale+':'+key);
+ }
+ assert.equal(t('ro','homeShowUpdates'),'Arată noutățile');
+ assert.equal(t('ja','homeSlowTitle'),'接続中です。');
+});
+
+test('all 30 locales author complete original-source stream and coverage messages',()=>{
+ const keys=["homeRetainedLinksExpired","homeRetainedReading","homeEmptyTodayEdition","homeEmptyRecentEdition","homeEmptyTodayAll","homeEmptyRecentAll","homeNationalNotConnectedHint","homeReadingLimit","homeNewReading","homeExpiredContinuation","homeContinueUnseen","homeFindingUnseen","homeRetryLoading","homeFindUnseen","homeManualContinuation","homeContinuationError","homeReadingExhausted","homeCheckNewStories","homeCoverageBreakdown","homeNoVerifiedLocal","homeNationalNotConnected","homeNationalNoEligible"];
+ for(const locale of expected)for(const key of keys){
+  assert.ok(MESSAGE_KEYS.includes(key));
+  const params=Object.fromEntries(messageParameters(MESSAGES.en[key]).map(name=>[name,['count','national','local','international'].includes(name)?1234:name==='recent'?t(locale,'homeRecentPeriod'):'東京']));
+  const message=t(locale,key,params);
+  assert.ok(message.trim(),locale+':'+key);
+  assert.doesNotMatch(message,/\{[a-zA-Z]+\}/u);
+  if(locale!=='en')assert.notEqual(MESSAGES[locale][key],MESSAGES.en[key],locale+':'+key);
+  if(Object.values(params).includes(1234))assert.ok(message.includes(new Intl.NumberFormat(locale).format(1234)),locale+':'+key);
+  if(Object.values(params).includes('東京'))assert.ok(message.includes('東京'),locale+':'+key);
+ }
+ assert.equal(t('ro','homeNewReading'),'Începe o lectură nouă');
+ assert.match(t('ar','homeNationalNotConnected',{country:'東京'}),/\u2068東京\u2069/u);
+});
+
+test('all 30 locales author complete edition details, updates and location messages',()=>{
+ const keys=["homeEditionGenerated","homeEditionGrouping","homeEditionEmptyAll","homeEditionEmptyLanguage","homeRefreshRetained","homeLocalReadingCount","homeLocalChecking","homeLocalSupporting","homeLocalCoverageBelow","homeUpdateCount","homeUpdateAdded","homeUpdateChanged","homeUpdateRemoved","homeUpdateLocal","homeUpdateApplyHint","homeLocationCity","homeLocationEstimated","homeLocationSaved","homeLocationSelected"];
+ for(const locale of expected)for(const key of keys){
+  assert.ok(MESSAGE_KEYS.includes(key));
+  const params=Object.fromEntries(messageParameters(MESSAGES.en[key]).map(name=>[name,name==='count'?1234:name==='action'?t(locale,'homeShowUpdates'):name==='time'?'18:32':name==='city'?'東京':'日本']));
+  const message=t(locale,key,params);
+  assert.ok(message.trim(),locale+':'+key);
+  assert.doesNotMatch(message,/\{[a-zA-Z]+\}/u);
+  if(locale!=='en')assert.notEqual(MESSAGES[locale][key],MESSAGES.en[key],locale+':'+key);
+  if(Object.values(params).includes(1234))assert.ok(message.includes(new Intl.NumberFormat(locale).format(1234)),locale+':'+key);
+  if(key==='homeLocationCity')assert.ok(message.includes('東京')&&message.includes('日本'),locale+':'+key);
+ }
+ assert.equal(t('ro','homeUpdateCount',{count:2}),'Actualizări disponibile: 2');
+ assert.match(t('ar','homeLocationCity',{city:'東京',country:'日本'}),/\u2068東京\u2069.*\u2068日本\u2069/u);
+});
+
+test('all-source scope uses concise source terminology without claiming universal languages',()=>{
+ for(const {code} of LOCALES){
+  const all=t(code,'homeOriginalSources');
+  assert.equal(t(code,'homeAllSourceLanguages'),all,code);
+  assert.ok(all.trim()&&!all.includes(' · '),code);
+ }
+ assert.equal(t('ro','homeOriginalSources'),'Toate sursele');
+ assert.equal(t('en','homeOriginalSources'),'All sources');
 });

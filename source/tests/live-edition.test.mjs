@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {LOCALES,t} from '../.build/src/i18n/locale.js';
 import {LiveEdition,editionChanges,editionCardSignature,editionUpdateLabel,publicEditionPollDelay,PUBLIC_EDITION_POLL_MS} from '../.build/src/iceo/live-edition.js';
 import {selectContextualToday} from '../.build/src/iceo/contextual-today.js';
 
@@ -30,7 +31,12 @@ test('new information is staged and never displaces the article being read',()=>
 test('a same-size replacement reports added and removed independently',()=>{
   const result=editionChanges(select([card(1)]),select([card(2)]));
   assert.deepEqual(result,{added:1,updated:0,removed:1,total:2});
-  assert.match(editionUpdateLabel(result),/1 new.*1 no longer selected/);
+  for(const {code} of LOCALES){
+    const tr=(key,params)=>t(code,key,params);
+    assert.equal(editionUpdateLabel(result,tr),[tr('homeUpdateAdded',{count:1}),tr('homeUpdateRemoved',{count:1})].join(' · '),code);
+    assert.equal(editionUpdateLabel({added:0,updated:1234,removed:0,total:1234},tr),tr('homeUpdateChanged',{count:1234}),code);
+    assert.equal(editionUpdateLabel({added:0,updated:0,removed:0,total:0},tr),'',code);
+  }
 });
 test('changed publisher wording stays staged until explicit application',()=>{
   const live=new LiveEdition(),original=card(1),changed=card(1,{title:'Research agency corrects the announced discovery'});
