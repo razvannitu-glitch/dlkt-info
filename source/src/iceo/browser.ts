@@ -815,25 +815,46 @@ function renderDiscovery():void {
   if(newsMasonry===null)newsMasonry=new NewsMasonry(target);newsMasonry.update();
   const sentinel=controls.querySelector<HTMLElement>('#home-more-button');
   if(sentinel&&!server.loading&&(server.error===null||server.error==='expired')&&!server.manualContinuation&&!server.limitReached&&server.canContinue&&server.page?.nextCursor)stopNewsObserver=observeNewsStream(sentinel,()=>{void showNewsPage(false);});
-  const publicationState=stream.total?`${stream.total} stories from ${server.page?.articleTotal??0} original articles ${newsSourceScope==='all'?'in their source languages':'in the selected language'} are available from connected sources. ${topCount} match the category filter; ${server.activeReceivedCount} have been checked in this edition. The reading contains ${visible.length} displayed stories, including ${server.retainedCount} retained from earlier editions without renewing their original source checks. Reports confidently identified as the same event share one card with their original source links. Different events remain separate.`:editionState==='unavailable'?'Publications could not be checked. Refresh to try again.':editionState==='pending'?'Checking connected publications…':newsSourceScope==='all'?'No current publications are available from connected sources.':'No current publications meet this language selection.';
-  const sourceState=loading&&!automaticPublicLoad?' Checking for updates…':lastLoadFailed&&snapshot?' Refresh unavailable; retained source checks are not newly verified.':snapshot?.state==='partial'?' Some source coverage is incomplete.':'';
-  const localState=(localNewsCount?` ${localNewsCount} local reports are among the articles loaded so far.`:'')+(awaitingLocal?' Local information is being checked.':local.supporting.length?` ${local.supporting.length} supporting local records are available below.`:contextualCity?' Local coverage is shown below.':'');
-  const updateParts=[live.changes.total?editionUpdateLabel(live.changes):'',reading.pending?`${reading.pending} local report changes`:'' ].filter(Boolean);
-  const updates=newsUpdates?` ${updateParts.join(' · ')}. Select Show updates when you are ready; your reading position stays stable.`:'';
-  const editionGeneratedAt=server.page?.generatedAt??snapshot?.generatedAt;
-  const noteText=(editionGeneratedAt?`${formatted(editionGeneratedAt,true)} · Source check ${formatted(editionGeneratedAt)}. `:'')+publicationState+sourceState+localState+updates;
+  // Edition generation and per-source verification are different facts. Never use a separate snapshot as a news-edition timestamp.
+  const detailParts:string[]=[];
+  if(server.page)detailParts.push(tr('homeEditionGenerated',{time:formatted(server.page.generatedAt)})+'.');
+  if(stream.total){
+    detailParts.push(tr(newsSourceScope==='all'?'homeArticleCountAll':'homeArticleCountEdition',{stories:stream.total,articles:server.page?.articleTotal??0})+'.');
+    detailParts.push(tr('homeRetainedProgress',{visible:visible.length,received:server.activeReceivedCount,total:topCount})+'.');
+    if(server.retainedCount)detailParts.push(tr('homeRetainedReading',{count:server.retainedCount}));
+    detailParts.push(tr('homeEditionGrouping'));
+  }else if(editionState==='unavailable'||(!server.page&&server.error&&!server.loading))detailParts.push(tr('storiesUnavailable'),tr('refreshHint'));
+  else if(server.loading||editionState==='pending')detailParts.push(tr('checkingSources'));
+  else if(server.page)detailParts.push(tr(newsSourceScope==='all'?'homeEditionEmptyAll':'homeEditionEmptyLanguage'));
+  else detailParts.push(tr('coveragePending'));
+  if(lastLoadFailed&&snapshot)detailParts.push(tr('homeRefreshRetained'));
+  else if(loading&&!automaticPublicLoad)detailParts.push(tr('checkingUpdates'));
+  if(snapshot?.state==='partial'||server.page)detailParts.push(tr('partialCoverage')+'.');
+  if(localNewsCount)detailParts.push(tr('homeLocalReadingCount',{count:localNewsCount}));
+  if(awaitingLocal)detailParts.push(tr('homeLocalChecking'));
+  else if(local.supporting.length)detailParts.push(tr('homeLocalSupporting',{count:local.supporting.length}));
+  else if(contextualCity)detailParts.push(tr('homeLocalCoverageBelow'));
+  if(newsUpdates){
+    const updateParts=[editionUpdateLabel(live.changes,tr),reading.pending?tr('homeUpdateLocal',{count:reading.pending}):''].filter(Boolean);
+    if(updateParts.length)detailParts.push(updateParts.join(' · ')+'.');
+    detailParts.push(tr('homeUpdateApplyHint',{action:tr('homeShowUpdates')}));
+  }
   if(loadingPhase==='hidden'){
-    const checkedTime=server.page?new Intl.DateTimeFormat(getLocale(),{hour:'2-digit',minute:'2-digit'}).format(new Date(server.page.generatedAt)):null;
-    const compact=getLocale()==='en'?compactEditionStatus({state:editionState,count:topCount,continuation:0,checkedTime,refreshing:loading&&!automaticPublicLoad,refreshFailed:lastLoadFailed&&snapshot!==null,partial:true,updates:newsUpdates})
-      :editionState==='unavailable'?tr('storiesUnavailable'):editionState==='pending'&&!topCount?tr('loadingStories')
-      :[tr('matchingStories',{count:topCount}),checkedTime?tr('checkedAt',{time:checkedTime}):'',lastLoadFailed&&snapshot?tr('refreshUnavailable'):loading&&!automaticPublicLoad?tr('checkingUpdates'):'',tr('partialCoverage')].filter(Boolean).join(' · ');
+    const editionTime=server.page?new Intl.DateTimeFormat(getLocale(),{hour:'2-digit',minute:'2-digit'}).format(new Date(server.page.generatedAt)):null;
+    const compact=compactEditionStatus({state:editionState,count:topCount,continuation:0,editionTime,refreshing:loading&&!automaticPublicLoad,refreshFailed:lastLoadFailed&&snapshot!==null,partial:true,updates:newsUpdates},tr);
     if(note.textContent!==compact)note.textContent=compact;
   }
   const editionDetails=required<HTMLDetailsElement>('#discovery-details');editionDetails.hidden=loadingPhase!=='hidden';
   const editionSummary=editionDetails.querySelector('summary');if(editionSummary)editionSummary.textContent=tr('homeAboutEdition');
   const detailCopy=required<HTMLElement>('#discovery-details-copy');
-  const locationDetail=contextualCity?` City: ${contextualCity.name}, ${contextualCity.country}. ${contextualLocation==='estimated'?'Approximate city from your connection; no precise location is known.':contextualLocation==='saved'?'Using your saved city.':'Chosen for this visit.'}`:'';
-  if(detailCopy.textContent!==noteText+locationDetail)detailCopy.textContent=noteText+locationDetail;
+  if(contextualCity){
+    detailParts.push(tr('homeLocationCity',{city:contextualCity.name,country:countryLabel(contextualCity.countryCode,contextualCity.country)}));
+    if(contextualLocation==='estimated')detailParts.push(tr('homeLocationEstimated'));
+    else if(contextualLocation==='saved')detailParts.push(tr('homeLocationSaved'));
+    else if(contextualLocation==='selected')detailParts.push(tr('homeLocationSelected'));
+  }
+  const noteText=detailParts.join(' ');
+  if(detailCopy.textContent!==noteText)detailCopy.textContent=noteText;
   let languages=editionDetails.querySelector<HTMLElement>('#edition-language-coverage');
   if(!languages){languages=make('div','');languages.id='edition-language-coverage';editionDetails.append(languages);}
   languages.replaceChildren();

@@ -1,4 +1,5 @@
 import type {ContextualToday} from './contextual-today.js';
+import type {MessageTranslator} from '../i18n/catalog.js';
 import type {EvidenceCard} from './contracts.js';
 import {rankEditorialCards,type EditorialReadingCard} from './editorial-ranking.js';
 import {COMPARISON_MAX_AGE_MS} from './comparison.js';
@@ -117,11 +118,11 @@ export class LiveEdition {
   }
 }
 
-export function editionUpdateLabel(changes:EditionChanges):string {
+export function editionUpdateLabel(changes:EditionChanges,translate:MessageTranslator):string {
   const parts:string[]=[];
-  if(changes.added)parts.push(`${changes.added} new`);
-  if(changes.updated)parts.push(`${changes.updated} updated`);
-  if(changes.removed)parts.push(`${changes.removed} no longer selected`);
+  if(changes.added)parts.push(translate('homeUpdateAdded',{count:changes.added}));
+  if(changes.updated)parts.push(translate('homeUpdateChanged',{count:changes.updated}));
+  if(changes.removed)parts.push(translate('homeUpdateRemoved',{count:changes.removed}));
   return parts.join(' · ');
 }
 

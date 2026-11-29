@@ -4,6 +4,7 @@ import {sourcePublicationContext} from './news-sources.js';
 import type {EvidenceCard} from './contracts.js';
 import type {ReadingCard} from './reader.js';
 import type {PublicEditionState} from './home-edition.js';
+import type {MessageTranslator} from '../i18n/catalog.js';
 
 export interface EditorialCardPresentation {
  readonly headline:string;
@@ -50,24 +51,22 @@ export interface EditionStatusInput {
  readonly state:PublicEditionState;
  readonly count:number;
  readonly continuation:number;
- readonly checkedTime:string|null;
+ readonly editionTime:string|null;
  readonly refreshing:boolean;
  readonly refreshFailed:boolean;
  readonly partial:boolean;
  readonly updates:number;
 }
 
-/** "Checked" refers to source acquisition, never to an assertion that a story is true. */
-export function compactEditionStatus(input:EditionStatusInput):string {
- if(input.state==='unavailable')return 'Stories could not be checked. Refresh to try again.';
- if(input.state==='pending'&&input.count+input.continuation===0)return 'Loading today’s stories…';
- if(input.state==='empty')return 'No current stories match this selection. Coverage is incomplete.';
- const count=input.count?`${input.count} ${input.count===1?'story':'stories'}`:`${input.continuation} current ${input.continuation===1?'story':'stories'} below`;
- const parts=[count];
- if(input.checkedTime)parts.push(`Checked ${input.checkedTime}`);
- if(input.refreshFailed)parts.push('Refresh unavailable — showing the previous check');
- else if(input.refreshing)parts.push('Checking for updates…');
- if(input.partial)parts.push('Partial coverage');
- if(input.updates)parts.push(`${input.updates} ${input.updates===1?'update':'updates'} available`);
+/** The compact announcement describes the edition timestamp, not fresh checks of every source. */
+export function compactEditionStatus(input:EditionStatusInput,translate:MessageTranslator):string {
+ if(input.state==='unavailable')return [translate('storiesUnavailable'),translate('refreshHint')].join(' ');
+ if(input.state==='pending'&&input.count+input.continuation===0)return translate('loadingStories');
+ const parts=[translate('matchingStories',{count:input.state==='empty'?0:input.count||input.continuation})];
+ if(input.editionTime)parts.push(translate('homeEditionGenerated',{time:input.editionTime}));
+ if(input.refreshFailed)parts.push(translate('refreshUnavailable'));
+ else if(input.refreshing)parts.push(translate('checkingUpdates'));
+ if(input.partial||input.state==='empty')parts.push(translate('partialCoverage'));
+ if(input.updates)parts.push(translate('homeUpdateCount',{count:input.updates}));
  return parts.join(' · ');
 }
