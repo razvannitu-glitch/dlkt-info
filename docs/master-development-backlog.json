@@ -1877,13 +1877,37 @@
       "dependsOn": [],
       "scope": "Audit all 30 shipped reader locales across public and account surfaces; identify every owned visible, accessible, dynamic, static, metadata, legal, email and sharing string, and distinguish permitted originals from localized projections.",
       "acceptance": "Exact public route/module inventory including 13 distinct HTML templates, aliases, dynamic card/admin and authenticated/conditional routes. Surface-by-locale completeness map, first paint and locale-state paths, explicit exclusions only for valid originals/identifiers, source rights decisions. No claim of full audit from static markers alone.",
-      "nextAction": "Initial exact #124 audit: 30 locales, 125 keys, 20 categories, four RTL. All 13 source HTML roots lang=en; home/account/wallet have selector and 29/2/2 static i18n markers; ten other templates have none. Homepage RO/IT/EN branches, account/wallet RO/EN fallback, original publication title/excerpt protections confirmed. Continue dynamic route/card/local/utility and legal/notification inventory in bounded read-only increments; preserve privacy and existing locale behavior.",
+      "nextAction": "Initial exact #124 audit: 30 locales, 125 keys, 20 categories, four RTL. All 13 source HTML roots lang=en; home/account/wallet have selector and 29/2/2 static i18n markers; ten other templates have none. Homepage RO/IT/EN branches, account/wallet RO/EN fallback, original publication title/excerpt protections confirmed. Continue dynamic route/card/local/utility and legal/notification inventory in bounded read-only increments; preserve privacy and existing locale behavior. 2026-11-29 dynamic card and admin audit, exact isolated phase 2B #127 cef6d073 (descendant of frozen #124): existing 30 locale contract now has 174 catalog keys in the structural suite; shared card and admin render/route blobs are unchanged from #124. Seven static source contract checks confirmed: ordinary article reference accepts only id/v, renders with English document/UI defaults; general card error uses English default; exact editorial knowledge reference permits only en/ro/it (27 shipped reader locales not supported), localized success and unavailable renderers use reference language; private Control HTML is en and number format en-US. These are source-level gaps, not native runtime or translation-quality evidence. Keep identity/revision/digest, rights, anonymous/no-personal-data sharing, admin auth and metrics contract intact. First separate owned UI/error/metadata locale from original publisher content and editorial projection rights; define a compatible locale negotiation for ordinary shares and Control, and no fabricated knowledge projection or expansion of existing exact language admission. Continue dynamic route/card-image/utility/account/legal/email inventory and independent native review. No change to #124/#127, API, cache, source admission or deployment.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/9abe1ea1cd4cda26aa5896dd260e16117b1d8292/docs/universal-language-intelligence-20261129.md",
           "sha": "ce28cef9bfe5eeb26b01893e086501fd75104d8b",
           "status": "OBSERVED",
           "detail": "Exact initial source inventory and concrete gaps; not exhaustive dynamic or live audit."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/cef6d0731ac5d4bcb62e6d0200d3d001cd9a4642/source/src/share/link.ts",
+          "sha": "cef6d0731ac5d4bcb62e6d0200d3d001cd9a4642",
+          "status": "OBSERVED",
+          "detail": "Exact phase 2B static route audit: 30 shipped reader locale codes compared to the explicit en/ro/it knowledge reference allowlist; 27 unsupported for exact knowledge sharing. Ordinary card parser has only id/v. No request or source acquisition; not a runtime test."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/cef6d0731ac5d4bcb62e6d0200d3d001cd9a4642/source/src/share/render.ts",
+          "sha": "cef6d0731ac5d4bcb62e6d0200d3d001cd9a4642",
+          "status": "OBSERVED",
+          "detail": "English default for ordinary cards and generic errors, language-aware success/unavailable paths for exact editorial references. Existing shared-render and link blobs equal frozen #124. Preserve original content, identity/revision/digest and rights."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/cef6d0731ac5d4bcb62e6d0200d3d001cd9a4642/source/src/admin/render.ts",
+          "sha": "cef6d0731ac5d4bcb62e6d0200d3d001cd9a4642",
+          "status": "OBSERVED",
+          "detail": "Private Control renderer hardcodes English document and en-US numeric format; exact blob equal frozen #124. No authenticated session or live access attempted."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/cef6d0731ac5d4bcb62e6d0200d3d001cd9a4642/source/tests/i18n.test.mjs",
+          "sha": "cef6d0731ac5d4bcb62e6d0200d3d001cd9a4642",
+          "status": "OBSERVED",
+          "detail": "30-locale structural contract with 174 keys in isolated #127; seven source-level assertions confirmed dynamic scope mismatch, not full rendering or linguistic acceptance."
         }
       ],
       "approval": "none"
