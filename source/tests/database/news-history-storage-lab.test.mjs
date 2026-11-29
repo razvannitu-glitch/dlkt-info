@@ -5,6 +5,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {captureNewsHistory,selectHistoricalEdition} from '../../.build/src/iceo/news-history.js';
 import {HistoryArchiveWorker} from '../../.build/src/iceo/news-history-worker.js';
+import {createHistoryTransport,runHistoryArchive} from '../../.build/src/iceo/news-history-transport.js';
 import {publicSnapshotDigest} from '../../.build/src/iceo/refresh-ledger.js';
 import {buildNewsCorpus} from '../../.build/src/iceo/news-corpus.js';
 import {ICEO_SOURCES} from '../../.build/src/iceo/registry.js';
@@ -52,10 +53,11 @@ before(async()=>{
  for(const file of (await readdir('supabase/migrations')).filter(name=>name.endsWith('.sql')).sort())await db.exec(await readFile('supabase/migrations/'+file,'utf8'));
  // Deliberately separate from migrations and production readiness.
  await db.exec(await readFile('scripts/news-history-storage-lab.sql','utf8'));
+ await db.exec(await readFile('scripts/news-history-transport-lab.sql','utf8'));
  await db.query('insert into dlkt_info_private.share_archive_writer(key_hash) values($1)',[sha(writer)]);
 });
 beforeEach(async()=>{
- await db.exec('reset role;truncate dlkt_info_private.news_history_latest_lab,dlkt_info_private.news_history_receipts_lab,dlkt_info_private.news_history_rights_lab,dlkt_info_private.news_corpus_epochs,dlkt_info_private.public_refresh_state,dlkt_info_private.public_refresh_runs;insert into dlkt_info_private.public_refresh_state(singleton) values(true)');
+ await db.exec('reset role;truncate dlkt_info_private.news_history_worker_key_lab,dlkt_info_private.news_history_latest_lab,dlkt_info_private.news_history_receipts_lab,dlkt_info_private.news_history_rights_lab,dlkt_info_private.news_corpus_epochs,dlkt_info_private.public_refresh_state,dlkt_info_private.public_refresh_runs;insert into dlkt_info_private.public_refresh_state(singleton) values(true)');
  await db.query("select set_config('request.headers',$1,false)",[JSON.stringify({'x-dlkt-share-write':writer})]);
 });
 after(async()=>{await db?.close();});
@@ -71,7 +73,7 @@ test('private tables have RLS and no caller grants, including service_role and e
  }
  const rows=(await db.query("select relname,relrowsecurity from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='dlkt_info_private' and relname in ('news_history_latest_lab','news_history_receipts_lab','news_history_rights_lab')")).rows;
  assert.equal(rows.length,3);assert.ok(rows.every(r=>r.relrowsecurity));
- assert.equal(await scalar("select count(*)::integer value from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname like '%history%lab%'"),0);
+ assert.equal(await scalar("select count(*)::integer value from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname like '%history%lab%' and p.prosecdef"),0,'public lab wrappers are invoker only');
 });
 
 test('canonical database hash matches the existing TypeScript digest, including unicode and arrays',async()=>{
@@ -182,4 +184,70 @@ test('separate archive worker reads only committed epochs, handles ordered backl
  assert.equal((await worker.run()).state,'idle');
  assert.equal((await page(dayAt(yesterday))).length,2);
  assert.deepEqual(await scalar('select to_jsonb(s) value from dlkt_info_private.public_refresh_state s where singleton'),before);
+});
+
+
+const archiveKey='C'.repeat(43);
+const archiveHeaders=key=>db.query("select set_config('request.headers',$1,false)",[JSON.stringify({'x-dlkt-news-history-write':key})]);
+const keySetup=()=>db.query('insert into dlkt_info_private.news_history_worker_key_lab(key_hash,enabled,expires_at) values($1,true,clock_timestamp()+interval \'1 hour\')',[sha(archiveKey)]);
+test('archive transport RPCs require their own expiring machine key and never grant private schema or table access',async()=>{
+ const pending=()=>rpc('select public.dlkt_info_history_pending_lab(4) value');
+ await archiveHeaders(archiveKey);
+ await assert.rejects(pending(),{code:'42501'},'no key row means no access');
+ await keySetup();
+ for(const wrong of ['',writer,'D'.repeat(43)]){await archiveHeaders(wrong);await assert.rejects(pending(),{code:'42501'});}
+ await archiveHeaders(archiveKey);assert.deepEqual(await pending(),[]);
+ for(const role of ['anon','authenticated','service_role','untrusted_visitor']){
+  assert.equal(await scalar("select has_schema_privilege($1,'dlkt_info_private','USAGE') value",[role]),false);
+  await assert.rejects(asRole(role,()=>db.exec('select * from dlkt_info_private.news_history_worker_key_lab')),{code:'42501'});
+  await assert.rejects(asRole(role,()=>db.exec('select dlkt_info_private.history_worker_pending_lab(4)')),{code:'42501'});
+  if(role!=='anon')await assert.rejects(asRole(role,()=>db.exec('select public.dlkt_info_history_pending_lab(4)')),{code:'42501'});
+ }
+ await db.exec('update dlkt_info_private.news_history_worker_key_lab set enabled=false');
+ await assert.rejects(pending(),{code:'42501'});
+ await db.exec("update dlkt_info_private.news_history_worker_key_lab set enabled=true,expires_at=clock_timestamp()-interval '1 second'");
+ await assert.rejects(pending(),{code:'42501'});
+});
+
+test('server transport crosses actual isolated PostgreSQL invoker/definer boundary with exact committed epoch and receipt',async()=>{
+ const now=Date.now(),yesterday=todayStart(now)-1,decision=rights(now);await grant(decision);await keySetup();
+ const staged=await stage([article(301,{now,published:yesterday})],[],now);
+ // Set archive-only header; the collection writer is deliberately absent.
+ await archiveHeaders(archiveKey);
+ assert.equal(await rpc('select public.dlkt_info_history_epoch_lab($1::bigint) value',[staged.lease.fence]),null);
+ await assert.rejects(rpc('select public.dlkt_info_read_news_corpus($1::bigint) value',[staged.lease.fence]),{code:'42501'});
+ await db.query("select set_config('request.headers',$1,false)",[JSON.stringify({'x-dlkt-share-write':writer})]);
+ const committed=await publish(staged);
+ const project='abcdefghijklmnopqrst',calls=[];
+ const transport=createHistoryTransport({
+  DLKT_INFO_SUPABASE_PROJECT_REF:project,DLKT_INFO_SUPABASE_URL:'https://'+project+'.supabase.co',
+  DLKT_INFO_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_'+'p'.repeat(40),DLKT_INFO_DATA_FOUNDATION_READY:'1',
+  DLKT_INFO_NEWS_HISTORY_ENABLED:'1',DLKT_INFO_NEWS_HISTORY_WRITE_KEY:archiveKey,
+  DLKT_INFO_SHARE_ARCHIVE_WRITE_KEY:writer,
+ },async(url,init)=>{
+  const headers=new Headers(init.headers);assert.equal(headers.get('x-dlkt-news-history-write'),archiveKey);
+  assert.equal(headers.get('x-dlkt-share-write'),null);
+  await archiveHeaders(headers.get('x-dlkt-news-history-write'));
+  const name=url.pathname.split('/').at(-1),args=JSON.parse(init.body);calls.push(name);
+  let result;
+  switch(name){
+   case 'dlkt_info_history_pending_lab':result=await rpc('select public.dlkt_info_history_pending_lab($1::integer) value',[args.p_limit]);break;
+   case 'dlkt_info_history_epoch_lab':result=await rpc('select public.dlkt_info_history_epoch_lab($1::bigint) value',[args.p_epoch]);break;
+   case 'dlkt_info_history_capture_lab':result=await rpc('select public.dlkt_info_history_capture_lab($1::jsonb) value',[JSON.stringify(args.p_batch)]);break;
+   case 'dlkt_info_history_purge_lab':result=await rpc('select public.dlkt_info_history_purge_lab() value');break;
+   default:assert.fail('unexpected RPC');
+  }
+  return new Response(JSON.stringify(result),{headers:{'content-type':'application/json'}});
+ });
+ assert.ok(transport);
+ const result=await runHistoryArchive(transport,[decision]);
+ assert.equal(result.state,'completed');assert.equal(result.worker.state,'processed');assert.equal(result.worker.admitted,1);
+ assert.deepEqual(calls,['dlkt_info_history_purge_lab','dlkt_info_history_pending_lab','dlkt_info_history_epoch_lab','dlkt_info_history_capture_lab']);
+ const records=await page(dayAt(yesterday));
+ assert.equal(records.length,1);assert.equal(records[0].epoch,committed.epoch);
+ assert.equal(await transport.read(committed.epoch,new AbortController().signal),null,'processed corpus is not an archive-read candidate');
+ assert.equal(await count('news_history_receipts_lab'),1);
+ await db.exec('update dlkt_info_private.news_history_worker_key_lab set enabled=false');
+ await assert.rejects(transport.pending(4,new AbortController().signal),{code:'HISTORY_TRANSPORT_UNAVAILABLE'});
+ assert.equal((await page(dayAt(yesterday))).length,1,'key revocation does not rewrite archive records');
 });
