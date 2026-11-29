@@ -15,8 +15,8 @@ test('the shipped catalog identifies all30 locales and four RTL interfaces witho
   for(const value of LOCALES){assert.ok(Object.isFrozen(value));assert.ok(value.nativeName.trim());assert.equal(Intl.getCanonicalLocales(value.code)[0],value.code);}
 });
 
-test('all30 dictionaries contain exactly125 messages and20 categories with identical placeholder contracts',()=>{
-  assert.equal(MESSAGE_KEYS.length,125);assert.equal(new Set(MESSAGE_KEYS).size,125);
+test('all30 dictionaries contain exactly147 messages and20 categories with identical placeholder contracts',()=>{
+  assert.equal(MESSAGE_KEYS.length,147);assert.equal(new Set(MESSAGE_KEYS).size,147);
   assert.equal(PUBLIC_EDITORIAL_CATEGORIES.length,20);
   assert.deepEqual(Object.keys(MESSAGES),expected);assert.deepEqual(Object.keys(CATEGORY_LABELS),expected);
   for(const locale of expected){
@@ -184,4 +184,26 @@ test('reader locale priority is valid manual preference, entry URL, current coun
     assert.equal(resolveLocale(url+'&'+invalid,['fr'],{manualLocale:'ro',countryCode:'RO'}),'ro',invalid);
     assert.equal(resolveLocale(url+'&'+invalid,['fr'],{countryCode:'RO'}),'en','invalid explicit entry still fails closed: '+invalid);
   }
+});
+
+// The new control labels and dynamic counts use the same central catalog, not a second fallback dictionary.
+test('homepage control copy exists for every shipped locale and localizes the complete count sentence',()=>{
+ const homeKeys=["homeTodayNews","homeRecentNews","homeNationalSources","homeInternationalSources","homeOriginalSources","homeNewsSourceLanguage","homeAllSourceLanguages","homeSourcesInLanguage","homeEnglishEdition","homeSwitchEnglishEdition","homePeriod","homeRecentPeriod","homeFilters","homeRecentReports","homeApproximate","homeShownProgress","homeRetainedProgress","homeArticleCountAll","homeArticleCountEdition","homeUnknownSourceLanguage","homeAboutEdition","homeUnseenUpdatedStories"];
+ for(const locale of expected){
+  for(const key of homeKeys){
+   assert.ok(MESSAGE_KEYS.includes(key));
+   const names=messageParameters(MESSAGES.en[key]);
+   const input=Object.fromEntries(names.map(name=>[name,name==='language'?'東京':1234]));
+   const output=t(locale,key,input);
+   assert.ok(output.trim(),locale+':'+key);
+   assert.doesNotMatch(output,/\\{[a-zA-Z]+\\}/u,locale+':'+key);
+   if(names.some(name=>name!=='language'))assert.ok(output.includes(new Intl.NumberFormat(locale).format(1234)),locale+':'+key);
+  }
+  if(locale!=='en')assert.notEqual(MESSAGES[locale].homeNewsSourceLanguage,MESSAGES.en.homeNewsSourceLanguage,locale);
+ }
+ assert.equal(t('ro','homeTodayNews'),'Știrile de azi');
+ assert.equal(t('ro','homeSourcesInLanguage',{language:'română'}),'Surse în română');
+ assert.equal(t('ro','homeShownProgress',{visible:10,total:20}),'10 din 20 subiecte afișate');
+ assert.equal(t('ja','homeRecentNews'),'最新ニュース');
+ assert.match(t('ar','homeSourcesInLanguage',{language:'日本語'}),/\\u2068日本語\\u2069/u);
 });
