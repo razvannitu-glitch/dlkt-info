@@ -6,6 +6,7 @@ import {
   EXPECTED_SCHEMA_FINGERPRINT,
   SCHEMA_MANIFEST_VERSION,
 } from './readiness-manifest.js';
+import type {SupportedSchemaFingerprint,SupportedSchemaRevision} from './schema-transition.js';
 
 export const PROVISIONING_CONTROL_VERSION = 'dlkt-info-provisioning-control-2' as const;
 export const SYSTEM_IDENTITY_VERSION = 'dlkt-info-system-identity-1' as const;
@@ -73,8 +74,8 @@ export interface DatabaseReadinessChecks {
 export interface DatabaseReadinessAttestation {
   readonly version: typeof DATABASE_READINESS_VERSION;
   readonly instanceId: string;
-  readonly schemaRevision: typeof DATABASE_READINESS_MIGRATION;
-  readonly schemaFingerprint: typeof EXPECTED_SCHEMA_FINGERPRINT;
+  readonly schemaRevision: SupportedSchemaRevision;
+  readonly schemaFingerprint: SupportedSchemaFingerprint;
   readonly activationReceipt: string | null;
   readonly ready: boolean;
   readonly counts: DatabaseReadinessCounts;
@@ -102,7 +103,7 @@ export interface ProvisioningProjection {
   readonly identityVerified: boolean;
   readonly readinessState: DatabaseReadinessState;
   readonly schemaVerified: boolean;
-  readonly schemaFingerprint: typeof EXPECTED_SCHEMA_FINGERPRINT | null;
+  readonly schemaFingerprint: SupportedSchemaFingerprint | null;
   readonly activationReceipt: string | null;
   readonly capabilities: ProvisioningCapabilities;
   readonly blocker: string | null;

@@ -30,10 +30,12 @@ async function readBoundedJson(response: Response): Promise<unknown> {
 export class SupabaseProvisioningTransport {
   readonly #configuration: ReadyPersistenceConfiguration;
   readonly #fetch: ProvisioningFetch;
+  readonly #allowPrevious: boolean;
 
-  constructor(configuration: ReadyPersistenceConfiguration, fetchImplementation: ProvisioningFetch = fetch) {
+  constructor(configuration: ReadyPersistenceConfiguration, fetchImplementation: ProvisioningFetch = fetch, allowPrevious=false) {
     this.#configuration = configuration;
     this.#fetch = fetchImplementation;
+    this.#allowPrevious = allowPrevious;
   }
 
   async #call(functionName: string): Promise<unknown> {
@@ -56,6 +58,6 @@ export class SupabaseProvisioningTransport {
   }
 
   async readReadiness(): Promise<DatabaseReadinessAttestation> {
-    return readDatabaseReadiness(await this.#call(DATABASE_READINESS_RPC));
+    return readDatabaseReadiness(await this.#call(DATABASE_READINESS_RPC),this.#allowPrevious);
   }
 }

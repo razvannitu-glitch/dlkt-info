@@ -57,10 +57,10 @@ if (manifest.product !== 'dlkt-info'
   || manifest.provisioningControlVersion !== 'dlkt-info-provisioning-control-2'
   || manifest.systemIdentityVersion !== 'dlkt-info-system-identity-1'
   || manifest.databaseReadinessVersion !== 'dlkt-info-database-readiness-2'
-  || manifest.schemaManifestVersion !== 'dlkt-info-schema-manifest-9'
+  || manifest.schemaManifestVersion !== 'dlkt-info-schema-manifest-10'
   || manifest.provisioningIdentityMigration !== '20261113115256_dlkt_info_provisioning_identity_guard'
-  || manifest.databaseReadinessMigration !== '20261122211000_dlkt_info_country_editions'
-  || manifest.expectedSchemaFingerprint !== 'fc6df8a25190ef8c4b4f906873a3015b7aa805e21ce1a44f9117b8eefeed3b91'
+  || manifest.databaseReadinessMigration !== '20261129214232_dlkt_info_news_history_storage'
+  || manifest.expectedSchemaFingerprint !== '602faa7fff15ce376eeab49f9fdaf5df23f3c909dd23bd238bf5bbf957fd9c58'
   || manifest.revision !== 'iceo-primary-mesh-1'
   || manifest.iceoVersion !== 'iceo-primary-mesh-1'
   || manifest.publicSourceCount !== 51
@@ -915,9 +915,9 @@ for (const fragment of [
 ]) if (!databaseReadinessMigration.includes(fragment)) throw new Error(`RELEASE_DATABASE_READINESS_MIGRATION:${fragment}`);
 for (const fragment of [
   "DATABASE_READINESS_VERSION = 'dlkt-info-database-readiness-2'",
-  "SCHEMA_MANIFEST_VERSION = 'dlkt-info-schema-manifest-9'",
-  "EXPECTED_SCHEMA_FINGERPRINT = 'fc6df8a25190ef8c4b4f906873a3015b7aa805e21ce1a44f9117b8eefeed3b91'",
-  '"relations": 33', '"functions": 67', '"rls": 21', '"policies": 29', '"triggers": 34',
+  "SCHEMA_MANIFEST_VERSION = 'dlkt-info-schema-manifest-10'",
+  "EXPECTED_SCHEMA_FINGERPRINT = '602faa7fff15ce376eeab49f9fdaf5df23f3c909dd23bd238bf5bbf957fd9c58'",
+  '"relations": 37', '"functions": 84', '"rls": 25', '"policies": 29', '"triggers": 34',
 ]) if (!provisioningReadinessManifest.includes(fragment)) throw new Error(`RELEASE_SCHEMA_MANIFEST:${fragment}`);
 for (const fragment of [
   'create table public.dlkt_info_shared_cards',
@@ -1078,7 +1078,7 @@ for(const file of ['public/share-content.js','public/content.js'])if(existsSync(
 for(const file of ['api/article-photo.ts','src/media/article-photo-source.ts','src/media/article-photo-raster.ts','src/media/article-photo-service.ts','src/media/article-photo-reference.ts','public/article-photo-reference.js'])if(!expected.has(file))throw new Error('RELEASE_ARTICLE_PHOTO_FILE:'+file);
 
 const migrationResult = execFileSync(process.execPath, ['tests/database/migration-smoke.mjs'], { encoding: 'utf8' }).trim();
-if (!migrationResult.includes('\"tables\":33')
+if (!migrationResult.includes('\"tables\":37')
   || !migrationResult.includes('\"companion_functions\":2')
   || !migrationResult.includes('\"acquisition_functions\":4')
   || !migrationResult.includes('\"trial_functions\":5')

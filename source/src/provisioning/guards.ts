@@ -11,12 +11,8 @@ import {
   type DatabaseReadinessCounts,
   type SystemIdentity,
 } from './contracts.js';
-import {
-  DATABASE_READINESS_MIGRATION,
-  DATABASE_READINESS_VERSION,
-  EXPECTED_SCHEMA_COUNTS,
-  EXPECTED_SCHEMA_FINGERPRINT,
-} from './readiness-manifest.js';
+import {DATABASE_READINESS_VERSION} from './readiness-manifest.js';
+import {supportedSchema} from './schema-transition.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const SHA256 = /^[0-9a-f]{64}$/u;
@@ -128,35 +124,35 @@ export function readSystemIdentity(value: unknown): SystemIdentity {
   });
 }
 
-export function readDatabaseReadiness(value: unknown): DatabaseReadinessAttestation {
+export function readDatabaseReadiness(value: unknown, allowPrevious=false): DatabaseReadinessAttestation {
   if (!isRecord(value) || !exactKeys(value, READINESS_KEYS)
       || value.version !== DATABASE_READINESS_VERSION
       || typeof value.instanceId !== 'string' || !UUID.test(value.instanceId)
-      || value.schemaRevision !== DATABASE_READINESS_MIGRATION
-      || value.schemaFingerprint !== EXPECTED_SCHEMA_FINGERPRINT
       || typeof value.ready !== 'boolean'
       || value.automaticExecution !== false
       || value.publicCardsEnabled !== false
       || !(value.activationReceipt === null || (typeof value.activationReceipt === 'string' && SHA256.test(value.activationReceipt)))) {
     throw new Error('DLKT_INFO_DATABASE_READINESS_INVALID');
   }
+  const schema=supportedSchema(value.schemaRevision,value.schemaFingerprint,allowPrevious);
+  if(!schema)throw new Error('DLKT_INFO_DATABASE_READINESS_INVALID');
   const counts = readCounts(value.counts);
   const checks = readChecks(value.checks);
-  const exactCounts = counts.relationsExpected === EXPECTED_SCHEMA_COUNTS.relations
-    && counts.relationsPresent === EXPECTED_SCHEMA_COUNTS.relations
-    && counts.relationsTotal === EXPECTED_SCHEMA_COUNTS.relations
-    && counts.functionsExpected === EXPECTED_SCHEMA_COUNTS.functions
-    && counts.functionsPresent === EXPECTED_SCHEMA_COUNTS.functions
-    && counts.functionsTotal === EXPECTED_SCHEMA_COUNTS.functions
-    && counts.rlsExpected === EXPECTED_SCHEMA_COUNTS.rls
-    && counts.rlsPresent === EXPECTED_SCHEMA_COUNTS.rls
-    && counts.rlsTotal === EXPECTED_SCHEMA_COUNTS.rls
-    && counts.policiesExpected === EXPECTED_SCHEMA_COUNTS.policies
-    && counts.policiesPresent === EXPECTED_SCHEMA_COUNTS.policies
-    && counts.policiesTotal === EXPECTED_SCHEMA_COUNTS.policies
-    && counts.triggersExpected === EXPECTED_SCHEMA_COUNTS.triggers
-    && counts.triggersPresent === EXPECTED_SCHEMA_COUNTS.triggers
-    && counts.triggersTotal === EXPECTED_SCHEMA_COUNTS.triggers;
+  const exactCounts = counts.relationsExpected === schema.counts.relations
+    && counts.relationsPresent === schema.counts.relations
+    && counts.relationsTotal === schema.counts.relations
+    && counts.functionsExpected === schema.counts.functions
+    && counts.functionsPresent === schema.counts.functions
+    && counts.functionsTotal === schema.counts.functions
+    && counts.rlsExpected === schema.counts.rls
+    && counts.rlsPresent === schema.counts.rls
+    && counts.rlsTotal === schema.counts.rls
+    && counts.policiesExpected === schema.counts.policies
+    && counts.policiesPresent === schema.counts.policies
+    && counts.policiesTotal === schema.counts.policies
+    && counts.triggersExpected === schema.counts.triggers
+    && counts.triggersPresent === schema.counts.triggers
+    && counts.triggersTotal === schema.counts.triggers;
   const allChecks = Object.values(checks).every(Boolean);
   if (value.ready) {
     if (!exactCounts || !allChecks || value.activationReceipt === null) throw new Error('DLKT_INFO_DATABASE_READINESS_INVALID');
@@ -166,8 +162,8 @@ export function readDatabaseReadiness(value: unknown): DatabaseReadinessAttestat
   return Object.freeze({
     version: DATABASE_READINESS_VERSION,
     instanceId: value.instanceId,
-    schemaRevision: DATABASE_READINESS_MIGRATION,
-    schemaFingerprint: EXPECTED_SCHEMA_FINGERPRINT,
+    schemaRevision: schema.revision,
+    schemaFingerprint: schema.fingerprint,
     activationReceipt: value.activationReceipt,
     ready: value.ready,
     counts,
