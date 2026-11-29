@@ -1,6 +1,7 @@
 import { CITY_NEWS_FEEDS, validLocalNewsArticle, NEWS_WINDOW_MS } from './local-news-policy.js';
 import { currentLocalSnapshot, validCity, object, stamp, localEventEligible } from './local-contracts.js';
 import { newsLanguageMatches } from './news-sources.js';
+import { newsPublishedInDay } from './news-day.js';
 const kindOrder = { 'utility-notice': 0, 'transport-notice': 1, transport: 2, forecast: 3, event: 4, 'municipal-news': 5, 'local-news': 6 };
 /** Distinct source articles remain distinct even when their headlines match. */
 function sameStory(a, b) {
@@ -146,11 +147,16 @@ export function selectHomeLocal(snapshot, city, now) {
     return { cards: all, expiresAt: localCandidateExpiry(all, checked, now) };
 }
 /** Reuse checked city records. A publication aged24–72h stays local, outside the24h top. */
-export function selectHomeLanguage(snapshot, city, now, language) {
+export function selectHomeLanguage(snapshot, city, now, language, day = null) {
     const selected = selectHomeLocal(snapshot, city, now);
     const cards = selected.cards.filter(card => {
+        // Editorial dates are distinct from the latest check or the validity of operational information.
+        if (day !== null && card.kind === 'municipal-news' && card.context?.sourceDate !== day.date)
+            return false;
         if (card.kind !== 'local-news')
             return true;
+        if (day !== null && (!card.news || !newsPublishedInDay(card.news.publishedAt, day)))
+            return false;
         const feed = CITY_NEWS_FEEDS.find(value => value.id === card.news?.sourceId);
         return feed !== undefined && newsLanguageMatches(feed.language, language);
     });

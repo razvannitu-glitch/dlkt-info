@@ -43,6 +43,12 @@ export function newsDayWindow(at, timeZone = 'UTC') {
     const start = boundary(before, at, false), end = boundary(at, after, true);
     return Object.freeze({ date, timeZone, start: new Date(start).toISOString(), end: new Date(end).toISOString() });
 }
+/** Reuse only a trusted, still-current window for the same selected timezone. */
+export function currentNewsDayWindow(at, timeZone = 'UTC', previous = null) {
+    if (previous !== null && Number.isSafeInteger(at) && previous.timeZone === timeZone && at >= Date.parse(previous.start) && at < Date.parse(previous.end))
+        return previous;
+    return newsDayWindow(at, timeZone);
+}
 /** Metadata cannot supply an arbitrary date, offset or zone instead of the reader's validated city. */
 export function validNewsDayWindow(value, at, timeZone) {
     if (!object(value) || Object.keys(value).length !== fields.length || fields.some(key => typeof value[key] !== 'string'))
