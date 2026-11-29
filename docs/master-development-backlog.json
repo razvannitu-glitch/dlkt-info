@@ -161,6 +161,10 @@
     {
       "id": "O",
       "name": "Autonomous Infrastructure"
+    },
+    {
+      "id": "L",
+      "name": "Universal Language Intelligence"
     }
   ],
   "states": [
@@ -1852,6 +1856,137 @@
         }
       ],
       "approval": "none"
+    },
+    {
+      "id": "L-01",
+      "track": "L",
+      "priority": 1,
+      "state": "IN_PROGRESS",
+      "dependsOn": [],
+      "scope": "Audit all 30 shipped reader locales across public and account surfaces; identify every owned visible, accessible, dynamic, static, metadata, legal, email and sharing string, and distinguish permitted originals from localized projections.",
+      "acceptance": "Exact public route/module inventory including 13 distinct HTML templates, aliases, dynamic card/admin and authenticated/conditional routes. Surface-by-locale completeness map, first paint and locale-state paths, explicit exclusions only for valid originals/identifiers, source rights decisions. No claim of full audit from static markers alone.",
+      "nextAction": "Initial exact #124 audit: 30 locales, 125 keys, 20 categories, four RTL. All 13 source HTML roots lang=en; home/account/wallet have selector and 29/2/2 static i18n markers; ten other templates have none. Homepage RO/IT/EN branches, account/wallet RO/EN fallback, original publication title/excerpt protections confirmed. Continue dynamic route/card/local/utility and legal/notification inventory in bounded read-only increments; preserve privacy and existing locale behavior.",
+      "evidence": [
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/9abe1ea1cd4cda26aa5896dd260e16117b1d8292/docs/universal-language-intelligence-20261129.md",
+          "sha": "ce28cef9bfe5eeb26b01893e086501fd75104d8b",
+          "status": "OBSERVED",
+          "detail": "Exact initial source inventory and concrete gaps; not exhaustive dynamic or live audit."
+        }
+      ],
+      "approval": "none"
+    },
+    {
+      "id": "L-02",
+      "track": "L",
+      "priority": 1,
+      "state": "IN_PROGRESS",
+      "dependsOn": [
+        "L-01"
+      ],
+      "scope": "Extend existing central catalog and owned presentation bindings until every supported locale has complete native experience; no parallel locale resolver, no unrelated design or source policy changes.",
+      "acceptance": "All owned visible/accessible strings native, complete key/parameter parity, no silent fallback, correct lang/dir and regional values; manual choice persists across routes/reload/session and late hints. Each bounded increment exact CI/browser/independent review, linguistic review and no misleading state. Entire phase remains incomplete until full surface coverage.",
+      "nextAction": "Phase 2A authored in isolated descendant of frozen #124: 22 new catalog keys × 30 locales, 147 total, home rail labels/counts/provenance captions, preserve all existing source filtering, English shortcut and handlers. RO native diacritics. Original generator 46265477349 failed two test-infrastructure defects (regex escaping; extracted reading-continuity fixture lacked tr); test-only correction 9abe1ea1. Canonical generation 46265801995 active. Do not mark accepted until generated export, exact final CI and layout/linguistic review. Continue remaining home empty/detail/status text and other surfaces only after bounded acceptance.",
+      "evidence": [
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/9abe1ea1cd4cda26aa5896dd260e16117b1d8292/docs/universal-language-intelligence-20261129.md",
+          "sha": "f1b6e497db80dbb9233ea44f904bdc82a73dcce1",
+          "status": "REVIEW",
+          "detail": "First authored locale matrix 660 entries, exact readback, strict compile passed."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46265477349",
+          "sha": "f1b6e497db80dbb9233ea44f904bdc82a73dcce1",
+          "status": "FAIL",
+          "detail": "Generated release: 90 packaging passed, two test failures (syntax and missing translation binding); no generated export."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46265801995",
+          "sha": "9abe1ea1cd4cda26aa5896dd260e16117b1d8292",
+          "status": "IN_PROGRESS",
+          "detail": "Two test-file-only corrections; generation active."
+        }
+      ],
+      "approval": "none"
+    },
+    {
+      "id": "L-03",
+      "track": "L",
+      "priority": 1,
+      "state": "BLOCKED",
+      "dependsOn": [
+        "L-01"
+      ],
+      "scope": "Design and verify rights-aware exact-revision editorial translation projections for all eligible public content.",
+      "acceptance": "Field-specific rights/derivative and external transmission authorization, independent original/target binding, immutable source/identity/date/quantity preservation, no invented missing content, provider terms and real supported target languages, privacy/security and reviewed budget, bounded cache/dedupe/expiry/revocation, verified real RO/EN and failure scenarios. No paid calls without approval.",
+      "nextAction": "Reuse docs/reader-language-translation-20261125.md B1–B3; design pure isolated contracts and evidence checks only. Current provider rights, service account, quotas and costs not verified. Do not transmit publisher content or enable a provider without explicit clearance; title-only permission does not imply derivative translation rights.",
+      "evidence": [
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/9abe1ea1cd4cda26aa5896dd260e16117b1d8292/docs/universal-language-intelligence-20261129.md",
+          "sha": "9abe1ea1cd4cda26aa5896dd260e16117b1d8292",
+          "status": "OBSERVED",
+          "detail": "Architecture and dependencies in universal language contract; no real translator integrated."
+        }
+      ],
+      "approval": "explicit-billing-and-infrastructure"
+    },
+    {
+      "id": "L-04",
+      "track": "L",
+      "priority": 1,
+      "state": "BLOCKED",
+      "dependsOn": [
+        "L-02",
+        "L-03",
+        "P-01"
+      ],
+      "scope": "Decouple reading locale from global source eligibility, publisher provenance, geography and city context without reducing source coverage to claim localization.",
+      "acceptance": "Controlled cross-locale fixtures retain source set and correct geo binding, preserve explicit source filters, target-language presentation only for validated authorized projections, localized honest unavailability and accessible original; reject stale/wrong-target/late output; no unsupported source activation.",
+      "nextAction": "Existing homepage starts all sources but displays original wording; edition scope filters original language and EN shortcut explicitly switches both. Maintain this truthful behavior until complete translation projection exists. Then review translation-aware source-filter UX separately.",
+      "evidence": [
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/9abe1ea1cd4cda26aa5896dd260e16117b1d8292/docs/universal-language-intelligence-20261129.md",
+          "sha": "9abe1ea1cd4cda26aa5896dd260e16117b1d8292",
+          "status": "OBSERVED",
+          "detail": "Existing all-source default and original-language filtering inspected; translation-aware behavior not implemented."
+        }
+      ],
+      "approval": "explicit-editorial-if-needed"
+    },
+    {
+      "id": "L-05",
+      "track": "L",
+      "priority": 1,
+      "state": "BLOCKED",
+      "dependsOn": [
+        "L-01",
+        "L-02",
+        "L-03",
+        "L-04"
+      ],
+      "scope": "Universal Language Quality Gate: structural, native-linguistic, rights, privacy, accessibility, locale continuity and rendering tests.",
+      "acceptance": "Per-surface/per-locale evidence; all owned text and eligible localized content audited, four RTL, no fallback on first paint/reload/deep link/session, no original mutation, cost and abuse guards, exact generated release, Chromium and native Safari/mobile QA, legal/editorial review and independent security/code review.",
+      "nextAction": "Do not infer language quality from catalog entry counts or claim fully localized languages until native review and real content tests pass.",
+      "evidence": [],
+      "approval": "none"
+    },
+    {
+      "id": "L-06",
+      "track": "L",
+      "priority": 0,
+      "state": "BLOCKED",
+      "dependsOn": [
+        "L-05",
+        "F-04",
+        "F-05",
+        "F-06",
+        "O-02"
+      ],
+      "scope": "Controlled official-domain release of validated localization changes.",
+      "acceptance": "Preserve already verified homepage refresh/design and existing functionality, exact artifact identity, actual schedule/data isolation and rollback availability, current account readiness, separate authorized production decision, hosted locale/translation verification, no unauthorized spend. Only LIVE acceptance closes phase.",
+      "nextAction": "Keep #124 exact ce28cef frozen; do not merge localization work into it or deploy ahead of blocked existing release gates. Billing extension unconfirmed and no new Vercel builds or provider costs initiated.",
+      "evidence": [],
+      "approval": "authorized-release-only"
     }
   ]
 }
