@@ -196,7 +196,7 @@ test('homepage control copy exists for every shipped locale and localizes the co
    const input=Object.fromEntries(names.map(name=>[name,name==='language'?'東京':1234]));
    const output=t(locale,key,input);
    assert.ok(output.trim(),locale+':'+key);
-   assert.doesNotMatch(output,/\\{[a-zA-Z]+\\}/u,locale+':'+key);
+   assert.doesNotMatch(output,/\{[a-zA-Z]+\}/u,locale+':'+key);
    if(names.some(name=>name!=='language'))assert.ok(output.includes(new Intl.NumberFormat(locale).format(1234)),locale+':'+key);
   }
   if(locale!=='en')assert.notEqual(MESSAGES[locale].homeNewsSourceLanguage,MESSAGES.en.homeNewsSourceLanguage,locale);
@@ -205,5 +205,5 @@ test('homepage control copy exists for every shipped locale and localizes the co
  assert.equal(t('ro','homeSourcesInLanguage',{language:'română'}),'Surse în română');
  assert.equal(t('ro','homeShownProgress',{visible:10,total:20}),'10 din 20 subiecte afișate');
  assert.equal(t('ja','homeRecentNews'),'最新ニュース');
- assert.match(t('ar','homeSourcesInLanguage',{language:'日本語'}),/\\u2068日本語\\u2069/u);
+ assert.match(t('ar','homeSourcesInLanguage',{language:'日本語'}),/\u2068日本語\u2069/u);
 });
