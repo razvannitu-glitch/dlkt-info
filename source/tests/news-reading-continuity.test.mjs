@@ -165,10 +165,10 @@ test('a refresh failure after an exhausted edition remains retryable through the
  assert.equal(model.view().error,'unavailable');assert.equal(model.view().page.nextCursor,null);assert.equal(model.view().activeReceivedCount,0);assert.equal(model.view().canContinue,true);
  const source=browserSource(),start=source.indexOf('async function showNewsPage('),end=source.indexOf("required('#discovery').addEventListener('click'",start);assert.ok(start>=0&&end>start);
  const environment={document:{visibilityState:'visible',body:{dataset:{entryView:'start'}}},newsContinuation:model,newsSourceScope:'all',newsFilter:'all',newsPeriod:'recent',
-  getLocale:()=> 'en',contextualCity:null,newsInteractionRevision:0,announcement:{textContent:''},required:()=>({querySelectorAll:()=>[]}),renderDiscovery(){}};
+  getLocale:()=> 'en',tr:(key,params)=>t('en',key,params),contextualCity:null,newsInteractionRevision:0,announcement:{textContent:''},required:()=>({querySelectorAll:()=>[]}),renderDiscovery(){}};
  runInNewContext(source.slice(start,end)+'\nthis.work=showNewsPage(true);',environment);await environment.work;
  assert.equal(model.view().error,null);assert.equal(model.view().items.length,2);assert.deepEqual(model.view().items.slice(0,1),prefix);
- assert.ok(environment.announcement.textContent.length>0,'the real focused continuation announces its completed reading');
+ assert.equal(environment.announcement.textContent,t('en','homeMoreReportsAvailable'),'the real focused continuation announces its completed reading in the selected language');
  assert.equal(requests.at(-1).init.cache,'no-store');
 });
 
@@ -227,7 +227,13 @@ test('Today crossing local midnight keeps the previous day only as explicitly re
  const environment={server:reading.model.view(),visible:reading.model.view().items,topCount:1,language:'ro',tr:(key,params)=>t('ro',key,params)};
  runInNewContext(source.slice(start,end)+'\nthis.copy=progressCopy;',environment);
  assert.equal(environment.copy,'2 subiecte în lectură · 1 din 1 încărcate în ediția curentă');
- assert.match(source,/Lectura pastrata.*Verificarile originale raman neschimbate/u);
+ const noticeStart=source.indexOf("if (server.retainedCount > 0)\n        host.append"),noticeEnd=source.indexOf('let newsIndex = 0;',noticeStart);
+ assert.ok(noticeStart>=0&&noticeEnd>noticeStart,'execute the retained-source-check notice from the real reader');
+ const notices=[];
+ runInNewContext(source.slice(noticeStart,noticeEnd),{server:reading.model.view(),language:'ro',tr:(key,params)=>t('ro',key,params),
+  host:{append:node=>notices.push(node)},make:(_tag,_class,text)=>({textContent:text})});
+ assert.deepEqual(notices.map(node=>node.textContent),[t('ro','homeRetainedReadingNotice',{count:1})]);
+ assert.equal(reading.model.editionFor(old.key).day.date,'2026-11-23','rendering the notice does not renew the original source receipt');
 });
 
 test('calendar eligibility is revalidated after local midnight for both exposed and unexposed facts',()=>{

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
+import {LOCALES} from '../.build/src/i18n/catalog.js';
+import {t} from '../.build/src/i18n/locale.js';
 
 const reader=readFileSync('.build/src/iceo/browser.js','utf8');
 const start=reader.indexOf('async function showNewsPage(');
@@ -16,7 +18,7 @@ function harness(){
  const root={querySelectorAll(){return state.items.length>1?[old,added]:[old];}};
  const context={language:'en',newsFilter:'all',newsPeriod:'today',newsSourceScope:'all',contextualCity:{id:'city'},newsInteractionRevision:1,newsInteractionKey:'',restartNewsEdition:false,
   document:{visibilityState:'visible',body:{dataset:{entryView:'start'}}},innerHeight:800,
-  announcement:{textContent:''},required(){return root;},getLocale(){return context.language;},
+  announcement:{textContent:''},required(){return root;},getLocale(){return context.language;},tr:(key,params)=>t(context.language,key,params),
   renderDiscovery(){renders++;},
   newsContinuation:{view(){return state;},next(){calls++;return new Promise(resolve=>{release=()=>{state.items.push({key:'new'});state.activeReceivedCount=state.items.length;resolve();};});}},
  };
@@ -38,9 +40,12 @@ test('pending news continuation never focuses or announces a page after changing
   assert.deepEqual(h.result(),{renders:0,focus:0,calls:1,announcement:''},name);
  }
 });
-test('news continuation still focuses the first appended heading when its reading context is unchanged',async()=>{
- const h=harness(),pending=h.run(true);h.release();await pending;
- assert.equal(h.result().renders,1);assert.equal(h.result().focus,1);assert.match(h.result().announcement,/available below/);
+test('news continuation focuses and announces the first appended heading in every unchanged reading language',async()=>{
+ for(const {code:locale} of LOCALES){
+  const h=harness();h.context.language=locale;const pending=h.run(true);h.release();await pending;
+  assert.equal(h.result().renders,1,locale);assert.equal(h.result().focus,1,locale);
+  assert.equal(h.result().announcement,t(locale,'homeMoreReportsAvailable'),locale);
+ }
 });
 test('Explore, other reader views and hidden documents do not start news continuation',async()=>{
  for(const [name,change] of [

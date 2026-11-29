@@ -614,7 +614,7 @@ function renderDiscovery():void {
   const support=required<HTMLElement>('#home-local-cards'),supportHost=document.createElement('div'),extras=required<HTMLElement>('#home-local-extras'),extrasHost=document.createElement('div'),controls=required<HTMLElement>('#home-more-controls'),toolbar=required<HTMLElement>('#home-news-toolbar');
   button.disabled=loading;
   target.setAttribute('aria-busy',String(loading||newsContinuation.view().loading));
-  if(document.body.dataset.entryView!=='start'){section.dataset.loading='hidden';renderDiscoveryLoading(discoveryLoadingElements,'hidden');newsMasonry?.disconnect();newsMasonry=null;target.replaceChildren();support.replaceChildren();extras.replaceChildren();controls.replaceChildren();toolbar.hidden=true;pruneInsights();return;}
+  if(document.body.dataset.entryView!=='start'){section.dataset.loading='hidden';renderDiscoveryLoading(discoveryLoadingElements,'hidden',tr);newsMasonry?.disconnect();newsMasonry=null;target.replaceChildren();support.replaceChildren();extras.replaceChildren();controls.replaceChildren();toolbar.hidden=true;pruneInsights();return;}
   // At the top, late local data must not move the reader to a previously visible card.
   // Preserve a visible reading anchor only when the viewport is already scrolled.
   const anchors=window.scrollY>1?[...target.querySelectorAll<HTMLElement>('article')].flatMap(node=>{const rect=node.getBoundingClientRect();return rect.top<innerHeight&&rect.bottom>0?[{node,top:rect.top}]:[];}):[];
@@ -640,21 +640,16 @@ function renderDiscovery():void {
   const newsUpdates=live.changes.total+reading.pending;
   const topCount=server.page?.filteredTotal??0,remainingCount=Math.max(0,topCount-server.activeReceivedCount),readingTotal=server.retainedCount>0?visible.length:topCount,localNewsCount=server.items.filter(item=>item.kind==='local').length;
   target.dataset.newsLanguage=language;target.dataset.sourceScope=newsSourceScope;
-  button.textContent=newsUpdates?(language==='ro'?'Arata noutatile':'Show updates')+' · '+new Intl.NumberFormat(language).format(newsUpdates):tr('refresh');
+  button.textContent=newsUpdates?tr('homeShowUpdates')+' · '+new Intl.NumberFormat(language).format(newsUpdates):tr('refresh');
   button.setAttribute('aria-label',button.textContent);
   const globalEditionState=publicEditionState(today,{snapshotState:snapshot?.state??null,loading:loading||!initialCheckStarted,failed:lastLoadFailed});
   const editionState=visible.length>0?'ready':server.page?(topCount>0?'ready':'empty'):server.loading?'pending':server.error?'unavailable':globalEditionState;
   const loadingPhase=discoveryLoading.phase({pending:editionState==='pending',unavailable:editionState==='unavailable',firstCount:visible.length,moreCount:remainingCount});
   section.dataset.loading=loadingPhase;
-  renderDiscoveryLoading(discoveryLoadingElements,loadingPhase);
+  renderDiscoveryLoading(discoveryLoadingElements,loadingPhase,tr);
   note.classList.add('sr-only');toolbar.hidden=false;
   discoveryLoadingElements.hint.textContent=tr('originalContentNote');
   discoveryLoadingElements.personalise.textContent=tr('navPersonalise');discoveryLoadingElements.retry.textContent=tr('refresh');
-  if(getLocale()!=='en'&&loadingPhase!=='hidden'){
-    discoveryLoadingElements.title.textContent=tr(editionState==='unavailable'?'storiesUnavailable':'loadingStories');
-    discoveryLoadingElements.copy.textContent=tr(editionState==='unavailable'?'refreshHint':'homeContext');
-    discoveryLoadingElements.status.textContent=tr(editionState==='unavailable'?'storiesUnavailable':'checkingSources');
-  }
   const suppressLocalPending=(loadingPhase==='initial'||loadingPhase==='slow')&&!local.supporting.length;
   required<HTMLElement>('#today-heading').textContent=tr(newsPeriod==='today'?'homeTodayNews':'homeRecentNews');
   const editionCountry=server.page?.countryCode?countryLabel(server.page.countryCode):null,coverage=server.page?.coverage;
@@ -712,7 +707,7 @@ function renderDiscovery():void {
     addOption('other',tr('otherTopics'),stream.counts.other??0);picker.replaceChildren(...options);picker.dataset.countsKey=countsKey;
   }
   picker.value=newsFilter;
-  const progress=required<HTMLElement>('#home-news-progress'),format=new Intl.NumberFormat(language);
+  const progress=required<HTMLElement>('#home-news-progress');
   const progressCopy=server.retainedCount>0
     ?tr('homeRetainedProgress',{visible:visible.length,received:server.activeReceivedCount,total:topCount})
     :tr('homeShownProgress',{visible:visible.length,total:topCount});
@@ -727,10 +722,7 @@ function renderDiscovery():void {
   }else if(inlinePage){
     inlineKnowledgeSelection=appendEligibleKnowledge(inlineKnowledgeSelection,KNOWLEDGE_CARDS,{cityId:inlinePage.cityId,countryCode:inlinePage.countryCode,timeZone:inlinePage.day?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone},now,inlinePage.epoch+':'+inlinePage.revision,inlineKnowledgeSeen);
   }
-  if(server.retainedCount>0)host.append(make('p','discovery-section-label privacy-note',language==='ro'
-    ?`Lectura pastrata · ${format.format(server.retainedCount)} subiecte din editiile anterioare. Verificarile originale raman neschimbate.`
-    :language==='it'?`Lettura conservata · ${format.format(server.retainedCount)} notizie delle edizioni precedenti. Le verifiche originali restano invariate.`
-    :`Kept reading · ${format.format(server.retainedCount)} stories from earlier editions. Original source checks remain unchanged.`));
+  if(server.retainedCount>0)host.append(make('p','discovery-section-label privacy-note',tr('homeRetainedReadingNotice',{count:server.retainedCount})));
   let newsIndex=0;
   for(const entry of interleaveKnowledge(visible,inlineKnowledgeSelection)){
     if(entry.kind==='knowledge'){
@@ -766,31 +758,27 @@ function renderDiscovery():void {
     host.append(node);
   }
   if(!visible.length&&loadingPhase==='hidden'){
-    const message=make('p','discovery-section-label privacy-note',editionState==='unavailable'?tr('storiesUnavailable'):newsPeriod==='today'?(language==='ro'?'Nu sunt inca articole verificate pentru aceasta zi, categorie si limba. Alege Recent pentru articolele anterioare.':language==='it'?'Nessun articolo verificato per questo giorno, categoria e lingua. Scegli Recenti per gli articoli precedenti.':'No checked articles match this day, category and language yet. Choose Recent for earlier reports.'):(language==='ro'?'Nu sunt articole verificate pentru aceasta categorie si limba. Acoperirea surselor este partiala.':language==='it'?'Nessun articolo verificato per questa categoria e lingua. La copertura delle fonti è parziale.':'No checked articles match this category and language. Source coverage is partial.'));
-    if(editionState!=='unavailable'&&newsSourceScope==='all')message.textContent=newsPeriod==='today'
-      ?(language==='ro'?'Nu sunt inca articole verificate pentru aceasta zi si categorie in sursele conectate. Alege Recent pentru articolele anterioare.':language==='it'?'Nessun articolo verificato per questo giorno e categoria nelle fonti collegate. Scegli Recenti per gli articoli precedenti.':'No checked articles match this day and category in connected sources yet. Choose Recent for earlier reports.')
-      :(language==='ro'?'Nu sunt articole verificate pentru aceasta categorie in sursele conectate. Acoperirea surselor este partiala.':language==='it'?'Nessun articolo verificato per questa categoria nelle fonti collegate. La copertura delle fonti è parziale.':'No checked articles match this category in connected sources. Source coverage is partial.');
-    if(editionState!=='unavailable'&&countryProfile?.state==='unconnected')message.textContent=language==='ro'
-      ?`Pentru ${countryProfile.countryName} nu sunt inca conectate surse nationale in ${languageLabel(language)}. Poti incerca perioada Recent sau optiunea English.`
-      :language==='it'?`Per ${countryProfile.countryName} non sono ancora collegate fonti nazionali in ${languageLabel(language)}. Prova Recenti oppure English.`
-      :`National sources in ${languageLabel(language)} are not connected for ${countryProfile.countryName} yet. Try Recent or another reading language.`;
+    const message=make('p','discovery-section-label privacy-note',editionState==='unavailable'?tr('storiesUnavailable'):newsPeriod==='today'
+      ?tr(newsSourceScope==='all'?'homeEmptyTodayAll':'homeEmptyTodayEdition',{recent:tr('homeRecentPeriod')})
+      :tr(newsSourceScope==='all'?'homeEmptyRecentAll':'homeEmptyRecentEdition'));
+    if(editionState!=='unavailable'&&countryProfile?.state==='unconnected')message.textContent=tr('homeNationalSourcesUnavailable',{language:languageLabel(language),country:countryProfile.countryName,recent:tr('homeRecentPeriod')});
     message.id='home-edition-'+editionState;host.append(message);
   }
   const streamEnd=document.createElement('div');
   if(server.limitReached){
-    streamEnd.append(make('p','privacy-note',language==='ro'?'Ai ajuns la limita acestei lecturi. Poti incepe o lectura noua; sursele raman disponibile in cardurile afisate.':language==='it'?'Hai raggiunto il limite di questa lettura. Puoi iniziarne una nuova; le fonti restano disponibili nelle schede mostrate.':'This reading has reached its limit. You can start a new reading; source links remain in the displayed cards.'));
-    const reset=make('button','secondary',language==='ro'?'Incepe o lectura noua':language==='it'?'Inizia una nuova lettura':'Start a new reading');reset.type='button';reset.dataset.newsReset='true';streamEnd.append(reset);
+    streamEnd.append(make('p','privacy-note',tr('homeReadingLimit')));
+    const reset=make('button','secondary',tr('homeStartNewReading'));reset.type='button';reset.dataset.newsReset='true';streamEnd.append(reset);
   }else if(server.error==='expired'){
-    streamEnd.append(make('p','privacy-note',language==='ro'?'Actualizeaza editia pentru urmatoarele subiecte nevazute. Lectura pastrata ramane pe ecran.':'Update the edition for the next unseen stories. Your kept reading stays on screen.'));
-    const update=make('button','secondary',language==='ro'?'Continua cu subiecte nevazute':'Continue with unseen stories');update.type='button';update.id='home-more-button';update.dataset.publicMore='true';streamEnd.append(update);
+    streamEnd.append(make('p','privacy-note',tr('homeExpiredReading')));
+    const update=make('button','secondary',tr('homeContinueUnseen'));update.type='button';update.id='home-more-button';update.dataset.publicMore='true';streamEnd.append(update);
   }else if(server.loading||server.error||server.canContinue){
-    const label=server.loading?(language==='ro'?'Se cauta urmatoarele subiecte nevazute…':'Finding the next unseen stories…'):server.error?(language==='ro'?'Reincearca incarcarea':'Retry loading'):server.manualContinuation?(language==='ro'?'Cauta urmatoarele nevazute':'Find the next unseen stories'):tr('showMore',{count:Math.min(NEWS_PAGE_SIZE,remainingCount),remaining:remainingCount});
-    if(server.manualContinuation)streamEnd.append(make('p','privacy-note',language==='ro'?'Lectura este pastrata. Continua pentru urmatoarele subiecte nevazute.':'Your reading is kept. Continue looking for the next unseen stories.'));
-    if(server.error)streamEnd.append(make('p','privacy-note',language==='ro'?'Urmatorul lot nu a putut fi incarcat. Ordinea articolelor afisate este pastrata.':'The next page could not be loaded. The reports already shown keep their order.'));
+    const label=server.loading?tr('homeFindingUnseen'):server.error?tr('homeRetryLoading'):server.manualContinuation?tr('homeFindUnseen'):tr('showMore',{count:Math.min(NEWS_PAGE_SIZE,remainingCount),remaining:remainingCount});
+    if(server.manualContinuation)streamEnd.append(make('p','privacy-note',tr('homeManualContinuationNotice')));
+    if(server.error)streamEnd.append(make('p','privacy-note',tr('homeContinuationError')));
     const next=make('button','secondary',label);next.type='button';next.disabled=server.loading;next.id='home-more-button';next.dataset.publicMore='true';streamEnd.append(next);
   }else if(visible.length){
-    streamEnd.append(make('p','privacy-note',language==='ro'?'Nu mai sunt subiecte nevazute in editia verificata. Lectura ta ramane pe ecran.':language==='it'?"Non ci sono altre notizie non viste nell'edizione verificata. La tua lettura resta sullo schermo.":'No unseen stories remain in the checked edition. Your reading stays on screen.'));
-    const update=make('button','secondary',language==='ro'?'Cauta subiecte noi':'Check for new stories');update.type='button';update.dataset.newsRestart='true';streamEnd.append(update);
+    streamEnd.append(make('p','privacy-note',tr('homeReadingExhausted')));
+    const update=make('button','secondary',tr('homeCheckNewStories'));update.type='button';update.dataset.newsRestart='true';streamEnd.append(update);
   }
   controls.replaceChildren(...streamEnd.childNodes);
   // Operational city information remains separate from the news stream.
@@ -894,7 +882,7 @@ async function showNewsPage(focus:boolean):Promise<void> {
   if(focus&&newsContinuation.view().items.length>previousCount){
     const added=[...target.querySelectorAll<HTMLElement>('[data-news-stream-key]')].find(node=>!before.has(node.dataset.newsStreamKey));
     const title=added?.querySelector<HTMLElement>('h3');if(title){title.tabIndex=-1;title.focus({preventScroll:true});const rect=title.getBoundingClientRect();if(rect.top<0||rect.bottom>innerHeight)title.scrollIntoView({block:'nearest',behavior:'auto'});}
-    announcement.textContent=getLocale()==='ro'?'Mai multe stiri sunt disponibile mai jos.':'More current reports are available below.';
+    announcement.textContent=tr('homeMoreReportsAvailable');
   }
 }
 required<HTMLElement>('#discovery').addEventListener('click',event=>{
