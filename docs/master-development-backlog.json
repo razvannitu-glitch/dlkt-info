@@ -1168,7 +1168,7 @@
       "dependsOn": [],
       "scope": "Reconcile editorial measurement candidates and consent/privacy contracts.",
       "acceptance": "Inspect exact heads of #103 and #105; distinguish exposure, outbound source intent and actual article reads; consent, minimization, withdrawal, retention, no identity linkage, no public telemetry activation.",
-      "nextAction": "Use existing #103 sealed aggregate lab and #105 disabled actual-reader intent boundary as separate complementary contracts; do not generate a third measurement stack. Exact #103 all five runs passed, dedicated 44 synthetic SQL/adapter/readback tests; #105 exact corrected head all four workflows passed, including offline Chromium. Complete code-level compatibility/identity and numerator/denominator reconciliation and independent consent, retention/withdrawal, disclosure/reidentification, coordinator/coverage, cost/abuse review before considering a real pilot. Outbound intent is not article reading or unique users; no telemetry activation or synthetic live dashboard.",
+      "nextAction": "Use existing #103 sealed aggregate lab and #105 disabled actual-reader intent boundary as separate complementary contracts; do not generate a third measurement stack. Exact #103 all five runs passed, dedicated 44 synthetic SQL/adapter/readback tests; #105 exact corrected head all four workflows passed, including offline Chromium. Complete code-level compatibility/identity and numerator/denominator reconciliation and independent consent, retention/withdrawal, disclosure/reidentification, coordinator/coverage, cost/abuse review before considering a real pilot. Outbound intent is not article reading or unique users; no telemetry activation or synthetic live dashboard. 2026-11-29 exact source reconciliation: #103 exposure lab and #105 source-intent candidate share five category IDs and a 1s/50% visibility heuristic, but their eligible-card identity, consent purpose/notice, snapshot and wire contracts are not interchangeable. #103 rejects any present non-story-hash story attribute; #105 normalizes bounded article presentation fallbacks to the validated short article ID, requires direct root children and matching primary publisher links, and holds on article/group/category rebinding. Therefore do not pool #103 exposure counts with #105 source intents or rename sourceIntents to attributableOpens. #103 batch is exposure-only, exact keys, document-only; its sealed lab report cannot establish complete daily coverage. #105 is observed-document-only, distinct consent and permit, no approved wire producer. Before integration select one approved metric/cohort, use both numerator and denominator from that same definition and exact observer, and independently validate purpose, privacy, withdrawal, transport, suppression, retention and coverage. No new runtime or collection authorized.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/103",
@@ -1191,6 +1191,18 @@
           "sha": "4bae4103963eb277c2fc6f3dc2258a6af23e25c1",
           "status": "PASS",
           "detail": "Exact corrected #105 offline Chromium workflow completed successfully (including measured browser step); all four head-associated workflows completed success. Specific source-intent scenario report not separately decoded in this cycle; no live collection."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/52acc6867a806f7be7296cce1f389457c2b4e097/source/src/audience/editorial-exposure.ts",
+          "sha": "52acc6867a806f7be7296cce1f389457c2b4e097",
+          "status": "REVIEW",
+          "detail": "Read exact lab exposure implementation and editorial-batch.ts, editorial-aggregate.ts, editorial-consent.ts, editorial-pilot.ts and sealed lab README. Older observer excludes article presentation story attributes; exposure-only encoder enforces exact row keys and document-only coverage. Aggregate interpreter requires attributableOpens and complete UTC-day coverage, not supplied by sealed lab."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/4bae4103963eb277c2fc6f3dc2258a6af23e25c1/source/src/audience/editorial-source-intent.ts",
+          "sha": "4bae4103963eb277c2fc6f3dc2258a6af23e25c1",
+          "status": "REVIEW",
+          "detail": "Read exact candidate identity, permission and snapshot contracts plus measurement decision record. Same five category IDs but different eligibility/identity rules, sourceIntents and observed-document-only scope. Documented 390px failure on earlier SHA and corrective fallback normalization; no new execution in this cycle. No cross-cohort rate, real consent, telemetry or daily coverage established."
         }
       ],
       "approval": "none"
