@@ -164,7 +164,7 @@ export function activeHistoryRights(now:number,grants:readonly HistoryRightsGran
  return Object.freeze(registry(grants).filter(grant=>Date.parse(grant.reviewedAt)<=now&&now<Date.parse(grant.expiresAt)
   &&grant.sourceIds.every(id=>{
    const cutoff=grant.kind==='global'?ICEO_SOURCES.find(source=>source.id===id)?.rightsReviewBy:newsFeed(id)?.rightsReviewBy;
-   return cutoff!==undefined&&/^\\d{4}-\\d\\d-\\d\\d$/u.test(cutoff)&&now<Date.parse(cutoff+'T00:00:00.000Z')+DAY;
+   return cutoff!==undefined&&/^\d{4}-\d\d-\d\d$/u.test(cutoff)&&now<Date.parse(cutoff+'T00:00:00.000Z')+DAY;
   })));
 }
 function matchingGrant(original:HistoricalNewsPayload,grants:readonly HistoryRightsGrant[],now:number):HistoryRightsGrant|null{
