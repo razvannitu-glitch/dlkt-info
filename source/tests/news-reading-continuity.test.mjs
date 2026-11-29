@@ -165,10 +165,10 @@ test('a refresh failure after an exhausted edition remains retryable through the
  assert.equal(model.view().error,'unavailable');assert.equal(model.view().page.nextCursor,null);assert.equal(model.view().activeReceivedCount,0);assert.equal(model.view().canContinue,true);
  const source=browserSource(),start=source.indexOf('async function showNewsPage('),end=source.indexOf("required('#discovery').addEventListener('click'",start);assert.ok(start>=0&&end>start);
  const environment={document:{visibilityState:'visible',body:{dataset:{entryView:'start'}}},newsContinuation:model,newsSourceScope:'all',newsFilter:'all',newsPeriod:'recent',
-  getLocale:()=> 'en',contextualCity:null,newsInteractionRevision:0,announcement:{textContent:''},required:()=>({querySelectorAll:()=>[]}),renderDiscovery(){}};
+  getLocale:()=> 'en',tr:(key,params)=>t('en',key,params),contextualCity:null,newsInteractionRevision:0,announcement:{textContent:''},required:()=>({querySelectorAll:()=>[]}),renderDiscovery(){}};
  runInNewContext(source.slice(start,end)+'\nthis.work=showNewsPage(true);',environment);await environment.work;
  assert.equal(model.view().error,null);assert.equal(model.view().items.length,2);assert.deepEqual(model.view().items.slice(0,1),prefix);
- assert.ok(environment.announcement.textContent.length>0,'the real focused continuation announces its completed reading');
+ assert.equal(environment.announcement.textContent,t('en','homeMoreReportsAvailable'),'the real focused continuation announces its completed reading in the selected language');
  assert.equal(requests.at(-1).init.cache,'no-store');
 });
 

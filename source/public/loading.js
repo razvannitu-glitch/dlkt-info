@@ -47,26 +47,14 @@ export class DiscoveryLoading {
     }
 }
 const copy = {
-    initial: {
-        title: 'Your day, coming into focus.',
-        description: "Loading today's stories from connected sources.",
-        announcement: "Loading today's stories.",
-    },
-    slow: {
-        title: 'Still connecting.',
-        description: "Today's stories are taking longer to load. You can choose your interests while this check finishes.",
-        announcement: "Today's stories are taking longer to load. You can choose your interests while this check finishes.",
-    },
-    error: {
-        title: "Let's try that again.",
-        description: "Today's stories could not be loaded. Check your connection or try again.",
-        announcement: "Today's stories could not be loaded. Try again when you are ready.",
-    },
+    initial: { title: 'homeLoadingTitle', description: 'homeLoadingDescription', announcement: 'homeLoadingAnnouncement' },
+    slow: { title: 'homeSlowTitle', description: 'homeSlowDescription', announcement: 'homeSlowDescription' },
+    error: { title: 'homeErrorTitle', description: 'homeErrorDescription', announcement: 'homeErrorAnnouncement' },
 };
 function setText(node, text) { if (node.textContent !== text)
     node.textContent = text; }
 /** Reuse the server-supplied composition so unrelated city renders never restart its motion. */
-export function renderDiscoveryLoading(elements, phase) {
+export function renderDiscoveryLoading(elements, phase, translate) {
     if (elements.panel.dataset.phase !== phase)
         elements.panel.dataset.phase = phase;
     const hidden = phase === 'hidden';
@@ -76,9 +64,9 @@ export function renderDiscoveryLoading(elements, phase) {
     if (hidden)
         return;
     const content = copy[phase];
-    setText(elements.title, content.title);
-    setText(elements.copy, content.description);
-    setText(elements.status, content.announcement);
+    setText(elements.title, translate(content.title));
+    setText(elements.copy, translate(content.description));
+    setText(elements.status, translate(content.announcement));
     elements.retry.hidden = phase !== 'error';
     elements.personalise.hidden = phase === 'error';
     elements.hint.hidden = phase === 'error';
