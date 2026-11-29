@@ -80,7 +80,10 @@ function localServer(fixture,personal,knowledge,audience){
   const file=resolve(publicDir,'.'+candidate);
   if(!file.startsWith(publicDir+sep)){res.writeHead(403).end();return;}
   try{
-   const bytes=readStableRegularFile(file,{maxBytes:16*1024*1024});
+   // Only the explicitly activated loopback exposure fixture replaces the catalogue;
+   // all production modules, policy, reader and renderer stay byte-for-byte unchanged.
+   const controlled=candidate==='/knowledge-catalog.js'?fixture.owned.catalogueModule:null;
+   const bytes=controlled===null?readStableRegularFile(file,{maxBytes:16*1024*1024}):Buffer.from(controlled,'utf8');
    res.setHeader('Content-Type',MIME[extname(file).toLowerCase()]??'application/octet-stream');
    res.writeHead(200).end(req.method==='HEAD'?undefined:bytes);
   }catch{res.writeHead(404).end('not found');}
@@ -194,6 +197,8 @@ async function newsFixture(){
   import('../source/.build/src/local/contracts.js'),import('../source/.build/src/iceo/home-local.js'),import('../source/.build/src/local/presentation.js'),
  ]);
  const {parseArticlePhotoReference}=await import('../source/.build/src/media/article-photo-reference.js');
+ const {newsDayWindow}=await import('../source/.build/src/iceo/news-day.js');
+ const {validateKnowledgeCatalog}=await import('../source/.build/src/iceo/knowledge.js');
  const now=Date.now(),city=findCity('683506');assert.ok(city,'controlled Bucharest city is registered');
  const cmtebUrl='https://www.cmteb.ro/functionare_sistem_termoficare.php';
  const weatherUrl='https://api.met.no/weatherapi/locationforecast/2.0/compact?lat='+city.lat.toFixed(4)+'&lon='+city.lon.toFixed(4);
@@ -310,9 +315,30 @@ async function newsFixture(){
  assert.equal(selected.items.some(item=>item.card.id===distinct.id),true,'the different penalty cannot be silently merged');
  assert.equal(selected.items.some(item=>item.card.id===english.id),true,'all-source scope must include the English original');
  assert.equal(JSON.stringify(stored),before,'the reader cannot restamp the stored evidence');
+ let ownedCatalogue=null,ownedEligible=[],ownedExcluded=[],ownedMode='all';
  const owned={
+  get catalogueModule(){
+   if(ownedCatalogue===null)return null;
+   const records=ownedMode==='negative'?ownedCatalogue.filter(card=>ownedExcluded.includes(card.id)):ownedCatalogue;
+   return "import {validateKnowledgeCatalog} from './knowledge.js';\nexport const KNOWLEDGE_CARDS=Object.freeze(validateKnowledgeCatalog("+JSON.stringify(records)+"));\n";
+  },
+  get eligibleIds(){return [...ownedEligible];},
+  get excludedIds(){return [...ownedExcluded];},
+  setMode(mode){assert.ok(['negative','all'].includes(mode));ownedMode=mode;},
   async activate(){
-   const checked=Date.now();
+   const checked=Date.now(),day=newsDayWindow(checked,city.timezone),start=Date.parse(day.start);
+   const fixtureCopy=(language,index)=>({title:'Controlled '+language+' editorial fixture '+index,explanation:'Synthetic loopback QA text, not live editorial evidence.',connection:'Only for calendar eligibility and exposure testing.'});
+   const fixtureCard=(index,publishAt,reviewedAt)=>({
+    kind:'knowledge',id:'qa-calendar-editorial-'+index,revision:1,category:'13000000',format:'did-you-know',
+    topic:{en:'QA fixture',ro:'QA fixture',it:'QA fixture'},source:{publisher:'Controlled QA fixture',url:'https://science.nasa.gov/qa-calendar-fixture-'+index},
+    copy:Object.fromEntries(['en','ro','it'].map(language=>[language,fixtureCopy(language,index)])),
+    reviewedAt:new Date(reviewedAt).toISOString(),reviewBy:new Date(start+7*86400000).toISOString(),
+    ...(publishAt===null?{}:{publishAt:new Date(publishAt).toISOString()}),
+   });
+   const records=[...Array.from({length:4},(_,i)=>fixtureCard(i+1,start,start-2*86400000)),fixtureCard(5,start-1,start-2*86400000),fixtureCard(6,null,start),fixtureCard(7,null,start-2*86400000)];
+   ownedCatalogue=validateKnowledgeCatalog(records);
+   assert.equal(ownedCatalogue.length,records.length,'loopback-only records pass the actual structural contract');
+   ownedEligible=records.slice(0,4).map(card=>card.id);ownedExcluded=records.slice(4).map(card=>card.id);ownedMode='all';
    const titles=[
     'Controlled fixture: Harbour observatory records a distant blue comet',
     'Controlled fixture: Cedar library opens its restored manuscript collection',
@@ -351,7 +377,7 @@ async function newsFixture(){
    activeStoryCount=selectedOwned.total;
    return {epoch:ownedEpoch.epoch,storyCount:activeStoryCount};
   },
-  reset(){updates.reset();},
+  reset(){ownedCatalogue=null;ownedEligible=[];ownedExcluded=[];ownedMode='all';updates.reset();},
  };
  // Explicit loopback-only transport states for loading acceptance.
  const loadingTransport={
@@ -1486,12 +1512,22 @@ async function verifyKnowledgeExposure(call,format,fixture,origin,outputDir){
  try{
   // This dedicated blank-profile test clears only owned-card history before navigation.
   await evaluate(call,'(()=>{localStorage.removeItem('+JSON.stringify(seenKey)+');return true;})()');
-  await fixture.owned.activate();
+  await fixture.owned.activate();fixture.owned.setMode('negative');
   await call('Page.bringToFront');
   await call('Emulation.setFocusEmulationEnabled',{enabled:true});
   await call('Page.navigate',{url:origin+'/'});await loaded(call);await selectControlledEdition(call,fixture);
-  await evaluate(call,'(()=>{window.scrollTo({top:0,behavior:"instant"});return true;})()');
   const read=id=>evaluate(call,'('+knowledgeExposureProbe.toString()+')('+JSON.stringify(seenKey)+','+JSON.stringify(id??null)+')');
+  // Verify a complete 20-report Today edition with no eligible editorial facts:
+  // a prior publication and today's review-only record must not fill the empty slot.
+  const excluded=await read();
+  assert.equal(excluded.news.length,20);
+  assert.deepEqual(excluded.ownedIds,[],'Today excludes prior-day and undated editorial facts');
+  assert.deepEqual(excluded.seen,[],'excluded records cannot create exposure history');
+  const periods=await evaluate(call,"[...document.querySelectorAll('#home-news-period option')].map(option=>option.value)");
+  assert.deepEqual(periods,['today'],'no ambiguous Recent option in the actual reader');
+  fixture.owned.setMode('all');
+  await call('Page.navigate',{url:origin+'/'});await loaded(call);await selectControlledEdition(call,fixture);
+  await evaluate(call,'(()=>{window.scrollTo({top:0,behavior:"instant"});return true;})()');
   let initial=null;
   for(let attempt=0;attempt<60;attempt++){
    initial=await read();
@@ -1501,6 +1537,8 @@ async function verifyKnowledgeExposure(call,format,fixture,origin,outputDir){
   assert.equal(initial.focused,true,'the real Chrome page has focus');
   assert.equal(initial.visibility,'visible');
   assert.equal(initial.current.afterNews,11,'the actual owned card follows eleven actual news articles');
+  assert.ok(fixture.owned.eligibleIds.includes(initial.current.id),'only a same-day publication enters Today');
+  assert.ok(initial.ownedIds.every(id=>fixture.owned.eligibleIds.includes(id)),'no excluded editorial ID enters the reader');
   assert.equal(initial.current.fraction,0,'the first owned card starts outside the viewport');
   assert.deepEqual(initial.seen,[],'DOM insertion alone cannot mark a card exposed');
   const id=initial.current.id,before=initial.news;
@@ -1608,6 +1646,7 @@ async function verifyKnowledgeExposure(call,format,fixture,origin,outputDir){
   reloaded=await read();
   assert.equal(reloaded.seen.includes(id),true,'the real local history survives reload');
   assert.equal(reloaded.ownedIds.includes(id),false,'an exposed stableID does not recur after reload');
+  assert.ok(reloaded.ownedIds.every(value=>fixture.owned.eligibleIds.includes(value)),'reload keeps the exact publication-day rule');
   // The existing theme assigns a new random six-surface cycle on navigation.
   // Content/receipts persist across visits; exact painted assignments persist within this visit.
   const originalNews=cards=>cards.map(({surface,background,...content})=>content);
@@ -1617,7 +1656,7 @@ async function verifyKnowledgeExposure(call,format,fixture,origin,outputDir){
   return {status:'OWNED_CARD_EXPOSURE_PASS',newsCount:20,afterNews:initial.current.afterNews,ownedId:id,
    offscreenUnseen:true,briefExposureMs:partialMs,continuousDwellReset:true,qualifiedExposure:true,
    originalNewsDomIdentity:true,originalSourceDatesRetained:true,paletteRetained:true,reloadApprovedPalette:true,reloadSuppressesExposedId:true,screenshot,
-   scope:'actual browser.ts with real NewsPageService over20 controlled stories; publication scheduling is tested separately in model tests, not an autonomous research worker'};
+   calendarExclusions:true,explicitSameDayPublication:true,scope:'actual reader and NewsPageService over20 controlled stories, isolated synthetic publication-date catalogue, negative then positive admission and reload; no real source or editorial publication'};
  }finally{
   fixture.owned.reset();
   try{await call('Runtime.releaseObjectGroup',{objectGroup:group});}catch{/* Preserve the measured assertion. */}
