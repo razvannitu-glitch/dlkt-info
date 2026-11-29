@@ -503,7 +503,7 @@
       "dependsOn": [],
       "scope": "Reconcile editorial decisions for candidate content and standalone distribution.",
       "acceptance": "For every changed public admission, verify exact identity/revision/digest, reviewed rights, attribution, source validity and expiry; unknown rights/content stay withheld. Human decision recorded where needed; existing source activation holds respected.",
-      "nextAction": "Main 2005ad5c and integrated ab84af3 contain byte-identical NSW catalogue, standalone permission resolver and exact admission receipt. Changed selection and URL parser affect ordering/distribution, not exact NSW digest/revision or approval window. Both existing decisions are permit-on-verified-release, not unconditional new publication permission. Existing 2026-11-26T20:37:56.081Z observation exceeds the <24h admission threshold on 2026-11-28. Before any new admission, require fresh approved observation and separate editorial/rights decision; reconcile whether restoration of previously admitted material requires fresh evidence under existing policy. No source probe/activation or change to admission registry. Preserve HOLD.",
+      "nextAction": "Main 2005ad5c and integrated ab84af3 contain byte-identical NSW catalogue, standalone permission resolver and exact admission receipt. Changed selection and URL parser affect ordering/distribution, not exact NSW digest/revision or approval window. Both existing decisions are permit-on-verified-release, not unconditional new publication permission. Existing 2026-11-26T20:37:56.081Z observation exceeds the <24h admission threshold on 2026-11-28. Before any new admission, require fresh approved observation and separate editorial/rights decision; reconcile whether restoration of previously admitted material requires fresh evidence under existing policy. No source probe/activation or change to admission registry. Preserve HOLD. 2026-11-29 historical admission reconciliation: #92 was merged at 2026-11-27T12:48:31Z; direct public probe at 13:02:04.083Z verified the exact admitted payload via all three APIs, 16h24m08.002s after the source observation, before the strict 24h cutoff. Canonical routes already failed at initial observation; they still failed in the later exact public main monitor, while all three APIs passed. This distinguishes repair of distribution for an already accessible exact payload from a new admission. Existing policy explicitly requires fresh evidence for actual admission and gives a separate finite runtime review window; no explicit exemption for canonical-route restoration found in inspected policy. Obtain independent editorial confirmation of whether the unchanged distribution repair needs a refreshed approved observation and separate rights decision; if treated as new admission, fresh evidence is mandatory. Do not waive current hosted, security, rights or source-activation boundaries; no new probe or publication.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/101",
@@ -530,6 +530,18 @@
           "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
           "status": "REVIEW",
           "detail": "Full tree comparison: knowledge-catalog.ts, share/knowledge-resolution.ts and nsw-fuelcheck-admission-20261126.json byte-identical; inspected knowledge.ts ordering and share/link.ts matching redundant rewrite id change. NSW exact digest d4c1df98ae87865402292c04c46811d60eee7ed3bde9583f1e16cd243611110e, revision 1, scoped feed and standalone decisions unchanged. Historical observation not new rights authorization."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46003589991/job/140521086079",
+          "sha": "1b7fb5c88b4c1c9f7c09abde5affb26618240f2d",
+          "status": "OBSERVED",
+          "detail": "Historical first live direct HTTP probe, checkedAt 2026-11-27T13:02:04.083Z (16h24m08.002s after exact source observation 2026-11-26T20:37:56.081Z, below 24h). PR #92 merged 2026-11-27T12:48:31Z at this SHA, with final owner-supplied independent GO recorded for da8566ac. Stable public release receipt and exact EN/RO/IT API 200 with identity/expiry/canonical/source/terms/license/credit checks passing; canonical routes 400. This establishes prior actual public API admission within the observation window, not successful canonical distribution or a new editorial decision."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46176361325/job/141075873837",
+          "sha": "2005ad5cf04f6ea0f04080eeb66a99f6d895b55d",
+          "status": "OBSERVED",
+          "detail": "Direct log checkedAt 2026-11-28T18:32:04.746Z: exact EN/RO/IT API 200 with no assertion failures, all three canonical routes 400; old lab API 404, duplicate digest/id 400. Existing admission remains accessible on the public API after initial evidence freshness cutoff. Runtime validity window remains separate from the <24h admission-time requirement; this log does not establish a fresh source observation or authorize republishing."
         }
       ],
       "approval": "explicit-editorial-if-needed"
