@@ -353,8 +353,21 @@ async function newsFixture(){
   },
   reset(){updates.reset();},
  };
+ // Explicit loopback-only transport states for loading acceptance.
+ const loadingTransport={
+  mode:'ready',waiting:[],requests:0,
+  set(mode){
+   assert.ok(['ready','pending','error'].includes(mode));
+   this.mode=mode;
+   if(mode!=='pending')for(const resolve of this.waiting.splice(0))resolve(mode);
+  },
+  async gate(){
+   this.requests++;
+   return this.mode==='pending'?new Promise(resolve=>this.waiting.push(resolve)):this.mode;
+  },
+ };
  return {city,estimatedCity:true,groupKey:grouped.story.key,urls:reports.map(card=>card.sourceUrl),titles:reports.map(card=>card.title),get storyCount(){return activeStoryCount;},articleTotal:selected.articleTotal,sourceOnly,
-  localIds,updates,owned,get localExpected(){return localExpected();},get localRequests(){return localRequests;},
+  localIds,updates,owned,loading:loadingTransport,get localExpected(){return localExpected();},get localRequests(){return localRequests;},
   setLocalExpansion(enabled){
    assert.equal(typeof enabled,'boolean');
    localIds.splice(2,localIds.length-2,...(enabled?Array.from({length:8},(_,index)=>'bucharest:arcub:'+hash('https://arcub.ro/eveniment/controlled-agenda-'+(index+1)).slice(0,24)):[]));
@@ -366,6 +379,8 @@ async function newsFixture(){
     &&card.photoRevision===reference.revision&&card.photoRevision!==card.context?.documentHash?localPhotoPixels:null;
   },
   async response(url){
+   if(['/api/iceo','/api/news-page'].includes(url.pathname)&&await loadingTransport.gate()==='error')
+    return {status:503,value:{error:'DLKT_CONTROLLED_LOADING_FAILURE'}};
    if(url.pathname==='/api/places'&&url.searchParams.get('hint')==='1')return {status:200,value:{city,countryCode:city.countryCode,estimated:true}};
    if(url.pathname==='/api/places'&&url.searchParams.get('id')===city.id)return {status:200,value:{cities:[city],cityAliases:[]}};
    if(url.pathname==='/api/local'){
@@ -1634,6 +1649,103 @@ async function verifyAccountSurfaces(call,origin,outputDir){
  return observations;
 }
 
+/** Real reader/controller and real eight-second timer; transport is loopback-only. */
+async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outputDir}){
+ const {t}=await import('../source/.build/src/i18n/locale.js');
+ const isolated=await openIsolated(),{call}=isolated,observations=[];
+ const phaseKeys={
+  initial:['homeLoadingTitle','homeLoadingDescription','homeLoadingAnnouncement'],
+  slow:['homeSlowTitle','homeSlowDescription','homeSlowDescription'],
+  error:['homeErrorTitle','homeErrorDescription','homeErrorAnnouncement'],
+ };
+ const read=()=>evaluate(call,`(()=>{
+  const panel=document.querySelector('#discovery-loading');
+  const ids=['discovery-loading-title','discovery-loading-copy','discovery-loading-hint','discovery-loading-personalise','discovery-loading-retry'];
+  return {locale:document.documentElement.lang,direction:document.documentElement.dir,
+   phase:panel?.dataset.phase,hidden:panel?.hidden,
+   copy:['discovery-loading-title','discovery-loading-copy','discovery-status'].map(id=>document.getElementById(id)?.textContent),
+   retryHidden:document.querySelector('#discovery-loading-retry')?.hidden,
+   personaliseHidden:document.querySelector('#discovery-loading-personalise')?.hidden,
+   statusHidden:document.querySelector('#discovery-status')?.classList.contains('sr-only'),
+   active:document.activeElement?.id,documentWidth:document.documentElement.scrollWidth,
+   cards:document.querySelectorAll('#discovery-cards article[data-news-stream-key]').length,
+   boxes:ids.map(id=>document.getElementById(id)).filter(node=>node&&node.getClientRects().length>0).map(node=>{
+    const r=node.getBoundingClientRect();
+    return {id:node.id,left:r.left,right:r.right,width:r.width,height:r.height,
+     client:node.clientWidth,scroll:node.scrollWidth,button:node.tagName==='BUTTON'};
+   })};
+ })()`);
+ async function wait(locale,phase){
+  let state;
+  for(let attempt=0;attempt<120;attempt++){
+   state=await read();
+   if(state.locale===locale&&state.phase===phase)return state;
+   await pause(100);
+  }
+  throw Error('DLKT_LOADING_PHASE_TIMEOUT_'+JSON.stringify({locale,phase,state}));
+ }
+ function expect(state,locale,phase){
+  assert.equal(state.hidden,false);
+  assert.deepEqual(state.copy,phaseKeys[phase].map(key=>t(locale,key)));
+  assert.equal(state.retryHidden,phase!=='error');
+  assert.equal(state.personaliseHidden,phase==='error');
+  assert.equal(state.statusHidden,true);
+  assert.ok(state.documentWidth<=392,'localized loading does not overflow the mobile viewport');
+  for(const box of state.boxes){
+   assert.ok(box.left>=-1&&box.right<=391,'loading content remains inside the viewport: '+JSON.stringify(box));
+   if(box.client>0)assert.ok(box.scroll<=box.client+1,'loading content is not clipped: '+JSON.stringify(box));
+   if(box.button)assert.ok(box.width>=43.5&&box.height>=43.5,'visible loading actions retain their touch target');
+  }
+  observations.push({locale,phase,direction:state.direction,copy:state.copy,documentWidth:state.documentWidth});
+ }
+ try{
+  fixture.loading.set('pending');
+  await call('Page.bringToFront');
+  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true,scale:1});
+  await call('Page.navigate',{url:origin+'/?lang=ro'});
+  await loaded(call);
+  expect(await wait('ro','initial'),'ro','initial');
+  expect(await wait('ro','slow'),'ro','slow');
+  const switched=await evaluate(call,`(async()=>{
+   const panel=document.querySelector('#discovery-loading'),changes=[];
+   const observer=new MutationObserver(records=>changes.push(...records.map(record=>record.oldValue)));
+   observer.observe(panel,{attributes:true,attributeFilter:['data-phase'],attributeOldValue:true});
+   const picker=document.querySelector('#reader-language');
+   picker.value='ar';picker.dispatchEvent(new Event('change',{bubbles:true}));
+   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+   observer.disconnect();return {changes,phase:panel.dataset.phase};
+  })()`);
+  assert.deepEqual(switched.changes,[],'changing language does not restart or replace the slow phase');
+  assert.equal(switched.phase,'slow');
+  const rtl=await wait('ar','slow');expect(rtl,'ar','slow');assert.equal(rtl.direction,'rtl');
+  const screenshot='dlkt-loading-slow-ar-390.png';
+  const picture=(await call('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})).data;
+  assert.ok(typeof picture==='string'&&picture.length>=1000,'localized slow-state screenshot is present');
+  writeFileSync(join(outputDir,screenshot),Buffer.from(picture,'base64'),{mode:0o600});
+  await focusSelector(call,'#discovery-loading-personalise');await keyboard(call,'Enter');
+  assert.equal(await evaluate(call,"document.querySelector('#personalise').open"),true);
+  fixture.loading.set('error');
+  expect(await wait('ar','error'),'ar','error');
+  await keyboard(call,'Escape');
+  assert.equal(await evaluate(call,"document.querySelector('#personalise').open"),false);
+  assert.equal(await evaluate(call,'document.activeElement?.id'),'header-menu','closing loader-opened settings restores the visible mobile control');
+  const requestsBefore=fixture.loading.requests;
+  fixture.loading.set('pending');
+  await focusSelector(call,'#discovery-loading-retry');await keyboard(call,'Enter');
+  const retry=await wait('ar','initial');expect(retry,'ar','initial');
+  assert.equal(retry.active,'entry-title','retry focuses the stable heading before hiding its button');
+  assert.ok(fixture.loading.requests>requestsBefore,'the real retry starts a new request');
+  fixture.loading.set('ready');
+  const completed=await wait('ar','hidden');
+  assert.equal(completed.hidden,true);assert.equal(completed.statusHidden,false);
+  assert.ok(completed.cards>0,'actual fixture reports become visible after retry');
+  assert.equal(completed.active,'entry-title','successful acquisition does not steal retry focus');
+  return {status:'LOCALIZED_LOADING_BROWSER_PASS',viewport:390,observations,screenshot,
+   realSlowTimer:true,localeSwitchKeepsPhase:true,dialogFocusRecovery:true,retryFocus:true,retrySuccess:true,
+   scope:'Actual compiled public reader in isolated Chromium with controlled loopback pending, failure and success responses. No live source or native linguistic acceptance.'};
+ }finally{fixture.loading.set('ready');await isolated.close();}
+}
+
 async function verifyLocalePreference({openIsolated,origin,fixture,personal}) {
  assert.equal(personal.active,false,'private fixture is inactive before locale acceptance');
  assert.equal(fixture.city.countryCode,'RO','the existing initial location fixture is Romanian');
@@ -1813,6 +1925,9 @@ async function run(){
   ws=await connectChrome(port);
   const cdp=rpcClient(ws);
   await cdp('Page.enable');await cdp('Runtime.enable');
+  const localizedLoading=await verifyLocalizedDiscoveryLoading({
+   openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,outputDir,
+  });
   const knowledgeDistribution=await verifyKnowledgeDistribution({fixture:knowledge,origin:'http://'+HOST+':'+binding.port,openIsolated:()=>openIsolatedChrome(port),evaluate,loaded,focusSelector,keyboard,pause,outputDir});
   const audienceChoice=await verifyAudienceChoice({fixture:audience,origin:'http://'+HOST+':'+binding.port,openIsolated:()=>openIsolatedChrome(port),evaluate,loaded,pause});
   await cdp('Page.bringToFront');
@@ -1893,7 +2008,7 @@ async function run(){
   const localePreference=await verifyLocalePreference({openIsolated:()=>openIsolatedChrome(port),
    origin:'http://'+HOST+':'+binding.port,fixture,personal});
   const result={version:'dlkt-info-offline-browser-smoke-3',status:'OFFLINE_BROWSER_PASS',
-   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',viewports:observations,knowledgeDistribution,audienceChoice,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
+   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',viewports:observations,knowledgeDistribution,audienceChoice,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,localizedLoading,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
    limitations:['News pages use the actual service over controlled corpus fixtures. The additional private phase uses synthetic account identities; no external publisher request, hosted authentication, payment or production runtime availability is tested.',
     'The three grouped publisher headlines and four reviewed-source originals reproduce observed metadata; source-check and publication dates are controlled fixtures.',
     'Local weather and CMTEB records are synthetic controlled fixtures validated by the actual city/source contracts, not live operator or forecast checks.',
