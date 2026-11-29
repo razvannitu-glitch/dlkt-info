@@ -13,6 +13,7 @@ import {parseLocalNews} from '../.build/src/local/news-service.js';
 import {newsCard} from '../.build/src/local/service.js';
 import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
 import {findCity} from '../.build/src/local/cities.js';
+import {newsDayWindow,newsPublishedInDay} from '../.build/src/iceo/news-day.js';
 const now=Date.parse('2026-11-22T12:00:00.000Z'),checkedAt=new Date(now).toISOString(),city=findCity('683506');
 const global=(id,language='en')=>Object.freeze({id:id.toString(16).padStart(24,'0'),identity:'controlled:'+id,title:'Scientists publish research result '+id,topic:'science',kind:'publication',
  sourceUrl:'https://www.dw.com/'+language+'/controlled-research-'+id+'/a-'+(12340000+id),publisher:id%2?'DW':'DW controlled second publisher',sourceIds:['news-science'],
@@ -161,22 +162,24 @@ test('editorial queue relevance and exact deduplication survive without a highli
  const local=selectHomeLanguage(localSnapshot(2),city,now,'ro').cards;
  const noGlobal=selectNewsStream({first:[],more:[]},local,now);assert.equal(noGlobal.highlighted,0);assert.equal(noGlobal.total,2);
 });
-test('home global selection uses explicit source scope without city or topic bias',()=>{
+test('home global selection uses explicit source scope and calendar day without city or topic bias',()=>{
  const source=readFileSync('.build/src/iceo/browser.js','utf8');
  const declaration=source.match(/const language = getLocale\(\), globalContext = \{ countryCode: null, preferredTopics: \[\] \};/u)?.[0];
- const candidate=source.match(/const candidate = snapshot \? selectContextualToday\(newsSourceScope === 'all' \? consistentCards\(snapshot.cards\) : selectNewsLanguage\(snapshot.cards, language\), globalContext, now\) : \{ first: \[\], more: \[\] \};/u)?.[0];
- assert.ok(declaration);assert.ok(candidate);
- const snapshot={cards:[global(801,'ro'),global(802,'en')]},ranking={first:[],more:[]};
- for(const newsSourceScope of ['all','edition']){
-  const calls=[],context={getLocale:()=> 'ro',newsSourceScope,snapshot,now,selectNewsLanguage,consistentCards,selectContextualToday:(cards,rankContext,time)=>{calls.push({cards,rankContext,time});return ranking;}};
+ const candidate=source.split('\n').find(line=>line.trimStart().startsWith('const candidate = snapshot ? selectContextualToday('));
+ assert.ok(declaration);assert.ok(candidate);assert.match(candidate,/newsPublishedInDay\(card.date, homeDayWindow\)/u);
+ const ro=global(801,'ro'),en=global(802,'en'),older={...global(803,'ro'),date:new Date(now-86400000).toISOString()};
+ const snapshot={cards:[ro,en,older]},ranking={first:[],more:[]},day=newsDayWindow(now,city.timezone);
+ for(const newsSourceScope of ['all','edition'])for(const homeDayWindow of [day,null]){
+  const calls=[],context={getLocale:()=> 'ro',newsSourceScope,snapshot,now,homeDayWindow,newsPublishedInDay,selectNewsLanguage,consistentCards,selectContextualToday:(cards,rankContext,time)=>{calls.push({cards,rankContext,time});return ranking;}};
   runInNewContext(declaration+'\n'+candidate+'\nthis.result = candidate;',context);
-  assert.strictEqual(context.result,ranking);assert.deepEqual(calls[0].cards,newsSourceScope==='all'?snapshot.cards:[snapshot.cards[0]]);assert.equal(calls[0].time,now);
+  assert.strictEqual(context.result,ranking);
+  const expected=(newsSourceScope==='all'?[ro,en,older]:[ro,older]).filter(card=>homeDayWindow===null||card!==older);
+  assert.deepEqual(Array.from(calls[0].cards),expected);assert.equal(calls[0].time,now);
   assert.equal(calls[0].rankContext.countryCode,null);assert.equal(calls[0].rankContext.preferredTopics.length,0);assert.equal('city' in calls[0].rankContext,false);
  }
- assert.match(source,/const contextKey = JSON.stringify\(\[language, newsSourceScope, context.countryCode, city\?\.id \?\? null, newsPeriod, \[\.\.\.interests\]\.sort\(\)\]\);/u);
+ assert.match(source,/const contextKey = JSON.stringify\(\[language, newsSourceScope, context.countryCode, city\?\.id \?\? null, newsPeriod, homeDayWindow\?\.date \?\? null, \[\.\.\.interests\]\.sort\(\)\]\);/u);
  assert.doesNotMatch(source,/Selectia globala/u);assert.doesNotMatch(source,/Global selection/u);
 });
-
 
 test('all 17 categories and Other cycle from the first article without a six-report exemption or a page reset',()=>{
  const categories=[...NEWS_CATEGORIES.map(category=>category.id),'other'];
