@@ -1,15 +1,15 @@
 export const DATABASE_READINESS_VERSION = 'dlkt-info-database-readiness-2' as const;
-export const SCHEMA_MANIFEST_VERSION = 'dlkt-info-schema-manifest-9' as const;
+export const SCHEMA_MANIFEST_VERSION = 'dlkt-info-schema-manifest-10' as const;
 export const DATABASE_READINESS_RPC = 'dlkt_info_read_database_readiness' as const;
-export const DATABASE_READINESS_MIGRATION = '20261122211000_dlkt_info_country_editions' as const;
+export const DATABASE_READINESS_MIGRATION = '20261129214232_dlkt_info_news_history_storage' as const;
 // SHA-256 of UTF-8 serializeSchemaManifest(); object/array order is part of this versioned contract.
-export const EXPECTED_SCHEMA_FINGERPRINT = 'fc6df8a25190ef8c4b4f906873a3015b7aa805e21ce1a44f9117b8eefeed3b91' as const;
+export const EXPECTED_SCHEMA_FINGERPRINT = '602faa7fff15ce376eeab49f9fdaf5df23f3c909dd23bd238bf5bbf957fd9c58' as const;
 export const EXPECTED_SCHEMA_COUNTS = Object.freeze({
-  "relations": 33,
-  "functions": 67,
-  "publicFunctions": 30,
-  "privateFunctions": 37,
-  "rls": 21,
+  "relations": 37,
+  "functions": 84,
+  "publicFunctions": 34,
+  "privateFunctions": 50,
+  "rls": 25,
   "policies": 29,
   "triggers": 34
 } as const);
@@ -47,7 +47,11 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
     "public.dlkt_info_news_candidates",
     "dlkt_info_private.public_refresh_state",
     "dlkt_info_private.public_refresh_runs",
-    "dlkt_info_private.news_corpus_epochs"
+    "dlkt_info_private.news_corpus_epochs",
+    "dlkt_info_private.news_history_rights",
+    "dlkt_info_private.news_history_receipts",
+    "dlkt_info_private.news_history_latest",
+    "dlkt_info_private.news_history_worker_key"
   ],
   "functions": [
     "dlkt_info_private.append_event(uuid, uuid, text, text, text, jsonb)",
@@ -116,7 +120,24 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
     "dlkt_info_private.publish_news_corpus(bigint, bigint, timestamp with time zone)",
     "public.dlkt_info_stage_news_corpus(uuid, bigint, jsonb, text, jsonb)",
     "public.dlkt_info_read_news_corpus(bigint)",
-    "public.dlkt_info_find_news_corpus_article(text, text, text, bigint)"
+    "public.dlkt_info_find_news_corpus_article(text, text, text, bigint)",
+    "dlkt_info_private.history_canonical(jsonb)",
+    "dlkt_info_private.history_digest(jsonb)",
+    "dlkt_info_private.history_exact(jsonb, text[])",
+    "dlkt_info_private.history_stamp(text)",
+    "dlkt_info_private.history_purge()",
+    "dlkt_info_private.history_capture(jsonb)",
+    "dlkt_info_private.history_page(date, text, text, integer, timestamp with time zone, text)",
+    "dlkt_info_private.history_pending_epochs(integer)",
+    "dlkt_info_private.history_require_worker()",
+    "dlkt_info_private.history_worker_pending(integer)",
+    "dlkt_info_private.history_worker_epoch(bigint)",
+    "dlkt_info_private.history_worker_capture(jsonb)",
+    "dlkt_info_private.history_worker_purge()",
+    "public.dlkt_info_history_pending(integer)",
+    "public.dlkt_info_history_epoch(bigint)",
+    "public.dlkt_info_history_capture(jsonb)",
+    "public.dlkt_info_history_purge()"
   ],
   "publicFunctions": [
     "public.dlkt_info_claim_delivery_jobs(text, integer, timestamp with time zone, integer)",
@@ -148,7 +169,11 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
     "public.dlkt_info_fail_public_refresh(uuid, bigint, text)",
     "public.dlkt_info_stage_news_corpus(uuid, bigint, jsonb, text, jsonb)",
     "public.dlkt_info_read_news_corpus(bigint)",
-    "public.dlkt_info_find_news_corpus_article(text, text, text, bigint)"
+    "public.dlkt_info_find_news_corpus_article(text, text, text, bigint)",
+    "public.dlkt_info_history_pending(integer)",
+    "public.dlkt_info_history_epoch(bigint)",
+    "public.dlkt_info_history_capture(jsonb)",
+    "public.dlkt_info_history_purge()"
   ],
   "privateFunctions": [
     "dlkt_info_private.append_event(uuid, uuid, text, text, text, jsonb)",
@@ -187,7 +212,20 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
     "dlkt_info_private.news_local_anchors(text, text)",
     "dlkt_info_private.valid_news_local_article(jsonb, jsonb, timestamp with time zone)",
     "dlkt_info_private.valid_news_corpus(jsonb, timestamp with time zone)",
-    "dlkt_info_private.publish_news_corpus(bigint, bigint, timestamp with time zone)"
+    "dlkt_info_private.publish_news_corpus(bigint, bigint, timestamp with time zone)",
+    "dlkt_info_private.history_canonical(jsonb)",
+    "dlkt_info_private.history_digest(jsonb)",
+    "dlkt_info_private.history_exact(jsonb, text[])",
+    "dlkt_info_private.history_stamp(text)",
+    "dlkt_info_private.history_purge()",
+    "dlkt_info_private.history_capture(jsonb)",
+    "dlkt_info_private.history_page(date, text, text, integer, timestamp with time zone, text)",
+    "dlkt_info_private.history_pending_epochs(integer)",
+    "dlkt_info_private.history_require_worker()",
+    "dlkt_info_private.history_worker_pending(integer)",
+    "dlkt_info_private.history_worker_epoch(bigint)",
+    "dlkt_info_private.history_worker_capture(jsonb)",
+    "dlkt_info_private.history_worker_purge()"
   ],
   "rls": [
     "dlkt_info_private.internal_delta_jobs",
@@ -210,7 +248,11 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
     "public.dlkt_info_news_candidates",
     "dlkt_info_private.public_refresh_state",
     "dlkt_info_private.public_refresh_runs",
-    "dlkt_info_private.news_corpus_epochs"
+    "dlkt_info_private.news_corpus_epochs",
+    "dlkt_info_private.news_history_rights",
+    "dlkt_info_private.news_history_receipts",
+    "dlkt_info_private.news_history_latest",
+    "dlkt_info_private.news_history_worker_key"
   ],
   "policies": [
     "public.dlkt_info_briefing_cards.dlkt_info_briefing_cards_select_own:SELECT:authenticated",
@@ -291,7 +333,11 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
       "public.dlkt_info_fail_public_refresh(uuid, bigint, text)",
       "public.dlkt_info_stage_news_corpus(uuid, bigint, jsonb, text, jsonb)",
       "public.dlkt_info_read_news_corpus(bigint)",
-      "public.dlkt_info_find_news_corpus_article(text, text, text, bigint)"
+      "public.dlkt_info_find_news_corpus_article(text, text, text, bigint)",
+      "public.dlkt_info_history_pending(integer)",
+      "public.dlkt_info_history_epoch(bigint)",
+      "public.dlkt_info_history_capture(jsonb)",
+      "public.dlkt_info_history_purge()"
     ],
     "publicAuthenticated": [
       "public.dlkt_info_next_delivery_at(text, time without time zone, smallint[], timestamp with time zone)",
@@ -341,7 +387,12 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
       "public.dlkt_info_read_news_corpus(bigint)",
       "public.dlkt_info_find_news_corpus_article(text, text, text, bigint)"
     ],
-    "privateAnon": [],
+    "privateAnon": [
+      "dlkt_info_private.history_worker_pending(integer)",
+      "dlkt_info_private.history_worker_epoch(bigint)",
+      "dlkt_info_private.history_worker_capture(jsonb)",
+      "dlkt_info_private.history_worker_purge()"
+    ],
     "privateAuthenticated": [
       "dlkt_info_private.is_sha256(text)",
       "dlkt_info_private.is_valid_channels(text[])",
@@ -408,7 +459,11 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
       "public.dlkt_info_find_news_corpus_article(text, text, text, bigint)"
     ],
     "publicInvoker": [
-      "public.dlkt_info_next_delivery_at(text, time without time zone, smallint[], timestamp with time zone)"
+      "public.dlkt_info_next_delivery_at(text, time without time zone, smallint[], timestamp with time zone)",
+      "public.dlkt_info_history_pending(integer)",
+      "public.dlkt_info_history_epoch(bigint)",
+      "public.dlkt_info_history_capture(jsonb)",
+      "public.dlkt_info_history_purge()"
     ],
     "privateDefiner": [
       "dlkt_info_private.append_event(uuid, uuid, text, text, text, jsonb)",
@@ -419,7 +474,11 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
       "dlkt_info_private.set_card_owner()",
       "dlkt_info_private.set_receipt_owner()",
       "dlkt_info_private.set_run_owner()",
-      "dlkt_info_private.validate_briefing_target()"
+      "dlkt_info_private.validate_briefing_target()",
+      "dlkt_info_private.history_worker_pending(integer)",
+      "dlkt_info_private.history_worker_epoch(bigint)",
+      "dlkt_info_private.history_worker_capture(jsonb)",
+      "dlkt_info_private.history_worker_purge()"
     ],
     "privateInvoker": [
       "dlkt_info_private.clean_error_detail(text)",
@@ -449,7 +508,16 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
       "dlkt_info_private.news_local_anchors(text, text)",
       "dlkt_info_private.valid_news_local_article(jsonb, jsonb, timestamp with time zone)",
       "dlkt_info_private.valid_news_corpus(jsonb, timestamp with time zone)",
-      "dlkt_info_private.publish_news_corpus(bigint, bigint, timestamp with time zone)"
+      "dlkt_info_private.publish_news_corpus(bigint, bigint, timestamp with time zone)",
+      "dlkt_info_private.history_canonical(jsonb)",
+      "dlkt_info_private.history_digest(jsonb)",
+      "dlkt_info_private.history_exact(jsonb, text[])",
+      "dlkt_info_private.history_stamp(text)",
+      "dlkt_info_private.history_purge()",
+      "dlkt_info_private.history_capture(jsonb)",
+      "dlkt_info_private.history_page(date, text, text, integer, timestamp with time zone, text)",
+      "dlkt_info_private.history_pending_epochs(integer)",
+      "dlkt_info_private.history_require_worker()"
     ]
   },
   "schemaUsage": {
@@ -1692,6 +1760,59 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
       "arrayOrderHashed": true,
       "optionalForExistingRevisions": true
     }
+  },
+  "newsHistoryPermissions": {
+    "relations": [
+      "dlkt_info_private.news_history_rights",
+      "dlkt_info_private.news_history_receipts",
+      "dlkt_info_private.news_history_latest",
+      "dlkt_info_private.news_history_worker_key"
+    ],
+    "tableRoles": {
+      "PUBLIC": [],
+      "anon": [],
+      "authenticated": [],
+      "service_role": []
+    },
+    "policies": [],
+    "explicitColumnAcls": [],
+    "privateSchemaAnonUsage": false,
+    "publicInvoker": [
+      "public.dlkt_info_history_pending(integer)",
+      "public.dlkt_info_history_epoch(bigint)",
+      "public.dlkt_info_history_capture(jsonb)",
+      "public.dlkt_info_history_purge()"
+    ],
+    "privateDefiner": [
+      "dlkt_info_private.history_worker_pending(integer)",
+      "dlkt_info_private.history_worker_epoch(bigint)",
+      "dlkt_info_private.history_worker_capture(jsonb)",
+      "dlkt_info_private.history_worker_purge()"
+    ],
+    "privateInvoker": [
+      "dlkt_info_private.history_canonical(jsonb)",
+      "dlkt_info_private.history_digest(jsonb)",
+      "dlkt_info_private.history_exact(jsonb, text[])",
+      "dlkt_info_private.history_stamp(text)",
+      "dlkt_info_private.history_purge()",
+      "dlkt_info_private.history_capture(jsonb)",
+      "dlkt_info_private.history_page(date, text, text, integer, timestamp with time zone, text)",
+      "dlkt_info_private.history_pending_epochs(integer)",
+      "dlkt_info_private.history_require_worker()"
+    ],
+    "fixedFunctionSearchPath": "",
+    "machineHeader": "x-dlkt-news-history-write",
+    "enabledByDefault": false,
+    "sourceGrantsSeeded": false,
+    "workerKeysSeeded": false,
+    "maximumRecords": 45000,
+    "maximumReceipts": 8192,
+    "maximumBatchRecords": 5000,
+    "maximumBatchBytes": 16777216,
+    "maximumPageSize": 50,
+    "retentionHours": 216,
+    "completedCalendarDays": 7,
+    "liveCollectorLeaseIndependent": true
   }
 } as const);
 export function serializeSchemaManifest():string{return JSON.stringify({version:SCHEMA_MANIFEST_VERSION,manifest:EXPECTED_SCHEMA_MANIFEST});}
