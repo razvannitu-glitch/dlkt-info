@@ -5,16 +5,16 @@ import {validNewsCorpusEpoch} from './news-corpus-store.js';
 import {HistoryArchiveWorker,type HistoryArchivePort,type HistoryEpochReader,type HistoryWorkerReceipt} from './news-history-worker.js';
 import {HISTORY_RIGHTS_GRANTS,type HistoryCapture,type HistoryRightsGrant} from './news-history.js';
 
-/** Experimental transport for the exact isolated SQL contract. Not a route,
- * schedule, migration, or deployed capability. Only server-owned callers
+/** Server-only transport for the exact permanent archive SQL contract. Not a route,
+ * schedule or deployed capability. Only server-owned callers
  * may instantiate it. Activation is an explicit independent flag. */
 const KEY=/^[A-Za-z0-9_-]{43}$/u;
 const EPOCH=/^[1-9]\d{0,15}$/u;
 const MAX_REQUEST=16*1024*1024,MAX_EPOCH=NEWS_CORPUS_MAX_BYTES+262144;
 const IO_TIMEOUT=6_000;
 const RPC=Object.freeze({
- pending:'dlkt_info_history_pending_lab',epoch:'dlkt_info_history_epoch_lab',
- capture:'dlkt_info_history_capture_lab',purge:'dlkt_info_history_purge_lab',
+ pending:'dlkt_info_history_pending',epoch:'dlkt_info_history_epoch',
+ capture:'dlkt_info_history_capture',purge:'dlkt_info_history_purge',
 });
 type HistoryRpc=keyof typeof RPC;
 type Environment=Readonly<Record<string,string|undefined>>;

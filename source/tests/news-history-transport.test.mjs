@@ -35,20 +35,20 @@ test('only fixed RPCs use the dedicated key; original epoch and receipt are boun
   assert.equal(headers.get('authorization'),null);
   const name=url.pathname.split('/').at(-1),args=JSON.parse(init.body);calls.push({name,args});
   switch(name){
-   case 'dlkt_info_history_pending_lab':return json([reference]);
-   case 'dlkt_info_history_epoch_lab':return json(committed);
-   case 'dlkt_info_history_capture_lab':return json(ack(args.p_batch));
-   case 'dlkt_info_history_purge_lab':return json(2);
+   case 'dlkt_info_history_pending':return json([reference]);
+   case 'dlkt_info_history_epoch':return json(committed);
+   case 'dlkt_info_history_capture':return json(ack(args.p_batch));
+   case 'dlkt_info_history_purge':return json(2);
    default:assert.fail('unexpected RPC');
   }
  },()=>NOW);
  assert.ok(transport);
  const result=await runHistoryArchive(transport,[decision],()=>NOW);
  assert.equal(result.state,'completed');assert.equal(result.purged,2);assert.equal(result.worker.state,'processed');assert.equal(result.worker.admitted,1);
- assert.deepEqual(calls.map(x=>x.name),['dlkt_info_history_purge_lab','dlkt_info_history_pending_lab','dlkt_info_history_epoch_lab','dlkt_info_history_capture_lab']);
+ assert.deepEqual(calls.map(x=>x.name),['dlkt_info_history_purge','dlkt_info_history_pending','dlkt_info_history_epoch','dlkt_info_history_capture']);
  assert.deepEqual(calls[1].args,{p_limit:4});assert.deepEqual(calls[2].args,{p_epoch:4});assert.deepEqual(calls[3].args.p_batch,batch);
  const disabled=await runHistoryArchive(transport,[],()=>NOW);
- assert.deepEqual(disabled,{state:'disabled',reason:'rights'});assert.equal(calls.at(-1).name,'dlkt_info_history_purge_lab');
+ assert.deepEqual(disabled,{state:'disabled',reason:'rights'});assert.equal(calls.at(-1).name,'dlkt_info_history_purge');
 });
 test('malformed epochs, oversized/malformed replies and unexpected redirects fail without exposing upstream text',async()=>{
  for(const value of [null,{...committed,epoch:'5'},{...committed,digest:'f'.repeat(64)}]){

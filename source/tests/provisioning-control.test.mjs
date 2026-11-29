@@ -8,8 +8,8 @@ const URL = `https://${REF}.supabase.co`;
 const KEY = `sb_publishable_${'a'.repeat(32)}`;
 const INSTANCE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const OTHER_INSTANCE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-const FINGERPRINT = 'fc6df8a25190ef8c4b4f906873a3015b7aa805e21ce1a44f9117b8eefeed3b91';
-const READINESS_MIGRATION = '20261122211000_dlkt_info_country_editions';
+const FINGERPRINT = '602faa7fff15ce376eeab49f9fdaf5df23f3c909dd23bd238bf5bbf957fd9c58';
+const READINESS_MIGRATION = '20261129214232_dlkt_info_news_history_storage';
 const RECEIPT = createHash('sha256').update(`${INSTANCE}:${FINGERPRINT}:${READINESS_MIGRATION}`).digest('hex');
 const READY_ENV = Object.freeze({
   DLKT_INFO_SUPABASE_PROJECT_REF: REF,
@@ -36,9 +36,9 @@ const IDENTITY = Object.freeze({
   publicCardsEnabled: false,
 });
 const COUNTS = Object.freeze({
-  relationsExpected: 33, relationsPresent: 33, relationsTotal: 33,
-  functionsExpected: 67, functionsPresent: 67, functionsTotal: 67,
-  rlsExpected: 21, rlsPresent: 21, rlsTotal: 21,
+  relationsExpected: 37, relationsPresent: 37, relationsTotal: 37,
+  functionsExpected: 84, functionsPresent: 84, functionsTotal: 84,
+  rlsExpected: 25, rlsPresent: 25, rlsTotal: 25,
   policiesExpected: 29, policiesPresent: 29, policiesTotal: 29,
   triggersExpected: 34, triggersPresent: 34, triggersTotal: 34,
 });
@@ -104,14 +104,14 @@ function attestationFetch(calls, identity = IDENTITY, readiness = READINESS) {
   };
 }
 
-test('manifest v6 fingerprint is reproducible from its exact versioned serialization', async () => {
+test('manifest v10 fingerprint is reproducible from its exact versioned serialization', async () => {
   const {
     DATABASE_READINESS_VERSION, DATABASE_READINESS_MIGRATION, SCHEMA_MANIFEST_VERSION,
     EXPECTED_SCHEMA_MANIFEST, EXPECTED_SCHEMA_FINGERPRINT, serializeSchemaManifest,
   } = await import('../.build/src/provisioning/readiness-manifest.js');
   assert.equal(DATABASE_READINESS_VERSION, 'dlkt-info-database-readiness-2');
   assert.equal(DATABASE_READINESS_MIGRATION, READINESS_MIGRATION);
-  assert.equal(SCHEMA_MANIFEST_VERSION, 'dlkt-info-schema-manifest-9');
+  assert.equal(SCHEMA_MANIFEST_VERSION, 'dlkt-info-schema-manifest-10');
   const bytes = JSON.stringify({ version: SCHEMA_MANIFEST_VERSION, manifest: EXPECTED_SCHEMA_MANIFEST });
   assert.equal(serializeSchemaManifest(), bytes);
   assert.equal(createHash('sha256').update(bytes, 'utf8').digest('hex'), FINGERPRINT);

@@ -6,8 +6,8 @@ import { PGlite } from '@electric-sql/pglite';
 import {NEWS_DISCOVERY_INDEXES,NEWS_PUBLISHERS} from '../../.build/src/iceo/news-sources.js';
 import {NewsDiagnosticsBuilder,validNewsDiagnostics} from '../../.build/src/iceo/news-diagnostics.js';
 
-const FINGERPRINT = 'fc6df8a25190ef8c4b4f906873a3015b7aa805e21ce1a44f9117b8eefeed3b91';
-const REVISION = '20261122211000_dlkt_info_country_editions';
+const FINGERPRINT = '602faa7fff15ce376eeab49f9fdaf5df23f3c909dd23bd238bf5bbf957fd9c58';
+const REVISION = '20261129214232_dlkt_info_news_history_storage';
 const REPAIR_REVISION = '20261119142617_dlkt_info_public_acl_attestation';
 let db;
 let beforeRepair;
@@ -84,9 +84,9 @@ test('healthy database returns exact attestation and activation receipt', async 
   assert.equal(value.activationReceipt, createHash('sha256').update(`${value.instanceId}:${FINGERPRINT}:${REVISION}`).digest('hex'));
   assert.equal(Object.values(value.checks).every(Boolean), true);
   assert.deepEqual(value.counts, {
-    relationsExpected: 33, relationsPresent: 33, relationsTotal: 33,
-    functionsExpected: 67, functionsPresent: 67, functionsTotal: 67,
-    rlsExpected: 21, rlsPresent: 21, rlsTotal: 21,
+    relationsExpected: 37, relationsPresent: 37, relationsTotal: 37,
+    functionsExpected: 84, functionsPresent: 84, functionsTotal: 84,
+    rlsExpected: 25, rlsPresent: 25, rlsTotal: 25,
     policiesExpected: 29, policiesPresent: 29, policiesTotal: 29,
     triggersExpected: 34, triggersPresent: 34, triggersTotal: 34,
   });
@@ -284,4 +284,16 @@ test('readiness timeout is function-local and does not weaken the existing schem
   assert.equal(proof.schemaFingerprint,FINGERPRINT);
   assert.equal(proof.schemaRevision,REVISION);
   assert.equal(Object.values(proof.checks).every(Boolean),true);
+});
+
+
+test('historical archive readiness denies privilege and security drift for permanent tables and wrappers', async () => {
+  await drift('grant select on dlkt_info_private.news_history_latest to service_role','privateTables');
+  await drift('grant select (source_url) on dlkt_info_private.news_history_latest to authenticated','privateTables');
+  await drift('alter table dlkt_info_private.news_history_rights disable row level security','rls');
+  await drift('grant execute on function public.dlkt_info_history_pending(integer) to authenticated','publicRpcPermissions');
+  await drift('grant execute on function dlkt_info_private.history_capture(jsonb) to anon','privateFunctionPermissions');
+  await drift('revoke execute on function dlkt_info_private.history_worker_pending(integer) from anon','privateFunctionPermissions');
+  await drift('alter function dlkt_info_private.history_worker_capture(jsonb) security invoker','securityDefiner');
+  await drift("alter function dlkt_info_private.history_worker_pending(integer) set search_path='public'","searchPath");
 });
