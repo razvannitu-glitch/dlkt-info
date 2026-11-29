@@ -56,7 +56,7 @@ export function createHistoryTransport(environment:Environment,fetcher:Persisten
  if(environment.DLKT_INFO_NEWS_HISTORY_ENABLED!=='1'||configuration.state!=='ready'||!configuration.foundationReady
   ||typeof key!=='string'||!KEY.test(key)||key===environment.DLKT_INFO_SHARE_ARCHIVE_WRITE_KEY||key===environment.CRON_SECRET
   ||key===configuration.publishableKey)return null;
- const base=new URL('/rest/v1/rpc/',configuration.url),publishable=configuration.publishableKey;
+ const base=new URL('/rest/v1/rpc/',configuration.url),publishable=configuration.publishableKey,workerKey:string=key;
  async function call(operation:HistoryRpc,args:Readonly<Record<string,unknown>>,limit:number,parent:AbortSignal):Promise<unknown>{
   if(parent.aborted)return unavailable();
   const body=JSON.stringify(args);if(Buffer.byteLength(body,'utf8')>MAX_REQUEST)return invalid();
@@ -74,7 +74,7 @@ export function createHistoryTransport(environment:Environment,fetcher:Persisten
     if(controller.signal.aborted)return unavailable();
     const response=await fetcher(new URL(RPC[operation],base),{
      method:'POST',credentials:'omit',cache:'no-store',redirect:'error',signal:controller.signal,
-     headers:{apikey:publishable,Accept:'application/json','Content-Type':'application/json','x-dlkt-news-history-write':key},body,
+     headers:{apikey:publishable,Accept:'application/json','Content-Type':'application/json','x-dlkt-news-history-write':workerKey},body,
     });
     return boundedJson(response,limit,controller.signal);
    };
