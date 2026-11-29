@@ -89,7 +89,7 @@ let newsMasonry = null;
 const newsContinuation = new NewsContinuation(fetch, Date.now, () => queueMicrotask(renderDiscovery));
 let restartNewsEdition = false;
 let newsFilter = 'all', stopNewsObserver = () => { };
-// The homepage is a calendar-day edition; older reports require an explicit Recent choice.
+// The public homepage is a strict calendar-day edition. Historical day selection requires a separate verified archive.
 let newsPeriod = 'today';
 let homeDayWindow = null;
 let newsSourceScope = 'all';
@@ -1323,7 +1323,7 @@ function renderDiscovery() {
     periodPicker.value = newsPeriod;
     required('#home-news-options-label').textContent = tr('homeFilters');
     required('#home-news-options-period').textContent = (newsPeriod === 'today' ? todayOption : recentOption)?.textContent ?? '';
-    const day = server.page?.day, dayNote = required('#home-news-day');
+    const day = homeDayWindow ?? server.page?.day, dayNote = required('#home-news-day');
     dayNote.textContent = day
         ? new Intl.DateTimeFormat(language, { day: 'numeric', month: 'long', year: 'numeric', timeZone: day.timeZone }).format(new Date(day.start)) + ' · ' + day.timeZone
         : newsPeriod === 'recent' ? (tr('homeRecentReports')) : '';
@@ -1352,13 +1352,19 @@ function renderDiscovery() {
     host.dataset.editionState = editionState;
     host.dataset.dailyCoverage = 'connected-sources';
     const inlinePage = server.page;
-    const inlineContext = inlinePage ? JSON.stringify([inlinePage.language, inlinePage.sourceScope ?? 'edition', inlinePage.cityId, inlinePage.countryCode, inlinePage.filter, inlinePage.period]) : '';
+    // An editorial review date is not a publication date. Only explicitly published
+    // knowledge from the selected calendar day may join the Today edition.
+    const knowledgeDay = inlinePage?.period === 'today' ? inlinePage.day : null;
+    const inlineCatalog = inlinePage?.period === 'today'
+        ? (knowledgeDay === null ? [] : KNOWLEDGE_CARDS.filter(card => card.publishAt !== undefined && newsPublishedInDay(card.publishAt, knowledgeDay)))
+        : KNOWLEDGE_CARDS;
+    const inlineContext = inlinePage ? JSON.stringify([inlinePage.language, inlinePage.sourceScope ?? 'edition', inlinePage.cityId, inlinePage.countryCode, inlinePage.filter, inlinePage.period, inlinePage.day?.date ?? null, inlinePage.day?.timeZone ?? null]) : '';
     if (inlineContext !== inlineKnowledgeContext) {
         inlineKnowledgeContext = inlineContext;
-        inlineKnowledgeSelection = inlinePage ? selectInlineKnowledge(KNOWLEDGE_CARDS.filter(card => !inlineKnowledgeSeen.has(card.id)), { cityId: inlinePage.cityId, countryCode: inlinePage.countryCode, timeZone: inlinePage.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, now, inlinePage.epoch + ':' + inlinePage.revision) : [];
+        inlineKnowledgeSelection = inlinePage ? selectInlineKnowledge(inlineCatalog.filter(card => !inlineKnowledgeSeen.has(card.id)), { cityId: inlinePage.cityId, countryCode: inlinePage.countryCode, timeZone: inlinePage.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, now, inlinePage.epoch + ':' + inlinePage.revision) : [];
     }
     else if (inlinePage) {
-        inlineKnowledgeSelection = appendEligibleKnowledge(inlineKnowledgeSelection, KNOWLEDGE_CARDS, { cityId: inlinePage.cityId, countryCode: inlinePage.countryCode, timeZone: inlinePage.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, now, inlinePage.epoch + ':' + inlinePage.revision, inlineKnowledgeSeen);
+        inlineKnowledgeSelection = appendEligibleKnowledge(inlineKnowledgeSelection, inlineCatalog, { cityId: inlinePage.cityId, countryCode: inlinePage.countryCode, timeZone: inlinePage.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, now, inlinePage.epoch + ':' + inlinePage.revision, inlineKnowledgeSeen);
     }
     if (server.retainedCount > 0)
         host.append(make('p', 'discovery-section-label privacy-note', tr('homeRetainedReading', { count: server.retainedCount })));
@@ -1438,9 +1444,9 @@ function renderDiscovery() {
         if (editionState === 'unavailable')
             copy = tr('storiesUnavailable');
         else if (countryProfile?.state === 'unconnected')
-            copy = tr('homeNationalNotConnectedHint', { country: countryLabel(countryProfile.countryCode, countryProfile.countryName), language: languageLabel(language), recent: tr('homeRecentPeriod') });
+            copy = tr('homeNationalNotConnectedHint', { country: countryLabel(countryProfile.countryCode, countryProfile.countryName), language: languageLabel(language) });
         else if (newsPeriod === 'today')
-            copy = tr(newsSourceScope === 'all' ? 'homeEmptyTodayAll' : 'homeEmptyTodayEdition', { recent: tr('homeRecentPeriod') });
+            copy = [tr(newsSourceScope === 'all' ? 'homeEmptyTodayAll' : 'homeEmptyTodayEdition'), tr('partialCoverage')].join(' ');
         else
             copy = tr(newsSourceScope === 'all' ? 'homeEmptyRecentAll' : 'homeEmptyRecentEdition');
         const message = make('p', 'discovery-section-label privacy-note', copy);
@@ -1687,7 +1693,7 @@ required('#discovery').addEventListener('change', event => {
         return;
     if (event.target.id === 'home-news-period') {
         const value = event.target.value;
-        if (value !== 'today' && value !== 'recent')
+        if (value !== 'today')
             return;
         newsPeriod = value;
         renderDiscovery();

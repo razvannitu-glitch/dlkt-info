@@ -23,13 +23,13 @@ function context(locale){
 test('compiled empty-state renderer distinguishes time, source scope, disconnected country and outage in all locales',()=>{
  const source=block("if (!visible.length && loadingPhase === 'hidden')","const streamEnd =");
  for(const {code} of LOCALES){
-  const recent=t(code,'homeRecentPeriod'),profile={state:'unconnected',countryCode:'JP',countryName:'Japan'};
+  const profile={state:'unconnected',countryCode:'JP',countryName:'Japan'};
   const scenarios=[
-   {period:'today',scope:'all',key:'homeEmptyTodayAll',params:{recent}},
-   {period:'today',scope:'edition',key:'homeEmptyTodayEdition',params:{recent}},
+   {period:'today',scope:'all',key:'homeEmptyTodayAll',coverage:true},
+   {period:'today',scope:'edition',key:'homeEmptyTodayEdition',coverage:true},
    {period:'recent',scope:'all',key:'homeEmptyRecentAll'},
    {period:'recent',scope:'edition',key:'homeEmptyRecentEdition'},
-   {period:'today',scope:'edition',countryProfile:profile,key:'homeNationalNotConnectedHint',params:{country:'日本',language:'日本語',recent}},
+   {period:'today',scope:'edition',countryProfile:profile,key:'homeNationalNotConnectedHint',params:{country:'日本',language:'日本語'}},
    {period:'recent',scope:'edition',countryProfile:profile,state:'unavailable',key:'storiesUnavailable'},
   ];
   for(const s of scenarios){
@@ -37,7 +37,7 @@ test('compiled empty-state renderer distinguishes time, source scope, disconnect
    runInNewContext(source,env);
    assert.equal(env.host.childNodes.length,1,code);
    assert.equal(env.host.childNodes[0].id,'home-edition-'+env.editionState);
-   assert.equal(env.host.childNodes[0].textContent,t(code,s.key,s.params),code+':'+s.key);
+   assert.equal(env.host.childNodes[0].textContent,t(code,s.key,s.params)+(s.coverage?' '+t(code,'partialCoverage'):''),code+':'+s.key);
   }
   for(const [visible,loadingPhase] of [[[{key:'article'}],'hidden'],[[],'initial'],[[],'slow'],[[],'error']]){
    const env={...context(code),visible,loadingPhase,editionState:'empty',newsPeriod:'recent',newsSourceScope:'all',countryProfile:null};

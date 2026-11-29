@@ -166,3 +166,12 @@ test('the individual topic forms expose each of the twenty stable category IDs o
     assert.equal(values.length,20);assert.deepEqual(new Set(values),new Set(PUBLIC_TOPICS.filter(topic=>topic!=='other')));
   }
 });
+
+
+test('homepage has only the exact Today calendar choice until a verified date archive exists',()=>{
+ const html=readFileSync('public/iceo.html','utf8'),source=readFileSync('src/iceo/browser.ts','utf8');
+ const selector=html.match(/<select id="home-news-period"[^>]*>([^]*?)<\/select>/u);
+ assert.ok(selector);assert.deepEqual([...selector[1].matchAll(/<option value="([^"]+)"/gu)].map(match=>match[1]),['today']);
+ assert.match(source,/const value=event.target.value;if\(value!=='today'\)return;/u);
+ assert.match(source,/const day=homeDayWindow\?\?server.page\?\.day/u);
+});

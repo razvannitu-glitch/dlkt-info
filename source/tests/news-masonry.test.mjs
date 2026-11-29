@@ -7,6 +7,7 @@ import {NewsMasonry,newsMasonryPositions} from '../.build/src/iceo/news-masonry.
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
 import {newsReadingUpdatesNode} from '../.build/src/iceo/news-story-browser.js';
 import {selectInlineKnowledge,interleaveKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent} from '../.build/src/iceo/knowledge-stream.js';
+import {newsPublishedInDay} from '../.build/src/iceo/news-day.js';
 import {newsOriginalLanguage} from '../.build/src/iceo/news-page-contracts.js';
 import {t as translateMessage} from '../.build/src/i18n/locale.js';
 
@@ -187,14 +188,14 @@ test('compiled inline rendering preserves 11-plus-1 cadence, append prefixes and
    return {fixtureKind:'news',card,dataset:{},querySelector:selector=>selector==='h3'?heading:selector==='.card-topic'?topic:selector==='.card-content > .source-link'?link:selector==='.evidence > summary'?details:null};
   }
   const context={
-   server:{retainedCount:0,page:{epoch:17,revision:9,startedAt:new Date(now).toISOString(),language:'en',sourceScope:'all',cityId:'683506',countryCode:'RO',filter:'all',period:'today',day:{date:'2026-11-23'}}},
+   server:{retainedCount:0,page:{epoch:17,revision:9,startedAt:new Date(now).toISOString(),language:'en',sourceScope:'all',cityId:'683506',countryCode:'RO',filter:'all',period:'recent',day:null}},
    now,language:'en',newsSourceScope:'all',topCount:80,readingTotal:80,visible:[],host,document:{body:{dataset:{}}},
    contextualCity:{id:'683506',name:'Bucharest',countryCode:'RO'},inlineKnowledgeSeen:new Set(),inlineKnowledgeContext:'',inlineKnowledgeSelection:[],
    pageItemByKey:new Map(originals.map(item=>[item.key,{kind:item.kind,key:item.key,category:item.category,card:originalCard(item)}])),
    newsContinuation:{editionFor:key=>{assert.ok(context.pageItemByKey.has(key));return context.server.page;},updatesFor:key=>{assert.ok(context.pageItemByKey.has(key));return [];},currentSourcesFor:key=>{assert.ok(context.pageItemByKey.has(key));return null;}},
    newsReadingUpdatesNode,
    newsStorySourcesNode(){throw Error('Ungrouped originals must not create a source-group disclosure');},
-   KNOWLEDGE_CARDS:catalog,selectInlineKnowledge,interleaveKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent,historyWrites:0,
+   KNOWLEDGE_CARDS:catalog,selectInlineKnowledge,interleaveKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent,newsPublishedInDay,historyWrites:0,
    writeKnowledgeSeen:seen=>{assert.ok(seen instanceof Set);context.historyWrites++;return true;},
    knowledgeCardNode:(card,scope)=>({fixtureKind:'knowledge',card,scope,dataset:{}}),
    cardNode:view=>newsNode(view.card),localCardNode:card=>newsNode(card),
@@ -243,5 +244,19 @@ test('compiled inline rendering preserves 11-plus-1 cadence, append prefixes and
  assert.deepEqual(shown.map(node=>afterExpiry.indexOf(node)+1),[23,35,47],
   'an expired fact is not replaced early; later facts keep their eleven-story slots');
  assert.equal(expiring.context.inlineKnowledgeSeen.has(firstId),false);assert.equal(expiring.context.inlineKnowledgeSeen.has(slots[1].card.id),false);assert.equal(expiring.context.historyWrites,0);
+ // The existing cadence remains available to a non-calendar reader. Today
+ // admits only explicit editorial publication timestamps, never review dates.
+ const editorial=selected.filter(item=>item.card.geography===undefined&&item.card.format!=='on-this-day'&&item.card.publishAt===undefined).slice(0,3).map(item=>item.card);
+ assert.equal(editorial.length,3,'controlled legacy editorial fixtures');
+ const day={date:'2026-11-23',timeZone:'UTC',start:'2026-11-23T00:00:00.000Z',end:'2026-11-24T00:00:00.000Z'};
+ const todayCards=editorial.map((card,index)=>({...card,reviewedAt:'2026-11-21T00:00:00.000Z',reviewBy:'2026-11-25T00:00:00.000Z',...(index===0?{publishAt:'2026-11-23T09:00:00.000Z'}:index===1?{publishAt:'2026-11-22T23:59:59.000Z'}:{})}));
+ const strict=harness(todayCards);
+ strict.context.server.page={...strict.context.server.page,period:'today',day};
+ const strictNodes=strict.render(44);
+ assert.deepEqual(facts(strictNodes).map(node=>node.card.id),[todayCards[0].id],'only explicitly published Today content is interleaved');
+ assert.equal(strict.context.inlineKnowledgeSelection.length,1);
+ strict.context.now=Date.parse('2026-11-24T00:00:01.000Z');
+ strict.context.server.page={...strict.context.server.page,day:{date:'2026-11-24',timeZone:'UTC',start:'2026-11-24T00:00:00.000Z',end:'2026-11-25T00:00:00.000Z'}};
+ assert.equal(facts(strict.render(44)).length,0,'prior-day editorial slots reset at local midnight');
  assert.equal(JSON.stringify(originals),originalsBefore);
 });
