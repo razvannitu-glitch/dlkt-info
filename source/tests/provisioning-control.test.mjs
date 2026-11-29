@@ -274,3 +274,21 @@ test('Auth and Persistence reject a different or unready database before user-da
   assert.equal(persistenceResponse.json().reason, 'DLKT_INFO_DATABASE_NOT_READY');
   assert.equal(persistenceCalls.length, 2);
 });
+
+
+test('temporary v9 schema bridge validates only the exact old attestation while archive is disabled',async()=>{
+ const {readDatabaseReadiness,projectProvisioningControl}=await import('../.build/src/provisioning/index.js');
+ const prior={...READINESS,schemaRevision:'20261122211000_dlkt_info_country_editions',schemaFingerprint:'fc6df8a25190ef8c4b4f906873a3015b7aa805e21ce1a44f9117b8eefeed3b91',counts:{...COUNTS,relationsExpected:33,relationsPresent:33,relationsTotal:33,functionsExpected:67,functionsPresent:67,functionsTotal:67,rlsExpected:21,rlsPresent:21,rlsTotal:21}};
+ prior.activationReceipt=createHash('sha256').update(`${INSTANCE}:${prior.schemaFingerprint}:${prior.schemaRevision}`).digest('hex');
+ assert.throws(()=>readDatabaseReadiness(prior),/DATABASE_READINESS_INVALID/u);
+ assert.deepEqual(readDatabaseReadiness(prior,true),prior);
+ const bridge={...READY_ENV,DLKT_INFO_SCHEMA_TRANSITION_V9:'1'};
+ const project=(env,readiness=prior)=>projectProvisioningControl({environment:env,fetch:attestationFetch([],IDENTITY,readiness)});
+ const result=await project(bridge);assert.equal(result.schemaVerified,true);assert.equal(result.schemaFingerprint,prior.schemaFingerprint);assert.equal(result.capabilities.auth,true);
+ assert.equal((await project(READY_ENV)).schemaVerified,false);
+ assert.equal((await project({...bridge,DLKT_INFO_NEWS_HISTORY_ENABLED:'1'})).schemaVerified,false);
+ assert.equal((await project({...bridge,DLKT_INFO_NEWS_HISTORY_WRITE_KEY:'x'.repeat(43)})).schemaVerified,false);
+ for(const value of [{...prior,schemaRevision:READINESS_MIGRATION},{...prior,counts:{...prior.counts,relationsTotal:34}},{...prior,checks:{...CHECKS,privateTables:false}},{...prior,activationReceipt:'a'.repeat(64)}])assert.equal((await project(bridge,value)).schemaVerified,false);
+ assert.equal((await project(bridge,READINESS)).schemaVerified,true);
+ assert.equal((await project(READY_ENV,READINESS)).schemaVerified,true);
+});

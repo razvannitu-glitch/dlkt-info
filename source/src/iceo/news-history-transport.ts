@@ -53,7 +53,7 @@ async function boundedJson(response:Response,limit:number,signal:AbortSignal):Pr
  * input. Each operation is single-attempt, bounded, abortable, and fail-closed. */
 export function createHistoryTransport(environment:Environment,fetcher:PersistenceFetch=fetch,clock:()=>number=Date.now):HistoryTransport|null{
  const configuration=readPersistenceConfiguration(environment),key=environment.DLKT_INFO_NEWS_HISTORY_WRITE_KEY;
- if(environment.DLKT_INFO_NEWS_HISTORY_ENABLED!=='1'||configuration.state!=='ready'||!configuration.foundationReady
+ if(environment.DLKT_INFO_NEWS_HISTORY_ENABLED!=='1'||environment.DLKT_INFO_SCHEMA_TRANSITION_V9==='1'||configuration.state!=='ready'||!configuration.foundationReady
   ||typeof key!=='string'||!KEY.test(key)||key===environment.DLKT_INFO_SHARE_ARCHIVE_WRITE_KEY||key===environment.CRON_SECRET
   ||key===configuration.publishableKey)return null;
  const base=new URL('/rest/v1/rpc/',configuration.url),publishable=configuration.publishableKey,workerKey:string=key;

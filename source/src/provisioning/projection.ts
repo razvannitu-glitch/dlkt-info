@@ -9,7 +9,7 @@ import {
   type ProvisioningIdentityState,
   type ProvisioningProjection,
 } from './contracts.js';
-import { DATABASE_READINESS_MIGRATION, EXPECTED_SCHEMA_FINGERPRINT } from './readiness-manifest.js';
+import {schemaTransitionEnabled,type SupportedSchemaFingerprint} from './schema-transition.js';
 import { readExpectedInstanceId } from './guards.js';
 import { SupabaseProvisioningTransport } from './transport.js';
 
@@ -29,7 +29,7 @@ function projection(
   instanceBound: boolean,
   identityState: ProvisioningIdentityState,
   readinessState: DatabaseReadinessState,
-  schemaFingerprint: typeof EXPECTED_SCHEMA_FINGERPRINT | null,
+  schemaFingerprint: SupportedSchemaFingerprint | null,
   activationReceipt: string | null,
   capabilities: ProvisioningCapabilities,
   blocker: string | null,
@@ -91,7 +91,7 @@ export async function projectProvisioningControl(dependencies: ProvisioningDepen
     return projection('ready', true, false, 'unverified', 'unverified', null, null, emptyCapabilities(), 'DLKT_INFO_DATABASE_INSTANCE_BINDING_REQUIRED');
   }
 
-  const transport = new SupabaseProvisioningTransport(configuration, dependencies.fetch ?? fetch);
+  const transport = new SupabaseProvisioningTransport(configuration, dependencies.fetch ?? fetch, schemaTransitionEnabled(environment));
   let identity;
   try { identity = await transport.readIdentity(); } catch (error) {
     const failure = failureCode(error, 'identity');
@@ -113,7 +113,7 @@ export async function projectProvisioningControl(dependencies: ProvisioningDepen
     return projection('ready', true, true, 'verified', 'unverified', readiness.schemaFingerprint, null, emptyCapabilities(), 'DLKT_INFO_DATABASE_NOT_READY');
   }
   const expectedReceipt = createHash('sha256')
-    .update(`${expectedInstanceId}:${EXPECTED_SCHEMA_FINGERPRINT}:${DATABASE_READINESS_MIGRATION}`)
+    .update(`${expectedInstanceId}:${readiness.schemaFingerprint}:${readiness.schemaRevision}`)
     .digest('hex');
   if (readiness.activationReceipt !== expectedReceipt) {
     return projection('ready', true, true, 'verified', 'invalid', readiness.schemaFingerprint, null, emptyCapabilities(), 'DLKT_INFO_DATABASE_ACTIVATION_RECEIPT_INVALID');

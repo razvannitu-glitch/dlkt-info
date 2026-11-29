@@ -18,7 +18,7 @@ const ack=value=>({epoch:value.epoch,revision:value.revision,epochDigest:value.e
 test('archive transport is disabled unless independent explicit configuration is valid',async()=>{
  const fetcher=()=>assert.fail('disabled configuration must not issue any request');
  for(const patch of [{DLKT_INFO_NEWS_HISTORY_ENABLED:undefined},{DLKT_INFO_NEWS_HISTORY_ENABLED:'0'},{DLKT_INFO_NEWS_HISTORY_ENABLED:'true'},
-  {DLKT_INFO_NEWS_HISTORY_WRITE_KEY:undefined},{DLKT_INFO_NEWS_HISTORY_WRITE_KEY:collectorKey},{CRON_SECRET:workerKey},
+  {DLKT_INFO_SCHEMA_TRANSITION_V9:'1'},{DLKT_INFO_NEWS_HISTORY_WRITE_KEY:undefined},{DLKT_INFO_NEWS_HISTORY_WRITE_KEY:collectorKey},{CRON_SECRET:workerKey},
   {DLKT_INFO_DATA_FOUNDATION_READY:'0'},{DLKT_INFO_SUPABASE_URL:'https://attacker.invalid'},{DLKT_INFO_NEWS_HISTORY_WRITE_KEY:'bad'}]){
   assert.equal(createHistoryTransport({...environment,...patch},fetcher,()=>NOW),null);
  }

@@ -139,3 +139,18 @@ test('all configured production functions have exact source entry points before 
     assert.ok(readFileSync(new URL('source/'+path, root), 'utf8').length > 0);
   }
 });
+
+
+test('production build transition allows only exact v9 predecessor of the v10 release',()=>{
+ const instance='fixture-database-instance';
+ const manifest={expectedSchemaFingerprint:'602faa7fff15ce376eeab49f9fdaf5df23f3c909dd23bd238bf5bbf957fd9c58',databaseReadinessMigration:'20261129214232_dlkt_info_news_history_storage'};
+ const prior={ready:true,instanceId:instance,version:'dlkt-info-database-readiness-2',schemaFingerprint:'fc6df8a25190ef8c4b4f906873a3015b7aa805e21ce1a44f9117b8eefeed3b91',schemaRevision:'20261122211000_dlkt_info_country_editions',automaticExecution:false,publicCardsEnabled:false,
+  counts:Object.fromEntries(Object.entries({relations:33,functions:67,rls:21,policies:29,triggers:34}).flatMap(([name,value])=>['Expected','Present','Total'].map(suffix=>[name+suffix,value]))),
+  checks:Object.fromEntries(['rls','identity','policies','triggers','functions','relations','searchPath','privateSchema','privateTables','securityDefiner','noUnexpectedObjects','publicRpcPermissions','publicDataPermissions','privateFunctionPermissions'].map(key=>[key,true]))};
+ prior.activationReceipt=sha256(`${instance}:${prior.schemaFingerprint}:${prior.schemaRevision}`);
+ assert.throws(()=>verifyDatabaseReadiness(prior,manifest,instance),/BUILD_DATABASE_ATTESTATION_MISMATCH/);
+ assert.doesNotThrow(()=>verifyDatabaseReadiness(prior,manifest,instance,true));
+ for(const change of [{counts:{...prior.counts,relationsTotal:34}},{schemaRevision:manifest.databaseReadinessMigration},{checks:{...prior.checks,privateTables:false}},{instanceId:'other'},{automaticExecution:true}])assert.throws(()=>verifyDatabaseReadiness({...prior,...change},manifest,instance,true),/BUILD_DATABASE_ATTESTATION_MISMATCH/);
+ assert.throws(()=>verifyDatabaseReadiness({...prior,activationReceipt:'a'.repeat(64)},manifest,instance,true),/BUILD_DATABASE_RECEIPT/);
+ assert.throws(()=>verifyDatabaseReadiness(prior,{...manifest,expectedSchemaFingerprint:'b'.repeat(64)},instance,true),/BUILD_DATABASE_ATTESTATION_MISMATCH/);
+});
