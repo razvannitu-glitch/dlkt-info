@@ -1667,6 +1667,10 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
    retryHidden:document.querySelector('#discovery-loading-retry')?.hidden,
    personaliseHidden:document.querySelector('#discovery-loading-personalise')?.hidden,
    statusHidden:document.querySelector('#discovery-status')?.classList.contains('sr-only'),
+   statusRole:document.querySelector('#discovery-status')?.getAttribute('role'),
+   statusLive:document.querySelector('#discovery-status')?.getAttribute('aria-live'),
+   statusElementHidden:document.querySelector('#discovery-status')?.hidden,
+   statusAriaHidden:document.querySelector('#discovery-status')?.getAttribute('aria-hidden'),
    active:document.activeElement?.id,documentWidth:document.documentElement.scrollWidth,
    cards:document.querySelectorAll('#discovery-cards article[data-news-stream-key]').length,
    boxes:ids.map(id=>document.getElementById(id)).filter(node=>node&&node.getClientRects().length>0).map(node=>{
@@ -1684,12 +1688,17 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   }
   throw Error('DLKT_LOADING_PHASE_TIMEOUT_'+JSON.stringify({locale,phase,state}));
  }
+ function expectStatus(state){
+  assert.equal(state.statusHidden,true,'the existing compact status stays visually hidden');
+  assert.equal(state.statusRole,'status');assert.equal(state.statusLive,'polite');
+  assert.equal(state.statusElementHidden,false);assert.notEqual(state.statusAriaHidden,'true');
+ }
  function expect(state,locale,phase){
   assert.equal(state.hidden,false);
   assert.deepEqual(state.copy,phaseKeys[phase].map(key=>t(locale,key)));
   assert.equal(state.retryHidden,phase!=='error');
   assert.equal(state.personaliseHidden,phase==='error');
-  assert.equal(state.statusHidden,true);
+  expectStatus(state);
   assert.ok(state.documentWidth<=392,'localized loading does not overflow the mobile viewport');
   for(const box of state.boxes){
    assert.ok(box.left>=-1&&box.right<=391,'loading content remains inside the viewport: '+JSON.stringify(box));
@@ -1737,7 +1746,9 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   assert.ok(fixture.loading.requests>requestsBefore,'the real retry starts a new request');
   fixture.loading.set('ready');
   const completed=await wait('ar','hidden');
-  assert.equal(completed.hidden,true);assert.equal(completed.statusHidden,false);
+  assert.equal(completed.hidden,true);expectStatus(completed);
+  assert.ok(completed.copy[2]?.includes(t('ar','partialCoverage')),'successful acquisition announces the edition status and its source-coverage boundary');
+  assert.notEqual(completed.copy[2],t('ar','homeLoadingAnnouncement'),'completed reading cannot retain a stale loading announcement');
   assert.ok(completed.cards>0,'actual fixture reports become visible after retry');
   assert.equal(completed.active,'entry-title','successful acquisition does not steal retry focus');
   return {status:'LOCALIZED_LOADING_BROWSER_PASS',viewport:390,observations,screenshot,
