@@ -118,7 +118,8 @@ function validGrant(value:unknown):value is HistoryRightsGrant{
   ||value.pathPrefix.split('/').some(part=>part==='.'||part==='..')||!validIds(value.sourceIds)
   ||!https(value.evidenceUrl)||!stamp(value.reviewedAt)||!stamp(value.expiresAt)||Date.parse(value.expiresAt)<=Date.parse(value.reviewedAt)
   ||value.retentionApproved!==true||value.commercialHistoricalDisplayApproved!==true||value.fields!=='original-title-link-metadata')return false;
- const origin=https(value.origin+'/');return origin!==null&&origin.origin===value.origin;
+ const origin=https(value.origin+'/');
+ return origin!==null&&origin.origin===value.origin&&/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(origin.hostname);
 }
 function validPayload(value:unknown):value is HistoricalNewsPayload{
  if(!object(value)||!exact(value,payloadKeys)||!['global','local'].includes(String(value.kind))||!identifier(value.id)||!isHash(value.originalRevision)
