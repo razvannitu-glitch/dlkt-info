@@ -175,6 +175,22 @@ begin
  from jsonb_array_elements(e.corpus->'local') l(v)
  cross join lateral jsonb_array_elements(l.v->'snapshot'->'articles') a(v);
 
+ -- A newer committed observation that cannot be admitted must not leave
+ -- a superseded earlier record visible. Missing URLs are NOT deletions:
+ -- the live corpus is intentionally windowed and partial.
+ with seen_urls as (
+  select v->>'sourceUrl' as url from jsonb_array_elements(e.corpus->'cards') a(v)
+  union
+  select a.v->>'url' as url from jsonb_array_elements(e.corpus->'local') l(v)
+   cross join lateral jsonb_array_elements(l.v->'snapshot'->'articles') a(v)
+ ), admitted_urls as (
+  select v->'original'->>'sourceUrl' as url from jsonb_array_elements(p->'records') a(v)
+ )
+ delete from dlkt_info_private.news_history_latest_lab old
+ using seen_urls seen
+ where old.url_hash=encode(sha256(convert_to(seen.url,'UTF8')),'hex') and old.source_url=seen.url
+  and old.revision<rev and not exists(select 1 from admitted_urls approved where approved.url=seen.url);
+
  for r in select v from jsonb_array_elements(p->'records') a(v) loop
   if octet_length(r::text)>16384 or not dlkt_info_private.history_exact(r,array['version','original','epoch','epochRevision','epochDigest','capturedAt','expiresAt','grantId','grantDigest','digest'])
    or r->>'version' is distinct from 'dlkt-news-history-1' or r->'epoch' is distinct from p->'epoch'

@@ -142,3 +142,18 @@ test('local originals require their own rights and remain scoped to city; rights
  assert.equal(await purge(),2);
  assert.equal(await count('news_history_latest_lab'),1);
 });
+
+
+test('a later observed but unadmitted original invalidates its old record without deleting unrelated absent news',async()=>{
+ const now=Date.now(),yesterday=todayStart(now)-1,decision=rights(now);await grant(decision);
+ const first=await publish(await stage([article(105,{now,published:yesterday}),article(106,{now,published:yesterday})],[],now));
+ const originalBatch=payload(first,[decision]);await capture(originalBatch);
+ assert.equal((await page(dayAt(yesterday))).length,2);
+ const later=Date.now(),next=await publish(await stage([article(105,{now:later,published:later})],[],later));
+ const omitted=payload(next,[]);assert.equal(omitted.admitted,0);assert.equal(omitted.omitted,1);
+ await capture(omitted);
+ const remaining=await page(dayAt(yesterday));
+ assert.equal(remaining.length,1);assert.equal(remaining[0].original.id,first.corpus.cards[1].id);
+ assert.equal((await capture(originalBatch)).replayed,true);
+ assert.equal((await page(dayAt(yesterday))).length,1);
+});
