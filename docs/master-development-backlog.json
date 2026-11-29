@@ -1215,7 +1215,7 @@
       "dependsOn": [],
       "scope": "Reconcile editorial observation ledger laboratory.",
       "acceptance": "Verify #94 exact-head SQL and concurrency evidence, role separation, time/replay/deletion boundaries; synthetic evidence is not production readiness.",
-      "nextAction": "Exact #94 laboratory five associated workflows successful. Dedicated SQL and independent-session markers, 4/4 historical replay and 34/34 adapter integration cases verified from logs. Reuse lab; finish code-level role, scope, retention/deletion and recovery review, reconcile #92 dependency and independent security/producer evidence; real source receipt, authorized reviewers and external restore not proven. No production migration or activation.",
+      "nextAction": "Exact #94 laboratory five associated workflows successful. Dedicated SQL and independent-session markers, 4/4 historical replay and 34/34 adapter integration cases verified from logs. Reuse lab; finish code-level role, scope, retention/deletion and recovery review, reconcile #92 dependency and independent security/producer evidence; real source receipt, authorized reviewers and external restore not proven. No production migration or activation. 2026-11-29 direct reconciliation: #92 was merged on 2026-11-27T12:48:31Z at 1b7fb5c88b4c1c9f7c09abde5affb26618240f2d; merge and exact reviewed head da8566acb9c7007cb393b08e0e622c1beb39b8ad are ancestors of main 2005ad5c (zero behind). Historical unmerged dependency resolved as a Git ancestry fact, not permission to reuse expired evidence or new approval. #94 remains isolated at 50e7d39ee283dbfe08ffb94ea76767bdecbb9e7f; exact workflow still passes all three dedicated jobs. Code inspection of ledger.sql, scope-review.sql and archive-checkpoint.sql confirms separate worker/attestor/reaper/reviewer/archiver/reader role grants, revoked direct table and public/app access, exact attempt/tip/scope binding, no permission renewal on same observation, explicit held/expired/capacity state, and sealed archive verification against still-retained rows. Scope review and checkpoint are synthetic-only and return activationAllowed/approvalReusable false. Cap is 256 attempts/256 reviews per scope and archive payload bounded to 1 MiB; database-local checkpoint intentionally provides no deletion, rollover, independent restoration or production principal authorization. Do not equate role separation or local digest with independent source authentication. Before any real use require distinct security review, current reviewed source evidence and separately authorized retention/deletion and external recovery design; no new parallel ledger, DB change or source activation.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/94",
@@ -1227,6 +1227,24 @@
           "sha": "50e7d39ee283dbfe08ffb94ea76767bdecbb9e7f",
           "status": "PASS",
           "detail": "Three dedicated jobs completed: SQL/parallel marker job 140468114647, historical replay job 140468115020 4/4, transaction adapter job 140468115085 34/34, zero failures/skips for counted tests. Disposable lab; synthetic roles/receipts and database-local archive do not prove production RLS, real reviewer authorization, retention or independent restore."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/92",
+          "sha": "1b7fb5c88b4c1c9f7c09abde5affb26618240f2d",
+          "status": "OBSERVED",
+          "detail": "Merged dependency verified; actual main 2005ad5c is seven commits ahead, zero behind. Exact reviewed PR head is also an ancestor. Historical authorization only."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/50e7d39ee283dbfe08ffb94ea76767bdecbb9e7f/docs/editorial-history-lab/scope-review.sql",
+          "sha": "50e7d39ee283dbfe08ffb94ea76767bdecbb9e7f",
+          "status": "OBSERVED",
+          "detail": "Read-only scope/role/replay boundary inspection; synthetic-only reviewer, no real authority or production role proof."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/50e7d39ee283dbfe08ffb94ea76767bdecbb9e7f/docs/editorial-history-lab/archive-checkpoint.sql",
+          "sha": "50e7d39ee283dbfe08ffb94ea76767bdecbb9e7f",
+          "status": "OBSERVED",
+          "detail": "Sealed database-local metadata requires still-retained exact rows; bounded lab checkpoint is not independent restore or retention/deletion."
         }
       ],
       "approval": "none"
