@@ -1340,7 +1340,7 @@ function renderDiscovery() {
         picker.dataset.countsKey = countsKey;
     }
     picker.value = newsFilter;
-    const progress = required('#home-news-progress'), format = new Intl.NumberFormat(language);
+    const progress = required('#home-news-progress');
     const progressCopy = server.retainedCount > 0
         ? tr('homeRetainedProgress', { visible: visible.length, received: server.activeReceivedCount, total: topCount })
         : tr('homeShownProgress', { visible: visible.length, total: topCount });
@@ -1359,10 +1359,7 @@ function renderDiscovery() {
         inlineKnowledgeSelection = appendEligibleKnowledge(inlineKnowledgeSelection, KNOWLEDGE_CARDS, { cityId: inlinePage.cityId, countryCode: inlinePage.countryCode, timeZone: inlinePage.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, now, inlinePage.epoch + ':' + inlinePage.revision, inlineKnowledgeSeen);
     }
     if (server.retainedCount > 0)
-        host.append(make('p', 'discovery-section-label privacy-note', language === 'ro'
-            ? `Lectura pastrata · ${format.format(server.retainedCount)} subiecte din editiile anterioare. Verificarile originale raman neschimbate.`
-            : language === 'it' ? `Lettura conservata · ${format.format(server.retainedCount)} notizie delle edizioni precedenti. Le verifiche originali restano invariate.`
-                : `Kept reading · ${format.format(server.retainedCount)} stories from earlier editions. Original source checks remain unchanged.`));
+        host.append(make('p', 'discovery-section-label privacy-note', tr('homeRetainedReadingNotice', { count: server.retainedCount })));
     let newsIndex = 0;
     for (const entry of interleaveKnowledge(visible, inlineKnowledgeSelection)) {
         if (entry.kind === 'knowledge') {
@@ -1435,41 +1432,36 @@ function renderDiscovery() {
         host.append(node);
     }
     if (!visible.length && loadingPhase === 'hidden') {
-        const message = make('p', 'discovery-section-label privacy-note', editionState === 'unavailable' ? tr('storiesUnavailable') : newsPeriod === 'today' ? (language === 'ro' ? 'Nu sunt inca articole verificate pentru aceasta zi, categorie si limba. Alege Recent pentru articolele anterioare.' : language === 'it' ? 'Nessun articolo verificato per questo giorno, categoria e lingua. Scegli Recenti per gli articoli precedenti.' : 'No checked articles match this day, category and language yet. Choose Recent for earlier reports.') : (language === 'ro' ? 'Nu sunt articole verificate pentru aceasta categorie si limba. Acoperirea surselor este partiala.' : language === 'it' ? 'Nessun articolo verificato per questa categoria e lingua. La copertura delle fonti è parziale.' : 'No checked articles match this category and language. Source coverage is partial.'));
-        if (editionState !== 'unavailable' && newsSourceScope === 'all')
-            message.textContent = newsPeriod === 'today'
-                ? (language === 'ro' ? 'Nu sunt inca articole verificate pentru aceasta zi si categorie in sursele conectate. Alege Recent pentru articolele anterioare.' : language === 'it' ? 'Nessun articolo verificato per questo giorno e categoria nelle fonti collegate. Scegli Recenti per gli articoli precedenti.' : 'No checked articles match this day and category in connected sources yet. Choose Recent for earlier reports.')
-                : (language === 'ro' ? 'Nu sunt articole verificate pentru aceasta categorie in sursele conectate. Acoperirea surselor este partiala.' : language === 'it' ? 'Nessun articolo verificato per questa categoria nelle fonti collegate. La copertura delle fonti è parziale.' : 'No checked articles match this category in connected sources. Source coverage is partial.');
+        const message = make('p', 'discovery-section-label privacy-note', editionState === 'unavailable' ? tr('storiesUnavailable') : newsPeriod === 'today'
+            ? tr(newsSourceScope === 'all' ? 'homeEmptyTodayAll' : 'homeEmptyTodayEdition', { recent: tr('homeRecentPeriod') })
+            : tr(newsSourceScope === 'all' ? 'homeEmptyRecentAll' : 'homeEmptyRecentEdition'));
         if (editionState !== 'unavailable' && countryProfile?.state === 'unconnected')
-            message.textContent = language === 'ro'
-                ? `Pentru ${countryProfile.countryName} nu sunt inca conectate surse nationale in ${languageLabel(language)}. Poti incerca perioada Recent sau optiunea English.`
-                : language === 'it' ? `Per ${countryProfile.countryName} non sono ancora collegate fonti nazionali in ${languageLabel(language)}. Prova Recenti oppure English.`
-                    : `National sources in ${languageLabel(language)} are not connected for ${countryProfile.countryName} yet. Try Recent or another reading language.`;
+            message.textContent = tr('homeNationalSourcesUnavailable', { language: languageLabel(language), country: countryProfile.countryName, recent: tr('homeRecentPeriod') });
         message.id = 'home-edition-' + editionState;
         host.append(message);
     }
     const streamEnd = document.createElement('div');
     if (server.limitReached) {
-        streamEnd.append(make('p', 'privacy-note', language === 'ro' ? 'Ai ajuns la limita acestei lecturi. Poti incepe o lectura noua; sursele raman disponibile in cardurile afisate.' : language === 'it' ? 'Hai raggiunto il limite di questa lettura. Puoi iniziarne una nuova; le fonti restano disponibili nelle schede mostrate.' : 'This reading has reached its limit. You can start a new reading; source links remain in the displayed cards.'));
-        const reset = make('button', 'secondary', language === 'ro' ? 'Incepe o lectura noua' : language === 'it' ? 'Inizia una nuova lettura' : 'Start a new reading');
+        streamEnd.append(make('p', 'privacy-note', tr('homeReadingLimit')));
+        const reset = make('button', 'secondary', tr('homeStartNewReading'));
         reset.type = 'button';
         reset.dataset.newsReset = 'true';
         streamEnd.append(reset);
     }
     else if (server.error === 'expired') {
-        streamEnd.append(make('p', 'privacy-note', language === 'ro' ? 'Actualizeaza editia pentru urmatoarele subiecte nevazute. Lectura pastrata ramane pe ecran.' : 'Update the edition for the next unseen stories. Your kept reading stays on screen.'));
-        const update = make('button', 'secondary', language === 'ro' ? 'Continua cu subiecte nevazute' : 'Continue with unseen stories');
+        streamEnd.append(make('p', 'privacy-note', tr('homeExpiredReading')));
+        const update = make('button', 'secondary', tr('homeContinueUnseen'));
         update.type = 'button';
         update.id = 'home-more-button';
         update.dataset.publicMore = 'true';
         streamEnd.append(update);
     }
     else if (server.loading || server.error || server.canContinue) {
-        const label = server.loading ? (language === 'ro' ? 'Se cauta urmatoarele subiecte nevazute…' : 'Finding the next unseen stories…') : server.error ? (language === 'ro' ? 'Reincearca incarcarea' : 'Retry loading') : server.manualContinuation ? (language === 'ro' ? 'Cauta urmatoarele nevazute' : 'Find the next unseen stories') : tr('showMore', { count: Math.min(NEWS_PAGE_SIZE, remainingCount), remaining: remainingCount });
+        const label = server.loading ? tr('homeFindingUnseen') : server.error ? tr('homeRetryLoading') : server.manualContinuation ? tr('homeFindUnseen') : tr('showMore', { count: Math.min(NEWS_PAGE_SIZE, remainingCount), remaining: remainingCount });
         if (server.manualContinuation)
-            streamEnd.append(make('p', 'privacy-note', language === 'ro' ? 'Lectura este pastrata. Continua pentru urmatoarele subiecte nevazute.' : 'Your reading is kept. Continue looking for the next unseen stories.'));
+            streamEnd.append(make('p', 'privacy-note', tr('homeManualContinuationNotice')));
         if (server.error)
-            streamEnd.append(make('p', 'privacy-note', language === 'ro' ? 'Urmatorul lot nu a putut fi incarcat. Ordinea articolelor afisate este pastrata.' : 'The next page could not be loaded. The reports already shown keep their order.'));
+            streamEnd.append(make('p', 'privacy-note', tr('homeContinuationError')));
         const next = make('button', 'secondary', label);
         next.type = 'button';
         next.disabled = server.loading;
@@ -1478,8 +1470,8 @@ function renderDiscovery() {
         streamEnd.append(next);
     }
     else if (visible.length) {
-        streamEnd.append(make('p', 'privacy-note', language === 'ro' ? 'Nu mai sunt subiecte nevazute in editia verificata. Lectura ta ramane pe ecran.' : language === 'it' ? "Non ci sono altre notizie non viste nell'edizione verificata. La tua lettura resta sullo schermo." : 'No unseen stories remain in the checked edition. Your reading stays on screen.'));
-        const update = make('button', 'secondary', language === 'ro' ? 'Cauta subiecte noi' : 'Check for new stories');
+        streamEnd.append(make('p', 'privacy-note', tr('homeReadingExhausted')));
+        const update = make('button', 'secondary', tr('homeCheckNewStories'));
         update.type = 'button';
         update.dataset.newsRestart = 'true';
         streamEnd.append(update);
