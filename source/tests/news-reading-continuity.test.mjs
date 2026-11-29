@@ -117,7 +117,7 @@ test('three originals becoming one keep the original expired source context and 
   setAttribute(name,value){this.attributes[name]=value;}
  }
  const environment={item:first,page:receipt,language:'ro',Intl,Date:class extends Date{static now(){return NOW+2000;}},safeLink,pressReviewCitation,newsOriginalLanguage,
-  tr:()=> 'Surse',document:{createElement:tag=>new Element(tag),createTextNode:text=>({tag:'#text',textContent:text})},
+  tr:(key,params)=>t('ro',key,params),document:{createElement:tag=>new Element(tag),createTextNode:text=>({tag:'#text',textContent:text})},
   make:(tag,className,text)=>Object.assign(new Element(tag),{className,textContent:text})};
  runInNewContext(source.slice(start,end)+'\nthis.result=retainedNewsSourcesNode(item,page,language);',environment);
  const flatten=node=>[node,...(node.children??[]).flatMap(flatten)],nodes=flatten(environment.result),links=nodes.filter(node=>node.tag==='a'),dates=nodes.filter(node=>node.tag==='time');
@@ -125,7 +125,7 @@ test('three originals becoming one keep the original expired source context and 
  assert.deepEqual(new Set(links.map(link=>link.textContent)),new Set(originals.map(card=>card.title)));
  assert.deepEqual(new Set(dates.map(date=>date.dateTime)),new Set(originals.map(card=>card.date)));
  assert.equal(nodes.some(node=>node.tag==='button'),false,'reconstructed historical links never fetch an expired cursor');
- assert.ok(nodes.some(node=>/a expirat/u.test(node.textContent??'')));
+ assert.ok(nodes.some(node=>node.textContent===t('ro','homeRetainedLinksExpired')));
 });
 
 test('refresh scans at most three duplicate pages and continues only from the new edition cursor',async()=>{
@@ -227,7 +227,11 @@ test('Today crossing local midnight keeps the previous day only as explicitly re
  const environment={server:reading.model.view(),visible:reading.model.view().items,topCount:1,language:'ro',tr:(key,params)=>t('ro',key,params)};
  runInNewContext(source.slice(start,end)+'\nthis.copy=progressCopy;',environment);
  assert.equal(environment.copy,'2 subiecte în lectură · 1 din 1 încărcate în ediția curentă');
- assert.match(source,/Lectura pastrata.*Verificarile originale raman neschimbate/u);
+ const retainedStart=source.indexOf('if (server.retainedCount > 0)\n'),retainedEnd=source.indexOf('let newsIndex = 0;',retainedStart);
+ assert.ok(retainedStart>=0&&retainedEnd>retainedStart);
+ const displayed=[],retainedEnv={server:reading.model.view(),host:{append:node=>displayed.push(node)},make:(_tag,_class,text)=>text,tr:(key,params)=>t('ro',key,params)};
+ runInNewContext(source.slice(retainedStart,retainedEnd),retainedEnv);
+ assert.deepEqual(displayed,[t('ro','homeRetainedReading',{count:1})]);
 });
 
 test('calendar eligibility is revalidated after local midnight for both exposed and unexposed facts',()=>{
