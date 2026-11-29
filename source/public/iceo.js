@@ -789,7 +789,7 @@ function cardNode(view, index, total, saved, automaticInsights = true, followPre
             context.append(originalLanguage);
         }
         else if (showOriginalLanguage) {
-            const originalLanguage = make('p', '', getLocale() === 'ro' ? 'Limba sursei neprecizata' : getLocale() === 'it' ? 'Lingua della fonte non specificata' : 'Source language unspecified');
+            const originalLanguage = make('p', '', tr('homeUnknownSourceLanguage'));
             originalLanguage.dataset.originalLanguage = 'unknown';
             context.append(originalLanguage);
         }
@@ -1286,17 +1286,16 @@ function renderDiscovery() {
         discoveryLoadingElements.status.textContent = tr(editionState === 'unavailable' ? 'storiesUnavailable' : 'checkingSources');
     }
     const suppressLocalPending = (loadingPhase === 'initial' || loadingPhase === 'slow') && !local.supporting.length;
-    required('#today-heading').textContent = newsPeriod === 'today' ? (language === 'ro' ? 'Stirile de azi' : language === 'it' ? 'Notizie di oggi' : "Today's news") : (language === 'ro' ? 'Stiri recente' : language === 'it' ? 'Notizie recenti' : 'Recent news');
+    required('#today-heading').textContent = tr(newsPeriod === 'today' ? 'homeTodayNews' : 'homeRecentNews');
     const editionCountry = server.page?.countryCode ? countryLabel(server.page.countryCode) : null, coverage = server.page?.coverage;
     const countryProfile = newsSourceScope === 'edition' && contextualCity && contextualCity.countryCode !== 'ZZ' ? countryEditionProfile({ code: contextualCity.countryCode, name: contextualCity.country }, language, server.page?.countryCode === contextualCity.countryCode && server.page.language === language ? coverage : undefined) : null;
     section.dataset.countryEditionState = countryProfile?.state ?? 'unknown';
-    const nationalLabel = language === 'ro' ? 'surse nationale' : language === 'it' ? 'fonti nazionali' : 'national sources';
-    const internationalLabel = language === 'ro' ? 'surse internationale' : language === 'it' ? 'fonti internazionali' : 'international sources';
-    const allSourcesLabel = language === 'ro' ? 'Toate sursele' : language === 'it' ? 'Tutte le fonti' : 'All sources';
-    const originalSourcesLabel = language === 'ro' ? 'Toate sursele · limbi originale' : language === 'it' ? 'Tutte le fonti · lingue originali' : 'All sources · original languages';
+    const nationalLabel = tr('homeNationalSources');
+    const internationalLabel = tr('homeInternationalSources');
+    const originalSourcesLabel = tr('homeOriginalSources');
     required('#home-location').textContent = server.page && coverage
         ? [editionCountry, ...(newsSourceScope === 'all' ? [] : [coverage.national > 0 ? nationalLabel : internationalLabel])].filter(Boolean).join(' · ')
-        : contextualCity ? `${contextualCity.name} · ${countryLabel(contextualCity.countryCode, contextualCity.country)}${contextualLocation === 'estimated' ? ' · approximate' : ''}`
+        : contextualCity ? `${contextualCity.name} · ${countryLabel(contextualCity.countryCode, contextualCity.country)}${contextualLocation === 'estimated' ? ' · ' + tr('homeApproximate') : ''}`
             : contextualLocationPending ? tr('lookupLoading') : tr('chooseCity');
     const discoveryDelay = nextDailyEditionDelay(today, now), returnDelay = checkpoint ? nextReturnDelay(snapshot, selectReturnBrief(checkpoint, null, now, false).topics, now) : null;
     const localBoundaries = [local.expiresAt, reading.expiresAt, server.page ? Date.parse(server.page.expiresAt) : null].filter((time) => time !== null && time > now);
@@ -1307,38 +1306,38 @@ function renderDiscovery() {
     if (delays.length && document.visibilityState === 'visible')
         discoveryExpiry = setTimeout(renderDiscovery, Math.min(...delays));
     host.replaceChildren();
-    required('#home-news-language-caption').textContent = language === 'ro' ? 'Limba stirilor' : language === 'it' ? 'Lingua delle notizie' : 'News language';
+    required('#home-news-language-caption').textContent = tr('homeNewsSourceLanguage');
     required('#home-news-language-label').textContent = newsSourceScope === 'all' ? originalSourcesLabel : languageLabel(language);
     const sourceScopeButton = required('#home-news-source-scope');
-    sourceScopeButton.textContent = newsSourceScope === 'edition' ? (language === 'ro' ? 'Toate limbile' : language === 'it' ? 'Tutte le lingue' : 'All languages') : language === 'ro' ? `Surse in ${languageLabel(language)}` : language === 'it' ? `Fonti in ${languageLabel(language)}` : `Sources in ${languageLabel(language)}`;
+    sourceScopeButton.textContent = newsSourceScope === 'edition' ? tr('homeAllSourceLanguages') : tr('homeSourcesInLanguage', { language: languageLabel(language) });
     sourceScopeButton.dataset.sourceScope = newsSourceScope;
     const englishButton = required('#home-news-english');
-    englishButton.textContent = language === 'ro' ? 'Editie EN' : language === 'it' ? 'Edizione EN' : 'English edition';
+    englishButton.textContent = tr('homeEnglishEdition');
     englishButton.hidden = newsSourceScope === 'edition' && language === 'en';
-    englishButton.setAttribute('aria-label', language === 'ro' ? 'Interfata si surse in engleza' : language === 'it' ? 'Interfaccia e fonti in inglese' : 'Switch interface and sources to English');
-    englishButton.lang = language === 'ro' ? 'ro' : language === 'it' ? 'it' : 'en';
+    englishButton.setAttribute('aria-label', tr('homeSwitchEnglishEdition'));
+    englishButton.lang = language;
     const periodPicker = required('#home-news-period');
-    required('#home-news-period-label').textContent = language === 'ro' ? 'Perioada' : language === 'it' ? 'Periodo' : 'Period';
+    required('#home-news-period-label').textContent = tr('homePeriod');
     const todayOption = periodPicker.querySelector('option[value="today"]'), recentOption = periodPicker.querySelector('option[value="recent"]');
     if (todayOption)
-        todayOption.textContent = language === 'ro' ? 'Azi' : language === 'it' ? 'Oggi' : 'Today';
+        todayOption.textContent = tr('navToday');
     if (recentOption)
-        recentOption.textContent = language === 'ro' ? 'Recent' : language === 'it' ? 'Recenti' : 'Recent';
+        recentOption.textContent = tr('homeRecentPeriod');
     periodPicker.value = newsPeriod;
-    required('#home-news-options-label').textContent = language === 'ro' ? 'Filtre' : language === 'it' ? 'Filtri' : 'Filters';
+    required('#home-news-options-label').textContent = tr('homeFilters');
     required('#home-news-options-period').textContent = (newsPeriod === 'today' ? todayOption : recentOption)?.textContent ?? '';
     const day = server.page?.day, dayNote = required('#home-news-day');
     dayNote.textContent = day
         ? new Intl.DateTimeFormat(language, { day: 'numeric', month: 'long', year: 'numeric', timeZone: day.timeZone }).format(new Date(day.start)) + ' · ' + day.timeZone
-        : newsPeriod === 'recent' ? (language === 'ro' ? 'Cele mai recente articole eligibile din sursele conectate' : language === 'it' ? 'Gli articoli recenti disponibili dalle fonti collegate' : 'Recent eligible reports from connected sources') : '';
+        : newsPeriod === 'recent' ? (tr('homeRecentReports')) : '';
     const filterLabel = required('#home-news-category-label');
-    filterLabel.textContent = language === 'ro' ? 'Categorie' : language === 'it' ? 'Categoria' : 'Category';
+    filterLabel.textContent = tr('category');
     const picker = required('#home-news-category');
     const countsKey = JSON.stringify([language, newsSourceScope, stream.total, stream.counts]);
     if (picker.dataset.countsKey !== countsKey) {
         const options = [];
         const addOption = (value, label, count) => { const option = make('option', '', label + ' · ' + new Intl.NumberFormat(language).format(count)); option.value = value; options.push(option); };
-        addOption('all', language === 'ro' ? 'Toate categoriile' : language === 'it' ? 'Tutte le categorie' : 'All categories', stream.total);
+        addOption('all', tr('allCategories'), stream.total);
         for (const category of NEWS_CATEGORIES)
             addOption(category.id, newsCategoryLabel(category.id, language), stream.counts[category.id] ?? 0);
         addOption('other', tr('otherTopics'), stream.counts.other ?? 0);
@@ -1348,14 +1347,11 @@ function renderDiscovery() {
     picker.value = newsFilter;
     const progress = required('#home-news-progress'), format = new Intl.NumberFormat(language);
     const progressCopy = server.retainedCount > 0
-        ? language === 'ro' ? `${format.format(visible.length)} subiecte in lectura · ${format.format(server.activeReceivedCount)} din ${format.format(topCount)} parcurse in editia curenta`
-            : language === 'it' ? `${format.format(visible.length)} notizie nella lettura · ${format.format(server.activeReceivedCount)} di ${format.format(topCount)} esaminate nell'edizione corrente`
-                : `${format.format(visible.length)} stories in your reading · ${format.format(server.activeReceivedCount)} of ${format.format(topCount)} checked in the current edition`
-        : language === 'ro' ? `${format.format(visible.length)} din ${format.format(topCount)} subiecte afisate` : language === 'it' ? `${format.format(visible.length)} di ${format.format(topCount)} notizie mostrate` : `${format.format(visible.length)} of ${format.format(topCount)} stories shown`;
+        ? tr('homeRetainedProgress', { visible: visible.length, received: server.activeReceivedCount, total: topCount })
+        : tr('homeShownProgress', { visible: visible.length, total: topCount });
     if (progress.textContent !== progressCopy)
         progress.textContent = progressCopy;
-    const articleScope = language === 'ro' ? (newsSourceScope === 'all' ? 'articole originale, in limbile surselor' : 'articole originale in aceasta limba') : language === 'it' ? (newsSourceScope === 'all' ? 'articoli originali, nelle lingue delle fonti' : 'articoli originali in questa lingua') : (newsSourceScope === 'all' ? 'original articles in their source languages' : 'original articles in this language');
-    progress.title = language === 'ro' ? `${format.format(stream.total)} subiecte din ${format.format(server.page?.articleTotal ?? 0)} ${articleScope}` : language === 'it' ? `${format.format(stream.total)} notizie da ${format.format(server.page?.articleTotal ?? 0)} ${articleScope}` : `${format.format(stream.total)} stories from ${format.format(server.page?.articleTotal ?? 0)} ${articleScope}`;
+    progress.title = tr(newsSourceScope === 'all' ? 'homeArticleCountAll' : 'homeArticleCountEdition', { stories: stream.total, articles: server.page?.articleTotal ?? 0 });
     host.dataset.editionState = editionState;
     host.dataset.dailyCoverage = 'connected-sources';
     const inlinePage = server.page;
@@ -1382,7 +1378,7 @@ function renderDiscovery() {
         }
         const item = entry.item, index = newsIndex++, originalItem = pageItemByKey.get(item.key), originalPage = newsContinuation.editionFor(item.key);
         if (server.retainedCount > 0 && index === server.retainedCount)
-            host.append(make('p', 'discovery-section-label', language === 'ro' ? 'Subiecte nevazute din editia actualizata' : language === 'it' ? "Notizie non ancora viste dall'edizione aggiornata" : 'Unseen stories from the updated edition'));
+            host.append(make('p', 'discovery-section-label', tr('homeUnseenUpdatedStories')));
         let node;
         if (item.kind === 'global') {
             node = cardNode(item.view, index, readingTotal, undefined, false, 'related', originalPage?.day?.timeZone ?? contextualCity?.timezone ?? 'UTC', newsSourceScope === 'all');
@@ -1403,7 +1399,7 @@ function renderDiscovery() {
                 title.setAttribute('translate', 'no');
             }
             if (newsSourceScope === 'all') {
-                const sourceLanguageNote = make('p', 'card-date', originalLanguage ? languageLabel(originalLanguage) : language === 'ro' ? 'Limba sursei neprecizata' : language === 'it' ? 'Lingua della fonte non specificata' : 'Source language unspecified');
+                const sourceLanguageNote = make('p', 'card-date', originalLanguage ? languageLabel(originalLanguage) : tr('homeUnknownSourceLanguage'));
                 sourceLanguageNote.dataset.originalLanguage = originalLanguage ?? 'unknown';
                 title?.after(sourceLanguageNote);
             }
@@ -1566,7 +1562,7 @@ function renderDiscovery() {
     editionDetails.hidden = loadingPhase !== 'hidden';
     const editionSummary = editionDetails.querySelector('summary');
     if (editionSummary)
-        editionSummary.textContent = language === 'ro' ? 'Despre editie' : language === 'it' ? "Informazioni sull'edizione" : 'About this edition';
+        editionSummary.textContent = tr('homeAboutEdition');
     const detailCopy = required('#discovery-details-copy');
     const locationDetail = contextualCity ? ` City: ${contextualCity.name}, ${contextualCity.country}. ${contextualLocation === 'estimated' ? 'Approximate city from your connection; no precise location is known.' : contextualLocation === 'saved' ? 'Using your saved city.' : 'Chosen for this visit.'}` : '';
     if (detailCopy.textContent !== noteText + locationDetail)
