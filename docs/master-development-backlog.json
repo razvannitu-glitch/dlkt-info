@@ -422,7 +422,7 @@
       ],
       "scope": "Improve evidence-first source qualification and research-only data ingestion.",
       "acceptance": "Reproducible fixtures, source/edition/geographic separation, provenance and licence evidence, bounded request budget, duplicate/expiry/failure handling; no acquisition or publication activation.",
-      "nextAction": "Recurring provenance review is independently accepted and adopted into integrated draft. Continue primary exact-origin/edition evidence and rights qualification, prioritizing JP/NL/NZ configured-source diagnosis and recurring unresolved publisher groups. No country inferred from language, no publisher acquisition probe or activation without explicit approval. Keep evidence and rights review distinct; prepare only justified bounded follow-up after the current release certification is stable.",
+      "nextAction": "Recurring provenance review is independently accepted and adopted into integrated draft. Continue primary exact-origin/edition evidence and rights qualification, prioritizing JP/NL/NZ configured-source diagnosis and recurring unresolved publisher groups. No country inferred from language, no publisher acquisition probe or activation without explicit approval. Keep evidence and rights review distinct; prepare only justified bounded follow-up after the current release certification is stable. 2026-11-29 exact source/receipt diagnosis of configured-only JP/NL/NZ: JP is The Japan Times reviewed RSS discovery index (japan-times-news), nested in the discovery system, not a standalone ICEO source-health entry; NL and NZ are distinct reviewed-feed definitions cbs-news and beehive-news, respectively, scoped to Statistics Netherlands English releases and New Zealand government releases/speeches. Their configured feed windows are seven days, whereas validNewsGlobalCard only counts publication dates strictly within 24 hours and observations strictly within one hour (plus bounded future observation tolerance). Both exact pinned observations have zero eligible JP/NL/NZ records; revision 4828 has 25 verified + 26 partial = 51/51 available registered definitions, while 4825 has 25 verified + 24 partial + 2 unavailable. verify-iceo-live counts partial as available. audit-global-coverage retains only aggregate health-state counts and deduplicated eligible snapshot cards, not per-feed/index health or rejected/corpus records. Thus missing country is not a diagnosis of a broken feed, proof of no coverage in the full corpus, or permission to replace a source; registry availability cannot establish JP discovery success. Next read existing authorized per-index/per-feed receipts if retained, separate endpoint health, acquisition, age/observation rejection, source-ID/origin provenance rejection and snapshot selection; mark unavailable evidence unknown. No publisher request, new source or runtime change.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/110",
@@ -491,6 +491,30 @@
           "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
           "status": "PASS",
           "detail": "Non-force fast-forward of PR #118 from d89db45c; exactly five root-only paths verified across complete trees (1208 to 1211 leaves), source pin unchanged. GitHub recognized #118 merged into the integrated draft, not main. Post-integration release and offline browser passed."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/ab84af3578888b43dccbd8598883f6feeb75b570/scripts/audit-global-coverage.mjs",
+          "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
+          "status": "OBSERVED",
+          "detail": "Exact configuredCountryCodes and auditSnapshot code distinguishes discovery indexes, reviewed feed definitions and eligible snapshot projection; source states are aggregated, no per-source/index rejection or full corpus evidence."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/ab84af3578888b43dccbd8598883f6feeb75b570/source/src/iceo/news-sources.ts",
+          "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
+          "status": "OBSERVED",
+          "detail": "JP Japan Times RSS is a discovery index; NEWS_SOURCES contains category/unclassified/frontpage aggregate source definitions, not an independent Japan Times health entry. Reviewed edition resolver supplies JP, NL and NZ provenance subject to its scope checks."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/ab84af3578888b43dccbd8598883f6feeb75b570/source/src/iceo/daily-feeds.ts",
+          "sha": "ab84af3578888b43dccbd8598883f6feeb75b570",
+          "status": "OBSERVED",
+          "detail": "NL cbs-news and NZ beehive-news are separate reviewed-feed definitions, seven-day listing windows; exact validNewsGlobalCard eligibility instead requires publication within 24h and observation within 1h. No live source failure established."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46175296397/job/141074198475",
+          "sha": "d89db45c081a712aa2d2846a006096352b7cf96a",
+          "status": "OBSERVED",
+          "detail": "Re-read both pinned raw log receipts, revision 4825 and 4828. All 51 registered definitions available at 4828 (25 verified, 26 partial), but zero eligible JP/NL/NZ in both partial snapshots. No new acquisition or claim of current source-specific status."
         }
       ],
       "approval": "none"
