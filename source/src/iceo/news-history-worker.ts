@@ -39,8 +39,13 @@ function pendingEpoch(value:unknown,now:number):value is PendingEpoch{
   &&digest(value.digest)&&stamp(value.expiresAt)&&Date.parse(value.expiresAt)>now&&Date.parse(value.expiresAt)<=now+3_605_000;
 }
 function validPending(value:unknown,now:number,limit:number):value is readonly PendingEpoch[]{
- return Array.isArray(value)&&value.length<=limit&&value.every(entry=>pendingEpoch(entry,now))
-  &&new Set(value.map(entry=>entry.epoch)).size===value.length&&value.every((entry,index)=>index===0||entry.revision>value[index-1].revision);
+ if(!Array.isArray(value)||value.length>limit)return false;
+ const seen=new Set<string>();let lastRevision=0;
+ for(const entry of value as readonly unknown[]){
+  if(!pendingEpoch(entry,now)||entry.revision<=lastRevision||seen.has(entry.epoch))return false;
+  lastRevision=entry.revision;seen.add(entry.epoch);
+ }
+ return true;
 }
 function receiptMatches(value:unknown,batch:HistoryCapture,hash:string):value is {readonly replayed:boolean}{
  return object(value)&&exact(value,['epoch','revision','considered','admitted','omitted','epochDigest','batchDigest','replayed'])
