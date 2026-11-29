@@ -20,6 +20,7 @@ import { KNOWLEDGE_CARDS } from './knowledge-catalog.js';
 import { selectInlineKnowledge, isInlineKnowledgeCurrent, appendEligibleKnowledge, interleaveKnowledge, readKnowledgeSeen, writeKnowledgeSeen } from './knowledge-stream.js';
 import { nextKnowledgeBoundary } from './knowledge.js';
 import { observeKnowledgeExposure, KNOWLEDGE_EXPOSURE_LIMIT } from './knowledge-exposure.js';
+import { currentNewsDayWindow, newsPublishedInDay } from './news-day.js';
 import { NewsReadingState } from './news-reading-state.js';
 import { DiscoveryLoading, renderDiscoveryLoading, bindDiscoveryLoadingActions } from './loading.js';
 import { selectHomeLanguage } from './home-local.js';
@@ -88,7 +89,9 @@ let newsMasonry = null;
 const newsContinuation = new NewsContinuation(fetch, Date.now, () => queueMicrotask(renderDiscovery));
 let restartNewsEdition = false;
 let newsFilter = 'all', stopNewsObserver = () => { };
-let newsPeriod = 'recent';
+// The homepage is a calendar-day edition; older reports require an explicit Recent choice.
+let newsPeriod = 'today';
+let homeDayWindow = null;
 let newsSourceScope = 'all';
 let newsInteractionKey = '', newsInteractionRevision = 0;
 const inlineKnowledgeSeen = readKnowledgeSeen();
@@ -1238,7 +1241,9 @@ function renderDiscovery() {
         pruneInsights();
         return;
     }
-    const anchors = [...target.querySelectorAll('article')].flatMap(node => { const rect = node.getBoundingClientRect(); return rect.top < innerHeight && rect.bottom > 0 ? [{ node, top: rect.top }] : []; });
+    // At the top, late local data must not move the reader to a previously visible card.
+    // Preserve a visible reading anchor only when the viewport is already scrolled.
+    const anchors = window.scrollY > 1 ? [...target.querySelectorAll('article')].flatMap(node => { const rect = node.getBoundingClientRect(); return rect.top < innerHeight && rect.bottom > 0 ? [{ node, top: rect.top }] : []; }) : [];
     const now = Date.now();
     const localNeedsCheck = contextualLocalState === 'unavailable' || contextualLocal !== null && now - Date.parse(contextualLocal.checkedAt) >= 300_000;
     if (contextualCity && contextualLocalState !== 'loading' && localNeedsCheck && document.visibilityState === 'visible' && now - lastLocalLanguageRefresh >= 120_000) {
@@ -1250,10 +1255,11 @@ function renderDiscovery() {
     const interests = visitInterests ?? savedInterests;
     const context = { countryCode: contextualCity?.countryCode ?? null, preferredTopics: interests, ...(city ? { city } : {}) };
     const language = getLocale(), globalContext = { countryCode: null, preferredTopics: [] };
-    const local = selectHomeLanguage(contextualLocal, contextualCity, now, language);
+    homeDayWindow = newsPeriod === 'today' ? currentNewsDayWindow(now, contextualCity?.timezone ?? 'UTC', homeDayWindow) : null;
+    const local = selectHomeLanguage(contextualLocal, contextualCity, now, language, homeDayWindow);
     const awaitingLocal = contextualLocationPending || contextualCity !== null && contextualLocalState === 'loading';
-    const candidate = snapshot ? selectContextualToday(newsSourceScope === 'all' ? consistentCards(snapshot.cards) : selectNewsLanguage(snapshot.cards, language), globalContext, now) : { first: [], more: [] };
-    const contextKey = JSON.stringify([language, newsSourceScope, context.countryCode, city?.id ?? null, newsPeriod, [...interests].sort()]);
+    const candidate = snapshot ? selectContextualToday((newsSourceScope === 'all' ? consistentCards(snapshot.cards) : selectNewsLanguage(snapshot.cards, language)).filter(card => homeDayWindow === null || newsPublishedInDay(card.date, homeDayWindow)), globalContext, now) : { first: [], more: [] };
+    const contextKey = JSON.stringify([language, newsSourceScope, context.countryCode, city?.id ?? null, newsPeriod, homeDayWindow?.date ?? null, [...interests].sort()]);
     const live = liveEdition.present(candidate, contextKey, now, applyPublicUpdate, newsReading.hasVisibleLocal(now));
     const today = live.selection, reading = newsReading.present(today, local.cards, contextKey, language, now, applyPublicUpdate);
     void newsContinuation.start({ language, sourceScope: newsSourceScope, cityId: contextualCity?.id ?? null, filter: newsFilter, period: newsPeriod, ...(contextualCity ? { city: contextualCity } : {}) }, restartNewsEdition);
@@ -1284,20 +1290,20 @@ function renderDiscovery() {
         discoveryLoadingElements.status.textContent = tr(editionState === 'unavailable' ? 'storiesUnavailable' : 'checkingSources');
     }
     const suppressLocalPending = (loadingPhase === 'initial' || loadingPhase === 'slow') && !local.supporting.length;
-    required('#today-heading').textContent = newsPeriod === 'today' ? (language === 'ro' ? 'Stirile de azi' : language === 'it' ? 'Notizie di oggi' : "Today's news") : (language === 'ro' ? 'Stiri recente' : language === 'it' ? 'Notizie recenti' : 'Recent news');
+    required('#today-heading').textContent = newsPeriod === 'today' ? (language === 'ro' ? 'Știrile de azi' : language === 'it' ? 'Notizie di oggi' : "Today's news") : (language === 'ro' ? 'Știri recente' : language === 'it' ? 'Notizie recenti' : 'Recent news');
     const editionCountry = server.page?.countryCode ? countryLabel(server.page.countryCode) : null, coverage = server.page?.coverage;
     const countryProfile = newsSourceScope === 'edition' && contextualCity && contextualCity.countryCode !== 'ZZ' ? countryEditionProfile({ code: contextualCity.countryCode, name: contextualCity.country }, language, server.page?.countryCode === contextualCity.countryCode && server.page.language === language ? coverage : undefined) : null;
     section.dataset.countryEditionState = countryProfile?.state ?? 'unknown';
     const nationalLabel = language === 'ro' ? 'surse nationale' : language === 'it' ? 'fonti nazionali' : 'national sources';
     const internationalLabel = language === 'ro' ? 'surse internationale' : language === 'it' ? 'fonti internazionali' : 'international sources';
     const allSourcesLabel = language === 'ro' ? 'Toate sursele' : language === 'it' ? 'Tutte le fonti' : 'All sources';
-    const originalSourcesLabel = language === 'ro' ? 'Toate sursele · limbi originale' : language === 'it' ? 'Tutte le fonti · lingue originali' : 'All sources · original languages';
+    const originalSourcesLabel = language === 'ro' ? 'Toate sursele' : language === 'it' ? 'Tutte le fonti' : 'All sources';
     required('#home-location').textContent = server.page && coverage
-        ? [editionCountry, ...(newsSourceScope === 'all' ? [originalSourcesLabel] : [coverage.national > 0 ? nationalLabel : internationalLabel, languageLabel(language)])].filter(Boolean).join(' · ')
+        ? [editionCountry, ...(newsSourceScope === 'all' ? [] : [coverage.national > 0 ? nationalLabel : internationalLabel])].filter(Boolean).join(' · ')
         : contextualCity ? `${contextualCity.name} · ${countryLabel(contextualCity.countryCode, contextualCity.country)}${contextualLocation === 'estimated' ? ' · approximate' : ''}`
             : contextualLocationPending ? tr('lookupLoading') : tr('chooseCity');
     const discoveryDelay = nextDailyEditionDelay(today, now), returnDelay = checkpoint ? nextReturnDelay(snapshot, selectReturnBrief(checkpoint, null, now, false).topics, now) : null;
-    const localBoundaries = [local.expiresAt, reading.expiresAt, server.page ? Date.parse(server.page.expiresAt) : null].filter((time) => time !== null && time > now);
+    const localBoundaries = [local.expiresAt, reading.expiresAt, homeDayWindow ? Date.parse(homeDayWindow.end) : null, server.page ? Date.parse(server.page.expiresAt) : null].filter((time) => time !== null && time > now);
     const localDelay = localBoundaries.length ? Math.max(25, Math.min(...localBoundaries) - now + 25) : null;
     const knowledgeBoundary = nextKnowledgeBoundary(KNOWLEDGE_CARDS, now, server.page?.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
     const knowledgeDelay = knowledgeBoundary === null ? null : Math.max(25, knowledgeBoundary - now + 25);
@@ -1305,17 +1311,19 @@ function renderDiscovery() {
     if (delays.length && document.visibilityState === 'visible')
         discoveryExpiry = setTimeout(renderDiscovery, Math.min(...delays));
     host.replaceChildren();
-    required('#home-news-language-caption').textContent = language === 'ro' ? 'Limba stirilor' : language === 'it' ? 'Lingua delle notizie' : 'News language';
-    required('#home-news-language-label').textContent = newsSourceScope === 'all' ? originalSourcesLabel : languageLabel(language);
+    required('#home-news-language-caption').textContent = tr('navSources');
+    const selectedSourcesLabel = language === 'ro' ? `Surse în ${languageLabel(language)}` : language === 'it' ? `Fonti in ${languageLabel(language)}` : `Sources in ${languageLabel(language)}`;
+    required('#home-news-language-label').textContent = newsSourceScope === 'all' ? originalSourcesLabel : selectedSourcesLabel;
     const sourceScopeButton = required('#home-news-source-scope');
-    sourceScopeButton.textContent = newsSourceScope === 'edition' ? (language === 'ro' ? 'Toate limbile' : language === 'it' ? 'Tutte le lingue' : 'All languages') : language === 'ro' ? `Surse in ${languageLabel(language)}` : language === 'it' ? `Fonti in ${languageLabel(language)}` : `Sources in ${languageLabel(language)}`;
+    sourceScopeButton.textContent = newsSourceScope === 'edition' ? originalSourcesLabel : selectedSourcesLabel;
     sourceScopeButton.dataset.sourceScope = newsSourceScope;
     const englishButton = required('#home-news-english');
+    englishButton.textContent = language === 'ro' ? 'Ediție EN' : language === 'it' ? 'Edizione EN' : 'English edition';
     englishButton.hidden = newsSourceScope === 'edition' && language === 'en';
-    englishButton.setAttribute('aria-label', language === 'ro' ? 'Interfata si surse in engleza' : language === 'it' ? 'Interfaccia e fonti in inglese' : 'Switch interface and sources to English');
+    englishButton.setAttribute('aria-label', language === 'ro' ? 'Interfață și surse în engleză' : language === 'it' ? 'Interfaccia e fonti in inglese' : 'Switch interface and sources to English');
     englishButton.lang = language === 'ro' ? 'ro' : language === 'it' ? 'it' : 'en';
     const periodPicker = required('#home-news-period');
-    required('#home-news-period-label').textContent = language === 'ro' ? 'Perioada' : language === 'it' ? 'Periodo' : 'Period';
+    required('#home-news-period-label').textContent = language === 'ro' ? 'Perioadă' : language === 'it' ? 'Periodo' : 'Period';
     const todayOption = periodPicker.querySelector('option[value="today"]'), recentOption = periodPicker.querySelector('option[value="recent"]');
     if (todayOption)
         todayOption.textContent = language === 'ro' ? 'Azi' : language === 'it' ? 'Oggi' : 'Today';
@@ -1563,7 +1571,7 @@ function renderDiscovery() {
     editionDetails.hidden = loadingPhase !== 'hidden';
     const editionSummary = editionDetails.querySelector('summary');
     if (editionSummary)
-        editionSummary.textContent = language === 'ro' ? 'Despre editie' : 'About this edition';
+        editionSummary.textContent = language === 'ro' ? 'Despre editie' : language === 'it' ? "Informazioni sull'edizione" : 'About this edition';
     const detailCopy = required('#discovery-details-copy');
     const locationDetail = contextualCity ? ` City: ${contextualCity.name}, ${contextualCity.country}. ${contextualLocation === 'estimated' ? 'Approximate city from your connection; no precise location is known.' : contextualLocation === 'saved' ? 'Using your saved city.' : 'Chosen for this visit.'}` : '';
     if (detailCopy.textContent !== noteText + locationDetail)

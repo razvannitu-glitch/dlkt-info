@@ -1,8 +1,9 @@
 import { validNewsPage, validNewsStorySourcesPage, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
+import { currentNewsDayWindow } from './news-day.js';
 import { readingCard } from './reader.js';
 import { editorialCategory } from './editorial-categories.js';
 import { storyThreadKey, romanianIncidentRecord, romanianIncidentThreadKey, printedLocalIncidentPlace } from './story-grouping.js';
-const contextKey = (context) => JSON.stringify([context.language, context.cityId, context.city?.countryCode ?? null, context.city?.timezone ?? 'UTC', context.filter, context.period ?? 'recent', context.sourceScope ?? 'edition']);
+const contextKey = (context, day) => JSON.stringify([context.language, context.cityId, context.city?.countryCode ?? null, context.city?.timezone ?? 'UTC', context.filter, context.period ?? 'recent', context.sourceScope ?? 'edition', day?.date ?? null]);
 const MAX_PAGE_BYTES = NEWS_MAX_RESPONSE_BYTES;
 async function jsonBody(response, signal) {
     if (!(response.headers.get('content-type') ?? '').toLowerCase().includes('application/json'))
@@ -180,6 +181,7 @@ export class NewsContinuation {
     context = null;
     key = '';
     generation = 0;
+    dayWindow = null;
     page = null;
     activePage = null;
     activeItems = [];
@@ -205,7 +207,13 @@ export class NewsContinuation {
         this.clock = clock;
         this.changed = changed;
     }
+    dayChanged(at) {
+        return this.dayWindow !== null && (at < Date.parse(this.dayWindow.start) || at >= Date.parse(this.dayWindow.end));
+    }
     view() {
+        // A prior calendar day's reading is never exposed as Today's edition, even before a new fetch starts.
+        if (this.dayChanged(this.clock()))
+            return Object.freeze({ page: null, items: Object.freeze([]), loading: false, error: null, initialized: false, activeReceivedCount: 0, retainedCount: 0, manualContinuation: false, limitReached: false, canContinue: false });
         const expired = this.error === 'expired' || this.activePage !== null && Date.parse(this.activePage.expiresAt) <= this.clock();
         return Object.freeze({ page: this.page, items: this.items, loading: this.loading,
             error: this.error ?? (expired ? 'expired' : null),
@@ -220,13 +228,16 @@ export class NewsContinuation {
     /** Fresh source access is independent of a change's historical receipt and notice. */
     currentSourcesFor(key) { return this.currentSources.get(key) ?? null; }
     start(context, restart = false) {
-        const key = contextKey(context), same = this.key === key && this.context !== null;
+        const day = context.period === 'today' ? currentNewsDayWindow(this.clock(), context.city?.timezone ?? 'UTC', this.dayWindow) : null;
+        const rollover = this.dayWindow !== null && day !== null && this.dayWindow.date !== day.date;
+        const key = contextKey(context, day), same = this.key === key && this.context !== null;
         if (same && !restart)
             return this.pending ?? Promise.resolve();
         this.controller?.abort();
         this.generation++;
         this.context = Object.freeze({ ...context, sourceScope: context.sourceScope ?? 'edition' });
         this.key = key;
+        this.dayWindow = day;
         if (!same) {
             this.page = null;
             this.items = Object.freeze([]);
@@ -243,7 +254,7 @@ export class NewsContinuation {
         this.activePage = null;
         this.activeItems = Object.freeze([]);
         this.usedCursors.clear();
-        this.freshStart = restart;
+        this.freshStart = restart || rollover;
         this.loading = false;
         this.error = null;
         this.pending = null;
@@ -259,6 +270,9 @@ export class NewsContinuation {
         return this.start(context, true);
     }
     async next(recoverExpired = false) {
+        // Midnight changes the context, not merely the cursor; reset all previous-day aliases and evidence.
+        if (this.context !== null && this.dayChanged(this.clock()))
+            return this.start(this.context, true);
         if (this.loading)
             return this.pending ?? Promise.resolve();
         if (!this.context || this.limitReached)
@@ -343,6 +357,8 @@ export class NewsContinuation {
                         return;
                     }
                     if (!validNewsPage(value, this.clock(), context.city) || value.language !== context.language || value.cityId !== context.cityId || value.countryCode !== (context.city?.countryCode ?? null) || value.filter !== context.filter || value.period !== (context.period ?? 'recent') || (value.sourceScope ?? 'edition') !== (context.sourceScope ?? 'edition'))
+                        throw Error('NEWS_PAGE_INVALID');
+                    if (this.dayWindow !== null && (value.day?.date !== this.dayWindow.date || value.day.timeZone !== this.dayWindow.timeZone || this.dayChanged(this.clock())))
                         throw Error('NEWS_PAGE_INVALID');
                     if (Date.parse(value.expiresAt) <= this.clock()) {
                         this.error = 'expired';

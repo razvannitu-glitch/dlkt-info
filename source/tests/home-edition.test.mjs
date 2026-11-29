@@ -143,11 +143,14 @@ test('homepage renders all server-ordered native pages and keeps operational rec
   const newsLoop=body.indexOf('for(const entry of interleaveKnowledge(visible,inlineKnowledgeSelection))');
   const localLoop=body.indexOf('local.supporting.forEach(');
   assert.ok(newsLoop>=0&&localLoop>newsLoop,'both rendering paths exist and operational records stay separate from server-ordered news');
-  assert.match(body,/selectHomeLanguage\(contextualLocal,contextualCity,now,language\)/u);
+  assert.match(body,/selectHomeLanguage\(contextualLocal,contextualCity,now,language,homeDayWindow\)/u);
   assert.match(body,/selectNewsLanguage\(snapshot.cards,language\)/u);
   assert.match(body,/home-local-heading/u);assert.match(body,/node\.dataset\.homeLocalId=item\.card\.id/u);
   assert.match(body,/aria-busy',String\(loading\|\|newsContinuation.view\(\).loading\)/u);
   assert.match(body,/server.page\?Date.parse\(server.page.expiresAt\):null/u);
+  assert.match(body,/homeDayWindow\?Date.parse\(homeDayWindow.end\):null/u,'schedule the local midnight boundary independently of source expiry');
+  assert.match(source,/let newsPeriod:NewsPeriod='today';/u,'the homepage starts in Today, never Recent');
+  assert.match(body,/newsPublishedInDay\(card.date,homeDayWindow\)/u,'staged global updates must also belong to the selected calendar day');
   assert.match(body,/nextDailyEditionDelay\(today,now\)/u);
   assert.match(source,/if\(document.visibilityState!=='visible'\)return/u);
   assert.match(source,/clearTimeout\(discoveryExpiry\);clearTimeout\(publicRefreshTimer\)/u);

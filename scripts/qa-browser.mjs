@@ -3,7 +3,8 @@ import {createHash} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
-import {existsSync,mkdtempSync,readFileSync,writeFileSync,mkdirSync,rmSync,statSync} from 'node:fs';
+import {existsSync,mkdtempSync,readFileSync,writeFileSync,mkdirSync,rmSync} from 'node:fs';
+import {readStableRegularFile} from '../lib/stable-local-read.mjs';
 import {tmpdir} from 'node:os';
 import {extname,join,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -79,9 +80,9 @@ function localServer(fixture,personal,knowledge,audience){
   const file=resolve(publicDir,'.'+candidate);
   if(!file.startsWith(publicDir+sep)){res.writeHead(403).end();return;}
   try{
-   if(!statSync(file).isFile())throw Error('not-file');
+   const bytes=readStableRegularFile(file,{maxBytes:16*1024*1024});
    res.setHeader('Content-Type',MIME[extname(file).toLowerCase()]??'application/octet-stream');
-   res.writeHead(200).end(req.method==='HEAD'?undefined:readFileSync(file));
+   res.writeHead(200).end(req.method==='HEAD'?undefined:bytes);
   }catch{res.writeHead(404).end('not found');}
  });
 }
@@ -287,7 +288,7 @@ async function newsFixture(){
    activeCards=[...(stage===3?[...current].reverse():current),distinct,english,...specialists];activeNow=checked;activeStoryCount=7;
    const revision=++updateRevision,storedUpdate=epoch(activeCards,[],{now:checked,id:String(revision),revision});
    memory.epochs.set(storedUpdate.epoch,storedUpdate);memory.latest=storedUpdate.epoch;
-   const selectedUpdate=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'recent',sourceScope:'all'});
+   const selectedUpdate=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'today',sourceScope:'all'});
    const group=selectedUpdate.items.find(item=>item.card.id===reports[0].id||item.story?.related.some(source=>source.card.id===reports[0].id));
    assert.ok(group?.story,'the actual page service groups the controlled original reports');
    assert.equal(group.story.sourceTotal,stage===0?2:3);assert.equal(selectedUpdate.total,7);
@@ -300,7 +301,7 @@ async function newsFixture(){
   reset(){memory.latest=stored.epoch;activeCards=cards;activeNow=now;activeStoryCount=7;lastNewsEpoch=null;},
   get lastNewsEpoch(){return lastNewsEpoch;}
  };
- const selected=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'recent',sourceScope:'all'});
+ const selected=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'today',sourceScope:'all'});
  assert.equal(selected.articleTotal,9,'all nine originals are eligible before testing layout');
  assert.equal(selected.total,7,'three reports share one event; six distinct reports remain separate');
  const groups=selected.items.filter(item=>item.story?.sourceTotal===3);assert.equal(groups.length,1);
@@ -342,7 +343,7 @@ async function newsFixture(){
    activeNow=checked;
    const revision=++updateRevision,ownedEpoch=epoch(activeCards,[],{now:checked,id:String(revision),revision});
    memory.epochs.set(ownedEpoch.epoch,ownedEpoch);memory.latest=ownedEpoch.epoch;
-   const selectedOwned=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'recent',sourceScope:'all'});
+   const selectedOwned=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'today',sourceScope:'all'});
    assert.equal(selectedOwned.articleTotal,20,'owned-card mode contains exactly20 controlled original articles');
    assert.equal(selectedOwned.total,20,'the real service keeps all20 synthetic events distinct');
    assert.equal(selectedOwned.items.length,20,'one real page provides20 stories and reaches the eleventh-news insertion');
@@ -390,8 +391,8 @@ async function selectControlledEdition(call,fixture){
  }
  await evaluate(call,'(()=>{const picker=document.querySelector("#reader-language");picker.value="ro";picker.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
  for(let attempt=0;attempt<80;attempt++){
-  const current=await evaluate(call,'(()=>{const root=document.querySelector("#discovery-cards");return {scope:root?.dataset.sourceScope,count:root?.querySelectorAll("article[data-news-stream-key]:not([data-knowledge-id])").length,city:document.querySelector("#glance-city-label")?.textContent,localIds:[...document.querySelectorAll("#home-local-cards article[data-local-id]")].map(card=>card.dataset.localId)};})()');
-  if(current.scope==='all'&&current.count===fixture.storyCount&&current.city===fixture.city.name&&JSON.stringify(current.localIds)===JSON.stringify(fixture.localIds))return;
+  const current=await evaluate(call,'(()=>{const root=document.querySelector("#discovery-cards");return {period:document.querySelector("#home-news-period")?.value,scope:root?.dataset.sourceScope,count:root?.querySelectorAll("article[data-news-stream-key]:not([data-knowledge-id])").length,city:document.querySelector("#glance-city-label")?.textContent,localIds:[...document.querySelectorAll("#home-local-cards article[data-local-id]")].map(card=>card.dataset.localId)};})()');
+  if(current.period==='today'&&current.scope==='all'&&current.count===fixture.storyCount&&current.city===fixture.city.name&&JSON.stringify(current.localIds)===JSON.stringify(fixture.localIds))return;
   if(attempt===79)throw Error('DLKT_UI_NEWS_FIXTURE_TIMEOUT_'+JSON.stringify(current));await pause(100);
  }
 }
@@ -450,6 +451,38 @@ function readerProbe(expected){
    toolbar:rect(document.querySelector('#home-news-toolbar')),sourceLanguage:rect(document.querySelector('#home-news-language')),toolbarRowGap:parseFloat(getComputedStyle(document.querySelector('#home-news-toolbar')).rowGap),filtersOpen:document.querySelector('#home-news-options')?.open??null,
    categoryVisible:visible(document.querySelector('#home-news-category')),filtersToggleVisible:visible(document.querySelector('#home-news-options-toggle'))},
   controls:controls.map(node=>({id:node.id||node.className,tag:node.tagName,...rect(node)}))};
+}
+const glanceControlOrder=['glance-city','glance-weather-quick','glance-forex-quick','glance-read','reader-language','reader-theme-toggle'];
+function assertGlanceControlGeometry(controls,width,{requireBoth=false}={}){
+ const observed=controls.filter(control=>glanceControlOrder.includes(control.id));
+ const required=glanceControlOrder.filter(id=>id!=='glance-forex-quick'||requireBoth||observed.some(control=>control.id===id));
+ assert.deepEqual(observed.map(control=>control.id),required,'glance DOM focus order at '+width+'px');
+ for(const control of observed){
+  assert.ok(control.width>=43.5&&control.height>=43.5,'glance target size at '+width+'px: '+JSON.stringify(control));
+  assert.ok(control.left>=-1&&control.right<=width+1,'glance target fits viewport at '+width+'px: '+JSON.stringify(control));
+ }
+ for(let i=1;i<observed.length;i++){
+  const before=observed[i-1],after=observed[i];
+  const overlap=Math.min(before.bottom,after.bottom)-Math.max(before.top,after.top);
+  if(overlap>1)assert.ok(after.left>=before.right-1,'glance reading order must match DOM in the same Romanian row at '+width+'px');
+  else assert.ok(after.top>=before.bottom-1,'glance reading order must match DOM across Romanian rows at '+width+'px');
+ }
+}
+function glanceDualUtilityProbe(){
+ // Layout stress only: the controlled transport does not supply a forex quote.
+ // Expose an invented label synchronously, inspect geometry, then restore exactly.
+ const weather=document.getElementById('glance-weather-quick'),forex=document.getElementById('glance-forex-quick');
+ if(!(weather instanceof HTMLButtonElement)||!(forex instanceof HTMLButtonElement)||weather.hidden)throw Error('DLKT_GLANCE_FIXTURE_WEATHER_MISSING');
+ const saved={hidden:forex.hidden,text:forex.textContent};
+ try{
+  forex.textContent='1 € = 5,1234 RON';forex.hidden=false;
+  const nodes=[...document.querySelectorAll('#glance-city,#glance-weather-quick,#glance-forex-quick,#glance-read,#reader-language,#reader-theme-toggle')];
+  const controls=nodes.filter(node=>!node.hidden&&node.getBoundingClientRect().width>0&&node.getBoundingClientRect().height>0).map(node=>{
+   const r=node.getBoundingClientRect();return {id:node.id,left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};
+  });
+  const utilityTextFits=[weather,forex].every(node=>node.scrollWidth<=node.clientWidth+1&&node.scrollHeight<=node.clientHeight+1);
+  return {scope:'synthetic dual-utility layout only; not a market quote',controls,utilityTextFits,documentWidth:document.documentElement.scrollWidth};
+ }finally{forex.hidden=saved.hidden;forex.textContent=saved.text;}
 }
 function assertReaderGeometry(measured,format,fixture){
  const width=format.width;
@@ -518,6 +551,10 @@ function assertReadingLayout(measured,format,fixture,{compact=true}={}){
  assert.equal(measured.layout.filtersToggleVisible,true,'secondary filters have a visible action');
  if(compact){
   assert.equal(measured.layout.filtersOpen,false,'initial geometry measures the closed filters');
+  if(format.width>=1152){
+   assert.ok(measured.layout.sourceLanguage.height<=64,'wide desktop source scope must occupy one compact control row');
+   assert.ok(measured.layout.toolbar.height<=138,'wide desktop consolidated toolbar must fit within 138px: '+measured.layout.toolbar.height);
+  }
   assert.ok(measured.firstUsefulTop!==null,'a useful card is measured');
   // Keep the previous content budget while accounting exactly for the newly visible language row.
   // Raw positions and the measured row height/gap remain in the report; no fixed offset is guessed.
@@ -1337,6 +1374,97 @@ function knowledgeExposureProbe(seenKey,selectedId=null){
  };
 }
 
+// Diagnostic only. An unsuccessful, uninstrumented acceptance run stays failed.
+// Repeat the reload with the same offline fixture to observe lifecycle and native
+// scroll/focus calls, without substituting this repetition for acceptance.
+async function diagnosePlainReload(call,prior,viewport,reloadState){
+ let identifier=null;
+ try{
+  const source='('+function traceReload(){
+   if(window!==window.top||location.hostname!=='127.0.0.1'||location.pathname!=='/')return;
+   const trace=[],cleanup=[];
+   let frame=null,lastState='',active=true;
+   const record=(kind,stack=null)=>{
+    if(!active||trace.length>=96)return;
+    trace.push({kind,ms:Math.round(performance.now()),scroll:window.scrollY,
+     restoration:history.scrollRestoration,ready:document.readyState,
+     navigation:performance.getEntriesByType('navigation')[0]?.type??null,
+     ...(stack?{stack}: {})});
+   };
+   const watch=(target,event)=>{
+    const handler=()=>record(event);
+    target.addEventListener(event,handler,{capture:true,passive:true});
+    cleanup.push(()=>target.removeEventListener(event,handler,true));
+   };
+   const wrap=(target,name,label)=>{
+    let owner=target;
+    while(owner&&!Object.hasOwn(owner,name))owner=Object.getPrototypeOf(owner);
+    if(!owner)return;
+    const descriptor=Object.getOwnPropertyDescriptor(owner,name);
+    if(!descriptor||typeof descriptor.value!=='function'||!descriptor.writable)return;
+    const native=descriptor.value;
+    const wrapped=function(...args){
+     const stack=String(new Error().stack??'').split('\n').slice(2,7).map(line=>line.trim().replace(/http:\/\/127\.0\.0\.1:\d+/gu,'[fixture]'));
+     record(label+':before',stack);
+     try{return Reflect.apply(native,this,args);}finally{record(label+':after');}
+    };
+    Object.defineProperty(owner,name,{...descriptor,value:wrapped});
+    cleanup.push(()=>{if(owner[name]===wrapped)Object.defineProperty(owner,name,descriptor);});
+   };
+   for(const name of ['scroll','scrollTo','scrollBy'])wrap(window,name,'window.'+name);
+   wrap(Element.prototype,'scrollIntoView','Element.scrollIntoView');
+   wrap(HTMLElement.prototype,'focus','HTMLElement.focus');
+   for(const event of ['scroll','load','pageshow','hashchange','wheel','touchstart','pointerdown','keydown','focusin'])watch(window,event);
+   for(const event of ['readystatechange','DOMContentLoaded'])watch(document,event);
+   record('new-document');
+   const sample=()=>{
+    if(!active)return;
+    const state=window.scrollY+':'+history.scrollRestoration+':'+document.readyState;
+    if(state!==lastState){lastState=state;record('frame-change');}
+    if(performance.now()<6500&&trace.length<96)frame=requestAnimationFrame(sample);
+   };
+   frame=requestAnimationFrame(sample);
+   Object.defineProperty(window,'__dlktOfflineReloadDiagnostic',{configurable:true,value:{
+    finish(){
+     record('finish');active=false;if(frame!==null)cancelAnimationFrame(frame);
+     for(const stop of cleanup.reverse())stop();
+     delete window.__dlktOfflineReloadDiagnostic;
+     return trace;
+    }
+   }});
+  }.toString()+')()';
+  const registration=await call('Page.addScriptToEvaluateOnNewDocument',{source});
+  identifier=registration.identifier;
+  if(typeof identifier!=='string')throw Error('DLKT_UI_RELOAD_DIAGNOSTIC_REGISTRATION');
+  // Reposition only for the separate diagnostic repetition, after the original
+  // acceptance observation has been captured. This cannot make the test pass.
+  await evaluate(call,'(()=>{window.scrollTo({top:'+JSON.stringify(prior.scroll)+',behavior:"instant"});return true;})()');
+  await evaluate(call,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  const before=await reloadState();
+  await call('Page.reload',{ignoreCache:true});
+  let after=null;
+  for(let attempt=0;attempt<80;attempt++){
+   try{after=await reloadState();}catch(error){
+    if(!/^DLKT_UI_(?:CDP_|EVAL_FAILED)/u.test(String(error?.message??'')))throw error;
+    after=null;
+   }
+   if(after&&after.timeOrigin!==before.timeOrigin&&after.ready==='complete'&&after.busy==='false'&&after.news===prior.news&&after.city===prior.city&&JSON.stringify(after.localIds)===JSON.stringify(prior.localIds))break;
+   await pause(100);
+  }
+  await pause(500);
+  after=await reloadState();
+  const events=await evaluate(call,'window.__dlktOfflineReloadDiagnostic?.finish()??null');
+  console.log('DLKT_UI_RELOAD_DIAGNOSTIC '+JSON.stringify({viewport,acceptance:false,before,after,events}));
+ }catch(error){
+  console.log('DLKT_UI_RELOAD_DIAGNOSTIC_UNAVAILABLE '+String(error?.message??error).slice(0,240));
+ }finally{
+  if(typeof identifier==='string'){
+   try{await call('Page.removeScriptToEvaluateOnNewDocument',{identifier});}catch{/* Preserve the original acceptance failure. */}
+  }
+  try{await evaluate(call,'(()=>{window.__dlktOfflineReloadDiagnostic?.finish();return true;})()');}catch{/* Preserve the original acceptance failure. */}
+ }
+}
+
 async function verifyKnowledgeExposure(call,format,fixture,origin,outputDir){
  const seenKey='dlkt-info-knowledge-seen-v1',group='dlkt-owned-exposure-'+format.width;
  let heldNews=null;
@@ -1413,14 +1541,56 @@ async function verifyKnowledgeExposure(call,format,fixture,origin,outputDir){
   assert.ok(typeof picture==='string'&&picture.length>=1000);
   writeFileSync(join(outputDir,screenshot),Buffer.from(picture,'base64'),{mode:0o600});
   await emitVisualPreview(call,'owned-card',format.width);
-  await call('Page.reload',{ignoreCache:true});await loaded(call);await selectControlledEdition(call,fixture);
-  await evaluate(call,'(()=>{window.scrollTo({top:0,behavior:"instant"});return true;})()');
-  let reloaded=null;
-  for(let attempt=0;attempt<60;attempt++){
-   reloaded=await read();
-   if(reloaded.ownedIds.length>0&&reloaded.news.length===20)break;
-   if(attempt===59)throw Error('DLKT_UI_OWNED_RELOAD_TIMEOUT_'+JSON.stringify(reloaded));await pause(100);
+  // Measure a real reload, not a reload followed by another locale navigation.
+  // The chosen locale and location already belong to this controlled visit.
+  // A readyState read alone may still describe the document being replaced.
+  const reloadState=()=>evaluate(call,`(()=>{const root=document.querySelector('#discovery-cards');return {
+   timeOrigin:performance.timeOrigin,navigation:performance.getEntriesByType('navigation')[0]?.type??null,
+   href:location.href,hash:location.hash,ready:document.readyState,scroll:window.scrollY,
+   restoration:history.scrollRestoration,locale:document.documentElement.lang,
+   scope:root?.dataset.sourceScope??null,busy:root?.getAttribute('aria-busy')??null,
+   news:root?.querySelectorAll('article[data-news-stream-key]:not([data-knowledge-id])').length??0,
+   owned:root?.querySelectorAll('article[data-knowledge-id]').length??0,
+   city:document.querySelector('#glance-city-label')?.textContent??null,
+   localIds:[...document.querySelectorAll('#home-local-cards article[data-local-id]')].map(card=>card.dataset.localId),
+   guardPresent:Boolean(document.querySelector('script[src="/entry-reload.js"]'))
+  };})()`);
+  const priorReload=await reloadState();
+  assert.ok(priorReload.scroll>100,'owned card exposure must leave a genuinely scrolled homepage');
+  assert.equal(priorReload.hash,'','the reload scenario is a plain homepage, not a deep link');
+  assert.equal(priorReload.locale,'ro','the chosen locale is already in effect before reload');
+  assert.equal(priorReload.scope,'all');
+  assert.equal(priorReload.guardPresent,true,'the packaged page includes the early reload guard');
+  await call('Page.reload',{ignoreCache:true});
+  let observed=null,reloaded=null;
+  for(let attempt=0;attempt<120;attempt++){
+   // Execution contexts can disappear during the actual navigation.
+   try{observed=await reloadState();}catch(error){
+    if(!/^DLKT_UI_(?:CDP_|EVAL_FAILED)/u.test(String(error?.message??'')))throw error;
+    observed=null;
+   }
+   if(observed&&observed.timeOrigin!==priorReload.timeOrigin&&observed.ready==='complete'){
+    assert.equal(observed.navigation,'reload','measure the new reload document');
+    assert.equal(observed.href,priorReload.href,'reload retains the existing selected-locale URL');
+    assert.equal(observed.guardPresent,true,'reload serves the actual packaged guard');
+    if(observed.locale==='ro'&&observed.scope==='all'&&observed.busy==='false'&&observed.news===fixture.storyCount&&observed.owned>0&&
+       observed.city===fixture.city.name&&JSON.stringify(observed.localIds)===JSON.stringify(fixture.localIds)){
+     reloaded=await read();break;
+    }
+   }
+   if(attempt===119)throw Error('DLKT_UI_OWNED_RELOAD_TIMEOUT_'+JSON.stringify(observed));
+   await pause(100);
   }
+  assert.ok(reloaded,'a new fully populated document was observed without changing preferences');
+  // Wait for paint/scroll settlement; never send a test-side scroll or change event.
+  await evaluate(call,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  const settledReload=await reloadState();
+  console.log('DLKT_UI_RELOAD_OBSERVATION '+JSON.stringify({viewport:format.width,before:priorReload,ready:observed,settled:settledReload}));
+  assert.equal(settledReload.timeOrigin,observed.timeOrigin,'settlement stays in the observed reload document');
+  assert.equal(settledReload.href,priorReload.href,'settlement does not navigate away');
+  if(!(observed.scroll<=1&&settledReload.scroll<=1))await diagnosePlainReload(call,priorReload,format.width,reloadState);
+  assert.ok(observed.scroll<=1&&settledReload.scroll<=1,'plain homepage reload must reset and remain at the top without a test-side scroll command');
+  reloaded=await read();
   assert.equal(reloaded.seen.includes(id),true,'the real local history survives reload');
   assert.equal(reloaded.ownedIds.includes(id),false,'an exposed stableID does not recur after reload');
   // The existing theme assigns a new random six-surface cycle on navigation.
@@ -1657,6 +1827,13 @@ async function run(){
    assert.ok(fixture.localRequests>previousLocalRequests,'each page loads the local fixture through the actual API path');
    await evaluate(cdp,'(()=>{window.scrollTo(0,0);return true;})()');
    const news=await measureReader(cdp,fixture);
+   assertGlanceControlGeometry(news.controls,f.width);
+   const dualGlance=await evaluate(cdp,'('+glanceDualUtilityProbe.toString()+')()');
+   assertGlanceControlGeometry(dualGlance.controls,f.width,{requireBoth:true});
+   assert.equal(dualGlance.utilityTextFits,true,'both utility labels fit at '+f.width+'px');
+   assert.ok(dualGlance.documentWidth<=f.width+2,'dual utilities do not overflow the document at '+f.width+'px');
+   const maxGlanceHeight=f.width<=379?174:f.width<=760?124:f.width<=900?118:64;
+   assert.ok(news.layout.glance.height<=maxGlanceHeight,'compact single-signal glance height at '+f.width+'px: '+news.layout.glance.height);
    await emitVisualPreview(cdp,'top',f.width);
    writeFileSync(join(outputDir,'measured-'+f.width+'.json'),JSON.stringify(news,null,2)+'\n',{mode:0o600});
    try{assertReaderGeometry(news,f,fixture);assertReadingLayout(news,f,fixture);if(f.width===440)assertReadingDetails(news,f,{requireFallback:true});}catch(error){
@@ -1697,7 +1874,7 @@ async function run(){
     const actionLocales=[390,1440].includes(f.width)?await verifyActionLocales(cdp,f):null;
     const readingUpdates=[390,1440].includes(f.width)?await verifyReadingUpdates(cdp,f,fixture,'http://'+HOST+':'+binding.port,outputDir):null;
     const ownedExposure=[390,1440].includes(f.width)?await verifyKnowledgeExposure(cdp,f,fixture,'http://'+HOST+':'+binding.port,outputDir):null;
-    observations.push({viewport:f.width,devicePixelRatio:f.dpr??1,visualScale:news.details.visualScale,documentWidth:m.scroll,menuTested:navigation.compact,brandVisible:true,reducedMotion:true,screenshot,cardScreenshot,news,navigation,sourceLanguage,disclosures,night,explore,typography,titleLinks,actionStates,actionLocales,readingUpdates,ownedExposure});
+    observations.push({viewport:f.width,devicePixelRatio:f.dpr??1,visualScale:news.details.visualScale,documentWidth:m.scroll,menuTested:navigation.compact,brandVisible:true,reducedMotion:true,screenshot,cardScreenshot,news,dualGlance,navigation,sourceLanguage,disclosures,night,explore,typography,titleLinks,actionStates,actionLocales,readingUpdates,ownedExposure});
    }catch(error){
     try{
      const failedImage=(await cdp('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})).data;

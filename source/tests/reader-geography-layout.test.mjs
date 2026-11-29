@@ -28,7 +28,7 @@ test('backend groups and balances the complete edition before projecting categor
  assert.match(backend,/this\.orders\.set\(key,result\)/,'the complete order remains immutable between pages');
 });
 test('redundant Use my location button is absent in all supported languages',()=>{
- const heading=html.match(/<div class="glance-heading">([\s\S]*?)<div class="glance-utilities">/u)?.[1];
+ const heading=html.match(/<section id="today-glance"[^>]*>([\s\S]*?)<\/section>/u)?.[1];
  assert.ok(heading,'main utility heading exists');
  assert.doesNotMatch(heading,/glance-locate|Use my location/);
  assert.doesNotMatch(html,/id="glance-locate"/);
@@ -39,7 +39,10 @@ test('redundant Use my location button is absent in all supported languages',()=
  assert.match(html,/id="glance-city"/);
 });
 test('mobile utility controls use explicit rows and display one date with complete city and values',()=>{
- assert.match(theme,/@media\(max-width:760px\)[\s\S]*grid-template-areas:'date date' 'city actions' 'utilities utilities'/);
+ assert.match(theme,/@media\(max-width:760px\)[\s\S]*grid-template-areas:'date city' 'utilities actions'/);
+ assert.match(theme,/@media\(max-width:379px\)[\s\S]*grid-template-areas:'date city' 'utilities utilities' 'actions actions'/);
+ assert.match(theme,/#today-glance \.glance-heading:has\(#glance-weather-quick:not\(\[hidden\]\)\):has\(#glance-forex-quick:not\(\[hidden\]\)\)\{\s*grid-template-columns:[^;]+;grid-template-areas:'date city' 'utilities utilities' 'actions actions'/);
+ assert.match(theme,/#today-glance \.glance-utilities\{[^}]*overflow:visible/);
  assert.match(theme,/#today-glance \.glance-utilities \.text-button\{[^}]*max-width:none[^}]*min-height:44px[^}]*overflow:visible/);
  assert.match(theme,/#today-glance #glance-city-label\{[^}]*white-space:normal;overflow:visible;text-overflow:clip/);
  assert.doesNotMatch(css,/content:attr\(data-compact-date\)/,'the date must not be rendered a second time by generated content');
