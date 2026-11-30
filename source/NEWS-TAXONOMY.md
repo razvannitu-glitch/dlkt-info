@@ -38,6 +38,8 @@ headlineSubjectText supplies one bounded, linear inference projection for the di
 
 Editorial reading and saved-interest recovery use the same remaining narrative, with only a reviewed edition-language marker retained from the optional source URL. They do not turn an article slug, a URL desk or a publisher default into narrative evidence. An unsupported or ambiguous subject stays unclassified and visible to the reader; original source records and user preferences are not rewritten.
 
+Temporal expressions are inference context, not meteorological evidence. The shared case-preserving temporal projection excludes reviewed Romanian era phrases such as 'din vremea' and 'de pe vremea lui', including possessive and demonstrative variants. Independent forecast text remains eligible; a strict forecast or literal-conditions predicate can preserve a weather discovery hint when a temporal phrase is also present. The original source is unchanged. This bounded extension is covered by tests/news-taxonomy-temporal-context.test.mjs and its untouched observed HotNews fixture.
+
 Every category defect must carry an unchanged observed record when available, a regression for the real failure, meaningful positive and negative controls, and agreement across the affected reader/filter/count/continuation projections. A release needs the exact generated modules, normal integrity checks and independent review. Passing tests alone do not prove the original card is correctly categorized in production; that observation is recorded separately. The complete 30 November context and conflict cases are in tests/news-taxonomy-football-context.test.mjs and tests/news-taxonomy-evidence-priority.test.mjs.
 
 ## Compatibility and boundary

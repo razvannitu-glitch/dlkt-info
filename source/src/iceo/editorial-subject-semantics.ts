@@ -1,18 +1,26 @@
 /** Pure headline disambiguation. These checks label subjects, never source trust or event location. */
 const normalized=(value:string):string=>value.normalize('NFKC').toLowerCase().replace(/\s+/gu,' ').trim();
+// Temporal Romanian uses of "vremea" describe an era, not meteorological conditions.
+// Preserve case: other callers distinguish capitalized game titles from reported offences.
+export function withoutTemporalWeatherPhrases(value:string):string {
+  return value.replace(/\bdin\s+vremea\b|(?<!\p{L})(?:(?:de\s+)?pe|[îi]n)\s+vremea(?=\s+(?:lui|lor|aceea|aceasta|aia)\b)/giu,' . ');
+}
+const ROMANIAN_WEATHER_CONTEXT=/\b(?:prognoza meteo|prognoza anm|avertizare meteorologica|administratia nationala de meteorologie|vremea (?:rea|rece|calda|buna|frumoasa|ploioasa|instabila))\b/u;
 const FAIR_WEATHER=/\bfair[\s\p{Pd}]+weather\b/gu;
 const METEOROLOGICAL_CONTEXT=/\b(?:meteorolog(?:y|ical|ists?)|weather forecasts?|weather conditions|temperatures?|rainfall|snowfall|sunshine|humidity|clear skies|sunny skies|wind speeds?|weather warnings?)\b/u;
 const LITERAL_FAIR_WEATHER=/\bfair[\s\p{Pd}]+weather\s+(?:(?:is|was|will|would|should|could|may|might|can|be|been|being|has|have|had|to|set|likely|expected|forecast|predicted|still)\s+){0,4}(?:forecast|expected|predicted|return(?:s|ed|ing)?|continu(?:e|es|ed|ing)|persist(?:s|ed|ing)?|prevail(?:s|ed|ing)?)\b/u;
 
 /** An unsupported fair-weather descriptor is not weather evidence; real forecasts and hazards remain. */
 export function weatherSubjectText(value:string):string {
-  const title=normalized(value);
+  const title=withoutTemporalWeatherPhrases(normalized(value));
   return METEOROLOGICAL_CONTEXT.test(title)||LITERAL_FAIR_WEATHER.test(title)?title:title.replace(FAIR_WEATHER,' ');
 }
 
 export function hasUnsupportedWeatherDescriptor(value:string):boolean {
   const title=normalized(value);
-  return weatherSubjectText(title)!==title;
+  const temporal=withoutTemporalWeatherPhrases(title),folded=temporal.normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu,'$1').normalize('NFC');
+  // An independently stated forecast or literal conditions may retain an existing weather hint.
+  return weatherSubjectText(title)!==title&&!(temporal!==title&&ROMANIAN_WEATHER_CONTEXT.test(folded));
 }
 
 const CHILD_PROTECTION=/\b(?:(?:child|children|children['’]s|child['’]s)[ -](?:safety|protection|safeguarding)|(?:safeguarding|protecting) (?:children|minors))\b/u;
