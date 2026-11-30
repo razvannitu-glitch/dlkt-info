@@ -30,3 +30,7 @@ jobs:
         run: node --check scripts/qa-hosted-eurostat.mjs
       - name: Verify transport boundaries without network or browser
         run: node scripts/qa-hosted-eurostat.mjs --self-test
+      - name: Diagnose real Chrome startup without credentials or external navigation
+        run: |
+          node --check scripts/qa-eurostat-chrome-startup.mjs
+          node scripts/qa-eurostat-chrome-startup.mjs
