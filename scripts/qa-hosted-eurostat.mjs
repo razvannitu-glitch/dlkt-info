@@ -10,6 +10,11 @@ const REF = 'refs/heads/codex/dlkt-hosted-eurostat-qa-20261130';
 const WORKFLOW = 'DLKT INFO protected Eurostat hosted QA';
 const WORKFLOW_REF = REPO+'/.github/workflows/dlkt-hosted-eurostat-qa.yml@'+REF;
 const AUDIENCE = 'https://github.com/razvannitu-glitch';
+const ALLOWED_SUBJECTS = Object.freeze([
+  'repo:'+REPO+':ref:'+REF,
+  'repo:razvannitu-glitch@258917096/dlkt-info@1466510122:ref:'+REF
+]);
+const EXPECTED_CREDIT = "Source: Eurostat, 64% of 16-24-year-olds used AI in 2025, 10 February 2026 (accessed 30 November 2026). © European Union, 2026. Dataset isoc_ai_iaiu. Independent DLKT summary of the statistics and translations of DLKT text, not a translation of the original article. Eurostat is not responsible for this adaptation.";
 const AUTH_HEADER = 'x-vercel-trusted-oidc-idp-token';
 const ADMISSION_HEADER = 'x-dlkt-research-admissions';
 const DIGEST = '8f9b6f6a5e16a8480b5032dacef03e24119ca6e24a9f96ec10c65d442362c1b8';
@@ -30,6 +35,11 @@ function codeOf(error) {
 function safeReport(report, token) {
   const serialized = JSON.stringify(report,null,2);
   return token ? serialized.split(token).join('[REDACTED]') : serialized;
+}
+function hasCompleteCredit(value, expected) {
+  const normalize = text => text.replace(/\s+/gu,' ').trim();
+  return typeof value === 'string' && typeof expected === 'string' &&
+    expected.length > 0 && normalize(value).includes(normalize(expected));
 }
 function validateConfig(config, now) {
   requireThat(Object.keys(EXPECTED).every(key => config[key] === EXPECTED[key]), 'CONFIG_IDENTITY_MISMATCH');
@@ -84,6 +94,7 @@ function validateTokenClaims(claims, env, now) {
   const audience = claims.aud === AUDIENCE ||
     (Array.isArray(claims.aud) && claims.aud.length === 1 && claims.aud[0] === AUDIENCE);
   requireThat(claims.iss === 'https://token.actions.githubusercontent.com' && audience &&
+    ALLOWED_SUBJECTS.includes(claims.sub) &&
     claims.repository === REPO && claims.repository_id === '1466510122' &&
     claims.repository_owner_id === '258917096' && claims.ref === REF &&
     claims.event_name === 'push' && claims.workflow_ref === WORKFLOW_REF &&
@@ -180,7 +191,7 @@ async function terminateChrome(child) {
   }
   throw Error('CHROME_CLEANUP_TIMEOUT');
 }
-function observeEurostat() {
+function observeEurostat(completeCredit, expectedCredit) {
   const article = document.querySelector('article[data-knowledge-id="dlkt-research-eurostat-ai-education"]');
   if (!article) return null;
   const disclosures = Array.from(article.querySelectorAll('details'));
@@ -209,8 +220,7 @@ function observeEurostat() {
     title:(article.querySelector('h3')?.textContent ?? '').slice(0,300),
     source,
     originalDate:credit.includes('10 February 2026'),
-    credit:credit.includes('Source: Eurostat,') && credit.includes('Dataset isoc_ai_iaiu.') &&
-      credit.includes('Eurostat is not responsible for this adaptation.'),
+    credit:completeCredit(credit,expectedCredit),
     licence:links.includes('https://creativecommons.org/licenses/by/4.0/'),
     policy:links.includes('https://ec.europa.eu/eurostat/help/copyright-notice')
   };
@@ -284,7 +294,8 @@ async function hosted() {
     await cdp('Page.navigate',{url:ORIGIN+'/'});
     await waitFor(() => evaluate(cdp, 'Boolean(document.querySelector(\'#home-news-category option[value="13000000"]\'))'), 30_000);
     await evaluate(cdp, '(() => {const select=document.querySelector("#home-news-category");select.value="13000000";select.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
-    const observation = await waitFor(() => evaluate(cdp, '('+observeEurostat.toString()+')()'), 45_000);
+    const observation = await waitFor(() => evaluate(cdp,
+      '('+observeEurostat.toString()+')('+hasCompleteCredit.toString()+','+JSON.stringify(EXPECTED_CREDIT)+')'), 45_000);
     requireThat(!transportFailure, transportFailure ?? 'TRANSPORT_FAILED');
     requireThat(observation.visible && observation.provenanceVisible && observation.disclosuresOpen &&
       observation.category === '13000000' && observation.originalDate && observation.credit &&
@@ -364,15 +375,29 @@ function selfTest() {
     {GITHUB_REF:'refs/heads/main'},{GITHUB_WORKFLOW:'other'},{GITHUB_WORKFLOW_REF:'other'},
     {GITHUB_EVENT_NAME:'pull_request'},{GITHUB_SHA:'invalid'}])
     check(() => assert.throws(() => validateEnvironment({...env,...patch}),/HOSTED_WORKLOAD_MISMATCH/));
-  const claims = {iss:'https://token.actions.githubusercontent.com',aud:AUDIENCE,repository:REPO,
+  const claims = {iss:'https://token.actions.githubusercontent.com',aud:AUDIENCE,sub:ALLOWED_SUBJECTS[0],repository:REPO,
     repository_id:'1466510122',repository_owner_id:'258917096',ref:REF,event_name:'push',
     workflow_ref:WORKFLOW_REF,workflow_sha:env.GITHUB_SHA,sha:env.GITHUB_SHA,exp:(now+180_000)/1000};
   check(() => assert.equal(validateTokenClaims(claims,env,now),(now+180_000)));
-  for (const patch of [{sha:'b'.repeat(40)},{workflow_sha:'b'.repeat(40)},{ref:'refs/heads/main'},
+  check(() => assert.equal(validateTokenClaims({...claims,sub:ALLOWED_SUBJECTS[1]},env,now),(now+180_000)));
+  for (const patch of [{sub:undefined},{sub:'repo:attacker/repo:ref:'+REF},{sub:'custom-subject'},
+    {sub:ALLOWED_SUBJECTS[0]+':extra'},{sub:ALLOWED_SUBJECTS[0].replace(REF,'refs/heads/main')},
+    {sha:'b'.repeat(40)},{workflow_sha:'b'.repeat(40)},{ref:'refs/heads/main'},
     {aud:'https://example.org'},{aud:[AUDIENCE,'https://example.org']},{repository_id:'1'}])
     check(() => assert.throws(() => validateTokenClaims({...claims,...patch},env,now),/OIDC_WORKLOAD_MISMATCH/));
   for (const exp of [now/1000,(now+60_000)/1000,NaN])
     check(() => assert.throws(() => validateTokenClaims({...claims,exp},env,now),/OIDC_WINDOW_TOO_SHORT/));
+  check(() => assert.equal(hasCompleteCredit(EXPECTED_CREDIT,EXPECTED_CREDIT),true));
+  check(() => assert.equal(hasCompleteCredit('Publisher · '+EXPECTED_CREDIT.replaceAll(' ','\n  ')+' · CC BY 4.0',EXPECTED_CREDIT),true));
+  for (const credit of [
+    'Source: Eurostat, Dataset isoc_ai_iaiu. Eurostat is not responsible for this adaptation.',
+    EXPECTED_CREDIT.replace('© European Union, 2026. ',''),
+    EXPECTED_CREDIT.replace('64% of 16-24-year-olds used AI in 2025, ',''),
+    EXPECTED_CREDIT.replace('10 February 2026 ',''),
+    EXPECTED_CREDIT.replace('(accessed 30 November 2026). ',''),
+    EXPECTED_CREDIT.replace('and translations of DLKT text, ',''),
+    EXPECTED_CREDIT.slice(0,-10), null
+  ]) check(() => assert.equal(hasCompleteCredit(credit,EXPECTED_CREDIT),false));
   console.log(JSON.stringify({format:'dlkt-eurostat-transport-self-test-1',status:'PASS',checks,
     network:'NOT_USED',browser:'NOT_USED',hosted:'NOT_RUN',withdrawal:'NOT_RUN'}));
 }
