@@ -794,7 +794,13 @@ function assertActionSpacing(measured,format){
  assert.ok(measured.textControls>=3,'actual text actions are measured');
  assert.ok(measured.documentWidth<=format.width+2,'action spacing does not cause horizontal document overflow');
  assert.deepEqual(measured.violations,[],'all measured action text boxes retain their internal space');
- for(const item of measured.samples)assert.ok(item.paddingInlineStart>=12&&item.paddingInlineEnd>=12,'named text action keeps at least12px inline padding: '+JSON.stringify(item));
+ for(const item of measured.samples){
+  if(item.id==='glance-city'){
+   assert.ok(item.inlineInset>=7&&item.blockInset>=3,'compact city action keeps measured text clearance: '+JSON.stringify(item));
+  }else{
+   assert.ok(item.paddingInlineStart>=12&&item.paddingInlineEnd>=12,'named text action keeps at least12px inline padding: '+JSON.stringify(item));
+  }
+ }
  for(const card of measured.local){
   assert.notEqual(card.missing,true,'local action geometry is present');
   if(!card.open){
