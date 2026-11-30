@@ -147,8 +147,7 @@ const specs={
   "dlkt-research-eurostat-ai-education": {
     "digest": "f6293c52e1b18382aeabac9427f88dd98da7aed709fb3e5c1288d203d1bf6cc0",
     "source": {
-      "education-use": "eefbad0303327cd1a744569e2731ef0d9d1e1a79313c3a87a6839aba5627a97f",
-      "professional-use": "af3d054e5bab57f83e40eb085008170c2adfe6e9e4325b273a66b5f992731115",
+      "education-and-work": "1fd2e1da69d2d637a76af8a530e9adbaac7d519e097acde018edbce872011454",
       "population-scope": "615a6771e54fd23ab4199968cb38ba5322b40b3cc30601db8025e0f546f32b3d",
       "survey-window": "6e5451ba3af5a4d82d2bf69ad1d9dd1ccdddf742a16b8ee328678eca9ea5e4b3"
     },
@@ -164,8 +163,7 @@ const specs={
         "kind": "primary-source-fact",
         "meaning": "The reported shares for formal education and professional use are 39.3% and 15.8% for ages 16–24, and 9.4% and 15.1% for ages 16–74 respectively.",
         "anchors": [
-          "education-use",
-          "professional-use",
+          "education-and-work",
           "population-scope"
         ]
       },
@@ -183,8 +181,7 @@ const specs={
         "kind": "editorial-inference",
         "meaning": "These participation shares do not establish usage frequency, educational outcomes, or productivity.",
         "anchors": [
-          "education-use",
-          "professional-use",
+          "education-and-work",
           "survey-window"
         ]
       }
@@ -209,7 +206,7 @@ const specs={
       "EU survey respondents, overlapping age cohorts, not two disjoint populations or a worldwide estimate.",
       "Original publication date 10 February 2026 and dataset isoc_ai_iaiu must match the source signals; no claim that this is today's news.",
       "No causal, frequency, learning-outcome or productivity inference. Original DLKT factual summary and translations of DLKT wording only; exclude third-party photography and visual assets.",
-      "Complete passage hashes derived from rendered primary-source reading are tentative until a fresh direct HTML probe matches each exact block. No independent review or publication approval."
+      "Direct HTML observation at 459de8a9, workflow 46445152553, matched the combined education/work paragraph (529 normalized characters) against the full rendered text; reobserve the revised exact block map. No independent review or publication approval."
     ]
   }
 };

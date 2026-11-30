@@ -25,7 +25,13 @@ test('Eurostat laboratory packet binds only the exact existing wording and right
  assert.equal(hash(payload),candidateDigest);
  const subject=knowledgeEvidenceSubject(id);
  assert.deepEqual([subject.origin,subject.sourceUrl,subject.policyUrl],[origin,sourceUrl,policyUrl]);
- for(const role of ['source','terms'])assert.equal(Object.keys(knowledgeClaimAnchors(id,role)).length,4);
+ const sourceAnchors=knowledgeClaimAnchors(id,'source');
+ assert.equal(Object.keys(sourceAnchors).length,3);
+ assert.equal(Object.keys(knowledgeClaimAnchors(id,'terms')).length,4);
+ // The actual source combines education and work in one complete p block.
+ assert.equal(sourceAnchors['education-and-work'],'1fd2e1da69d2d637a76af8a530e9adbaac7d519e097acde018edbce872011454');
+ assert.equal(sourceAnchors['education-use'],undefined);
+ assert.equal(sourceAnchors['professional-use'],undefined);
 });
 test('Eurostat finite exact observation never grants admission from signal matches alone',async()=>{
  const h=harness(),observation=await observeKnowledgeEvidence(h.input);
