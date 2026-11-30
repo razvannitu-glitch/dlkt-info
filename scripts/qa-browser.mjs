@@ -182,6 +182,26 @@ const probe=[
  '};',
  '})()',
 ].join('');
+async function reloadDocument(call){
+ const prior=await evaluate(call,'({timeOrigin:performance.timeOrigin,href:location.href})');
+ await call('Page.reload',{ignoreCache:true});
+ let current=null;
+ for(let attempt=0;attempt<120;attempt++){
+  try{current=await evaluate(call,'({timeOrigin:performance.timeOrigin,href:location.href,ready:document.readyState,navigation:performance.getEntriesByType("navigation")[0]?.type??null})');}
+  catch(error){
+   if(!/^DLKT_UI_(?:CDP_|EVAL_FAILED)/u.test(String(error?.message??'')))throw error;
+   current=null;
+  }
+  if(current&&current.timeOrigin!==prior.timeOrigin&&current.ready==='complete'){
+   assert.equal(current.navigation,'reload','observe the actual new reload document');
+   assert.equal(current.href,prior.href,'reload keeps the selected-locale URL');
+   return;
+  }
+  await pause(100);
+ }
+ throw Error('DLKT_UI_RELOAD_DOCUMENT_TIMEOUT_'+JSON.stringify(current));
+}
+
 async function loaded(call){
  for(let i=0;i<40;i++){if(await evaluate(call,'document.readyState==="complete"'))return;await pause(100);}
  throw Error('DLKT_UI_DOCUMENT_TIMEOUT');
@@ -1822,7 +1842,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   assert.equal(completed.active,'entry-title','successful acquisition does not steal retry focus');
   // Start a blank-history visit in the same locale; observe real foreground dwell.
   await evaluate(call,'(()=>{localStorage.removeItem('+JSON.stringify(seenKey)+');return true;})()');
-  await call('Page.reload');await loaded(call);
+  await reloadDocument(call);
   const fresh=await wait('ar','hidden');expectIndependent(fresh,7);
   assert.deepEqual(fresh.seen,[],'inserting an offscreen independent card does not write history');
   const independentId=fresh.independent[0].id;
@@ -1845,7 +1865,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   assert.ok(typeof independentPicture==='string'&&independentPicture.length>=1000);
   writeFileSync(join(outputDir,independentScreenshot),Buffer.from(independentPicture,'base64'),{mode:0o600});
   await emitVisualPreview(call,'independent-knowledge',390);
-  await call('Page.reload');await loaded(call);
+  await reloadDocument(call);
   const returned=await wait('ar','hidden');expectIndependent(returned,7);
   assert.ok(returned.seen.includes(independentId),'independent exposure survives the next visit');
   assert.ok(returned.independent.every(card=>card.id!==independentId),'the next visit suppresses the exposed independent ID');
