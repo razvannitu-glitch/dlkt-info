@@ -8,7 +8,7 @@ export const PUBLIC_EDITORIAL_CATEGORIES = [
   'work','education','family','science','environment','public-affairs','digital-life','food','housing','weather',
 ] as const;
 export type PublicEditorialCategory = typeof PUBLIC_EDITORIAL_CATEGORIES[number];
-export const EDITORIAL_CATEGORIES_VERSION = 'dlkt-public-editorial-categories-7' as const;
+export const EDITORIAL_CATEGORIES_VERSION = 'dlkt-public-editorial-categories-8' as const;
 
 export const EDITORIAL_CATEGORY_LABELS:Readonly<Record<PublicEditorialCategory,string>>=Object.freeze({
   world:'World & geopolitics',business:'Business & economy',technology:'AI & technology',money:'Money & cost of living',
