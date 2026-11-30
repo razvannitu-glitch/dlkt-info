@@ -10,6 +10,7 @@ function text(value) {
     return value.normalize('NFKC').normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC')
         .toLocaleLowerCase('en').replace(/[‘’]/gu, "'").replace(/[‐‑‒–—]/gu, '-').replace(/\s+/gu, ' ').trim();
 }
+export { text as normalizeStoryText };
 const key = (...parts) => JSON.stringify([VERSION, ...parts]);
 const lexical = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const defaultOrder = (a, b) => Date.parse(b.date) - Date.parse(a.date) || lexical(a.id, b.id);
@@ -47,6 +48,40 @@ function headlineAnchor(card, title) {
     if (!informative && !cjk)
         return null;
     return { key: key('headline', comparison, card.summary === undefined ? '' : text(card.summary), countries(card)), basis: 'matching-headlines', strong: false };
+}
+// Relative nights can refer to consecutive incidents inside the same 48-hour window.
+const TOLL_PERIOD = '(?:weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)';
+const TOLL_INCIDENT = '(?:air[ -]?strikes?|bombings?|floods?|flooding|earthquakes?|landslides?|wild[ -]?fires?)';
+const TOLL_CONTEXTS = [
+    new RegExp('^(.{2,70}?) (' + TOLL_PERIOD + ') (' + TOLL_INCIDENT + ')$', 'iu'),
+    new RegExp('^(' + TOLL_PERIOD + ') (' + TOLL_INCIDENT + ') in (.{2,70}?)$', 'iu'),
+    new RegExp('^(' + TOLL_INCIDENT + ') in (.{2,70}?) (?:on|over|during) (?:the )?(' + TOLL_PERIOD + ')$', 'iu'),
+];
+const TOLL_PRINTED_PLACE = /^\p{Lu}[\p{L}\p{M}'’.-]*(?:[ -]\p{Lu}[\p{L}\p{M}'’.-]*){0,3}$/u;
+const TOLL_GENERIC_PLACES = new Set(['unknown', 'unnamed', 'unidentified', 'unspecified', 'several', 'multiple', 'many', 'other', 'another']);
+function reportedTollContext(value) {
+    for (const [index, pattern] of TOLL_CONTEXTS.entries()) {
+        const match = pattern.exec(value);
+        if (!match)
+            continue;
+        const place = match[index === 0 ? 1 : index === 1 ? 3 : 2] ?? '', period = match[index === 0 ? 2 : index === 1 ? 1 : 3] ?? '', incident = match[index === 0 ? 3 : index === 1 ? 2 : 1] ?? '';
+        if (!TOLL_PRINTED_PLACE.test(place) || TOLL_GENERIC_PLACES.has(text(place)))
+            return null;
+        // Only spelling is equivalent; singular/plural and the original text remain intact.
+        return { place: text(place), period: text(period), incident: text(incident).replace(/^air[ -]strike/u, 'airstrike').replace(/^wild[ -]fire/u, 'wildfire') };
+    }
+    return null;
+}
+function reportedTollAnchor(card) {
+    const printed = card.title.normalize('NFKC').replace(/\s+/gu, ' ').trim();
+    const match = /^Death toll (?:from|after|in) (.+?) (?:rises|climbs|increases) to ([1-9]\d{0,5})[.!]?$/u.exec(printed);
+    if (!match)
+        return null;
+    const context = reportedTollContext(match[1] ?? '');
+    if (!context)
+        return null;
+    // Not an inferred incident ID, a country claim or agreement between publishers.
+    return { key: key('reported-toll', context.place, context.period, context.incident, match[2], countries(card), card.summary === undefined ? '' : text(card.summary)), basis: 'matching-headlines', strong: false };
 }
 /** Preserve the existing narrow, exact reported launch-revenue equivalence. */
 function launchRevenueAnchor(card, title) {
@@ -541,10 +576,9 @@ export function romanianIncidentThreadKey(record) {
 }
 /** Preserve the existing local/global printed-place guard for the reader and server. */
 export function printedLocalIncidentPlace(title, geoAnchors) {
-    const normalized = (value) => value.normalize('NFKC').toLowerCase().replace(/[‘’]/gu, "'").replace(/[‐‑‒–—]/gu, '-').replace(/\s+/gu, ' ').trim();
-    const headline = ' ' + normalized(title).replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ';
+    const headline = ' ' + text(title).replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ';
     return geoAnchors.some(anchor => {
-        const place = normalized(anchor).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+        const place = text(anchor).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
         return place.length >= 3 && headline.includes(' ' + place + ' ');
     });
 }
@@ -587,6 +621,9 @@ function anchor(card) {
     const title = text(card.title), revenue = launchRevenueAnchor(card, title);
     if (revenue)
         return revenue;
+    const toll = reportedTollAnchor(card);
+    if (toll)
+        return toll;
     const documentary = documentaryNarrativeAnchor(card, title);
     if (documentary)
         return documentary;
