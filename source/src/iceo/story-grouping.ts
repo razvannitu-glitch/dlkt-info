@@ -61,7 +61,8 @@ function headlineAnchor(card:EvidenceCard,title:string):ThreadAnchor|null {
 
 /** A bounded paraphrase of a reported total, with every discriminator printed. */
 interface ReportedTollContext {readonly place:string;readonly period:string;readonly incident:string}
-const TOLL_PERIOD='(?:weekend|overnight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)';
+// Relative nights can refer to consecutive incidents inside the same 48-hour window.
+const TOLL_PERIOD='(?:weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)';
 const TOLL_INCIDENT='(?:air[ -]?strikes?|bombings?|floods?|flooding|earthquakes?|landslides?|wild[ -]?fires?)';
 const TOLL_CONTEXTS:readonly RegExp[]=[
  new RegExp('^(.{2,70}?) ('+TOLL_PERIOD+') ('+TOLL_INCIDENT+')$','iu'),

@@ -338,7 +338,7 @@ test('reported totals group the observed spelling variants and bounded paraphras
  assert.ok(originals.every(record=>storyThreadKey(record)===group[0].key));
  // Controlled alternative places, incident nouns and totals demonstrate a reusable rule.
  for(const [index,pair]of [
-  ['Death toll from New Zealand overnight landslides rises to 18','Death toll after overnight landslides in New Zealand climbs to 18'],
+  ['Death toll from New Zealand Thursday landslides rises to 18','Death toll after Thursday landslides in New Zealand climbs to 18'],
   ['Death toll from Colombia Monday wild fires rises to 7','Death toll in Monday wildfires in Colombia increases to 7'],
  ].entries())assert.equal(groupStories(pair.map((title,position)=>card(8020+index*2+position,title))).length,1,pair.join(' / '));
 });
@@ -367,4 +367,13 @@ test('a reported total never merges changed claims, missing discriminators or am
  assert.equal(groupStories([card(8193,observedTollTitles[0],{sourceIds:['gv-world'],context:gb}),card(8194,observedTollTitles[1],{sourceIds:['gv-world'],context:jp})]).length,2);
  for(const title of ['Death toll rises to 50','Weekend air strikes kill 50','Daily update 50'])assert.equal(storyThreadKey(card(8195,title)),null,title);
  assert.equal(groupStories([card(8196,'International therapist announces a new public programme for research into childhood memory'),card(8197,'International the rapist announces a new public programme for research into childhood memory')]).length,2);
+});
+
+test('relative nights cannot identify a shared incident across consecutive publication days',()=>{
+ const records=[
+  card(8200,'Death toll from Myanmar overnight airstrikes rises to 50',{date:'2026-11-29T06:00:00.000Z'}),
+  card(8201,'Death toll after overnight air strikes in Myanmar climbs to 50',{date:'2026-11-30T05:00:00.000Z'}),
+ ];
+ assert.equal(groupStories(records).length,2);
+ assert.notEqual(storyThreadKey(records[0]),storyThreadKey(records[1]));
 });

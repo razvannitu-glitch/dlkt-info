@@ -16,3 +16,5 @@ Bound: root sole remote writer; existing GitHub workflows only; no terminal, pai
 Knowledge: publisher metadata and source links. Trust: no inferred facts inserted or false consensus. Action: existing reader/source links; account/payment actions inapplicable.
 
 Limit: a reusable reported-total family plus orthographic correction, not universal semantic/multilingual deduplication. The observed rugby pair lacks a reviewed match/competition identity and is outside this patch. No zero-duplicate guarantee.
+
+Review refinement: relative 'overnight' labels can mean consecutive nights within one 48-hour window. The candidate now excludes that label and adds the two-day negative regression, without inventing the incident date from publication time. Initial generation passed all new behavior tests but exposed two old ordering-version assertions; both now assert the exact r8 contract, while old signed r7 offsets are explicitly rejected. No gate was removed or weakened.
