@@ -327,35 +327,43 @@ function educationInstitutionMerger(title:string):boolean {
     &&!FINANCIAL_DEVELOPMENT.test(title);
 }
 
-/** Preserve the AI acronym before case folding: Romanian "ai" alone is not technology evidence. */
 const QUOTE_ENDINGS:Readonly<Record<string,readonly string[]>>=Object.freeze({
  '"':['"'],'„':['”','“'],'“':['”'],'«':['»'],"'":["'"],'‘':['’'],'「':['」'],'『':['』'],
 });
 const WORD_CHARACTER=/[\p{L}\p{N}]/u;
 /** Inference only: quoted words are not independent subject evidence. Original headlines stay intact.
- * A linear scan preserves apostrophes/measurements; an unmatched opening quote makes title inference abstain.
- * A sentence boundary replaces each complete quotation so separate fragments cannot form a new phrase.
+ * A bounded linear scan treats typographic delimiters independently of adjacent word characters.
+ * Ambiguous single-quote closures and unmatched openings abstain rather than expose quoted text.
+ * A sentence boundary replaces each quotation so separate fragments cannot form a new phrase.
  */
 export function headlineSubjectText(title:string):string {
  if(title.length>4000)return '';
- let opening=-1,from=0,closers:readonly string[]|null=null;
+ let opening=-1,from=0,closers:readonly string[]|null=null,closedSingle:string|null=null;
  const parts:string[]=[];
  for(let index=0;index<title.length;index++){
-  const character=title[index]??'';
+  const character=title[index]??'',previous=title[index-1]??'',next=title[index+1]??'';
   if(closers!==null){
-   if(closers.includes(character)&&!WORD_CHARACTER.test(title[index+1]??'')){
+   const single=title[opening]==="'"||title[opening]==='‘';
+   if(closers.includes(character)&&(!single||!WORD_CHARACTER.test(next))){
     parts.push(title.slice(from,opening),' . ');from=index+1;opening=-1;closers=null;
+    closedSingle=single?character:null;
    }
    continue;
   }
-  if(!Object.hasOwn(QUOTE_ENDINGS,character)||WORD_CHARACTER.test(title[index-1]??''))continue;
-  opening=index;closers=QUOTE_ENDINGS[character]??null;
+  // An extra word-final apostrophe can mean an earlier apparent close was an internal possessive.
+  // Its extent is ambiguous; do not promote the intervening quoted words to narrative evidence.
+  if(closedSingle===character&&WORD_CHARACTER.test(previous)&&!WORD_CHARACTER.test(next))return '';
+  if(!Object.hasOwn(QUOTE_ENDINGS,character))continue;
+  // Apostrophe-like marks and ASCII inches are ambiguous with names, contractions or measurements.
+  if((character==="'"||character==='‘'||character==='"')&&WORD_CHARACTER.test(previous))continue;
+  opening=index;closers=QUOTE_ENDINGS[character]??null;closedSingle=null;
  }
  if(closers!==null)return '';
  if(!parts.length)return title;
  parts.push(title.slice(from));return parts.join('');
 }
 
+/** Preserve the AI acronym before case folding: Romanian "ai" alone is not technology evidence. */
 function subjectTitle(title:string):string {
   const raw=headlineSubjectText(title).normalize('NFKC');
   const explicitAi=/\bAI\b/u.test(raw)||/\b(?:generative|agentic|conversational) ai\b|\bai(?:[- ]powered| (?:models?|assistants?|chatbots?|tools?|systems?|agents?|software))\b/iu.test(raw);
@@ -376,15 +384,35 @@ function englishHeadlineSubject(title:string):PublicEditorialCategory|null {
   // Holiday weather is an attribute of a destination, not a major disruption.
   if(/\b(?:getaways?|holiday destinations?|vacation destinations?)\b/u.test(title)
     &&!/\b(?:hurricanes?|typhoons?|cyclones?|tornadoes?|earthquakes?|floods?|flooding|wildfires?|tsunami|heatwave|storm warnings?|snowstorm)\b/u.test(title))return 'travel';
-  return NEWS_SUBJECTS.find(([category,pattern])=>matchesSubject(category,pattern,title))?.[0]??null;
+  const explicit=NEWS_SUBJECTS.find(([category,pattern])=>matchesSubject(category,pattern,title))?.[0];
+  if(explicit!==undefined)return explicit;
+  // Political realignment needs both direction and electoral context; a direction or wave alone is insufficient.
+  const realignment=/\b(?:pivots?|shifts?|swings?) (?:away from|towards?|to) the (?:left|right|centre|center)\b/u.test(title);
+  const electoral=/\b(?:after|following) (?:a |the )?(?:red|blue) wave\b/u.test(title);
+  const physical=/\b(?:boats?|ships?|yachts?|vehicles?|cars?|robots?|cursors?|diagrams?|roads?|oceans?|seas?|coasts?|navigation)\b/u.test(title);
+  return realignment&&electoral&&!physical?'public-affairs':null;
+}
+
+
+/** Narrative-only lookup: the URL selects a reviewed edition language, never a desk or publisher default. */
+function independentHeadlineSubject(title:string,sourceUrl?:string):PublicEditorialCategory|null {
+ let url=new URL('https://subject.invalid/');
+ if(sourceUrl!==undefined){
+  try{url=new URL(sourceUrl);}catch{return null;}
+  if(url.protocol!=='https:'||url.username||url.password||url.port)return null;
+  const language=/^\/(fr|de|es|pt-br|pt-002|ar|japanese)(?:\/|$)/u.exec(url.pathname)?.[1];
+  url.pathname=language?'/'+language+'/':'/';url.search='';url.hash='';
+ }
+ const localized=localizedNewsSubject(title,url);
+ return localized===undefined?englishHeadlineSubject(title):localized;
 }
 
 /** Only explicit contrary subjects invalidate existing discovery provenance. */
-export function contradictedHeadlineHints(headline:string):readonly PublicEditorialCategory[] {
+export function contradictedHeadlineHints(headline:string,sourceUrl?:string):readonly PublicEditorialCategory[] {
   const title=subjectTitle(headline),rejected:PublicEditorialCategory[]=[];
   // Only independently supported narrative may preserve an old discovery label after a quotation is excluded.
   if(headlineSubjectText(headline)!==headline){
-    const supported=englishHeadlineSubject(title);
+    const supported=independentHeadlineSubject(title,sourceUrl);
     return Object.freeze(PUBLIC_EDITORIAL_CATEGORIES.filter(category=>category!==supported));
   }
   // A previous lowercase ai match cannot keep a disproven technology hint alive.
@@ -448,16 +476,17 @@ const LEGACY:Readonly<Partial<Record<Topic,PublicEditorialCategory>>>=Object.fre
  * not authorization by themselves. Multiple category queries never create copies:
  * a matching explicit subject breaks a tie, then the stable category order does.
  */
-export function classifyEditorialCard(card:Pick<EvidenceCard,'sourceIds'|'title'|'topic'>):EditorialClassification|null {
+type EditorialEvidence=Pick<EvidenceCard,'sourceIds'|'title'|'topic'>&Partial<Pick<EvidenceCard,'sourceUrl'>>;
+export function classifyEditorialCard(card:EditorialEvidence):EditorialClassification|null {
   if(card.sourceIds.includes('news-unclassified'))return null;
   const title=subjectTitle(card.title);
+  const discovered=PUBLIC_EDITORIAL_CATEGORIES.filter(category=>card.sourceIds.some(id=>newsCategoryFromSourceId(id)===category));
   if(headlineSubjectText(card.title)!==card.title){
-    const category=englishHeadlineSubject(title);
-    return category===null?null:Object.freeze({category,basis:'headline-subject'});
+    const category=independentHeadlineSubject(title,card.sourceUrl);
+    return category===null?null:Object.freeze({category,basis:discovered.length?'category-discovery':'headline-subject'});
   }
   const subjects=SUBJECTS.filter(([category,pattern])=>matchesSubject(category,pattern,title)).map(([category])=>category);
-  const discovered=PUBLIC_EDITORIAL_CATEGORIES.filter(category=>card.sourceIds.some(id=>newsCategoryFromSourceId(id)===category));
-  const contradicted=contradictedHeadlineHints(card.title),hints=discovered.filter(category=>!contradicted.includes(category));
+  const contradicted=contradictedHeadlineHints(card.title,card.sourceUrl),hints=discovered.filter(category=>!contradicted.includes(category));
   // Apply the shared semantic correction in the reading view as well, without
   // mutating original titles, IDs, hashes, provenance or saved preferences.
   if(!hints.length&&(discovered.length>0||contradicted.some(category=>category===card.topic))){
@@ -482,14 +511,18 @@ export function classifyEditorialCard(card:Pick<EvidenceCard,'sourceIds'|'title'
   return category===undefined?null:Object.freeze({category,basis:'legacy-topic'});
 }
 
-export function editorialCategory(card:Pick<EvidenceCard,'sourceIds'|'title'|'topic'>):PublicEditorialCategory|null {
+export function editorialCategory(card:EditorialEvidence):PublicEditorialCategory|null {
   return classifyEditorialCard(card)?.category??null;
 }
 
 /** Match corrected discovery hints without rewriting card identity or saved Topics. */
-export function editorialInterestTopic(card:Pick<EvidenceCard,'sourceIds'|'title'|'topic'>):Topic {
+export function editorialInterestTopic(card:EditorialEvidence):Topic {
   if(!card.sourceIds.includes('news-unclassified')){
-    const contradicted=contradictedHeadlineHints(card.title);
+    if(headlineSubjectText(card.title)!==card.title){
+      const category=classifyEditorialCard(card)?.category;
+      return category===undefined?'other':EDITORIAL_CATEGORY_TOPICS[category];
+    }
+    const contradicted=contradictedHeadlineHints(card.title,card.sourceUrl);
     if(contradicted.some(category=>card.sourceIds.includes(`news-${category}`))){
       const category=classifyEditorialCard(card)?.category;
       return category===undefined?'other':EDITORIAL_CATEGORY_TOPICS[category];

@@ -53,3 +53,14 @@ G5. Confirm the rule with all 17 category controls, multiple quote styles, real 
 G6. Existing full release checks, generated-module parity, independent review and public original-card verification remain mandatory. No new service, AI provider, arbitrary confidence score, schema, telemetry, source request budget or acceptance exemption is introduced.
 
 This is a general evidence-priority and quotation-context safeguard, not complete natural-language understanding. It may leave quotation-only or conflicting articles without a supported category. It does not claim that every figurative phrase or unsupported publisher section is recognized. Current source windows, editorial/source admission and all other release constraints remain unchanged.
+
+
+## Review corrections and deliberate policy changes before release
+
+The first general-rule generation at a6a29bfa66e66a5998d6c664025dc10ee167947a ran 2806 application tests: 2801 passed and five failed. The 91 packaging tests passed. No generated export from this attempt was admitted and nothing was deployed. Independent raw-code review also held the candidate on three boundary defects: an internal plural possessive could prematurely close a single quotation, Japanese quotation marks incorrectly required spaces, and quoted-title editorial/interest inference lost reviewed non-English narrative context.
+
+The followup separates ASCII apostrophe/measurement guards from unambiguous typographic delimiters. A trailing ambiguous single-quote closure makes headline inference abstain; it cannot expose the remaining quoted words. Locale-aware editorial and interest projections use the existing reviewed vocabularies with only the source URL edition marker retained, never its section or publisher default. The quoted-title interest branch also recomputes when no legacy discovery hint is present. Original source records stay unchanged.
+
+The historical Guardian political-realignment fixture retains its independent political subject using a paired direction-plus-electoral-wave context rule, with physical movement and diagram controls. It does not depend on the quoted slogan, a person's name or publisher identity. Discovery provenance basis is retained when correcting an existing hint.
+
+Two old expectations deliberately change under G1/G3: conflicting precise Economy and Science sections now abstain, and the original Spanish title with warfare only inside a quotation abstains in title-only discovery. Its exact bound Guerra en Ucrania metadata still classifies the untouched original correctly. Neither source binding nor any release gate is relaxed. The original failed checks and the independent review remain part of the task evidence.

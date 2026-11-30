@@ -35,9 +35,10 @@ test('an unambiguous canonical publisher section maps to the standard vocabulary
  assert.deepEqual(classifyEvidenceCard(evidence(subject([],['Science']))),{category:'13000000',basis:'publisher-metadata'});
  assert.deepEqual(classifyEvidenceCard(evidence(subject(['economy, business and finance']))),{category:'04000000',basis:'publisher-metadata'});
 });
-test('ambiguous or unrelated metadata retains the existing headline fallback',()=>{
+test('unrelated metadata retains headline fallback while conflicting precise sections abstain',()=>{
  assert.deepEqual(classifyEvidenceCard(evidence(null)),{category:'13000000',basis:'headline'});
- for(const metadata of [subject(['Economy','Science']),subject([],['Economy','Sport']),subject(['Nvidia']),{...subject(),articleUrl:url+'/other'}]){
+ assert.equal(classifyEvidenceCard(evidence(subject(['Economy','Science']))),null,'precise section conflict is not absence of metadata');
+ for(const metadata of [subject([],['Economy','Sport']),subject(['Nvidia']),{...subject(),articleUrl:url+'/other'}]){
   const result=classifyEvidenceCard(evidence(metadata));assert.equal(result?.category,'13000000');assert.notEqual(result?.basis,'publisher-metadata');
  }
  const unknown={...evidence(subject(['__proto__'])),title:'A reported development'};assert.equal(classifyEvidenceCard(unknown),null);

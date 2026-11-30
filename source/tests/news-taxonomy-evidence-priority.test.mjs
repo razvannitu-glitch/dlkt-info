@@ -146,3 +146,95 @@ test('unmatched opening quotes abstain and removed spans cannot create a subject
   assert.equal(api.headlineSubjectText('A participant said “hospital'),'');
  }
 });
+
+
+test('plural possessives inside single quotations cannot expose the remainder as independent medical context',()=>{
+ const titles=[
+  "A participant said 'the players' hospital treatment is private'",
+  'A participant said ‘the players’ hospital treatment is private’',
+  "A participant said 'the players' new medicine is private'",
+ ];
+ for(const title of titles){
+  for(const api of editorials){
+   assert.equal(api.headlineSubjectText(title),'',title);
+   assert.equal(api.classifyNewsHeadline(title,url),null,title);
+   assert.equal(api.editorialInterestTopic(card(title,[],'health')),'other',title);
+  }
+  for(const api of modules)assert.equal(api.classifyEvidenceCard(card(title,['news-health'],'health')),null,title);
+ }
+ for(const api of editorials){
+  assert.equal(api.classifyNewsHeadline("'A report' followed by 'a statement' about football",url),'sport');
+  assert.equal(api.classifyNewsHeadline("'A report' on O'Neill and football",url),'sport');
+ }
+});
+
+test('Japanese quotations work beside continuous script and retain independent narrative after closing',()=>{
+ const sourceUrl='https://www.bbc.com/japanese/articles/controlled-quote';
+ for(const [open,close] of [['「','」'],['『','』']]){
+  for(const api of modules){
+   assert.equal(api.classifyNewsSubject('参加者は'+open+'病院'+close+'と述べた',sourceUrl),null);
+   assert.equal(api.classifyNewsSubject(open+'戦争'+close+'について病院が説明した',sourceUrl)?.category,'07000000');
+  }
+  for(const api of editorials){
+   assert.equal(api.classifyNewsHeadline('参加者は'+open+'病院'+close+'と述べた',sourceUrl),null);
+   assert.equal(api.classifyNewsHeadline(open+'戦争'+close+'について病院が説明した',sourceUrl),'health');
+  }
+ }
+});
+
+test('reviewed language editions preserve independent narrative through discovery, editorial reading and saved interests',()=>{
+ const examples=[
+  ['fr','Les hôpitaux reçoivent des vaccins après des propos « guerre »'],
+  ['es','Los hospitales reciben vacunas tras unas palabras « guerra »'],
+  ['de','Krankenhäuser erhalten Impfstoffe nach der Aussage „Krieg“'],
+  ['pt-br','Hospitais recebem vacinas após a declaração « guerra »'],
+  ['pt-002','Hospitais recebem vacinas após a declaração « guerra »'],
+  ['ar','المستشفيات تستقبل المرضى بعد تصريح « الحرب »'],
+  ['japanese','病院がワクチンを受け取った後に「戦争」と述べた'],
+ ];
+ for(const [language,title] of examples){
+  const sourceUrl='https://www.bbc.com/'+language+'/articles/controlled-context';
+  for(const sourceIds of [['news-world'],['news-world','news-health'],[]]){
+   const value={...card(title,sourceIds,'world'),sourceUrl},before=JSON.stringify(value);
+   for(const api of editorials){
+    assert.equal(api.classifyNewsHeadline(title,sourceUrl),'health',language);
+    assert.equal(api.classifyEditorialCard(value)?.category,'health',language);
+    assert.equal(api.editorialCategory(value),'health',language);
+    assert.equal(api.editorialInterestTopic(value),'health',language);
+    assert.equal(api.contradictedHeadlineHints(title,sourceUrl).includes('health'),false,language);
+    assert.equal(api.contradictedHeadlineHints(title,sourceUrl).includes('world'),true,language);
+   }
+   for(const api of modules)assert.equal(api.classifyEvidenceCard(value)?.category,'07000000',language);
+   assert.equal(JSON.stringify(value),before);
+  }
+ }
+ for(const api of editorials){
+  const title='Une personne déclare « hôpital »',value=card(title,['news-health'],'health');
+  for(const sourceUrl of ['https://www.bbc.com/fr/sante/articles/context','https://www.pcgamer.com/fr/articles/context','not a URL']){
+   assert.equal(api.classifyEditorialCard({...value,sourceUrl}),null,sourceUrl);
+   assert.equal(api.editorialInterestTopic({...value,sourceUrl}),'other',sourceUrl);
+  }
+  const {sourceUrl:discarded,...withoutUrl}=value;
+  assert.equal(api.classifyEditorialCard(withoutUrl),null);
+  assert.equal(api.classifyEditorialCard({...withoutUrl,title:'Football after « hospital » remarks'})?.category,'sport');
+ }
+});
+
+test('political realignment retains independent context without using quoted slogans or physical directions',()=>{
+ for(const api of editorials){
+  for(const title of [
+   'Fair-weather Silicon Valley pivots away from the right after blue wave: ‘I’m not Maga’',
+   'The electorate shifts to the left following a red wave: “hospital”',
+   'The movement swings towards the centre after a blue wave: “profit”',
+  ]){
+   assert.equal(api.classifyNewsHeadline(title,url),'public-affairs',title);
+   assert.equal(api.classifyEditorialCard(card(title,['news-weather'],'weather'))?.category,'public-affairs',title);
+  }
+  for(const title of [
+   'A cursor shifts to the right following a blue wave in a diagram: “government”',
+   'A boat pivots away from the right after a blue wave: “election”',
+   'The movement pivots to the right: “hospital”',
+   'A blue wave approaches: “government”',
+  ])assert.equal(api.classifyNewsHeadline(title,url),null,title);
+ }
+});

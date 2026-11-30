@@ -241,7 +241,7 @@ export function classifyEvidenceCard(card:EvidenceInput):NewsClassification|null
  if(card.sourceIds.includes('news-unclassified')||headlineSubjectText(card.title)!==card.title)return null;
  // A specific, agreed discovery hint can support an otherwise terse headline.
  // Generic world/housing/other/topic defaults cannot classify an unknown article.
- const contradicted=contradictedHeadlineHints(card.title),leisure=LEISURE_TRAVEL.test(fold(card.title)),metaphor=literalHeadline(card.title)!==card.title;
+ const contradicted=contradictedHeadlineHints(card.title,card.sourceUrl),leisure=LEISURE_TRAVEL.test(fold(card.title)),metaphor=literalHeadline(card.title)!==card.title;
  const hints=new Set(card.sourceIds.map(newsCategoryFromSourceId)
   .filter(value=>value!==null&&value!=='world'&&value!=='housing'&&!contradicted.includes(value)&&!(value==='travel'&&!leisure)&&!(value==='weather'&&metaphor))
   .map(value=>value===null?null:legacyCategoryToNewsCategory(value)).filter(isNewsCategoryId));
