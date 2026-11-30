@@ -630,7 +630,7 @@ function glanceDualUtilityProbe(presentationProbe){
   });
   const utilityTextFits=[weather,forex].every(node=>node.scrollWidth<=node.clientWidth+1&&node.scrollHeight<=node.clientHeight+1);
   const presentation=presentationProbe();let pendingLabel=null;
-  if(document.documentElement.lang==='ro'){refresh.textContent='Arata noutatile · 123';pendingLabel=presentationProbe();}
+  if(document.documentElement.lang==='ro'){refresh.textContent='Arată noutățile · 123';pendingLabel=presentationProbe();}
   return {scope:'synthetic forex and pending-label layout only; not a market quote or refresh-state transition',controls,utilityTextFits,documentWidth:document.documentElement.scrollWidth,presentation,pendingLabel};
  }finally{forex.hidden=saved.hidden;forex.replaceChildren(...saved.forex);refresh.replaceChildren(...saved.refresh);}
 }
@@ -2368,7 +2368,7 @@ async function run(){
    assert.equal(dualGlance.utilityTextFits,true,'both utility labels fit at '+f.width+'px');
    assert.ok(dualGlance.documentWidth<=f.width+2,'dual utilities do not overflow the document at '+f.width+'px');
    assertReaderPresentation(dualGlance.presentation,f.width,{balanced:true,romanian:true,forex:true});
-   assert.ok(dualGlance.pendingLabel);assertReaderPresentation(dualGlance.pendingLabel,f.width,{romanian:true,forex:true});
+   assert.ok(dualGlance.pendingLabel);assertReaderPresentation(dualGlance.pendingLabel,f.width,{balanced:true,romanian:true,forex:true});
    const maxGlanceHeight=f.width<=379?174:f.width<=760?124:f.width<=900?118:64;
    assert.ok(news.layout.glance.height<=maxGlanceHeight,'compact single-signal glance height at '+f.width+'px: '+news.layout.glance.height);
    await emitVisualPreview(cdp,'top',f.width);

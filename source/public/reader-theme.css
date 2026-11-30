@@ -364,7 +364,7 @@ html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-card
 html:is([data-reader-theme=prism],[data-reader-theme=night]) :is(.world-city-results button,.daily-interest,.daily-lengths button,.glance-tile):not(:disabled):focus-visible :is(span,small){color:inherit}
 
 /* Reader composition: content first, with one settings menu and one filter panel. */
-html{--reader-frame:1120px;--reader-gutter:24px;--reader-control-inline:14px;--reader-control-block:10px;--reader-action-inline:clamp(144px,12vw,160px);--reader-utility-inset:18px;--reader-nav-height:72px;--reader-nav-space:calc(72px + env(safe-area-inset-bottom))}
+html{--reader-frame:1120px;--reader-gutter:24px;--reader-control-inline:14px;--reader-control-block:10px;--reader-action-inline:clamp(156px,12vw,168px);--reader-utility-inset:18px;--reader-nav-height:72px;--reader-nav-space:calc(72px + env(safe-area-inset-bottom))}
 html[data-reader-theme=prism]{--reader-hairline:#CECEC7;--reader-story-paper:#FAF9F5;--reader-utility-paper:#DCE4DF;--reader-quiet-ink:#465660}
 html[data-reader-theme=night]{--reader-hairline:#435158;--reader-story-paper:#20262C;--reader-utility-paper:#263932;--reader-quiet-ink:#C1CDCE}
 body .reader-shell{max-width:var(--reader-frame);padding:28px var(--reader-gutter) 32px}
