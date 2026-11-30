@@ -332,6 +332,8 @@ const relationControls=[
  ['Spitalul Sfanta Maria introduce un tratament nou pentru cancer','07000000'],
  ['Un film recreeaza procesul de canonizare a unei sfinte','01000000'],
  ['A film depicts a girl who becomes a saint','01000000'],
+ ['A woman is canonized in a film released today','01000000'],
+ ['A woman becomes a saint in a film released today','01000000'],
  ['Biserica analizeaza canonizarea Mariei, iar spitalul introduce un tratament nou pentru cancer',null],
  ['Spitalul introduce un tratament nou pentru cancer, iar biserica analizeaza canonizarea Mariei',null],
  ['A woman becomes a saint. Doctors introduce a new cancer treatment',null],
@@ -374,4 +376,10 @@ test('new observed relations agree across public badges, API filters and counts 
   assert.equal(selectNewsStream({first:views,more:[]},[],now,wanted.old).filtered.length,0);
  }
  assert.equal(JSON.stringify(value),before);assert.equal(publicSnapshotDigest(value.corpus),value.digest);
+});
+
+test('Saint in a renamed hospital is an institution name rather than a religious status change',()=>{
+ const title="A hospital becomes Saint Mary's Hospital after a merger";
+ for(const api of [contextCompiled,contextPublic])assert.equal(api.analyzeSubjectContext(title).state,'insufficient');
+ for(const api of apis)assert.notEqual(api.newsCategory(minimal(title)),'12000000');
 });

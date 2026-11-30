@@ -83,7 +83,7 @@ const LEGAL_EVENT=/\b(?:charged with|convicted|sentenced|class action lawsuit|la
 type Relation=Readonly<{category:NewsCategoryId;rule:string;pattern:RegExp}>;
 const RELATIONS:readonly Relation[]=[
  {category:'12000000',rule:'religious-status-change',
-  pattern:/\b(?:(?:deveni|devine|devenit)\s+(?:(?:primul|prima|un|o|noua|noul)\s+)?sfant(?:a)?|(?:become|becomes|became|becoming)\s+(?:(?:a|the|first|new|next|youngest|gen z)\s+){0,3}saint)\b/u},
+  pattern:/\b(?:(?:deveni|devine|devenit)\s+(?:(?:primul|prima|un|o|noua|noul)\s+)?sfant(?:a)?|(?:become|becomes|became|becoming)\s+(?:(?:a|the|first|new|next|youngest|gen z)\s+){1,3}saint)\b/u},
  {category:'12000000',rule:'religious-recognition-procedure',
   pattern:/\b(?:canoniz(?:e|es|ed|ing)|canoniza(?:t[aei]?)?|canonizeaza|beatifi(?:ed|es))\b|\b(?:approv(?:e|es|ed)|reject(?:s|ed)?|consider(?:s|ed)?|delays?|begins?|aproba|aprobat|respinge|respins|analizeaza|amana)\s+(?:(?:the|a|an|proposed|new|o|noua|propusa)\s+){0,3}(?:canonization|beatification|canonizarea|beatificarea)\b/u},
  {category:'04000000',rule:'insurance-programme-proposal',
@@ -119,16 +119,21 @@ function scopedPrefix(text:string,index:number):string {
  // A new coordinated predicate or clause limits negation, prevention and representation.
  return text.slice(0,index).split(/[,;]|\b(?:but|and|while|iar|dar|si)\b/u).at(-1)??'';
 }
+/** Only representation attached to this predicate can demote its subject. */
+function creativeRepresentation(prefix:string,suffix:string):boolean {
+ return FICTION.test(prefix)&&/\b(?:films?|movies?|cinema|novels?|regizor\w*|film\w*|serial\w*)\b/u.test(prefix)
+  ||/^\s+(?:simulation|scene|in (?:a|the) (?:film|movie))\b/u.test(suffix)
+  ||/^\s+(?:(?:is|was|were|are|has been|had been|being|este|a fost)\s+)?(?:simulated|recreated|depicted|portrayed|simulat\w*|reconstituit\w*)\b/u.test(suffix);
+}
 function witnessRole(text:string,witness:Witness,category:NewsCategoryId,role:SubjectEvidence['role']):SubjectEvidence['role'] {
  if(!['03000000','02000000','16000000'].includes(category))return role;
  const position=witness.development.index??0,prefix=scopedPrefix(text,position);
  const suffix=text.slice(position+witness.development[0].length);
- // The operator may govern the event from either side. Match only a directly attached
- // passive/reduced-relative operator, not arbitrary later filming or preventive context.
- const passive=/^\s+(?:(?:is|was|were|are|has been|had been|being|este|a fost)\s+)?(?:simulated|recreated|depicted|portrayed|simulat\w*|reconstituit\w*)\b/u.test(suffix)
+ // Prevention is separate from creative representation: a rejected religious
+ // recognition remains a religious procedure, while a prevented crash did not occur.
+ const represented=creativeRepresentation(prefix,suffix)
+  ||/^\s*[- ]prevention\b/u.test(suffix)
   ||/^\s+(?:is|was|were|are|has been|had been|being)\s+prevented\b/u.test(suffix);
- const represented=FICTION.test(prefix)&&/\b(?:films?|movies?|cinema|novels?|regizor\w*|film\w*|serial\w*)\b/u.test(prefix)
-  ||/^\s*(?:[- ]prevention\b|\s+(?:simulation|scene|in (?:a|the) (?:film|movie))\b)/u.test(suffix)||passive;
  const anticipated=category==='03000000'&&(PREVENTION.test(prefix)||NEGATION.test(prefix));
  return represented||anticipated?'context':role;
 }
@@ -146,8 +151,8 @@ function frames(text:string,clause:number,role:SubjectEvidence['role']):SubjectE
   found.push({category:'02000000',rule:'explicit-judicial-event',clause,predicate:true,role:fiction?'context':role});
  }
  for(const relation of RELATIONS)for(const match of text.matchAll(new RegExp(relation.pattern.source,'gu'))){
-  const prefix=scopedPrefix(text,match.index??0);
-  const represented=FICTION.test(prefix)&&/\b(?:films?|movies?|cinema|novels?|regizor\w*|film\w*|serial\w*)\b/u.test(prefix);
+  const position=match.index??0,prefix=scopedPrefix(text,position);
+  const represented=creativeRepresentation(prefix,text.slice(position+match[0].length));
   found.push({category:relation.category,rule:relation.rule,clause,predicate:true,role:represented?'context':role});
  }
  return found;
