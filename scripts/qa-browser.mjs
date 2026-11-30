@@ -229,7 +229,7 @@ async function newsFixture(){
  function localSnapshot(clock){
   const checkedAt=new Date(clock).toISOString(),hour=Math.floor(clock/3600000)*3600000;
   const forecast={id:localIds[1],kind:'forecast',title:'Controlled city-centre forecast',
-   text:'Hourly forecast temperatures 2.0–6.0 °C. Total precipitation 0.8 mm over the six hourly periods. Highest hourly wind-speed forecast 12.6 km/h (not gusts).',
+   text:'Hourly forecast temperatures -4.8–-3.8 °C. Total precipitation 0.8 mm over the six hourly periods. Highest hourly wind-speed forecast 12.6 km/h (not gusts).',
    publisher:'MET Norway',sourceUrl:weatherUrl,sourceUpdatedAt:new Date(clock-60000).toISOString(),checkedAt,
    validFrom:new Date(hour).toISOString(),validTo:new Date(hour+6*3600000).toISOString(),
    weatherSymbols:Array.from({length:6},(_,index)=>({at:new Date(hour+index*3600000).toISOString(),symbol:'cloudy'})),
@@ -489,6 +489,55 @@ async function selectControlledEdition(call,fixture){
  }
 }
 /** Run inside Chrome: actual layout and computed styles, without replacing production DOM. */
+function readerPresentationProbe(){
+ const rect=node=>{const r=node.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};
+ const visible=node=>Boolean(node)&&!node.hidden&&node.getClientRects().length>0&&getComputedStyle(node).visibility!=='hidden'&&getComputedStyle(node).display!=='none';
+ const ink=(node,owner)=>{
+  const range=document.createRange();range.selectNodeContents(node);
+  const parts=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0),r=range.getBoundingClientRect(),b=owner.getBoundingClientRect();
+  return {text:node.textContent,fits:parts.length>0&&r.left>=b.left-1&&r.right<=b.right+1&&r.top>=b.top-1&&r.bottom<=b.bottom+1,
+   oneLine:parts.length>0&&Math.max(...parts.map(r=>r.top))<Math.min(...parts.map(r=>r.bottom)),...rect(node)};
+ };
+ const atoms=selector=>[...document.querySelectorAll(selector)].filter(visible).map(node=>ink(node,node.closest('button')));
+ const refresh=document.getElementById('discovery-refresh'),filter=document.getElementById('home-news-options-toggle'),toolbar=document.getElementById('home-news-toolbar');
+ const bar=rect(toolbar),style=getComputedStyle(toolbar),topBorder=parseFloat(style.borderTopWidth),bottomBorder=parseFloat(style.borderBottomWidth);
+ const controls=[refresh,filter].map(node=>({id:node.id,...ink(node,node),labelFits:ink(node===filter?document.getElementById('home-news-options-label'):node,node).fits,
+  scrollFits:node.scrollWidth<=node.clientWidth+1&&node.scrollHeight<=node.clientHeight+1}));
+ const calendar=document.getElementById('glance-date'),locale=document.documentElement.lang||'ro';
+ const weekday=/^\d{4}-\d\d-\d\d$/u.test(calendar.dateTime)?new Intl.DateTimeFormat(locale,{timeZone:'UTC',weekday:'long'}).format(new Date(calendar.dateTime+'T12:00:00Z')).replace(/^\p{L}/u,letter=>letter.toLocaleUpperCase(locale)):null;
+ return {scope:'actual rendered header geometry; read-only',language:locale,documentWidth:document.documentElement.scrollWidth,controls,topBorder,bottomBorder,
+  date:{text:calendar.textContent,day:calendar.dateTime,weekday},
+  clearance:{refreshToRule:bar.top-controls[0].bottom,ruleToFilter:controls[1].top-bar.top-topBorder,filterToRule:bar.bottom-bottomBorder-controls[1].bottom},
+  weather:atoms('#glance-weather-quick .glance-temperature'),rangeEnd:atoms('#glance-weather-quick .glance-range-end'),currency:atoms('#glance-forex-quick .glance-currency')};
+}
+function assertReaderPresentation(probe,width,{balanced=false,romanian=false,forex=false}={}){
+ assert.ok(probe.documentWidth<=width+2,'presentation has no horizontal overflow at '+width+'px');
+ assert.equal(probe.controls.length,2);
+ for(const control of probe.controls){
+  assert.ok(control.width>=43.5&&control.height>=43.5,'header control has a 44px target: '+control.id);
+  assert.ok(control.left>=-1&&control.right<=width+1,'header control fits viewport: '+control.id);
+  assert.equal(control.labelFits,true,'complete header label fits: '+control.id);
+  assert.equal(control.scrollFits,true,'header control has no clipped content: '+control.id);
+ }
+ if(balanced){
+  assert.ok(Math.abs(probe.controls[0].width-probe.controls[1].width)<=1,'normal RO controls have equal widths');
+  assert.ok(Math.abs(probe.controls[0].height-probe.controls[1].height)<=1,'normal RO controls have equal heights');
+  assert.ok(Math.abs(probe.controls[0].right-probe.controls[1].right)<=1,'normal RO controls share a right edge');
+ }
+ assert.ok(Math.abs(probe.topBorder-1)<.01&&Math.abs(probe.bottomBorder-1)<.01,'toolbar keeps two 1px rules');
+ for(const [name,gap]of Object.entries(probe.clearance))assert.ok(gap>=11.5,'12px clear of toolbar rule: '+name+' = '+gap);
+ assert.ok(probe.date.weekday&&probe.date.text.includes(probe.date.weekday),'calendar displays the complete capitalized local weekday');
+ assert.equal(probe.weather.length,2,'actual forecast renderer exposes both negative endpoints');
+ assert.equal(probe.rangeEnd.length,1,'range continuation is grouped with its second endpoint');
+ if(forex)assert.equal(probe.currency.length,1,'dual-utility fixture exposes the amount/currency atom');
+ for(const atom of [...probe.weather,...probe.rangeEnd,...probe.currency]){
+  assert.equal(atom.fits,true,'painted value/unit fits its actual button: '+atom.text);
+  assert.equal(atom.oneLine,true,'value/unit atom occupies one painted line: '+atom.text);
+  assert.ok(atom.left>=-1&&atom.right<=width+1,'atomic value stays in viewport: '+atom.text);
+ }
+ if(romanian)assert.deepEqual(probe.weather.map(atom=>atom.text),['−4,8\u00a0°C','−3,8\u00a0°C'],'actual Romanian renderer formats negative fixture values and keeps each unit');
+}
+
 function readerProbe(expected){
  const visible=node=>{
   if(!node||node.getClientRects().length===0||getComputedStyle(node).visibility==='hidden'||getComputedStyle(node).display==='none')return false;
@@ -567,21 +616,23 @@ function assertGlanceControlGeometry(controls,width,{requireBoth=false,direction
   else assert.ok(after.top>=before.bottom-1,'glance DOM order matches consecutive rows at '+width+'px');
  }
 }
-function glanceDualUtilityProbe(){
- // Layout stress only: the controlled transport does not supply a forex quote.
- // Expose an invented label synchronously, inspect geometry, then restore exactly.
- const weather=document.getElementById('glance-weather-quick'),forex=document.getElementById('glance-forex-quick');
- if(!(weather instanceof HTMLButtonElement)||!(forex instanceof HTMLButtonElement)||weather.hidden)throw Error('DLKT_GLANCE_FIXTURE_WEATHER_MISSING');
- const saved={hidden:forex.hidden,text:forex.textContent};
+function glanceDualUtilityProbe(presentationProbe){
+ // Synthetic forex/pending-label layout only; weather is the actual rendered forecast fixture.
+ const weather=document.getElementById('glance-weather-quick'),forex=document.getElementById('glance-forex-quick'),refresh=document.getElementById('discovery-refresh');
+ if(!(weather instanceof HTMLButtonElement)||!(forex instanceof HTMLButtonElement)||!(refresh instanceof HTMLButtonElement)||weather.hidden)throw Error('DLKT_GLANCE_FIXTURE_WEATHER_MISSING');
+ const saved={hidden:forex.hidden,forex:[...forex.childNodes],refresh:[...refresh.childNodes]};
  try{
-  forex.textContent='1 € = 5,1234 RON';forex.hidden=false;
+  const quote=document.createElement('bdi');quote.className='glance-currency';quote.dir='ltr';quote.textContent='5,1234\u00a0RON';
+  forex.replaceChildren(document.createTextNode('1\u00a0€ = '),quote);forex.hidden=false;
   const nodes=[...document.querySelectorAll('#glance-city,#glance-weather-quick,#glance-forex-quick')];
   const controls=nodes.filter(node=>!node.hidden&&node.getBoundingClientRect().width>0&&node.getBoundingClientRect().height>0).map(node=>{
    const r=node.getBoundingClientRect();return {id:node.id,left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};
   });
   const utilityTextFits=[weather,forex].every(node=>node.scrollWidth<=node.clientWidth+1&&node.scrollHeight<=node.clientHeight+1);
-  return {scope:'synthetic dual-utility layout only; not a market quote',controls,utilityTextFits,documentWidth:document.documentElement.scrollWidth};
- }finally{forex.hidden=saved.hidden;forex.textContent=saved.text;}
+  const presentation=presentationProbe();let pendingLabel=null;
+  if(document.documentElement.lang==='ro'){refresh.textContent='Arata noutatile · 123';pendingLabel=presentationProbe();}
+  return {scope:'synthetic forex and pending-label layout only; not a market quote or refresh-state transition',controls,utilityTextFits,documentWidth:document.documentElement.scrollWidth,presentation,pendingLabel};
+ }finally{forex.hidden=saved.hidden;forex.replaceChildren(...saved.forex);refresh.replaceChildren(...saved.refresh);}
 }
 function assertReaderGeometry(measured,format,fixture){
  const width=format.width;
@@ -661,7 +712,8 @@ function expectedReader(fixture){
 async function measureReader(call,fixture){
  const measured=await evaluate(call,'('+readerProbe.toString()+')('+JSON.stringify(expectedReader(fixture))+')');
  measured.details=await evaluate(call,'('+readingDetailProbe.toString()+')()');
- measured.actionSpacing=await evaluate(call,'('+actionSpacingProbe.toString()+')()');return measured;
+ measured.actionSpacing=await evaluate(call,'('+actionSpacingProbe.toString()+')()');
+ measured.presentation=await evaluate(call,'('+readerPresentationProbe.toString()+')()');return measured;
 }
 
 
@@ -974,9 +1026,10 @@ async function verifyActionLocales(call,format){
    if(locale==='ar'){
     await evaluate(call,'(()=>{window.scrollTo({top:0,behavior:"instant"});return true;})()');
     primaryNavigation=await evaluate(call,'('+primaryNavigationProbe.toString()+')()');assertPrimaryNavigation(primaryNavigation,format);
-    dualUtility=await evaluate(call,'('+glanceDualUtilityProbe.toString()+')()');
+    dualUtility=await evaluate(call,'('+glanceDualUtilityProbe.toString()+')('+readerPresentationProbe.toString()+')');
     assertGlanceControlGeometry(dualUtility.controls,format.width,{requireBoth:true,direction:'rtl'});
     assert.equal(dualUtility.utilityTextFits,true,'both contextual utilities fit in RTL');
+    assertReaderPresentation(dualUtility.presentation,format.width,{forex:true});
    }
    observations.push({...measured,primaryNavigation,dualUtility});
   }
@@ -1497,6 +1550,10 @@ async function verifyTypographyStress(call,format,fixture,outputDir){
   assert.equal(scale.devicePixelRatio,3);assert.ok(scale.visualScale!==null&&Math.abs(scale.visualScale-1)<.01);
   await evaluate(call,'(()=>{window.scrollTo(0,0);return true;})()');
   const measured=await measureReader(call,fixture);
+  assertReaderPresentation(measured.presentation,format.width,{romanian:true});
+  const dualUtilities=await evaluate(call,'('+glanceDualUtilityProbe.toString()+')('+readerPresentationProbe.toString()+')');
+  assertReaderPresentation(dualUtilities.presentation,format.width,{romanian:true,forex:true});
+  assert.ok(dualUtilities.pendingLabel);assertReaderPresentation(dualUtilities.pendingLabel,format.width,{romanian:true,forex:true});
   assertReaderGeometry(measured,format,fixture);
   // Density budgets belong to the normal layout. Enlarged text may grow vertically.
   assertReadingLayout(measured,format,fixture,{compact:false});
@@ -1509,7 +1566,7 @@ async function verifyTypographyStress(call,format,fixture,outputDir){
   const data=(await call('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})).data;
   assert.ok(typeof data==='string'&&data.length>=1000);
   const screenshot='dlkt-typography-200-percent-440-dpr3.png';writeFileSync(join(outputDir,screenshot),Buffer.from(data,'base64'),{mode:0o600});
-  return {scale,measured,navigation,explore,disclosures,fixedNavigationClearance,screenshot};
+  return {scale,measured,dualUtilities,navigation,explore,disclosures,fixedNavigationClearance,screenshot};
  }finally{
   assert.equal(await evaluate(call,'('+restoreTypographyStress.toString()+')()'),true,'the test-only typography override is removed');
   await evaluate(call,'(()=>{window.scrollTo(0,0);return true;})()');
@@ -2304,11 +2361,14 @@ async function run(){
    assert.ok(fixture.localRequests>previousLocalRequests,'each page loads the local fixture through the actual API path');
    await evaluate(cdp,'(()=>{window.scrollTo(0,0);return true;})()');
    const news=await measureReader(cdp,fixture);
+   assertReaderPresentation(news.presentation,f.width,{balanced:true,romanian:true});
    assertGlanceControlGeometry(news.controls,f.width);
-   const dualGlance=await evaluate(cdp,'('+glanceDualUtilityProbe.toString()+')()');
+   const dualGlance=await evaluate(cdp,'('+glanceDualUtilityProbe.toString()+')('+readerPresentationProbe.toString()+')');
    assertGlanceControlGeometry(dualGlance.controls,f.width,{requireBoth:true});
    assert.equal(dualGlance.utilityTextFits,true,'both utility labels fit at '+f.width+'px');
    assert.ok(dualGlance.documentWidth<=f.width+2,'dual utilities do not overflow the document at '+f.width+'px');
+   assertReaderPresentation(dualGlance.presentation,f.width,{balanced:true,romanian:true,forex:true});
+   assert.ok(dualGlance.pendingLabel);assertReaderPresentation(dualGlance.pendingLabel,f.width,{romanian:true,forex:true});
    const maxGlanceHeight=f.width<=379?174:f.width<=760?124:f.width<=900?118:64;
    assert.ok(news.layout.glance.height<=maxGlanceHeight,'compact single-signal glance height at '+f.width+'px: '+news.layout.glance.height);
    await emitVisualPreview(cdp,'top',f.width);
