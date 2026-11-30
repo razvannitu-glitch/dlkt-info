@@ -176,7 +176,7 @@ const probe=[
  'width:innerWidth,scroll:document.documentElement.scrollWidth,main:document.querySelectorAll("main").length,',
  'brand:visible(brand),brandRight:Math.round(brand?.getBoundingClientRect().right??0),',
  'menu:visible(menu),menuExpanded:menu?.getAttribute("aria-expanded"),',
- 'header:visible(header),skipTarget:Boolean(document.getElementById("briefing")),',
+ 'header:visible(header),skipTarget:visible(document.querySelector(document.querySelector("a.skip")?.getAttribute("href")??"main")),',
  'cardTemplate:Boolean(document.getElementById("card-template")),',
  'navReady:Boolean(header?.hasAttribute("data-navigation-ready"))',
  '};',
@@ -521,7 +521,7 @@ function readerProbe(expected){
   firstUsefulTop:useful.length?Math.min(...useful.map(node=>rect(node).top)):null,
   firstEditorialTop:cards.length?rect(cards[0]).top:null,
    lastEditorialBottom:cards.length?Math.max(...cards.map(card=>rect(card).bottom)):null,
-  layout:{header:rect(document.querySelector('.site-header')),glance:rect(document.querySelector('#today-glance')),
+  layout:{header:rect(document.querySelector('.site-header')),navigation:rect(document.querySelector('#reader-primary-nav')),glance:rect(document.querySelector('#today-glance')),
    toolbar:rect(document.querySelector('#home-news-toolbar')),sourceLanguage:rect(document.querySelector('#home-news-language')),toolbarRowGap:parseFloat(getComputedStyle(document.querySelector('#home-news-toolbar')).rowGap),filtersOpen:document.querySelector('#home-news-options')?.open??null,
    categoryVisible:visible(document.querySelector('#home-news-category')),selectionVisible:visible(document.querySelector('#home-news-selection')),filtersToggleVisible:visible(document.querySelector('#home-news-options-toggle'))},
   controls:controls.map(node=>({id:node.id||node.className,tag:node.tagName,...rect(node)}))};
@@ -624,7 +624,7 @@ function assertReadingLayout(measured,format,fixture,{compact=true}={}){
   assert.ok(measured.firstUsefulTop!==null,'a useful card is measured');
   if(format.width<=760){
    assert.ok(measured.firstUsefulTop<=Math.min(360,format.height*0.5),'the raw first useful card position respects the mobile content budget: '+measured.firstUsefulTop);
-   assert.ok(measured.titles[0]?.bottom<=format.height-72,'the first complete headline is above the mobile navigation in the first viewport');
+   assert.ok(measured.titles[0]?.bottom<=measured.layout.navigation.top,'the first complete headline is above the mobile navigation in the first viewport');
   }
   assert.ok(measured.lastEditorialBottom!==null,'the editorial feed has a measured end');
   assert.ok(measured.local.every(card=>card.top>=measured.lastEditorialBottom-1),'local utilities follow the editorial feed');
@@ -844,11 +844,11 @@ async function verifyVisibleSourceLanguage(call,format){
   throw Error('DLKT_FILTER_SCOPE_TIMEOUT_'+scope);
  }
  await focusSelector(call,'#home-news-source-scope');await keyboard(call,'Enter');await waitForScope(opened.scope==='all'?'edition':'all');
- await keyboard(call,'Escape');
+ await toggleDetails(call,'#home-news-options',false);assert.equal((await read()).open,false);
  const changedSummary=await evaluate(call,"document.getElementById('home-news-selection').textContent");
  assert.ok(changedSummary.includes(opened.text),'closed Filters summary names the selected source scope');
  await focusSelector(call,'#home-news-source-scope');await keyboard(call,'Enter');await waitForScope(opened.scope);
- await keyboard(call,'Escape');
+ await toggleDetails(call,'#home-news-options',false);assert.equal((await read()).open,false);
  return {closed,opened,changedSummary};
 }
 async function verifyTitleLinkPresentation(call){
@@ -1308,7 +1308,7 @@ async function verifyNight(call,format,fixture,outputDir){
  * Full-resolution PNGs remain in the normal artifact. Only the explicit label/viewport pairs below are exported.
  */
 async function emitVisualPreview(call,label,width){
- const selected=(label==='top'&&[390,1440].includes(width))||(width===390&&['cards','night-top','independent-knowledge'].includes(label))||(['reading-updates','owned-card','personal-wallet','account-profile','wallet-saved'].includes(label)&&[390,1440].includes(width));
+ const selected=(label==='top'&&[320,390,1440].includes(width))||(width===390&&['cards','night-top','independent-knowledge'].includes(label))||(['reading-updates','owned-card','personal-wallet','account-profile','wallet-saved'].includes(label)&&[390,1440].includes(width));
  if(!selected&&!(width===320&&['auth-email-ro','auth-email-ar'].includes(label)))return;
  const data=(await call('Page.captureScreenshot',{format:'jpeg',quality:72,fromSurface:true,captureBeyondViewport:false})).data;
  if(typeof data!=='string'||data.length<1000||data.length>160000){console.log('DLKT_UI_VISUAL_SKIPPED',label,width);return;}
@@ -1407,6 +1407,7 @@ async function verifyFixedNavigationClearance(call,format){
 
 async function verifyTypographyStress(call,format,fixture,outputDir){
  const scale=await evaluate(call,'('+startTypographyStress.toString()+')()');
+ await evaluate(call,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
  try{
   assert.ok(scale.samples.length>=8,'font stress reaches actual headlines, badges and actions');
   for(const sample of scale.samples)assert.ok(Math.abs(sample.after-sample.before*2)<.02,'the requested text-size stress was applied: '+JSON.stringify(sample));
