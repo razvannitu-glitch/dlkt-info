@@ -197,3 +197,47 @@ test('the observed Romanian draw is one feed card with both source originals bef
  assert.deepEqual(new Set([page.items[0].card,...page.items[0].story.related.map(source=>source.card)].map(card=>card.sourceUrl)),new Set(records.map(card=>card.sourceUrl)));
  assert.equal(validNewsPage(page,NOW),true);assert.equal(JSON.stringify(records),before);
 });
+
+
+test('Latin orthography is equivalent for local sources and printed places without changing their originals',()=>{
+ const plain='Bucuresti: Consiliul aproba construirea a doua scoli noi dupa consultarea publica din aceasta saptamana';
+ const accented='București: Consiliul aprobă construirea a două școli noi după consultarea publică din această săptămână';
+ const one=localOriginal(plain,0),two=localOriginal(accented,1),national=original(report(2400,plain,{language:'ro'}));
+ const before=JSON.stringify([national,one,two]);
+ const local=groupNewsStories([one,two]),mixed=groupNewsStories([national,two]);
+ assert.equal(local.length,1);assert.equal(local[0].sources.length,2);
+ assert.equal(mixed.length,1);assert.equal(mixed[0].sources.length,2);
+ assert.equal(JSON.stringify([national,one,two]),before);
+ assert.equal(local[0].storyKey,groupNewsStories([two,one])[0].storyKey);
+ for(const title of [accented.replace('două','trei'),accented.replace('aprobă','nu aprobă')]){
+  assert.equal(groupNewsStories([one,localOriginal(title,1)]).length,2,title);
+ }
+ assert.equal(groupNewsStories([one,{...two,card:{...two.card,news:{...two.card.news,cityId:'2643743'}}}]).length,2);
+ assert.equal(groupNewsStories([one,localOriginal(accented,1,'Un alt raport, cu alte detalii.')]).length,2);
+});
+
+test('reported-total duplicates remain one feed card across pagination and expose all original sources',async()=>{
+ // Observed headlines/URLs, with controlled fixture times for the existing corpus contract.
+ const pair=[
+  report(2410,'Death toll from Myanmar weekend air strikes rises to 50',{publisher:'The Straits Times',sourceUrl:'https://www.straitstimes.com/asia/se-asia/death-toll-from-myanmar-weekend-air-strikes-rises-to-50'}),
+  report(2411,'Death toll from Myanmar weekend airstrikes rises to 50',{publisher:'CNA',sourceUrl:'https://www.channelnewsasia.com/asia/myanmar-military-airstrikes-death-toll-6590861'}),
+ ];
+ const variations=[
+  'Death toll after weekend air-strikes in Myanmar climbs to 50',
+  'Death toll from airstrikes in Myanmar over the weekend increases to 50',
+  pair[0].title,pair[1].title,
+ ].map((title,index)=>report(2420+index,title));
+ const fillers=Array.from({length:21},(_,index)=>article(2500+index,{category:NEWS_CATEGORIES[index%NEWS_CATEGORIES.length].id}));
+ const records=[...fillers.slice(0,19),pair[0],...fillers.slice(19),pair[1],...variations],before=JSON.stringify(records);
+ const reader=service(records),items=[];let cursor=null;const pages=[];
+ do{const page=await reader.read(query({cursor,sourceScope:'all'}));assert.ok(validNewsPage(page,NOW));pages.push(page);items.push(...page.items);cursor=page.nextCursor;}while(cursor);
+ assert.deepEqual(pages.map(page=>page.items.length),[20,2]);assert.ok(pages.every(page=>page.total===22&&page.articleTotal===27));
+ const grouped=items.filter(item=>item.story?.sourceTotal===6);assert.equal(grouped.length,1);
+ const item=grouped[0],sources=[item.card,...item.story.related.map(source=>source.card)];cursor=item.story.nextSourcesCursor;assert.ok(cursor);
+ while(cursor){const page=await reader.readSources(cursor);assert.ok(validNewsStorySourcesPage(page,NOW));assert.equal(page.storyKey,item.story.key);sources.push(...page.sources.map(source=>source.card));cursor=page.nextCursor;}
+ assert.equal(sources.length,6);assert.equal(new Set(sources.map(source=>source.sourceUrl)).size,6);
+ for(const original of pair)assert.ok(sources.some(source=>source.sourceUrl===original.sourceUrl&&source.title===original.title));
+ assert.equal(JSON.stringify(records),before);
+ const previous=decoded(pages[0].nextCursor);
+ await assert.rejects(reader.read(query({sourceScope:'all',cursor:sign({...previous,orderVersion:'iptc17-local-national-world-publisher-rounds-20261125-r7'})})),/NEWS_EDITION_EXPIRED/);
+});

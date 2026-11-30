@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {groupStories,romanianIncidentRecord,romanianIncidentThreadKey,resolvedRomanianIncidentKeys,printedLocalIncidentPlace,type RomanianIncidentRecord} from './story-grouping.js';
+import {groupStories,normalizeStoryText,romanianIncidentRecord,romanianIncidentThreadKey,resolvedRomanianIncidentKeys,printedLocalIncidentPlace,type RomanianIncidentRecord} from './story-grouping.js';
 import type {NewsPageOriginal,NewsStorySource} from './news-page-contracts.js';
 
 export interface NewsStoryGroup {
@@ -9,7 +9,7 @@ export interface NewsStoryGroup {
  readonly sources:readonly NewsStorySource[];
 }
 type Bucket={primary:NewsPageOriginal;thread:string;basis:NewsStoryGroup['basis'];members:NewsPageOriginal[];readonly hasGlobal:boolean};
-const normalized=(value:string):string=>value.normalize('NFKC').toLowerCase().replace(/[‘’]/gu,"'").replace(/[‐‑‒–—]/gu,'-').replace(/\s+/gu,' ').trim();
+const normalized=normalizeStoryText;
 const lexical=(a:string,b:string):number=>a<b?-1:a>b?1:0;
 const published=(item:NewsPageOriginal):string=>item.kind==='global'?item.card.date:item.card.news!.publishedAt;
 const summary=(item:NewsPageOriginal):string=>item.kind==='global'?item.card.summary??'':item.card.news!.summary??'';

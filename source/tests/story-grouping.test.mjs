@@ -313,3 +313,67 @@ test('the reviewed HotNews result accepts its own exact HTML title suffix withou
   [romanianDrawTitle+' si Loteria Moldovei - HotNews.ro',hotnewsDrawUrl],
  ])assert.equal(groupStories([two,drawReport(562,title,url)]).length,2);
 });
+
+
+const observedTollTitles=[
+ 'Death toll from Myanmar weekend air strikes rises to 50',
+ 'Death toll from Myanmar weekend airstrikes rises to 50',
+];
+test('reported totals group the observed spelling variants and bounded paraphrases without rewriting sources',()=>{
+ const originals=observedTollTitles.map((title,index)=>card(8000+index,title,{
+  publisher:index===0?'The Straits Times':'CNA',
+  sourceUrl:index===0?'https://www.straitstimes.com/asia/se-asia/death-toll-from-myanmar-weekend-air-strikes-rises-to-50'
+   :'https://www.channelnewsasia.com/asia/myanmar-military-airstrikes-death-toll-6590861',
+ }));
+ const before=JSON.stringify(originals),group=groupStories(originals);
+ assert.equal(group.length,1);assert.equal(group[0].basis,'matching-headlines');
+ assert.deepEqual(new Set(all(group[0])),new Set(originals));assert.equal(JSON.stringify(originals),before);
+ const variants=[
+  'Death toll after weekend air-strikes in Myanmar climbs to 50',
+  'Death toll from airstrikes in Myanmar over the weekend increases to 50.',
+ ];
+ for(const [index,title]of variants.entries())assert.equal(groupStories([...originals,card(8010+index,title)]).length,1,title);
+ const reversed=groupStories([...originals].reverse(),(a,b)=>b.id.localeCompare(a.id))[0];
+ assert.equal(reversed.key,group[0].key);assert.notEqual(reversed.card,group[0].card);
+ assert.ok(originals.every(record=>storyThreadKey(record)===group[0].key));
+ // Controlled alternative places, incident nouns and totals demonstrate a reusable rule.
+ for(const [index,pair]of [
+  ['Death toll from New Zealand Thursday landslides rises to 18','Death toll after Thursday landslides in New Zealand climbs to 18'],
+  ['Death toll from Colombia Monday wild fires rises to 7','Death toll in Monday wildfires in Colombia increases to 7'],
+ ].entries())assert.equal(groupStories(pair.map((title,position)=>card(8020+index*2+position,title))).length,1,pair.join(' / '));
+});
+
+test('a reported total never merges changed claims, missing discriminators or ambiguous event bridges',()=>{
+ const first=card(8100,observedTollTitles[0]),different=card(8101,observedTollTitles[1].replace('50','51'));
+ const titles=[
+  observedTollTitles[1].replace('50','51'),observedTollTitles[1].replace('Myanmar','Thailand'),
+  observedTollTitles[1].replace('weekend','Monday'),observedTollTitles[1].replace('airstrikes','flooding'),
+  observedTollTitles[1].replace('rises to','rises by'),observedTollTitles[1].replace('rises to','does not rise to'),
+  observedTollTitles[1].replace('rises to','may rise to'),observedTollTitles[1].replace('rises to','is expected to rise to'),
+  observedTollTitles[1].replace('50','at least 50'),observedTollTitles[1].replace('Myanmar','another Myanmar'),
+  observedTollTitles[1].replace('weekend','second weekend'),observedTollTitles[1].replace('weekend ',''),
+  observedTollTitles[1].replace('Myanmar ',''),
+  observedTollTitles[1]+' in 2024',observedTollTitles[1]+' after a second attack',
+  'Death toll from Myanmar weekend airstrikes rises to 50 or 51',
+  'Death toll from Myanmar weekend airstrikes and flooding rises to 50',
+  'Death toll from Unknown weekend airstrikes rises to 50',
+ ];
+ for(const [index,title]of titles.entries())assert.equal(groupStories([first,card(8120+index,title)]).length,2,title);
+ const bridge=card(8190,'Death toll from Myanmar weekend airstrikes rises to 50 or 51');
+ for(const records of [[first,different,bridge],[bridge,different,first]])assert.equal(groupStories(records).length,3);
+ assert.equal(groupStories([first,card(8191,observedTollTitles[1],{summary:'A separate reported incident.'})]).length,2);
+ assert.equal(groupStories([first,card(8192,observedTollTitles[1],{date:'2026-11-18T08:00:00.000Z'})]).length,2);
+ const gb=contextFromPublisherCategories('gv-world',['United Kingdom']),jp=contextFromPublisherCategories('gv-world',['Japan']);
+ assert.equal(groupStories([card(8193,observedTollTitles[0],{sourceIds:['gv-world'],context:gb}),card(8194,observedTollTitles[1],{sourceIds:['gv-world'],context:jp})]).length,2);
+ for(const title of ['Death toll rises to 50','Weekend air strikes kill 50','Daily update 50'])assert.equal(storyThreadKey(card(8195,title)),null,title);
+ assert.equal(groupStories([card(8196,'International therapist announces a new public programme for research into childhood memory'),card(8197,'International the rapist announces a new public programme for research into childhood memory')]).length,2);
+});
+
+test('relative nights cannot identify a shared incident across consecutive publication days',()=>{
+ const records=[
+  card(8200,'Death toll from Myanmar overnight airstrikes rises to 50',{date:'2026-11-29T06:00:00.000Z'}),
+  card(8201,'Death toll after overnight air strikes in Myanmar climbs to 50',{date:'2026-11-30T05:00:00.000Z'}),
+ ];
+ assert.equal(groupStories(records).length,2);
+ assert.notEqual(storyThreadKey(records[0]),storyThreadKey(records[1]));
+});
