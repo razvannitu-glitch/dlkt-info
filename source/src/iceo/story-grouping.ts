@@ -22,6 +22,7 @@ function text(value:string):string {
   return value.normalize('NFKC').normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu,'$1').normalize('NFC')
     .toLocaleLowerCase('en').replace(/[‘’]/gu,"'").replace(/[‐‑‒–—]/gu,'-').replace(/\s+/gu,' ').trim();
 }
+export {text as normalizeStoryText};
 const key=(...parts:readonly unknown[]):string=>JSON.stringify([VERSION,...parts]);
 const lexical=(a:string,b:string):number=>a<b?-1:a>b?1:0;
 const defaultOrder:StoryOrder=(a,b)=>Date.parse(b.date)-Date.parse(a.date)||lexical(a.id,b.id);
@@ -56,6 +57,38 @@ function headlineAnchor(card:EvidenceCard,title:string):ThreadAnchor|null {
     &&comparison.length>=30&&new Set(comparison.match(/\p{L}/gu)??[]).size>=14;
   if(!informative&&!cjk)return null;
   return {key:key('headline',comparison,card.summary===undefined?'':text(card.summary),countries(card)),basis:'matching-headlines',strong:false};
+}
+
+/** A bounded paraphrase of a reported total, with every discriminator printed. */
+interface ReportedTollContext {readonly place:string;readonly period:string;readonly incident:string}
+const TOLL_PERIOD='(?:weekend|overnight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)';
+const TOLL_INCIDENT='(?:air[ -]?strikes?|bombings?|floods?|flooding|earthquakes?|landslides?|wild[ -]?fires?)';
+const TOLL_CONTEXTS:readonly RegExp[]=[
+ new RegExp('^(.{2,70}?) ('+TOLL_PERIOD+') ('+TOLL_INCIDENT+')$','iu'),
+ new RegExp('^('+TOLL_PERIOD+') ('+TOLL_INCIDENT+') in (.{2,70}?)$','iu'),
+ new RegExp('^('+TOLL_INCIDENT+') in (.{2,70}?) (?:on|over|during) (?:the )?('+TOLL_PERIOD+')$','iu'),
+];
+const TOLL_PRINTED_PLACE=/^\p{Lu}[\p{L}\p{M}'’.-]*(?:[ -]\p{Lu}[\p{L}\p{M}'’.-]*){0,3}$/u;
+const TOLL_GENERIC_PLACES=new Set(['unknown','unnamed','unidentified','unspecified','several','multiple','many','other','another']);
+function reportedTollContext(value:string):ReportedTollContext|null {
+ for(const [index,pattern]of TOLL_CONTEXTS.entries()){
+  const match=pattern.exec(value);if(!match)continue;
+  const place=match[index===0?1:index===1?3:2]??'',period=match[index===0?2:index===1?1:3]??'',
+   incident=match[index===0?3:index===1?2:1]??'';
+  if(!TOLL_PRINTED_PLACE.test(place)||TOLL_GENERIC_PLACES.has(text(place)))return null;
+  // Only spelling is equivalent; singular/plural and the original text remain intact.
+  return {place:text(place),period:text(period),incident:text(incident).replace(/^air[ -]strike/u,'airstrike').replace(/^wild[ -]fire/u,'wildfire')};
+ }
+ return null;
+}
+function reportedTollAnchor(card:EvidenceCard):ThreadAnchor|null {
+ const printed=card.title.normalize('NFKC').replace(/\s+/gu,' ').trim();
+ const match=/^Death toll (?:from|after|in) (.+?) (?:rises|climbs|increases) to ([1-9]\d{0,5})[.!]?$/u.exec(printed);
+ if(!match)return null;
+ const context=reportedTollContext(match[1]??'');if(!context)return null;
+ // Not an inferred incident ID, a country claim or agreement between publishers.
+ return {key:key('reported-toll',context.place,context.period,context.incident,match[2],countries(card),
+  card.summary===undefined?'':text(card.summary)),basis:'matching-headlines',strong:false};
 }
 
 /** Preserve the existing narrow, exact reported launch-revenue equivalence. */
@@ -462,10 +495,9 @@ export function romanianIncidentThreadKey(record:RomanianIncidentRecord):string|
 }
 /** Preserve the existing local/global printed-place guard for the reader and server. */
 export function printedLocalIncidentPlace(title:string,geoAnchors:readonly string[]):boolean {
- const normalized=(value:string):string=>value.normalize('NFKC').toLowerCase().replace(/[‘’]/gu,"'").replace(/[‐‑‒–—]/gu,'-').replace(/\s+/gu,' ').trim();
- const headline=' '+normalized(title).replace(/[^\p{L}\p{N}]+/gu,' ')+' ';
+ const headline=' '+text(title).replace(/[^\p{L}\p{N}]+/gu,' ')+' ';
  return geoAnchors.some(anchor=>{
-  const place=normalized(anchor).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const place=text(anchor).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
   return place.length>=3&&headline.includes(' '+place+' ');
  });
 }
@@ -494,6 +526,7 @@ function identifiedRomanianIncidentAnchor(card:EvidenceCard):ThreadAnchor|null {
 function anchor(card:EvidenceCard):ThreadAnchor|null {
   if(card.kind!=='publication'||!card.title.trim()||card.title.length>4000||!Number.isFinite(Date.parse(card.date)))return null;
   const title=text(card.title),revenue=launchRevenueAnchor(card,title);if(revenue)return revenue;
+  const toll=reportedTollAnchor(card);if(toll)return toll;
   const documentary=documentaryNarrativeAnchor(card,title);if(documentary)return documentary;
   if(!EXPLANATORY.test(title)){
     const discovery=deepestVolcanicDiscoveryAnchor(card,title);if(discovery)return discovery;
