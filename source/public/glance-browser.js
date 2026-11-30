@@ -1,5 +1,5 @@
 import { DEFAULT_PREFERENCES, CURRENCIES, FX_HOME, FX_SOURCE, GLANCE_VERSION, object, validFx, validGlance, validPreferences, eligiblePublication } from './glance-contracts.js';
-import { currentLocalCards, forecastRange, quoteCurrency, nextGlanceDelay, localDay } from './glance-presentation.js';
+import { currentLocalCards, forecastPresentation, glanceCalendarDate, quoteCurrency, nextGlanceDelay, localDay } from './glance-presentation.js';
 import { currentLocalSnapshot, validCity } from './local-contracts.js';
 import { readPreferences, savePreferences, clearPreferences } from './glance-preferences.js';
 import { weatherMotionNode, updateWeatherMotion } from './glance-weather-motion.js';
@@ -78,7 +78,7 @@ export function setupGlance() {
     function render() {
         const now = Date.now(), cards = currentLocalCards(local, city, now), locale = getLocale();
         const calendar = get('glance-date');
-        calendar.textContent = new Intl.DateTimeFormat(locale, { timeZone: zone(), weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }).format(now);
+        calendar.textContent = glanceCalendarDate(now, zone(), locale);
         calendar.dataset.compactDate = new Intl.DateTimeFormat(locale, { timeZone: zone(), day: 'numeric', month: 'short' }).format(now);
         calendar.dateTime = localDay(now, zone());
         calendar.title = calendar.textContent + ' · ' + zone();
@@ -88,7 +88,7 @@ export function setupGlance() {
         get('glance-zone').textContent = city ? countryLabel(city.countryCode, city.country) + (estimatedCity ? (locale === 'ro' ? ' · aproximativ' : locale === 'it' ? ' · approssimativo' : ' · approximate') : '') : '';
         get('glance-weather').hidden = !preferences.weather;
         get('glance-forex').hidden = !preferences.forex;
-        const forecast = cards.find(c => c.kind === 'forecast'), range = forecast ? forecastRange(forecast) : null;
+        const forecast = cards.find(c => c.kind === 'forecast'), forecastDisplay = forecast ? forecastPresentation(forecast, locale) : null, range = forecastDisplay?.text ?? null;
         updateWeatherMotion(weatherMotion, forecast ?? null, now);
         tile('glance-weather', city ? range ?? (localBusy ? 'Checking forecast…' : 'Unavailable') : 'Choose your city', forecast ? `Forecast · ${city?.name} · ${new Intl.DateTimeFormat('en-GB', { timeZone: zone(), hour: '2-digit', minute: '2-digit' }).format(new Date(forecast.validFrom))}–${new Intl.DateTimeFormat('en-GB', { timeZone: zone(), hour: '2-digit', minute: '2-digit' }).format(new Date(forecast.validTo))}` : city ? localBusy ? 'Checking the connected source' : 'Refresh to check the source' : 'Local forecast, when connected');
         const fx = snapshot?.forex, q = quote();
@@ -102,12 +102,29 @@ export function setupGlance() {
         // Preserve keyboard position before an expired or unavailable utility leaves the toolbar.
         if (document.activeElement === weatherQuick && weatherHidden || document.activeElement === forexQuick && forexHidden)
             get('glance-city').focus({ preventScroll: true });
+        const weatherLabel = locale === 'ro' ? 'Vreme' : locale === 'it' ? 'Meteo' : 'Weather';
         weatherQuick.hidden = weatherHidden;
-        weatherQuick.textContent = (locale === 'ro' ? 'Vreme' : locale === 'it' ? 'Meteo' : 'Weather') + ' ' + (range ?? '');
+        weatherQuick.replaceChildren(node('span', weatherLabel + ' ', 'glance-weather-label'));
+        if (forecastDisplay) {
+            const minimum = node('bdi', forecastDisplay.minimum, 'glance-temperature');
+            minimum.dir = 'ltr';
+            weatherQuick.append(minimum);
+            if (forecastDisplay.minimum !== forecastDisplay.maximum) {
+                const end = node('span', '', 'glance-range-end'), maximum = node('bdi', forecastDisplay.maximum, 'glance-temperature');
+                maximum.dir = 'ltr';
+                end.append(node('span', ' … ', 'glance-range-separator'), maximum);
+                weatherQuick.append(end);
+            }
+        }
         weatherQuick.title = get('glance-weather-note').textContent ?? '';
-        weatherQuick.setAttribute('aria-label', weatherQuick.textContent + ' · ' + weatherQuick.title);
+        weatherQuick.setAttribute('aria-label', weatherLabel + ' ' + (range ?? '') + ' · ' + weatherQuick.title);
         forexQuick.hidden = forexHidden;
-        forexQuick.textContent = n !== undefined ? '1 € = ' + new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }).format(n) + ' ' + q : '';
+        forexQuick.replaceChildren();
+        if (n !== undefined) {
+            const currency = node('bdi', new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }).format(n) + '\u00a0' + q, 'glance-currency');
+            currency.dir = 'ltr';
+            forexQuick.append(node('span', '1\u00a0€ = '), currency);
+        }
         forexQuick.title = get('glance-forex-note').textContent ?? '';
         forexQuick.setAttribute('aria-label', forexQuick.textContent + ' · ' + forexQuick.title);
         get('glance-read-label').textContent = locale === 'ro' ? 'Surse si preferinte' : locale === 'it' ? 'Fonti e preferenze' : 'Sources and preferences';

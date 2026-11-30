@@ -511,6 +511,7 @@ function readerPresentationProbe(){
   weather:atoms('#glance-weather-quick .glance-temperature'),rangeEnd:atoms('#glance-weather-quick .glance-range-end'),currency:atoms('#glance-forex-quick .glance-currency')};
 }
 function assertReaderPresentation(probe,width,{balanced=false,romanian=false,forex=false}={}){
+ try{
  assert.ok(probe.documentWidth<=width+2,'presentation has no horizontal overflow at '+width+'px');
  assert.equal(probe.controls.length,2);
  for(const control of probe.controls){
@@ -536,6 +537,7 @@ function assertReaderPresentation(probe,width,{balanced=false,romanian=false,for
   assert.ok(atom.left>=-1&&atom.right<=width+1,'atomic value stays in viewport: '+atom.text);
  }
  if(romanian)assert.deepEqual(probe.weather.map(atom=>atom.text),['−4,8\u00a0°C','−3,8\u00a0°C'],'actual Romanian renderer formats negative fixture values and keeps each unit');
+ }catch(error){console.error('DLKT_READER_PRESENTATION_FAILURE',JSON.stringify({width,...probe}));throw error;}
 }
 
 function readerProbe(expected){
