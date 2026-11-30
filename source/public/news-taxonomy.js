@@ -1,5 +1,5 @@
 import { validArticleSubject } from './article-subject.js';
-import { classifyNewsHeadline, newsCategoryFromSourceId, contradictedHeadlineHints } from './editorial-categories.js';
+import { classifyNewsHeadline, newsCategoryFromSourceId, contradictedHeadlineHints, headlineSubjectText } from './editorial-categories.js';
 /**
  * IPTC Media Topics, 17 top-level concepts, checked 2026-11-22.
  * Source: https://www.iptc.org/std/NewsCodes/treeview/mediatopic/mediatopic-en-US.html
@@ -73,6 +73,7 @@ const SECTIONS = Object.freeze({
 // Exact observed publisher sections; these labels do not classify URL paths or article keywords.
 const PUBLISHER_SECTION_LABELS = Object.freeze({
     'fotbal-intern': '15000000', 'liga-1': '15000000', superliga: '15000000',
+    'fotbal-extern': '15000000', 'campionate-externe': '15000000', 'la-liga': '15000000',
     'alte-sporturi': '15000000', handbal: '15000000',
 });
 function sectionCategory(url) {
@@ -127,7 +128,7 @@ const DIRECT = [
 function literalHeadline(title) {
     // Romanian "din vremea" describes an era, not meteorological conditions.
     // Leave "pe/in vremea rea" and independent forecast evidence untouched.
-    return title.replace(/\btsunami(?=["'’”]?\s+of\s+(?:demand|requests|calls|appointments|paperwork)\b)/giu, ' ')
+    return headlineSubjectText(title).replace(/\btsunami(?=["'’”]?\s+of\s+(?:demand|requests|calls|appointments|paperwork)\b)/giu, ' ')
         .replace(/\bdin\s+vremea\b/giu, ' ');
 }
 // A bounded capitalized name plus an edition marker can identify a title in explicit game release coverage.
@@ -210,7 +211,7 @@ export function classifyNewsSubject(title, sourceUrl) {
     semanticUrl.pathname = language ? '/' + language + '/' : '/';
     semanticUrl.search = '';
     semanticUrl.hash = '';
-    const legacy = classifyNewsHeadline(headline, semanticUrl.href);
+    const legacy = classifyNewsHeadline(headline, semanticUrl.href, { publisherFallback: headlineSubjectText(title) === title });
     if (legacy === null)
         return null;
     if (legacy === 'world')
@@ -244,25 +245,27 @@ function publisherSubject(card) {
     const sections = mapped(metadata.sections, true), keywords = mapped(metadata.keywords, false);
     // A precise section takes precedence over broad keywords. Conflicting sections are not collapsed into one label.
     if (sections.size > 1)
-        return null;
+        return 'conflict';
     const choices = sections.size ? sections : keywords;
     const category = choices.size === 1 ? [...choices][0] : undefined;
     return category ? result(category, 'publisher-metadata') : null;
 }
 export function classifyEvidenceCard(card) {
-    if (retailCare(fold(card.title)))
-        return result('07000000', 'headline');
     const provided = publisherSubject(card);
+    if (provided === 'conflict')
+        return null;
+    if (retailCare(fold(literalHeadline(card.title))))
+        return result('07000000', 'headline');
     if (provided)
         return provided;
     const subject = classifyNewsSubject(card.title, card.sourceUrl);
     if (subject)
         return subject;
-    if (card.sourceIds.includes('news-unclassified'))
+    if (card.sourceIds.includes('news-unclassified') || headlineSubjectText(card.title) !== card.title)
         return null;
     // A specific, agreed discovery hint can support an otherwise terse headline.
     // Generic world/housing/other/topic defaults cannot classify an unknown article.
-    const contradicted = contradictedHeadlineHints(card.title), leisure = LEISURE_TRAVEL.test(fold(card.title)), metaphor = literalHeadline(card.title) !== card.title;
+    const contradicted = contradictedHeadlineHints(card.title, card.sourceUrl), leisure = LEISURE_TRAVEL.test(fold(card.title)), metaphor = literalHeadline(card.title) !== card.title;
     const hints = new Set(card.sourceIds.map(newsCategoryFromSourceId)
         .filter(value => value !== null && value !== 'world' && value !== 'housing' && !contradicted.includes(value) && !(value === 'travel' && !leisure) && !(value === 'weather' && metaphor))
         .map(value => value === null ? null : legacyCategoryToNewsCategory(value)).filter(isNewsCategoryId));
