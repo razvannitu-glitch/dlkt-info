@@ -6,7 +6,30 @@ import {eligiblePublication,type Currency,type FxReference} from './contracts.js
 export function localDay(now:number,timeZone:string):string{return new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'}).format(now);}
 export function quoteCurrency(country:string|undefined):Currency {const map:Readonly<Record<string,Currency>>={RO:'RON',GB:'GBP',CH:'CHF',LI:'CHF',JP:'JPY',CA:'CAD',AU:'AUD',CZ:'CZK',PL:'PLN',HU:'HUF',SE:'SEK',NO:'NOK',DK:'DKK'};return map[country??'']??'USD';}
 export function currentLocalCards(snapshot:LocalSnapshot|null,city:City|null,now:number):readonly LocalCard[]{return !snapshot||!city||snapshot.city.id!==city.id||Date.parse(snapshot.checkedAt)>now+5000?[]:snapshot.cards.filter(c=>Date.parse(c.checkedAt)<=now+5000&&Date.parse(c.validTo)>now&&Date.parse(c.checkedAt)>=now-(c.kind==='forecast'||c.kind==='transport'?18*3600000:300000));}
-export function forecastRange(card:LocalCard):string|null {if(card.kind!=='forecast')return null;const match=/^Hourly forecast temperatures (-?\d+(?:\.\d+)?)–(-?\d+(?:\.\d+)?) °C\./u.exec(card.text);return match?`${match[1]}–${match[2]} °C`:null;}
+/** Display the complete weekday in the selected city's calendar. */
+export function glanceCalendarDate(now:number,timeZone:string,locale:string):string {
+ const parts=new Intl.DateTimeFormat(locale,{timeZone,weekday:'long',day:'numeric',month:'long',year:'numeric'}).formatToParts(now);
+ return parts.map(part=>part.type==='weekday'?part.value.replace(/^\p{L}/u,letter=>letter.toLocaleUpperCase(locale)):part.value).join('');
+}
+export interface ForecastRangeDisplay {
+ readonly minimum:string;
+ readonly maximum:string;
+ readonly text:string;
+}
+/** Localized display only; the checked forecast record is never rewritten. */
+export function forecastPresentation(card:LocalCard,locale='en'):ForecastRangeDisplay|null {
+ if(card.kind!=='forecast')return null;
+ const match=/^Hourly forecast temperatures (-?\d+(?:\.\d+)?)–(-?\d+(?:\.\d+)?) °C\./u.exec(card.text);
+ if(!match)return null;
+ const low=Number(match[1]),high=Number(match[2]);
+ if(!Number.isFinite(low)||!Number.isFinite(high)||low>high)return null;
+ const formatter=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:20});
+ const temperature=(value:number):string=>formatter.formatToParts(value===0?0:value)
+  .map(part=>part.type==='minusSign'?'−':part.value).join('')+'\u00a0°C';
+ const minimum=temperature(low),maximum=temperature(high);
+ return {minimum,maximum,text:minimum===maximum?minimum:minimum+' … '+maximum};
+}
+export function forecastRange(card:LocalCard,locale='en'):string|null {return forecastPresentation(card,locale)?.text??null;}
 /** Re-project at expiry without polling sources; the calendar also advances in an open tab. */
 export function nextGlanceDelay(cards:readonly LocalCard[],publications:readonly EvidenceCard[],fx:FxReference|null,now:number):number {
  const boundaries=[...cards.map(c=>Date.parse(c.validTo)),...cards.flatMap(c=>c.context?.startsAt?[Date.parse(c.context.startsAt)]:[]),...publications.flatMap(c=>[Date.parse(c.date)+7*86400000,Date.parse(c.observedAt)+6*3600000]),...(fx?[Date.parse(fx.date)+7*86400000,Date.parse(fx.checkedAt)+6*3600000]:[])].filter(t=>t>now);
