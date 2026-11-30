@@ -212,6 +212,12 @@ test('source-only release rehearsal: exact admission and atomic withdrawal prese
  assert.equal(removed.headers[RESEARCH_ADMISSION_HEADER],'v1');
  assert.equal(removed.headers.ETag,prior.headers.ETag);
  assert.equal(removed.statusCode,200);
+ const leaseBefore=enabled.boundary.readResearchAdmissionLease(admitted.headers[RESEARCH_ADMISSION_HEADER],null,1000,1500);
+ const leaseAfter=enabled.boundary.readResearchAdmissionLease(removed.headers[RESEARCH_ADMISSION_HEADER],null,2000,2500);
+ assert.ok(leaseBefore);
+ assert.equal(enabled.boundary.researchKnowledgeVisible(active.find(c=>c.id===eurostat.id),leaseBefore,1500),true);
+ assert.equal(leaseAfter,null);
+ assert.deepEqual(active.filter(c=>enabled.boundary.researchKnowledgeVisible(c,leaseAfter,2500)),baseline,'old open module graph hides the withdrawn item and preserves legacy catalogue');
  const headResponse=await request(beforeApi,null,'HEAD');
  assert.equal(headResponse.statusCode,200);assert.equal(headResponse.body,'');
  assert.equal(headResponse.headers[RESEARCH_ADMISSION_HEADER],'v1');

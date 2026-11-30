@@ -7,6 +7,7 @@ import {selectNewsStream,newsStreamPage} from '../.build/src/iceo/news-stream.js
 import {continuationItems} from '../.build/src/iceo/news-continuation.js';
 import {readingCard} from '../.build/src/iceo/reader.js';
 import {LiveEdition} from '../.build/src/iceo/live-edition.js';
+import {RESEARCH_ADMISSION_HEADER,readResearchAdmissionLease} from '../.build/src/iceo/knowledge.js';
 import {selectHomeLanguage} from '../.build/src/iceo/home-local.js';
 import {parseLocalNews} from '../.build/src/local/news-service.js';
 import {newsCard} from '../.build/src/local/service.js';
@@ -142,6 +143,7 @@ test('the real startup load stages its first200 after local news is already read
  const context={loading:false,publicRefreshTimer:undefined,lastPublicCheckAttempt:0,initialCheckStarted:false,automaticPublicLoad:false,refresh:{disabled:false},
   briefing:{setAttribute(){}},status:{textContent:''},savedView:false,publicEtag:null,snapshot:null,lastLoadFailed:true,lastLoadRegressed:false,
   publicRefreshFailures:0,applyPublicUpdate:false,changesView:false,organizationPreview:false,
+  researchAdmission:null,researchVisibilityGeneration:0,performance:{now:()=>1000},document:{visibilityState:'visible'},RESEARCH_ADMISSION_HEADER,readResearchAdmissionLease,
   discoveryLoading:{begin(){},finish(){}},Date:class extends Date{static now(){return now;}},clearTimeout(){},
   AbortSignal:{timeout(ms){assert.equal(ms,45000);return {timeout:ms};}},
   fetch:async(url,options)=>{assert.equal(url,'/api/iceo');assert.equal(options.credentials,'omit');assert.equal(options.cache,'no-cache');requests++;return requests===1?initial:response;},
@@ -154,6 +156,7 @@ test('the real startup load stages its first200 after local news is already read
  const first=selectNewsStream(shown.selection,reading.local,now,'all',reading.seed),seed=reading.seed;assert.equal(first.total,3);
  resolveInitial(response);await context.pendingLoad;
  assert.equal(context.loading,false);assert.equal(checks,1);assert.equal(renders,1,'startup still renders restored reader views');
+ assert.equal(context.researchAdmission,null,'a pre-acknowledgement response grants no research lease');
  assert.equal(shown.selection.first.length,0);assert.equal(shown.changes.added,1);assert.equal(reading.seed,seed);
  assert.deepEqual(selectNewsStream(shown.selection,reading.local,now,'all',reading.seed).items.map(item=>item.key),first.items.map(item=>item.key));
  await context.load();
