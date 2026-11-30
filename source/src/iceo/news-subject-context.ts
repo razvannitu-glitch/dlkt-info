@@ -6,6 +6,7 @@ export interface SubjectEvidence {
  readonly role:'development'|'context';
  readonly rule:string;
  readonly clause:number;
+ readonly predicate?:boolean;
 }
 export interface SubjectDecision {
  readonly state:'resolved'|'ambiguous'|'insufficient';
@@ -23,52 +24,54 @@ export function resolveSubjectEvidence(input:readonly SubjectEvidence[]):Subject
  return Object.freeze({state:primary.length===1?'resolved':primary.length>1?'ambiguous':'insufficient',
   category:primary.length===1?primary[0]??null:null,evidence});
 }
-type Frame=Readonly<{category:NewsCategoryId;rule:string;subject:RegExp;development:RegExp;exclude?:RegExp}>;
+type Frame=Readonly<{category:NewsCategoryId;rule:string;subject:RegExp;development:RegExp;exclude?:RegExp;nominal?:boolean}>;
 const FRAMES:readonly Frame[]=[
  {category:'02000000',rule:'judicial-action',subject:/\b(?:police|prosecutors?|courts?|judges?|polit(?:ia|ie)|procuror\w*|tribunal\w*|judecator\w*)\b/u,
   development:/\b(?:investigat\w*|arrest\w*|convict\w*|sentenc\w*|charges?|rules?|upholds?|rejects?|hears?|anchet\w*|aresta\w*|condamna\w*|trimis in judecata)\b/u},
  {category:'03000000',rule:'transport-incident',subject:/\b(?:bus|buses|cars?|trains?|planes?|aircraft|vehicles?|motorcycles?|autobuz\w*|autocar\w*|masin\w*|vehicul\w*|tren\w*|avion\w*|sofer\w*)\b/u,
-  development:/\b(?:crash(?:es|ed|ing)?|collid\w*|derail\w*|overturn\w*|accident(?:ul|e|ele)?|coliziune|rasturn\w*|derai\w*|prabus\w*)\b/u},
+  development:/\b(?:crashes|crashed|crashing|collides|collided|colliding|derails|derailed|derailing|overturns|overturned|overturning|rasturn\w*|derai\w*|prabus\w*)\b/u},
+ {category:'03000000',rule:'transport-incident-nominal',nominal:true,subject:/\b(?:bus|buses|cars?|trains?|planes?|aircraft|vehicles?|motorcycles?|autobuz\w*|autocar\w*|masin\w*|vehicul\w*|tren\w*|avion\w*|sofer\w*)\b/u,
+  development:/\b(?:crash|collision|collisions|accident(?:ul|e|ele)?|coliziune)\b/u},
  {category:'03000000',rule:'physical-collapse',subject:/\b(?:buildings?|bridges?|stadiums?|stands?|roofs?|tribun\w*|cladir\w*|pod(?:ul|uri)?|acoperis\w*)\b/u,
   development:/\b(?:collaps\w*|prabus\w*|surpat\w*)\b/u},
  {category:'03000000',rule:'hazard-occurrence',subject:/\b(?:earthquakes?|tsunami|wildfires?|floods?|flooding|cutremur\w*|inundati\w*|incendi\w*)\b/u,
   development:/\b(?:hit|hits|struck|damag\w*|destroy\w*|evacuat\w*|lovit|distrus|afectat|evacue\w*)\b/u},
- {category:'03000000',rule:'injurious-incident',subject:/\b(?:accident(?:ul|e|ele)?|collision|coliziune)\b/u,
+ {category:'03000000',rule:'injurious-incident',nominal:true,subject:/\b(?:accident(?:ul|e|ele)?|collision|coliziune)\b/u,
   development:/\b(?:injur\w*|killed|ranit\w*|rani|cazut|spital|hospital|victim\w*)\b/u},
- {category:'04000000',rule:'financial-results',subject:/\b(?:quarterly|annual|financial|trimestrial\w*|financiar\w*)\b/u,
+ {category:'04000000',rule:'financial-results',nominal:true,subject:/\b(?:quarterly|annual|financial|trimestrial\w*|financiar\w*)\b/u,
   development:/\b(?:earnings|profits?|revenue|results|profit\w*|venitur\w*|rezultat\w*)\b/u},
  {category:'05000000',rule:'education-programme',subject:/\b(?:schools?|universit(?:y|ies)|students?|pupils?|scoal\w*|scoli|elev\w*|student\w*|universitat\w*)\b/u,
-  development:/\b(?:curriculum|scholarships?|tuition|exam(?:s|ination)?|enrol\w*|learning|programa|burse|examen\w*|inscrier\w*|curs(?:ul|uri|urile)?)\b/u,
+  development:/\b(?:(?:receiv\w*|award\w*|ofer\w*|primesc)\b[^.!?;]{0,80}\b(?:scholarships?|burse)|(?:introduc\w*|adopt\w*|launch\w*|teach\w*|inscri\w*)\b[^.!?;]{0,80}\b(?:curriculum|courses?|tuition|exams?|learning|programa|curs(?:ul|uri|urile)?|examene))\b/u,
   exclude:/\b(?:strike|greva|layoffs?|concedier\w*)\b/u},
  {category:'06000000',rule:'environment-protection',subject:/\b(?:biodiversity|pollution|deforestation|conservation|endangered species|biodiversitate|poluare|defrisari|conservarea naturii|specii protejate)\b/u,
   development:/\b(?:protect\w*|reduc\w*|restore\w*|restaur\w*|ban\w*|interzic\w*)\b/u},
  {category:'07000000',rule:'care-delivery',subject:/\b(?:doctors?|hospitals?|healthcare|health insurance|asigurari de sanatate|medical|medici\w*|spital\w*)\b/u,
-  development:/\b(?:treat(?:s|ed|ing|ment|ments)?|therap\w*|rehabilitat\w*|vaccin\w*|tratament\w*|recuperar\w*|ingrijir\w*|terapi\w*)\b/u,
+  development:/\b(?:treat(?:s|ed|ing)?|vaccinat(?:e|es|ed|ing)|trateaz\w*|vaccineaz\w*|(?:introduc\w*|launch\w*|expands?|prezint\w*|lanseaz\w*)\b[^.!?;]{0,80}\b(?:treatments?|rehabilitation|therap\w*|vaccin\w*|tratament\w*|recuperar\w*|ingrijir\w*|terapi\w*))\b/u,
   exclude:/\b(?:medical school|medical students?|medical education|facultatea de medicina)\b/u},
  {category:'07000000',rule:'clinical-subject',subject:/\b(?:clinical|clinic\w*|disease|cancer|diabetes|boala|diabet|scleroza)\b/u,
-  development:/\b(?:trials?|treat(?:ment|ments)?|therap\w*|vaccin\w*|tratament\w*|terapi\w*|curativ\w*|complicati\w*)\b/u},
- {category:'08000000',rule:'personal-life',subject:/\b(?:celebrit(?:y|ies)|hollywood|actors?|actresses|vedet\w*|actor\w*|actrit\w*)\b/u,
+  development:/\b(?:compar\w*|trial results?|descoper\w*|discover\w*|diagnos\w*|diagnostic\w*|study finds|studies find)\b/u},
+ {category:'08000000',rule:'personal-life',nominal:true,subject:/\b(?:celebrit(?:y|ies)|hollywood|actors?|actresses|vedet\w*|actor\w*|actrit\w*)\b/u,
   development:/\b(?:wedding|engagement|married|divorce|birthday|nunta|logodn\w*|casatori\w*|divort\w*)\b/u},
  {category:'09000000',rule:'employment-action',subject:/\b(?:workers?|teachers?|staff|unions?|employees?|jobs?|workforce|profesor\w*|angajat\w*|sindicat\w*|personalul|compani\w*)\b/u,
   development:/\b(?:strike|layoffs?|vacancies|hiring|recruitment|salary cuts?|pay cuts?|greva|concedier\w*|posturi vacante|angajar\w*|recrutar\w*|salari\w*)\b/u},
  {category:'10000000',rule:'leisure-activity',subject:/\b(?:hobbies|hobby|gardening|birdwatching|vacations?|tourism|gradinarit|vacante|turism)\b/u,
-  development:/\b(?:becomes?|popular|tips|guides?|destinations?|sfaturi|ghid\w*|destinati\w*)\b/u},
+  development:/\b(?:becomes?|became|devine|devin)\b/u},
  {category:'11000000',rule:'government-decision',subject:/\b(?:parliament|government|city council|lawmakers?|guvern\w*|parlament\w*|consiliul local)\b/u,
-  development:/\b(?:votes?|adopts?|approves?|bills?|legislation|policy|voteaz\w*|adopt\w*|aproba\w*|legea|proiectul de lege)\b/u},
- {category:'12000000',rule:'religious-practice',subject:/\b(?:pope|church|worshippers?|pilgrims?|papa|biseric\w*|patriarh\w*|credincios\w*)\b/u,
+  development:/\b(?:votes?|voted|adopts?|adopted|approves?|approved|voteaz\w*|adopt\w*|aproba\w*)\b/u},
+ {category:'12000000',rule:'religious-practice',nominal:true,subject:/\b(?:pope|church|worshippers?|pilgrims?|papa|biseric\w*|patriarh\w*|credincios\w*)\b/u,
   development:/\b(?:mass|worship|pilgrimage|prayers?|liturghi\w*|pelerinaj\w*|rugaciun\w*)\b/u},
  {category:'13000000',rule:'technical-development',subject:/\b(?:software|engineers?|inginer\w*|machine learning|artificial intelligence|inteligenta artificiala|semiconductor\w*|programatori\w*)\b/u,
-  development:/\b(?:launch\w*|unveil\w*|develop\w*|predict\w*|introduc\w*|improv\w*|prevent\w*|lanseaz\w*|dezvolt\w*|preveni\w*|previn\w*|imbunatat\w*|prezic\w*)\b/u},
+  development:/\b(?:launch(?:es|ed|ing)?|unveil(?:s|ed|ing)?|develop(?:s|ed|ing)?|predict(?:s|ed|ing)?|introduc(?:e|es|ed|ing)|improv(?:e|es|ed|ing)|prevent(?:s|ed|ing)?|lanseaz\w*|dezvolta|dezvoltat|previne|previn|imbunatat\w*|prezic\w*)\b/u},
  {category:'14000000',rule:'social-support',subject:/\b(?:homeless|homelessness|child protection|social services|persoane fara adapost|protectia copilului|asistenta sociala)\b/u,
   development:/\b(?:support|shelter\w*|help|protect\w*|sprijin\w*|adapost\w*|ajutor\w*)\b/u},
  {category:'15000000',rule:'sporting-development',subject:/\b(?:football|soccer|tennis|rugby|basketball|fotbal|handbal|baschet|tenis|echipa|atacant\w*)\b/u,
-  development:/\b(?:wins?|defeat\w*|championship|final[ae]?|match|castig\w*|meci\w*|campionat\w*|calific\w*|lot(?:ul)?)\b/u},
+  development:/\b(?:wins?|won|defeat(?:s|ed)?|castig\w*|calific\w*|schimba\b[^.!?;]{0,40}\blot(?:ul)?|changes?\b[^.!?;]{0,40}\b(?:squad|lineup))\b/u},
  {category:'16000000',rule:'armed-hostilities',subject:/\b(?:airstrikes?|air strikes?|armed conflict|troops|soldiers?|conflict armat|trupe|soldat\w*|bombardamente)\b/u,
   development:/\b(?:hit|hits|attack\w*|kill\w*|launch\w*|ceasefire|atac\w*|ucis|impuscat\w*|lovit|armistitiu|incetarea focului)\b/u},
  {category:'17000000',rule:'weather-forecast',subject:/\b(?:meteorologists?|weather forecast|meteorologi\w*|prognoza meteo|prognoza anm)\b/u,
   development:/\b(?:forecast|predict\w*|warn\w*|rain|snow|temperatures?|anunt\w*|avertiz\w*|ploi|ninsoare|vremea|temperatur\w*)\b/u},
  {category:'01000000',rule:'creative-work',subject:/\b(?:films?|movies?|cinema|novels?|books?|directors?|regizor\w*|film\w*|serial\w*|roman(?:ul|e)?)\b/u,
-  development:/\b(?:premier\w*|trailer\w*|release\w*|reviews?|depict\w*|recreat\w*|portray\w*|scene|scenei|filmarea|ecranizar\w*)\b/u},
+  development:/\b(?:premieres|premiered|releases|released|reviews|reviewed|depict(?:s|ed)?|recreat(?:e|es|ed)|portray(?:s|ed)?|explic\w*\b[^.!?;]{0,60}\bfilmarea|are premiera|ecranizeaz\w*)\b/u},
 ];
 
 const FICTION=/\b(?:scene|scenei|fictional|fictiv\w*|depict\w*|recreat\w*|portray\w*|filmarea|ecranizar\w*)\b/u;
@@ -84,31 +87,52 @@ const contextual=(value:string):string=>{
  return value.slice(0,match.index);
 };
 
-function near(text:string,left:RegExp,right:RegExp):boolean {
- const a=[...text.matchAll(new RegExp(left.source,'gu'))],b=[...text.matchAll(new RegExp(right.source,'gu'))];
- return a.some(x=>b.some(y=>Math.abs(x.index-y.index)<=180));
+type Witness=Readonly<{subject:RegExpMatchArray;development:RegExpMatchArray}>;
+function witnesses(text:string,left:RegExp,right:RegExp):readonly Witness[] {
+ const subjects=[...text.matchAll(new RegExp(left.source,'gu'))],actions=[...text.matchAll(new RegExp(right.source,'gu'))];
+ const result:Witness[]=[];
+ for(const subject of subjects)for(const development of actions){
+  // A term cannot be both its own actor and action (protection/protect, forecast/forecast).
+  const a=subject.index??0,b=development.index??0;
+  if(Math.abs(a-b)<=180&&(a+subject[0].length<=b||b+development[0].length<=a))result.push({subject,development});
+ }
+ return result;
+}
+const NEGATION=/\b(?:did not|didn't|has not|had not|never|nu s-a|nu a)\b[^,;.!?]{0,35}$/u;
+const NEW_CARE=/\b(?:new|novel|experimental|nou|noul|noua)\b[^.!?;]{0,45}\b(?:treatment|protocol|therapy|rehabilitation|tratament\w*|protocol\w*|terapi\w*|recuperar\w*)\b|\b(?:introduc\w*|launch\w*|lanseaz\w*)\b[^.!?;]{0,60}\b(?:treatment|protocol|therapy|rehabilitation|tratament\w*|terapi\w*|recuperar\w*)\b/u;
+function scopedPrefix(text:string,index:number):string {
+ // A new coordinated predicate or clause limits negation, prevention and representation.
+ return text.slice(0,index).split(/[,;]|\b(?:but|and|while|iar|dar|si)\b/u).at(-1)??'';
+}
+function witnessRole(text:string,witness:Witness,category:NewsCategoryId,role:SubjectEvidence['role']):SubjectEvidence['role'] {
+ if(!['03000000','02000000','16000000'].includes(category))return role;
+ const position=witness.development.index??0,prefix=scopedPrefix(text,position);
+ const represented=FICTION.test(prefix)&&/\b(?:films?|movies?|cinema|novels?|regizor\w*|film\w*|serial\w*)\b/u.test(prefix)
+  ||/^\s+(?:simulation|scene|in (?:a|the) (?:film|movie))\b/u.test(text.slice(position+witness.development[0].length));
+ const anticipated=category==='03000000'&&(PREVENTION.test(prefix)||NEGATION.test(prefix));
+ return represented||anticipated?'context':role;
 }
 function frames(text:string,clause:number,role:SubjectEvidence['role']):SubjectEvidence[]{
  const found:SubjectEvidence[]=[];
- const fiction=FICTION.test(text)&&/\b(?:films?|movies?|cinema|novels?|regizor\w*|film\w*|serial\w*)\b/u.test(text);
  for(const frame of FRAMES){
-  if(frame.exclude?.test(text)||!near(text,frame.subject,frame.development))continue;
-  const represented=(frame.category==='03000000'||frame.category==='02000000'||frame.category==='16000000')&&fiction;
-  const anticipated=frame.category==='03000000'&&(PREVENTION.test(text)||/\b(?:did not|didn't|has not|never|nu s-a|nu a)\b[^.!?]{0,35}\b(?:crash\w*|collid\w*|rasturn\w*|produs|prabus\w*)\b/u.test(text));
-  found.push({category:frame.category,rule:frame.rule,clause,role:represented||anticipated?'context':role});
+  if(frame.exclude?.test(text))continue;
+  for(const witness of witnesses(text,frame.subject,frame.development)){
+   found.push({category:frame.category,rule:frame.rule,clause,predicate:!frame.nominal,
+    role:witnessRole(text,witness,frame.category,role)});
+  }
  }
- if(LEGAL_EVENT.test(text))found.push({category:'02000000',rule:'explicit-judicial-event',clause,role:fiction?'context':role});
+ for(const match of text.matchAll(new RegExp(LEGAL_EVENT.source,'gu'))){
+  const prefix=scopedPrefix(text,match.index??0),fiction=FICTION.test(prefix)&&/\b(?:films?|movies?|novels?|film\w*)\b/u.test(prefix);
+  found.push({category:'02000000',rule:'explicit-judicial-event',clause,predicate:true,role:fiction?'context':role});
+ }
  return found;
 }
-
-// An explicit new subject/action after coordination cannot disappear inside an
-// earlier object complement. Merely listing participants does not open a new event.
-const COORDINATED_ACTION=/\b(?:crashes|crashed|collides|collided|overturns|overturned|collapses|collapsed|introduces|introduced|approves|approved|investigates|investigated|arrests|arrested|launches|launched|treats|treated|wins|won|s-a rasturnat|s-a prabusit|introduce|aproba|ancheteaza|lanseaza|castiga|trateaza)\b/u;
+/** Reuse the same actor/action evidence; no separate incomplete verb list decides coordination. */
 function independentClauses(clause:string):readonly string[] {
  for(const match of clause.matchAll(/\b(?:and|but|while|iar|dar|si)\b/gu)){
   const left=clause.slice(0,match.index).trim(),right=clause.slice(match.index+match[0].length).trim();
-  if(COORDINATED_ACTION.test(right)&&frames(left,0,'development').some(item=>item.role==='development')
-    &&frames(right,0,'development').some(item=>item.role==='development')){
+  if(frames(right,0,'development').some(item=>item.role==='development'&&item.predicate)
+    &&frames(left,0,'development').length){
    return [left,...independentClauses(right)];
   }
  }
@@ -125,11 +149,15 @@ export function analyzeSubjectContext(projectedHeadline:string):SubjectDecision 
  const clauses=fold(projectedHeadline).split(/[.!?;]+/u).filter(Boolean).flatMap(independentClauses);
  const evidence:SubjectEvidence[]=[];
  for(const [index,clause] of clauses.entries()){
-  const foreground=contextual(clause.trim()),focus=frames(foreground,index,'development');
-  // Only an independently recognized development makes a causal/history clause secondary.
+  const all=frames(clause,index,'development'),incident=all.some(item=>item.category==='03000000'&&item.role==='development');
+  const careConsequence=incident&&!NEW_CARE.test(clause);
+  const contextualizeCare=(items:readonly SubjectEvidence[]):SubjectEvidence[]=>items.map(item=>
+   careConsequence&&item.rule==='care-delivery'?{...item,role:'context'}:item);
+  const foreground=contextual(clause.trim()),focus=contextualizeCare(frames(foreground,index,'development'));
+  // Only a supported independent development makes its complement/history secondary.
   if(foreground!==clause.trim()&&focus.some(item=>item.role==='development')){
    evidence.push(...focus,...frames(clause,index,'context'));
-  }else evidence.push(...frames(clause,index,'development'));
+  }else evidence.push(...contextualizeCare(all));
  }
  return resolveSubjectEvidence(evidence);
 }

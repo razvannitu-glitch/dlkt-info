@@ -177,7 +177,14 @@ function headlineEvidence(title:string,originalTitle:string):SubjectDecision {
  if(DIRECT[3]?.[1].test(title))add('09000000','employment-development','development');
  if(CELEBRITY.test(title)&&PERSONAL_LIFE.test(title))add('08000000','personal-life','development');
  // A recognized subject differs from a reported development. No first matching topic wins a tie.
- for(const [category,pattern] of DIRECT.slice(4))if(pattern.test(title))add(category,'narrative-topic');
+ for(const [category,pattern] of DIRECT.slice(4))if(pattern.test(title)){
+  // Romanian vremea can denote time. Another supported subject plus no literal weather
+  // predicate cannot be turned into a second primary topic by this ambiguous noun alone.
+  if(category==='17000000'&&/\bvremea\b/u.test(title)
+    &&!/\b(?:prognoza|meteorolog\w*|temperatur\w*|ploaie|ploi|ninsoare|vremea (?:rea|rece|calda|buna|frumoasa|ploioasa|instabila))\b/u.test(title)
+    &&DIRECT.slice(4).some(([other,candidate])=>other!=='17000000'&&candidate.test(title)))continue;
+  add(category,'narrative-topic');
+ }
  if(MARKET_SUBJECT.test(title)||adultBusiness||INDUSTRY.test(title))add('04000000','economic-topic');
  if(TECH.test(title))add('13000000','technical-topic');
  if(MEDICAL.test(title)&&!/\b(?:medical school|medical students?|medical education|facultatea de medicina)\b/u.test(title))add('07000000','medical-topic');
@@ -258,16 +265,19 @@ function publisherSubject(card:EvidenceInput):Readonly<{classification:NewsClass
    return term.split(/[,;|]/u).map(part=>termCategory(part,section)).filter(isNewsCategoryId);
  }));
   const sections=mapped(metadata.sections,true),keywords=mapped(metadata.keywords,false);
+ const words=(value:string):string=>' '+fold(value).replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
+ const narrativeWords=words(literalHeadline(card.title));
+ const corroborated=mapped(metadata.keywords.filter(term=>narrativeWords.includes(words(term))),false);
  // A precise section takes precedence over broad keywords. Conflicting sections are not collapsed into one label.
- if(sections.size>1)return {classification:null,conflict:true,keywords};
+ if(sections.size>1)return {classification:null,conflict:true,keywords:corroborated};
  const choices=sections.size?sections:keywords;
  const category=choices.size===1?[...choices][0]:undefined;
- return {classification:category?result(category,'publisher-metadata'):null,conflict:false,keywords};
+ return {classification:category?result(category,'publisher-metadata'):null,conflict:false,keywords:corroborated};
 }
 export function explainEvidenceSubject(card:EvidenceInput):NewsSubjectExplanation {
  const analysis=analyzeHeadline(card.title,card.sourceUrl),provided=publisherSubject(card),{context,narrative,section}=analysis;
  if(analysis.invalid)return explanation(null,'invalid-input',context.evidence);
- if(provided.conflict)return explanation(null,'conflicting-sections',context.evidence,true);
+ if(provided.conflict||section==='conflict')return explanation(null,'conflicting-sections',context.evidence,true);
  if(context.state==='ambiguous')return explanation(null,'competing-subjects',context.evidence,true);
  if(context.category!==null)return explanation(provided.classification?.category===context.category?provided.classification:result(context.category,'headline'),'reported-development',context.evidence);
  if(retailCare(fold(literalHeadline(card.title))))return explanation(result('07000000','headline'),'reported-development',context.evidence);
@@ -275,7 +285,6 @@ export function explainEvidenceSubject(card:EvidenceInput):NewsSubjectExplanatio
  // subject keyword can identify a more relevant topic without rewriting the publisher's evidence.
  if(narrative&&provided.keywords.has(narrative.category))return explanation(provided.classification?.category===narrative.category?provided.classification:narrative,'corroborated-subject',context.evidence);
  if(provided.classification)return explanation(provided.classification,'publisher-metadata',context.evidence);
- if(section==='conflict')return explanation(null,'conflicting-sections',context.evidence,true);
  if(section!==null)return explanation(result(section,'publisher-section'),'publisher-section',context.evidence);
  if(narrative)return explanation(narrative,'headline',context.evidence);
  if(card.sourceIds.includes('news-unclassified')||headlineSubjectText(card.title)!==card.title||context.evidence.length)return explanation(null,'insufficient-evidence',context.evidence);

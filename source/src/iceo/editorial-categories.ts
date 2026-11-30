@@ -35,7 +35,7 @@ export type EditorialHeadlineSignal='policy-change'|'product-or-service-change'|
 
 /** Shared acquisition/ranking hints from the headline, not measured reach or proven impact. */
 export function editorialHeadlineSignals(value:string,category:PublicEditorialCategory):readonly EditorialHeadlineSignal[] {
-  const title=value.normalize('NFKC').toLocaleLowerCase('en').replace(/\s+/gu,' ').trim(),signals:EditorialHeadlineSignal[]=[];
+  const title=subjectTitle(value).replace(/\s+/gu,' ').trim(),signals:EditorialHeadlineSignal[]=[];
   const summitSubject=/\bsummits?\b/u.test(title)?englishHeadlineSubject(title):null;
   // A checked World hint can support an otherwise terse summit title, but an
   // explicit civic/sectoral subject cannot acquire a diplomatic bonus from it.
@@ -433,7 +433,7 @@ function independentHeadlineSubject(title:string,sourceUrl?:string):PublicEditor
 export function contradictedHeadlineHints(headline:string,sourceUrl?:string):readonly PublicEditorialCategory[] {
   const title=subjectTitle(headline),rejected:PublicEditorialCategory[]=[];
   // Only independently supported narrative may preserve an old discovery label after a quotation is excluded.
-  if(headlineSubjectText(headline)!==headline){
+  if(headlineSubjectText(headline)!==headline||withoutIncidentalTopicModifiers(headline)!==headline){
     const supported=independentHeadlineSubject(title,sourceUrl);
     return Object.freeze(PUBLIC_EDITORIAL_CATEGORIES.filter(category=>category!==supported));
   }
@@ -498,7 +498,7 @@ const LEGACY:Readonly<Partial<Record<Topic,PublicEditorialCategory>>>=Object.fre
 /**
  * Source IDs are provenance supplied by the validated public acquisition pipeline,
  * not authorization by themselves. Multiple category queries never create copies:
- * a matching explicit subject breaks a tie, then the stable category order does.
+ * a matching independently supported subject may resolve a hint tie; unresolved ties abstain.
  */
 type EditorialEvidence=Pick<EvidenceCard,'sourceIds'|'title'|'topic'>&Partial<Pick<EvidenceCard,'sourceUrl'>>;
 export function classifyEditorialCard(card:EditorialEvidence):EditorialClassification|null {
@@ -510,7 +510,7 @@ export function classifyEditorialCard(card:EditorialEvidence):EditorialClassific
     const category=contextCategory(contextual);
     return category===null?null:Object.freeze({category,basis:discovered.length?'category-discovery':'headline-subject'});
   }
-  if(headlineSubjectText(card.title)!==card.title){
+  if(headlineSubjectText(card.title)!==card.title||withoutIncidentalTopicModifiers(card.title)!==card.title){
     const category=independentHeadlineSubject(title,card.sourceUrl);
     return category===null?null:Object.freeze({category,basis:discovered.length?'category-discovery':'headline-subject'});
   }
@@ -526,7 +526,8 @@ export function classifyEditorialCard(card:EditorialEvidence):EditorialClassific
   // card/source IDs and discovery provenance, including a checked frontpage link.
   if(hints.length===1&&hints[0]==='business'&&educationInstitutionMerger(title))return Object.freeze({category:'education',basis:'category-discovery'});
   if(hints.length){
-    const supported=[...new Set(subjects.filter(value=>hints.includes(value)))];
+    const semantic=englishHeadlineSubject(title);
+    const supported=semantic!==null&&hints.includes(semantic)?[semantic]:[...new Set(subjects.filter(value=>hints.includes(value)))];
     const category=supported.length===1?supported[0]:supported.length===0&&hints.length===1?hints[0]:undefined;
     return category===undefined?null:Object.freeze({category,basis:'category-discovery'});
   }

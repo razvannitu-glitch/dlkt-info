@@ -51,6 +51,15 @@ const synthetic=[
  ['Police investigate a football player','02000000'],
  ['Government approves legislation on medical treatment in hospitals','11000000'],
  ['Injured patients receive treatment after a bus crash','03000000'],
+ ['Doctors treat patients after a bus crash','03000000'],
+ ['A bus carrying students to exams crashes, killing 24','03000000'],
+ ['A bus carrying patients for medical treatment crashes','03000000'],
+ ['Despite accident-prevention measures, a bus crashes near a hospital','03000000'],
+ ['A bus crashes during filming of a movie scene, injuring five crew members','03000000'],
+ ['A bus did not crash into a hospital but collided with a car','03000000'],
+ ['Police investigate the hospital treatment of a football player','02000000'],
+ ['Doctors treat a police officer','07000000'],
+ ['Government adopts new carbon emissions policy','11000000'],
 ];
 for(const record of observation.cards)test('observed primary subject retains original source evidence: '+record.id,()=>{
  const before=JSON.stringify(record);
@@ -86,7 +95,8 @@ test('context decisions are invariant under evidence ordering and duplicate same
 
 test('two independent primary developments cannot be decided by list order or stale hints',()=>{
  for(const title of ['A bus carrying students crashes. A hospital introduces treatment for patients',
- 'Government approves legislation on medical treatment in hospitals and a bus crashes, killing students']){
+ 'Government approves legislation on medical treatment in hospitals and a bus crashes, killing students',
+ 'Government approves legislation on medical treatment in hospitals and a court sentences a driver']){
  for(const api of apis)for(const sourceIds of [['news-unclassified'],['news-health'],['news-education'],['news-sport']]){
   const record=minimal(title,{sourceIds,topic:'health'});
   assert.equal(api.explainEvidenceSubject(record).state,'ambiguous');
@@ -138,7 +148,7 @@ test('negation, simulation and figurative software or market crashes do not beco
   assert.notEqual(api.newsCategory(minimal(title)),'03000000',title);
  for(const api of apis){
   assert.equal(api.newsCategory(minimal('A film recreates a bus crash')),'01000000');
-  assert.equal(api.newsCategory(minimal('Doctors treat patients after a bus crash')),'07000000');
+  assert.equal(api.newsCategory(minimal('Doctors introduce a new treatment protocol after a bus crash')),'07000000');
  }
 });
 
@@ -155,7 +165,7 @@ test('all17 category anchors, quotation guards and invalid-input boundaries rema
 test('shared contextual decisions repair old discovery hints without rewriting saved preferences or source records',()=>{
  for(const api of editorials)for(const [title,category] of [
   ['A bus carrying students crashes near a hospital','weather'],
-  ['Doctors treat patients after a bus crash','health'],
+  ['Doctors introduce a new treatment protocol after a bus crash','health'],
   ['Police investigate a football player','public-affairs'],
   ['A film recreates a school bus crash','culture'],
  ]){
@@ -206,7 +216,7 @@ test('two-page API and browser continuation preserve classifications, totals and
   const wanted=expectedCategory(item.card);assert.notEqual(wanted,undefined);assert.equal(item.category,wanted==='other'?null:wanted);
   assert.equal(item.category,compiled.newsCategory(item.card));
  }
- for(const category of ['03000000','07000000','05000000','01000000','02000000','other']){
+ for(const category of Object.keys(CATEGORIES)){
   const page=await service.read({...pageContext,filter:category});
   assert.equal(page.filteredTotal,first.counts[category]);assert.deepEqual(page.counts,first.counts);
   assert.ok(page.items.every(item=>(item.category??'other')===category));
@@ -238,4 +248,36 @@ test('signed r11 cursors expire before a changed primary-subject projection can 
  const token=encoded+'.'+createHmac('sha256',key).update('dlkt-info/news-page/cursor/v1:'+encoded).digest('base64url');
  await assert.rejects(service.read({...pageContext,cursor:token}),error=>error.code==='NEWS_EDITION_EXPIRED');
  assert.equal(store.reads.length,reads);
+});
+
+
+test('direct, local and evidence adapters apply the same URL-section conflict precedence',()=>{
+ for(const api of apis)for(const title of ['A bus crashes','Engineers launch software']){
+  const sourceUrl='https://example.test/business/technology/report',card=minimal(title,{sourceUrl});
+  assert.equal(api.explainNewsSubject(title,sourceUrl).reason,'conflicting-sections');
+  assert.equal(api.explainEvidenceSubject(card).reason,'conflicting-sections');
+  assert.equal(api.classifyNewsSubject(title,sourceUrl),null);assert.equal(api.classifyEvidenceCard(card),null);
+  assert.equal(api.classifyLocalCard({kind:'local-news',title,sourceUrl,news:{title,url:sourceUrl}}),null);
+ }
+});
+
+test('removed clothing modifiers cannot restore stale sport hints without a quoted-title guard',()=>{
+ for(const title of ['Two teenagers walk up a mountain in sports shoes','Doi adolescenti urca pe munte in pantofi sport']){
+  const card=minimal(title,{sourceIds:['news-sport'],topic:'sport'}),before=JSON.stringify(card);
+  for(const api of apis){assert.equal(api.classifyNewsSubject(title,url),null);assert.equal(api.classifyEvidenceCard(card),null);}
+  for(const api of editorials){
+   assert.equal(api.classifyNewsHeadline(title,url),null);assert.equal(api.classifyEditorialCard(card),null);
+   assert.equal(api.editorialInterestTopic(card),'other');assert.ok(api.contradictedHeadlineHints(title).includes('sport'));
+  }
+  assert.equal(JSON.stringify(card),before);
+ }
+ for(const api of apis)assert.equal(api.newsCategory(minimal('Football team wins the match in sports shoes',{sourceIds:['news-sport'],topic:'sport'})),'15000000');
+});
+
+test('quoted incidents cannot return as a priority bonus through the separate editorial signal path',()=>{
+ for(const api of editorials){
+  assert.deepEqual(api.editorialHeadlineSignals('A participant said “Court rules and opens an investigation”','public-affairs'),[]);
+  assert.equal(api.headlineDiscoveryPriority('A participant said “Court rules and opens an investigation”','public-affairs'),0);
+  assert.ok(api.editorialHeadlineSignals('Police investigate a reported offence after “hospital” remarks','public-affairs').includes('investigation-or-regulatory-action'));
+ }
 });
