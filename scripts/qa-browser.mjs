@@ -1821,7 +1821,8 @@ async function verifyKnowledgeExposure(call,format,fixture,origin,outputDir){
   // The existing theme assigns a new random six-surface cycle on navigation.
   // Content/receipts persist across visits; exact painted assignments persist within this visit.
   const originalNews=cards=>cards.map(({surface,background,...content})=>content);
-  assert.deepEqual(originalNews(reloaded.news),originalNews(before),'a return visit keeps the same original news content and source receipt');
+  const byIdentity=cards=>originalNews(cards).sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
+  assert.deepEqual(byIdentity(reloaded.news),byIdentity(before),'the rolling return visit keeps every original report and source receipt while its edition can reorder them');
   assertApprovedPalette(reloaded);
   assert.ok(reloaded.documentWidth<=format.width+2);
   await selectControlledEdition(call,fixture);
