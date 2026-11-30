@@ -1999,7 +1999,7 @@ async function verifyAccountSurfaces(call,origin,outputDir){
  return observations;
 }
 
-/** Measure real rendered motion; do not infer animation from a class or a screenshot. */
+/** Measure real rendered motion; CSS timing functions apply between keyframes, separately from effect easing. */
 async function sampleDiscoveryLoadingMotion(call){
  return evaluate(call,`(async()=>{
   const panel=document.querySelector('#discovery-loading');
@@ -2012,7 +2012,7 @@ async function sampleDiscoveryLoadingMotion(call){
    return card.getAnimations().map(animation=>{
     const timing=animation.effect.getTiming();
     return {name:animation.animationName,playState:animation.playState,currentTime:animation.currentTime,startTime:animation.startTime,
-     definition:{duration:timing.duration,delay:timing.delay,easing:timing.easing,iterations:String(timing.iterations),
+     definition:{duration:timing.duration,delay:timing.delay,easing:getComputedStyle(card).animationTimingFunction,effectEasing:timing.easing,iterations:String(timing.iterations),
       keyframes:animation.effect.getKeyframes().map(frame=>({offset:frame.offset,easing:frame.easing,transform:frame.transform}))}};
    });
   });
