@@ -1202,11 +1202,18 @@ async function verifyDisclosures(call,format,fixture){
  assert.equal(await evaluate(call,"document.getElementById('home-news-options').open"),false,'Tab out closes the filter overlay');
  const outside=await evaluate(call,'('+function outsideFilterFocusProbe(){
   const n=document.activeElement,r=n?.getBoundingClientRect(),nav=document.getElementById('reader-primary-nav')?.getBoundingClientRect();
-  const hit=r?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2):null;
   const box=value=>value?{left:value.left,top:value.top,right:value.right,bottom:value.bottom,width:value.width,height:value.height}:null;
-  return {visibleUncovered:Boolean(n&&r&&r.width>0&&r.height>0&&!n.closest('#home-news-options')&&hit?.closest('a,button,summary,select')===n),
-   active:{tag:n?.tagName,id:n?.id,type:n?.getAttribute('type'),text:n?.textContent?.slice(0,120)},rect:box(r),
-   hit:{tag:hit?.tagName,id:hit?.id,closest:hit?.closest('a,button,summary,select')?.tagName},nav:box(nav),viewport:{width:innerWidth,height:innerHeight},scrollY};
+  // An inline title has one hit area per line. Its enclosing box can have an
+  // unclickable centre between those fragments even when the link is uncovered.
+  const fragments=[...(n?.getClientRects()??[])].map(rect=>({
+   left:Math.max(0,rect.left),top:Math.max(0,rect.top),right:Math.min(innerWidth,rect.right),bottom:Math.min(innerHeight,rect.bottom),
+  })).filter(rect=>rect.right>rect.left&&rect.bottom>rect.top).map(rect=>{
+   const x=(rect.left+rect.right)/2,y=(rect.top+rect.bottom)/2,hit=document.elementFromPoint(x,y);
+   return {...rect,x,y,hit:hit?.tagName??null,uncovered:hit?.closest('a,button,summary,select')===n};
+  });
+  return {visibleUncovered:Boolean(n&&r&&r.width>0&&r.height>0&&!n.closest('#home-news-options')&&fragments.length>0&&fragments.every(fragment=>fragment.uncovered)),
+   active:{tag:n?.tagName,id:n?.id,type:n?.getAttribute('type'),text:n?.textContent?.slice(0,120)},rect:box(r),fragments,
+   nav:box(nav),viewport:{width:innerWidth,height:innerHeight},scrollY};
  }.toString()+')()');
  assert.equal(outside.visibleUncovered,true,'the focused control after the filters is visible and uncovered: '+JSON.stringify(outside));
  await toggleDetails(call,'#home-news-options',true);
