@@ -1,0 +1,51 @@
+name: DLKT INFO protected Eurostat hosted QA
+
+on:
+  push:
+    branches:
+      - codex/dlkt-hosted-eurostat-qa-20261130
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dlkt-eurostat-protected-hosted-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  protected-reader:
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'razvannitu-glitch/dlkt-info' &&
+      github.ref == 'refs/heads/codex/dlkt-hosted-eurostat-qa-20261130'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DLKT_PROTECTED_QA_AUTHORIZED: "1"
+    steps:
+      - name: Checkout exact approved QA source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Validate script syntax and offline boundaries
+        run: |
+          node --check scripts/qa-hosted-eurostat.mjs
+          node scripts/qa-hosted-eurostat.mjs --self-test
+      - name: Inspect exact protected candidate with scoped OIDC transport
+        run: node scripts/qa-hosted-eurostat.mjs --hosted
+      - name: Preserve sanitized hosted evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dlkt-eurostat-protected-hosted-report
+          path: ${{ runner.temp }}/dlkt-hosted-eurostat
+          retention-days: 7
+          if-no-files-found: ignore
