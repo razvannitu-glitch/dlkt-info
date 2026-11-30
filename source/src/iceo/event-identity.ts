@@ -37,7 +37,7 @@ function eventDate(value:unknown):value is string {
  const time=Date.parse(value+'T00:00:00.000Z');
  return Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===value;
 }
-function identity(value:unknown):EventIdentity|null {
+export function normalizeEventIdentity(value:unknown):EventIdentity|null {
  if(!object(value)||!shape(value,['authority','eventId','kind','eventDate','scopeId','locationId','participants'])
   ||!identifier(value.authority)||!identifier(value.eventId)||typeof value.kind!=='string'||!KINDS.has(value.kind)
   ||!eventDate(value.eventDate)||!identifier(value.scopeId)||!(value.locationId===null||identifier(value.locationId))
@@ -62,7 +62,7 @@ export function reviewedEventFingerprint(card:EvidenceCard,evidence:unknown):Eve
   ||!object(evidence)||!shape(evidence,['cardId','sourceUrl','contentHash','authorityUrl','reviewRef','event'])
   ||evidence.cardId!==card.id||evidence.sourceUrl!==card.sourceUrl||evidence.contentHash!==card.contentHash
   ||!https(evidence.authorityUrl)||!identifier(evidence.reviewRef))return null;
- const event=identity(evidence.event);if(!event)return null;
+ const event=normalizeEventIdentity(evidence.event);if(!event)return null;
  return Object.freeze({key:'event:'+digest([EVENT_IDENTITY_VERSION,event.authority,event.eventId]),
   signature:digest([EVENT_IDENTITY_VERSION,event.kind,event.eventDate,event.scopeId,event.locationId,event.participants]),
   authority:event.authority,eventId:event.eventId,reviewRef:evidence.reviewRef,authorityUrl:evidence.authorityUrl});
