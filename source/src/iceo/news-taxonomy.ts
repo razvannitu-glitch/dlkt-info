@@ -1,7 +1,7 @@
 import type {EvidenceCard} from './contracts.js';
 import {validArticleSubject} from './article-subject.js';
 import type {LocalCard} from '../local/contracts.js';
-import {classifyNewsHeadline,newsCategoryFromSourceId,contradictedHeadlineHints} from './editorial-categories.js';
+import {classifyNewsHeadline,newsCategoryFromSourceId,contradictedHeadlineHints,headlineSubjectText} from './editorial-categories.js';
 
 /**
  * IPTC Media Topics, 17 top-level concepts, checked 2026-11-22.
@@ -135,7 +135,7 @@ const DIRECT:readonly (readonly [NewsCategoryId,RegExp])[]=[
 function literalHeadline(title:string):string {
  // Romanian "din vremea" describes an era, not meteorological conditions.
  // Leave "pe/in vremea rea" and independent forecast evidence untouched.
- return title.replace(/\btsunami(?=["'’”]?\s+of\s+(?:demand|requests|calls|appointments|paperwork)\b)/giu,' ')
+ return headlineSubjectText(title).replace(/\btsunami(?=["'’”]?\s+of\s+(?:demand|requests|calls|appointments|paperwork)\b)/giu,' ')
   .replace(/\bdin\s+vremea\b/giu,' ');
 }
 // A bounded capitalized name plus an edition marker can identify a title in explicit game release coverage.
@@ -198,7 +198,7 @@ export function classifyNewsSubject(title:string,sourceUrl:string):NewsClassific
  // Legacy semantics use the edition language and publisher, never the article slug or a generic place desk.
  const semanticUrl=new URL(url.href),language=/^\/(fr|de|es|pt-br|pt-002|ar|japanese)(?:\/|$)/u.exec(url.pathname)?.[1];
  semanticUrl.pathname=language?'/'+language+'/':'/';semanticUrl.search='';semanticUrl.hash='';
- const legacy=classifyNewsHeadline(headline,semanticUrl.href);
+ const legacy=classifyNewsHeadline(headline,semanticUrl.href,{publisherFallback:headlineSubjectText(title)===title});
  if(legacy===null)return null;
  if(legacy==='world')return result('11000000','headline'); // International relations, not presumed warfare.
  if(legacy==='housing')return null; // Needs explicit commercial, planning or welfare evidence above.
@@ -208,7 +208,7 @@ export function classifyNewsSubject(title:string,sourceUrl:string):NewsClassific
 }
 type EvidenceInput=Pick<EvidenceCard,'title'|'sourceUrl'|'sourceIds'|'topic'|'articleSubject'>;
 type LocalInput=Pick<LocalCard,'title'|'sourceUrl'|'kind'|'news'>;
-function publisherSubject(card:EvidenceInput):NewsClassification|null {
+function publisherSubject(card:EvidenceInput):NewsClassification|'conflict'|null {
  const metadata=card.articleSubject;
  if(!validArticleSubject(metadata,card.sourceUrl))return null;
   const termCategory=(term:string,section:boolean):NewsCategoryId|null=>{
@@ -226,17 +226,19 @@ function publisherSubject(card:EvidenceInput):NewsClassification|null {
  }));
   const sections=mapped(metadata.sections,true),keywords=mapped(metadata.keywords,false);
  // A precise section takes precedence over broad keywords. Conflicting sections are not collapsed into one label.
- if(sections.size>1)return null;
+ if(sections.size>1)return 'conflict';
  const choices=sections.size?sections:keywords;
  const category=choices.size===1?[...choices][0]:undefined;
  return category?result(category,'publisher-metadata'):null;
 }
 export function classifyEvidenceCard(card:EvidenceInput):NewsClassification|null{
- if(retailCare(fold(card.title)))return result('07000000','headline');
- const provided=publisherSubject(card);if(provided)return provided;
+ const provided=publisherSubject(card);
+ if(provided==='conflict')return null;
+ if(retailCare(fold(literalHeadline(card.title))))return result('07000000','headline');
+ if(provided)return provided;
  const subject=classifyNewsSubject(card.title,card.sourceUrl);
  if(subject)return subject;
- if(card.sourceIds.includes('news-unclassified'))return null;
+ if(card.sourceIds.includes('news-unclassified')||headlineSubjectText(card.title)!==card.title)return null;
  // A specific, agreed discovery hint can support an otherwise terse headline.
  // Generic world/housing/other/topic defaults cannot classify an unknown article.
  const contradicted=contradictedHeadlineHints(card.title),leisure=LEISURE_TRAVEL.test(fold(card.title)),metaphor=literalHeadline(card.title)!==card.title;

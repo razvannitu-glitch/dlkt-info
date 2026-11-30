@@ -328,8 +328,36 @@ function educationInstitutionMerger(title:string):boolean {
 }
 
 /** Preserve the AI acronym before case folding: Romanian "ai" alone is not technology evidence. */
+const QUOTE_ENDINGS:Readonly<Record<string,readonly string[]>>=Object.freeze({
+ '"':['"'],'„':['”','“'],'“':['”'],'«':['»'],"'":["'"],'‘':['’'],'「':['」'],'『':['』'],
+});
+const WORD_CHARACTER=/[\p{L}\p{N}]/u;
+/** Inference only: quoted words are not independent subject evidence. Original headlines stay intact.
+ * A linear scan preserves apostrophes/measurements; an unmatched opening quote makes title inference abstain.
+ * A sentence boundary replaces each complete quotation so separate fragments cannot form a new phrase.
+ */
+export function headlineSubjectText(title:string):string {
+ if(title.length>4000)return '';
+ let opening=-1,from=0,closers:readonly string[]|null=null;
+ const parts:string[]=[];
+ for(let index=0;index<title.length;index++){
+  const character=title[index]??'';
+  if(closers!==null){
+   if(closers.includes(character)&&!WORD_CHARACTER.test(title[index+1]??'')){
+    parts.push(title.slice(from,opening),' . ');from=index+1;opening=-1;closers=null;
+   }
+   continue;
+  }
+  if(!Object.hasOwn(QUOTE_ENDINGS,character)||WORD_CHARACTER.test(title[index-1]??''))continue;
+  opening=index;closers=QUOTE_ENDINGS[character]??null;
+ }
+ if(closers!==null)return '';
+ if(!parts.length)return title;
+ parts.push(title.slice(from));return parts.join('');
+}
+
 function subjectTitle(title:string):string {
-  const raw=title.normalize('NFKC');
+  const raw=headlineSubjectText(title).normalize('NFKC');
   const explicitAi=/\bAI\b/u.test(raw)||/\b(?:generative|agentic|conversational) ai\b|\bai(?:[- ]powered| (?:models?|assistants?|chatbots?|tools?|systems?|agents?|software))\b/iu.test(raw);
   return (explicitAi?raw:raw.replace(/(?<!\p{L})ai(?!\p{L})/giu,' ')).toLowerCase();
 }
@@ -354,6 +382,11 @@ function englishHeadlineSubject(title:string):PublicEditorialCategory|null {
 /** Only explicit contrary subjects invalidate existing discovery provenance. */
 export function contradictedHeadlineHints(headline:string):readonly PublicEditorialCategory[] {
   const title=subjectTitle(headline),rejected:PublicEditorialCategory[]=[];
+  // Only independently supported narrative may preserve an old discovery label after a quotation is excluded.
+  if(headlineSubjectText(headline)!==headline){
+    const supported=englishHeadlineSubject(title);
+    return Object.freeze(PUBLIC_EDITORIAL_CATEGORIES.filter(category=>category!==supported));
+  }
   // A previous lowercase ai match cannot keep a disproven technology hint alive.
   if(/\bai\b/iu.test(headline)&&!NEWS_SUBJECTS.some(([category,pattern])=>category==='technology'&&matchesSubject(category,pattern,title)))rejected.push('technology');
   // Spanish hostile actions are not shares; retained hints still require independent financial evidence.
@@ -375,7 +408,7 @@ export function contradictedHeadlineHints(headline:string):readonly PublicEditor
 }
 
 /** Discovery classification uses explicit subjects/section names, never a guessed global-topic fallback. */
-export function classifyNewsHeadline(title:string,sourceUrl:string):PublicEditorialCategory|null {
+export function classifyNewsHeadline(title:string,sourceUrl:string,options:Readonly<{publisherFallback?:boolean}>={}):PublicEditorialCategory|null {
   if(!title.trim()||title.length>4000||/[\u0000-\u001f\u007f]/u.test(title))return null;
   let url:URL;
   try{url=new URL(sourceUrl);}catch{return null;}
@@ -399,6 +432,8 @@ export function classifyNewsHeadline(title:string,sourceUrl:string):PublicEditor
     if(section==='weather'&&contradictedHeadlineHints(normalized).includes('weather'))continue;
     if(section!==undefined)return section;
   }
+  // A quoted or malformed headline cannot regain a subject through a publisher-wide default.
+  if(options.publisherFallback===false||headlineSubjectText(title)!==title)return null;
   return Object.hasOwn(SPECIALIST_PUBLISHERS,url.hostname)?SPECIALIST_PUBLISHERS[url.hostname]??null:null;
 }
 
@@ -416,6 +451,10 @@ const LEGACY:Readonly<Partial<Record<Topic,PublicEditorialCategory>>>=Object.fre
 export function classifyEditorialCard(card:Pick<EvidenceCard,'sourceIds'|'title'|'topic'>):EditorialClassification|null {
   if(card.sourceIds.includes('news-unclassified'))return null;
   const title=subjectTitle(card.title);
+  if(headlineSubjectText(card.title)!==card.title){
+    const category=englishHeadlineSubject(title);
+    return category===null?null:Object.freeze({category,basis:'headline-subject'});
+  }
   const subjects=SUBJECTS.filter(([category,pattern])=>matchesSubject(category,pattern,title)).map(([category])=>category);
   const discovered=PUBLIC_EDITORIAL_CATEGORIES.filter(category=>card.sourceIds.some(id=>newsCategoryFromSourceId(id)===category));
   const contradicted=contradictedHeadlineHints(card.title),hints=discovered.filter(category=>!contradicted.includes(category));

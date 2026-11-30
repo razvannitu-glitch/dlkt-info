@@ -35,3 +35,21 @@ C7. Release identity and actual original card/category on www.dlkt.ee must be ob
 One isolated branch derived from current main, codex/generate-sport-context-20261130, with root as sole writer. Use existing GitHub/Vercel workflows and standard build resources. One initial generation and its final verification are planned; another attempt needs a concrete newly diagnosed cause. No new recurring job, service, external account grant or paid feature is introduced.
 
 The user requests correction of the displayed classification. The pending Eurostat exact-client access decision remains separate and unexercised. Source/admission eligibility is unchanged. Record executed tests, independent review, deployment and public observations in the existing canonical planning record. A passing bounded correction is not proof of universal semantic accuracy.
+
+## Owner-requested general context rule
+
+After the bounded football correction, the owner explicitly requested a general safeguard for this recurring class of error. The scope is extended before execution to the shared title/discovery/editorial inference and saved-interest projection, with the original football correction retained. This requires another canonical generation because the requested behavior is broader than the first passing narrow candidate.
+
+G1. Classify from independently supported context. Bound precise sections and known URL sections remain usable. A term inside a quotation cannot by itself determine any of the 17 news categories. Exact publisher information can still classify a fully quoted headline.
+
+G2. Use one shared quotation-aware inference projection across direct taxonomy rules, legacy headline rules, the existing explicit care-delivery exception and discovery/interest handling. The original title, source evidence and content hash remain untouched. Quoted text must not reappear through stale discovery hints, topic defaults or publisher-wide specialist defaults.
+
+G3. Distinguish conflicting precise sections from absent/unrecognized metadata. Verified contradictory sections stop single-category inference, including the care-delivery override. Unbound metadata is ignored and cannot manufacture a conflict. The existing Retail Medicine care-delivery exception remains for independently stated context on a broad Business section.
+
+G4. Parse quotations with a bounded linear scan. Support straight, English, Romanian/German, French and Japanese delimiter pairs. Apostrophes within names, contractions, possessives and numeric measurements are not opening quotes. An unmatched opening quote makes title-only inference abstain; precise independent metadata remains usable. A sentence boundary replaces a removed quotation so adjacent fragments cannot create a new phrase.
+
+G5. Confirm the rule with all 17 category controls, multiple quote styles, real external narrative for every category, metadata conflicts, discovery/interest recovery and specialist fallback negatives. Preserve genuine medical, financial, crime, disaster, sporting and cultural context outside quotations, including game/movie titles and the existing figurative tsunami case.
+
+G6. Existing full release checks, generated-module parity, independent review and public original-card verification remain mandatory. No new service, AI provider, arbitrary confidence score, schema, telemetry, source request budget or acceptance exemption is introduced.
+
+This is a general evidence-priority and quotation-context safeguard, not complete natural-language understanding. It may leave quotation-only or conflicting articles without a supported category. It does not claim that every figurative phrase or unsupported publisher section is recognized. Current source windows, editorial/source admission and all other release constraints remain unchanged.

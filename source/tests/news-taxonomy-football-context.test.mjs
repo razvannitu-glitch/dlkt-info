@@ -52,18 +52,18 @@ test('each observed football desk works independently and preserves context acro
 test('publisher identity, geography, URL slugs, unbound metadata and keywords cannot manufacture the new sports mapping',()=>{
  for(const api of modules){
   const without={...original};delete without.articleSubject;
-  assert.deepEqual(api.classifyEvidenceCard(without),{category:'07000000',basis:'headline'});
-  assert.equal(api.classifyNewsSubject(original.title,original.sourceUrl)?.category,'07000000',
-   'the diagnostic fallback is unchanged; the correction uses the existing bound editorial evidence');
+  assert.equal(api.classifyEvidenceCard(without),null);
+  assert.equal(api.classifyNewsSubject(original.title,original.sourceUrl),null,
+   'without the bound editorial context a quoted medical word cannot invent Health');
   const unbound=withSubject(labels);
   unbound.articleSubject.articleUrl=original.sourceUrl+'-another-article';
-  assert.equal(api.classifyEvidenceCard(unbound)?.category,'07000000');
+  assert.equal(api.classifyEvidenceCard(unbound),null);
   for(const section of ['Spania','Fotbal international','La Liga 2','Campionate','Fotbal Extern Extra']){
-   assert.equal(api.classifyEvidenceCard(withSubject([section]))?.category,'07000000',section);
+   assert.equal(api.classifyEvidenceCard(withSubject([section])),null,section);
    assert.equal(api.classifyEvidenceCard(withSubject([section],[],'O actualizare')),null,section);
   }
   for(const label of labels){
-   assert.equal(api.classifyEvidenceCard(withSubject([],[label]))?.category,'07000000',label);
+   assert.equal(api.classifyEvidenceCard(withSubject([],[label])),null,label);
    assert.equal(api.classifyEvidenceCard(withSubject([],[label],'O actualizare')),null,label);
   }
   assert.equal(api.classifyEvidenceCard({...without,title:'O actualizare'}),null);
