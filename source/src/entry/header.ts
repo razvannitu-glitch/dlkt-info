@@ -52,5 +52,13 @@ export function setupHeader(): void {
  document.addEventListener('dlkt:entry-view',current);
  document.addEventListener('dlkt:explore-view',current);
  document.addEventListener('dlkt:reader-selected',()=>queueMicrotask(current));
- toggle.hidden=false;nav.hidden=true;expanded(false);current();header.dataset.navigationReady='true';
+ // Reserve the measured mobile bar, including safe area and enlarged text.
+ const reservePrimary=():void=>{
+  if(primary)document.documentElement.style.setProperty('--reader-nav-space',Math.ceil(primary.getBoundingClientRect().height)+'px');
+ };
+ if(primary&&typeof ResizeObserver!=='undefined'){
+  const observer=new ResizeObserver(reservePrimary);observer.observe(primary);
+ }
+ window.addEventListener('resize',reservePrimary);
+ toggle.hidden=false;nav.hidden=true;expanded(false);current();header.dataset.navigationReady='true';reservePrimary();
 }

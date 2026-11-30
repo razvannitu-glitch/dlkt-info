@@ -142,7 +142,7 @@ test('homepage renders all server-ordered native pages and keeps operational rec
   assert.match(body,/publicEditionState\(today,\{snapshotState:snapshot\?\.state\?\?null,loading:loading\|\|!initialCheckStarted,failed:lastLoadFailed\}\)/u);
   assert.match(body,/if\(lastLoadFailed&&snapshot\)detailParts\.push\(tr\('homeRefreshRetained'\)\)/u,'failed refresh must disclose retained source-check provenance');
   assert.match(t('en','homeRefreshRetained'),/earlier source checks have not been renewed/u);
-  const newsLoop=body.indexOf('for(const entry of interleaveKnowledge(visible,inlineKnowledgeSelection))');
+  const newsLoop=body.indexOf('for(const entry of interleaveKnowledge(visible,inlineKnowledgeSelection,independentIds))');
   const localLoop=body.indexOf('local.supporting.forEach(');
   assert.ok(newsLoop>=0&&localLoop>newsLoop,'both rendering paths exist and operational records stay separate from server-ordered news');
   assert.match(body,/selectHomeLanguage\(contextualLocal,contextualCity,now,language,homeDayWindow\)/u);

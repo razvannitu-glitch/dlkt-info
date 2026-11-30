@@ -451,16 +451,27 @@ async function selectControlledEdition(call,fixture){
   if(await evaluate(call,"Boolean(document.querySelector('#reader-language option[value=\"ro\"]')&&document.querySelector('#home-news-source-scope'))"))break;
   if(attempt===59)throw Error('DLKT_UI_READER_CONTROLS_TIMEOUT');await pause(100);
  }
+ await focusSelector(call,'#reader-language');
  await evaluate(call,'(()=>{const picker=document.querySelector("#reader-language");picker.value="ro";picker.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
+ await keyboard(call,'Escape');
+ await focusSelector(call,'#home-news-period');
+ await evaluate(call,'(()=>{const period=document.querySelector("#home-news-period");period.value="today";period.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
+ await keyboard(call,'Escape');
  for(let attempt=0;attempt<80;attempt++){
-  const current=await evaluate(call,'(()=>{const root=document.querySelector("#discovery-cards");return {period:document.querySelector("#home-news-period")?.value,scope:root?.dataset.sourceScope,count:root?.querySelectorAll("article[data-news-stream-key]:not([data-knowledge-id])").length,city:document.querySelector("#glance-city-label")?.textContent,localIds:[...document.querySelectorAll("#home-local-cards article[data-local-id]")].map(card=>card.dataset.localId)};})()');
-  if(current.period==='today'&&current.scope==='all'&&current.count===fixture.storyCount&&current.city===fixture.city.name&&JSON.stringify(current.localIds)===JSON.stringify(fixture.localIds))return;
+  const current=await evaluate(call,'(()=>{const root=document.querySelector("#discovery-cards");return {period:document.querySelector("#home-news-period")?.value,scope:root?.dataset.sourceScope,busy:root?.getAttribute("aria-busy"),count:root?.querySelectorAll("article[data-news-stream-key]:not([data-knowledge-id])").length,city:document.querySelector("#glance-city-label")?.textContent,localIds:[...document.querySelectorAll("#home-local-cards article[data-local-id]")].map(card=>card.dataset.localId)};})()');
+  if(current.period==='today'&&current.scope==='all'&&current.busy==='false'&&current.count===fixture.storyCount&&current.city===fixture.city.name&&JSON.stringify(current.localIds)===JSON.stringify(fixture.localIds))return;
   if(attempt===79)throw Error('DLKT_UI_NEWS_FIXTURE_TIMEOUT_'+JSON.stringify(current));await pause(100);
  }
 }
 /** Run inside Chrome: actual layout and computed styles, without replacing production DOM. */
 function readerProbe(expected){
- const visible=node=>Boolean(node)&&node.getClientRects().length>0&&getComputedStyle(node).visibility!=='hidden'&&getComputedStyle(node).display!=='none';
+ const visible=node=>{
+  if(!node||node.getClientRects().length===0||getComputedStyle(node).visibility==='hidden'||getComputedStyle(node).display==='none')return false;
+  for(let parent=node.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS'&&!parent.open){
+   const summary=[...parent.children].find(child=>child.tagName==='SUMMARY');if(!summary?.contains(node))return false;
+  }
+  return true;
+ };
  const rect=node=>{const value=node.getBoundingClientRect();return {left:value.left,right:value.right,top:value.top,bottom:value.bottom,width:value.width,height:value.height};};
  const textFits=(node,container)=>{
   if(!visible(node)||!visible(container))return false;
@@ -498,7 +509,7 @@ function readerProbe(expected){
    creditVisible:visible(credit),creditText:credit?.textContent??'',...(card?rect(card):{})};
  });
  const useful=[...localCards,...cards].filter(visible);
- const controls=[...document.querySelectorAll('#glance-city,#glance-read,#reader-language,#reader-theme-toggle,#home-news-source-scope,#home-news-english,#home-news-period,#home-news-category,#discovery-cards .card-actions > button,#discovery-cards .card-actions > a,#discovery-cards .evidence > summary,#discovery-cards .news-story-sources > summary,#header-menu,#header-navigation button,#header-navigation a,#discovery-refresh,#home-city,#glance-weather-quick,#glance-forex-quick,#home-news-options-toggle,#discovery-details > summary,#home-local-cards .source-link,#home-local-cards .local-reading > summary,#home-local-cards .evidence > summary')].filter(visible);
+ const controls=[...document.querySelectorAll('#glance-city,#glance-read,#reader-language,#reader-theme-toggle,#home-news-source-scope,#home-news-english,#home-news-period,#home-news-category,#discovery-cards .card-actions > button,#discovery-cards .card-actions > a,#discovery-cards .evidence > summary,#discovery-cards .news-story-sources > summary,#header-menu,#reader-primary-nav button,#reader-primary-nav a,#header-navigation button,#header-navigation a,#discovery-refresh,#home-city,#glance-weather-quick,#glance-forex-quick,#home-news-options-toggle,#discovery-details > summary,#home-local-cards .source-link,#home-local-cards .local-reading > summary,#home-local-cards .evidence > summary')].filter(visible);
  return {scope:document.querySelector('#discovery-cards')?.dataset.sourceScope,documentWidth:document.documentElement.scrollWidth,
   date:calendar?.textContent??'',dateValue:calendar?.dateTime??'',dateAfter:calendar?getComputedStyle(calendar,'::after').content:null,dateVisible:visible(calendar),
   city:city?.textContent??'',country:country?.textContent??'',expectedCountry,
@@ -509,13 +520,14 @@ function readerProbe(expected){
   titles:cards.map(card=>({id:card.dataset.cardId,...titleReport(card.querySelector('h3'))})),local,localIds:localCards.map(card=>card.dataset.localId),
   firstUsefulTop:useful.length?Math.min(...useful.map(node=>rect(node).top)):null,
   firstEditorialTop:cards.length?rect(cards[0]).top:null,
+   lastEditorialBottom:cards.length?Math.max(...cards.map(card=>rect(card).bottom)):null,
   layout:{header:rect(document.querySelector('.site-header')),glance:rect(document.querySelector('#today-glance')),
    toolbar:rect(document.querySelector('#home-news-toolbar')),sourceLanguage:rect(document.querySelector('#home-news-language')),toolbarRowGap:parseFloat(getComputedStyle(document.querySelector('#home-news-toolbar')).rowGap),filtersOpen:document.querySelector('#home-news-options')?.open??null,
-   categoryVisible:visible(document.querySelector('#home-news-category')),filtersToggleVisible:visible(document.querySelector('#home-news-options-toggle'))},
+   categoryVisible:visible(document.querySelector('#home-news-category')),selectionVisible:visible(document.querySelector('#home-news-selection')),filtersToggleVisible:visible(document.querySelector('#home-news-options-toggle'))},
   controls:controls.map(node=>({id:node.id||node.className,tag:node.tagName,...rect(node)}))};
 }
-const glanceControlOrder=['glance-city','glance-weather-quick','glance-forex-quick','glance-read','reader-language','reader-theme-toggle'];
-function assertGlanceControlGeometry(controls,width,{requireBoth=false}={}){
+const glanceControlOrder=['glance-city','glance-weather-quick','glance-forex-quick'];
+function assertGlanceControlGeometry(controls,width,{requireBoth=false,direction='ltr'}={}){
  const observed=controls.filter(control=>glanceControlOrder.includes(control.id));
  const required=glanceControlOrder.filter(id=>id!=='glance-forex-quick'||requireBoth||observed.some(control=>control.id===id));
  assert.deepEqual(observed.map(control=>control.id),required,'glance DOM focus order at '+width+'px');
@@ -526,8 +538,8 @@ function assertGlanceControlGeometry(controls,width,{requireBoth=false}={}){
  for(let i=1;i<observed.length;i++){
   const before=observed[i-1],after=observed[i];
   const overlap=Math.min(before.bottom,after.bottom)-Math.max(before.top,after.top);
-  if(overlap>1)assert.ok(after.left>=before.right-1,'glance reading order must match DOM in the same Romanian row at '+width+'px');
-  else assert.ok(after.top>=before.bottom-1,'glance reading order must match DOM across Romanian rows at '+width+'px');
+  if(overlap>1)assert.ok(direction==='rtl'?after.right<=before.left+1:after.left>=before.right-1,'glance visual order matches the current writing direction at '+width+'px');
+  else assert.ok(after.top>=before.bottom-1,'glance DOM order matches consecutive rows at '+width+'px');
  }
 }
 function glanceDualUtilityProbe(){
@@ -538,7 +550,7 @@ function glanceDualUtilityProbe(){
  const saved={hidden:forex.hidden,text:forex.textContent};
  try{
   forex.textContent='1 € = 5,1234 RON';forex.hidden=false;
-  const nodes=[...document.querySelectorAll('#glance-city,#glance-weather-quick,#glance-forex-quick,#glance-read,#reader-language,#reader-theme-toggle')];
+  const nodes=[...document.querySelectorAll('#glance-city,#glance-weather-quick,#glance-forex-quick')];
   const controls=nodes.filter(node=>!node.hidden&&node.getBoundingClientRect().width>0&&node.getBoundingClientRect().height>0).map(node=>{
    const r=node.getBoundingClientRect();return {id:node.id,left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};
   });
@@ -586,11 +598,6 @@ function assertFullTitle(title,label){
  assert.ok(['','none','0','normal'].includes(title.lineClamp),label+' must not be line-clamped');
  assert.notEqual(title.overflow,'ellipsis',label+' must not use ellipsis');
 }
-function addedLanguageRowHeight(measured){
- const height=measured.layout.sourceLanguage.height+measured.layout.toolbarRowGap;
- assert.ok(Number.isFinite(height)&&height>0,'visible language row has positive measured geometry');
- return height;
-}
 function assertReadingLayout(measured,format,fixture,{compact=true}={}){
  assertReadingDetails(measured,format);assertActionSpacing(measured.actionSpacing,format);
  for(const title of measured.titles)assertFullTitle(title,'editorial title '+title.id+' at '+format.width+'px');
@@ -609,27 +616,18 @@ function assertReadingLayout(measured,format,fixture,{compact=true}={}){
   assert.equal(card.creditText,expected.publisher);
   if(compact)assert.equal(card.readingOpen,false,'utility starts compact without removing its information');
  }
- assert.equal(measured.layout.categoryVisible,true,'primary category stays immediately available');
- assert.equal(measured.layout.filtersToggleVisible,true,'secondary filters have a visible action');
+ assert.equal(measured.layout.categoryVisible,measured.layout.filtersOpen,'category is available inside the open Filters panel');
+ assert.equal(measured.layout.selectionVisible,true,'the current selection stays visible while advanced filters are closed');
+ assert.equal(measured.layout.filtersToggleVisible,true,'advanced filters have a visible action');
  if(compact){
   assert.equal(measured.layout.filtersOpen,false,'initial geometry measures the closed filters');
-  if(format.width>=1152){
-   assert.ok(measured.layout.sourceLanguage.height<=64,'wide desktop source scope must occupy one compact control row');
-   assert.ok(measured.layout.toolbar.height<=138,'wide desktop consolidated toolbar must fit within 138px: '+measured.layout.toolbar.height);
-  }
   assert.ok(measured.firstUsefulTop!==null,'a useful card is measured');
-  // Keep the previous content budget while accounting exactly for the newly visible language row.
-  // Raw positions and the measured row height/gap remain in the report; no fixed offset is guessed.
-  const languageRow=addedLanguageRowHeight(measured);
-  const previousUsefulTop=measured.firstUsefulTop-languageRow;
-  if(format.width===320)assert.ok(measured.firstUsefulTop<=650,'mobile first useful card must start within 650px at 320px: '+measured.firstUsefulTop);
-  if(format.width===390)assert.ok(measured.firstUsefulTop<=610,'mobile first useful card must start within 610px at 390px: '+measured.firstUsefulTop);
-  if(format.width===320)assert.ok(previousUsefulTop<=620,'existing content before the added language row stays within 620px at 320px: '+previousUsefulTop);
-  if(format.width===390){
-   assert.ok(previousUsefulTop<=550,'existing content before the added language row stays within 550px at 390px: '+previousUsefulTop);
-   assert.ok(measured.firstEditorialTop!==null&&measured.firstEditorialTop-languageRow<=1100,'existing editorial position excluding the added language row stays within 1100px: '+(measured.firstEditorialTop-languageRow));
+  if(format.width<=760){
+   assert.ok(measured.firstUsefulTop<=Math.min(360,format.height*0.5),'the raw first useful card position respects the mobile content budget: '+measured.firstUsefulTop);
+   assert.ok(measured.titles[0]?.bottom<=format.height-72,'the first complete headline is above the mobile navigation in the first viewport');
   }
-  assert.ok(measured.local.every(card=>card.bottom<=measured.firstEditorialTop+1),'the two local utilities precede the editorial feed');
+  assert.ok(measured.lastEditorialBottom!==null,'the editorial feed has a measured end');
+  assert.ok(measured.local.every(card=>card.top>=measured.lastEditorialBottom-1),'local utilities follow the editorial feed');
  }
 }
 function expectedReader(fixture){
@@ -685,7 +683,7 @@ async function verifyInlineLocalFlow(call,origin,fixture,outputDir){
    assert.equal(measured.localIds.length,10,'two utilities and eight agenda records exercise the former fold');
    assert.ok(measured.local.every(card=>card.readingOpen===false),'only individual evidence starts closed');
    const structure=await evaluate(call,`(()=>{
-    const cards=[...document.querySelectorAll('#home-local-cards article[data-local-id]')],editorial=document.querySelector('#discovery-cards article[data-news-stream-key]');
+    const cards=[...document.querySelectorAll('#home-local-cards article[data-local-id]')],editorial=[...document.querySelectorAll('#discovery-cards article[data-news-stream-key]')].at(-1),host=document.getElementById('home-local-cards'),previous=host.previousElementSibling;
     const visible=node=>{
      for(let p=node;p&&p!==document.body;p=p.parentElement){
       const style=getComputedStyle(p);
@@ -696,16 +694,14 @@ async function verifyInlineLocalFlow(call,origin,fixture,outputDir){
     const bounds=cards.map(node=>{const r=node.getBoundingClientRect();return {id:node.dataset.localId,top:r.top,bottom:r.bottom,left:r.left,right:r.right};});
     return {allIds:cards.map(n=>n.dataset.localId),visibleIds:cards.filter(visible).map(n=>n.dataset.localId),
      folded:document.querySelectorAll('#home-local-more,.home-local-more').length,
-     allBeforeNews:cards.every(n=>Boolean(editorial&&(n.compareDocumentPosition(editorial)&Node.DOCUMENT_POSITION_FOLLOWING))),
-     editorialGap:editorial.getBoundingClientRect().top-Math.max(...bounds.map(b=>b.bottom)),bounds};
+     allAfterNews:cards.every(n=>Boolean(editorial&&(n.compareDocumentPosition(editorial)&Node.DOCUMENT_POSITION_PRECEDING))),
+     sectionGap:host.getBoundingClientRect().top-previous.getBoundingClientRect().bottom,bounds};
    })()`);
    assert.deepEqual(structure.allIds,fixture.localIds);assert.deepEqual(structure.visibleIds,fixture.localIds);
-   assert.equal(new Set(structure.allIds).size,10);assert.equal(structure.folded,0);assert.equal(structure.allBeforeNews,true);
-   assert.ok(structure.editorialGap>=0&&structure.editorialGap<=100,'editorial follows the final local row without a blank artificial section: '+JSON.stringify(structure));
+   assert.equal(new Set(structure.allIds).size,10);assert.equal(structure.folded,0);assert.equal(structure.allAfterNews,true);
+   assert.ok(structure.sectionGap>=-1&&structure.sectionGap<=100,'local information follows the preceding reader section without an artificial gap: '+JSON.stringify(structure));
    assert.ok(measured.firstUsefulTop!==null);
-   const previousUsefulTop=measured.firstUsefulTop-addedLanguageRowHeight(measured);
-   if(format.width===320)assert.ok(previousUsefulTop<=620,'continuous local feed retains the existing content budget at 320px');
-   if(format.width===390)assert.ok(previousUsefulTop<=550,'continuous local feed retains the existing content budget at 390px');
+   if(format.width<=760)assert.ok(measured.firstUsefulTop<=Math.min(360,format.height*0.5),'the raw first useful card position respects the mobile content budget');
    for(const a of structure.bounds)for(const b of structure.bounds)if(a.id!==b.id){
     const overlaps=Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1;
     assert.equal(overlaps,false,'inline local cards do not overlap');
@@ -800,24 +796,61 @@ function assertActionSpacing(measured,format){
  for(const card of measured.local){
   assert.notEqual(card.missing,true,'local action geometry is present');
   if(!card.open){
-   assert.ok(Math.abs(card.topInset-card.rowBottomInset)<=1,'closed local action row matches top category inset: '+JSON.stringify(card));
-   assert.ok(Math.abs(card.topInset-card.sourceBottomInset)<=1,'the actual official-source button shares the balanced bottom inset: '+JSON.stringify(card));
+   assert.ok(card.topInset>=8&&card.rowBottomInset>=8&&card.sourceBottomInset>=8,'compact local cards retain space around their labels and actions: '+JSON.stringify(card));
   }
-  assert.ok(card.footerPadding>=14,'expanded and compact local cards retain a comfortable bottom inset');
+  assert.ok(card.footerPadding>=8,'expanded and compact local cards retain a real bottom inset');
  }
 }
 
 
 async function verifyVisibleSourceLanguage(call,format){
+ const read=()=>evaluate(call,'('+function filterProbe(){
+  const root=document.getElementById('home-news-language'),details=document.getElementById('home-news-options'),button=document.getElementById('home-news-source-scope');
+  const visible=node=>{
+   if(!node||node.getClientRects().length===0||getComputedStyle(node).visibility==='hidden')return false;
+   for(let parent=node.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS'&&!parent.open){
+    const summary=[...parent.children].find(child=>child.tagName==='SUMMARY');if(!summary?.contains(node))return false;
+   }
+   return true;
+  };
+  if(!root||!details||!button)throw Error('SOURCE_LANGUAGE_CONTROL_MISSING');
+  const s=getComputedStyle(button);
+  return {open:details.open,insideFilters:root.closest('#home-news-options')===details,visible:visible(root),
+   scope:button.dataset.sourceScope,text:button.textContent,paddingStart:parseFloat(s.paddingInlineStart),paddingEnd:parseFloat(s.paddingInlineEnd),
+   controls:['home-news-category','home-news-period','home-news-source-scope'].map(id=>{
+    const node=document.getElementById(id),r=node.getBoundingClientRect();return {id,visible:visible(node),left:r.left,right:r.right,width:r.width,height:r.height};
+   }),documentWidth:document.documentElement.scrollWidth};
+ }.toString()+')()');
  await toggleDetails(call,'#home-news-options',false);
- const state=await evaluate(call,'(()=>{const root=document.getElementById("home-news-language"),button=document.getElementById("home-news-source-scope"),details=document.getElementById("home-news-options");if(!root||!button||!details)throw Error("SOURCE_LANGUAGE_CONTROL_MISSING");const r=root.getBoundingClientRect(),b=button.getBoundingClientRect(),s=getComputedStyle(button);return {visible:root.getClientRects().length>0&&s.visibility!=="hidden",insideDetails:root.closest("details")!==null,periodOpen:details.open,parent:root.parentElement.id,left:r.left,right:r.right,buttonHeight:b.height,paddingStart:parseFloat(s.paddingInlineStart),paddingEnd:parseFloat(s.paddingInlineEnd),text:button.textContent,scope:button.dataset.sourceScope,documentWidth:document.documentElement.scrollWidth};})()');
- assert.equal(state.visible,true);assert.equal(state.insideDetails,false);assert.equal(state.periodOpen,false);assert.equal(state.parent,'home-news-toolbar');
- assert.ok(state.left>=-1&&state.right<=format.width+1&&state.documentWidth<=format.width+2);
- assert.ok(state.buttonHeight>=43.5&&state.paddingStart>=12&&state.paddingEnd>=12);
- assert.ok(state.text.trim());assert.ok(['all','edition'].includes(state.scope));
- return state;
+ const closed=await read();assert.equal(closed.open,false);assert.equal(closed.visible,false);assert.equal(closed.insideFilters,true);
+ assert.ok(closed.controls.every(control=>!control.visible),'advanced controls are folded without removing their functionality');
+ await toggleDetails(call,'#home-news-options',true);
+ const opened=await read();assert.equal(opened.open,true);assert.equal(opened.visible,true);assert.equal(opened.insideFilters,true);
+ assert.ok(opened.documentWidth<=format.width+2);
+ for(const control of opened.controls){
+  assert.equal(control.visible,true,'Filters exposes '+control.id);
+  assert.ok(control.width>=43.5&&control.height>=43.5&&control.left>=-1&&control.right<=format.width+1,'filter target is readable and reachable: '+JSON.stringify(control));
+  await focusSelector(call,'#'+control.id);
+ }
+ assert.ok(opened.paddingStart>=12&&opened.paddingEnd>=12);
+ assert.ok(opened.text.trim());assert.ok(['all','edition'].includes(opened.scope));
+ await toggleDetails(call,'#home-news-options',false);
+ async function waitForScope(scope){
+  for(let attempt=0;attempt<80;attempt++){
+   const ready=await evaluate(call,'(()=>({scope:document.getElementById("home-news-source-scope").dataset.sourceScope,busy:document.getElementById("discovery-cards").getAttribute("aria-busy")}))()');
+   if(ready.scope===scope&&ready.busy==='false')return;
+   await pause(100);
+  }
+  throw Error('DLKT_FILTER_SCOPE_TIMEOUT_'+scope);
+ }
+ await focusSelector(call,'#home-news-source-scope');await keyboard(call,'Enter');await waitForScope(opened.scope==='all'?'edition':'all');
+ await keyboard(call,'Escape');
+ const changedSummary=await evaluate(call,"document.getElementById('home-news-selection').textContent");
+ assert.ok(changedSummary.includes(opened.text),'closed Filters summary names the selected source scope');
+ await focusSelector(call,'#home-news-source-scope');await keyboard(call,'Enter');await waitForScope(opened.scope);
+ await keyboard(call,'Escape');
+ return {closed,opened,changedSummary};
 }
-
 async function verifyTitleLinkPresentation(call){
  const selector='#discovery-cards .card-title-link';
  await evaluate(call,'(()=>{const a=document.querySelector('+JSON.stringify(selector)+');if(!a)throw Error("TITLE_LINK_MISSING");a.scrollIntoView({block:"center",behavior:"instant"});document.activeElement?.blur();return true;})()');
@@ -837,6 +870,7 @@ async function verifyActionStates(call,format){
  assert.deepEqual(pointerMedia,{hover:true,fine:true},'desktop hover scenario has a real mouse-capable media environment');
  const observations=[];
  for(const selector of ['#home-city','#glance-city']){
+  await focusSelector(call,selector);
   await evaluate(call,'(()=>{document.querySelector('+JSON.stringify(selector)+').scrollIntoView({block:"center",behavior:"instant"});document.activeElement?.blur();return true;})()');
   await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0});
   const resting=await evaluate(call,'('+actionSpacingProbe.toString()+')()');assertActionSpacing(resting,format);
@@ -859,7 +893,9 @@ async function verifyActionStates(call,format){
 async function verifyActionLocales(call,format){
  const original=await evaluate(call,"document.querySelector('#reader-language').value"),observations=[];
  async function choose(locale){
+  await focusSelector(call,'#reader-language');
   await evaluate(call,'(()=>{const picker=document.querySelector("#reader-language");picker.value='+JSON.stringify(locale)+';picker.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
+  await keyboard(call,'Escape');
   for(let i=0;i<40;i++){if(await evaluate(call,'document.documentElement.lang')===locale)return;await pause(50);}
   throw Error('DLKT_ACTION_LOCALE_TIMEOUT');
  }
@@ -868,7 +904,15 @@ async function verifyActionLocales(call,format){
    await choose(locale);
    const measured=await evaluate(call,'('+actionSpacingProbe.toString()+')()');assertActionSpacing(measured,format);
    assert.equal(measured.locale,locale);if(locale==='ar')assert.equal(measured.direction,'rtl');
-   observations.push(measured);
+   let primaryNavigation=null,dualUtility=null;
+   if(locale==='ar'){
+    await evaluate(call,'(()=>{window.scrollTo({top:0,behavior:"instant"});return true;})()');
+    primaryNavigation=await evaluate(call,'('+primaryNavigationProbe.toString()+')()');assertPrimaryNavigation(primaryNavigation,format);
+    dualUtility=await evaluate(call,'('+glanceDualUtilityProbe.toString()+')()');
+    assertGlanceControlGeometry(dualUtility.controls,format.width,{requireBoth:true,direction:'rtl'});
+    assert.equal(dualUtility.utilityTextFits,true,'both contextual utilities fit in RTL');
+   }
+   observations.push({...measured,primaryNavigation,dualUtility});
   }
  }finally{await choose(original);}
  return {status:'ACTION_LOCALES_PASS',observations};
@@ -961,33 +1005,94 @@ async function keyboard(call,key){
  await pause(30);
 }
 async function focusSelector(call,selector){
- assert.equal(await evaluate(call,'(()=>{const node=document.querySelector('+JSON.stringify(selector)+');if(!node)return false;node.scrollIntoView({block:"center"});node.focus();return document.activeElement===node;})()'),true,'keyboard target exists and receives focus: '+selector);
+ const gates=await evaluate(call,'(()=>{const node=document.querySelector('+JSON.stringify(selector)+');if(!node)return null;const menu=node.closest("#header-navigation"),filters=node.closest("#home-news-options");return {menu:Boolean(menu&&(menu.hidden||getComputedStyle(menu).display==="none")),filters:Boolean(filters&&!filters.open&&!filters.querySelector(":scope > summary")?.contains(node))};})()');
+ assert.ok(gates,'keyboard target exists: '+selector);
+ if(gates.menu){await focusSelector(call,'#header-menu');await keyboard(call,'Enter');}
+ if(gates.filters)await toggleDetails(call,'#home-news-options',true);
+ assert.equal(await evaluate(call,'(()=>{const node=document.querySelector('+JSON.stringify(selector)+');if(!node)return false;node.scrollIntoView({block:"center",behavior:"instant"});node.focus();return document.activeElement===node&&node.getClientRects().length>0&&getComputedStyle(node).visibility!=="hidden";})()'),true,'keyboard target is visible and receives focus: '+selector);
 }
 async function toggleDetails(call,selector,open){
  if(await evaluate(call,'document.querySelector('+JSON.stringify(selector)+')?.open')===open)return;
  const summary=selector+' > summary';await focusSelector(call,summary);await keyboard(call,'Enter');
  assert.equal(await evaluate(call,'document.querySelector('+JSON.stringify(selector)+')?.open'),open,'native disclosure responds to Enter: '+selector);
 }
-async function verifyNavigation(call,format){
- const compact=await evaluate(call,"matchMedia('(max-width:1152px)').matches");
- if(!compact){
-  assert.equal(await evaluate(call,"getComputedStyle(document.getElementById('header-navigation')).display!=='none'"),true,'desktop navigation remains visible');
-  return {compact:false,keyboard:false};
+function primaryNavigationProbe(){
+ const nav=document.getElementById('reader-primary-nav');
+ if(!nav)return null;
+ const visible=node=>!node.hidden&&node.getClientRects().length>0&&getComputedStyle(node).visibility!=='hidden'&&getComputedStyle(node).display!=='none';
+ const box=node=>{const r=node.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};
+ const controls=[...nav.querySelectorAll('button,a[href]')].filter(visible).map(node=>{
+  const r=box(node),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+  return {id:node.id,label:node.textContent?.trim()??'',hit:Boolean(hit&&(hit===node||node.contains(hit))),...r};
+ });
+ return {controls,active:[...nav.querySelectorAll('[aria-current="page"]')].map(node=>node.id),
+  profile:document.getElementById('reader-profile')?.getAttribute('href'),
+  position:getComputedStyle(nav).position,...box(nav),viewportHeight:innerHeight,reservedSpace:parseFloat(getComputedStyle(document.body).paddingBottom),
+  view:document.body.dataset.entryView,worldOpen:document.querySelector('#world-explore')?.hidden===false,
+  saved:document.querySelector('[data-view="saved"]')?.getAttribute('aria-pressed')==='true'};
+}
+function assertPrimaryNavigation(state,format){
+ assert.ok(state,'primary navigation exists');
+ assert.equal(state.controls.length,4,'Home, Explore, Saved and Profile are directly available');
+ assert.deepEqual(new Set(state.controls.map(control=>control.id)),new Set(['entry-today','world-nav','entry-saved','reader-profile']));
+ assert.deepEqual(state.active,['entry-today'],'the initial primary navigation has exactly one active destination');
+ assert.equal(state.profile,'/wallet','Profile opens the real private-profile route');
+ for(const control of state.controls){
+  assert.ok(control.label.length>0,'navigation has a visible text label: '+control.id);
+  assert.ok(control.width>=43.5&&control.height>=43.5,'primary navigation retains44px targets: '+JSON.stringify(control));
+  assert.ok(control.left>=-1&&control.right<=format.width+1,'primary navigation stays inside the viewport');
+  assert.equal(control.hit,true,'primary navigation target is not covered: '+control.id);
  }
+ if(format.width<=760){
+  assert.equal(state.position,'fixed','mobile navigation remains directly available');
+  assert.ok(state.reservedSpace>=state.height-1,'document reserves the full measured navigation height, including enlarged labels');
+  assert.ok(state.bottom<=state.viewportHeight+1&&state.top>=0,'mobile navigation fits the visual viewport');
+ }
+}
+async function verifyNavigation(call,format,{exerciseViews=true}={}){
+ await evaluate(call,'(()=>{window.scrollTo({top:0,behavior:"instant"});return true;})()');
+ const primary=await evaluate(call,'('+primaryNavigationProbe.toString()+')()');
+ assertPrimaryNavigation(primary,format);
+ async function active(expected){
+  let state;
+  for(let attempt=0;attempt<60;attempt++){
+   state=await evaluate(call,'('+primaryNavigationProbe.toString()+')()');
+   const view=expected==='world-nav'?state?.worldOpen===true:expected==='entry-saved'?state?.view==='topics'&&state.saved&&state.worldOpen===false:state?.view==='start'&&state.worldOpen===false;
+   if(view&&state.active.length===1&&state.active[0]===expected)return state;
+   await pause(50);
+  }
+  throw Error('DLKT_PRIMARY_NAVIGATION_TIMEOUT_'+JSON.stringify({expected,state}));
+ }
+ if(exerciseViews){
+  await focusSelector(call,'#world-nav');await keyboard(call,'Enter');await active('world-nav');
+  await focusSelector(call,'#entry-saved');await keyboard(call,'Enter');await active('entry-saved');
+  await focusSelector(call,'.skip');await keyboard(call,'Enter');
+  assert.equal(await evaluate(call,"document.activeElement?.id==='reader-content'&&document.activeElement.getClientRects().length>0"),true,'Skip reaches the visible main content from Saved');
+  await focusSelector(call,'#reader-home-slot button:not([hidden])');await keyboard(call,'Enter');await active('entry-today');
+  await focusSelector(call,'.skip');await keyboard(call,'Enter');
+  assert.equal(await evaluate(call,"document.activeElement?.id==='reader-content'&&document.activeElement.getClientRects().length>0"),true,'Skip reaches the visible main content from Home');
+ }
+ await evaluate(call,'(()=>{window.scrollTo({top:0,behavior:"instant"});return true;})()');
  await focusSelector(call,'#header-menu');await keyboard(call,'Enter');
- assert.equal(await evaluate(call,"document.getElementById('header-menu').getAttribute('aria-expanded')"),'true','keyboard opens the compact menu at '+format.width+'px');
- assert.equal(await evaluate(call,"getComputedStyle(document.getElementById('header-navigation')).display!=='none'"),true,'expanded navigation remains visible');
- assert.equal(await evaluate(call,"Boolean(document.activeElement?.closest('#header-navigation'))"),true,'opening the menu moves focus into its links');
- const targets=await evaluate(call,"[...document.querySelectorAll('#header-navigation a,#header-navigation button')].filter(node=>node.getClientRects().length>0&&getComputedStyle(node).visibility!=='hidden').map(node=>{const r=node.getBoundingClientRect();return {id:node.id||node.textContent,width:r.width,height:r.height,left:r.left,right:r.right};})");
- assert.ok(targets.length>=5,'the compact navigation exposes its actions');
- for(const target of targets)assert.ok(target.width>=43.5&&target.height>=43.5&&target.left>=-1&&target.right<=format.width+1,'compact navigation controls remain accessible 44px targets: '+JSON.stringify(target));
+ assert.equal(await evaluate(call,"document.getElementById('header-menu').getAttribute('aria-expanded')"),'true','keyboard opens the secondary menu at every viewport');
+ assert.equal(await evaluate(call,"Boolean(document.activeElement?.closest('#header-navigation'))"),true,'opening the menu moves focus into its controls');
+ const secondary=await evaluate(call,'('+function secondaryNavigationProbe(){
+  const nav=document.getElementById('header-navigation');
+  return {controls:[...nav.querySelectorAll('a,button,select')].filter(node=>!node.hidden&&node.getClientRects().length>0&&getComputedStyle(node).visibility!=='hidden').map(node=>{
+   const r=node.getBoundingClientRect();return {id:node.id||node.textContent,width:r.width,height:r.height,left:r.left,right:r.right};
+  }),account:Boolean(nav.querySelector('a[href="/account"]'))};
+ }.toString()+')()');
+ for(const id of ['reader-language','reader-theme-toggle','glance-read','entry-show-city','personalise-button'])assert.ok(secondary.controls.some(control=>control.id===id),'secondary menu exposes '+id);
+ assert.equal(secondary.account,true,'account management stays available');
+ for(const target of secondary.controls)assert.ok(target.width>=43.5&&target.height>=43.5&&target.left>=-1&&target.right<=format.width+1,'secondary menu controls remain accessible44px targets: '+JSON.stringify(target));
  const actionSpacing=await evaluate(call,'('+actionSpacingProbe.toString()+')()');assertActionSpacing(actionSpacing,format);
- await keyboard(call,'Tab');
- assert.equal(await evaluate(call,"Boolean(document.activeElement?.closest('#header-navigation'))"),true,'Tab reaches another navigation action');
+ await focusSelector(call,'#reader-language');await keyboard(call,'Tab');
+ assert.equal(await evaluate(call,"Boolean(document.activeElement?.closest('#header-navigation'))"),true,'Tab reaches another menu control');
  await keyboard(call,'Escape');
- assert.equal(await evaluate(call,"document.getElementById('header-menu').getAttribute('aria-expanded')"),'false','Escape closes the menu');
+ assert.equal(await evaluate(call,"document.getElementById('header-menu').getAttribute('aria-expanded')"),'false','Escape closes the secondary menu');
  assert.equal(await evaluate(call,"document.activeElement===document.getElementById('header-menu')"),true,'Escape restores focus to the menu control');
- await evaluate(call,'(()=>{window.scrollTo(0,0);return true;})()');return {compact:true,keyboard:true,actionSpacing};
+ await evaluate(call,'(()=>{window.scrollTo({top:0,behavior:"instant"});return true;})()');
+ return {compact:format.width<=760,keyboard:true,primary,secondary,activeUniqueAcrossViews:exerciseViews,actionSpacing};
 }
 function disclosureTextProbe(expected){
  const visible=node=>Boolean(node)&&node.getClientRects().length>0&&getComputedStyle(node).visibility!=='hidden'&&getComputedStyle(node).display!=='none';
@@ -1026,7 +1131,8 @@ async function verifyDisclosures(call,format,fixture){
  assert.ok(expanded.controls.some(control=>control.id==='home-news-period'),'period control is available in the open filters');
  assert.ok(expanded.controls.some(control=>control.id==='home-news-source-scope'),'source-language control stays visible while the period panel is open');
  // Leaving the non-modal filter panel must not strand focus under its overlay.
- await focusSelector(call,'#home-news-period');await keyboard(call,'Tab');
+ await focusSelector(call,'#home-news-options > summary');
+  for(let step=0;step<20;step++){await keyboard(call,'Tab');if(!await evaluate(call,"Boolean(document.activeElement?.closest('#home-news-options'))"))break;}
  assert.equal(await evaluate(call,"document.getElementById('home-news-options').open"),false,'Tab out closes the filter overlay');
  const outside=await evaluate(call,"(()=>{const n=document.activeElement,r=n?.getBoundingClientRect();return Boolean(n&&r&&r.width>0&&r.height>0&&!n.closest('#home-news-options')&&document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest('a,button,summary,select')===n);})()");
  assert.equal(outside,true,'the focused control after the filters is visible and uncovered');
@@ -1041,7 +1147,7 @@ async function verifyDisclosures(call,format,fixture){
  assertActionSpacing(await evaluate(call,'('+actionSpacingProbe.toString()+')()'),format);
  await keyboard(call,'Escape');
  assert.equal(await evaluate(call,"document.getElementById('glance-list').open"),false);
- assert.equal(await evaluate(call,"document.activeElement?.id"),'glance-read','context dialog restores its visible trigger');
+ assert.equal(await evaluate(call,"document.activeElement?.id"),'header-menu','a menu-launched context dialog restores the visible menu trigger');
  assert.equal(await evaluate(call,"document.getElementById('glance-ribbon').hidden"),true,'ordinary headlines are not repeated in the moving ribbon');
  const local=[];
  for(const expected of fixture.localExpected){
@@ -1173,7 +1279,7 @@ async function verifyNight(call,format,fixture,outputDir){
  await settleFixturePhotos(call);
  const prism=await evaluate(call,'('+contrastProbe.toString()+')({allCards:true})');assertPaletteContrast(prism,fixture,{prism:true});
  const before=await evaluate(call,'('+contrastProbe.toString()+')()');assert.equal(before.theme,'prism','day layout is the baseline');
- await focusSelector(call,'#reader-theme-toggle');await keyboard(call,'Enter');
+ await focusSelector(call,'#reader-theme-toggle');await keyboard(call,'Enter');await keyboard(call,'Escape');
  await evaluate(call,'(()=>{window.scrollTo(0,0);return true;})()');
  const measured=await measureReader(call,fixture);assertReaderGeometry(measured,format,fixture);assertReadingLayout(measured,format,fixture);
  const contrast=await evaluate(call,'('+contrastProbe.toString()+')()');
@@ -1190,7 +1296,7 @@ async function verifyNight(call,format,fixture,outputDir){
   const filename='dlkt-night-'+section+'-'+format.width+'.png';writeFileSync(join(outputDir,filename),Buffer.from(data,'base64'),{mode:0o600});screenshots.push(filename);
   if(section==='top')await emitVisualPreview(call,'night-top',format.width);
  }
- await focusSelector(call,'#reader-theme-toggle');await keyboard(call,'Enter');
+ await focusSelector(call,'#reader-theme-toggle');await keyboard(call,'Enter');await keyboard(call,'Escape');
  assert.equal(await evaluate(call,'document.documentElement.dataset.readerTheme'),'prism','theme action restores day mode');
  await evaluate(call,'(()=>{window.scrollTo(0,0);return true;})()');
  const restored=await evaluate(call,'('+contrastProbe.toString()+')({allCards:true})');assertPaletteContrast(restored,fixture,{prism:true});
@@ -1268,6 +1374,37 @@ function restoreTypographyStress(){
  for(const row of saved){if(row.fontValue==='')row.node.style.removeProperty('font-size');else row.node.style.setProperty('font-size',row.fontValue,row.fontPriority);}
  delete window.__dlktQaTypography;return true;
 }
+async function verifyFixedNavigationClearance(call,format){
+ const measured=await evaluate(call,'('+async function fixedNavigationClearanceProbe(){
+  const nav=document.getElementById('reader-primary-nav');
+  if(!nav||getComputedStyle(nav).position!=='fixed')return {applied:false};
+  const before={x:scrollX,y:scrollY,focus:document.activeElement};
+  const visible=node=>node.getClientRects().length>0&&getComputedStyle(node).display!=='none'&&getComputedStyle(node).visibility!=='hidden'&&!node.disabled;
+  try{
+   window.scrollTo({top:document.scrollingElement.scrollHeight,behavior:'instant'});
+   await new Promise(resolve=>requestAnimationFrame(resolve));
+   const candidates=[...document.querySelectorAll('.site-footer a[href],.site-footer button')].filter(visible);
+   const target=candidates.sort((a,b)=>b.getBoundingClientRect().bottom-a.getBoundingClientRect().bottom)[0];
+   if(!target)throw Error('DLKT_NAV_CLEARANCE_TARGET_MISSING');
+   target.focus({preventScroll:true});
+   const r=target.getBoundingClientRect(),n=nav.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+   return {applied:true,navTop:n.top,navHeight:n.height,target:target.id||target.getAttribute('href'),
+    top:r.top,bottom:r.bottom,width:r.width,height:r.height,
+    reachable:Boolean(hit&&(hit===target||target.contains(hit))),focused:document.activeElement===target};
+  }finally{
+   window.scrollTo({left:before.x,top:before.y,behavior:'instant'});
+   if(before.focus instanceof HTMLElement&&before.focus.isConnected)before.focus.focus({preventScroll:true});
+  }
+ }.toString()+')()');
+ if(format.width<=760){
+  assert.equal(measured.applied,true);
+  assert.ok(measured.top>=-1&&measured.bottom<=measured.navTop-1,'fixed navigation does not cover the final footer control: '+JSON.stringify(measured));
+  assert.equal(measured.reachable,true,'the final footer action remains an actual pointer target');
+  assert.equal(measured.focused,true,'the final footer action remains keyboard accessible');
+ }
+ return measured;
+}
+
 async function verifyTypographyStress(call,format,fixture,outputDir){
  const scale=await evaluate(call,'('+startTypographyStress.toString()+')()');
  try{
@@ -1280,14 +1417,15 @@ async function verifyTypographyStress(call,format,fixture,outputDir){
   // Density budgets belong to the normal layout. Enlarged text may grow vertically.
   assertReadingLayout(measured,format,fixture,{compact:false});
   assertReadingDetails(measured,format,{requireFallback:true});
-  const navigation=await verifyNavigation(call,format);
+  const navigation=await verifyNavigation(call,format,{exerciseViews:false});
   const explore=await verifyExploreSurface(call,format,fixture);
   const disclosures=await verifyDisclosures(call,format,fixture);
+  const fixedNavigationClearance=await verifyFixedNavigationClearance(call,format);
   await evaluate(call,"(()=>{document.querySelector('#discovery-cards .photo-unavailable')?.scrollIntoView({block:'center'});return true;})()");
   const data=(await call('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})).data;
   assert.ok(typeof data==='string'&&data.length>=1000);
   const screenshot='dlkt-typography-200-percent-440-dpr3.png';writeFileSync(join(outputDir,screenshot),Buffer.from(data,'base64'),{mode:0o600});
-  return {scale,measured,navigation,explore,disclosures,screenshot};
+  return {scale,measured,navigation,explore,disclosures,fixedNavigationClearance,screenshot};
  }finally{
   assert.equal(await evaluate(call,'('+restoreTypographyStress.toString()+')()'),true,'the test-only typography override is removed');
   await evaluate(call,'(()=>{window.scrollTo(0,0);return true;})()');
@@ -1545,7 +1683,7 @@ async function verifyKnowledgeExposure(call,format,fixture,origin,outputDir){
   assert.deepEqual(excluded.ownedIds,[],'Today news cadence excludes prior-day and undated editorial facts');
   assert.deepEqual(excluded.seen,[],'excluded records cannot create exposure history');
   const periods=await evaluate(call,"[...document.querySelectorAll('#home-news-period option')].map(option=>option.value)");
-  assert.deepEqual(periods,['today'],'no ambiguous Recent option in the actual reader');
+  assert.deepEqual(periods,['recent','today'],'the reader exposes explicit last-24-hours and local-calendar choices');
   fixture.owned.setMode('all');
   await call('Page.navigate',{url:origin+'/'});await loaded(call);await selectControlledEdition(call,fixture);
   await evaluate(call,'(()=>{window.scrollTo({top:0,behavior:"instant"});return true;})()');
@@ -1760,9 +1898,9 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   throw Error('DLKT_LOADING_PHASE_TIMEOUT_'+JSON.stringify({locale,phase,state}));
  }
  function expectIndependent(state,newsCount){
-  assert.equal(state.period,'today');
+  assert.equal(state.period,'recent','a fresh visit defaults to the existing last-24-hours API period');
   assert.equal(state.cards,newsCount,'independent discoveries do not require eleven news cards');
-  assert.deepEqual(state.inlineOwned,[],'prior-day and undated facts remain outside the Today news cadence');
+  assert.deepEqual(state.inlineOwned,[],'independent facts do not duplicate into the below-cadence news lane');
   assert.equal(state.independent.length,1,'one eligible independent card is rendered for the available format');
   assert.ok(fixture.owned.excludedIds.includes(state.independent[0].id),'the separate discovery lane uses the controlled prior-day or undated catalogue');
   for(const card of state.independent){

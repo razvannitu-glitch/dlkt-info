@@ -130,7 +130,7 @@ export function selectIndependentKnowledge(
  * leaves news uninterrupted; it is never recycled or padded with placeholders.
  */
 export function interleaveKnowledge<T extends {readonly key:string}>(
- news:readonly T[],knowledge:readonly InlineKnowledge[],
+ news:readonly T[],knowledge:readonly InlineKnowledge[],excludedIds:ReadonlySet<string>=new Set(),
 ):readonly KnowledgeStreamItem<T>[] {
  const newsKeys=new Set<string>(),knowledgeIds=new Set<string>();
  for(const item of news){
@@ -147,7 +147,9 @@ export function interleaveKnowledge<T extends {readonly key:string}>(
   result.push({kind:'news',item});afterNews++;
   if(afterNews%NEWS_PER_KNOWLEDGE!==0)continue;
   const next=knowledge[knowledgeIndex];if(next===undefined)continue;
-  result.push({kind:'knowledge',item:next,afterNews});knowledgeIndex++;
+  // A card moved to independent discovery keeps its reserved position, without duplication.
+  knowledgeIndex++;
+  if(!excludedIds.has(next.card.id))result.push({kind:'knowledge',item:next,afterNews});
  }
  return result;
 }

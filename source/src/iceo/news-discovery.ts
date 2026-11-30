@@ -16,9 +16,10 @@ import {NEWS_INDEX_URL,NEWS_PUBLISHERS,NEWS_CATEGORY_SOURCES,NEWS_UNCLASSIFIED_S
 
 /** Untrusted discovery metadata. indexedAt is never a publisher publication date. */
 export interface NewsCandidate {readonly sourceUrl:string;readonly title:string;readonly publisher:string;readonly indexedAt:string;readonly category:PublicEditorialCategory|null}
-export interface NewsDiscoveryOptions {readonly deadlineMs?:number;readonly requestTimeoutMs?:number;readonly maxArticleRequests?:number;readonly concurrency?:number;readonly publisherIndexes?:boolean;readonly publisherIndexBatch?:number;readonly frontpageHighlights?:boolean;readonly originBackoff?:Map<string,string|null>;readonly retainedCards?:readonly EvidenceCard[]}
+export interface NewsDiscoveryOptions {readonly deadlineMs?:number;readonly requestTimeoutMs?:number;readonly maxArticleRequests?:number;readonly concurrency?:number;readonly publisherIndexes?:boolean;readonly publisherIndexBatch?:number;readonly frontpageHighlights?:boolean;readonly originBackoff?:Map<string,string|null>;readonly retainedCards?:readonly EvidenceCard[];readonly verificationCache?:NewsVerificationCache}
 const DAY=86_400_000,INDEX_BYTES=3_145_728,HTML_BYTES=1_048_576,MAX_CANDIDATES=5000;
 export const NEWS_ACQUISITION_ROTATION_MS=120_000;
+const NEWS_VERIFICATION_REUSE_MS=COMPARISON_MAX_AGE_MS-2*NEWS_ACQUISITION_ROTATION_MS;
 
 /** Acquisition objectives, never a claim that incomplete source supply is complete. */
 export const NEWS_CATEGORY_ACQUISITION_POLICY=Object.freeze({minimum:7,target:10});
@@ -185,6 +186,48 @@ function rotatedNewsOrder(ordered:readonly NewsCandidate[],limit:number,now:numb
  const offset=(Math.floor(now/NEWS_ACQUISITION_ROTATION_MS)*capacity)%rest.length;
  return [...anchors,...Array.from({length:Math.min(capacity,rest.length)},(_,index)=>rest[(offset+index)%rest.length]!)];
 }
+interface NewsVerificationBinding {
+ readonly indexedTitleHash:string;readonly contentHash:string;readonly observedAt:string;
+}
+/**
+ * Bounded worker memory of an index observation already checked against an original.
+ * It cannot admit a card or renew its timestamp. A cold worker verifies normally.
+ */
+export class NewsVerificationCache {
+ private readonly entries=new Map<string,NewsVerificationBinding>();
+ private signature(candidate:NewsCandidate):string {
+  return digest([candidate.publisher,publisherHeadline(candidate.title,candidate.publisher)]);
+ }
+ prune(now:number):void {
+  for(const [url,entry] of this.entries){
+   const observed=Date.parse(entry.observedAt);
+   if(!Number.isFinite(observed)||observed>now+300_000||now-observed>=NEWS_VERIFICATION_REUSE_MS)this.entries.delete(url);
+  }
+ }
+ matches(candidate:NewsCandidate,card:EvidenceCard,now:number):boolean {
+  if(candidate.sourceUrl!==card.sourceUrl||candidate.publisher!==card.publisher)return false;
+  const entry=this.entries.get(candidate.sourceUrl);
+  if(!entry||entry.contentHash!==card.contentHash||entry.observedAt!==card.observedAt)return false;
+  const observed=Date.parse(entry.observedAt);
+  return observed<=now+300_000&&now-observed<NEWS_VERIFICATION_REUSE_MS
+   &&entry.indexedTitleHash===this.signature(candidate);
+ }
+ remember(candidate:NewsCandidate,card:EvidenceCard):void {
+  this.entries.delete(candidate.sourceUrl);
+  // Alias handling requires an explicit verified mapping and invalidation contract.
+  if(candidate.sourceUrl!==card.sourceUrl||candidate.publisher!==card.publisher
+   ||!Number.isFinite(Date.parse(card.observedAt)))return;
+  if(this.entries.size>=MAX_CANDIDATES){
+   const oldest=this.entries.keys().next().value;if(oldest!==undefined)this.entries.delete(oldest);
+  }
+  this.entries.set(candidate.sourceUrl,Object.freeze({
+   indexedTitleHash:this.signature(candidate),contentHash:card.contentHash,observedAt:card.observedAt,
+  }));
+ }
+ forget(url:string):void {this.entries.delete(url);}
+}
+const sharedNewsVerificationCache=new NewsVerificationCache();
+
 interface CategoryAcquisitionQueue {
  readonly language:NewsSourceLanguage;readonly category:NewsCategoryId;readonly rows:NewsCandidate[];
  readonly covered:number;attempted:number;cursor:number;
@@ -194,15 +237,16 @@ interface CategoryAcquisitionQueue {
  * within each reviewed language. A scheduled request is not an accepted article.
  * Unknown subjects/languages keep their rotation and can use all remaining capacity.
  */
-export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:number,now:number,featuredUrls:ReadonlySet<string>=new Set(),retainedCards:readonly EvidenceCard[]=[]):readonly NewsCandidate[]{
+export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:number,now:number,featuredUrls:ReadonlySet<string>=new Set(),retainedCards:readonly EvidenceCard[]=[],verificationCache?:NewsVerificationCache):readonly NewsCandidate[]{
  if(!Number.isFinite(now)||!Number.isSafeInteger(limit)||limit<1||limit>80)throw new Error('NEWS_SCHEDULE_INVALID');
  const unique=new Map<string,NewsCandidate>();
  for(const row of values)if(!unique.has(row.sourceUrl)&&!explicitlyPromotional(row.title))unique.set(row.sourceUrl,row);
  const ordered=fairNewsOrder([...unique.values()],unique.size,featuredUrls),retained=eligibleRetainedNewsCards(retainedCards,now);
- const fresh=new Map(retained.filter(card=>now-Date.parse(card.observedAt)<COMPARISON_MAX_AGE_MS-2*NEWS_ACQUISITION_ROTATION_MS).map(card=>[card.sourceUrl,card]));
+ const fresh=new Map(retained.filter(card=>now-Date.parse(card.observedAt)<NEWS_VERIFICATION_REUSE_MS).map(card=>[card.sourceUrl,card]));
  const unchanged=(row:NewsCandidate):boolean=>{
   const prior=fresh.get(row.sourceUrl);return prior!==undefined&&prior.publisher===row.publisher
-   &&publisherHeadline(prior.title,prior.publisher)===publisherHeadline(row.title,row.publisher);
+   &&(publisherHeadline(prior.title,prior.publisher)===publisherHeadline(row.title,row.publisher)
+    ||verificationCache?.matches(row,prior,now)===true);
  };
  const counts=new Map<string,Set<string>>(),coveredHeadlines=new Map<string,Set<string>>(),days=new Map<string,NewsDayWindow>();
  // Explicit acquisition editions: Romanian uses Bucharest's reader day; other
@@ -700,6 +744,7 @@ export async function discoverNewsWithDiagnostics(fetcher:typeof fetch,now:numbe
     })));
     return Object.freeze({sources,diagnostics:diagnostics.finish()});
   }
+  const verificationCache=options.verificationCache??sharedNewsVerificationCache;verificationCache.prune(now);
   const budget:Budget={deadline:Date.now()+bounded(options.deadlineMs,35_000,35_000),timeout:bounded(options.requestTimeoutMs,4000,4000),remaining:bounded(options.maxArticleRequests,80,80),blocked:options.originBackoff??new Map()};
   const promotionalOriginals=new Set<string>(),currentFeedOriginals=new Set<string>();
   let incoming:NewsCandidate[]=[],indexError:string|null=null,indexRetry:string|null=null,successfulIndexes=0,indexCursor=0;
@@ -745,7 +790,7 @@ export async function discoverNewsWithDiagnostics(fetcher:typeof fetch,now:numbe
     if(!originBlocked(budget,new URL(candidate.sourceUrl).origin,now))return true;
     deferredOrigins.push(candidate);diagnostics.deferBeforeScheduling(candidate.sourceUrl,'origin-backoff');return false;
   });
-  const selected=newsAcquisitionOrder(available,budget.remaining,now,featuredUrls,eligibleRetained);diagnostics.scheduled(selected);
+  const selected=newsAcquisitionOrder(available,budget.remaining,now,featuredUrls,eligibleRetained,verificationCache);diagnostics.scheduled(selected);
   const selectedUrls=new Set(selected.map(row=>row.sourceUrl));
   const identities=new Map<string,{card:EvidenceCard;category:NewsCandidate['category'];candidateUrl:string}>(),conflicts=new Set<string>();
   const cards=new Map<NewsCandidate['category'],EvidenceCard[]>(),errors=new Map<NewsCandidate['category'],string[]>(),retries=new Map<NewsCandidate['category'],string>();let cursor=0;
@@ -765,6 +810,7 @@ export async function discoverNewsWithDiagnostics(fetcher:typeof fetch,now:numbe
       const prior=identities.get(card.identity);
       if(conflicts.has(card.identity))throw new NewsRequestError('NEWS_IDENTITY_CONFLICT');
       if(prior&&prior.card.contentHash!==card.contentHash){
+        verificationCache.forget(prior.candidateUrl);
         diagnostics.failed(prior.candidateUrl,'NEWS_IDENTITY_CONFLICT');
         cards.set(prior.category,(cards.get(prior.category)??[]).filter(row=>row.identity!==card.identity));conflicts.add(card.identity);
         const priorErrors=errors.get(prior.category)??[];priorErrors.push('NEWS_IDENTITY_CONFLICT');errors.set(prior.category,priorErrors);
@@ -773,8 +819,9 @@ export async function discoverNewsWithDiagnostics(fetcher:typeof fetch,now:numbe
       if(prior){diagnostics.duplicate(candidate.sourceUrl);continue;}
       diagnostics.verified(candidate.sourceUrl);
       identities.set(card.identity,{card,category:verified.category,candidateUrl:candidate.sourceUrl});
+      verificationCache.remember(candidate,card);
       const previous=cards.get(verified.category)??[];previous.push(card);cards.set(verified.category,previous);
-    }catch(error){const code=error instanceof NewsRequestError?error.code:'NEWS_ARTICLE_UNAVAILABLE';diagnostics.failed(candidate.sourceUrl,code);const previous=errors.get(candidate.category)??[];previous.push(code);errors.set(candidate.category,previous);if(error instanceof NewsRequestError&&error.retryAt)retries.set(candidate.category,error.retryAt);}
+    }catch(error){verificationCache.forget(candidate.sourceUrl);const code=error instanceof NewsRequestError?error.code:'NEWS_ARTICLE_UNAVAILABLE';diagnostics.failed(candidate.sourceUrl,code);const previous=errors.get(candidate.category)??[];previous.push(code);errors.set(candidate.category,previous);if(error instanceof NewsRequestError&&error.retryAt)retries.set(candidate.category,error.retryAt);}
   }};
   await Promise.all(Array.from({length:Math.min(bounded(options.concurrency,10,10),selected.length)},()=>worker()));
   // Only untouched, still-eligible prior observations survive rotation. Never

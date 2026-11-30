@@ -364,7 +364,7 @@ html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-card
 html:is([data-reader-theme=prism],[data-reader-theme=night]) :is(.world-city-results button,.daily-interest,.daily-lengths button,.glance-tile):not(:disabled):focus-visible :is(span,small){color:inherit}
 
 /* Reader composition: content first, with one settings menu and one filter panel. */
-html{--reader-frame:1120px;--reader-gutter:24px;--reader-control-inline:14px;--reader-control-block:10px;--reader-utility-inset:18px;--reader-nav-height:72px}
+html{--reader-frame:1120px;--reader-gutter:24px;--reader-control-inline:14px;--reader-control-block:10px;--reader-utility-inset:18px;--reader-nav-height:72px;--reader-nav-space:calc(72px + env(safe-area-inset-bottom))}
 html[data-reader-theme=prism]{--reader-hairline:#CECEC7;--reader-story-paper:#FAF9F5;--reader-utility-paper:#DCE4DF;--reader-quiet-ink:#465660}
 html[data-reader-theme=night]{--reader-hairline:#435158;--reader-story-paper:#20262C;--reader-utility-paper:#263932;--reader-quiet-ink:#C1CDCE}
 body .reader-shell{max-width:var(--reader-frame);padding:28px var(--reader-gutter) 32px}
@@ -529,7 +529,7 @@ html:is([data-reader-theme=prism],[data-reader-theme=night]) #entry-options>summ
 
 
 /* Reserve the actual primary-navigation footprint. Cards and dialogs remain reachable. */
-html:has(#reader-primary-nav){scroll-padding-block-end:calc(var(--reader-nav-height) + env(safe-area-inset-bottom) + 16px)}
+html:has(#reader-primary-nav){scroll-padding-block-end:calc(var(--reader-nav-space) + 16px)}
 @media(max-width:900px){
  .site-header .masthead-inner{gap:14px}
  .site-header #reader-primary-nav{gap:2px}
@@ -538,7 +538,7 @@ html:has(#reader-primary-nav){scroll-padding-block-end:calc(var(--reader-nav-hei
 }
 @media(max-width:760px){
  html{--reader-gutter:16px;--reader-control-inline:12px;--reader-utility-inset:16px}
- body:has(#reader-primary-nav){padding-bottom:calc(var(--reader-nav-height) + env(safe-area-inset-bottom))}
+ body:has(#reader-primary-nav){padding-bottom:var(--reader-nav-space)}
  .site-header .masthead-inner{padding:10px var(--reader-gutter);gap:12px}
  .site-header a.brand.brand-header{grid-template-columns:42px max-content;grid-template-rows:30px 12px;column-gap:8px;font-size:32px;letter-spacing:-1.2px}
  .site-header .brand-header .kate-mark{width:42px;height:42px}

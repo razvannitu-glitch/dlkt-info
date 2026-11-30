@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="/reader-theme.css"><script src="/entry-browser.js" type="module"></script><script src="/iceo.js" type="module"></script><script src="/local-browser.js" type="module"></script><script src="/daily-browser.js" type="module"></script><script src="/glance-browser.js" type="module"></script><script src="/wallet-home-browser.js" type="module"></script>
 <script type="module" src="/audience-browser-entry.js"></script></head>
 <body id="top" data-entry-view="start">
-<a class="skip" href="#discovery">Skip to briefing</a>
+<a class="skip" href="#reader-content">Skip to briefing</a>
 <header class="masthead site-header"><div class="masthead-inner">
 <a href="/" class="brand brand-header" aria-label="DLKT INFO home"><span class="brand-lockup"><img class="kate-mark" src="/kate-head.png" alt="" width="64" height="64"><span class="brand-name">DLKT</span></span><span class="brand-tagline">Daily Life. Key Things.</span></a>
 <nav id="reader-primary-nav" class="reader-primary-nav" aria-label="Main">
@@ -31,9 +31,9 @@
 <div id="glance-ribbon" class="glance-ribbon" hidden aria-hidden="true"><div id="glance-ticker-viewport" class="glance-ticker-viewport" role="region" aria-label="Source-verified updates" aria-describedby="glance-screen-summary"><div id="glance-ticker-track" class="glance-ticker-track" aria-hidden="true"></div></div></div>
 <p id="glance-screen-summary" class="sr-only"></p>
 </section>
-<main class="reader-shell">
+<main id="reader-content" class="reader-shell" tabindex="-1">
 
-<section id="discovery" class="discovery" data-loading="initial" aria-labelledby="entry-title">
+<section id="discovery" class="discovery" data-loading="initial" aria-labelledby="entry-title" tabindex="-1">
 <header class="discovery-heading"><h1 id="entry-title" tabindex="-1"><span id="discovery-title"><span id="today-heading">Recent news</span><span class="title-dot">.</span></span></h1><button id="discovery-refresh" class="secondary" type="button" aria-label="Refresh news">Refresh</button></header>
 <div id="home-news-toolbar" class="news-toolbar" hidden>
 <p id="home-news-selection" class="news-selection"></p><p id="home-news-progress" class="news-progress" aria-live="off"></p>

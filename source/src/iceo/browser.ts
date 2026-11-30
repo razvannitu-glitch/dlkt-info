@@ -710,7 +710,7 @@ function renderDiscovery():void {
     addOption('other',tr('otherTopics'),stream.counts.other??0);picker.replaceChildren(...options);picker.dataset.countsKey=countsKey;
   }
   picker.value=newsFilter;
-  required<HTMLElement>('#home-news-selection').textContent=[newsFilter==='all'?tr('allCategories'):newsFilter==='other'?tr('otherTopics'):newsCategoryLabel(newsFilter,language),newsPeriod==='today'?tr('navToday'):tr('last24Hours')].join(' · ');
+  required<HTMLElement>('#home-news-selection').textContent=[newsFilter==='all'?tr('allCategories'):newsFilter==='other'?tr('otherTopics'):newsCategoryLabel(newsFilter,language),newsPeriod==='today'?tr('navToday'):tr('last24Hours'),newsSourceScope==='all'?originalSourcesLabel:selectedSourcesLabel].join(' · ');
   const progress=required<HTMLElement>('#home-news-progress');
   const progressCopy=server.retainedCount>0
     ?tr('homeRetainedProgress',{visible:visible.length,received:server.activeReceivedCount,total:topCount})
@@ -747,7 +747,7 @@ function renderDiscovery():void {
   }
   if(server.retainedCount>0)host.append(make('p','discovery-section-label privacy-note',tr('homeRetainedReading',{count:server.retainedCount})));
   let newsIndex=0;
-  for(const entry of interleaveKnowledge(visible,inlineKnowledgeSelection)){
+  for(const entry of interleaveKnowledge(visible,inlineKnowledgeSelection,independentIds)){
     if(entry.kind==='knowledge'){
       if(!isInlineKnowledgeCurrent(entry.item,{cityId:inlinePage?.cityId??null,countryCode:inlinePage?.countryCode??null,timeZone:inlinePage?.day?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone},now))continue;
       host.append(knowledgeCardNode(entry.item.card,entry.item.scope));
