@@ -2,6 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
 import {safeKnowledgeSource,validKnowledgeCard,knowledgeRightsForCard,knowledgeEditorialPayload,matchesKnowledgeEditorialApproval,validateKnowledgeCatalog,selectKnowledgeCards,KNOWLEDGE_EDITORIAL_APPROVALS} from '../.build/src/iceo/knowledge.js';
 import {selectInlineKnowledge} from '../.build/src/iceo/knowledge-stream.js';
@@ -128,4 +132,80 @@ test('Eurostat item remains blocked in feed and standalone distribution until ex
  assert.equal(await resolveKnowledgeShare({id:eurostat.id,revision:1,language:'en',digest},now),null);
  assert.equal(KNOWLEDGE_CARDS.some(c=>c.id===eurostat.id),false);
  assert.equal(KNOWLEDGE_CARDS.length,26);
+});
+
+// Offline source-only release rehearsal. Synthetic approval is confined to
+// temporary modules in this test, never committed to the production registry.
+// This tests artifact-level atomic withdrawal, not live alias/cache revocation.
+test('source-only release rehearsal: exact admission and atomic withdrawal preserve the rest of the reader',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'dlkt-knowledge-release-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const compiled=new URL('../.build/src/iceo/',import.meta.url);
+ const knowledge=readFileSync(new URL('knowledge.js',compiled),'utf8');
+ const catalogue=readFileSync(new URL('knowledge-catalog.js',compiled),'utf8');
+ const stream=readFileSync(new URL('knowledge-stream.js',compiled),'utf8');
+ const replaceOnce=(text,anchor,replacement)=>{
+  assert.equal(text.split(anchor).length,2,'compiled fixture anchor: '+anchor);
+  return text.replace(anchor,replacement);
+ };
+ const taxonomy=replaceOnce(knowledge,"'./news-taxonomy.js'",JSON.stringify(new URL('news-taxonomy.js',compiled).href));
+ const localCatalogue=replaceOnce(catalogue,"'./knowledge.js'","'./knowledge.mjs'");
+ const localStream=replaceOnce(stream,"'./knowledge.js'","'./knowledge.mjs'");
+ const payload=knowledgeEditorialPayload(eurostat);
+ const decision={id:eurostat.id,revision:eurostat.revision,payload,digest:sha(payload)};
+ const approvalAnchor='export const KNOWLEDGE_EDITORIAL_APPROVALS = Object.freeze([';
+ const cardAnchor='const reviewed = [';
+ async function isolated(name,{card=false,approval=false}={}){
+  const dir=join(root,name);mkdirSync(dir);
+  const files={
+   'knowledge.mjs':approval?replaceOnce(taxonomy,approvalAnchor,approvalAnchor+'\n Object.freeze('+JSON.stringify(decision)+'),'):taxonomy,
+   'knowledge-catalog.mjs':card?replaceOnce(localCatalogue,cardAnchor,cardAnchor+'\n '+JSON.stringify(eurostat)+','):localCatalogue,
+   'knowledge-stream.mjs':localStream,
+  };
+  for(const [file,body] of Object.entries(files))writeFileSync(join(dir,file),body,{encoding:'utf8',flag:'wx',mode:0o600});
+  const load=file=>import(pathToFileURL(join(dir,file)).href);
+  const boundary=await load('knowledge.mjs'),reader=await load('knowledge-stream.mjs');
+  return {boundary,reader,loadCatalogue:()=>load('knowledge-catalog.mjs')};
+ }
+ const before=await isolated('before');
+ const enabled=await isolated('enabled',{card:true,approval:true});
+ const withdrawn=await isolated('withdrawn');
+ const partial=await isolated('partial-withdrawal',{card:true});
+ const read=async version=>(await version.loadCatalogue()).KNOWLEDGE_CARDS;
+ const baseline=await read(before),active=await read(enabled),restored=await read(withdrawn);
+ assert.equal(baseline.length,26);
+ assert.deepEqual(baseline,KNOWLEDGE_CARDS);
+ assert.equal(active.length,27);
+ assert.deepEqual(active.filter(c=>c.id!==eurostat.id),baseline);
+ assert.deepEqual(restored,baseline);
+ assert.deepEqual(enabled.boundary.KNOWLEDGE_EDITORIAL_APPROVALS.filter(a=>a.id!==eurostat.id),KNOWLEDGE_EDITORIAL_APPROVALS);
+ assert.deepEqual(withdrawn.boundary.KNOWLEDGE_EDITORIAL_APPROVALS,KNOWLEDGE_EDITORIAL_APPROVALS);
+ assert.equal(active.filter(c=>c.id===eurostat.id).length,1);
+ assert.equal(enabled.boundary.matchesKnowledgeEditorialApproval(active.find(c=>c.id===eurostat.id),decision),true);
+ await assert.rejects(partial.loadCatalogue(),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
+ assert.throws(()=>withdrawn.boundary.validateKnowledgeCatalog([eurostat]),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
+ const sortedIds=items=>items.map(item=>item.card.id).sort();
+ for(const countryCode of [null,'RO','IT','FR']){
+  const context={countryCode,cityId:null,timeZone:'UTC'};
+  const a=before.reader.selectInlineKnowledge(baseline,context,now,'withdrawal-lab');
+  const b=enabled.reader.selectInlineKnowledge(active,context,now,'withdrawal-lab');
+  const c=withdrawn.reader.selectInlineKnowledge(restored,context,now,'withdrawal-lab');
+  assert.equal(b.filter(i=>i.card.id===eurostat.id).length,1);
+  assert.equal(b.find(i=>i.card.id===eurostat.id).scope,'global');
+  assert.deepEqual(sortedIds(b.filter(i=>i.card.id!==eurostat.id)),sortedIds(a));
+  assert.deepEqual(c,a);
+  const news=Object.freeze(Array.from({length:330},(_,i)=>Object.freeze({key:'fixture-news-'+i})));
+  for(const [reader,items] of [[enabled.reader,b],[withdrawn.reader,c]]){
+   const mixed=reader.interleaveKnowledge(news,items);
+   assert.deepEqual(mixed.filter(i=>i.kind==='news').map(i=>i.item),news);
+   assert.equal(new Set(mixed.filter(i=>i.kind==='knowledge').map(i=>i.item.card.id)).size,mixed.filter(i=>i.kind==='knowledge').length);
+  }
+  assert.ok(enabled.reader.interleaveKnowledge(news,b).some(i=>i.kind==='knowledge'&&i.item.card.id===eurostat.id));
+  assert.ok(!withdrawn.reader.interleaveKnowledge(news,c).some(i=>i.kind==='knowledge'&&i.item.card.id===eurostat.id));
+ }
+ const expiry=Date.parse(eurostat.reviewBy);
+ assert.deepEqual(enabled.boundary.selectKnowledgeCards([eurostat],'all',expiry,'expiry'),[]);
+ assert.equal(knowledgeShareEligible(eurostat),false);
+ assert.equal(await resolveKnowledgeShare({id:eurostat.id,revision:eurostat.revision,digest:decision.digest,language:'en'},now),null);
+ assert.deepEqual(KNOWLEDGE_EDITORIAL_APPROVALS,withdrawn.boundary.KNOWLEDGE_EDITORIAL_APPROVALS);
 });
