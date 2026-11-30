@@ -212,7 +212,7 @@ async function loaded(call){
 
 /** Controlled evidence exercises the real page service; it is never a claim of a live source check. */
 async function newsFixture(){
- const [{NewsPageService,parseNewsPageRequest,parseNewsSourcesRequest},{article,epoch,CorpusMemoryStore,snapshot,hash},{cardContent},{findCity},{SPECIALIST_ROWS},{pressReviewCitation},{currentLocalSnapshot},{selectHomeLocal},{localReading}]=await Promise.all([
+ const [{NewsPageService,parseNewsPageRequest,parseNewsSourcesRequest},{article,local:localNewsFixture,epoch,CorpusMemoryStore,snapshot,hash},{cardContent},{findCity},{SPECIALIST_ROWS},{pressReviewCitation},{currentLocalSnapshot},{selectHomeLocal},{localReading}]=await Promise.all([
   import('../source/.build/src/iceo/news-page.js'),import('../source/tests/fixtures/news-corpus.mjs'),
   import('../source/.build/src/iceo/card-validation.js'),import('../source/.build/src/local/cities.js'),
   import('../source/tests/fixtures/romanian-specialists.mjs'),import('../source/.build/src/iceo/source-links.js'),
@@ -417,6 +417,29 @@ async function newsFixture(){
  };
  return {city,estimatedCity:true,groupKey:grouped.story.key,urls:reports.map(card=>card.sourceUrl),titles:reports.map(card=>card.title),get storyCount(){return activeStoryCount;},articleTotal:selected.articleTotal,sourceOnly,
   localIds,updates,owned,loading:loadingTransport,get localExpected(){return localExpected();},get localRequests(){return localRequests;},
+  async activateLocalHeadline(){
+   const {parseLocalNews}=await import('../source/.build/src/local/news-service.js');
+   const checked=Date.now(),stamp=new Date(checked).toISOString();
+   const record=localNewsFixture(1,{now:checked,published:checked});
+   const source=record.snapshot.sources.find(value=>value.count===1);
+   assert.ok(source,'the existing local fixture supplies its registered source');
+   const title='Bucuresti: programul de transport din scenariul controlat include toate statiile temporar inchise, rutele alternative, intervalele de circulatie si recomandarile pentru calatorii care traverseaza orasul in timpul lucrarilor de modernizare';
+   const sourceUrl='https://b365.ro/program-control-123450/';
+   const body='<rss version="2.0"><channel><title>B365</title><link>https://b365.ro/</link>'
+    +'<item><title>'+title+'</title><link>'+sourceUrl+'</link><pubDate>'
+    +new Date(checked).toUTCString()+'</pubDate></item></channel></rss>';
+   const parsed=parseLocalNews(body,source.sourceId,record.city,stamp,checked,{full:true});
+   assert.equal(parsed.articles.length,1,'the real parser accepts one controlled local publication');
+   assert.equal(parsed.articles[0].title,title,'the parser retains the complete controlled headline');
+   record.snapshot.articles=parsed.articles;
+   const revision=++updateRevision;
+   const localEpoch=epoch([],[record],{now:checked,id:String(revision),revision});
+   memory.epochs.set(localEpoch.epoch,localEpoch);memory.latest=localEpoch.epoch;
+   activeCards=[];activeNow=checked;activeStoryCount=1;lastNewsEpoch=null;
+   const selectedLocal=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'today',sourceScope:'all'});
+   assert.equal(selectedLocal.total,1,'the actual page service exposes the controlled local story');
+   return {title,sourceUrl};
+  },
   setLocalExpansion(enabled){
    assert.equal(typeof enabled,'boolean');
    localIds.splice(2,localIds.length-2,...(enabled?Array.from({length:8},(_,index)=>'bucharest:arcub:'+hash('https://arcub.ro/eveniment/controlled-agenda-'+(index+1)).slice(0,24)):[]));
@@ -424,7 +447,7 @@ async function newsFixture(){
   },
   photo(url){
    const reference=parseArticlePhotoReference(url.pathname+url.search),card=servedLocal.cards.find(value=>value.id===reference?.id);
-   return reference&&reference.cityId===city.id&&card?.id===localIds[2]&&card.kind==='event'
+   return reference&&card&&reference.cityId===city.id&&card.id===localIds[2]&&card.kind==='event'
     &&card.photoRevision===reference.revision&&card.photoRevision!==card.context?.documentHash?localPhotoPixels:null;
   },
   async response(url){
@@ -641,6 +664,41 @@ async function measureReader(call,fixture){
  measured.actionSpacing=await evaluate(call,'('+actionSpacingProbe.toString()+')()');return measured;
 }
 
+
+function localNewsHeadlineProbe(expected){
+ const card=document.querySelector('#discovery-cards > .info-card');
+ const heading=card?.querySelector('.card-content h3');
+ const range=document.createRange();
+ if(heading)range.selectNodeContents(heading);
+ return {
+  plainTitle:Boolean(heading&&heading.textContent===expected.title),
+  editorial:card?.classList.contains('editorial-card')??null,
+  sourceIntact:Boolean(card&&[...card.querySelectorAll('a[href]')].some(link=>link.href===expected.sourceUrl)),
+  lines:heading?new Set([...range.getClientRects()].filter(rect=>rect.width>0&&rect.height>0).map(rect=>rect.top.toFixed(2))).size:0,
+ };
+}
+async function verifyLocalNewsHeadline(call,origin,fixture){
+ try{
+  const expected=await fixture.activateLocalHeadline();
+  await call('Emulation.setDeviceMetricsOverride',{width:320,height:750,deviceScaleFactor:1,mobile:true,scale:1});
+  await call('Page.navigate',{url:origin+'/'});
+  await loaded(call);await selectControlledEdition(call,fixture);
+  await evaluate(call,'(()=>{window.scrollTo(0,0);return true;})()');
+  const measured=await evaluate(call,'('+readerProbe.toString()+')('+JSON.stringify(expectedReader(fixture))+')');
+  assert.equal(measured.storyCount,1,'one local publication is rendered in the news stream');
+  const title=measured.titles.find(value=>value.text===expected.title);
+  assert.ok(title,'the complete controlled local headline reaches the production DOM');
+  const renderer=await evaluate(call,'('+localNewsHeadlineProbe.toString()+')('+JSON.stringify(expected)+')');
+  assert.equal(renderer.plainTitle,true,'the local headline uses the real card-content renderer in discovery-cards');
+  assert.equal(renderer.editorial,false,'the regression covers the non-editorial local renderer');
+  assert.equal(renderer.sourceIntact,true,'the local publication retains its original source action');
+  assert.ok(renderer.lines>4,'the controlled headline exercises more than the former four-line limit');
+  assertFullTitle(title,'streamed local headline at 320px');
+  return {status:'LOCAL_NEWS_HEADLINE_PASS',viewport:320,title,renderer};
+ }finally{
+  fixture.updates.reset();
+ }
+}
 
 function localPhotosProbe(ids){
  const first=document.querySelector('#home-local-cards article[data-local-id="'+ids[0]+'"]'),failed=document.querySelector('#home-local-cards article[data-local-id="'+ids[1]+'"]');
@@ -2285,6 +2343,7 @@ async function run(){
     throw error;
    }
   }
+  const localNewsHeadline=await verifyLocalNewsHeadline(cdp,'http://'+HOST+':'+binding.port,fixture);
   const continuousLocal=await verifyInlineLocalFlow(cdp,'http://'+HOST+':'+binding.port,fixture,outputDir);
   const account=await verifyAccountSurfaces(cdp,'http://'+HOST+':'+binding.port,outputDir);
   const personalProfile=await verifyPersonalProfileFlow({call:cdp,origin:'http://'+HOST+':'+binding.port,
@@ -2295,7 +2354,7 @@ async function run(){
   const localePreference=await verifyLocalePreference({openIsolated:()=>openIsolatedChrome(port),
    origin:'http://'+HOST+':'+binding.port,fixture,personal});
   const result={version:'dlkt-info-offline-browser-smoke-3',status:'OFFLINE_BROWSER_PASS',
-   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',viewports:observations,knowledgeDistribution,audienceChoice,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,localizedLoading,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
+   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',viewports:observations,knowledgeDistribution,audienceChoice,localNewsHeadline,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,localizedLoading,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
    limitations:['News pages use the actual service over controlled corpus fixtures. The additional private phase uses synthetic account identities; no external publisher request, hosted authentication, payment or production runtime availability is tested.',
     'The three grouped publisher headlines and four reviewed-source originals reproduce observed metadata; source-check and publication dates are controlled fixtures.',
     'Local weather and CMTEB records are synthetic controlled fixtures validated by the actual city/source contracts, not live operator or forecast checks.',
