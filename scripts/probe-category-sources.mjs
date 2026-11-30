@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+import {lookup as dnsLookup} from 'node:dns';
+import {request as httpsRequest} from 'node:https';
+import {isIPv4} from 'node:net';
+import {Readable} from 'node:stream';
 import {XMLParser, XMLValidator} from 'fast-xml-parser';
 import {parseDocument, DomUtils} from 'htmlparser2';
 import {readNewsArticleMetadata, readPublisherNewsCandidates} from '../source/.build/src/iceo/news-discovery.js';
@@ -83,14 +87,182 @@ function timestamp(raw){
   const ms=explicit?Date.parse(raw):NaN;
   return {raw:clean(raw,100),explicitTimezone:explicit,iso:Number.isFinite(ms)?new Date(ms).toISOString():null};
 }
+
+// Exact Eurostat evidence pilot only. DNS validation runs inside the connection
+// lookup, not as a preflight followed by a second resolution. A fresh socket,
+// original hostname/SNI, normal certificate checks and the selected address
+// are retained together. No IPv6 or fallback address family in this pilot.
+const EUROSTAT_PROBE_URLS=new Set([
+ 'https://ec.europa.eu/robots.txt',
+ 'https://ec.europa.eu/eurostat/web/products-eurostat-news/w/edn-20260210-1',
+ 'https://ec.europa.eu/eurostat/help/copyright-notice',
+]);
+function publicProbeIpv4(address){
+ if(typeof address!=='string'||isIPv4(address)!==true)return false;
+ const [a,b,c]=address.split('.').map(Number);
+ return !(a===0||a===10||a===127||a>=224||
+  a===100&&b>=64&&b<=127||a===169&&b===254||a===172&&b>=16&&b<=31||
+  a===192&&(b===0&&(c===0||c===2)||b===88&&c===99||b===168)||
+  a===198&&(b===18||b===19||b===51&&c===100)||a===203&&b===0&&c===113);
+}
+function eurostatSocketLookup(signal,{resolve=dnsLookup,schedule=setTimeout,unschedule=clearTimeout}={}){
+ let pinned=null;
+ const lookup=(hostname,options,callback)=>{
+  let settled=false,timer=null;
+  const finish=(error,address)=>{
+   if(settled)return;settled=true;
+   if(timer!==null)unschedule(timer);
+   signal.removeEventListener('abort',abort);
+   if(error){callback(error);return;}
+   pinned=address;
+   if(options?.all)callback(null,[{address,family:4}]);else callback(null,address,4);
+  };
+  const abort=()=>finish(new Error('PROBE_DNS_ABORTED'));
+  if(hostname!=='ec.europa.eu'||options?.family!==4){queueMicrotask(()=>finish(new Error('PROBE_DNS_HOST')));return;}
+  if(signal.aborted){queueMicrotask(abort);return;}
+  signal.addEventListener('abort',abort,{once:true});
+  timer=schedule(()=>finish(new Error('PROBE_DNS_TIMEOUT')),3000);
+  try{
+   resolve(hostname,{family:4,all:true,verbatim:true},(error,answers)=>{
+    if(settled)return;
+    if(signal.aborted){abort();return;}
+    if(error){finish(new Error('PROBE_DNS_FAILED'));return;}
+    if(!Array.isArray(answers)||answers.length<1||answers.length>16||
+     answers.some(answer=>!answer||answer.family!==4||!publicProbeIpv4(answer.address))){
+     finish(new Error('PROBE_DNS_NONPUBLIC'));return;
+    }
+    finish(null,answers[0].address);
+   });
+  }catch{finish(new Error('PROBE_DNS_FAILED'));}
+ };
+ return Object.freeze({lookup,address:()=>pinned});
+}
+async function eurostatHttpsResponse(raw,options,{request=httpsRequest,resolve=dnsLookup,schedule=setTimeout,unschedule=clearTimeout}={}){
+ if(typeof raw!=='string'||!EUROSTAT_PROBE_URLS.has(raw))throw Error('PROBE_URL_NOT_ALLOWLISTED');
+ const url=new URL(raw),signal=options.signal;
+ if(signal.aborted)throw Error('PROBE_REQUEST_ABORTED');
+ const pin=eurostatSocketLookup(signal,{resolve,schedule,unschedule});
+ return await new Promise((accept,reject)=>{
+  const req=request(url,{
+   method:'GET',agent:false,family:4,autoSelectFamily:false,
+   lookup:pin.lookup,servername:url.hostname,rejectUnauthorized:true,maxHeaderSize:16_384,
+   signal,headers:{'User-Agent':USER_AGENT,Accept:options.headers.Accept,'Accept-Encoding':'identity'},
+  },response=>{
+   try{
+    if(response.socket?.authorized!==true||response.socket.remoteAddress!==pin.address()||!publicProbeIpv4(pin.address()))throw Error('PROBE_SOCKET_IDENTITY');
+    const encoding=response.headers['content-encoding'];
+    if(encoding!==undefined&&encoding!=='identity')throw Error('PROBE_CONTENT_ENCODING');
+    const status=response.statusCode;
+    if(!Number.isInteger(status)||status<200||status>599)throw Error('PROBE_HTTP_STATUS');
+    const headers=new Headers();
+    for(const [name,value] of Object.entries(response.headers)){
+     for(const item of Array.isArray(value)?value:[value])if(typeof item==='string')headers.append(name,item);
+    }
+    // Redirects and HTTP failures are returned to the existing fail-closed
+    // checks without retaining or following their response bodies.
+    const body=status===200?Readable.toWeb(response,{strategy:{highWaterMark:65_536,size:chunk=>chunk.byteLength}}):null;
+    if(body===null)response.destroy();
+    accept(new Response(body,{status,headers}));
+   }catch(error){response.destroy();reject(error);}
+  });
+  req.once('error',reject);
+  req.end();
+ });
+}
+async function verifyEurostatTransport(){
+ let cases=0;
+ const publicAnswer={address:'93.184.216.34',family:4};
+ const runLookup=(answers,{error=null,all=false,hostname='ec.europa.eu',family=4}={})=>{
+  const controller=new AbortController();let calls=0,parameters=null;
+  const pin=eurostatSocketLookup(controller.signal,{resolve:(host,options,done)=>{calls++;parameters={host,options};queueMicrotask(()=>done(error,answers));}});
+  return new Promise(resolve=>pin.lookup(hostname,{family,all},(failure,address,returnedFamily)=>resolve({pin,calls,parameters,failure,address,returnedFamily})));
+ };
+ const blocked=['0.1.2.3','10.0.0.1','100.64.0.1','100.127.255.254','127.0.0.1','169.254.169.254','172.16.0.1','172.31.255.254',
+  '192.0.0.9','192.0.2.1','192.88.99.1','192.168.1.1','198.18.0.1','198.19.255.254','198.51.100.1','203.0.113.1','224.0.0.1','239.1.1.1','240.0.0.1','255.255.255.255','127.000.0.1','::1','::ffff:127.0.0.1','not-an-address'];
+ for(const address of blocked){
+  const result=await runLookup([{address,family:4}]);
+  assert.match(result.failure?.message??'',/PROBE_DNS_NONPUBLIC/);assert.equal(result.pin.address(),null);cases++;
+ }
+ for(const answers of [[],null,[{...publicAnswer,family:6}],[publicAnswer,{address:'10.0.0.1',family:4}],Array(17).fill(publicAnswer)]){
+  const result=await runLookup(answers);assert.match(result.failure?.message??'',/PROBE_DNS_NONPUBLIC/);assert.equal(result.pin.address(),null);cases++;
+ }
+ const valid=await runLookup([publicAnswer,{address:'1.1.1.1',family:4}]);
+ assert.equal(valid.failure,null);assert.equal(valid.calls,1);assert.equal(valid.address,publicAnswer.address);assert.equal(valid.returnedFamily,4);assert.equal(valid.pin.address(),valid.address);
+ assert.deepEqual(valid.parameters,{host:'ec.europa.eu',options:{family:4,all:true,verbatim:true}});cases++;
+ const all=await runLookup([publicAnswer,{address:'1.1.1.1',family:4}],{all:true});
+ assert.deepEqual(all.address,[publicAnswer]);assert.equal(all.pin.address(),publicAnswer.address);cases++;
+ for(const changed of [{hostname:'127.0.0.1'},{hostname:'example.com'},{family:6}]){
+  const result=await runLookup([publicAnswer],changed);assert.match(result.failure?.message??'',/PROBE_DNS_HOST/);assert.equal(result.calls,0);cases++;
+ }
+ const failed=await runLookup(null,{error:new Error('fixture')});assert.match(failed.failure?.message??'',/PROBE_DNS_FAILED/);cases++;
+ for(const cause of ['timeout','abort']){
+  const controller=new AbortController();let fire,late,count=0,result;
+  const pin=eurostatSocketLookup(controller.signal,{resolve:(_host,_options,done)=>{late=done;},schedule:fn=>{fire=fn;return 1;},unschedule:()=>{}});
+  pin.lookup('ec.europa.eu',{family:4},error=>{count++;result=error;});
+  if(cause==='timeout')fire();else controller.abort();
+  late(null,[publicAnswer]);assert.equal(count,1);assert.match(result.message,cause==='timeout'?/PROBE_DNS_TIMEOUT/:/PROBE_DNS_ABORTED/);assert.equal(pin.address(),null);cases++;
+ }
+ {
+  const controller=new AbortController();controller.abort();let calls=0;
+  const pin=eurostatSocketLookup(controller.signal,{resolve:()=>{calls++;}});
+  const error=await new Promise(done=>pin.lookup('ec.europa.eu',{family:4},done));
+  assert.match(error.message,/PROBE_DNS_ABORTED/);assert.equal(calls,0);cases++;
+ }
+ // Exercise the actual request adapter and the lookup it hands to Node.
+ // This fake request never opens a socket; it invokes that same lookup and
+ // gives the response the address returned by the callback.
+ const adapter=async({url='https://ec.europa.eu/robots.txt',answers=[publicAnswer],remote=null,authorized=true,encoding,status=200}={})=>{
+  let requests=0,resolutions=0,seenOptions=null,seenUrl=null,lookupAddress=null;
+  const request=(target,options,onResponse)=>{
+   requests++;seenOptions=options;seenUrl=target.href;let onError;
+   return {once(name,callback){assert.equal(name,'error');onError=callback;return this;},end(){
+    options.lookup(target.hostname,{family:options.family},(error,address)=>{
+     if(error){onError(error);return;}
+     lookupAddress=address;
+     const stream=Readable.from([Buffer.from('User-agent: *\nDisallow: /private\n')]);
+     stream.socket={authorized,remoteAddress:remote??address};
+     stream.statusCode=status;stream.headers={'content-type':'text/plain',...(encoding?{'content-encoding':encoding}:{})};
+     if(status===302)stream.headers.location='https://127.0.0.1/private';
+     onResponse(stream);
+    });
+   }};
+  };
+  const value=await eurostatHttpsResponse(url,{signal:new AbortController().signal,headers:{Accept:'text/plain'}},{request,resolve:(_host,_options,done)=>{resolutions++;queueMicrotask(()=>done(null,answers));}});
+  return {value,requests,resolutions,seenOptions,seenUrl,lookupAddress};
+ };
+ const connected=await adapter();
+ assert.equal(connected.requests,1);assert.equal(connected.resolutions,1);assert.equal(connected.lookupAddress,publicAnswer.address);
+ assert.equal(connected.seenOptions.agent,false);assert.equal(connected.seenOptions.family,4);assert.equal(connected.seenOptions.autoSelectFamily,false);
+ assert.equal(connected.seenOptions.servername,'ec.europa.eu');assert.equal(connected.seenOptions.rejectUnauthorized,true);
+ assert.equal(connected.seenOptions.headers['Accept-Encoding'],'identity');assert.equal(await connected.value.text(),'User-agent: *\nDisallow: /private\n');cases++;
+ for(const patch of [{remote:'127.0.0.1'},{remote:'1.1.1.1'},{authorized:false}]){
+  await assert.rejects(adapter(patch),/PROBE_SOCKET_IDENTITY/);cases++;
+ }
+ await assert.rejects(adapter({answers:[{address:'127.0.0.1',family:4}]}),/PROBE_DNS_NONPUBLIC/);cases++;
+ await assert.rejects(adapter({encoding:'gzip'}),/PROBE_CONTENT_ENCODING/);cases++;
+ const redirect=await adapter({status:302});assert.equal(redirect.requests,1);assert.equal(redirect.value.status,302);assert.equal(redirect.value.headers.get('location'),'https://127.0.0.1/private');assert.equal(redirect.value.body,null);cases++;
+ for(const url of ['http://ec.europa.eu/robots.txt','https://ec.europa.eu@127.0.0.1/robots.txt','https://127.0.0.1/robots.txt','https://ec.europa.eu:444/robots.txt','https://ec.europa.eu/robots.txt?x=1','https://ec.europa.eu/unreviewed']){
+  let calls=0;
+  await assert.rejects(eurostatHttpsResponse(url,{signal:new AbortController().signal,headers:{Accept:'text/plain'}},{request:()=>{calls++;throw Error('UNEXPECTED_REQUEST');}}),/PROBE_URL_NOT_ALLOWLISTED/);
+  assert.equal(calls,0);cases++;
+ }
+ {
+  const controller=new AbortController();controller.abort();let calls=0;
+  await assert.rejects(eurostatHttpsResponse('https://ec.europa.eu/robots.txt',{signal:controller.signal,headers:{Accept:'text/plain'}},{request:()=>{calls++;throw Error('UNEXPECTED_REQUEST');}}),/PROBE_REQUEST_ABORTED/);
+  assert.equal(calls,0);cases++;
+ }
+ return {state:'passed',cases,networkRequests:0,mode:'exact-url-public-ipv4-pinned-tls'};
+}
+
 async function boundedGet(url,kind){
   if(attempts[kind]>=limits[kind]||Date.now()>=deadline)throw new Error('PROBE_RESOURCE_LIMIT');
   attempts[kind]++;
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),Math.min(10_000,deadline-Date.now()));
   let reader;
   try{
-    const response=await fetch(url,{redirect:'manual',credentials:'omit',cache:'no-store',signal:controller.signal,
-      headers:{'User-Agent':USER_AGENT,Accept:kind==='article'?'text/html, application/xhtml+xml':kind==='robots'?'text/plain':'application/rss+xml, application/xml, text/xml'}});
+    const requestOptions={redirect:'manual',credentials:'omit',cache:'no-store',signal:controller.signal,
+      headers:{'User-Agent':USER_AGENT,Accept:kind==='article'?'text/html, application/xhtml+xml':kind==='robots'?'text/plain':'application/rss+xml, application/xml, text/xml'}};
+    const response=probeGroup==='knowledge-eurostat-editorial'?await eurostatHttpsResponse(url,requestOptions):await fetch(url,requestOptions);
     const type=(response.headers.get('content-type')??'').split(';')[0].trim().toLowerCase();
     const base={url,status:response.status,contentType:type};
     if(response.status>=300&&response.status<400){
@@ -350,6 +522,7 @@ function verifyRobotsParsing(){
   return {state:'passed',cases:21};
 }
 const robotsParserChecks=verifyRobotsParsing();
+const transportChecks=probeGroup==='knowledge-eurostat-editorial'?await verifyEurostatTransport():null;
 if(probeGroup==='knowledge-editorial'||probeGroup==='knowledge-nsw-admission'||probeGroup==='knowledge-eurostat-editorial'){
   const [{knowledgeRightsCandidates},{validKnowledgeCard,knowledgeRightsForCard,knowledgeEditorialPayload},{knowledgeContentDigest}]=await Promise.all([
     import('../source/tests/fixtures/knowledge-rights-candidates.mjs'),
@@ -358,7 +531,7 @@ if(probeGroup==='knowledge-editorial'||probeGroup==='knowledge-nsw-admission'||p
   ]);
   const final=probeGroup==='knowledge-nsw-admission',eurostat=probeGroup==='knowledge-eurostat-editorial';
   const packet=final?JSON.parse(readFileSync(new URL('../docs/evidence/nsw-fuelcheck-admission-candidate-20261126.json',import.meta.url),'utf8')):eurostat?JSON.parse(readFileSync(new URL('../docs/evidence/eurostat-editorial-candidate-20261130.json',import.meta.url),'utf8')):null;
-  if(eurostat&&(packet?.kind!=='dlkt-editorial-laboratory-candidate-not-authorized'||packet.activationAllowed!==false||packet.syntheticReviewDates!==true||packet.card?.id!==SOURCES[0].id||packet.candidateDigest!=='f6293c52e1b18382aeabac9427f88dd98da7aed709fb3e5c1288d203d1bf6cc0'))throw Error('EUROSTAT_LAB_PACKET_INVALID');
+  if(eurostat&&(packet?.kind!=='dlkt-editorial-admission-candidate-not-authorized'||packet.activationAllowed!==false||packet.syntheticReviewDates!==false||packet.card?.id!==SOURCES[0].id||packet.candidateDigest!=='8f9b6f6a5e16a8480b5032dacef03e24119ca6e24a9f96ec10c65d442362c1b8'||packet.review?.wordingStatus!=='eligible'||packet.review.reviewedAt!==packet.card.reviewedAt||packet.review.confirmedAt!=='2026-11-30T15:19:55.000Z'||Date.parse(packet.card.reviewBy)-Date.parse(packet.card.reviewedAt)!==86400000))throw Error('EUROSTAT_REVIEWED_PACKET_INVALID');
   if(final&&(packet.kind!=='dlkt-editorial-admission-candidate-not-authorized'||packet.activationAllowed!==false||packet.card.id!==SOURCES[0].id||packet.candidateDigest!=='d4c1df98ae87865402292c04c46811d60eee7ed3bde9583f1e16cd243611110e'))throw Error('NSW_ADMISSION_PACKET_INVALID');
   const previous=eurostat?null:JSON.parse(readFileSync(new URL('../docs/evidence/knowledge-editorial-observation-20261126.json',import.meta.url),'utf8'));
   if(!eurostat&&(previous.kind!=='observed-evidence-not-approval'||previous.workflowRun!==45888933255||previous.commit!=='bad1a13a88cb2c132aaf72f6bd50d600559b6c53'||previous.activationAllowed!==false||!Array.isArray(previous.reports)||previous.reports.length!==2))throw Error('KNOWLEDGE_BASELINE_PROVENANCE_INVALID');
@@ -371,7 +544,7 @@ if(probeGroup==='knowledge-editorial'||probeGroup==='knowledge-nsw-admission'||p
       if(!rights)throw Error('KNOWLEDGE_PROBE_RIGHTS_BINDING_MISSING');
       const candidateDigest=knowledgeContentDigest(card),identity={id:card.id,revision:card.revision,digest:candidateDigest,payload:knowledgeEditorialPayload(card),sourceUrl:card.source.url,policyUrl:rights.policyUrl,reviewedAt:card.reviewedAt,publishAt:card.publishAt,reviewBy:card.reviewBy};
       if(final&&(candidateDigest!==packet.candidateDigest||card.reviewedAt!==packet.review.reviewedAt||rights.credit!==packet.rights.credit||rights.policyUrl!==packet.rights.policyUrl||rights.licenseUrl!==packet.rights.licenseUrl))throw Error('NSW_FINAL_DIGEST_OR_RIGHTS_MISMATCH');
-      if(eurostat&&(candidateDigest!==packet.candidateDigest||rights.credit!==packet.rights.credit||rights.policyUrl!==packet.rights.policyUrl||rights.licenseUrl!==packet.rights.licenseUrl))throw Error('EUROSTAT_LAB_DIGEST_OR_RIGHTS_MISMATCH');
+      if(eurostat&&(candidateDigest!==packet.candidateDigest||rights.credit!==packet.rights.credit||rights.policyUrl!==packet.rights.policyUrl||rights.licenseUrl!==packet.rights.licenseUrl))throw Error('EUROSTAT_REVIEWED_DIGEST_OR_RIGHTS_MISMATCH');
       const observation=await observeKnowledgeEvidence({id:card.id,revision:card.revision,sourceUrl:card.source.url,policyUrl:rights.policyUrl,candidateDigest,get:boundedGet,parseRobots:robotsPolicy,decideRobots:robotsDecision,clock:Date.now});
       const prior=previous?.reports.filter(item=>item.id===card.id)??[];
       if(!eurostat&&prior.length!==1)throw Error('KNOWLEDGE_BASELINE_IDENTITY_INVALID');
@@ -381,6 +554,23 @@ if(probeGroup==='knowledge-editorial'||probeGroup==='knowledge-nsw-admission'||p
       const claimEvidence=assessKnowledgeClaimEvidence(identity,observation);
       // Compare documents across distinct payload digests, never re-label the lab receipt.
       let reviewedDocumentContinuity=null;
+      if(eurostat){
+        const prior=packet.priorObservation,reviewed=prior?.receipt,stamp=Date.parse(card.reviewedAt),observed=Date.parse(observation.observedAt);
+        // Dynamic outer-page tokens may change. Bind the complete normalized
+        // editorial containers, exact anchors and robots bytes instead.
+        const fingerprints=r=>[r?.robots?.bodySha256,r?.source?.mainSha256,r?.terms?.mainSha256];
+        const expected=fingerprints(reviewed),actual=fingerprints(observation);
+        const valid=prior?.commit==='f3316f7a2915c3f5a70cabd94e413450f037a1a4'&&prior.workflowRun===46445482472&&prior.workflowJob===141941632545&&
+          reviewed?.id===card.id&&reviewed.candidateDigest===packet.priorLabDigest&&packet.priorLabDigest==='f6293c52e1b18382aeabac9427f88dd98da7aed709fb3e5c1288d203d1bf6cc0'&&
+          reviewed.activationAllowed===false&&reviewed.claimEvidence?.state==='evidence-ready-for-independent-review'&&
+          reviewed.sourceUrl===identity.sourceUrl&&reviewed.policyUrl===identity.policyUrl&&
+          Date.parse(reviewed.observedAt)<=stamp&&stamp-Date.parse(reviewed.observedAt)<86400000&&
+          observed>=Date.parse(packet.review.confirmedAt)&&Date.now()-observed<86400000&&Date.now()<Date.parse(card.reviewBy)&&
+          claimEvidence.state==='evidence-ready-for-independent-review'&&expected.every(h=>typeof h==='string'&&/^[a-f0-9]{64}$/u.test(h))&&
+          JSON.stringify(expected)===JSON.stringify(actual);
+        reviewedDocumentContinuity={state:valid?'unchanged-reviewed-editorial-containers':'held',reviewedLabDigest:packet.priorLabDigest,finalCandidateDigest:candidateDigest,activationAllowed:false,
+          comparisonScope:'complete-normalized-editorial-containers-and-robots-bytes',rawDocumentHashesRetained:true};
+      }
       if(final){
         const reviewed=packet.priorObservation.receipt,old=prior[0],stamp=Date.parse(card.reviewedAt),observed=Date.parse(observation.observedAt);
         const fingerprints=r=>[r.robots?.bodySha256,r.source?.bodySha256,r.source?.mainSha256,r.terms?.bodySha256,r.terms?.mainSha256];
@@ -396,9 +586,9 @@ if(probeGroup==='knowledge-editorial'||probeGroup==='knowledge-nsw-admission'||p
     }catch(error){reports.push({id:source.id,state:'held',activationAllowed:false,reason:clean(error instanceof Error?error.message:'unknown',100)});}
   }
   const collection=assessKnowledgeProbeOutcome(reports,SOURCES.map(source=>source.id));
-  const continuity=!final||reports.every(report=>report.reviewedDocumentContinuity?.state==='unchanged-from-reviewed-documents');
-  const outcome={...collection,state:collection.complete&&continuity?collection.state:'held',complete:collection.complete&&continuity,...(final?{continuityState:continuity?'unchanged-from-reviewed-documents':'held'}:{})};
-  console.log('DLKT_KNOWLEDGE_EVIDENCE '+JSON.stringify({probe:configuration.id,commit:process.env.GITHUB_SHA??null,startedAt:new Date(startedAt).toISOString(),finishedAt:new Date().toISOString(),attempts,limits,robotsParserChecks,...outcome,reports,boundary:'Read-only evidence and fixed-baseline comparison only; no semantic, translation, licence or publication approval.'}));
+  const continuity=eurostat?reports.every(report=>report.reviewedDocumentContinuity?.state==='unchanged-reviewed-editorial-containers'):!final||reports.every(report=>report.reviewedDocumentContinuity?.state==='unchanged-from-reviewed-documents');
+  const outcome={...collection,state:collection.complete&&continuity?collection.state:'held',complete:collection.complete&&continuity,...(final||eurostat?{continuityState:continuity?(eurostat?'unchanged-reviewed-editorial-containers':'unchanged-from-reviewed-documents'):'held'}:{})};
+  console.log('DLKT_KNOWLEDGE_EVIDENCE '+JSON.stringify({probe:configuration.id,commit:process.env.GITHUB_SHA??null,startedAt:new Date(startedAt).toISOString(),finishedAt:new Date().toISOString(),attempts,limits,robotsParserChecks,...(transportChecks?{transportChecks}:{}),...outcome,reports,boundary:'Read-only evidence and fixed-baseline comparison only; no semantic, translation, licence or publication approval.'}));
   if(!outcome.complete)process.exitCode=1;
 }else{
 const reports=[];
