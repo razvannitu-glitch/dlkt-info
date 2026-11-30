@@ -82,7 +82,7 @@ test('reviewed cross-border cards retain their real geographic origin in the glo
  for(const language of ['en','ro','it']){
   const node=renderer(language)(card,'global'),all=descendants(node);
   assert.equal(node.dataset.knowledgeScope,'global');
-  assert.equal(all.find(item=>item.className==='knowledge-topic').textContent,card.geography.label[language]);
+  assert.equal(all.find(item=>item.className==='knowledge-topic').textContent,card.geography?.label[language]??{en:'General knowledge',ro:'Fapt general',it:'Conoscenza generale'}[language]);
   assert.equal(all.find(item=>item.tagName==='a').href,card.source.url);
   assert.equal(all.find(item=>item.tagName==='time').dateTime,card.reviewedAt);
  }
@@ -100,7 +100,7 @@ test('licensed laboratory and release-candidate cards render exact credits and s
    const links=all.filter(item=>item.tagName==='a');
    assert.deepEqual(links.map(item=>item.href),[rights.licenseUrl,rights.policyUrl,card.source.url]);
    assert.ok(links.every(item=>item.target==='_blank'&&item.rel==='noopener noreferrer'));
-   assert.equal(all.find(item=>item.className==='knowledge-topic').textContent,card.geography.label[language]);
+   assert.equal(all.find(item=>item.className==='knowledge-topic').textContent,card.geography?.label[language]??{en:'General knowledge',ro:'Fapt general',it:'Conoscenza generale'}[language]);
    assert.equal(all.find(item=>item.tagName==='time').dateTime,card.reviewedAt);
    assert.equal(all.some(item=>item.tagName==='img'),false);
   }
@@ -110,4 +110,18 @@ test('licensed laboratory and release-candidate cards render exact credits and s
 test('the renderer refuses mismatched rights bindings rather than silently dropping their credit',()=>{
  const card=structuredClone(knowledgeRightsCandidates[0]);card.source.publisher='Unverified publisher';
  assert.throws(()=>renderer('en')(card,'global'),/KNOWLEDGE_RIGHTS_BINDING_INVALID/);
+});
+
+test('admitted Eurostat renders its original date, corrected limits and complete text-only attribution in every reviewed language',()=>{
+ const card=KNOWLEDGE_CARDS.find(item=>item.id==='dlkt-research-eurostat-ai-education');assert.ok(card);
+ const originalDates={en:'10 February 2026',ro:'10 februarie 2026',it:'10 febbraio 2026'};
+ for(const language of ['en','ro','it']){
+  const all=descendants(renderer(language)(card,'global'));
+  const explanation=all.find(node=>node.className==='knowledge-explanation');
+  assert.equal(explanation.textContent,card.copy[language].explanation);assert.ok(explanation.textContent.includes(originalDates[language]));
+  assert.ok(all.some(node=>node.tagName==='p'&&node.textContent===card.copy[language].connection));
+  const provenance=all.find(node=>node.className==='knowledge-provenance');
+  assert.ok(provenance.children.some(node=>node.textContent.includes('Eurostat is not responsible for this adaptation.')));
+  assert.equal(all.some(node=>node.tagName==='img'||node.dataset?.knowledgeShare),false);
+ }
 });

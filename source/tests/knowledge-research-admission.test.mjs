@@ -24,6 +24,9 @@ const candidate={
  reviewedAt:'2026-11-30T00:00:00.000Z',reviewBy:'2026-12-30T00:00:00.000Z'
 };
 const now=Date.parse('2026-12-01T00:00:00.000Z');
+const pilotId='dlkt-research-eurostat-ai-education';
+const legacyCards=KNOWLEDGE_CARDS.filter(card=>card.id!==pilotId);
+const legacyApprovals=KNOWLEDGE_EDITORIAL_APPROVALS.filter(approval=>approval.id!==pilotId);
 const sha=value=>createHash('sha256').update(value,'utf8').digest('hex');
 test('an exact international research source can be validated without fabricated geography',()=>{
  assert.equal(safeKnowledgeSource(candidate.source.url),true);
@@ -77,9 +80,9 @@ test('reviewing the source is not approval of any wording, translation or revisi
  assert.throws(()=>validateKnowledgeCatalog([candidate]),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
 });
 test('existing catalogue and exact prior approval remain intact',()=>{
- assert.equal(KNOWLEDGE_CARDS.length,26);
- assert.equal(validateKnowledgeCatalog(KNOWLEDGE_CARDS).length,26);
- assert.deepEqual(KNOWLEDGE_EDITORIAL_APPROVALS.map(a=>[a.id,a.revision,a.digest]),[['dlkt-elsewhere-nsw-fuelcheck',1,'d4c1df98ae87865402292c04c46811d60eee7ed3bde9583f1e16cd243611110e']]);
+ assert.equal(KNOWLEDGE_CARDS.length,27);
+ assert.equal(validateKnowledgeCatalog(KNOWLEDGE_CARDS).length,27);
+ assert.deepEqual(legacyApprovals.map(a=>[a.id,a.revision,a.digest]),[['dlkt-elsewhere-nsw-fuelcheck',1,'d4c1df98ae87865402292c04c46811d60eee7ed3bde9583f1e16cd243611110e']]);
  for(const approval of KNOWLEDGE_EDITORIAL_APPROVALS){
   const card=KNOWLEDGE_CARDS.find(c=>c.id===approval.id);
   assert.ok(card);
@@ -130,8 +133,8 @@ test('Eurostat item remains blocked in feed and standalone distribution until ex
  assert.throws(()=>selectInlineKnowledge([eurostat],{countryCode:'RO',cityId:null,timeZone:'UTC'},now,'eurostat-lab'),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
  assert.equal(knowledgeShareEligible(eurostat),false);
  assert.equal(await resolveKnowledgeShare({id:eurostat.id,revision:1,language:'en',digest},now),null);
- assert.equal(KNOWLEDGE_CARDS.some(c=>c.id===eurostat.id),false);
- assert.equal(KNOWLEDGE_CARDS.length,26);
+ assert.notDeepEqual(KNOWLEDGE_CARDS.find(c=>c.id===eurostat.id),eurostat,'synthetic wording and dates never become the reviewed edition');
+ assert.equal(KNOWLEDGE_CARDS.length,27);
 });
 
 // Offline source-only release rehearsal. Synthetic approval is confined to
@@ -148,8 +151,19 @@ test('source-only release rehearsal: exact admission and atomic withdrawal prese
   assert.equal(text.split(anchor).length,2,'compiled fixture anchor: '+anchor);
   return text.replace(anchor,replacement);
  };
- const taxonomy=replaceOnce(knowledge,"'./news-taxonomy.js'",JSON.stringify(new URL('news-taxonomy.js',compiled).href));
- const localCatalogue=replaceOnce(catalogue,"'./knowledge.js'","'./knowledge.mjs'");
+ // Rehearse the historical 26-card baseline with the actual compiled runtime.
+ // Only immutable input registries are replaced; all admission, API, reader
+ // and withdrawal functions below remain the compiled candidate functions.
+ const replaceRegistry=(text,start,end,values)=>{
+  assert.equal(text.split(start).length,2,'single registry start');
+  const from=text.indexOf(start)+start.length,to=text.indexOf(end,from);
+  assert.ok(to>=from,'registry end');
+  return text.slice(0,from)+'\n'+values+text.slice(to);
+ };
+ const baselineKnowledge=replaceRegistry(knowledge,'export const KNOWLEDGE_EDITORIAL_APPROVALS = Object.freeze([','\n]);',legacyApprovals.map(a=>' Object.freeze('+JSON.stringify(a)+'),').join('\n'));
+ const baselineCatalogue=replaceRegistry(catalogue,'const reviewed = [','\n];',JSON.stringify(legacyCards).slice(1,-1));
+ const taxonomy=replaceOnce(baselineKnowledge,"'./news-taxonomy.js'",JSON.stringify(new URL('news-taxonomy.js',compiled).href));
+ const localCatalogue=replaceOnce(baselineCatalogue,"'./knowledge.js'","'./knowledge.mjs'");
  const localStream=replaceOnce(stream,"'./knowledge.js'","'./knowledge.mjs'");
  const payload=knowledgeEditorialPayload(eurostat);
  const decision={id:eurostat.id,revision:eurostat.revision,payload,digest:sha(payload)};
@@ -174,7 +188,7 @@ test('source-only release rehearsal: exact admission and atomic withdrawal prese
  const read=async version=>(await version.loadCatalogue()).KNOWLEDGE_CARDS;
  const baseline=await read(before),active=await read(enabled),restored=await read(withdrawn);
  assert.equal(baseline.length,26);
- assert.deepEqual(baseline,KNOWLEDGE_CARDS);
+ assert.deepEqual(baseline,legacyCards);
  assert.equal(active.length,27);
  assert.deepEqual(active.filter(c=>c.id!==eurostat.id),baseline);
  assert.deepEqual(restored,baseline);
@@ -221,8 +235,8 @@ test('source-only release rehearsal: exact admission and atomic withdrawal prese
  const headResponse=await request(beforeApi,null,'HEAD');
  assert.equal(headResponse.statusCode,200);assert.equal(headResponse.body,'');
  assert.equal(headResponse.headers[RESEARCH_ADMISSION_HEADER],'v1');
- assert.deepEqual(enabled.boundary.KNOWLEDGE_EDITORIAL_APPROVALS.filter(a=>a.id!==eurostat.id),KNOWLEDGE_EDITORIAL_APPROVALS);
- assert.deepEqual(withdrawn.boundary.KNOWLEDGE_EDITORIAL_APPROVALS,KNOWLEDGE_EDITORIAL_APPROVALS);
+ assert.deepEqual(enabled.boundary.KNOWLEDGE_EDITORIAL_APPROVALS.filter(a=>a.id!==eurostat.id),legacyApprovals);
+ assert.deepEqual(withdrawn.boundary.KNOWLEDGE_EDITORIAL_APPROVALS,legacyApprovals);
  assert.equal(active.filter(c=>c.id===eurostat.id).length,1);
  assert.equal(enabled.boundary.matchesKnowledgeEditorialApproval(active.find(c=>c.id===eurostat.id),decision),true);
  await assert.rejects(partial.loadCatalogue(),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
@@ -250,7 +264,7 @@ test('source-only release rehearsal: exact admission and atomic withdrawal prese
  assert.deepEqual(enabled.boundary.selectKnowledgeCards([eurostat],'all',expiry,'expiry'),[]);
  assert.equal(knowledgeShareEligible(eurostat),false);
  assert.equal(await resolveKnowledgeShare({id:eurostat.id,revision:eurostat.revision,digest:decision.digest,language:'en'},now),null);
- assert.deepEqual(KNOWLEDGE_EDITORIAL_APPROVALS,withdrawn.boundary.KNOWLEDGE_EDITORIAL_APPROVALS);
+ assert.deepEqual(legacyApprovals,withdrawn.boundary.KNOWLEDGE_EDITORIAL_APPROVALS);
 });
 
 test('research acknowledgement is exact-item, time-bounded and preserves legacy eligibility',()=>{
@@ -258,7 +272,7 @@ test('research acknowledgement is exact-item, time-bounded and preserves legacy 
  const euro=approval(eurostat),oecd=approval(candidate),both=[euro,oecd];
  const current=researchAdmissionHeader([eurostat,candidate],now,both);
  assert.equal(current,['v1',...[euro.digest,oecd.digest].sort()].join('.'));
- assert.equal(researchAdmissionHeader(KNOWLEDGE_CARDS,now),EMPTY_RESEARCH_ADMISSIONS);
+ assert.equal(researchAdmissionHeader(legacyCards,now),EMPTY_RESEARCH_ADMISSIONS);
  assert.equal(researchAdmissionHeader([eurostat],now),EMPTY_RESEARCH_ADMISSIONS);
  assert.equal(researchAdmissionHeader([eurostat],now,[{...euro,payload:euro.payload+' '}]),EMPTY_RESEARCH_ADMISSIONS);
  assert.equal(researchAdmissionHeader([eurostat,eurostat],now,[euro]),EMPTY_RESEARCH_ADMISSIONS);
@@ -283,7 +297,8 @@ test('research acknowledgement is exact-item, time-bounded and preserves legacy 
  assert.equal(readResearchAdmissionLease(current,null,1000,61000),null);
  assert.equal(readResearchAdmissionLease(current,null,1000,999),null);
  assert.equal(readResearchAdmissionLease(current,null,NaN,2000),null);
- assert.ok(KNOWLEDGE_CARDS.every(card=>researchKnowledgeVisible(card,null,2000)));
+ assert.ok(legacyCards.every(card=>researchKnowledgeVisible(card,null,2000)));
+ assert.equal(researchKnowledgeVisible(KNOWLEDGE_CARDS.find(card=>card.id===pilotId),null,2000),false);
 });
 test('browser reuses the existing refresh, filters both lanes and clears a research lease on failure or page suspension',()=>{
  const js=readFileSync(new URL('../.build/src/iceo/browser.js',import.meta.url),'utf8');
