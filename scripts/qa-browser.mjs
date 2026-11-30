@@ -195,6 +195,8 @@ async function reloadDocument(call){
   if(current&&current.timeOrigin!==prior.timeOrigin&&current.ready==='complete'){
    assert.equal(current.navigation,'reload','observe the actual new reload document');
    assert.equal(current.href,prior.href,'reload keeps the selected-locale URL');
+   // The shipped reload guard owns the first two post-pageshow frames.
+   await evaluate(call,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
    return;
   }
   await pause(100);
@@ -1866,7 +1868,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
    const possible=Math.min(box.width,innerWidth)*Math.min(box.height,innerHeight);
    const visible=Math.max(0,Math.min(box.right,innerWidth)-Math.max(box.left,0))*Math.max(0,Math.min(box.bottom,innerHeight)-Math.max(box.top,0));
    return {id:card.dataset.knowledgeId,rendered:card.getClientRects().length>0&&style.visibility!=='hidden'&&style.display!=='none',
-    width:box.width,height:box.height,left:box.left,right:box.right,fraction:possible>0?visible/possible:0};
+    width:box.width,height:box.height,left:box.left,right:box.right,top:box.top,bottom:box.bottom,fraction:possible>0?visible/possible:0};
   });
   return {locale:document.documentElement.lang,direction:document.documentElement.dir,
    period:document.querySelector('#home-news-period')?.value,independent,
@@ -1989,7 +1991,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   await pause(100);
   const exposed=await read();
   assert.equal(exposed.independent[0].id,independentId);
-  assert.ok(exposed.independent[0].fraction>=0.5,'the independent card is actually exposed in the viewport');
+  assert.ok(exposed.independent[0].fraction>=0.5,'the independent card is actually exposed in the viewport: '+JSON.stringify(exposed.independent));
   let qualified=null;
   for(let attempt=0;attempt<50;attempt++){
    qualified=await read();
