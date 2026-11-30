@@ -15,12 +15,12 @@ const now=Date.parse('2026-11-22T12:00:00.000Z'),checkedAt=new Date(now).toISOSt
 const originalTitle='Bucuresti: Metrorex publica programul magistralei 6';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function freeze(value){if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value);}return value;}
-function localFixture(){
+function localFixture(temperatures=Array.from({length:7},()=>7)){
  const source=CITY_NEWS_FEEDS.find(feed=>feed.id==='bucharest-b365');
  const xml='<rss><channel><title>B365</title><link>https://b365.ro/</link><item><title>'+originalTitle+'</title><link>https://b365.ro/ticker-language-control-123456/</link><pubDate>'+new Date(now-3600000).toUTCString()+'</pubDate></item></channel></rss>';
  const parsed=parseLocalNews(xml,source.id,city,checkedAt,now);assert.equal(parsed.rejected,0);assert.equal(parsed.articles.length,1);
  const start=Math.ceil(now/3600000)*3600000;
- const payload={type:'Feature',geometry:{coordinates:[city.lon,city.lat]},properties:{meta:{updated_at:checkedAt,units:{air_temperature:'celsius',wind_speed:'m/s',precipitation_amount:'mm'}},timeseries:Array.from({length:7},(_,index)=>({time:new Date(start+index*3600000).toISOString(),data:{instant:{details:{air_temperature:7,wind_speed:1}},next_1_hours:{details:{precipitation_amount:0}}}}))}};
+ const payload={type:'Feature',geometry:{coordinates:[city.lon,city.lat]},properties:{meta:{updated_at:checkedAt,units:{air_temperature:'celsius',wind_speed:'m/s',precipitation_amount:'mm'}},timeseries:Array.from({length:7},(_,index)=>({time:new Date(start+index*3600000).toISOString(),data:{instant:{details:{air_temperature:temperatures[index],wind_speed:1}},next_1_hours:{details:{precipitation_amount:0}}}}))}};
  const forecast=weatherCard(payload,city,checkedAt,now);
  const snapshot=freeze({version:'dlkt-local-1',city,checkedAt,state:'partial',weatherState:'ready',transportState:'not-covered',
   cards:[forecast,...parsed.articles.map(article=>newsCard(article,city))],
@@ -175,4 +175,26 @@ test('expired utility controls transfer focus before hiding and never take it fr
   assert.equal(h.requests.length,1,'expiry rendering does not start another acquisition');
   assert.deepEqual(h.writes,[]);assert.equal(JSON.stringify(local),before);
  });
+});
+
+test('negative forecast and currency stay grouped while language changes only their presentation',async t=>{
+ const h=await harness(t),local=localFixture([-4.8,-3.8,-4.1,-4.2,-4.4,-4.5,-4]),before=JSON.stringify(local);
+ h.selectLocal(local);
+ const weather=h.ids.get('glance-weather-quick'),forex=h.ids.get('glance-forex-quick');
+ const temperatures=()=>weather.querySelectorAll('.glance-temperature').map(node=>node.textContent);
+ assert.deepEqual(temperatures(),['−4,8\u00a0°C','−3,8\u00a0°C']);
+ assert.equal(h.ids.get('glance-weather-value').textContent,'−4,8\u00a0°C … −3,8\u00a0°C');
+ assert.equal(weather.querySelector('.glance-range-end').textContent,' … −3,8\u00a0°C');
+ assert.equal(forex.querySelector('.glance-currency').textContent,'5,2\u00a0RON');
+ assert.match(weather.getAttribute('aria-label'),/^Vreme −4,8\u00a0°C … −3,8\u00a0°C · Forecast/u);
+ assert.equal(h.ids.get('glance-date').textContent,'Duminică, 22 noiembrie 2026');
+ h.language('en');await tick();
+ assert.deepEqual(temperatures(),['−4.8\u00a0°C','−3.8\u00a0°C']);
+ assert.equal(h.ids.get('glance-weather-value').textContent,'−4.8\u00a0°C … −3.8\u00a0°C');
+ assert.equal(forex.querySelector('.glance-currency').textContent,'5.2\u00a0RON');
+ h.language('ro');await tick();
+ assert.deepEqual(temperatures(),['−4,8\u00a0°C','−3,8\u00a0°C']);
+ assert.equal(h.ids.get('glance-date').dateTime,'2026-11-22');
+ assert.equal(h.requests.length,1,'locale changes never renew weather or forex evidence');
+ assert.deepEqual(h.writes,[]);assert.equal(JSON.stringify(local),before);
 });

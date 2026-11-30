@@ -87,6 +87,7 @@ const SECTIONS:Readonly<Record<string,NewsCategoryId>>=Object.freeze({
 // Exact observed publisher sections; these labels do not classify URL paths or article keywords.
 const PUBLISHER_SECTION_LABELS:Readonly<Record<string,NewsCategoryId>>=Object.freeze({
  'fotbal-intern':'15000000','liga-1':'15000000',superliga:'15000000',
+ 'alte-sporturi':'15000000',handbal:'15000000',
 });
 function sectionCategory(url:URL):NewsCategoryId|null {
  // A place/country and words inside an article slug are not publisher subject metadata.

@@ -18,7 +18,7 @@ import { NewsMasonry } from './news-masonry.js';
 import { knowledgeCardNode, independentKnowledgeHeading } from './knowledge-browser.js';
 import { KNOWLEDGE_CARDS } from './knowledge-catalog.js';
 import { selectInlineKnowledge, isInlineKnowledgeCurrent, appendEligibleKnowledge, selectIndependentKnowledge, interleaveKnowledge, readKnowledgeSeen, writeKnowledgeSeen } from './knowledge-stream.js';
-import { nextKnowledgeBoundary, RESEARCH_ADMISSION_HEADER, readResearchAdmissionLease, researchKnowledgeVisible } from './knowledge.js';
+import { nextKnowledgeBoundary } from './knowledge.js';
 import { observeKnowledgeExposure, KNOWLEDGE_EXPOSURE_LIMIT } from './knowledge-exposure.js';
 import { currentNewsDayWindow, newsPublishedInDay } from './news-day.js';
 import { NewsReadingState } from './news-reading-state.js';
@@ -95,8 +95,6 @@ let homeDayWindow = null;
 let newsSourceScope = 'all';
 let newsInteractionKey = '', newsInteractionRevision = 0;
 const inlineKnowledgeSeen = readKnowledgeSeen();
-let researchAdmission = null;
-let researchVisibilityGeneration = 0;
 let inlineKnowledgeContext = '';
 let inlineKnowledgeSelection = [];
 let independentKnowledgeContext = '';
@@ -1035,18 +1033,12 @@ async function load(automatic = false, acceptUpdates = !automatic) {
     renderDiscovery();
     if (savedView && !automatic)
         savedCards();
-    const researchStarted = performance.now(), researchGeneration = researchVisibilityGeneration;
-    const acceptResearch = (response) => {
-        researchAdmission = document.visibilityState === 'visible' && researchGeneration === researchVisibilityGeneration
-            ? readResearchAdmissionLease(response.headers.get(RESEARCH_ADMISSION_HEADER), response.headers.get('Age'), researchStarted, performance.now()) : null;
-    };
     try {
         const headers = { Accept: 'application/json' };
         if (publicEtag && snapshot)
             headers['If-None-Match'] = publicEtag;
         const response = await fetch('/api/iceo', { credentials: 'omit', cache: 'no-cache', headers, signal: AbortSignal.timeout(45000) });
         if (response.status === 304 && snapshot) {
-            acceptResearch(response);
             lastLoadFailed = false;
             lastLoadRegressed = false;
             publicRefreshFailures = 0;
@@ -1062,7 +1054,6 @@ async function load(automatic = false, acceptUpdates = !automatic) {
         const progress = snapshotProgress.accept(value, Date.now());
         if (progress !== 'accepted')
             throw new Error(progress === 'regressed' ? 'SNAPSHOT_REGRESSED' : 'SNAPSHOT_INVALID');
-        acceptResearch(response);
         snapshot = value;
         const etag = response.headers.get('etag');
         publicEtag = etag && /^"[a-f0-9]{64}"$/u.test(etag) ? etag : null;
@@ -1078,7 +1069,6 @@ async function load(automatic = false, acceptUpdates = !automatic) {
         renderHealth();
     }
     catch (error) {
-        researchAdmission = null;
         publicRefreshFailures = Math.min(2, publicRefreshFailures + 1);
         if (error instanceof Error && error.message === 'SNAPSHOT_REGRESSED' && snapshot) {
             lastLoadRegressed = true;
@@ -1308,13 +1298,9 @@ function renderDiscovery() {
     const discoveryDelay = nextDailyEditionDelay(today, now), returnDelay = checkpoint ? nextReturnDelay(snapshot, selectReturnBrief(checkpoint, null, now, false).topics, now) : null;
     const localBoundaries = [local.expiresAt, reading.expiresAt, homeDayWindow ? Date.parse(homeDayWindow.end) : null, server.page ? Date.parse(server.page.expiresAt) : null].filter((time) => time !== null && time > now);
     const localDelay = localBoundaries.length ? Math.max(25, Math.min(...localBoundaries) - now + 25) : null;
-    const researchClock = performance.now();
-    const knowledgeVisible = (card) => researchKnowledgeVisible(card, researchAdmission, researchClock);
-    const availableKnowledge = KNOWLEDGE_CARDS.filter(knowledgeVisible);
-    const researchDelay = researchAdmission !== null && researchAdmission.expiresAt > researchClock ? Math.max(25, researchAdmission.expiresAt - researchClock + 25) : null;
-    const knowledgeBoundary = nextKnowledgeBoundary(availableKnowledge, now, server.page?.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const knowledgeBoundary = nextKnowledgeBoundary(KNOWLEDGE_CARDS, now, server.page?.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
     const knowledgeDelay = knowledgeBoundary === null ? null : Math.max(25, knowledgeBoundary - now + 25);
-    const delays = [discoveryDelay, returnDelay, localDelay, knowledgeDelay, researchDelay, following.nextDelay(now)].filter((n) => n !== null);
+    const delays = [discoveryDelay, returnDelay, localDelay, knowledgeDelay, following.nextDelay(now)].filter((n) => n !== null);
     if (delays.length && document.visibilityState === 'visible')
         discoveryExpiry = setTimeout(renderDiscovery, Math.min(...delays));
     host.replaceChildren();
@@ -1378,7 +1364,7 @@ function renderDiscovery() {
         independentKnowledgeContext = independentKey;
         independentKnowledgeSelection = [];
     }
-    const independentCatalog = availableKnowledge.filter(card => (newsFilter === 'all' || card.category === newsFilter) &&
+    const independentCatalog = KNOWLEDGE_CARDS.filter(card => (newsFilter === 'all' || card.category === newsFilter) &&
         (card.publishAt === undefined || !newsPublishedInDay(card.publishAt, independentDay)));
     independentKnowledgeSelection = selectIndependentKnowledge(independentCatalog, independentContext, now, 'discovery:' + String(independentDay?.date ?? ''), inlineKnowledgeSeen, independentKnowledgeSelection);
     const independentIds = new Set(independentKnowledgeSelection.map(item => item.card.id));
@@ -1387,8 +1373,8 @@ function renderDiscovery() {
     // knowledge from the selected calendar day may join the Today edition.
     const knowledgeDay = inlinePage?.period === 'today' ? inlinePage.day : null;
     const inlineCatalog = (inlinePage?.period === 'today'
-        ? (knowledgeDay === null ? [] : availableKnowledge.filter(card => card.publishAt !== undefined && newsPublishedInDay(card.publishAt, knowledgeDay)))
-        : availableKnowledge).filter(card => !independentIds.has(card.id));
+        ? (knowledgeDay === null ? [] : KNOWLEDGE_CARDS.filter(card => card.publishAt !== undefined && newsPublishedInDay(card.publishAt, knowledgeDay)))
+        : KNOWLEDGE_CARDS).filter(card => !independentIds.has(card.id));
     const inlineContext = inlinePage ? JSON.stringify([inlinePage.language, inlinePage.sourceScope ?? 'edition', inlinePage.cityId, inlinePage.countryCode, inlinePage.filter, inlinePage.period, inlinePage.day?.date ?? null, inlinePage.day?.timeZone ?? null]) : '';
     if (inlineContext !== inlineKnowledgeContext) {
         inlineKnowledgeContext = inlineContext;
@@ -1402,7 +1388,7 @@ function renderDiscovery() {
     let newsIndex = 0;
     for (const entry of interleaveKnowledge(visible, inlineKnowledgeSelection, independentIds)) {
         if (entry.kind === 'knowledge') {
-            if (!knowledgeVisible(entry.item.card) || !isInlineKnowledgeCurrent(entry.item, { cityId: inlinePage?.cityId ?? null, countryCode: inlinePage?.countryCode ?? null, timeZone: inlinePage?.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, now))
+            if (!isInlineKnowledgeCurrent(entry.item, { cityId: inlinePage?.cityId ?? null, countryCode: inlinePage?.countryCode ?? null, timeZone: inlinePage?.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, now))
                 continue;
             host.append(knowledgeCardNode(entry.item.card, entry.item.scope));
             continue;
@@ -1815,14 +1801,12 @@ document.addEventListener('visibilitychange', () => {
             schedulePublicRefresh();
     }
     else {
-        researchAdmission = null;
-        researchVisibilityGeneration++;
         clearTimeout(discoveryExpiry);
         clearTimeout(publicRefreshTimer);
         clearTimeout(savedUpdateExpiry);
     }
 });
-window.addEventListener('pagehide', () => { researchAdmission = null; researchVisibilityGeneration++; stopNewsObserver(); stopKnowledgeObserver(); newsMasonry?.disconnect(); newsMasonry = null; });
+window.addEventListener('pagehide', () => { stopNewsObserver(); stopKnowledgeObserver(); newsMasonry?.disconnect(); newsMasonry = null; });
 window.addEventListener('pageshow', () => { renderDiscovery(); schedulePublicRefresh(); });
 document.addEventListener('dlkt:entry-view', event => {
     if (!(event instanceof CustomEvent) || !object(event.detail))
