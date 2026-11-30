@@ -238,3 +238,33 @@ test('political realignment retains independent context without using quoted slo
   ])assert.equal(api.classifyNewsHeadline(title,url),null,title);
  }
 });
+
+
+test('nested and mixed quotation ambiguity never releases quoted medical terms into narrative',()=>{
+ const examples=[
+  "A participant said 'the players' \"private\" hospital treatment is confidential'",
+  'A participant said ‘the players’ “private” hospital treatment is confidential’',
+  'A participant said ‘the players’ \'private\' hospital treatment is confidential’',
+  'A participant said „the “private” hospital treatment is confidential”',
+  'A participant said "the "private" hospital treatment is confidential"',
+ ];
+ for(const title of examples){
+  for(const api of editorials){
+   assert.equal(api.headlineSubjectText(title),'',title);
+   assert.equal(api.classifyNewsHeadline(title,url),null,title);
+   assert.equal(api.classifyEditorialCard(card(title,['news-health'],'health')),null,title);
+   assert.equal(api.editorialInterestTopic(card(title,[],'health')),'other',title);
+  }
+  for(const api of modules){
+   assert.equal(api.classifyNewsSubject(title,url),null,title);
+   assert.equal(api.classifyEvidenceCard(card(title,['news-health'],'health')),null,title);
+   assert.deepEqual(api.classifyEvidenceCard(withSections(title,['Sport'])),
+    {category:'15000000',basis:'publisher-metadata'},'independent metadata still works');
+  }
+ }
+ for(const api of editorials){
+  assert.equal(api.classifyNewsHeadline('Football after ‘a statement’ and “another statement”',url),'sport');
+  assert.equal(api.classifyNewsHeadline('Football after « a “nested” statement »',url),'sport');
+  assert.equal(api.classifyNewsHeadline('参加者は"病院"と述べた','https://www.bbc.com/japanese/articles/context'),null);
+ }
+});

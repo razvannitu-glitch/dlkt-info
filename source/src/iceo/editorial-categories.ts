@@ -338,25 +338,29 @@ const WORD_CHARACTER=/[\p{L}\p{N}]/u;
  */
 export function headlineSubjectText(title:string):string {
  if(title.length>4000)return '';
- let opening=-1,from=0,closers:readonly string[]|null=null,closedSingle:string|null=null;
- const parts:string[]=[];
+ let opening=-1,from=0,closers:readonly string[]|null=null;
+ const parts:string[]=[],closedMarks=new Set<string>();
  for(let index=0;index<title.length;index++){
   const character=title[index]??'',previous=title[index-1]??'',next=title[index+1]??'';
   if(closers!==null){
    const single=title[opening]==="'"||title[opening]==='‘';
    if(closers.includes(character)&&(!single||!WORD_CHARACTER.test(next))){
     parts.push(title.slice(from,opening),' . ');from=index+1;opening=-1;closers=null;
-    closedSingle=single?character:null;
+    closedMarks.add(character);
    }
    continue;
   }
-  // An extra word-final apostrophe can mean an earlier apparent close was an internal possessive.
-  // Its extent is ambiguous; do not promote the intervening quoted words to narrative evidence.
-  if(closedSingle===character&&WORD_CHARACTER.test(previous)&&!WORD_CHARACTER.test(next))return '';
+  // Orphan typographic endings expose a mixed/nested delimiter mismatch, never independent words.
+  if(character==='”'||character==='»'||character==='」'||character==='』')return '';
+  // Retain every candidate closure across intervening spans. A later unmatched mark can reveal
+  // an earlier internal possessive/nested opener; its quoted remainder must not become narrative.
+  if(closedMarks.has(character)&&WORD_CHARACTER.test(previous)
+    &&(character==='"'||!WORD_CHARACTER.test(next)))return '';
   if(!Object.hasOwn(QUOTE_ENDINGS,character))continue;
-  // Apostrophe-like marks and ASCII inches are ambiguous with names, contractions or measurements.
-  if((character==="'"||character==='‘'||character==='"')&&WORD_CHARACTER.test(previous))continue;
-  opening=index;closers=QUOTE_ENDINGS[character]??null;closedSingle=null;
+  if((character==="'"||character==='‘')&&WORD_CHARACTER.test(previous))continue;
+  // ASCII inches follow a number; adjacent letters do not invalidate ordinary double quotations.
+  if(character==='"'&&/\p{N}/u.test(previous))continue;
+  opening=index;closers=QUOTE_ENDINGS[character]??null;
  }
  if(closers!==null)return '';
  if(!parts.length)return title;
