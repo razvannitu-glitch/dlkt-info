@@ -133,7 +133,11 @@ function harness(home = false, readerLocale = 'en', languageReady = Promise.reso
 
 test('Wallet surface keeps the canonical branding and CSS, and starts with no active private form', () => {
   const html = read('public/wallet.html');
-  assert.match(html, /<title>DLKT Info Wallet<\/title>/u);
+  assert.match(html, /<title>Your profile · DLKT<\/title>/u);
+  assert.ok(html.indexOf('id="wallet-subscription"')<html.indexOf('id="wallet-connections"'));
+  assert.ok(html.indexOf('id="wallet-connections"')<html.indexOf('id="wallet-profile-panel"'));
+  assert.match(html,/id="wallet-subscription-state"[^>]*>Not available yet<\/span>/u);
+  assert.match(html,/Subscriptions are not available yet\. Signing in does not activate a paid plan\./u);
   assert.equal((html.match(/<footer class="site-footer">/gu) ?? []).length, 1);
   assert.match(html, /id="wallet-profile-panel"[^>]* hidden/u);
   assert.match(html, /id="wallet-signin"[^>]*href="\/account\?returnTo=wallet"[^>]* hidden/u);
@@ -151,7 +155,8 @@ test('Wallet surface keeps the canonical branding and CSS, and starts with no ac
 test('Production home includes Wallet outside the finite edition and uses its own module', () => {
   const html = read('public/iceo.html');
   assert.match(html, /src="\/wallet-home-browser.js"/u);
-  assert.match(html, /<a class="text-button" href="\/wallet">Info Wallet<\/a>/u);
+  assert.match(html, /<a id="reader-profile" class="text-button" href="\/wallet">/u);
+  assert.match(html, /<span data-i18n="navProfile">Profile<\/span>/u);
   assert.match(html, /<section id="wallet-home" class="info-card"/u);
   assert.match(html, /id="discovery-cards"/u);
   assert.match(html, /id="glance-date"/u);

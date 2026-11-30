@@ -25,7 +25,9 @@ test('ordinary headlines stay out of the reserved ribbon and source links retain
  const section=findId('today-glance')[0],drawer=findId('glance-list')[0];assert.ok(section);assert.ok(drawer);
  const heading=DomUtils.findAll(element=>element.attribs?.class?.split(/\s+/u).includes('glance-heading'),section.children)[0];assert.ok(heading);
  const utilities=DomUtils.findAll(element=>element.attribs?.class?.split(/\s+/u).includes('glance-utilities'),section.children)[0];assert.ok(utilities);
- assert.equal(findId('glance-read',heading.children).length,1,'the stable details action stays in the main toolbar');
+ const settings=findId('header-navigation')[0];assert.ok(settings);
+ assert.equal(findId('glance-read',settings.children).length,1,'the stable details action stays in Menu');
+ assert.equal(findId('glance-read',heading.children).length,0,'preferences do not consume a utility row');
  assert.equal(findId('glance-read',utilities.children).length,0,'an unavailable utility does not leave a lone second-row command');
  assert.deepEqual(utilities.children.filter(element=>element.name==='button').map(element=>element.attribs.id),['glance-weather-quick','glance-forex-quick']);
  for(const id of ['glance-weather-quick','glance-forex-quick'])assert.notEqual(findId(id,utilities.children)[0].attribs.hidden,undefined,'unverified values begin hidden');
@@ -34,9 +36,10 @@ test('ordinary headlines stay out of the reserved ribbon and source links retain
  assert.equal(findId('glance-read')[0].attribs['aria-describedby'],'glance-status');
  assert.ok(!findId('glance-read')[0].attribs.class.split(/\s+/u).includes('sr-only'),'the sources action itself is visible');
  assert.ok(findId('glance-read')[0].attribs['aria-label'],'the icon action has a readable name');
- assert.equal(findId('glance-read-label',heading.children).length,1,'localization does not replace the button icon');
+ assert.equal(findId('glance-read-label',settings.children).length,1,'localization does not replace the button icon');
 
  assert.equal(findId('glance-locate',heading.children).length,0,'redundant location toolbar action is absent');
  assert.equal(findId('glance-city',heading.children)[0].attribs['aria-controls'],'place-dialog');
- for(const id of ['glance-date','glance-city','reader-language','reader-theme-toggle'])assert.equal(findId(id,heading.children).length,1);
+ for(const id of ['glance-date','glance-city'])assert.equal(findId(id,heading.children).length,1);
+ for(const id of ['reader-language','reader-theme-toggle']){assert.equal(findId(id,settings.children).length,1);assert.equal(findId(id,heading.children).length,0);}
 });

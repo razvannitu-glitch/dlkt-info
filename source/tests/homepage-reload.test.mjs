@@ -51,21 +51,25 @@ test('legacy navigation timing supports reload without overriding modern history
  const linked=harness({legacyOnly:true,legacyType:1,hash:'#know/example'});assert.equal(linked.calls,0);
 });
 
-test('compact editorial rail preserves one visible category, period, scope and edition receipt',()=>{
+test('compact editorial rail exposes one summary and retains category, period, scope and edition receipt in Filters',()=>{
  const html=readFileSync(new URL('../public/iceo.html',import.meta.url),'utf8');
  const rail=html.slice(html.indexOf('<div id="home-news-toolbar"'),html.indexOf('<p id="discovery-status"'));
  for(const id of ['home-news-category','home-news-options','home-news-language','home-location','home-city','home-news-progress','discovery-details'])assert.equal(rail.split('id="'+id+'"').length,2,id);
- assert.ok(rail.indexOf('id="home-news-language"')>rail.indexOf('</details>'),'source language remains outside period disclosure');
- assert.ok(rail.indexOf('class="news-context-line"')>rail.indexOf('id="home-news-language"'));
- assert.match(rail,/id="home-news-category-label" class="news-control-label sr-only"/u);
- assert.match(rail,/id="home-news-language-caption" class="news-control-label sr-only"/u);
+ const filters=rail.slice(rail.indexOf('<details id="home-news-options"'),rail.lastIndexOf('</details>'));
+ assert.ok(rail.indexOf('id="home-news-selection"')<rail.indexOf('<details id="home-news-options"'));
+ assert.ok(rail.indexOf('id="home-news-progress"')<rail.indexOf('<details id="home-news-options"'));
+ for(const id of ['home-news-category','home-news-period','home-news-language','home-location','home-city','discovery-details'])assert.ok(filters.includes('id="'+id+'"'),id);
+ assert.ok(filters.indexOf('class="news-context-line"')>filters.indexOf('id="home-news-language"'));
+ assert.match(filters,/id="home-news-category-label" class="news-control-label" for="home-news-category"/u);
+ assert.match(filters,/id="home-news-language-caption" class="news-control-label"/u);
  assert.match(rail,/id="home-city"[^>]+aria-controls="place-dialog"/u);
 });
 
-test('homepage context, current utilities and reader settings share one logical DOM order',()=>{
+test('homepage context is compact; settings remain in one logical menu',()=>{
  const html=readFileSync(new URL('../public/iceo.html',import.meta.url),'utf8');
- const rail=html.slice(html.indexOf('<section id="today-glance"'),html.indexOf('<main class="reader-shell">'));
- const ids=['glance-date','glance-city','glance-weather-quick','glance-forex-quick','glance-read','reader-language','reader-theme-toggle'];
+ const rail=html.slice(html.indexOf('<section id="today-glance"'),html.indexOf('<main id="reader-content"'));
+ const menu=html.slice(html.indexOf('<nav id="header-navigation"'),html.indexOf('</header>'));
+ const ids=['glance-date','glance-city','glance-weather-quick','glance-forex-quick'];
  let previous=-1;
  for(const id of ids){
   const marker='id="'+id+'"';assert.equal(rail.split(marker).length,2,id);
@@ -74,5 +78,10 @@ test('homepage context, current utilities and reader settings share one logical 
  assert.match(rail,/id="glance-city"[^>]+aria-controls="place-dialog"/u);
  assert.match(rail,/id="glance-weather-quick"[^>]+aria-controls="glance-detail"/u);
  assert.match(rail,/id="glance-forex-quick"[^>]+aria-controls="glance-detail"/u);
- assert.match(rail,/id="glance-read"[^>]+aria-controls="glance-list"/u);
+ assert.match(menu,/id="glance-read"[^>]+aria-controls="glance-list"/u);
+ let menuPosition=-1;
+ for(const id of ['glance-read','reader-language','reader-theme-toggle']){
+  const marker='id="'+id+'"';assert.equal(html.split(marker).length,2,id);assert.ok(!rail.includes(marker),id);
+  assert.ok(menu.indexOf(marker)>menuPosition,id);menuPosition=menu.indexOf(marker);
+ }
 });
