@@ -447,7 +447,7 @@ async function newsFixture(){
   },
   photo(url){
    const reference=parseArticlePhotoReference(url.pathname+url.search),card=servedLocal.cards.find(value=>value.id===reference?.id);
-   return reference&&reference.cityId===city.id&&card?.id===localIds[2]&&card.kind==='event'
+   return reference&&card&&reference.cityId===city.id&&card.id===localIds[2]&&card.kind==='event'
     &&card.photoRevision===reference.revision&&card.photoRevision!==card.context?.documentHash?localPhotoPixels:null;
   },
   async response(url){
