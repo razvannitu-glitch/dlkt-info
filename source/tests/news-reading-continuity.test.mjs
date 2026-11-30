@@ -358,10 +358,10 @@ test('the compiled exposure callback alone writes bounded, idempotent history fo
  assert.ok(start>=0&&end>start);const body=source.slice(start,end);
  const known=KNOWLEDGE_CARDS.slice(0,2).map(card=>card.id);assert.equal(known.length,2);
  const setup=initial=>{
-  const seen=new Set(initial),writes=[],target={},dataset={entryView:'start'};let qualified,options,openDialog=false;
-  const environment={target,inlineKnowledgeSeen:seen,KNOWLEDGE_CARDS,KNOWLEDGE_EXPOSURE_LIMIT,stopKnowledgeObserver:null,
+  const seen=new Set(initial),writes=[],target={},section={},dataset={entryView:'start'};let qualified,options,openDialog=false;
+  const environment={target,section,inlineKnowledgeSeen:seen,KNOWLEDGE_CARDS,KNOWLEDGE_EXPOSURE_LIMIT,stopKnowledgeObserver:null,
    document:{body:{dataset},querySelector(selector){assert.equal(selector,'dialog[open]');return openDialog?{}:null;}},
-   observeKnowledgeExposure(node,callback,settings){assert.strictEqual(node,target);qualified=callback;options=settings;return ()=>{};},
+   observeKnowledgeExposure(node,callback,settings){assert.strictEqual(node,section);assert.notStrictEqual(node,target);qualified=callback;options=settings;return ()=>{};},
    writeKnowledgeSeen(value){assert.strictEqual(value,seen);writes.push([...value]);return true;},
   };
   runInNewContext(body,environment);assert.equal(typeof qualified,'function');assert.equal(typeof environment.stopKnowledgeObserver,'function');

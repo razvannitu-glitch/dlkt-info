@@ -325,7 +325,8 @@ async function newsFixture(){
   get eligibleIds(){return [...ownedEligible];},
   get excludedIds(){return [...ownedExcluded];},
   setMode(mode){assert.ok(['negative','all'].includes(mode));ownedMode=mode;},
-  async activate(){
+  async activate(newsCount=20){
+   assert.ok(Number.isInteger(newsCount)&&newsCount>=0&&newsCount<=20,'owned fixture news count is bounded');
    const checked=Date.now(),day=newsDayWindow(checked,city.timezone),start=Date.parse(day.start);
    const fixtureCopy=(language,index)=>({title:'Controlled '+language+' editorial fixture '+index,explanation:'Synthetic loopback QA text, not live editorial evidence.',connection:'Only for calendar eligibility and exposure testing.'});
    const fixtureCard=(index,publishAt,reviewedAt)=>({
@@ -361,7 +362,7 @@ async function newsFixture(){
     'Controlled fixture: Hazel foundation translates a medieval poetry volume',
     'Controlled fixture: Slate researchers measure glacier sediment layers',
    ];
-   activeCards=titles.map((title,index)=>{
+   activeCards=titles.slice(0,newsCount).map((title,index)=>{
     const original=article(2000+index,{now:checked,language:'en',published:checked-10_000-index*1000});
     const card={...original,title,boundary:'Synthetic distinct event for owned-card browser acceptance; not live reporting.'};
     card.contentHash=hash(cardContent(card));return card;
@@ -370,10 +371,10 @@ async function newsFixture(){
    const revision=++updateRevision,ownedEpoch=epoch(activeCards,[],{now:checked,id:String(revision),revision});
    memory.epochs.set(ownedEpoch.epoch,ownedEpoch);memory.latest=ownedEpoch.epoch;
    const selectedOwned=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'today',sourceScope:'all'});
-   assert.equal(selectedOwned.articleTotal,20,'owned-card mode contains exactly20 controlled original articles');
-   assert.equal(selectedOwned.total,20,'the real service keeps all20 synthetic events distinct');
-   assert.equal(selectedOwned.items.length,20,'one real page provides20 stories and reaches the eleventh-news insertion');
-   assert.equal(new Set(selectedOwned.items.map(item=>item.key)).size,20,'owned-card mode has20 distinct page identities');
+   assert.equal(selectedOwned.articleTotal,newsCount,'owned-card mode contains the requested number of controlled original articles');
+   assert.equal(selectedOwned.total,newsCount,'the real service keeps every synthetic event distinct');
+   assert.equal(selectedOwned.items.length,newsCount,'one real page provides every controlled story');
+   assert.equal(new Set(selectedOwned.items.map(item=>item.key)).size,newsCount,'every controlled page identity is distinct');
    activeStoryCount=selectedOwned.total;
    return {epoch:ownedEpoch.epoch,storyCount:activeStoryCount};
   },
@@ -1181,7 +1182,7 @@ async function verifyNight(call,format,fixture,outputDir){
  * Full-resolution PNGs remain in the normal artifact. Only the explicit label/viewport pairs below are exported.
  */
 async function emitVisualPreview(call,label,width){
- const selected=(label==='top'&&[390,1440].includes(width))||(width===390&&['cards','night-top'].includes(label))||(['reading-updates','owned-card','personal-wallet','account-profile','wallet-saved'].includes(label)&&[390,1440].includes(width));
+ const selected=(label==='top'&&[390,1440].includes(width))||(width===390&&['cards','night-top','independent-knowledge'].includes(label))||(['reading-updates','owned-card','personal-wallet','account-profile','wallet-saved'].includes(label)&&[390,1440].includes(width));
  if(!selected&&!(width===320&&['auth-email-ro','auth-email-ar'].includes(label)))return;
  const data=(await call('Page.captureScreenshot',{format:'jpeg',quality:72,fromSurface:true,captureBeyondViewport:false})).data;
  if(typeof data!=='string'||data.length<1000||data.length>160000){console.log('DLKT_UI_VISUAL_SKIPPED',label,width);return;}
@@ -1521,7 +1522,7 @@ async function verifyKnowledgeExposure(call,format,fixture,origin,outputDir){
   // a prior publication and today's review-only record must not fill the empty slot.
   const excluded=await read();
   assert.equal(excluded.news.length,20);
-  assert.deepEqual(excluded.ownedIds,[],'Today excludes prior-day and undated editorial facts');
+  assert.deepEqual(excluded.ownedIds,[],'Today news cadence excludes prior-day and undated editorial facts');
   assert.deepEqual(excluded.seen,[],'excluded records cannot create exposure history');
   const periods=await evaluate(call,"[...document.querySelectorAll('#home-news-period option')].map(option=>option.value)");
   assert.deepEqual(periods,['today'],'no ambiguous Recent option in the actual reader');
@@ -1692,6 +1693,7 @@ async function verifyAccountSurfaces(call,origin,outputDir){
 async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outputDir}){
  const {t}=await import('../source/.build/src/i18n/locale.js');
  const isolated=await openIsolated(),{call}=isolated,observations=[];
+ const seenKey='dlkt-info-knowledge-seen-v1';
  const phaseKeys={
   initial:['homeLoadingTitle','homeLoadingDescription','homeLoadingAnnouncement'],
   slow:['homeSlowTitle','homeSlowDescription','homeSlowDescription'],
@@ -1700,7 +1702,17 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
  const read=()=>evaluate(call,`(()=>{
   const panel=document.querySelector('#discovery-loading');
   const ids=['discovery-loading-title','discovery-loading-copy','discovery-loading-hint','discovery-loading-personalise','discovery-loading-retry'];
+  const independent=[...document.querySelectorAll('#home-local-extras>article[data-knowledge-id]')].map(card=>{
+   const box=card.getBoundingClientRect(),style=getComputedStyle(card);
+   const possible=Math.min(box.width,innerWidth)*Math.min(box.height,innerHeight);
+   const visible=Math.max(0,Math.min(box.right,innerWidth)-Math.max(box.left,0))*Math.max(0,Math.min(box.bottom,innerHeight)-Math.max(box.top,0));
+   return {id:card.dataset.knowledgeId,rendered:card.getClientRects().length>0&&style.visibility!=='hidden'&&style.display!=='none',
+    width:box.width,height:box.height,left:box.left,right:box.right,fraction:possible>0?visible/possible:0};
+  });
   return {locale:document.documentElement.lang,direction:document.documentElement.dir,
+   period:document.querySelector('#home-news-period')?.value,independent,
+   inlineOwned:[...document.querySelectorAll('#discovery-cards article[data-knowledge-id]')].map(card=>card.dataset.knowledgeId),
+   seen:JSON.parse(localStorage.getItem('dlkt-info-knowledge-seen-v1')??'[]'),
    phase:panel?.dataset.phase,hidden:panel?.hidden,
    copy:['discovery-loading-title','discovery-loading-copy','discovery-status'].map(id=>document.getElementById(id)?.textContent),
    retryHidden:document.querySelector('#discovery-loading-retry')?.hidden,
@@ -1722,10 +1734,22 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   let state;
   for(let attempt=0;attempt<120;attempt++){
    state=await read();
-   if(state.locale===locale&&state.phase===phase)return state;
+   if(state.locale===locale&&state.phase===phase&&state.independent.length===1)return state;
    await pause(100);
   }
   throw Error('DLKT_LOADING_PHASE_TIMEOUT_'+JSON.stringify({locale,phase,state}));
+ }
+ function expectIndependent(state,newsCount){
+  assert.equal(state.period,'today');
+  assert.equal(state.cards,newsCount,'independent discoveries do not require eleven news cards');
+  assert.deepEqual(state.inlineOwned,[],'prior-day and undated facts remain outside the Today news cadence');
+  assert.equal(state.independent.length,1,'one eligible independent card is rendered for the available format');
+  assert.ok(fixture.owned.excludedIds.includes(state.independent[0].id),'the separate discovery lane uses the controlled prior-day or undated catalogue');
+  for(const card of state.independent){
+   assert.equal(card.rendered,true,'independent discovery is actually laid out');
+   assert.ok(card.width>0&&card.height>0,'independent discovery has a nonempty rendered box');
+   assert.ok(card.left>=-1&&card.right<=391,'independent discovery stays within the mobile viewport');
+  }
  }
  function expectStatus(state){
   assert.equal(state.statusHidden,true,'the existing compact status stays visually hidden');
@@ -1733,6 +1757,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   assert.equal(state.statusElementHidden,false);assert.notEqual(state.statusAriaHidden,'true');
  }
  function expect(state,locale,phase){
+  expectIndependent(state,0);
   assert.equal(state.hidden,false);
   assert.deepEqual(state.copy,phaseKeys[phase].map(key=>t(locale,key)));
   assert.equal(state.retryHidden,phase!=='error');
@@ -1747,8 +1772,10 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   observations.push({locale,phase,direction:state.direction,copy:state.copy,documentWidth:state.documentWidth});
  }
  try{
+  await fixture.owned.activate(7);fixture.owned.setMode('negative');
   fixture.loading.set('pending');
   await call('Page.bringToFront');
+  await call('Emulation.setFocusEmulationEnabled',{enabled:true});
   await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true,scale:1});
   await call('Page.navigate',{url:origin+'/?lang=ro'});
   await loaded(call);
@@ -1773,7 +1800,8 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   await focusSelector(call,'#discovery-loading-personalise');await keyboard(call,'Enter');
   assert.equal(await evaluate(call,"document.querySelector('#personalise').open"),true);
   fixture.loading.set('error');
-  expect(await wait('ar','error'),'ar','error');
+  const failed=await wait('ar','error');expect(failed,'ar','error');
+  assert.equal(failed.independent[0].id,rtl.independent[0].id,'failure preserves the current independent card');
   await keyboard(call,'Escape');
   assert.equal(await evaluate(call,"document.querySelector('#personalise').open"),false);
   assert.equal(await evaluate(call,'document.activeElement?.id'),'header-menu','closing loader-opened settings restores the visible mobile control');
@@ -1781,6 +1809,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   fixture.loading.set('pending');
   await focusSelector(call,'#discovery-loading-retry');await keyboard(call,'Enter');
   const retry=await wait('ar','initial');expect(retry,'ar','initial');
+  assert.equal(retry.independent[0].id,failed.independent[0].id,'retry preserves the current independent card');
   assert.equal(retry.active,'entry-title','retry focuses the stable heading before hiding its button');
   assert.ok(fixture.loading.requests>requestsBefore,'the real retry starts a new request');
   fixture.loading.set('ready');
@@ -1788,12 +1817,44 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   assert.equal(completed.hidden,true);expectStatus(completed);
   assert.ok(completed.copy[2]?.includes(t('ar','partialCoverage')),'successful acquisition announces the edition status and its source-coverage boundary');
   assert.notEqual(completed.copy[2],t('ar','homeLoadingAnnouncement'),'completed reading cannot retain a stale loading announcement');
-  assert.ok(completed.cards>0,'actual fixture reports become visible after retry');
+  expectIndependent(completed,7);
+  assert.equal(completed.independent[0].id,retry.independent[0].id,'news recovery preserves the current independent card');
   assert.equal(completed.active,'entry-title','successful acquisition does not steal retry focus');
+  // Start a blank-history visit in the same locale; observe real foreground dwell.
+  await evaluate(call,'(()=>{localStorage.removeItem('+JSON.stringify(seenKey)+');return true;})()');
+  await call('Page.reload');await loaded(call);
+  const fresh=await wait('ar','hidden');expectIndependent(fresh,7);
+  assert.deepEqual(fresh.seen,[],'inserting an offscreen independent card does not write history');
+  const independentId=fresh.independent[0].id;
+  await evaluate(call,'(()=>{const card=document.querySelector("#home-local-extras>article[data-knowledge-id]");card.scrollIntoView({block:"center",behavior:"instant"});return true;})()');
+  await pause(100);
+  const exposed=await read();
+  assert.equal(exposed.independent[0].id,independentId);
+  assert.ok(exposed.independent[0].fraction>=0.5,'the independent card is actually exposed in the viewport');
+  let qualified=null;
+  for(let attempt=0;attempt<50;attempt++){
+   qualified=await read();
+   if(qualified.seen.includes(independentId))break;
+   if(attempt===49)throw Error('DLKT_INDEPENDENT_EXPOSURE_TIMEOUT_'+JSON.stringify(qualified));
+   await pause(100);
+  }
+  assert.ok(qualified.seen.includes(independentId),'the real section observer records the independent card after foreground dwell');
+  assert.equal(qualified.seen.filter(id=>id===independentId).length,1,'independent exposure history is idempotent');
+  const independentScreenshot='dlkt-independent-knowledge-390.png';
+  const independentPicture=(await call('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})).data;
+  assert.ok(typeof independentPicture==='string'&&independentPicture.length>=1000);
+  writeFileSync(join(outputDir,independentScreenshot),Buffer.from(independentPicture,'base64'),{mode:0o600});
+  await emitVisualPreview(call,'independent-knowledge',390);
+  await call('Page.reload');await loaded(call);
+  const returned=await wait('ar','hidden');expectIndependent(returned,7);
+  assert.ok(returned.seen.includes(independentId),'independent exposure survives the next visit');
+  assert.ok(returned.independent.every(card=>card.id!==independentId),'the next visit suppresses the exposed independent ID');
   return {status:'LOCALIZED_LOADING_BROWSER_PASS',viewport:390,observations,screenshot,
+   independentWithoutNews:true,independentBelowCadence:true,independentStableDuringRetry:true,
+   independentExposure:true,independentReloadSuppression:true,independentId,independentScreenshot,
    realSlowTimer:true,localeSwitchKeepsPhase:true,dialogFocusRecovery:true,retryFocus:true,retrySuccess:true,
    scope:'Actual compiled public reader in isolated Chromium with controlled loopback pending, failure and success responses. No live source or native linguistic acceptance.'};
- }finally{fixture.loading.set('ready');await isolated.close();}
+ }finally{fixture.loading.set('ready');fixture.owned.reset();await isolated.close();}
 }
 
 async function verifyLocalePreference({openIsolated,origin,fixture,personal}) {
