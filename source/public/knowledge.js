@@ -150,6 +150,72 @@ export function validateKnowledgeCatalog(input) {
     }
     return cards;
 }
+/** Exact research admission acknowledgement for the existing public poll.
+ * Display eligibility only: this is not a licence, signature or credential.
+ * Legacy knowledge never requires this lease.
+ */
+export const RESEARCH_ADMISSION_HEADER = 'X-DLKT-Research-Admissions';
+export const EMPTY_RESEARCH_ADMISSIONS = 'v1';
+export const RESEARCH_ADMISSION_LEASE_MS = 60_000;
+// Bound the pilot HTTP header, not the general information catalogue.
+const MAX_RESEARCH_ADMISSIONS = 32;
+const RESEARCH_DIGEST = /^[a-f0-9]{64}$/u;
+function needsResearchAdmission(card) {
+    return card.id.startsWith('dlkt-research-') || reviewedKnowledgeBinding(card.id, card.source.url)?.scope === 'global-research';
+}
+function exactResearchDigest(card, approvals) {
+    if (reviewedKnowledgeBinding(card.id, card.source.url)?.scope !== 'global-research')
+        return null;
+    const matches = approvals.filter(approval => approval.id === card.id);
+    return matches.length === 1 && matchesKnowledgeEditorialApproval(card, matches[0]) ? matches[0].digest : null;
+}
+/** Renew only exact, approved, currently eligible research catalogue entries.
+ * No acquisition, personal data or new editorial approval is created here.
+ */
+export function researchAdmissionHeader(cards, now, approvals = KNOWLEDGE_EDITORIAL_APPROVALS) {
+    if (!Number.isSafeInteger(now) || cards.length > 5000 || approvals.length > 5000)
+        return EMPTY_RESEARCH_ADMISSIONS;
+    const digests = new Set(), ids = new Set();
+    for (const card of cards) {
+        if (!needsResearchAdmission(card))
+            continue;
+        const digest = exactResearchDigest(card, approvals);
+        if (digest === null || ids.has(card.id) || digests.has(digest))
+            return EMPTY_RESEARCH_ADMISSIONS;
+        ids.add(card.id);
+        if (Date.parse(card.publishAt ?? card.reviewedAt) > now || Date.parse(card.reviewBy) <= now)
+            continue;
+        digests.add(digest);
+        if (digests.size > MAX_RESEARCH_ADMISSIONS)
+            return EMPTY_RESEARCH_ADMISSIONS;
+    }
+    return [EMPTY_RESEARCH_ADMISSIONS, ...[...digests].sort()].join('.');
+}
+/** Fail closed for missing, stale or malformed acknowledgement. The monotonic
+ * lease starts at request initiation, not late response settlement.
+ */
+export function readResearchAdmissionLease(raw, age, startedAt, now) {
+    if (!Number.isFinite(startedAt) || !Number.isFinite(now) || startedAt < 0 || now < startedAt ||
+        typeof raw !== 'string' || raw.length > 2 + MAX_RESEARCH_ADMISSIONS * 65 ||
+        (age !== null && (!/^\d{1,2}$/u.test(age) || Number(age) > 10)))
+        return null;
+    const [version, ...digests] = raw.split('.');
+    if (version !== EMPTY_RESEARCH_ADMISSIONS || !digests.length || digests.length > MAX_RESEARCH_ADMISSIONS ||
+        digests.some((digest, index) => !RESEARCH_DIGEST.test(digest) || (index > 0 && digest <= digests[index - 1])))
+        return null;
+    const expiresAt = startedAt + RESEARCH_ADMISSION_LEASE_MS - Number(age ?? 0) * 1000;
+    if (!Number.isFinite(expiresAt) || now >= expiresAt)
+        return null;
+    return Object.freeze({ digests: Object.freeze(digests), startedAt, expiresAt });
+}
+export function researchKnowledgeVisible(card, lease, now, approvals = KNOWLEDGE_EDITORIAL_APPROVALS) {
+    if (!needsResearchAdmission(card))
+        return true;
+    if (!lease || !Number.isFinite(now) || now < lease.startedAt || now >= lease.expiresAt)
+        return false;
+    const digest = exactResearchDigest(card, approvals);
+    return digest !== null && lease.digests.includes(digest);
+}
 export function knowledgeLanguage(locale) {
     const root = locale.toLowerCase().split(/[-_]/u)[0];
     return root === 'ro' || root === 'it' ? root : 'en';
