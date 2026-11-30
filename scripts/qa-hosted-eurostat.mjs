@@ -249,7 +249,7 @@ async function hosted() {
       if (!existsSync(path)) return null;
       const value = Number(readFileSync(path,'utf8').split('\n')[0]);
       return Number.isInteger(value) && value>0 && value<65536 ? value : null;
-    }, 8000);
+    }, 24000);
     const targets = await boundedJson(await fetch('http://127.0.0.1:'+port+'/json/list',
       {signal:AbortSignal.timeout(3000)}));
     const target = Array.isArray(targets) ? targets.find(item => item.type === 'page') : null;
