@@ -58,7 +58,11 @@ test('literal conditions and independently reported forecasts retain Weather',()
   'Avertizare meteorologică: comparatie cu temperaturile din vremea copilariei'];
  for(const api of taxonomies)for(const title of titles)
   assert.equal(api.classifyNewsSubject(title,url)?.category,'17000000',title);
- for(const api of editorials)for(const title of titles.slice(3)){
+ const mixedConditions=['rea','rece','calda','bună','frumoasă','ploioasă','instabilă']
+  .map(condition=>'Vremea '+condition+' revine ca pe vremea aceea');
+ for(const api of taxonomies)for(const title of mixedConditions)
+  assert.equal(api.classifyNewsSubject(title,url)?.category,'17000000',title);
+ for(const api of editorials)for(const title of [...titles.slice(3),...mixedConditions]){
   const value=card(title,['news-weather'],'weather');
   assert.equal(api.classifyEditorialCard(value)?.category,'weather',title);
   assert.equal(api.editorialInterestTopic(value),'weather',title);

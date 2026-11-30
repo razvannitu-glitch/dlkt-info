@@ -14,6 +14,8 @@ Scope: shared leaf semantics, taxonomy call site, country-order r11, its two pos
 
 Budget: one new authored generator execution for this evidence-backed correction; another only after a concrete failing gate or confirmed review finding. No blind retries, no new paid dependency or hosted-access grant. Existing normal CI/release gates apply. Run at most one production build for the accepted merged commit and promote that build after staged receipt. No universal lexical or multilingual coverage claim.
 
-The temporal helper preserves original case, masks only recognized era phrases, and introduces a sentence boundary. It does not erase source text. Existing strict Romanian forecast phrases can preserve an old Weather discovery hint despite a temporal clause. This is not a new complete Romanian legacy classifier; quoted-title locale limitations outside the reviewed predicates remain explicit.
+The temporal helper preserves original case, masks only recognized era phrases, and introduces a sentence boundary. It does not erase source text. Existing strict Romanian forecast phrases and literal weather descriptors can preserve an old Weather discovery hint despite a temporal clause. This is not a new complete Romanian legacy classifier; quoted-title locale limitations outside the reviewed predicates remain explicit.
 
 Pending: canonical generation, exact review/gates, public publication and actual original card observation. Results will be recorded in the existing planning/dlkt-master-development canonical report and X-01, which remains REVIEW for other work.
+
+Independent review of 856a53b9 found P2: literal 'Vremea rece' plus a temporal clause retained Weather in taxonomy but lost the legacy weather hint/interest. The follow-up preserves bounded literal-condition descriptors after temporal masking and adds all seven adjective variants as combined positive controls. No generated export from the held input is imported.
