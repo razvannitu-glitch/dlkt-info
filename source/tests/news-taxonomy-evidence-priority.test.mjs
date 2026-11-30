@@ -268,3 +268,28 @@ test('nested and mixed quotation ambiguity never releases quoted medical terms i
   assert.equal(api.classifyNewsHeadline('参加者は"病院"と述べた','https://www.bbc.com/japanese/articles/context'),null);
  }
 });
+
+
+test('valid measurements and successive ASCII quotations retain real narrative regardless of order or continuous-script punctuation',()=>{
+ const medical=[
+  'After "upgrade", a hospital receives a 20" monitor',
+  'A hospital receives a 20" monitor after "upgrade"',
+  'After "upgrade" and “review”, a hospital receives a 20" monitor',
+ ];
+ for(const title of medical){
+  for(const api of editorials){
+   assert.equal(api.classifyNewsHeadline(title,url),'health',title);
+   assert.equal(api.classifyEditorialCard(card(title,['news-world'],'world'))?.category,'health',title);
+  }
+  for(const api of modules)assert.equal(api.classifyNewsSubject(title,url)?.category,'07000000',title);
+ }
+ const japanese='https://www.bbc.com/japanese/articles/context';
+ for(const title of ['病院が"声明"と"説明"を公開した','病院が"説明。"と述べた','病院が"説明！"と"声明？"を公開した']){
+  for(const api of editorials){
+   assert.equal(api.classifyNewsHeadline(title,japanese),'health',title);
+   assert.equal(api.classifyEditorialCard({...card(title,['news-world'],'world'),sourceUrl:japanese})?.category,'health',title);
+  }
+  for(const api of modules)assert.equal(api.classifyNewsSubject(title,japanese)?.category,'07000000',title);
+ }
+ for(const api of modules)assert.equal(api.classifyNewsSubject('参加者は"病院。"と"治療"を述べた',japanese),null);
+});

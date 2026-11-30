@@ -344,9 +344,13 @@ export function headlineSubjectText(title:string):string {
   const character=title[index]??'',previous=title[index-1]??'',next=title[index+1]??'';
   if(closers!==null){
    const single=title[opening]==="'"||title[opening]==='‘';
+   // An opening-shaped ambiguous double mark inside a quotation cannot release nested words.
+   // Sentence-ending punctuation in continuous scripts is not an opening boundary.
+   if(closers.includes(character)&&(character==='"'||character==='“')
+     &&/[\s(\[{:=>–—]/u.test(previous)&&WORD_CHARACTER.test(next))return '';
    if(closers.includes(character)&&(!single||!WORD_CHARACTER.test(next))){
     parts.push(title.slice(from,opening),' . ');from=index+1;opening=-1;closers=null;
-    closedMarks.add(character);
+    if(single)closedMarks.add(character);
    }
    continue;
   }
@@ -354,8 +358,7 @@ export function headlineSubjectText(title:string):string {
   if(character==='”'||character==='»'||character==='」'||character==='』')return '';
   // Retain every candidate closure across intervening spans. A later unmatched mark can reveal
   // an earlier internal possessive/nested opener; its quoted remainder must not become narrative.
-  if(closedMarks.has(character)&&WORD_CHARACTER.test(previous)
-    &&(character==='"'||!WORD_CHARACTER.test(next)))return '';
+  if(closedMarks.has(character)&&WORD_CHARACTER.test(previous)&&!WORD_CHARACTER.test(next))return '';
   if(!Object.hasOwn(QUOTE_ENDINGS,character))continue;
   if((character==="'"||character==='‘')&&WORD_CHARACTER.test(previous))continue;
   // ASCII inches follow a number; adjacent letters do not invalidate ordinary double quotations.
