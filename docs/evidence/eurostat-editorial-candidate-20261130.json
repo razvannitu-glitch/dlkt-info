@@ -1,9 +1,9 @@
 {
-  "kind": "dlkt-editorial-laboratory-candidate-not-authorized",
+  "kind": "dlkt-editorial-admission-candidate-not-authorized",
   "activationAllowed": false,
-  "syntheticReviewDates": true,
+  "syntheticReviewDates": false,
   "baseCommit": "11414ee5a99cf741c812fcbe17c1bda55bd343d6",
-  "candidateDigest": "f6293c52e1b18382aeabac9427f88dd98da7aed709fb3e5c1288d203d1bf6cc0",
+  "candidateDigest": "8f9b6f6a5e16a8480b5032dacef03e24119ca6e24a9f96ec10c65d442362c1b8",
   "card": {
     "kind": "knowledge",
     "id": "dlkt-research-eurostat-ai-education",
@@ -23,21 +23,21 @@
       "en": {
         "title": "Young people in the EU report more AI use for education than for work.",
         "explanation": "Eurostat published 2025 EU survey results on 10 February 2026. Among people aged 16–24, 39.3% reported using generative AI for formal education and 15.8% for work. For ages 16–74, the shares were 9.4% and 15.1%.",
-        "connection": "The age groups overlap and the survey covers the preceding three months. It does not measure frequency, learning gains or productivity."
+        "connection": "The age groups overlap and the survey covers the preceding three months. These shares do not show how often generative AI was used or its effects on learning or productivity."
       },
       "ro": {
         "title": "Mai multi tineri din UE declara ca folosesc AI generativ pentru educatie decat pentru munca.",
         "explanation": "Eurostat a publicat la 10 februarie 2026 rezultatele sondajului UE din 2025. Dintre persoanele de 16–24 de ani, 39,3% au declarat ca folosesc AI generativ pentru educatie formala si 15,8% pentru munca. Pentru varstele de 16–74 de ani, ponderile au fost 9,4% si 15,1%.",
-        "connection": "Grupele de varsta se suprapun, iar sondajul acopera cele trei luni precedente. Nu masoara frecventa utilizarii, rezultatele invatarii sau productivitatea."
+        "connection": "Grupele de varsta se suprapun, iar sondajul acopera cele trei luni precedente. Aceste ponderi nu arata cat de des a fost folosit AI generativ sau efectele sale asupra invatarii ori productivitatii."
       },
       "it": {
         "title": "Nell’UE, più giovani dichiarano di usare l’IA generativa per lo studio che per il lavoro.",
         "explanation": "Eurostat ha pubblicato il 10 febbraio 2026 i risultati dell’indagine UE del 2025. Tra le persone di 16–24 anni, il 39,3% ha dichiarato di usare l’IA generativa per l’istruzione formale e il 15,8% per il lavoro. Per la fascia 16–74 anni, le quote erano 9,4% e 15,1%.",
-        "connection": "Le fasce di età si sovrappongono e l’indagine riguarda i tre mesi precedenti. Non misura la frequenza d’uso, i risultati dell’apprendimento o la produttività."
+        "connection": "Le fasce di età si sovrappongono e l’indagine riguarda i tre mesi precedenti. Queste quote non indicano con quale frequenza sia stata usata l’IA generativa né i suoi effetti sull’apprendimento o sulla produttività."
       }
     },
-    "reviewedAt": "2026-11-30T00:00:00.000Z",
-    "reviewBy": "2026-12-30T00:00:00.000Z"
+    "reviewedAt": "2026-11-30T15:18:55.000Z",
+    "reviewBy": "2026-12-01T15:18:55.000Z"
   },
   "rights": {
     "credit": "Source: Eurostat, 64% of 16-24-year-olds used AI in 2025, 10 February 2026 (accessed 30 November 2026). © European Union, 2026. Dataset isoc_ai_iaiu. Independent DLKT summary of the statistics and translations of DLKT text, not a translation of the original article. Eurostat is not responsible for this adaptation.",
@@ -46,5 +46,16 @@
   },
   "originalPublicationDate": "2026-02-10",
   "dataset": "isoc_ai_iaiu",
-  "boundary": "Exact existing laboratory wording only. Rendered source reading was cached, not a direct HTTP receipt. Dates are fixture values, not independent review timestamps. Fresh exact-block matching, independent review and separate admission remain mandatory."
+  "boundary": "Corrected exact candidate with real review-start timestamp, not a laboratory clock. Initial 24-hour pilot window. Source and terms must be observed again against this digest. Exact editorial readback, independent transport/security acceptance, protected hosted enable/withdrawal checks and release gates remain required. No production activation authorized by this file.",
+  "priorLabDigest": "f6293c52e1b18382aeabac9427f88dd98da7aed709fb3e5c1288d203d1bf6cc0",
+  "review": {
+    "reportedBy": "Independent editorial reviewer /root/eurostat_editorial_review",
+    "method": "Primary-source reading and separate EN/RO/IT assessment; AI review, not professional legal certification",
+    "reviewedAt": "2026-11-30T15:18:55.000Z",
+    "wordingStatus": "corrected-candidate-awaiting-exact-readback",
+    "priorFinding": "The reported shares, rather than the entire survey, are the subject of the frequency/outcomes limitation.",
+    "feedScope": "exact-text-only-useful-discovery",
+    "standaloneSuitability": "not-approved",
+    "expiryPolicy": "Initial pilot expires after 24 hours. A fresh independent decision and verified release are required to extend it; this is not a rolling or automatic rights approval."
+  }
 }

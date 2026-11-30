@@ -145,7 +145,7 @@ const specs={
     ]
   },
   "dlkt-research-eurostat-ai-education": {
-    "digest": "f6293c52e1b18382aeabac9427f88dd98da7aed709fb3e5c1288d203d1bf6cc0",
+    "digest": "8f9b6f6a5e16a8480b5032dacef03e24119ca6e24a9f96ec10c65d442362c1b8",
     "source": {
       "education-and-work": "1fd2e1da69d2d637a76af8a530e9adbaac7d519e097acde018edbce872011454",
       "population-scope": "615a6771e54fd23ab4199968cb38ba5322b40b3cc30601db8025e0f546f32b3d",

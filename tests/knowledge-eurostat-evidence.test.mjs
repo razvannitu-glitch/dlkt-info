@@ -20,8 +20,15 @@ function harness({deny=false,sourceExtra={},termsExtra={},sourceBody=page(title,
  const requests=[],data=new Map([[origin+'/robots.txt',response(origin+'/robots.txt','User-agent: *\nDisallow: /admin','text/plain')],[sourceUrl,response(sourceUrl,sourceBody,'text/html',sourceExtra)],[policyUrl,response(policyUrl,policyBody,'text/html',termsExtra)]]);
  return {requests,input:{id,revision:card.revision,sourceUrl,policyUrl,candidateDigest,get:async(url,kind)=>{requests.push({url,kind});return data.get(url);},parseRobots:()=>({state:'observed',bodyEvidence:{bodyKind:'text'},groupCount:1,malformedDirectives:0}),decideRobots:()=>({allowed:!deny}),clock:()=>now}};
 }
-test('Eurostat laboratory packet binds only the exact existing wording and rights',()=>{
- assert.equal(packet.activationAllowed,false);assert.equal(packet.syntheticReviewDates,true);
+test('Eurostat corrected admission packet binds real review dates, exact wording and rights',()=>{
+ assert.equal(packet.kind,'dlkt-editorial-admission-candidate-not-authorized');
+ assert.equal(packet.activationAllowed,false);assert.equal(packet.syntheticReviewDates,false);
+ assert.equal(packet.review.reviewedAt,card.reviewedAt);
+ assert.equal(Date.parse(card.reviewBy)-Date.parse(card.reviewedAt),86400000);
+ assert.equal(packet.review.standaloneSuitability,'not-approved');
+ assert.match(card.copy.en.connection,/These shares do not show/u);
+ assert.match(card.copy.ro.connection,/Aceste ponderi nu arata/u);
+ assert.match(card.copy.it.connection,/Queste quote non indicano/u);
  assert.equal(hash(payload),candidateDigest);
  const subject=knowledgeEvidenceSubject(id);
  assert.deepEqual([subject.origin,subject.sourceUrl,subject.policyUrl],[origin,sourceUrl,policyUrl]);
@@ -117,5 +124,15 @@ test('observed Eurostat section is accepted for evidence only and must be unique
  ]){
   const bad=harness({sourceBody:broken,policyBody:terms}),held=await observeKnowledgeEvidence(bad.input);
   assert.equal(held.state,'held');assert.equal(held.activationAllowed,false);
+ }
+});
+
+test('prior laboratory payload and any changed wording remain unmapped after the independent correction',()=>{
+ const prior={...identity,digest:packet.priorLabDigest};
+ assert.equal(assessKnowledgeClaimEvidence(prior,{}).reason,'exact-candidate-text-changed-or-unmapped');
+ for(const language of ['en','ro','it']){
+  const changed=JSON.parse(payload);changed[10].find(row=>row[0]===language)[4]+=' Unsupported claim.';
+  const altered=JSON.stringify(changed);
+  assert.equal(assessKnowledgeClaimEvidence({...identity,payload:altered,digest:hash(altered)},{}).reason,'exact-candidate-text-changed-or-unmapped');
  }
 });
