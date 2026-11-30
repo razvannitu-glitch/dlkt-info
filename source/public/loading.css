@@ -34,9 +34,10 @@
 .edition-loading-card-actions{display:flex;gap:8px;margin-top:24px}
 .edition-loading-card-actions:before,.edition-loading-card-actions:after{content:"";width:59px;height:24px;border:1px solid currentColor;border-radius:4px;opacity:.12}
 .edition-loading-card-actions:after{margin-left:auto;width:78px;background:var(--coral);border-color:var(--coral);opacity:.24}
-.edition-loading[data-phase=initial] .edition-loading-mini{animation:dlkt-key-assemble 1.4s ease-in-out 3}
-.edition-loading[data-phase=initial] .edition-loading-mini-b{animation-delay:.12s}
-.edition-loading[data-phase=initial] .edition-loading-mini-c{animation-delay:.24s}
+/* Keep the same motion on every viewport for the real pending state; result/error and reduced motion stop it. */
+.edition-loading:is([data-phase=initial],[data-phase=slow]) .edition-loading-mini{animation:dlkt-key-assemble 1.4s ease-in-out infinite}
+.edition-loading:is([data-phase=initial],[data-phase=slow]) .edition-loading-mini-b{animation-delay:.12s}
+.edition-loading:is([data-phase=initial],[data-phase=slow]) .edition-loading-mini-c{animation-delay:.24s}
 .edition-loading[data-phase=initial] .edition-loading-card:after{animation:dlkt-source-scan 1.5s ease-in-out 3}
 .edition-loading[data-phase=error] .edition-loading-intro{grid-template-columns:1fr;background:var(--white)}
 .edition-loading[data-phase=error] :is(.edition-loading-scene,.edition-loading-grid){display:none}
