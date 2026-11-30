@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "evidenceType": "observed-public-metadata",
+  "source": "https://www.dlkt.ee/api/iceo",
+  "baselineCommit": "4ad5088bdf9c4e426147ecbd9df51dca95cf0183",
+  "snapshotGeneratedAt": "2026-11-30T19:48:55.407Z",
+  "snapshotCardCount": 661,
+  "scope": "One untouched public record from the observed response, not the full production corpus. The owner screenshot at 21:27:34 Europe/Bucharest independently shows it under Sanatate. The original publisher page identifies the La Liga section. No article body or image is copied.",
+  "cards": [
+    {
+      "articleSubject": {
+        "articleUrl": "https://www.prosport.ro/fotbal-extern/campionate-externe/spania/kylian-mbappe-antonio-sivera-conflict-real-madrid-deportivo-alaves-20579616",
+        "basis": "publisher-jsonld",
+        "keywords": [
+          "antonio sivera",
+          "conflict",
+          "fault",
+          "konate",
+          "mbappe"
+        ],
+        "sections": [
+          "Campionate Externe",
+          "Fotbal Extern",
+          "La Liga"
+        ]
+      },
+      "attribution": "Source: ProSport. News discovery: GDELT (https://www.gdeltproject.org/) and public publisher indexes. No article body or images republished.",
+      "boundary": "Original publisher headline and publication metadata checked. Discovery uses GDELT and reviewed publisher news indexes; not independent corroboration of the reported facts.",
+      "contentHash": "96b80700d4c074b8492a3e8d2de2074b2d24e245ca6296d23811e52fa2c338a1",
+      "date": "2026-11-30T16:38:50.000Z",
+      "dateLabel": "Published",
+      "deadline": null,
+      "id": "55bbb363381a2306f5a86d8d",
+      "identity": "https://www.prosport.ro/fotbal-extern/campionate-externe/spania/kylian-mbappe-antonio-sivera-conflict-real-madrid-deportivo-alaves-20579616",
+      "kind": "publication",
+      "observedAt": "2026-11-30T19:04:24.921Z",
+      "publisher": "ProSport",
+      "sourceIds": [
+        "news-unclassified"
+      ],
+      "sourceState": "verified",
+      "sourceUrl": "https://www.prosport.ro/fotbal-extern/campionate-externe/spania/kylian-mbappe-antonio-sivera-conflict-real-madrid-deportivo-alaves-20579616",
+      "title": "„Dacă te atingea, ajungeai la spital!”. Camerele au surprins ce i-a spus Kylian Mbappe adversarului",
+      "topic": "other",
+      "version": null
+    }
+  ]
+}

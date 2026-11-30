@@ -49,7 +49,7 @@ test('the observed Spanish original uses its exact bound war subject without rew
  assert.deepEqual(subject,{category:'16000000',basis:'publisher-metadata'});
  assert.equal(JSON.stringify(observed),before);
  assert.notEqual(classifyNewsSubject(observed.title,observed.sourceUrl)?.category,'04000000','hostile actions are not shares');
- assert.equal(classifyNewsHeadline(observed.title,observed.sourceUrl),'world');
+ assert.equal(classifyNewsHeadline(observed.title,observed.sourceUrl),null,'quoted warfare alone is not independent headline evidence; bound metadata above still supports the original');
 });
 
 test('Spanish actions need independent financial context before becoming economy',()=>{
