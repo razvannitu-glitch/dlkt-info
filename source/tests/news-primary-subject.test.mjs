@@ -290,6 +290,8 @@ test('active and directly attached passive representation retain one subject wit
   ['A film recreates a school bus crash','01000000'],
   ['A school bus crash is recreated in a film','01000000'],
   ['A school bus crash recreated in a film','01000000'],
+  ['A bus crash prevented patients from reaching hospital','03000000'],
+  ['A school bus crash was prevented by software','13000000'],
   ['Despite a simulated crash, a bus crashes near a hospital','03000000'],
   ['A bus crashes during filming of a movie scene, injuring five crew members','03000000'],
  ])assert.equal(api.newsCategory(minimal(title)),category,title);

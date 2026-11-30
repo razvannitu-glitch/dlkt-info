@@ -110,7 +110,8 @@ function witnessRole(text:string,witness:Witness,category:NewsCategoryId,role:Su
  const suffix=text.slice(position+witness.development[0].length);
  // The operator may govern the event from either side. Match only a directly attached
  // passive/reduced-relative operator, not arbitrary later filming or preventive context.
- const passive=/^\s+(?:(?:is|was|were|are|has been|had been|being|este|a fost)\s+)?(?:simulated|recreated|depicted|portrayed|prevented|simulat\w*|reconstituit\w*)\b/u.test(suffix);
+ const passive=/^\s+(?:(?:is|was|were|are|has been|had been|being|este|a fost)\s+)?(?:simulated|recreated|depicted|portrayed|simulat\w*|reconstituit\w*)\b/u.test(suffix)
+  ||/^\s+(?:is|was|were|are|has been|had been|being)\s+prevented\b/u.test(suffix);
  const represented=FICTION.test(prefix)&&/\b(?:films?|movies?|cinema|novels?|regizor\w*|film\w*|serial\w*)\b/u.test(prefix)
   ||/^\s*(?:[- ]prevention\b|\s+(?:simulation|scene|in (?:a|the) (?:film|movie))\b)/u.test(suffix)||passive;
  const anticipated=category==='03000000'&&(PREVENTION.test(prefix)||NEGATION.test(prefix));
