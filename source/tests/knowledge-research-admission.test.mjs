@@ -1,0 +1,82 @@
+// LAB ONLY. Dates below are deterministic test inputs, not evidence of editorial review.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
+import {safeKnowledgeSource,validKnowledgeCard,knowledgeRightsForCard,knowledgeEditorialPayload,matchesKnowledgeEditorialApproval,validateKnowledgeCatalog,selectKnowledgeCards,KNOWLEDGE_EDITORIAL_APPROVALS} from '../.build/src/iceo/knowledge.js';
+import {selectInlineKnowledge} from '../.build/src/iceo/knowledge-stream.js';
+import {knowledgeShareEligible} from '../.build/src/share/link.js';
+import {resolveKnowledgeShare} from '../.build/src/share/knowledge-resolution.js';
+
+const candidate={
+ kind:'knowledge',id:'dlkt-research-oecd-social-connections',revision:1,category:'14000000',format:'useful',
+ topic:{en:'Social connections',ro:'Relatii sociale',it:'Relazioni sociali'},
+ source:{publisher:'OECD',url:'https://www.oecd.org/en/publications/social-connections-and-loneliness-in-oecd-countries_6df2d6a0-en.html'},
+ copy:{
+  en:{title:'Daily meetings with friends became less common.',explanation:'An OECD report published on 16 October 2025 compares survey data across 21 European OECD countries. Daily in-person meetings with friends fell from 21% of respondents in 2006 to 12% in 2022.',connection:'These are survey trends in the countries studied, not evidence that digital communication caused the decline.'},
+  ro:{title:'Intalnirile zilnice cu prietenii au devenit mai rare.',explanation:'Un raport OECD publicat la 16 octombrie 2025 compara date din sondaje din 21 de tari europene OECD. Proportia respondentilor care se intalneau zilnic cu prietenii a scazut de la 21% in 2006 la 12% in 2022.',connection:'Datele descriu tendinte in tarile studiate, nu demonstreaza ca aceasta scadere a fost cauzata de comunicarea digitala.'},
+  it:{title:'Gli incontri quotidiani con gli amici sono diventati meno frequenti.',explanation:'Un rapporto OCSE del 16 ottobre 2025 confronta i dati di indagini in 21 paesi europei OCSE. La quota di intervistati che incontravano amici ogni giorno è scesa dal 21% nel 2006 al 12% nel 2022.',connection:'Sono tendenze nei paesi studiati, non una prova che la comunicazione digitale abbia causato il calo.'}
+ },
+ reviewedAt:'2026-11-30T00:00:00.000Z',reviewBy:'2026-12-30T00:00:00.000Z'
+};
+const now=Date.parse('2026-12-01T00:00:00.000Z');
+const sha=value=>createHash('sha256').update(value,'utf8').digest('hex');
+test('an exact international research source can be validated without fabricated geography',()=>{
+ assert.equal(safeKnowledgeSource(candidate.source.url),true);
+ assert.equal(validKnowledgeCard(candidate),true);
+ const rights=knowledgeRightsForCard(candidate);
+ assert.ok(Object.isFrozen(rights));
+ assert.equal(rights.licenseUrl,'https://creativecommons.org/licenses/by/4.0/');
+ assert.equal(rights.policyUrl,'https://www.oecd.org/en/about/oecd-open-by-default-policy.html');
+ assert.match(rights.credit,/10\.1787\/6df2d6a0-en/);
+ assert.match(rights.credit,/Eurostat EU-SILC/);
+});
+test('research remains denied in the real catalogue and reader until independently approved',()=>{
+ assert.throws(()=>validateKnowledgeCatalog([candidate]),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
+ assert.throws(()=>selectKnowledgeCards([candidate],'all',now,'research-lab'),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
+ for(const countryCode of [null,'RO','IT','FR']){
+  assert.throws(()=>selectInlineKnowledge([candidate],{countryCode,cityId:null,timeZone:'UTC'},now,'research-lab'),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
+ }
+ assert.equal(KNOWLEDGE_CARDS.some(c=>c.id===candidate.id),false);
+ assert.equal(knowledgeShareEligible(candidate),false);
+});
+test('a report binding does not grant blanket publisher permission',()=>{
+ for(const url of ['https://www.oecd.org/','https://www.oecd.org/en/publications/unreviewed.html',candidate.source.url+'?x=1',candidate.source.url+'#figure',candidate.source.url.replace('www.oecd.org','www.oecd.org.example')]){
+  assert.equal(safeKnowledgeSource(url),false,url);
+ }
+ for(const changed of [
+  {...candidate,id:'other-research'},
+  {...candidate,source:{...candidate.source,publisher:'DLKT'}},
+  {...candidate,source:KNOWLEDGE_CARDS[0].source},
+  {...candidate,category:'04000000'},
+  {...candidate,format:'elsewhere'},
+  {...candidate,distribution:'cross-border'},
+  {...candidate,geography:{countryCode:'RO',cityIds:[],label:{en:'Romania',ro:'Romania',it:'Romania'}}}
+ ]){
+  assert.equal(validKnowledgeCard(changed),false);
+  assert.throws(()=>validateKnowledgeCatalog([changed]),/KNOWLEDGE_CARD_INVALID/);
+ }
+});
+test('reviewing the source is not approval of any wording, translation or revision',async()=>{
+ const payload=knowledgeEditorialPayload(candidate),digest=sha(payload);
+ const synthetic={id:candidate.id,revision:candidate.revision,payload,digest};
+ assert.equal(matchesKnowledgeEditorialApproval(candidate,synthetic),true);
+ for(const language of ['en','ro','it']){
+  const changed=structuredClone(candidate);changed.copy[language].explanation+=' Additional wording.';
+  assert.equal(matchesKnowledgeEditorialApproval(changed,synthetic),false);
+  assert.throws(()=>validateKnowledgeCatalog([changed]),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
+ }
+ assert.equal(matchesKnowledgeEditorialApproval({...candidate,revision:2},synthetic),false);
+ assert.equal(await resolveKnowledgeShare({id:candidate.id,revision:1,language:'en',digest},now),null);
+ assert.throws(()=>validateKnowledgeCatalog([candidate]),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
+});
+test('existing catalogue and exact prior approval remain intact',()=>{
+ assert.equal(KNOWLEDGE_CARDS.length,26);
+ assert.equal(validateKnowledgeCatalog(KNOWLEDGE_CARDS).length,26);
+ assert.deepEqual(KNOWLEDGE_EDITORIAL_APPROVALS.map(a=>[a.id,a.revision,a.digest]),[['dlkt-elsewhere-nsw-fuelcheck',1,'d4c1df98ae87865402292c04c46811d60eee7ed3bde9583f1e16cd243611110e']]);
+ for(const approval of KNOWLEDGE_EDITORIAL_APPROVALS){
+  const card=KNOWLEDGE_CARDS.find(c=>c.id===approval.id);
+  assert.ok(card);
+  assert.equal(sha(knowledgeEditorialPayload(card)),approval.digest);
+ }
+});

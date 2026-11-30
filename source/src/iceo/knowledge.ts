@@ -42,14 +42,18 @@ export interface KnowledgeSourceRights {
  readonly licenseUrl:typeof KNOWLEDGE_CC_BY;
  readonly policyUrl:string;
 }
-interface ReviewedKnowledgePage {
+type ReviewedKnowledgePage = {
  readonly id:string;readonly url:string;readonly publisher:string;
- readonly country:string;readonly label:Readonly<Record<KnowledgeLanguage,string>>;
  readonly rights:KnowledgeSourceRights;
-}
+} & (
+ | {readonly scope:'country';readonly country:string;readonly label:Readonly<Record<KnowledgeLanguage,string>>}
+ | {readonly scope:'global-research';readonly category:NewsCategoryId}
+);
 const reviewedKnowledgePages:readonly ReviewedKnowledgePage[]=Object.freeze([
- Object.freeze({id:"dlkt-elsewhere-nsw-fuelcheck",url:"https://www.nsw.gov.au/legal-and-justice/consumer-rights-and-protection/advertising-product-packaging-and-pricing-laws/fuel-pricing-discounts-and-signage/check-fuel-prices",publisher:"NSW Government",country:"AU",label:Object.freeze({"en":"New South Wales, Australia","ro":"New South Wales, Australia","it":"Nuovo Galles del Sud, Australia"}),rights:Object.freeze({credit:"© State of New South Wales. For current information go to www.nsw.gov.au.",licenseUrl:KNOWLEDGE_CC_BY,policyUrl:"https://www.nsw.gov.au/nsw-government/about-website/copyright"})}),
- Object.freeze({id:"dlkt-elsewhere-nz-unit-pricing",url:"https://www.comcom.govt.nz/regulated-industries/grocery/information-for-consumers/",publisher:"Commerce Commission",country:"NZ",label:Object.freeze({"en":"New Zealand","ro":"Noua Zeelanda","it":"Nuova Zelanda"}),rights:Object.freeze({credit:"Crown Copyright ©, Commerce Commission.",licenseUrl:KNOWLEDGE_CC_BY,policyUrl:"https://www.comcom.govt.nz/using-our-website/copyright/"})}),
+ Object.freeze({scope:'country' as const,id:"dlkt-elsewhere-nsw-fuelcheck",url:"https://www.nsw.gov.au/legal-and-justice/consumer-rights-and-protection/advertising-product-packaging-and-pricing-laws/fuel-pricing-discounts-and-signage/check-fuel-prices",publisher:"NSW Government",country:"AU",label:Object.freeze({"en":"New South Wales, Australia","ro":"New South Wales, Australia","it":"Nuovo Galles del Sud, Australia"}),rights:Object.freeze({credit:"© State of New South Wales. For current information go to www.nsw.gov.au.",licenseUrl:KNOWLEDGE_CC_BY,policyUrl:"https://www.nsw.gov.au/nsw-government/about-website/copyright"})}),
+ Object.freeze({scope:'country' as const,id:"dlkt-elsewhere-nz-unit-pricing",url:"https://www.comcom.govt.nz/regulated-industries/grocery/information-for-consumers/",publisher:"Commerce Commission",country:"NZ",label:Object.freeze({"en":"New Zealand","ro":"Noua Zeelanda","it":"Nuova Zelanda"}),rights:Object.freeze({credit:"Crown Copyright ©, Commerce Commission.",licenseUrl:KNOWLEDGE_CC_BY,policyUrl:"https://www.comcom.govt.nz/using-our-website/copyright/"})}),
+ // Lab-only exact publication binding; no catalogue entry or editorial approval.
+ Object.freeze({scope:'global-research' as const,id:"dlkt-research-oecd-social-connections",url:"https://www.oecd.org/en/publications/social-connections-and-loneliness-in-oecd-countries_6df2d6a0-en.html",publisher:"OECD",category:"14000000" as const,rights:Object.freeze({credit:"OECD (2025), Social Connections and Loneliness in OECD Countries, OECD Publishing, Paris, DOI: 10.1787/6df2d6a0-en. Data: OECD calculations based on Eurostat EU-SILC. Adapted by DLKT; no OECD endorsement.",licenseUrl:KNOWLEDGE_CC_BY,policyUrl:"https://www.oecd.org/en/about/oecd-open-by-default-policy.html"})}),
 ]);
 function reviewedKnowledgeBinding(id:unknown,url:unknown):ReviewedKnowledgePage|undefined {
  return reviewedKnowledgePages.find(page=>page.id===id||page.url===url);
@@ -57,9 +61,13 @@ function reviewedKnowledgeBinding(id:unknown,url:unknown):ReviewedKnowledgePage|
 function matchesReviewedKnowledgeBinding(value:Record<string,unknown>,source:Record<string,unknown>):boolean {
  const page=reviewedKnowledgeBinding(value.id,source.url);
  if(page===undefined)return true;
+ if(value.id!==page.id||source.url!==page.url||source.publisher!==page.publisher)return false;
+ // International research can be useful globally without inventing a country
+ // or declaring local applicability. The same exact-payload admission still applies.
+ if(page.scope==='global-research')return value.format==='useful'&&value.category===page.category&&
+  value.geography===undefined&&value.distribution===undefined;
  const geography=value.geography;
- if(value.id!==page.id||source.url!==page.url||source.publisher!==page.publisher||
-  value.format!=='elsewhere'||value.distribution!=='cross-border'||value.category!=='04000000'||
+ if(value.format!=='elsewhere'||value.distribution!=='cross-border'||value.category!=='04000000'||
   !object(geography)||geography.countryCode!==page.country||!Array.isArray(geography.cityIds)||geography.cityIds.length!==0||
   !object(geography.label))return false;
  const label=geography.label;
