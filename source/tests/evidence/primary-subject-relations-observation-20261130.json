@@ -1,0 +1,61 @@
+{
+  "schema": "dlkt-subject-observation-1",
+  "source": "https://www.dlkt.ee/api/iceo",
+  "generatedAt": "2026-11-30T22:30:58.447Z",
+  "snapshotState": "partial",
+  "snapshotCardCount": 662,
+  "liveCommit": "afce4c8db93fca29b8c15b8f1b871c6f9dd753f8",
+  "boundary": "Two unchanged public originals discovered during required post-promotion acceptance: proposed religious recognition versus medical history, and insurance planning versus the hazard insured. No population accuracy estimate.",
+  "cards": [
+    {
+      "articleSubject": {
+        "articleUrl": "https://stirileprotv.ro/stiri/international/o-tanara-care-a-murit-de-cancer-la-18-ani-ar-putea-deveni-prima-sfanta-din-generatia-z-povestea-emotionanta-a-mariei.html",
+        "basis": "publisher-jsonld",
+        "keywords": [],
+        "sections": [
+          "Știri externe"
+        ]
+      },
+      "attribution": "Source: Știrile ProTV. News discovery: GDELT (https://www.gdeltproject.org/) and public publisher indexes. No article body or images republished.",
+      "boundary": "Original publisher headline and publication metadata checked. Discovery uses GDELT and reviewed publisher news indexes; not independent corroboration of the reported facts.",
+      "contentHash": "a6d84af7af522324c1cba9f2de51c819adb329006b6a6329bd9db83934983d7a",
+      "date": "2026-11-30T14:37:36.000Z",
+      "dateLabel": "Published",
+      "deadline": null,
+      "id": "a7c17baaa2ecacb16b6282e6",
+      "identity": "https://stirileprotv.ro/stiri/international/o-tanara-care-a-murit-de-cancer-la-18-ani-ar-putea-deveni-prima-sfanta-din-generatia-z-povestea-emotionanta-a-mariei.html",
+      "kind": "publication",
+      "observedAt": "2026-11-30T22:22:34.812Z",
+      "publisher": "Știrile ProTV",
+      "sourceIds": [
+        "news-health"
+      ],
+      "sourceState": "verified",
+      "sourceUrl": "https://stirileprotv.ro/stiri/international/o-tanara-care-a-murit-de-cancer-la-18-ani-ar-putea-deveni-prima-sfanta-din-generatia-z-povestea-emotionanta-a-mariei.html",
+      "title": "O tânără care a murit de cancer la 18 ani ar putea deveni prima sfântă din generația Z. Povestea emoționantă a Mariei",
+      "topic": "health",
+      "version": null
+    },
+    {
+      "attribution": "Source: The Guardian. News discovery: GDELT (https://www.gdeltproject.org/) and public publisher indexes. No article body or images republished.",
+      "boundary": "Original publisher headline and publication metadata checked. Discovery uses GDELT and reviewed publisher news indexes; not independent corroboration of the reported facts.",
+      "contentHash": "cb8c0c78e373333d0b049b124314eae4ecd058e2d836ecaab51f2a55f81acb80",
+      "date": "2026-11-30T15:00:56.000Z",
+      "dateLabel": "Published",
+      "deadline": null,
+      "id": "fcb6098c2a11ecfd09f65b41",
+      "identity": "https://www.theguardian.com/us-news/2026/nov/30/california-insurance-commissioner-wildfire-insurance",
+      "kind": "publication",
+      "observedAt": "2026-11-30T21:52:37.745Z",
+      "publisher": "The Guardian",
+      "sourceIds": [
+        "news-weather"
+      ],
+      "sourceState": "verified",
+      "sourceUrl": "https://www.theguardian.com/us-news/2026/nov/30/california-insurance-commissioner-wildfire-insurance",
+      "title": "New California commissioner has bold plan for state-run wildfire insurance",
+      "topic": "weather",
+      "version": null
+    }
+  ]
+}

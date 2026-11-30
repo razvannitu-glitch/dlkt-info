@@ -5,7 +5,7 @@ export const PUBLIC_EDITORIAL_CATEGORIES = [
     'world', 'business', 'technology', 'money', 'health', 'sport', 'gaming', 'culture', 'shopping', 'travel',
     'work', 'education', 'family', 'science', 'environment', 'public-affairs', 'digital-life', 'food', 'housing', 'weather',
 ];
-export const EDITORIAL_CATEGORIES_VERSION = 'dlkt-public-editorial-categories-7';
+export const EDITORIAL_CATEGORIES_VERSION = 'dlkt-public-editorial-categories-8';
 export const EDITORIAL_CATEGORY_LABELS = Object.freeze({
     world: 'World & geopolitics', business: 'Business & economy', technology: 'AI & technology', money: 'Money & cost of living',
     health: 'Health & wellbeing', sport: 'Sports & competitions', gaming: 'Gaming & esports', culture: 'Culture & entertainment', shopping: 'Shopping & consumer products',

@@ -28,7 +28,7 @@ const DEFINITIONS = [
     ['16000000', 'conflict, war and peace', 'War & peace', 'Razboi si pace'],
     ['17000000', 'weather', 'Weather', 'Vreme'],
 ];
-export const NEWS_TAXONOMY_VERSION = 'iptc-media-topics-top-level-2026-10-16-dlkt-7';
+export const NEWS_TAXONOMY_VERSION = 'iptc-media-topics-top-level-2026-10-16-dlkt-8';
 export const NEWS_CATEGORIES = Object.freeze(DEFINITIONS.map(([id, iptcLabel, label, labelRo]) => Object.freeze({ id, qcode: ('medtop:' + id), uri: 'http://cv.iptc.org/newscodes/mediatopic/' + id, iptcLabel, label, labelRo })));
 const ids = new Set(NEWS_CATEGORIES.map(category => category.id));
 export function isNewsCategoryId(value) { return typeof value === 'string' && ids.has(value); }

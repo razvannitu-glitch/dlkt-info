@@ -237,11 +237,11 @@ test('two-page API and browser continuation preserve classifications, totals and
  assert.equal(JSON.stringify(value),before);assert.equal(publicSnapshotDigest(value.corpus),value.digest);
 });
 
-test('signed r11 cursors expire before a changed primary-subject projection can mix offsets',async()=>{
+for(const previousOrder of ['r11','r12'])test('signed '+previousOrder+' cursors expire before a changed primary-subject projection can mix offsets',async()=>{
  const value=controlledEpoch(),store=new CorpusMemoryStore([value]),service=new NewsPageService(store,writer,()=>NOW);
  const first=await service.read(pageContext),reads=store.reads.length;
  const key=createHmac('sha256',writer).update('dlkt-info/news-page/cursor-key/v1').digest();
- const base={version:'news-cursor-6',orderVersion:'iptc17-local-national-world-publisher-rounds-20261130-r11',
+ const base={version:'news-cursor-6',orderVersion:'iptc17-local-national-world-publisher-rounds-20261130-'+previousOrder,
   epoch:value.epoch,revision:value.revision,digest:value.digest,language:'ro',cityId:null,countryCode:null,filter:'all',
   after:20,startedAt:first.startedAt,expiresAt:first.expiresAt,period:'recent',sourceScope:'all',day:null,kind:'page',storyKey:null};
  const encoded=Buffer.from(JSON.stringify(base),'utf8').toString('base64url');
@@ -302,4 +302,84 @@ test('active and directly attached passive representation retain one subject wit
   assert.equal(api.classifyNewsHeadline('A film recreates a school bus crash',url),'culture');
   assert.equal(api.classifyNewsHeadline('A school bus crash is recreated in a film',url),'culture');
  }
+});
+
+const relationObservation=JSON.parse(readFileSync(new URL('./evidence/primary-subject-relations-observation-20261130.json',import.meta.url),'utf8'));
+const relationExpected=new Map([
+ ['a7c17baaa2ecacb16b6282e6',{category:'12000000',old:'07000000',legacy:'culture'}],
+ ['fcb6098c2a11ecfd09f65b41',{category:'04000000',old:'03000000',legacy:'business'}],
+]);
+for(const record of relationObservation.cards)test('observed predicate-object subject preserves original evidence: '+record.id,()=>{
+ const before=JSON.stringify(record),wanted=relationExpected.get(record.id);
+ assert.ok(wanted);assert.equal(validArchiveCard(record),true);
+ assert.equal(createHash('sha256').update(JSON.stringify(cardContent(record))).digest('hex'),record.contentHash);
+ for(const api of apis){
+  assert.equal(api.newsCategory(record),wanted.category,record.title);
+  assert.equal(api.explainEvidenceSubject(record).state,'resolved');
+  assert.equal(api.explainEvidenceSubject(record).reason,'reported-development');
+ }
+ for(const api of editorials){
+  assert.equal(api.classifyEditorialCard(record)?.category,wanted.legacy);
+  assert.equal(api.editorialInterestTopic(record),api.EDITORIAL_CATEGORY_TOPICS[wanted.legacy]);
+ }
+ assert.equal(JSON.stringify(record),before);
+});
+
+const relationControls=[
+ ['A young woman who died of cancer could become the first Gen Z saint','12000000'],
+ ['Biserica a respins canonizarea Mariei, care murise de cancer','12000000'],
+ ['Medicii prezinta un tratament nou pentru cancerul de care a suferit viitoarea sfanta','07000000'],
+ ['Spitalul Sfanta Maria introduce un tratament nou pentru cancer','07000000'],
+ ['Un film recreeaza procesul de canonizare a unei sfinte','01000000'],
+ ['A film depicts a girl who becomes a saint','01000000'],
+ ['A woman is canonized in a film released today','01000000'],
+ ['A woman becomes a saint in a film released today','01000000'],
+ ['Biserica analizeaza canonizarea Mariei, iar spitalul introduce un tratament nou pentru cancer',null],
+ ['Spitalul introduce un tratament nou pentru cancer, iar biserica analizeaza canonizarea Mariei',null],
+ ['A woman becomes a saint. Doctors introduce a new cancer treatment',null],
+ ['An insurer proposes a new wildfire insurance plan for California','04000000'],
+ ['No wildfire occurred. An insurer introduces a new wildfire insurance plan','04000000'],
+ ['A wildfire destroys homes after an insurer announced a new insurance plan','03000000'],
+ ['Parliament approves a bill regulating wildfire insurance','11000000'],
+ ['Government approves legislation on wildfire insurance','11000000'],
+ ['A wildfire destroys homes and an insurer introduces a new insurance plan',null],
+ ['An insurer introduces a new insurance plan and a wildfire destroys homes',null],
+];
+for(const [title,wanted] of relationControls)test('status, insurance, biography and hazard roles: '+title,()=>{
+ for(const api of apis)for(const sourceIds of [['news-unclassified'],['news-health'],['news-weather']]){
+  const record=minimal(title,{sourceIds,topic:'health'}),before=JSON.stringify(record);
+  assert.equal(api.newsCategory(record),wanted,title);
+  assert.equal(api.explainEvidenceSubject(record).state,wanted===null?'ambiguous':'resolved',title);
+  assert.equal(JSON.stringify(record),before);
+ }
+});
+
+test('new observed relations agree across public badges, API filters and counts without changing corpus evidence',async()=>{
+ const now=Date.parse(relationObservation.generatedAt);
+ const value=epoch(relationObservation.cards,[],{now,id:'1204',revision:1}),before=JSON.stringify(value);
+ const service=new NewsPageService(new CorpusMemoryStore([value]),writer,()=>now),page=await service.read(pageContext);
+ assert.equal(page.articleTotal,2);assert.equal(page.total,2);assert.equal(page.nextCursor,null);
+ assert.equal(Object.values(page.counts).reduce((sum,count)=>sum+count,0),2);
+ const views=relationObservation.cards.map(card=>({...readingCard(card,now),reason:'Observed original',localMatch:false,grouping:'single'}));
+ const stream=selectNewsStream({first:views,more:[]},[],now);assert.deepEqual(stream.counts,page.counts);
+ for(const record of relationObservation.cards){
+  const wanted=relationExpected.get(record.id);assert.ok(wanted);
+  assert.deepEqual(value.corpus.cards.find(card=>card.id===record.id),record);
+  assert.equal(page.items.find(item=>item.card.id===record.id)?.category,wanted.category);
+  const selected=await service.read({...pageContext,filter:wanted.category});
+  assert.equal(selected.filteredTotal,1);assert.equal(selected.items.length,1);
+  assert.equal(selected.items[0].card.id,record.id);assert.deepEqual(selected.counts,page.counts);
+  const selectedStream=selectNewsStream({first:views,more:[]},[],now,wanted.category);
+  assert.equal(selectedStream.filtered.length,1);assert.equal(selectedStream.filtered[0].view.card.id,record.id);
+  const old=await service.read({...pageContext,filter:wanted.old});
+  assert.equal(old.filteredTotal,0);assert.equal(old.items.length,0);
+  assert.equal(selectNewsStream({first:views,more:[]},[],now,wanted.old).filtered.length,0);
+ }
+ assert.equal(JSON.stringify(value),before);assert.equal(publicSnapshotDigest(value.corpus),value.digest);
+});
+
+test('Saint in a renamed hospital is an institution name rather than a religious status change',()=>{
+ const title="A hospital becomes Saint Mary's Hospital after a merger";
+ for(const api of [contextCompiled,contextPublic])assert.equal(api.analyzeSubjectContext(title).state,'insufficient');
+ for(const api of apis)assert.notEqual(api.newsCategory(minimal(title)),'12000000');
 });

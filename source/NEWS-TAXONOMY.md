@@ -55,7 +55,7 @@ Single bound sections remain usable when context is insufficient, including full
 
 The public 17-category reader and its filter/count/API projections continue to use newsCategory. Legacy discovery and interest recovery consume the same new context decision before their compatibility rules. The 20 legacy discovery categories are coarser and not invertible: for example, an accident projects to the existing weather discovery bucket and a judicial event to public-affairs, while the public reader keeps the precise IPTC category. This projection does not rewrite an original source ID, topic or saved preference. Unknown news-unclassified discovery cards retain their previous legacy boundary.
 
-Taxonomy revision 7 and country-order revision r12 distinguish this projection from previous cursor offsets. Old signed cursors expire through the existing edition-restart mechanism. Candidate validation still recalculates the discovery category; stale candidates may be rejected and replaced by normal collection, without editing their provenance or weakening validation.
+Taxonomy revision 8 and country-order revision r13 distinguish this projection from previous cursor offsets. Old signed cursors expire through the existing edition-restart mechanism. Candidate validation still recalculates the discovery category; stale candidates may be rejected and replaced by normal collection, without editing their provenance or weakening validation.
 
 The source of the design distinction is AP Classification Metadata (https://api.ap.org/media/v/docs/AP_Classification_Metadata.htm), AP Content Metadata Fields (https://api.ap.org/media/v/docs/Content_Metadata_Fields.htm) and IPTC NewsML-G2 Guidelines sections 23.5.3 and 23.6 (https://www.iptc.org/std/NewsML-G2/guidelines/), checked 2026-11-30. These documents distinguish contextual subject identification, primary editorial relevance and confidence; they are references, not integrated services.
 
@@ -72,3 +72,11 @@ The module does not select or hide articles, change acquisition, translate headl
 ## Regression coverage
 
 The dedicated tests cover the exact 17 codes, canonical URIs, reader labels, Retail Medicine, financial/medical distinctions, school references appearing only in summaries, geographic-only headlines, publisher sections versus slugs, multilingual fallback, identity preservation and invalid inputs. Classification remains an editorial inference; ambiguous headlines should remain unclassified rather than acquiring a confident but unsupported topic.
+
+## Post-promotion relation acceptance (2026-11-30)
+
+The shared context layer also recognizes predicate-to-object developments: becoming a saint or an explicit canonization/beatification procedure is a religious subject, while proposing or introducing an insurance plan/product is an economic subject. The latter requires a bounded predicate-object relationship; an insurance word or commissioner title alone does not override legislation or an actual incident. The insured hazard and biographical illness do not themselves establish a competing reported event.
+
+The conditional possibility of sainthood remains conditional source text. Rejected recognition is still a religious procedure. A hospital named after a saint is not religious evidence. Representation in a creative work stays context; independent clinical or physical-hazard developments remain primary and competing developments stay ambiguous in either order. The new rules have no article, person, publisher, location, source-ID or hash exceptions.
+
+Two unchanged public originals observed on release afce4c8db93fca29b8c15b8f1b871c6f9dd753f8 are preserved separately in tests/evidence/primary-subject-relations-observation-20261130.json. Their medical-history and insured-risk misclassifications were observed in the complete public Health and Accident filters. Their separate controlled epoch checks badge/filter/count agreement, exclusion from their former categories and immutable source digests. Both r11 and r12 signed cursors expire under r13. This targeted acceptance is not a population accuracy estimate.

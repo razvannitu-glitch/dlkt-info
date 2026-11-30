@@ -53,11 +53,21 @@ const FRAMES = [
     { category: '17000000', rule: 'weather-forecast', subject: /\b(?:meteorologists?|weather forecast|meteorologi\w*|prognoza meteo|prognoza anm)\b/u,
         development: /\b(?:forecast|predict\w*|warn\w*|rain|snow|temperatures?|anunt\w*|avertiz\w*|ploi|ninsoare|vremea|temperatur\w*)\b/u },
     { category: '01000000', rule: 'creative-work', subject: /\b(?:films?|movies?|cinema|novels?|books?|directors?|regizor\w*|film\w*|serial\w*|roman(?:ul|e)?)\b/u,
-        development: /\b(?:premieres|premiered|releases|released|reviews|reviewed|depict(?:s|ed)?|recreat(?:e|es|ed)|portray(?:s|ed)?|explic\w*\b[^.!?;]{0,60}\bfilmarea|are premiera|ecranizeaz\w*)\b/u },
+        development: /\b(?:premieres|premiered|releases|released|reviews|reviewed|depict(?:s|ed)?|recreat(?:e|es|ed)|recreeaz\w*|portray(?:s|ed)?|explic\w*\b[^.!?;]{0,60}\bfilmarea|are premiera|ecranizeaz\w*)\b/u },
 ];
-const FICTION = /\b(?:scene|scenei|fictional|fictiv\w*|depict\w*|recreat\w*|portray\w*|filmarea|ecranizar\w*)\b/u;
+const FICTION = /\b(?:scene|scenei|fictional|fictiv\w*|depict\w*|recreat\w*|recreeaz\w*|portray\w*|filmarea|ecranizar\w*)\b/u;
 const PREVENTION = /\b(?:prevent\w*|preveni\w*|previn\w*|predict\w*|simulat\w*|risk of|riscul de|risc de)\b/u;
 const LEGAL_EVENT = /\b(?:charged with|convicted|sentenced|class action lawsuit|lawsuit filed|files? (?:a )?lawsuit|criminal trial|trimis in judecata|condamnat\w*|arestat\w*)\b/u;
+const RELATIONS = [
+    { category: '12000000', rule: 'religious-status-change',
+        pattern: /\b(?:(?:deveni|devine|devenit)\s+(?:(?:primul|prima|un|o|noua|noul)\s+)?sfant(?:a)?|(?:become|becomes|became|becoming)\s+(?:(?:a|the|first|new|next|youngest|gen z)\s+){1,3}saint)\b/u },
+    { category: '12000000', rule: 'religious-recognition-procedure',
+        pattern: /\b(?:canoniz(?:e|es|ed|ing)|canoniza(?:t[aei]?)?|canonizeaza|beatifi(?:ed|es))\b|\b(?:approv(?:e|es|ed)|reject(?:s|ed)?|consider(?:s|ed)?|delays?|begins?|aproba|aprobat|respinge|respins|analizeaza|amana)\s+(?:(?:the|a|an|proposed|new|o|noua|propusa)\s+){0,3}(?:canonization|beatification|canonizarea|beatificarea)\b/u },
+    { category: '04000000', rule: 'insurance-programme-proposal',
+        pattern: /\b(?:has|have|announc(?:e|es|ed)|unveil(?:s|ed)?|propos(?:e|es|ed)|introduc(?:e|es|ed)|anunta|propune|lanseaza|introduce)\s+(?:(?!(?:and|but|while|after|following|because|that|who|iar|dar|si|dupa|care)\b)[\p{L}\p{N}-]+\s+){0,4}(?:plans?|proposals?|schemes?|plan(?:ul)?|propunere|program(?:ul)?)\s+(?:for|de|pentru)\s+(?:(?!(?:and|but|while|after|following|because|that|who|iar|dar|si|dupa|care)\b)[\p{L}\p{N}-]+\s+){0,4}(?:insurance|coverage|asigurari|asigurare)\b/u },
+    { category: '04000000', rule: 'insurance-product-launch',
+        pattern: /\b(?:announc(?:e|es|ed)|unveil(?:s|ed)?|propos(?:e|es|ed)|introduc(?:e|es|ed))\s+(?:(?!(?:and|but|while|after|following|because|that|who)\b)[\p{L}\p{N}-]+\s+){0,6}insurance\s+(?:plans?|proposals?|schemes?|products?|programmes?)\b/u },
+];
 // Causal/history and explicit object complements are eligible for a secondary role only
 // when the independent foreground already expresses a supported development.
 const CONTEXT_START = /\b(?:after|following|due to|because of|dupa(?: ce)?|in urma|din cauza|involved in|implicat(?:a|i|e)? in|for (?:the )?patients? (?:injured|hurt)|pentru pacienti\w* ranit\w*|on|about|regarding|privind|despre|asupra)\b/u;
@@ -89,17 +99,22 @@ function scopedPrefix(text, index) {
     // A new coordinated predicate or clause limits negation, prevention and representation.
     return text.slice(0, index).split(/[,;]|\b(?:but|and|while|iar|dar|si)\b/u).at(-1) ?? '';
 }
+/** Only representation attached to this predicate can demote its subject. */
+function creativeRepresentation(prefix, suffix) {
+    return FICTION.test(prefix) && /\b(?:films?|movies?|cinema|novels?|regizor\w*|film\w*|serial\w*)\b/u.test(prefix)
+        || /^\s+(?:simulation|scene|in (?:a|the) (?:film|movie))\b/u.test(suffix)
+        || /^\s+(?:(?:is|was|were|are|has been|had been|being|este|a fost)\s+)?(?:simulated|recreated|depicted|portrayed|simulat\w*|reconstituit\w*)\b/u.test(suffix);
+}
 function witnessRole(text, witness, category, role) {
     if (!['03000000', '02000000', '16000000'].includes(category))
         return role;
     const position = witness.development.index ?? 0, prefix = scopedPrefix(text, position);
     const suffix = text.slice(position + witness.development[0].length);
-    // The operator may govern the event from either side. Match only a directly attached
-    // passive/reduced-relative operator, not arbitrary later filming or preventive context.
-    const passive = /^\s+(?:(?:is|was|were|are|has been|had been|being|este|a fost)\s+)?(?:simulated|recreated|depicted|portrayed|simulat\w*|reconstituit\w*)\b/u.test(suffix)
+    // Prevention is separate from creative representation: a rejected religious
+    // recognition remains a religious procedure, while a prevented crash did not occur.
+    const represented = creativeRepresentation(prefix, suffix)
+        || /^\s*[- ]prevention\b/u.test(suffix)
         || /^\s+(?:is|was|were|are|has been|had been|being)\s+prevented\b/u.test(suffix);
-    const represented = FICTION.test(prefix) && /\b(?:films?|movies?|cinema|novels?|regizor\w*|film\w*|serial\w*)\b/u.test(prefix)
-        || /^\s*(?:[- ]prevention\b|\s+(?:simulation|scene|in (?:a|the) (?:film|movie))\b)/u.test(suffix) || passive;
     const anticipated = category === '03000000' && (PREVENTION.test(prefix) || NEGATION.test(prefix));
     return represented || anticipated ? 'context' : role;
 }
@@ -117,6 +132,12 @@ function frames(text, clause, role) {
         const prefix = scopedPrefix(text, match.index ?? 0), fiction = FICTION.test(prefix) && /\b(?:films?|movies?|novels?|film\w*)\b/u.test(prefix);
         found.push({ category: '02000000', rule: 'explicit-judicial-event', clause, predicate: true, role: fiction ? 'context' : role });
     }
+    for (const relation of RELATIONS)
+        for (const match of text.matchAll(new RegExp(relation.pattern.source, 'gu'))) {
+            const position = match.index ?? 0, prefix = scopedPrefix(text, position);
+            const represented = creativeRepresentation(prefix, text.slice(position + match[0].length));
+            found.push({ category: relation.category, rule: relation.rule, clause, predicate: true, role: represented ? 'context' : role });
+        }
     return found;
 }
 /** Reuse the same actor/action evidence; no separate incomplete verb list decides coordination. */
