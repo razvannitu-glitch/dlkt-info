@@ -1573,7 +1573,7 @@ function knowledgeExposureProbe(seenKey,selectedId=null){
  const visible=bound?Math.max(0,Math.min(bound.right,innerWidth)-Math.max(bound.left,0))*Math.max(0,Math.min(bound.bottom,innerHeight)-Math.max(bound.top,0)):0;
  const raw=localStorage.getItem(seenKey),seen=raw===null?[]:JSON.parse(raw);
  return {theme:document.documentElement.dataset.readerTheme,focused:document.hasFocus(),visibility:document.visibilityState,documentWidth:document.documentElement.scrollWidth,
-  seen,ownedIds:owned.map(card=>card.dataset.knowledgeId),current:current?{id:current.dataset.knowledgeId,
+  seen,independentIds:[...document.querySelectorAll('#home-local-extras>article[data-knowledge-id]')].map(card=>card.dataset.knowledgeId),ownedIds:owned.map(card=>card.dataset.knowledgeId),current:current?{id:current.dataset.knowledgeId,
    afterNews:news.filter(card=>Boolean(card.compareDocumentPosition(current)&Node.DOCUMENT_POSITION_FOLLOWING)).length,
    fraction:possible>0?visible/possible:0,top:bound.top,bottom:bound.bottom}:null,
   news:news.map(card=>({id:card.dataset.cardId,key:card.dataset.newsStreamKey,title:card.querySelector('h3')?.textContent,
@@ -1769,7 +1769,7 @@ async function verifyKnowledgeExposure(call,format,fixture,origin,outputDir){
    timeOrigin:performance.timeOrigin,navigation:performance.getEntriesByType('navigation')[0]?.type??null,
    href:location.href,hash:location.hash,ready:document.readyState,scroll:window.scrollY,
    restoration:history.scrollRestoration,locale:document.documentElement.lang,
-   scope:root?.dataset.sourceScope??null,busy:root?.getAttribute('aria-busy')??null,
+   scope:root?.dataset.sourceScope??null,period:document.querySelector('#home-news-period')?.value??null,busy:root?.getAttribute('aria-busy')??null,
    news:root?.querySelectorAll('article[data-news-stream-key]:not([data-knowledge-id])').length??0,
    owned:root?.querySelectorAll('article[data-knowledge-id]').length??0,
    city:document.querySelector('#glance-city-label')?.textContent??null,
@@ -1814,13 +1814,21 @@ async function verifyKnowledgeExposure(call,format,fixture,origin,outputDir){
   reloaded=await read();
   assert.equal(reloaded.seen.includes(id),true,'the real local history survives reload');
   assert.equal(reloaded.ownedIds.includes(id),false,'an exposed stableID does not recur after reload');
-  assert.ok(reloaded.ownedIds.every(value=>fixture.owned.eligibleIds.includes(value)),'reload keeps the exact publication-day rule');
+  assert.equal(settledReload.period,'recent','a fresh reload returns to the explicit last-24-hours default');
+  const reviewedIds=new Set([...fixture.owned.eligibleIds,...fixture.owned.excludedIds]);
+  assert.ok(reloaded.ownedIds.every(value=>reviewedIds.has(value)),'the rolling edition uses only the reviewed controlled catalogue');
+  assert.ok(reloaded.ownedIds.every(value=>!reloaded.independentIds.includes(value)),'independent discoveries remain separate from the inline rolling feed');
   // The existing theme assigns a new random six-surface cycle on navigation.
   // Content/receipts persist across visits; exact painted assignments persist within this visit.
   const originalNews=cards=>cards.map(({surface,background,...content})=>content);
   assert.deepEqual(originalNews(reloaded.news),originalNews(before),'a return visit keeps the same original news content and source receipt');
   assertApprovedPalette(reloaded);
   assert.ok(reloaded.documentWidth<=format.width+2);
+  await selectControlledEdition(call,fixture);
+  const calendarReturn=await read();
+  assert.ok(calendarReturn.ownedIds.every(value=>fixture.owned.eligibleIds.includes(value)),'explicit Today still enforces the original publication day after reload');
+  assert.equal(calendarReturn.ownedIds.includes(id),false,'choosing Today cannot restore a previously exposed ID');
+  assert.deepEqual(originalNews(calendarReturn.news),originalNews(before),'changing the period does not rewrite original reports');
   return {status:'OWNED_CARD_EXPOSURE_PASS',newsCount:20,afterNews:initial.current.afterNews,ownedId:id,
    offscreenUnseen:true,briefExposureMs:partialMs,continuousDwellReset:true,qualifiedExposure:true,
    originalNewsDomIdentity:true,originalSourceDatesRetained:true,paletteRetained:true,reloadApprovedPalette:true,reloadSuppressesExposedId:true,screenshot,
