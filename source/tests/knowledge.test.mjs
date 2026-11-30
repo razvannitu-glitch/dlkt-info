@@ -90,7 +90,8 @@ test('knowledge assets integrate into the real reader without starting a second 
  const controller=readFileSync('src/iceo/knowledge-browser.ts','utf8');
  assert.doesNotMatch(controller,/\.innerHTML\s*=|localStorage|sessionStorage|\/api\/checkout|\bfetch\(/);
  assert.doesNotMatch(controller,/setupKnowledgeReader|knowledgeModeActive|knowledge-explore/);
- assert.match(browser,/interleaveKnowledge\(visible,inlineKnowledgeSelection\)/);
+ assert.match(browser,/interleaveKnowledge\(visible,inlineKnowledgeSelection,independentIds\)/);
+ assert.match(browser,/const independentIds=new Set\(independentKnowledgeSelection\.map\(item=>item\.card\.id\)\)/);
 });
 
 test('knowledge geography is explicit, bounded and multilingual',()=>{
