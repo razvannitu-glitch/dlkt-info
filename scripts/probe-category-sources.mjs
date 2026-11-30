@@ -12,6 +12,7 @@ import {assessKnowledgeClaimEvidence} from './knowledge-claim-evidence.mjs';
 // Observational evidence only. Never changes a registry, publishes a card,
 // follows a redirect, bypasses a denial or uses credentials.
 const PROBE_GROUPS=Object.freeze({
+  'knowledge-eurostat-editorial':Object.freeze({id:'dlkt-eurostat-exact-editorial-evidence-1',duration:45_000,limits:Object.freeze({robots:1,feed:0,article:2}),sources:Object.freeze([{id:'dlkt-research-eurostat-ai-education'}])}),
   'knowledge-nsw-admission':Object.freeze({id:'dlkt-nsw-exact-admission-evidence-1',duration:45_000,limits:Object.freeze({robots:1,feed:0,article:2}),sources:Object.freeze([{id:'dlkt-elsewhere-nsw-fuelcheck'}])}),
   'knowledge-editorial':Object.freeze({
     id:'dlkt-knowledge-editorial-evidence-1',duration:75_000,limits:Object.freeze({robots:2,feed:0,article:4}),
@@ -331,32 +332,34 @@ function verifyRobotsParsing(){
   return {state:'passed',cases:16};
 }
 const robotsParserChecks=verifyRobotsParsing();
-if(probeGroup==='knowledge-editorial'||probeGroup==='knowledge-nsw-admission'){
+if(probeGroup==='knowledge-editorial'||probeGroup==='knowledge-nsw-admission'||probeGroup==='knowledge-eurostat-editorial'){
   const [{knowledgeRightsCandidates},{validKnowledgeCard,knowledgeRightsForCard,knowledgeEditorialPayload},{knowledgeContentDigest}]=await Promise.all([
     import('../source/tests/fixtures/knowledge-rights-candidates.mjs'),
     import('../source/.build/src/iceo/knowledge.js'),
     import('../source/.build/src/share/knowledge-resolution.js'),
   ]);
-  const final=probeGroup==='knowledge-nsw-admission';
-  const packet=final?JSON.parse(readFileSync(new URL('../docs/evidence/nsw-fuelcheck-admission-candidate-20261126.json',import.meta.url),'utf8')):null;
+  const final=probeGroup==='knowledge-nsw-admission',eurostat=probeGroup==='knowledge-eurostat-editorial';
+  const packet=final?JSON.parse(readFileSync(new URL('../docs/evidence/nsw-fuelcheck-admission-candidate-20261126.json',import.meta.url),'utf8')):eurostat?JSON.parse(readFileSync(new URL('../docs/evidence/eurostat-editorial-candidate-20261130.json',import.meta.url),'utf8')):null;
+  if(eurostat&&(packet?.kind!=='dlkt-editorial-laboratory-candidate-not-authorized'||packet.activationAllowed!==false||packet.syntheticReviewDates!==true||packet.card?.id!==SOURCES[0].id||packet.candidateDigest!=='f6293c52e1b18382aeabac9427f88dd98da7aed709fb3e5c1288d203d1bf6cc0'))throw Error('EUROSTAT_LAB_PACKET_INVALID');
   if(final&&(packet.kind!=='dlkt-editorial-admission-candidate-not-authorized'||packet.activationAllowed!==false||packet.card.id!==SOURCES[0].id||packet.candidateDigest!=='d4c1df98ae87865402292c04c46811d60eee7ed3bde9583f1e16cd243611110e'))throw Error('NSW_ADMISSION_PACKET_INVALID');
-  const previous=JSON.parse(readFileSync(new URL('../docs/evidence/knowledge-editorial-observation-20261126.json',import.meta.url),'utf8'));
-  if(previous.kind!=='observed-evidence-not-approval'||previous.workflowRun!==45888933255||previous.commit!=='bad1a13a88cb2c132aaf72f6bd50d600559b6c53'||previous.activationAllowed!==false||!Array.isArray(previous.reports)||previous.reports.length!==2)throw Error('KNOWLEDGE_BASELINE_PROVENANCE_INVALID');
+  const previous=eurostat?null:JSON.parse(readFileSync(new URL('../docs/evidence/knowledge-editorial-observation-20261126.json',import.meta.url),'utf8'));
+  if(!eurostat&&(previous.kind!=='observed-evidence-not-approval'||previous.workflowRun!==45888933255||previous.commit!=='bad1a13a88cb2c132aaf72f6bd50d600559b6c53'||previous.activationAllowed!==false||!Array.isArray(previous.reports)||previous.reports.length!==2))throw Error('KNOWLEDGE_BASELINE_PROVENANCE_INVALID');
   const reports=[];
   for(const source of SOURCES){
     try{
-      const card=final?packet.card:knowledgeRightsCandidates.find(item=>item.id===source.id);
+      const card=final||eurostat?packet.card:knowledgeRightsCandidates.find(item=>item.id===source.id);
       if(!card||!validKnowledgeCard(card))throw Error('KNOWLEDGE_PROBE_CANDIDATE_INVALID');
       const rights=knowledgeRightsForCard(card);
       if(!rights)throw Error('KNOWLEDGE_PROBE_RIGHTS_BINDING_MISSING');
       const candidateDigest=knowledgeContentDigest(card),identity={id:card.id,revision:card.revision,digest:candidateDigest,payload:knowledgeEditorialPayload(card),sourceUrl:card.source.url,policyUrl:rights.policyUrl,reviewedAt:card.reviewedAt,publishAt:card.publishAt,reviewBy:card.reviewBy};
       if(final&&(candidateDigest!==packet.candidateDigest||card.reviewedAt!==packet.review.reviewedAt||rights.credit!==packet.rights.credit||rights.policyUrl!==packet.rights.policyUrl||rights.licenseUrl!==packet.rights.licenseUrl))throw Error('NSW_FINAL_DIGEST_OR_RIGHTS_MISMATCH');
+      if(eurostat&&(candidateDigest!==packet.candidateDigest||rights.credit!==packet.rights.credit||rights.policyUrl!==packet.rights.policyUrl||rights.licenseUrl!==packet.rights.licenseUrl))throw Error('EUROSTAT_LAB_DIGEST_OR_RIGHTS_MISMATCH');
       const observation=await observeKnowledgeEvidence({id:card.id,revision:card.revision,sourceUrl:card.source.url,policyUrl:rights.policyUrl,candidateDigest,get:boundedGet,parseRobots:robotsPolicy,decideRobots:robotsDecision,clock:Date.now});
-      const prior=previous.reports.filter(item=>item.id===card.id);
-      if(prior.length!==1)throw Error('KNOWLEDGE_BASELINE_IDENTITY_INVALID');
+      const prior=previous?.reports.filter(item=>item.id===card.id)??[];
+      if(!eurostat&&prior.length!==1)throw Error('KNOWLEDGE_BASELINE_IDENTITY_INVALID');
       // The committed baseline is evidence only, not the latest trusted history.
       // The pilot cannot read approvals or return reusable authorization.
-      const revalidation=compareKnowledgeObservations({identity,observation,baselineObservation:final?null:prior[0],now:Date.now()});
+      const revalidation=compareKnowledgeObservations({identity,observation,baselineObservation:final||eurostat?null:prior[0],now:Date.now()});
       const claimEvidence=assessKnowledgeClaimEvidence(identity,observation);
       // Compare documents across distinct payload digests, never re-label the lab receipt.
       let reviewedDocumentContinuity=null;

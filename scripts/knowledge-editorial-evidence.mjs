@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {parseDocument,DomUtils} from 'htmlparser2';
 import {knowledgeClaimAnchors,observeClaimAnchors,isExcludedEvidenceNode,hasExcludedEvidenceAncestor} from './knowledge-claim-evidence.mjs';
 
-const NSW='dlkt-elsewhere-nsw-fuelcheck',NZ='dlkt-elsewhere-nz-unit-pricing';
+const NSW='dlkt-elsewhere-nsw-fuelcheck',NZ='dlkt-elsewhere-nz-unit-pricing',EUROSTAT='dlkt-research-eurostat-ai-education';
 const subjects=Object.freeze({
  [NSW]:Object.freeze({origin:'https://www.nsw.gov.au',sourceUrl:"https://www.nsw.gov.au/legal-and-justice/consumer-rights-and-protection/advertising-product-packaging-and-pricing-laws/fuel-pricing-discounts-and-signage/check-fuel-prices",policyUrl:"https://www.nsw.gov.au/nsw-government/about-website/copyright",sourceTitle:'check fuel prices',policyTitle:'copyright',sourceSignals:Object.freeze({
   service:/\bfuelcheck\b/iu,free:/\bfree\b/iu,pricing:/\bfuel prices\b/iu,realTime:/\breal[- ]time\b/iu,driving:/\bnever use your phone while driving\b/iu,
@@ -13,6 +13,11 @@ const subjects=Object.freeze({
   unitPricing:/\bunit pricing regulations\b/iu,retailerScope:/\bcertain grocery retailers\b/iu,display:/\bdisplay the unit price\b/iu,exception:/\bnot every grocery retailer\b/iu,comparison:/\bcompare products\b/iu,
  }),policySignals:Object.freeze({
   licence:/\bcreative commons attribution 4\.0\b/iu,credit:/\bcommerce commission\b/iu,exceptions:/\bunless indicated otherwise\b/iu,thirdParty:/\bthird part(?:y|ies)\b/iu,marks:/\blogos\b/iu,imagery:/\bimagery\b/iu,
+ })}),
+ [EUROSTAT]:Object.freeze({origin:'https://ec.europa.eu',sourceUrl:'https://ec.europa.eu/eurostat/web/products-eurostat-news/w/edn-20260210-1',policyUrl:'https://ec.europa.eu/eurostat/help/copyright-notice',sourceTitle:'64% of 16-24-year-olds used ai in 2025',policyTitle:'copyright notice and free re-use of data',sourceSignals:Object.freeze({
+  date:/\b10\s+february\s+2026\b/iu,dataset:/\bisoc_ai_iaiu\b/u,educationYouth:/\b39\.3\s*%/u,educationPopulation:/\b9\.4\s*%/u,workYouth:/\b15\.8\s*%/u,workPopulation:/\b15\.1\s*%/u,youngScope:/\b16\s*[-–]\s*24\b/u,populationScope:/\b16\s*(?:to|[-–])\s*74\b/iu,referenceWindow:/\blast\s+3\s+months\b/iu,
+ }),policySignals:Object.freeze({
+  licence:/\bcreative commons attribution 4\.0 international licence\b/iu,commercial:/\bcommercial or non-commercial purposes\b/iu,credit:/\bsource is acknowledged\b/iu,changes:/\b(?:modifications|changes)\b/iu,documentConditions:/\bindividual copyright notices\b/iu,thirdParty:/\bthird[- ]party\b/iu,disclaimer:/\bnon-responsibility of eurostat\b/iu,
  })}),
 });
 const sha=value=>createHash('sha256').update(value,'utf8').digest('hex');

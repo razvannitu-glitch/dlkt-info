@@ -10,12 +10,15 @@ on:
       - codex/diagnose-local-source-photos-20261126
       - codex/probe-knowledge-intelligence-20261126
       - codex/generate-nsw-editorial-admission-20261126
+      - codex/probe-eurostat-editorial-20261130
     paths:
       - scripts/probe-category-sources.mjs
       - scripts/knowledge-editorial-evidence.mjs
       - scripts/knowledge-claim-evidence.mjs
       - scripts/knowledge-editorial-revalidation.mjs
       - docs/evidence/nsw-fuelcheck-admission-candidate-20261126.json
+      - docs/evidence/eurostat-editorial-candidate-20261130.json
+      - tests/knowledge-eurostat-evidence.test.mjs
       - scripts/probe-local-source-photos.mjs
       - scripts/verify-local-source-photos.mjs
       - scripts/diagnose-local-source-photos.mjs
@@ -32,9 +35,9 @@ concurrency:
 jobs:
   probe:
     name: Bounded publisher metadata observations
-    if: github.ref == 'refs/heads/codex/iceo-category-coverage-20261123' || github.ref == 'refs/heads/codex/iceo-ro-source-supply-20261124' || github.ref == 'refs/heads/codex/probe-local-source-photos-20261126' || github.ref == 'refs/heads/codex/readback-local-source-photos-20261126' || github.ref == 'refs/heads/codex/diagnose-local-source-photos-20261126' || github.ref == 'refs/heads/codex/probe-knowledge-intelligence-20261126' || github.ref == 'refs/heads/codex/generate-nsw-editorial-admission-20261126'
+    if: github.ref == 'refs/heads/codex/iceo-category-coverage-20261123' || github.ref == 'refs/heads/codex/iceo-ro-source-supply-20261124' || github.ref == 'refs/heads/codex/probe-local-source-photos-20261126' || github.ref == 'refs/heads/codex/readback-local-source-photos-20261126' || github.ref == 'refs/heads/codex/diagnose-local-source-photos-20261126' || github.ref == 'refs/heads/codex/probe-knowledge-intelligence-20261126' || github.ref == 'refs/heads/codex/generate-nsw-editorial-admission-20261126' || github.ref == 'refs/heads/codex/probe-eurostat-editorial-20261130'
     env:
-      DLKT_SOURCE_PROBE_GROUP: ${{ github.ref == 'refs/heads/codex/generate-nsw-editorial-admission-20261126' && 'knowledge-nsw-admission' || github.ref == 'refs/heads/codex/probe-knowledge-intelligence-20261126' && 'knowledge-editorial' || github.ref == 'refs/heads/codex/iceo-ro-source-supply-20261124' && 'ro-admitted' || 'protv-compatibility' }}
+      DLKT_SOURCE_PROBE_GROUP: ${{ github.ref == 'refs/heads/codex/probe-eurostat-editorial-20261130' && 'knowledge-eurostat-editorial' || github.ref == 'refs/heads/codex/generate-nsw-editorial-admission-20261126' && 'knowledge-nsw-admission' || github.ref == 'refs/heads/codex/probe-knowledge-intelligence-20261126' && 'knowledge-editorial' || github.ref == 'refs/heads/codex/iceo-ro-source-supply-20261124' && 'ro-admitted' || 'protv-compatibility' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -51,6 +54,9 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Build existing parsers
         run: npm run build
+      - name: Verify isolated editorial evidence fixtures
+        if: github.ref == 'refs/heads/codex/probe-eurostat-editorial-20261130'
+        run: node --test tests/knowledge-claim-evidence.test.mjs tests/knowledge-editorial-evidence.test.mjs tests/knowledge-editorial-revalidation.test.mjs tests/knowledge-eurostat-evidence.test.mjs
       - name: Observe declared feeds and original metadata
         run: |
           if [ "$GITHUB_REF" = "refs/heads/codex/diagnose-local-source-photos-20261126" ]; then

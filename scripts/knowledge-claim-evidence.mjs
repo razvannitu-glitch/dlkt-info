@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 
-// Digests of complete passages from the two official pages and their exact
+// Digests of complete passages from the specified official pages and their exact
 // copyright notices. Their meanings were mapped during the 2026-11-26
 // source reading; these are candidate specifications, not independent reviews.
 // No copied publisher prose, mutable model output or production approvals.
@@ -142,6 +142,74 @@ const specs={
       "New Zealand rules only; retain qualifying-retailer and covered-goods boundaries.",
       "No numerical savings guarantee or universal legal claim.",
       "No copied imagery, logos, site design or third-party material."
+    ]
+  },
+  "dlkt-research-eurostat-ai-education": {
+    "digest": "f6293c52e1b18382aeabac9427f88dd98da7aed709fb3e5c1288d203d1bf6cc0",
+    "source": {
+      "education-use": "eefbad0303327cd1a744569e2731ef0d9d1e1a79313c3a87a6839aba5627a97f",
+      "professional-use": "af3d054e5bab57f83e40eb085008170c2adfe6e9e4325b273a66b5f992731115",
+      "population-scope": "615a6771e54fd23ab4199968cb38ba5322b40b3cc30601db8025e0f546f32b3d",
+      "survey-window": "6e5451ba3af5a4d82d2bf69ad1d9dd1ccdddf742a16b8ee328678eca9ea5e4b3"
+    },
+    "terms": {
+      "commercial-reuse": "793e27dd0492de30e1054e2277729f53210b9f81e3e8fa43866abf5326cd6626",
+      "document-conditions": "fa2e0a1e40311f515ac8f3ba55db4bcfa54feb4181322a9fbd137d5b98049d9d",
+      "third-party-exclusion": "0779f41b3520802084997b5ce72ff2e3122c7f5b6ac9828cc8c03a221c862ab3",
+      "adaptation-notice": "e037fe997eb058e0300f71f9dcf1bb45bb1febdeb1f6c8143caf2e82a41c8eda"
+    },
+    "claims": [
+      {
+        "id": "education-vs-work",
+        "kind": "primary-source-fact",
+        "meaning": "The reported shares for formal education and professional use are 39.3% and 15.8% for ages 16–24, and 9.4% and 15.1% for ages 16–74 respectively.",
+        "anchors": [
+          "education-use",
+          "professional-use",
+          "population-scope"
+        ]
+      },
+      {
+        "id": "survey-reference",
+        "kind": "primary-source-fact",
+        "meaning": "The EU household and individual ICT survey reports experience in the preceding three months; the age ranges overlap.",
+        "anchors": [
+          "survey-window",
+          "population-scope"
+        ]
+      },
+      {
+        "id": "interpretation-boundary",
+        "kind": "editorial-inference",
+        "meaning": "These participation shares do not establish usage frequency, educational outcomes, or productivity.",
+        "anchors": [
+          "education-use",
+          "professional-use",
+          "survey-window"
+        ]
+      }
+    ],
+    "fields": {
+      "topic": [
+        "education-vs-work"
+      ],
+      "title": [
+        "education-vs-work"
+      ],
+      "explanation": [
+        "education-vs-work",
+        "survey-reference"
+      ],
+      "connection": [
+        "survey-reference",
+        "interpretation-boundary"
+      ]
+    },
+    "limits": [
+      "EU survey respondents, overlapping age cohorts, not two disjoint populations or a worldwide estimate.",
+      "Original publication date 10 February 2026 and dataset isoc_ai_iaiu must match the source signals; no claim that this is today's news.",
+      "No causal, frequency, learning-outcome or productivity inference. Original DLKT factual summary and translations of DLKT wording only; exclude third-party photography and visual assets.",
+      "Complete passage hashes derived from rendered primary-source reading are tentative until a fresh direct HTML probe matches each exact block. No independent review or publication approval."
     ]
   }
 };
