@@ -235,7 +235,7 @@ export function knowledgeClaimAnchors(id,role){
  * A changed, negated, missing, duplicated or unbounded block is not a match.
  * No raw publisher text leaves this function.
  */
-export function observeClaimAnchors(main,expected,visibleText){
+export function observeClaimAnchors(main,expected,visibleText,onBlock){
  if(!record(expected)||Object.keys(expected).length>20||Object.values(expected).some(x=>!hex(x)))throw Error('KNOWLEDGE_CLAIM_ANCHORS_INVALID');
  const counts=new Map(Object.values(expected).map(digest=>[digest,0])),pending=hasExcludedEvidenceAncestor(main)?[]:[main];
  let nodes=0;
@@ -249,6 +249,7 @@ export function observeClaimAnchors(main,expected,visibleText){
     const text=normalizeBlock(visibleText(node));
     if(text&&text.length<=4000){
      const digest=hash(text);if(counts.has(digest))counts.set(digest,counts.get(digest)+1);
+     if(typeof onBlock==='function')onBlock(text,digest);
     }
     continue;
    }

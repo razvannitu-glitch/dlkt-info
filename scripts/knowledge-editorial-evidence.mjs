@@ -86,8 +86,16 @@ function inspectPage(response,url,title,signals,anchors,diagnostic=false){
  try{
   const doc=parseDocument(response.text,{decodeEntities:true});
   const mains=DomUtils.getElementsByTagName('main',doc,true);
-  if(mains.length!==1)return {...reject('ambiguous-main-content'),...(diagnostic?{structure:describeDocument(doc,url,title,signals,anchors)}:{})};
-  const main=mains[0];
+  let main=mains.length===1?mains[0]:null;
+  // Direct source observation a90c48cd: both exact Eurostat pages have
+  // zero main elements, one visible h1, and section#content.ecl-u-pb-xl.
+  // Never pick the largest section, a generic div or an ambiguous ID.
+  if(main===null&&diagnostic&&mains.length===0){
+   const content=DomUtils.findAll(n=>n.attribs?.id==='content',doc.children);
+   if(content.length===1&&content[0].name==='section'&&
+      (content[0].attribs.class??'').split(/\s+/u).includes('ecl-u-pb-xl'))main=content[0];
+  }
+  if(main===null)return {...reject('ambiguous-main-content'),...(diagnostic?{structure:describeDocument(doc,url,title,signals,anchors)}:{})};
   if(hasExcludedEvidenceAncestor(main))return reject('main-content-excluded');
   const headings=DomUtils.getElementsByTagName('h1',main,true).map(visibleText);
   if(headings.length!==1||headings[0].toLowerCase()!==title)return {...reject('unexpected-page-heading'),...(diagnostic?{structure:describeDocument(doc,url,title,signals,anchors)}:{})};
@@ -99,7 +107,16 @@ function inspectPage(response,url,title,signals,anchors,diagnostic=false){
   if(typeof canonical!=='string'||canonical.length===0||canonical!==url)return {...reject('canonical-url-mismatch'),...(diagnostic?{structure:describeDocument(doc,url,title,signals,anchors)}:{})};
   const text=visibleText(main),observations=Object.fromEntries(Object.entries(signals).map(([name,re])=>[name,re.test(text)]));
   const complete=Object.values(observations).every(Boolean);
-  return {...metadata,state:complete?'observed-for-review':'held',reason:complete?null:'expected-source-signals-missing',canonicalObserved:canonicals.length===1,mainSha256:sha(text),signals:observations,claimAnchors:observeClaimAnchors(main,anchors,visibleText)};
+  // Diagnose only hashes of complete blocks carrying the four target
+  // statistics. This does not turn a numeric signal into claim evidence.
+  const relevantBlocks=[];
+  const onBlock=diagnostic&&url===subjects[EUROSTAT].sourceUrl?(block,digest)=>{
+   const matched=Object.fromEntries(['educationYouth','educationPopulation','workYouth','workPopulation'].map(name=>[name,signals[name].test(block)]));
+   if(Object.values(matched).some(Boolean)&&relevantBlocks.length<12)relevantBlocks.push({digest,length:block.length,signals:matched});
+  }:undefined;
+  const claimAnchors=observeClaimAnchors(main,anchors,visibleText,onBlock);
+  return {...metadata,state:complete?'observed-for-review':'held',reason:complete?null:'expected-source-signals-missing',canonicalObserved:canonicals.length===1,mainSha256:sha(text),signals:observations,claimAnchors,
+   ...(diagnostic?{container:{tag:main.name,id:main.attribs?.id==='content'?'content':null},relevantBlocks}:{})};
  }catch{return reject('page-parse-or-identity-failed');}
 }
 /** Evidence-only: positive signals cannot establish semantic accuracy,

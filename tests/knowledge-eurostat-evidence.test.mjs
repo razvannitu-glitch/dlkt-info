@@ -89,3 +89,27 @@ test('ambiguous Eurostat structure yields a bounded diagnosis and separately per
  assert.ok(!JSON.stringify(r).includes(sourceText));assert.ok(!JSON.stringify(r).includes(termsText));
  assert.equal(assessKnowledgeClaimEvidence(identity,r).state,'held');
 });
+
+test('observed Eurostat section is accepted for evidence only and must be uniquely identified',async()=>{
+ const section=html=>html.replace('<main>','<section id="content" class="ecl-u-pb-xl">').replace('</main>','</section>');
+ const source=section(page(title,sourceText,sourceUrl)),terms=section(page(policyTitle,termsText,policyUrl));
+ const h=harness({sourceBody:source,policyBody:terms}),r=await observeKnowledgeEvidence(h.input);
+ assert.equal(r.state,'observed-for-review');assert.equal(r.activationAllowed,false);
+ assert.deepEqual(r.source.container,{tag:'section',id:'content'});
+ assert.deepEqual(r.terms.container,{tag:'section',id:'content'});
+ assert.equal(r.source.relevantBlocks.length,1);
+ assert.equal(r.source.relevantBlocks[0].digest,hash(sourceText));
+ assert.ok(Object.values(r.source.relevantBlocks[0].signals).every(Boolean));
+ assert.ok(!JSON.stringify(r).includes(sourceText));assert.equal(assessKnowledgeClaimEvidence(identity,r).state,'held');
+ for(const broken of [
+  source.replace('id="content"','id="elsewhere"'),
+  source.replace('ecl-u-pb-xl','unreviewed'),
+  source.replace('</body>','<div id="content"></div></body>'),
+  source.replace('<section id="content"','<section hidden id="content"'),
+  source.replace('</body>','<main></main><main></main></body>'),
+  source.replace('href="'+sourceUrl+'"','href="'+origin+'/wrong"')
+ ]){
+  const bad=harness({sourceBody:broken,policyBody:terms}),held=await observeKnowledgeEvidence(bad.input);
+  assert.equal(held.state,'held');assert.equal(held.activationAllowed,false);
+ }
+});
