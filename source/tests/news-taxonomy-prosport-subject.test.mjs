@@ -35,8 +35,8 @@ test('both observed ProSport originals use their bound sport sections without ch
  }
 });
 
-test('only the three reviewed exact section labels supply the new sport mapping',()=>{
- for(const label of ['Fotbal Intern','Liga 1','Superliga']){
+test('reviewed exact publisher section labels supply sport without promoting keywords',()=>{
+ for(const label of ['Fotbal Intern','Liga 1','Superliga','Alte Sporturi','Handbal']){
   assert.deepEqual(classifyEvidenceCard(card([label])),{category:'15000000',basis:'publisher-metadata'},label);
   assert.equal(classifyEvidenceCard(card([],[label])),null,'a section-only label is not a keyword: '+label);
  }
