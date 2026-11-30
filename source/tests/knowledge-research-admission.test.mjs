@@ -27,7 +27,9 @@ test('an exact international research source can be validated without fabricated
  const rights=knowledgeRightsForCard(candidate);
  assert.ok(Object.isFrozen(rights));
  assert.equal(rights.licenseUrl,'https://creativecommons.org/licenses/by/4.0/');
- assert.equal(rights.policyUrl,'https://www.oecd.org/en/about/oecd-open-by-default-policy.html');
+ assert.equal(rights.policyUrl,'https://www.oecd.org/content/dam/oecd/en/publications/reports/2025/10/social-connections-and-loneliness-in-oecd-countries_d6404192/6df2d6a0-en.pdf');
+ assert.ok(rights.credit.includes("This is an adaptation of an original work by the OECD. The opinions expressed and arguments employed in this adaptation should not be reported as representing the official views of the OECD or of its Member countries."));
+ assert.ok(rights.credit.includes("In the event of any discrepancy between the original work and the translation, only the text of the original work should be considered valid."));
  assert.match(rights.credit,/10\.1787\/6df2d6a0-en/);
  assert.match(rights.credit,/Eurostat EU-SILC/);
 });
@@ -79,4 +81,51 @@ test('existing catalogue and exact prior approval remain intact',()=>{
   assert.ok(card);
   assert.equal(sha(knowledgeEditorialPayload(card)),approval.digest);
  }
+});
+
+ 
+// The second exact item is independently written factual reporting, not translated publisher copy.
+// No image, map, logo, article text, production catalogue entry or approval is reused.
+const eurostat={
+ kind:'knowledge',id:'dlkt-research-eurostat-ai-education',revision:1,category:'13000000',format:'useful',
+ topic:{en:'AI and education',ro:'AI si educatie',it:'IA e istruzione'},
+ source:{publisher:'Eurostat',url:'https://ec.europa.eu/eurostat/web/products-eurostat-news/w/edn-20260210-1'},
+ copy:{
+  en:{title:'Young people in the EU report more AI use for education than for work.',explanation:'Eurostat published 2025 EU survey results on 10 February 2026. Among people aged 16–24, 39.3% reported using generative AI for formal education and 15.8% for work. For ages 16–74, the shares were 9.4% and 15.1%.',connection:'The age groups overlap and the survey covers the preceding three months. It does not measure frequency, learning gains or productivity.'},
+  ro:{title:'Mai multi tineri din UE declara ca folosesc AI generativ pentru educatie decat pentru munca.',explanation:'Eurostat a publicat la 10 februarie 2026 rezultatele sondajului UE din 2025. Dintre persoanele de 16–24 de ani, 39,3% au declarat ca folosesc AI generativ pentru educatie formala si 15,8% pentru munca. Pentru varstele de 16–74 de ani, ponderile au fost 9,4% si 15,1%.',connection:'Grupele de varsta se suprapun, iar sondajul acopera cele trei luni precedente. Nu masoara frecventa utilizarii, rezultatele invatarii sau productivitatea.'},
+  it:{title:'Nell’UE, più giovani dichiarano di usare l’IA generativa per lo studio che per il lavoro.',explanation:'Eurostat ha pubblicato il 10 febbraio 2026 i risultati dell’indagine UE del 2025. Tra le persone di 16–24 anni, il 39,3% ha dichiarato di usare l’IA generativa per l’istruzione formale e il 15,8% per il lavoro. Per la fascia 16–74 anni, le quote erano 9,4% e 15,1%.',connection:'Le fasce di età si sovrappongono e l’indagine riguarda i tre mesi precedenti. Non misura la frequenza d’uso, i risultati dell’apprendimento o la produttività.'}
+ },
+ reviewedAt:'2026-11-30T00:00:00.000Z',reviewBy:'2026-12-30T00:00:00.000Z'
+};
+test('Eurostat exact factual research binding preserves provenance without blanket publisher access',()=>{
+ assert.equal(validKnowledgeCard(eurostat),true);
+ assert.equal(safeKnowledgeSource(eurostat.source.url),true);
+ const rights=knowledgeRightsForCard(eurostat);
+ assert.ok(Object.isFrozen(rights));
+ assert.equal(rights.policyUrl,'https://ec.europa.eu/eurostat/help/copyright-notice');
+ assert.equal(rights.licenseUrl,'https://creativecommons.org/licenses/by/4.0/');
+ assert.match(rights.credit,/isoc_ai_iaiu/);
+ assert.match(rights.credit,/Eurostat is not responsible for this adaptation/);
+ assert.match(rights.credit,/Independent DLKT summary/);
+ for(const url of ['https://ec.europa.eu/','https://ec.europa.eu/eurostat/','https://ec.europa.eu/eurostat/web/unreviewed',eurostat.source.url+'?x=1',eurostat.source.url+'#figure',eurostat.source.url.replace('ec.europa.eu','ec.europa.eu.example')])assert.equal(safeKnowledgeSource(url),false,url);
+ for(const altered of [
+  {...eurostat,id:candidate.id},{...eurostat,id:'unreviewed-statistic'},
+  {...eurostat,source:candidate.source},{...eurostat,category:'14000000'},
+  {...eurostat,source:{...eurostat.source,publisher:'DLKT'}},
+  {...eurostat,geography:{countryCode:'RO',cityIds:[],label:{en:'Romania',ro:'Romania',it:'Romania'}}}
+ ])assert.equal(validKnowledgeCard(altered),false);
+});
+test('Eurostat item remains blocked in feed and standalone distribution until exact independent admission',async()=>{
+ const payload=knowledgeEditorialPayload(eurostat),digest=sha(payload),decision={id:eurostat.id,revision:eurostat.revision,payload,digest};
+ assert.equal(matchesKnowledgeEditorialApproval(eurostat,decision),true);
+ for(const language of ['en','ro','it']){
+  const altered=structuredClone(eurostat);altered.copy[language].connection+=' Extra claim.';
+  assert.equal(matchesKnowledgeEditorialApproval(altered,decision),false);
+ }
+ assert.throws(()=>validateKnowledgeCatalog([eurostat]),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
+ assert.throws(()=>selectInlineKnowledge([eurostat],{countryCode:'RO',cityId:null,timeZone:'UTC'},now,'eurostat-lab'),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
+ assert.equal(knowledgeShareEligible(eurostat),false);
+ assert.equal(await resolveKnowledgeShare({id:eurostat.id,revision:1,language:'en',digest},now),null);
+ assert.equal(KNOWLEDGE_CARDS.some(c=>c.id===eurostat.id),false);
+ assert.equal(KNOWLEDGE_CARDS.length,26);
 });
