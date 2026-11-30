@@ -1,10 +1,11 @@
-/* Knowledge cards appear only at the news stream's fixed interval. */
+/* Reviewed knowledge uses the existing inline presentation and an independent discovery lane. */
 .news-period{display:flex;align-items:center;gap:8px;min-width:0}
 .news-period label{font-size:.75rem;line-height:1.4;font-weight:700;letter-spacing:.035em}
 .news-period select{min-height:44px;max-width:100%;padding:9px 36px 9px 12px;border:1px solid var(--reader-edge,var(--line));border-radius:8px;background:var(--reader-surface,var(--white));color:var(--reader-ink,var(--black));font:inherit;font-size:.875rem}
 .news-day-note{margin:0;font-size:.75rem;line-height:1.5;color:var(--reader-muted,var(--muted));flex-basis:100%;overflow-wrap:anywhere}
 .news-day-note:empty{display:none}
 .knowledge-card{position:absolute;margin:0}
+#home-local-extras>.knowledge-card{position:relative;margin:0 0 16px}
 .knowledge-card{min-width:0;padding:28px;border:1px solid var(--reader-edge,var(--line));border-radius:14px;background:var(--reader-surface,var(--white));color:var(--reader-ink,var(--black));overflow-wrap:anywhere}
 .knowledge-card-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:26px;font-size:.75rem}
 .knowledge-category-tag{padding:5px 8px;border-radius:4px;background:var(--reader-action,var(--black));color:var(--reader-action-ink,var(--white));font-weight:700;line-height:1.4}

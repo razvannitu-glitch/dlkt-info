@@ -15,9 +15,9 @@ import { countryEditionProfile } from './country-editions.js';
 import { commercialCardNode } from './commercial-browser.js';
 import { NEWS_CATEGORIES, newsCategoryLabel, isNewsCategoryId } from './news-taxonomy.js';
 import { NewsMasonry } from './news-masonry.js';
-import { knowledgeCardNode } from './knowledge-browser.js';
+import { knowledgeCardNode, independentKnowledgeHeading } from './knowledge-browser.js';
 import { KNOWLEDGE_CARDS } from './knowledge-catalog.js';
-import { selectInlineKnowledge, isInlineKnowledgeCurrent, appendEligibleKnowledge, interleaveKnowledge, readKnowledgeSeen, writeKnowledgeSeen } from './knowledge-stream.js';
+import { selectInlineKnowledge, isInlineKnowledgeCurrent, appendEligibleKnowledge, selectIndependentKnowledge, interleaveKnowledge, readKnowledgeSeen, writeKnowledgeSeen } from './knowledge-stream.js';
 import { nextKnowledgeBoundary } from './knowledge.js';
 import { observeKnowledgeExposure, KNOWLEDGE_EXPOSURE_LIMIT } from './knowledge-exposure.js';
 import { currentNewsDayWindow, newsPublishedInDay } from './news-day.js';
@@ -97,6 +97,8 @@ let newsInteractionKey = '', newsInteractionRevision = 0;
 const inlineKnowledgeSeen = readKnowledgeSeen();
 let inlineKnowledgeContext = '';
 let inlineKnowledgeSelection = [];
+let independentKnowledgeContext = '';
+let independentKnowledgeSelection = [];
 let stopKnowledgeObserver = () => { };
 let lastLocalLanguageRefresh = 0;
 const currentCardByNode = new WeakMap();
@@ -1509,6 +1511,27 @@ function renderDiscovery() {
             supportHost.append(node);
         });
     }
+    // A slow, empty or unavailable news edition must not suppress valid
+    // non-news discoveries. Never present these as today's publications.
+    // Reserve explicitly dated Today cards for the existing eleven-news cadence.
+    const independentContext = { cityId: contextualCity?.id ?? null, countryCode: contextualCity?.countryCode ?? null, timeZone: contextualCity?.timezone ?? 'UTC' };
+    const independentDay = homeDayWindow;
+    const independentKey = JSON.stringify([language, independentContext, newsFilter, newsPeriod, independentDay?.date ?? null]);
+    if (independentKey !== independentKnowledgeContext) {
+        independentKnowledgeContext = independentKey;
+        independentKnowledgeSelection = [];
+    }
+    const independentCatalog = newsPeriod === 'today' && independentDay !== null ? KNOWLEDGE_CARDS.filter(card => (newsFilter === 'all' || card.category === newsFilter) &&
+        (card.publishAt === undefined || !newsPublishedInDay(card.publishAt, independentDay))) : [];
+    independentKnowledgeSelection = selectIndependentKnowledge(independentCatalog, independentContext, now, 'discovery:' + String(independentDay?.date ?? ''), inlineKnowledgeSeen, independentKnowledgeSelection);
+    if (independentKnowledgeSelection.length) {
+        extrasHost.append(independentKnowledgeHeading());
+        for (const entry of independentKnowledgeSelection) {
+            const node = knowledgeCardNode(entry.card, entry.scope);
+            node.dataset.editionPart = 'knowledge';
+            extrasHost.append(node);
+        }
+    }
     if (contextualCity && !suppressLocalPending)
         extrasHost.append(commercialCardNode({ city: contextualCity.name, country: countryLabel(contextualCity.countryCode, contextualCity.country) }, language));
     if (!suppressLocalPending && !local.supporting.length && !localNewsCount && (contextualCity || contextualLocationPending)) {
@@ -1631,7 +1654,7 @@ function renderDiscovery() {
         if (Math.abs(offset) > 1)
             window.scrollBy(0, offset);
     }
-    stopKnowledgeObserver = observeKnowledgeExposure(target, id => {
+    stopKnowledgeObserver = observeKnowledgeExposure(section, id => {
         if (inlineKnowledgeSeen.size >= KNOWLEDGE_EXPOSURE_LIMIT || inlineKnowledgeSeen.has(id) || !KNOWLEDGE_CARDS.some(card => card.id === id))
             return;
         inlineKnowledgeSeen.add(id);

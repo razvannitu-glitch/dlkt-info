@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {NEWS_PUBLISHERS,NEWS_PUBLICATION_SCOPES,NEWS_DISCOVERY_INDEXES,sourceLanguage,sourcePublicationContext} from '../.build/src/iceo/news-sources.js';
+import {NEWS_PUBLISHERS,NEWS_PUBLICATION_SCOPES,NEWS_DISCOVERY_INDEXES,NEWS_INDEX_URL,sourceLanguage,sourcePublicationContext} from '../.build/src/iceo/news-sources.js';
 import {PUBLIC_EDITORIAL_CATEGORIES,classifyNewsHeadline,headlineDiscoveryPriority} from '../.build/src/iceo/editorial-categories.js';
 import {readPublisherNewsCandidates,readNewsArticleMetadata,matchingNewsHeadline,mergeNewsCandidates,validateNewsCandidate,discoverNews} from '../.build/src/iceo/news-discovery.js';
 
@@ -156,13 +156,17 @@ test('candidate order rotates reviewed publication countries inside equal eviden
 });
 test('new feeds reuse the global article budget and produce only originally verified card fields',async()=>{
   const source=index('france24-fr-news'),row={sourceUrl:frUrl,title:french.technology},requests=[];
+  const unexpected=[];
   const fetcher=async url=>{
     const value=String(url);requests.push(value);
     if(value===source.url)return new Response(feed(source,[row]),{headers:{'content-type':'application/rss+xml'}});
     if(value===frUrl)return new Response(metadata(row),{headers:{'content-type':'text/html'}});
-    return new Response('Unavailable',{status:503});
+    // Absent fixture indexes do not declare an outage of the target origin.
+    if(value===NEWS_INDEX_URL||NEWS_DISCOVERY_INDEXES.some(index=>index.url===value))return new Response('Index not supplied by this fixture',{status:404});
+    unexpected.push(value);throw new Error('Unexpected outbound request: '+value);
   };
   const results=await discoverNews(fetcher,now,[],undefined,{frontpageHighlights:false,maxArticleRequests:1});
+  assert.deepEqual(unexpected,[],'every outbound URL belongs to the explicit fixture');
   const cards=results.flatMap(result=>result.cards);
   assert.equal(requests.filter(url=>url===frUrl).length,1);assert.equal(cards.length,1);
   assert.equal(cards[0].title,row.title);assert.equal(cards[0].summary,undefined);assert.equal(cards[0].language,undefined);
