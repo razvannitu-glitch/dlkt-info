@@ -84,7 +84,18 @@ export async function observeKnowledgeEvidence({id,revision,sourceUrl,policyUrl,
  // cannot silently grant access, even if a generic parser permits absence.
  if(robot?.url!==robotsUrl||robot.status!==200||robot.ok!==true||robot.partial!==false||robot.contentType!=='text/plain'||typeof robot.text!=='string'||robot.sha256!==robots.bodySha256)return hold('robots-unavailable-or-ambiguous',{robots});
  const policy=parseRobots(robot);
- if(policy?.state!=='observed'||policy.bodyEvidence?.bodyKind!=='text'||policy.groupCount<1||policy.malformedDirectives!==0)return hold('robots-unavailable-or-ambiguous',{robots});
+ if(policy?.state!=='observed'||policy.bodyEvidence?.bodyKind!=='text'||policy.groupCount<1||policy.malformedDirectives!==0){
+  // Report only finite parser diagnostics, never the received body or rules.
+  // This is observability for a failed gate, not a way to override it.
+  const allowedReasons=['denial-body','ambiguous-robots-directive','robots-rule-limit'];
+  const count=value=>Number.isSafeInteger(value)&&value>=0&&value<=1_048_576?value:null;
+  const robotsParsing={reason:allowedReasons.includes(policy?.reason)?policy.reason:'unclassified',
+   recognizedLines:count(policy?.recognizedLines),malformedDirectives:count(policy?.malformedDirectives),
+   groupCount:count(policy?.groupCount),applicableGroupCount:count(policy?.applicableGroupCount),
+   totalRuleCount:count(policy?.totalRuleCount),applicableRuleCount:count(policy?.rules?.length),
+   bodyKind:['text','html','markup','rss','atom'].includes(policy?.bodyEvidence?.bodyKind)?policy.bodyEvidence.bodyKind:null};
+  return hold('robots-unavailable-or-ambiguous',{robots,robotsParsing});
+ }
  const sourceDecision=decideRobots(policy,sourceUrl),policyDecision=decideRobots(policy,policyUrl),access={source:sourceDecision,policy:policyDecision};
  if(sourceDecision?.allowed!==true||policyDecision?.allowed!==true)return hold('robots-not-permitted',{robots,access});
  const source=inspectPage(await get(sourceUrl,'article'),sourceUrl,spec.sourceTitle,spec.sourceSignals,knowledgeClaimAnchors(id,'source'));

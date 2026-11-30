@@ -64,3 +64,12 @@ test('Eurostat synthetic exact-anchor counts remain evidence only; all language 
   const r=assessKnowledgeClaimEvidence(identity,next);assert.equal(r.state,'held');assert.equal(r.activationAllowed,false);
  }
 });
+
+test('robots parser diagnostic is bounded, non-content-bearing and never grants access',async()=>{
+ const h=harness();
+ h.input.parseRobots=()=>({state:'unavailable',reason:'robots-rule-limit',recognizedLines:280,malformedDirectives:0,groupCount:4,applicableGroupCount:1,totalRuleCount:250,rules:Array.from({length:220},()=>({path:'controlled-not-for-log'})),bodyEvidence:{bodyKind:'text',bodyPrefix:'controlled-not-for-log'}});
+ const r=await observeKnowledgeEvidence(h.input);
+ assert.equal(r.state,'held');assert.equal(r.activationAllowed,false);assert.equal(h.requests.length,1);
+ assert.deepEqual(r.robotsParsing,{reason:'robots-rule-limit',recognizedLines:280,malformedDirectives:0,groupCount:4,applicableGroupCount:1,totalRuleCount:250,applicableRuleCount:220,bodyKind:'text'});
+ assert.ok(!JSON.stringify(r).includes('controlled-not-for-log'));
+});
