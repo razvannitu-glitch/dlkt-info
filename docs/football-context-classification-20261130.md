@@ -1,0 +1,37 @@
+# Football context classification correction, 30 November 2026
+
+## Observed defect and primary evidence
+
+The owner screenshot shows the ProSport Mbappe/Antonio Sivera match incident under Sanatate. Current main and public deployment are 4ad5088bdf9c4e426147ecbd9df51dca95cf0183. The public /api/iceo response generated at 2026-11-30T19:48:55.407Z contains exact card 55bbb363381a2306f5a86d8d, content hash 96b80700d4c074b8492a3e8d2de2074b2d24e245ca6296d23811e52fa2c338a1, with URL-bound JSON-LD sections Campionate Externe, Fotbal Extern and La Liga. The untouched record is in source/tests/evidence/prosport-football-context-20261130.json. The 661-card response is a partial snapshot, not an audit of every stored publication.
+
+The original publisher page https://www.prosport.ro/fotbal-extern/campionate-externe/spania/kylian-mbappe-antonio-sivera-conflict-real-madrid-deportivo-alaves-20579616 identifies La Liga and reports a football match exchange. The term spital is part of the quoted exchange. No article body, photo or transformed publication metadata is copied.
+
+The shared classifier already prioritizes bound publisher metadata. All three observed section labels are missing from its precise section-only vocabulary; its URL fallback also lacks these segments. It therefore falls through to the medical headline expression on spital. The previous handball fix covered a different branch of this vocabulary and did not establish complete category coverage.
+
+## Outcome and protected behavior
+
+Add those three observed editorial sections to the existing precise publisher-section mapping. This covers the same football desk independently of player name or headline vocabulary. Keep title, identity, date, verification time, hash and acquisition provenance untouched. Do not assign all ProSport articles to Sport, add a player-name exception, remove valid medical vocabulary, expand URL/keyword inference, change the metadata binding validator or collapse contradictory sections.
+
+Use the same corrected projection in compiled and public reader modules, stored corpus reads, category filters/counts, exact revision lookup and reader continuation. Advance only the existing page/source cursor order marker r9 to r10 because reclassification changes offsets. Keep the persisted corpus format/order version intact. No database write, schema, source acquisition, CSS, layout, dependency, access grant or Eurostat admission change.
+
+## Acceptance criteria established before execution
+
+C1. The untouched observed card passes material-hash/archive validation and yields Sport with publisher-metadata basis in both compiled and public modules.
+
+C2. Each of the three exact labels works independently and as a hierarchy, for neutral headlines and sporting quotes containing medical, financial or warfare terms. Binding to another URL, labels used only as keywords, geography, approximate labels and publisher identity alone cannot manufacture Sport.
+
+C3. Precise Health, Economy and Culture sections on the same publisher retain their categories. Real medical headlines remain Health. Conflicting precise section categories remain ambiguous with a neutral headline.
+
+C4. A controlled epoch containing the unchanged original and separate health/unknown controls produces coherent All/Sport/Health/Other pages, counts and corpus digest. The validated corpus adapter and exact-revision lookup use only existing reads and preserve original content.
+
+C5. Reader continuation follows All/Sport/Health changes consistently. Correctly signed prior r9 page and source cursors expire before corpus reads, preserving the existing r8 and older rejection tests.
+
+C6. Existing canonical generation, strict compilation, release tests/integrity and final offline browser QA must pass. Generated JS and manifests are imported only from the verified bounded export. Independent review examines raw authored changes and final generated differences.
+
+C7. Release identity and actual original card/category on www.dlkt.ee must be observed separately from controlled tests. An expired or missing original does not count as a successful live category observation.
+
+## Execution and evidence boundaries
+
+One isolated branch derived from current main, codex/generate-sport-context-20261130, with root as sole writer. Use existing GitHub/Vercel workflows and standard build resources. One initial generation and its final verification are planned; another attempt needs a concrete newly diagnosed cause. No new recurring job, service, external account grant or paid feature is introduced.
+
+The user requests correction of the displayed classification. The pending Eurostat exact-client access decision remains separate and unexercised. Source/admission eligibility is unchanged. Record executed tests, independent review, deployment and public observations in the existing canonical planning record. A passing bounded correction is not proof of universal semantic accuracy.
