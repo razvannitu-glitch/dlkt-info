@@ -1,0 +1,120 @@
+{
+  "schemaVersion": "iceo-entity-registry-pilot-1",
+  "engineName": "Info Core Engine Orchestra",
+  "status": "candidate-only",
+  "purpose": "Offline data-only pilot: distinguish national rugby teams from their countries; no event evidence, runtime ingestion or public grouping authorization.",
+  "dataLicense": "CC0-1.0",
+  "licenseSource": "https://www.wikidata.org/wiki/Wikidata:Licensing",
+  "reviewDate": "2026-11-30",
+  "sourceCaveat": "Revision-pinned rendered Wikidata snapshots; current API payload and independent authoritative review not yet verified. Sitelink titles are suggestions, not approved lexical aliases.",
+  "entities": [
+    {
+      "id": "wikidata:q518116",
+      "qid": "Q518116",
+      "entityType": "national-rugby-union-team",
+      "countryQid": "Q142",
+      "sourceRevision": 2464040450,
+      "sourceUrl": "https://www.wikidata.org/w/index.php?title=Q518116&oldid=2464040450",
+      "candidateMentions": [
+        {
+          "language": "en",
+          "text": "France national rugby union team",
+          "sourceField": "label"
+        },
+        {
+          "language": "en",
+          "text": "France rugby team",
+          "sourceField": "alias"
+        },
+        {
+          "language": "fr",
+          "text": "Équipe de France de rugby à XV",
+          "sourceField": "sitelink"
+        },
+        {
+          "language": "ro",
+          "text": "Echipa națională de rugby a Franței",
+          "sourceField": "sitelink"
+        }
+      ],
+      "excludedTeamAliases": [
+        "France",
+        "FR",
+        "FRA"
+      ]
+    },
+    {
+      "id": "wikidata:q498478",
+      "qid": "Q498478",
+      "entityType": "national-rugby-union-team",
+      "countryQid": "Q258",
+      "sourceRevision": 2447548128,
+      "sourceUrl": "https://www.wikidata.org/w/index.php?title=Q498478&oldid=2447548128",
+      "candidateMentions": [
+        {
+          "language": "en",
+          "text": "South Africa national rugby union team",
+          "sourceField": "label"
+        },
+        {
+          "language": "en",
+          "text": "Springboks",
+          "sourceField": "alias"
+        },
+        {
+          "language": "en",
+          "text": "Bokke",
+          "sourceField": "alias"
+        },
+        {
+          "language": "fr",
+          "text": "Équipe d'Afrique du Sud de rugby à XV",
+          "sourceField": "sitelink"
+        },
+        {
+          "language": "ro",
+          "text": "Echipa națională de rugby a Africii de Sud",
+          "sourceField": "sitelink"
+        }
+      ],
+      "excludedTeamAliases": [
+        "South Africa",
+        "SA",
+        "RSA",
+        "ZA",
+        "ZAF"
+      ]
+    }
+  ],
+  "redirectCandidates": [
+    {
+      "from": "Q15154198",
+      "to": "Q518116",
+      "sourceUrl": "https://www.wikidata.org/wiki/Q15154198",
+      "status": "observed-unpinned-not-approved"
+    }
+  ],
+  "negativeControls": [
+    {
+      "text": "France",
+      "forbiddenTeam": "wikidata:q518116",
+      "reason": "country identity is separate (Q142)"
+    },
+    {
+      "text": "South Africa",
+      "forbiddenTeam": "wikidata:q498478",
+      "reason": "country identity is separate (Q258)"
+    },
+    {
+      "text": "SA",
+      "forbiddenTeam": "wikidata:q498478",
+      "reason": "ambiguous short form"
+    }
+  ],
+  "gates": {
+    "independentReviewRequired": true,
+    "liveActivationAllowed": false,
+    "eventEvidenceAllowed": false,
+    "automaticAliasApprovalAllowed": false
+  }
+}
