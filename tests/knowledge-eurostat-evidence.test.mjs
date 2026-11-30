@@ -41,7 +41,7 @@ test('Eurostat rejects unknown paths, robots denial, changed headings, canonical
  for(const patch of [{sourceUrl:sourceUrl+'?x=1'},{sourceUrl:origin+'/eurostat/other'},{policyUrl:origin+'/eurostat/other'},{candidateDigest:'bad'}]){
   const h=harness(),r=await observeKnowledgeEvidence({...h.input,...patch});assert.equal(r.state,'held');assert.equal(h.requests.length,0);
  }
- for(const [options,count] of [[{deny:true},1],[{sourceExtra:{status:302,ok:false}},2],[{sourceBody:page('Different heading',sourceText,sourceUrl)},2],[{sourceBody:page(title,sourceText,origin+'/wrong')},2],[{sourceBody:page(title,sourceText.replace('39.3%','38.3%'),sourceUrl)},2],[{termsExtra:{partial:true}},3]]){
+ for(const [options,count] of [[{deny:true},1],[{sourceExtra:{status:302,ok:false}},2],[{sourceBody:page('Different heading',sourceText,sourceUrl)},3],[{sourceBody:page(title,sourceText,origin+'/wrong')},3],[{sourceBody:page(title,sourceText.replace('39.3%','38.3%'),sourceUrl)},2],[{termsExtra:{partial:true}},3]]){
   const h=harness(options),r=await observeKnowledgeEvidence(h.input);assert.equal(r.state,'held');assert.equal(r.activationAllowed,false);assert.equal(h.requests.length,count);
  }
 });
@@ -72,4 +72,20 @@ test('robots parser diagnostic is bounded, non-content-bearing and never grants 
  assert.equal(r.state,'held');assert.equal(r.activationAllowed,false);assert.equal(h.requests.length,1);
  assert.deepEqual(r.robotsParsing,{reason:'robots-rule-limit',recognizedLines:280,malformedDirectives:0,groupCount:4,applicableGroupCount:1,totalRuleCount:250,applicableRuleCount:220,bodyKind:'text'});
  assert.ok(!JSON.stringify(r).includes('controlled-not-for-log'));
+});
+
+test('ambiguous Eurostat structure yields a bounded diagnosis and separately permitted terms, never admission',async()=>{
+ const body=page(title,'<div id="controlled-article" class="ecl-content"><p>'+sourceText+'</p></div>',sourceUrl)
+  .replace('<main>','<main id="first"><h2>Unrelated heading</h2></main><main id="second">');
+ const h=harness({sourceBody:body,policyBody:page(policyTitle,termsText,policyUrl).replace('<main>','<div role="main" id="controlled-policy">').replace('</main>','</div>')});
+ const r=await observeKnowledgeEvidence(h.input);
+ assert.equal(r.state,'held');assert.equal(r.reason,'ambiguous-main-content');assert.equal(r.activationAllowed,false);
+ assert.equal(h.requests.length,3);assert.equal(r.source.structure.mainCount,2);
+ assert.equal(r.source.structure.exactVisibleHeadingCount,1);assert.equal(r.source.structure.exactCanonical,true);
+ assert.equal(r.source.structure.containers.length,1);
+ assert.equal(r.source.structure.containers[0].ancestors[0].id,'second');
+ assert.ok(Object.values(r.source.structure.containers[0].ancestors[0].signals).every(Boolean));
+ assert.equal(r.terms.structure.mainCount,0);assert.equal(r.terms.structure.containers[0].ancestors[0].role,'main');
+ assert.ok(!JSON.stringify(r).includes(sourceText));assert.ok(!JSON.stringify(r).includes(termsText));
+ assert.equal(assessKnowledgeClaimEvidence(identity,r).state,'held');
 });

@@ -42,7 +42,43 @@ function visibleText(root){
  }
  return normalize(parts.join(' '));
 }
-function inspectPage(response,url,title,signals,anchors){
+/** Bounded structural diagnosis for a single already reviewed public origin.
+ * Do not return headings, raw passages, scripts, URLs, or arbitrary attribute
+ * values. Structural tokens are only used to locate a future exact container.
+ * A diagnostic never constitutes evidence acceptance.
+ */
+function describeDocument(doc,url,title,signals,anchors){
+ const safeToken=value=>typeof value==='string'&&/^[A-Za-z][A-Za-z0-9_-]{0,79}$/u.test(value)?value:null;
+ const tags=['html','body','main','article','section','div','header','h1','h2','h3'];
+ const describe=node=>({tag:tags.includes(node.name)?node.name:'other',id:safeToken(node.attribs?.id),
+  role:node.attribs?.role==='main'?'main':node.attribs?.role==='article'?'article':null,
+  classes:(node.attribs?.class??'').split(/\s+/u).map(safeToken).filter(Boolean).slice(0,8)});
+ const headings=['h1','h2','h3'].flatMap(tag=>DomUtils.getElementsByTagName(tag,doc,true));
+ const matching=headings.filter(node=>!hasExcludedEvidenceAncestor(node)&&visibleText(node).toLowerCase()===title);
+ const canonicals=DomUtils.getElementsByTagName('link',doc,true).filter(n=>(n.attribs.rel??'').toLowerCase().split(/\s+/u).includes('canonical'));
+ const containers=[];
+ // Avoid repeated large scans on an abnormal document. Collect at most
+ // two exact-title paths, eight ancestors each; never read raw content out.
+ for(const heading of matching.slice(0,2)){
+  const ancestors=[];let node=heading.parent,depth=0;
+  while(node&&depth++<8&&node.name&&node.name!=='html'&&node.name!=='body'){
+   if(!hasExcludedEvidenceAncestor(node)){
+    const content=visibleText(node);
+    const matches=observeClaimAnchors(node,anchors,visibleText);
+    ancestors.push({...describe(node),textLength:content.length,mainSha256:sha(content),
+     headingCount:DomUtils.getElementsByTagName('h1',node,true).length,
+     signals:Object.fromEntries(Object.entries(signals).map(([name,re])=>[name,re.test(content)])),
+     claimAnchors:matches});
+   }
+   node=node.parent;
+  }
+  containers.push({heading:describe(heading),ancestors});
+ }
+ return {mainCount:DomUtils.getElementsByTagName('main',doc,true).length,headingCounts:Object.fromEntries(['h1','h2','h3'].map(tag=>[tag,headings.filter(n=>n.name===tag).length])),
+  exactVisibleHeadingCount:matching.length,canonicalCount:canonicals.length,exactCanonical:canonicals.length===1&&canonicals[0].attribs.href===url,containers};
+}
+
+function inspectPage(response,url,title,signals,anchors,diagnostic=false){
  const metadata=requestMetadata(response);
  const reject=reason=>({...metadata,state:'held',reason});
  if(response?.url!==url||response.status!==200||response.ok!==true||response.partial!==false||!['text/html','application/xhtml+xml'].includes(response.contentType)||typeof response.text!=='string')return reject('page-unavailable-or-incomplete');
@@ -50,17 +86,17 @@ function inspectPage(response,url,title,signals,anchors){
  try{
   const doc=parseDocument(response.text,{decodeEntities:true});
   const mains=DomUtils.getElementsByTagName('main',doc,true);
-  if(mains.length!==1)return reject('ambiguous-main-content');
+  if(mains.length!==1)return {...reject('ambiguous-main-content'),...(diagnostic?{structure:describeDocument(doc,url,title,signals,anchors)}:{})};
   const main=mains[0];
   if(hasExcludedEvidenceAncestor(main))return reject('main-content-excluded');
   const headings=DomUtils.getElementsByTagName('h1',main,true).map(visibleText);
-  if(headings.length!==1||headings[0].toLowerCase()!==title)return reject('unexpected-page-heading');
+  if(headings.length!==1||headings[0].toLowerCase()!==title)return {...reject('unexpected-page-heading'),...(diagnostic?{structure:describeDocument(doc,url,title,signals,anchors)}:{})};
   const canonicals=DomUtils.getElementsByTagName('link',doc,true).filter(n=>(n.attribs.rel??'').toLowerCase().split(/\s+/u).includes('canonical'));
   // Finite pilot: require an explicit absolute declaration of this exact page.
   // Never resolve an absent/empty href against the request URL, or accept a
   // relative declaration whose meaning may depend on the document's base tag.
   const canonical=canonicals.length===1?canonicals[0].attribs.href:undefined;
-  if(typeof canonical!=='string'||canonical.length===0||canonical!==url)return reject('canonical-url-mismatch');
+  if(typeof canonical!=='string'||canonical.length===0||canonical!==url)return {...reject('canonical-url-mismatch'),...(diagnostic?{structure:describeDocument(doc,url,title,signals,anchors)}:{})};
   const text=visibleText(main),observations=Object.fromEntries(Object.entries(signals).map(([name,re])=>[name,re.test(text)]));
   const complete=Object.values(observations).every(Boolean);
   return {...metadata,state:complete?'observed-for-review':'held',reason:complete?null:'expected-source-signals-missing',canonicalObserved:canonicals.length===1,mainSha256:sha(text),signals:observations,claimAnchors:observeClaimAnchors(main,anchors,visibleText)};
@@ -98,9 +134,15 @@ export async function observeKnowledgeEvidence({id,revision,sourceUrl,policyUrl,
  }
  const sourceDecision=decideRobots(policy,sourceUrl),policyDecision=decideRobots(policy,policyUrl),access={source:sourceDecision,policy:policyDecision};
  if(sourceDecision?.allowed!==true||policyDecision?.allowed!==true)return hold('robots-not-permitted',{robots,access});
- const source=inspectPage(await get(sourceUrl,'article'),sourceUrl,spec.sourceTitle,spec.sourceSignals,knowledgeClaimAnchors(id,'source'));
- if(source.state!=='observed-for-review')return hold(source.reason,{robots,access,source});
- const terms=inspectPage(await get(policyUrl,'article'),policyUrl,spec.policyTitle,spec.policySignals,knowledgeClaimAnchors(id,'terms'));
+ const diagnoseEurostat=id===EUROSTAT;
+ const source=inspectPage(await get(sourceUrl,'article'),sourceUrl,spec.sourceTitle,spec.sourceSignals,knowledgeClaimAnchors(id,'source'),diagnoseEurostat);
+ // For this exact one-shot evidence pilot, a structural rejection of the
+ // article does not make the separately permitted copyright page inaccessible.
+ // Observe its structure within the existing two-article budget, but retain
+ // the original source failure and never admit from terms alone.
+ if(source.state!=='observed-for-review'&&!(diagnoseEurostat&&source.structure))return hold(source.reason,{robots,access,source});
+ const terms=inspectPage(await get(policyUrl,'article'),policyUrl,spec.policyTitle,spec.policySignals,knowledgeClaimAnchors(id,'terms'),diagnoseEurostat);
+ if(source.state!=='observed-for-review')return hold(source.reason,{robots,access,source,terms});
  if(terms.state!=='observed-for-review')return hold(terms.reason,{robots,access,source,terms});
  const finished=clock();
  if(!Number.isSafeInteger(finished)||finished<started||finished-started>75_000)return hold('clock-invalid',{robots,access,source,terms});
