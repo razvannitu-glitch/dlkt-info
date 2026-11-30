@@ -29,11 +29,12 @@ test('subject metadata is bounded, normalized, unique and tied to this article',
  for(const metadata of invalid){assert.equal(validArticleSubject(metadata,url),false);assert.equal(validCard(evidence(metadata)),false);}
  assert.equal(validCard({...evidence(),kind:'legal-document'}),false);
 });
-test('an unambiguous canonical publisher section maps to the standard vocabulary',()=>{
- assert.deepEqual(classifyEvidenceCard(evidence()),{category:'04000000',basis:'publisher-metadata'});
- assert.deepEqual(classifyEvidenceCard(evidence(subject(['Sport'],['Economy']))),{category:'15000000',basis:'publisher-metadata'});
+test('reported technical development supersedes a broad desk while matching source metadata retains its basis',()=>{
+ assert.deepEqual(classifyEvidenceCard(evidence()),{category:'13000000',basis:'headline'});
+ assert.deepEqual(classifyEvidenceCard(evidence(subject(['Sport'],['Economy']))),{category:'13000000',basis:'headline'});
  assert.deepEqual(classifyEvidenceCard(evidence(subject([],['Science']))),{category:'13000000',basis:'publisher-metadata'});
- assert.deepEqual(classifyEvidenceCard(evidence(subject(['economy, business and finance']))),{category:'04000000',basis:'publisher-metadata'});
+ assert.deepEqual(classifyEvidenceCard(evidence(subject(['economy, business and finance']))),{category:'13000000',basis:'headline'});
+ assert.deepEqual(classifyEvidenceCard({...evidence(),title:'An unexpected outcome'}),{category:'04000000',basis:'publisher-metadata'},'without a reported development the checked source desk remains usable');
 });
 test('unrelated metadata retains headline fallback while conflicting precise sections abstain',()=>{
  assert.deepEqual(classifyEvidenceCard(evidence(null)),{category:'13000000',basis:'headline'});

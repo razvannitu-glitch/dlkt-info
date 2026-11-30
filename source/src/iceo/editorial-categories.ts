@@ -1,3 +1,4 @@
+import {analyzeSubjectContext,withoutIncidentalTopicModifiers,type SubjectDecision} from './news-subject-context.js';
 import type {EvidenceCard,Topic} from './contracts.js';
 import {weatherSubjectText,hasUnsupportedWeatherDescriptor,hasChildProtectionSubject,hasDiplomaticSummitContext} from './editorial-subject-semantics.js';
 
@@ -7,7 +8,7 @@ export const PUBLIC_EDITORIAL_CATEGORIES = [
   'work','education','family','science','environment','public-affairs','digital-life','food','housing','weather',
 ] as const;
 export type PublicEditorialCategory = typeof PUBLIC_EDITORIAL_CATEGORIES[number];
-export const EDITORIAL_CATEGORIES_VERSION = 'dlkt-public-editorial-categories-6' as const;
+export const EDITORIAL_CATEGORIES_VERSION = 'dlkt-public-editorial-categories-7' as const;
 
 export const EDITORIAL_CATEGORY_LABELS:Readonly<Record<PublicEditorialCategory,string>>=Object.freeze({
   world:'World & geopolitics',business:'Business & economy',technology:'AI & technology',money:'Money & cost of living',
@@ -34,7 +35,7 @@ export type EditorialHeadlineSignal='policy-change'|'product-or-service-change'|
 
 /** Shared acquisition/ranking hints from the headline, not measured reach or proven impact. */
 export function editorialHeadlineSignals(value:string,category:PublicEditorialCategory):readonly EditorialHeadlineSignal[] {
-  const title=value.normalize('NFKC').toLocaleLowerCase('en').replace(/\s+/gu,' ').trim(),signals:EditorialHeadlineSignal[]=[];
+  const title=subjectTitle(value).replace(/\s+/gu,' ').trim(),signals:EditorialHeadlineSignal[]=[];
   const summitSubject=/\bsummits?\b/u.test(title)?englishHeadlineSubject(title):null;
   // A checked World hint can support an otherwise terse summit title, but an
   // explicit civic/sectoral subject cannot acquire a diplomatic bonus from it.
@@ -83,6 +84,18 @@ export function newsCategoryFromSourceId(id:string):PublicEditorialCategory|null
   if(!id.startsWith('news-'))return null;
   const value=id.slice(5);
   return (PUBLIC_EDITORIAL_CATEGORIES as readonly string[]).includes(value)?value as PublicEditorialCategory:null;
+}
+
+
+/** Compatibility projection of a shared contextual decision; it does not rename stored Topics. */
+const CONTEXT_CATEGORIES:Readonly<Record<string,PublicEditorialCategory>>=Object.freeze({
+ '01000000':'culture','02000000':'public-affairs','03000000':'weather','04000000':'business',
+ '05000000':'education','06000000':'environment','07000000':'health','08000000':'culture',
+ '09000000':'work','10000000':'travel','11000000':'public-affairs','12000000':'culture',
+ '13000000':'technology','14000000':'family','15000000':'sport','16000000':'world','17000000':'weather',
+});
+function contextCategory(decision:SubjectDecision):PublicEditorialCategory|null {
+ return decision.category===null?null:CONTEXT_CATEGORIES[decision.category]??null;
 }
 
 const SUBJECTS:readonly (readonly [PublicEditorialCategory,RegExp])[]=[
@@ -372,13 +385,15 @@ export function headlineSubjectText(title:string):string {
 
 /** Preserve the AI acronym before case folding: Romanian "ai" alone is not technology evidence. */
 function subjectTitle(title:string):string {
-  const raw=headlineSubjectText(title).normalize('NFKC');
+  const raw=withoutIncidentalTopicModifiers(headlineSubjectText(title)).normalize('NFKC');
   const explicitAi=/\bAI\b/u.test(raw)||/\b(?:generative|agentic|conversational) ai\b|\bai(?:[- ]powered| (?:models?|assistants?|chatbots?|tools?|systems?|agents?|software))\b/iu.test(raw);
   return (explicitAi?raw:raw.replace(/(?<!\p{L})ai(?!\p{L})/giu,' ')).toLowerCase();
 }
 
 /** The same subject rules repair proven stale hints and classify newly discovered headlines. */
 function englishHeadlineSubject(title:string):PublicEditorialCategory|null {
+  const contextual=analyzeSubjectContext(title);
+  if(contextual.state!=='insufficient'||contextual.evidence.length)return contextCategory(contextual);
   // Role vacancies describe employment even when the employer is a science or technology institution.
   if(/\b(?:job|staff|management) vacancies\b/u.test(title))return 'work';
   const financial=FINANCIAL_DEVELOPMENT.test(title);
@@ -418,7 +433,7 @@ function independentHeadlineSubject(title:string,sourceUrl?:string):PublicEditor
 export function contradictedHeadlineHints(headline:string,sourceUrl?:string):readonly PublicEditorialCategory[] {
   const title=subjectTitle(headline),rejected:PublicEditorialCategory[]=[];
   // Only independently supported narrative may preserve an old discovery label after a quotation is excluded.
-  if(headlineSubjectText(headline)!==headline){
+  if(headlineSubjectText(headline)!==headline||withoutIncidentalTopicModifiers(headline)!==headline){
     const supported=independentHeadlineSubject(title,sourceUrl);
     return Object.freeze(PUBLIC_EDITORIAL_CATEGORIES.filter(category=>category!==supported));
   }
@@ -449,6 +464,8 @@ export function classifyNewsHeadline(title:string,sourceUrl:string,options:Reado
   try{url=new URL(sourceUrl);}catch{return null;}
   if(url.protocol!=='https:'||url.username||url.password||url.port)return null;
   const normalized=subjectTitle(title);
+  const contextual=analyzeSubjectContext(normalized);
+  if(contextual.state!=='insufficient'||contextual.evidence.length)return contextCategory(contextual);
   const localized=localizedNewsSubject(normalized,url);if(localized!==undefined)return localized;
   // An editorial cartoon is commentary, not a new diplomatic event or a quota-filling news item.
   if(/\s[–—-]\s*cartoon\s*$/u.test(normalized))return null;
@@ -481,14 +498,19 @@ const LEGACY:Readonly<Partial<Record<Topic,PublicEditorialCategory>>>=Object.fre
 /**
  * Source IDs are provenance supplied by the validated public acquisition pipeline,
  * not authorization by themselves. Multiple category queries never create copies:
- * a matching explicit subject breaks a tie, then the stable category order does.
+ * a matching independently supported subject may resolve a hint tie; unresolved ties abstain.
  */
 type EditorialEvidence=Pick<EvidenceCard,'sourceIds'|'title'|'topic'>&Partial<Pick<EvidenceCard,'sourceUrl'>>;
 export function classifyEditorialCard(card:EditorialEvidence):EditorialClassification|null {
   if(card.sourceIds.includes('news-unclassified'))return null;
   const title=subjectTitle(card.title);
   const discovered=PUBLIC_EDITORIAL_CATEGORIES.filter(category=>card.sourceIds.some(id=>newsCategoryFromSourceId(id)===category));
-  if(headlineSubjectText(card.title)!==card.title){
+  const contextual=analyzeSubjectContext(title);
+  if(contextual.state!=='insufficient'||contextual.evidence.length){
+    const category=contextCategory(contextual);
+    return category===null?null:Object.freeze({category,basis:discovered.length?'category-discovery':'headline-subject'});
+  }
+  if(headlineSubjectText(card.title)!==card.title||withoutIncidentalTopicModifiers(card.title)!==card.title){
     const category=independentHeadlineSubject(title,card.sourceUrl);
     return category===null?null:Object.freeze({category,basis:discovered.length?'category-discovery':'headline-subject'});
   }
@@ -504,7 +526,9 @@ export function classifyEditorialCard(card:EditorialEvidence):EditorialClassific
   // card/source IDs and discovery provenance, including a checked frontpage link.
   if(hints.length===1&&hints[0]==='business'&&educationInstitutionMerger(title))return Object.freeze({category:'education',basis:'category-discovery'});
   if(hints.length){
-    const category=subjects.find(value=>hints.includes(value))??hints[0];
+    const semantic=englishHeadlineSubject(title);
+    const supported=semantic!==null&&hints.includes(semantic)?[semantic]:[...new Set(subjects.filter(value=>hints.includes(value)))];
+    const category=supported.length===1?supported[0]:supported.length===0&&hints.length===1?hints[0]:undefined;
     return category===undefined?null:Object.freeze({category,basis:'category-discovery'});
   }
   // A broad agency feed is not evidence that every item is a weather event.
@@ -525,6 +549,10 @@ export function editorialCategory(card:EditorialEvidence):PublicEditorialCategor
 /** Match corrected discovery hints without rewriting card identity or saved Topics. */
 export function editorialInterestTopic(card:EditorialEvidence):Topic {
   if(!card.sourceIds.includes('news-unclassified')){
+    const contextual=analyzeSubjectContext(subjectTitle(card.title));
+    if(contextual.state!=='insufficient'||contextual.evidence.length){
+      const category=contextCategory(contextual);return category===null?'other':EDITORIAL_CATEGORY_TOPICS[category];
+    }
     if(headlineSubjectText(card.title)!==card.title){
       const category=classifyEditorialCard(card)?.category;
       return category===undefined?'other':EDITORIAL_CATEGORY_TOPICS[category];
