@@ -1,4 +1,5 @@
 import type {EvidenceCard} from './contracts.js';
+import {withoutTemporalWeatherPhrases} from './editorial-subject-semantics.js';
 import {validArticleSubject} from './article-subject.js';
 import type {LocalCard} from '../local/contracts.js';
 import {classifyNewsHeadline,newsCategoryFromSourceId,contradictedHeadlineHints,headlineSubjectText} from './editorial-categories.js';
@@ -133,10 +134,9 @@ const DIRECT:readonly (readonly [NewsCategoryId,RegExp])[]=[
 ];
 // Mask an explicitly figurative wave only for subject inference; stored evidence is untouched.
 function literalHeadline(title:string):string {
- // Romanian "din vremea" describes an era, not meteorological conditions.
- // Leave "pe/in vremea rea" and independent forecast evidence untouched.
- return headlineSubjectText(title).replace(/\btsunami(?=["'’”]?\s+of\s+(?:demand|requests|calls|appointments|paperwork)\b)/giu,' ')
-  .replace(/\bdin\s+vremea\b/giu,' ');
+ // Temporal phrases do not supply weather evidence; independent forecasts remain.
+ return withoutTemporalWeatherPhrases(headlineSubjectText(title)
+  .replace(/\btsunami(?=["'’”]?\s+of\s+(?:demand|requests|calls|appointments|paperwork)\b)/giu,' '));
 }
 // A bounded capitalized name plus an edition marker can identify a title in explicit game release coverage.
 function crimeSubjectText(title:string):string {
