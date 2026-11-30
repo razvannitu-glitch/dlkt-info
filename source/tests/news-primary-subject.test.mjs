@@ -1,0 +1,241 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createHash,createHmac} from 'node:crypto';
+import * as compiled from '../.build/src/iceo/news-taxonomy.js';
+import * as publicReader from '../public/news-taxonomy.js';
+import * as contextCompiled from '../.build/src/iceo/news-subject-context.js';
+import * as contextPublic from '../public/news-subject-context.js';
+import * as editorial from '../.build/src/iceo/editorial-categories.js';
+import * as publicEditorial from '../public/editorial-categories.js';
+import {cardContent} from '../.build/src/iceo/card-validation.js';
+import {validArchiveCard} from '../.build/src/share/archive.js';
+import {selectNewsStream} from '../.build/src/iceo/news-stream.js';
+import {readingCard} from '../.build/src/iceo/reader.js';
+import {NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page.js';
+import {NewsContinuation} from '../.build/src/iceo/news-continuation.js';
+import {publicSnapshotDigest} from '../.build/src/iceo/refresh-ledger.js';
+import {article,epoch,CorpusMemoryStore,CATEGORIES} from './fixtures/news-corpus.mjs';
+
+const observation=JSON.parse(readFileSync(new URL('./evidence/primary-subject-observation-20261130.json',import.meta.url),'utf8'));
+const apis=[compiled,publicReader],editorials=[editorial,publicEditorial];
+const url='https://www.bbc.com/news/articles/controlled-primary-subject';
+const minimal=(title,extra={})=>({title,sourceUrl:url,sourceIds:['news-unclassified'],topic:'other',...extra});
+const expected=new Map([
+ ['d0b5543c8ddc9260cfe5bc27','03000000'],['708c054a34ccdba3a9c56194','03000000'],
+ ['a59b72bd258f47cee70e7c6e','03000000'],['f5cd0576d92d7db7d1ef79c5','02000000'],
+ ['b2fa3017ed4fde072032c02a','01000000'],['d0f545b1c58eb161234e51b1','07000000'],
+ ['3836900c2962765b680b72d7','01000000'],['ea2cf7aa074407192af4e258',null],
+]);
+const synthetic=[
+ ['Medicii prezinta noul tratament de recuperare pentru pacientii raniti intr-un accident rutier','07000000'],
+ ['Studiul clinic compara tratamentele care previn complicatiile dupa caderea pacientilor','07000000'],
+ ['Inginerii lanseaza software de prevenire a coliziunilor pentru autobuzele scolare','13000000'],
+ ['Regizorul explica filmarea scenei de accident auto din noul film','01000000'],
+ ['Echipa de fotbal schimba lotul pentru finala dupa accidentarea atacantului in meci','15000000'],
+ ['O tribuna s-a prabusit la stadion, iar spectatorii raniti au fost transportati la spital','03000000'],
+ ['Procurorii au trimis in judecata soferul implicat in accidentul de autobuz','02000000'],
+ ['Un autobuz care transporta elevi si profesori s-a rasturnat; mai multe persoane au fost ranite','03000000'],
+ ['Scoala introduce in programa un curs despre siguranta in transportul cu autobuzul','05000000'],
+ ['Profesorii intra in greva pentru salarii, iar cursurile sunt suspendate','09000000'],
+ ['Reteaua de spitale raporteaza cresterea profitului trimestrial','04000000'],
+ ['Spitalul introduce un tratament nou pentru pacientii cu diabet','07000000'],
+ ['Meteorologii anunta ploi abundente pentru maine si avertizeaza asupra riscului de inundatii','17000000'],
+ ['Inundatiile au distrus locuinte, iar echipele de salvare evacueaza oamenii','03000000'],
+ ['Echipa de fotbal castiga finala dupa declaratia antrenorului „A fost un razboi”','15000000'],
+ ['Doctors introduce rehabilitation for patients injured in a bus crash','07000000'],
+ ['After a bus crash, doctors introduce rehabilitation for patients','07000000'],
+ ['A film recreates a school bus crash','01000000'],
+ ['A software system predicts bus collisions','13000000'],
+ ['A bus carrying students crashes near a hospital','03000000'],
+ ['Police investigate a football player','02000000'],
+ ['Government approves legislation on medical treatment in hospitals','11000000'],
+ ['Injured patients receive treatment after a bus crash','03000000'],
+];
+for(const record of observation.cards)test('observed primary subject retains original source evidence: '+record.id,()=>{
+ const before=JSON.stringify(record);
+ assert.equal(validArchiveCard(record),true);
+ assert.equal(createHash('sha256').update(JSON.stringify(cardContent(record))).digest('hex'),record.contentHash);
+ for(const api of apis){
+  assert.equal(api.newsCategory(record),expected.get(record.id),record.title);
+  const explained=api.explainEvidenceSubject(record);
+  assert.equal(explained.classification?.category??null,expected.get(record.id));
+  assert.equal(explained.state,expected.get(record.id)===null?'insufficient':'resolved');
+ }
+ assert.equal(JSON.stringify(record),before);
+});
+
+test('reported action, participant, location, consequence and historical context have distinct subjects',()=>{
+ for(const [title,category] of synthetic)for(const api of apis)
+  assert.equal(api.newsCategory(minimal(title)),category,title);
+});
+
+test('context decisions are invariant under evidence ordering and duplicate same-subject rules',()=>{
+ for(const api of [contextCompiled,contextPublic]){
+  const crime={category:'02000000',role:'development',rule:'controlled-crime',clause:0};
+  const health={category:'07000000',role:'context',rule:'controlled-consequence',clause:0};
+  for(const rows of [[crime,health],[health,crime],[crime,crime,health]]){
+   const decision=api.resolveSubjectEvidence(rows);assert.equal(decision.state,'resolved');assert.equal(decision.category,'02000000');
+  }
+  for(const rows of [[crime,{...health,role:'development'}],[{...health,role:'development'},crime]]){
+   const decision=api.resolveSubjectEvidence(rows);assert.equal(decision.state,'ambiguous');assert.equal(decision.category,null);
+  }
+  assert.equal(api.resolveSubjectEvidence([health]).state,'insufficient');
+ }
+});
+
+test('two independent primary developments cannot be decided by list order or stale hints',()=>{
+ for(const title of ['A bus carrying students crashes. A hospital introduces treatment for patients',
+ 'Government approves legislation on medical treatment in hospitals and a bus crashes, killing students']){
+ for(const api of apis)for(const sourceIds of [['news-unclassified'],['news-health'],['news-education'],['news-sport']]){
+  const record=minimal(title,{sourceIds,topic:'health'});
+  assert.equal(api.explainEvidenceSubject(record).state,'ambiguous');
+  assert.equal(api.classifyEvidenceCard(record),null);
+ }
+ for(const api of editorials){
+  assert.equal(api.classifyNewsHeadline(title,url),null);
+  const record=minimal(title,{sourceIds:['news-health'],topic:'health'});
+  assert.equal(api.classifyEditorialCard(record),null);assert.equal(api.editorialInterestTopic(record),'other');
+ }
+ }
+});
+
+test('counterfactual query, slug, domain and discovery terms cannot change the primary development',()=>{
+ const [observed]=observation.cards;
+ for(const api of apis)for(const sourceUrl of [url,url+'-health-school-football',url+'?category=health','https://www.prosport.ro/actualitate/controlled-report'])
+  for(const sourceIds of [['news-unclassified'],['news-health'],['news-education'],['news-sport']]){
+   const controlled={...observed,sourceUrl,sourceIds};delete controlled.articleSubject;
+   assert.equal(api.newsCategory(controlled),'03000000');
+  }
+});
+
+test('a publisher desk is context while a supported new development can establish the primary subject',()=>{
+ const title='A bus carrying students crashes near a hospital';
+ for(const api of apis){
+  for(const section of ['Education','Health','Sport']){
+   const record=minimal(title,{articleSubject:{basis:'publisher-jsonld',articleUrl:url,sections:[section],keywords:[]}});
+   assert.equal(api.newsCategory(record),'03000000');
+   assert.equal(api.explainEvidenceSubject(record).reason,'reported-development');
+  }
+  assert.equal(api.newsCategory(minimal('An unexpected outcome',{articleSubject:{basis:'publisher-jsonld',articleUrl:url,sections:['Sport'],keywords:[]}})),'15000000');
+  assert.equal(api.newsCategory(minimal(title,{articleSubject:{basis:'publisher-jsonld',articleUrl:url,sections:['Education','Health'],keywords:[]}})),null);
+  assert.equal(api.newsCategory(minimal(title,{articleSubject:{basis:'publisher-jsonld',articleUrl:url+'-unrelated',sections:['Education','Health'],keywords:[]}})),'03000000');
+ }
+});
+
+test('bound keyword plus narrative can identify a subject filed under a broader desk',()=>{
+ const original=observation.cards.find(card=>card.id==='b2fa3017ed4fde072032c02a');
+ for(const api of apis){
+  assert.equal(api.explainEvidenceSubject(original).reason,'corroborated-subject');
+  assert.equal(api.newsCategory(original),'01000000');
+  const unrelated={...original,articleSubject:{...original.articleSubject,articleUrl:url}};
+  assert.equal(api.newsCategory(unrelated),'13000000','unbound tags cannot corroborate a correction');
+ }
+});
+
+test('negation, simulation and figurative software or market crashes do not become physical disasters',()=>{
+ for(const api of apis)for(const title of ['A school bus did not crash near the hospital','A software system simulates bus crashes','Software crash prompts an urgent update','Bitcoin crash sparks investor concern'])
+  assert.notEqual(api.newsCategory(minimal(title)),'03000000',title);
+ for(const api of apis){
+  assert.equal(api.newsCategory(minimal('A film recreates a bus crash')),'01000000');
+  assert.equal(api.newsCategory(minimal('Doctors treat patients after a bus crash')),'07000000');
+ }
+});
+
+test('all17 category anchors, quotation guards and invalid-input boundaries remain available',()=>{
+ for(const api of apis)for(const [category,title] of Object.entries(CATEGORIES).filter(([id])=>id!=='other')){
+  assert.equal(api.newsCategory(minimal(title)),category,title);
+  assert.equal(api.newsCategory(minimal('A participant said “'+title+'”')),null);
+ }
+ for(const api of apis)for(const sourceUrl of ['http://example.test/health/a','https://u:p@example.test/health/a','not a URL'])
+  assert.equal(api.classifyEvidenceCard(minimal('A hospital introduces treatment',{sourceUrl,
+   articleSubject:{basis:'publisher-jsonld',articleUrl:sourceUrl,sections:['Health'],keywords:[]}})),null);
+});
+
+test('shared contextual decisions repair old discovery hints without rewriting saved preferences or source records',()=>{
+ for(const api of editorials)for(const [title,category] of [
+  ['A bus carrying students crashes near a hospital','weather'],
+  ['Doctors treat patients after a bus crash','health'],
+  ['Police investigate a football player','public-affairs'],
+  ['A film recreates a school bus crash','culture'],
+ ]){
+  const record=minimal(title,{sourceIds:['news-education'],topic:'work-education'}),before=JSON.stringify(record);
+  assert.equal(api.classifyNewsHeadline(title,url),category,title);
+  assert.equal(api.classifyEditorialCard(record)?.category,category,title);
+  assert.equal(api.editorialInterestTopic(record),api.EDITORIAL_CATEGORY_TOPICS[category],title);
+  assert.equal(JSON.stringify(record),before);
+ }
+});
+
+const NOW=Date.parse(observation.generatedAt),writer='test-only-primary-subject-key-123456789012345678901234567890';
+const pageContext={language:'ro',cityId:null,filter:'all',cursor:null,period:'recent',sourceScope:'all'};
+const response=value=>new Response(JSON.stringify(value),{headers:{'content-type':'application/json'}});
+function controlledEpoch(){
+ const subjects=Object.keys(CATEGORIES),additional=Array.from({length:25},(_,index)=>article(4000+index,{now:NOW,language:'ro',category:subjects[index%subjects.length]}));
+ return epoch([...observation.cards,...additional],[],{now:NOW,id:'1203',revision:1});
+}
+
+test('stream badges, filters and counts consume one canonical category with no source mutation',()=>{
+ const views=observation.cards.map(card=>({...readingCard(card,NOW),reason:'Observed original',localMatch:false,grouping:'single'}));
+ const before=JSON.stringify(observation),all=selectNewsStream({first:views,more:[]},[],NOW);
+ assert.equal(all.total,observation.cards.length);
+ assert.equal(Object.values(all.counts).reduce((a,b)=>a+b,0),all.total);
+ for(const card of observation.cards){
+  const category=expected.get(card.id),filter=category??'other';
+  const selected=selectNewsStream({first:views,more:[]},[],NOW,filter);
+  const item=selected.filtered.find(item=>item.view.card.id===card.id);
+  assert.ok(item);assert.equal(item.category,category);assert.deepEqual(selected.counts,all.counts);
+  assert.strictEqual(item.view.card,card);
+ }
+ assert.equal(JSON.stringify(observation),before);
+});
+
+test('two-page API and browser continuation preserve classifications, totals and immutable corpus digest',async()=>{
+ const value=controlledEpoch(),before=JSON.stringify(value),store=new CorpusMemoryStore([value]);
+ assert.equal(value.corpus.cards.length,33,'all eight originals and 25 constructed records enter the corpus');
+ for(const original of observation.cards)assert.deepEqual(value.corpus.cards.find(card=>card.id===original.id),original);
+ const service=new NewsPageService(store,writer,()=>NOW),calls=[];
+ const first=await service.read(pageContext);assert.ok(first.nextCursor);assert.equal(first.items.length,20);
+ assert.equal(first.articleTotal,33);
+ const expectedCategory=card=>expected.has(card.id)?expected.get(card.id):Object.entries(CATEGORIES).find(([,title])=>card.title.startsWith(title+' '))?.[0];
+ const second=await service.read({...pageContext,cursor:first.nextCursor});
+ assert.equal(new Set([...first.items,...second.items].map(item=>item.key)).size,first.total);
+ assert.equal(first.items.length+second.items.length,first.total);assert.equal(second.nextCursor,null);
+ assert.equal(Object.values(first.counts).reduce((a,b)=>a+b,0),first.total);
+ for(const item of [...first.items,...second.items]){
+  const wanted=expectedCategory(item.card);assert.notEqual(wanted,undefined);assert.equal(item.category,wanted==='other'?null:wanted);
+  assert.equal(item.category,compiled.newsCategory(item.card));
+ }
+ for(const category of ['03000000','07000000','05000000','01000000','02000000','other']){
+  const page=await service.read({...pageContext,filter:category});
+  assert.equal(page.filteredTotal,first.counts[category]);assert.deepEqual(page.counts,first.counts);
+  assert.ok(page.items.every(item=>(item.category??'other')===category));
+ }
+ const model=new NewsContinuation(async(url,init)=>{
+  calls.push({method:init.method,credentials:init.credentials});return response(await service.read(parseNewsPageRequest(url)));
+ },()=>NOW);
+ const {cursor:unused,...context}=pageContext;assert.equal(unused,null);
+ await model.start(context);
+ const initial=model.view();assert.equal(initial.error,null);assert.equal(initial.loading,false);assert.equal(initial.activeReceivedCount,20);assert.equal(initial.canContinue,true);
+ // Use the documented continuation method, preserving one edition context.
+ await model.next();
+ const view=model.view();assert.equal(view.error,null);assert.equal(view.items.length,first.total);
+ assert.equal(new Set(view.items.map(item=>item.key)).size,first.total);
+ assert.ok(calls.every(call=>call.method==='GET'&&call.credentials==='omit'));
+ assert.equal(calls.length,2);assert.equal(view.canContinue,false);assert.deepEqual(view.items.slice(0,20),initial.items);
+ await model.next();assert.equal(calls.length,2,'exhausted continuation makes no third request');
+ assert.equal(JSON.stringify(value),before);assert.equal(publicSnapshotDigest(value.corpus),value.digest);
+});
+
+test('signed r11 cursors expire before a changed primary-subject projection can mix offsets',async()=>{
+ const value=controlledEpoch(),store=new CorpusMemoryStore([value]),service=new NewsPageService(store,writer,()=>NOW);
+ const first=await service.read(pageContext),reads=store.reads.length;
+ const key=createHmac('sha256',writer).update('dlkt-info/news-page/cursor-key/v1').digest();
+ const base={version:'news-cursor-6',orderVersion:'iptc17-local-national-world-publisher-rounds-20261130-r11',
+  epoch:value.epoch,revision:value.revision,digest:value.digest,language:'ro',cityId:null,countryCode:null,filter:'all',
+  after:20,startedAt:first.startedAt,expiresAt:first.expiresAt,period:'recent',sourceScope:'all',day:null,kind:'page',storyKey:null};
+ const encoded=Buffer.from(JSON.stringify(base),'utf8').toString('base64url');
+ const token=encoded+'.'+createHmac('sha256',key).update('dlkt-info/news-page/cursor/v1:'+encoded).digest('base64url');
+ await assert.rejects(service.read({...pageContext,cursor:token}),error=>error.code==='NEWS_EDITION_EXPIRED');
+ assert.equal(store.reads.length,reads);
+});

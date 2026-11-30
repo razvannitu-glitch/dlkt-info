@@ -1,4 +1,5 @@
 import type {EvidenceCard} from './contracts.js';
+import {analyzeSubjectContext,withoutIncidentalTopicModifiers,resolveSubjectEvidence,type SubjectDecision,type SubjectEvidence} from './news-subject-context.js';
 import {withoutTemporalWeatherPhrases} from './editorial-subject-semantics.js';
 import {validArticleSubject} from './article-subject.js';
 import type {LocalCard} from '../local/contracts.js';
@@ -35,7 +36,7 @@ export interface NewsCategoryDefinition {
  readonly id:NewsCategoryId; readonly qcode:`medtop:${NewsCategoryId}`; readonly uri:string;
  readonly iptcLabel:string; readonly label:string; readonly labelRo:string;
 }
-export const NEWS_TAXONOMY_VERSION='iptc-media-topics-top-level-2026-10-16-dlkt-6' as const;
+export const NEWS_TAXONOMY_VERSION='iptc-media-topics-top-level-2026-10-16-dlkt-7' as const;
 export const NEWS_CATEGORIES:readonly NewsCategoryDefinition[]=Object.freeze(DEFINITIONS.map(([id,iptcLabel,label,labelRo])=>
  Object.freeze({id,qcode:('medtop:'+id) as `medtop:${NewsCategoryId}`,uri:'http://cv.iptc.org/newscodes/mediatopic/'+id,iptcLabel,label,labelRo})));
 const ids:ReadonlySet<string>=new Set(NEWS_CATEGORIES.map(category=>category.id));
@@ -66,7 +67,7 @@ export function legacyCategoryToNewsCategory(value:string):NewsCategoryId|null{
 const fold=(value:string):string=>value.normalize('NFKC').toLowerCase().normalize('NFKD')
  .replace(/(\p{Script=Latin})\p{M}+/gu,'$1').normalize('NFC').replace(/[’‘]/gu,"'").replace(/\s+/gu,' ').trim();
 const SECTIONS:Readonly<Record<string,NewsCategoryId>>=Object.freeze({
- culture:'01000000',arts:'01000000',entertainment:'01000000',music:'01000000',film:'01000000',movies:'01000000',hollywood:'01000000',television:'01000000',showbiz:'01000000',books:'01000000',cultura:'01000000',kultur:'01000000',
+ culture:'01000000',arts:'01000000',entertainment:'01000000',music:'01000000',film:'01000000',cinema:'01000000',movies:'01000000',hollywood:'01000000',television:'01000000',showbiz:'01000000',books:'01000000',cultura:'01000000',kultur:'01000000',
  crime:'02000000',justice:'02000000',law:'02000000',justitie:'02000000',justicia:'02000000',
  disasters:'03000000',accidents:'03000000',
  business:'04000000',economy:'04000000',finance:'04000000',markets:'04000000',stocks:'04000000','stock-market':'04000000',crypto:'04000000',cryptocurrency:'04000000',investing:'04000000',insurance:'04000000',industries:'04000000',economics:'04000000',economie:'04000000',economia:'04000000',wirtschaft:'04000000',asigurari:'04000000',investitii:'04000000',
@@ -91,18 +92,19 @@ const PUBLISHER_SECTION_LABELS:Readonly<Record<string,NewsCategoryId>>=Object.fr
  'fotbal-extern':'15000000','campionate-externe':'15000000','la-liga':'15000000',
  'alte-sporturi':'15000000',handbal:'15000000',
 });
-function sectionCategory(url:URL):NewsCategoryId|null {
+function sectionCategory(url:URL):NewsCategoryId|'conflict'|null {
  // A place/country and words inside an article slug are not publisher subject metadata.
  const path=url.pathname.split('/').filter(Boolean);
  const tail=path.at(-1)??'';
  const includesSlug=(['www.dw.com','dw.com'].includes(url.hostname)&&/^a-\d+$/u.test(tail))
   ||(['www.thehindu.com','thehindu.com'].includes(url.hostname)&&/^article\d+\.ece$/u.test(tail));
  const segments=path.slice(0,includesSlug?-2:-1);
+ const categories=new Set<NewsCategoryId>();
  for(const segment of segments){
   let key:string;try{key=fold(decodeURIComponent(segment));}catch{continue;}
-  if(Object.hasOwn(SECTIONS,key))return SECTIONS[key]??null;
+  const category=Object.hasOwn(SECTIONS,key)?SECTIONS[key]:undefined;if(category)categories.add(category);
  }
- return null;
+ return categories.size>1?'conflict':categories.size===1?[...categories][0]??null:null;
 }
 const FINANCIAL=/\b(?:quarterly (?:earnings|profits|results)|earnings|profits? (?:rise|fall|jump|drop)|revenue|stock market|share price|venture capital|startup funding|ipo|interest rates?|inflation|rezultate financiare|profit(?:ul|uri)?|cifra de afaceri|inflatie|dobanzi)\b/u;
 const MARKET_SUBJECT=/\b(?:s\s*&\s*p\s*500|nasdaq|dow jones|ftse 100|nikkei 225|cryptocurrenc(?:y|ies)|crypto|bitcoin|ethereum|bursa de valori|indici bursieri|piete bursiere|criptomonede(?:le)?|fonduri de investitii)\b/u;
@@ -135,7 +137,7 @@ const DIRECT:readonly (readonly [NewsCategoryId,RegExp])[]=[
 // Mask an explicitly figurative wave only for subject inference; stored evidence is untouched.
 function literalHeadline(title:string):string {
  // Temporal phrases do not supply weather evidence; independent forecasts remain.
- return withoutTemporalWeatherPhrases(headlineSubjectText(title)
+ return withoutTemporalWeatherPhrases(withoutIncidentalTopicModifiers(headlineSubjectText(title))
   .replace(/\btsunami(?=["'’”]?\s+of\s+(?:demand|requests|calls|appointments|paperwork)\b)/giu,' '));
 }
 // A bounded capitalized name plus an edition marker can identify a title in explicit game release coverage.
@@ -157,25 +159,33 @@ function humanitarianWar(title:string):boolean {
 // A newly recognized shooting must not turn explicit warfare or a fictional depiction into crime reporting.
 const REPORTED_SHOOTING=/\b(?:a|au) fost impuscat(?:a|e|i)?\b/u;
 const FICTIONAL_SHOOTING=/\b(?:in|din) (?:(?:noul|acest|un) )?(?:film(?:ul)?|serial(?:ul)?|roman(?:ul)?)\b/u;
-function headlineCategory(title:string,originalTitle:string):NewsCategoryId|null {
- const crimeTitle=fold(crimeSubjectText(originalTitle)),war=humanitarianWar(title);
- const matches=(category:NewsCategoryId,pattern:RegExp):boolean=>pattern.test(category==='02000000'?crimeTitle:title)||(category==='16000000'&&war);
- const event=DIRECT.slice(0,3).find(([category,pattern])=>matches(category,pattern));
- if(event)return event[0];
- if(REPORTED_SHOOTING.test(title)&&!FICTIONAL_SHOOTING.test(title)&&!/\bnu (?:a|au) fost impuscat(?:a|e|i)?\b/u.test(title))return '02000000';
- // Commercial vocabulary cannot turn care delivery into shopping; financial results remain economy.
+function headlineEvidence(title:string,originalTitle:string):SubjectDecision {
+ const contextual=analyzeSubjectContext(originalTitle);
+ if(contextual.state!=='insufficient')return contextual;
+ const evidence:SubjectEvidence[]=[...contextual.evidence],crimeTitle=fold(crimeSubjectText(originalTitle));
+ const add=(category:NewsCategoryId,rule:string,role:SubjectEvidence['role']='context'):void=>{evidence.push({category,rule,role,clause:0});};
+ const excluded=new Set(contextual.evidence.filter(item=>item.role==='context').map(item=>item.category));
+ // Existing reviewed event predicates remain usable; a represented/anticipated event is context only.
+ for(const [category,pattern] of DIRECT.slice(0,3)){
+  if(pattern.test(category==='02000000'?crimeTitle:title))add(category,'reported-event',excluded.has(category)?'context':'development');
+ }
+ if(humanitarianWar(title))add('16000000','humanitarian-war','development');
+ if(REPORTED_SHOOTING.test(title)&&!DIRECT[2]?.[1].test(title)&&!FICTIONAL_SHOOTING.test(title)&&!/\bnu (?:a|au) fost impuscat(?:a|e|i)?\b/u.test(title))add('02000000','reported-shooting','development');
  const adultBusiness=ADULT_BUSINESS.test(title);
- if(adultBusiness&&SECTOR_REGULATION.test(title))return '11000000';
- if(FINANCIAL.test(title))return '04000000';
- // Employment changes remain labour news when the employer happens to make software.
- if(DIRECT[3]?.[1].test(title))return '09000000';
- if(MARKET_SUBJECT.test(title))return '04000000';
- if(adultBusiness)return '04000000';
- if(TECH.test(title))return '13000000';
- if(MEDICAL.test(title)&&!/\b(?:medical school|medical students?|medical education|facultatea de medicina)\b/u.test(title))return '07000000';
- if(CELEBRITY.test(title)&&PERSONAL_LIFE.test(title))return '08000000';
- const direct=DIRECT.find(([category,pattern])=>matches(category,pattern));
- return direct?.[0]??(INDUSTRY.test(title)?'04000000':null);
+ if(adultBusiness&&SECTOR_REGULATION.test(title))add('11000000','sector-regulation','development');
+ if(FINANCIAL.test(title))add('04000000','financial-development','development');
+ if(DIRECT[3]?.[1].test(title))add('09000000','employment-development','development');
+ if(CELEBRITY.test(title)&&PERSONAL_LIFE.test(title))add('08000000','personal-life','development');
+ // A recognized subject differs from a reported development. No first matching topic wins a tie.
+ for(const [category,pattern] of DIRECT.slice(4))if(pattern.test(title))add(category,'narrative-topic');
+ if(MARKET_SUBJECT.test(title)||adultBusiness||INDUSTRY.test(title))add('04000000','economic-topic');
+ if(TECH.test(title))add('13000000','technical-topic');
+ if(MEDICAL.test(title)&&!/\b(?:medical school|medical students?|medical education|facultatea de medicina)\b/u.test(title))add('07000000','medical-topic');
+ const selected=resolveSubjectEvidence(evidence);
+ if(selected.state!=='insufficient')return selected;
+ const topics=[...new Set(evidence.filter(item=>!excluded.has(item.category)).map(item=>item.category))];
+ return Object.freeze({state:topics.length===1?'resolved':topics.length>1?'ambiguous':'insufficient',
+  category:topics.length===1?topics[0]??null:null,evidence:selected.evidence});
 }
 
 // Operational transport alone does not establish an IPTC lifestyle or leisure subject.
@@ -183,34 +193,57 @@ const LEISURE_TRAVEL=/\b(?:tourism|tourists?|vacations?|holiday destinations?|ci
 
 const retailCare=(title:string):boolean=>/\bretail medicine\b/u.test(title)&&!FINANCIAL.test(title);
 
-/** DLKT classification, not an IPTC-provided classifier. No summaries, place names or invented tags. */
-export function classifyNewsSubject(title:string,sourceUrl:string):NewsClassification|null{
- if(!title.trim()||title.length>4000||/[\u0000-\u001f\u007f]/u.test(title))return null;
- let url:URL;try{url=new URL(sourceUrl);}catch{return null;}
- if(url.protocol!=='https:'||url.username||url.password||url.port)return null;
+interface HeadlineAnalysis {
+ readonly context:SubjectDecision;
+ readonly narrative:NewsClassification|null;
+ readonly section:NewsCategoryId|'conflict'|null;
+ readonly invalid:boolean;
+}
+function analyzeHeadline(title:string,sourceUrl:string):HeadlineAnalysis {
+ const empty=():HeadlineAnalysis=>({context:resolveSubjectEvidence([]),narrative:null,section:null,invalid:true});
+ if(!title.trim()||title.length>4000||/[\u0000-\u001f\u007f]/u.test(title))return empty();
+ let url:URL;try{url=new URL(sourceUrl);}catch{return empty();}
+ if(url.protocol!=='https:'||url.username||url.password||url.port)return empty();
  const headline=literalHeadline(title),normalized=fold(headline),section=sectionCategory(url);
- // This care-delivery subject is explicit even when a publisher files it on a broad business desk.
- if(retailCare(normalized))return result('07000000','headline');
- if(section!==null)return result(section,'publisher-section');
- const direct=headlineCategory(normalized,headline);
- if(direct!==null)return result(direct,'headline');
- // Preserve the existing reviewed FR/DE/ES/PT/AR/JA and English semantic safeguards.
- // Legacy semantics use the edition language and publisher, never the article slug or a generic place desk.
+ const context=analyzeSubjectContext(headline),direct=headlineEvidence(normalized,headline);
+ if(direct.state==='ambiguous')return {context:direct,narrative:null,section,invalid:false};
+ if(direct.category!==null)return {context,narrative:result(direct.category,'headline'),section,invalid:false};
+ if(context.evidence.length)return {context,narrative:null,section,invalid:false};
+ // Preserve reviewed language coverage only when the evidence resolver found no conflict.
  const semanticUrl=new URL(url.href),language=/^\/(fr|de|es|pt-br|pt-002|ar|japanese)(?:\/|$)/u.exec(url.pathname)?.[1];
  semanticUrl.pathname=language?'/'+language+'/':'/';semanticUrl.search='';semanticUrl.hash='';
  const legacy=classifyNewsHeadline(headline,semanticUrl.href,{publisherFallback:headlineSubjectText(title)===title});
- if(legacy===null)return null;
- if(legacy==='world')return result('11000000','headline'); // International relations, not presumed warfare.
- if(legacy==='housing')return null; // Needs explicit commercial, planning or welfare evidence above.
- if(legacy==='travel'&&!LEISURE_TRAVEL.test(normalized))return null;
- const category=legacyCategoryToNewsCategory(legacy);
- return category===null?null:result(category,'headline');
+ const category=legacy===null||legacy==='housing'||legacy==='travel'&&!LEISURE_TRAVEL.test(normalized)?null:legacyCategoryToNewsCategory(legacy);
+ return {context,narrative:category===null?null:result(category,'headline'),section,invalid:false};
+}
+export interface NewsSubjectExplanation {
+ readonly state:'resolved'|'ambiguous'|'insufficient';
+ readonly classification:NewsClassification|null;
+ readonly reason:'reported-development'|'corroborated-subject'|'publisher-metadata'|'publisher-section'|'headline'|'legacy-topic'|'conflicting-sections'|'competing-subjects'|'insufficient-evidence'|'invalid-input';
+ readonly evidence:readonly SubjectEvidence[];
+}
+const explanation=(classification:NewsClassification|null,reason:NewsSubjectExplanation['reason'],evidence:readonly SubjectEvidence[],ambiguous=false):NewsSubjectExplanation=>
+ Object.freeze({state:classification?'resolved':ambiguous?'ambiguous':'insufficient',classification,reason,evidence});
+
+/** DLKT classification over IPTC, not an IPTC-provided classifier. */
+export function explainNewsSubject(title:string,sourceUrl:string):NewsSubjectExplanation {
+ const analysis=analyzeHeadline(title,sourceUrl),{context,narrative,section}=analysis;
+ if(analysis.invalid)return explanation(null,'invalid-input',context.evidence);
+ if(section==='conflict')return explanation(null,'conflicting-sections',context.evidence,true);
+ if(context.state==='ambiguous')return explanation(null,'competing-subjects',context.evidence,true);
+ if(context.category!==null)return explanation(section===context.category?result(section,'publisher-section'):result(context.category,'headline'),'reported-development',context.evidence);
+ if(retailCare(fold(literalHeadline(title))))return explanation(result('07000000','headline'),'reported-development',context.evidence);
+ if(section!==null)return explanation(result(section,'publisher-section'),'publisher-section',context.evidence);
+ return explanation(narrative,narrative?'headline':'insufficient-evidence',context.evidence);
+}
+export function classifyNewsSubject(title:string,sourceUrl:string):NewsClassification|null {
+ return explainNewsSubject(title,sourceUrl).classification;
 }
 type EvidenceInput=Pick<EvidenceCard,'title'|'sourceUrl'|'sourceIds'|'topic'|'articleSubject'>;
 type LocalInput=Pick<LocalCard,'title'|'sourceUrl'|'kind'|'news'>;
-function publisherSubject(card:EvidenceInput):NewsClassification|'conflict'|null {
+function publisherSubject(card:EvidenceInput):Readonly<{classification:NewsClassification|null;conflict:boolean;keywords:ReadonlySet<NewsCategoryId>}> {
  const metadata=card.articleSubject;
- if(!validArticleSubject(metadata,card.sourceUrl))return null;
+ if(!validArticleSubject(metadata,card.sourceUrl))return {classification:null,conflict:false,keywords:new Set()};
   const termCategory=(term:string,section:boolean):NewsCategoryId|null=>{
   const normalized=fold(term),key=normalized.replaceAll(' ','-');
   const definition=NEWS_CATEGORIES.find(category=>[category.iptcLabel,category.label,category.labelRo,category.qcode,category.uri].some(label=>fold(label)===normalized));
@@ -226,27 +259,35 @@ function publisherSubject(card:EvidenceInput):NewsClassification|'conflict'|null
  }));
   const sections=mapped(metadata.sections,true),keywords=mapped(metadata.keywords,false);
  // A precise section takes precedence over broad keywords. Conflicting sections are not collapsed into one label.
- if(sections.size>1)return 'conflict';
+ if(sections.size>1)return {classification:null,conflict:true,keywords};
  const choices=sections.size?sections:keywords;
  const category=choices.size===1?[...choices][0]:undefined;
- return category?result(category,'publisher-metadata'):null;
+ return {classification:category?result(category,'publisher-metadata'):null,conflict:false,keywords};
 }
-export function classifyEvidenceCard(card:EvidenceInput):NewsClassification|null{
- const provided=publisherSubject(card);
- if(provided==='conflict')return null;
- if(retailCare(fold(literalHeadline(card.title))))return result('07000000','headline');
- if(provided)return provided;
- const subject=classifyNewsSubject(card.title,card.sourceUrl);
- if(subject)return subject;
- if(card.sourceIds.includes('news-unclassified')||headlineSubjectText(card.title)!==card.title)return null;
- // A specific, agreed discovery hint can support an otherwise terse headline.
- // Generic world/housing/other/topic defaults cannot classify an unknown article.
+export function explainEvidenceSubject(card:EvidenceInput):NewsSubjectExplanation {
+ const analysis=analyzeHeadline(card.title,card.sourceUrl),provided=publisherSubject(card),{context,narrative,section}=analysis;
+ if(analysis.invalid)return explanation(null,'invalid-input',context.evidence);
+ if(provided.conflict)return explanation(null,'conflicting-sections',context.evidence,true);
+ if(context.state==='ambiguous')return explanation(null,'competing-subjects',context.evidence,true);
+ if(context.category!==null)return explanation(provided.classification?.category===context.category?provided.classification:result(context.category,'headline'),'reported-development',context.evidence);
+ if(retailCare(fold(literalHeadline(card.title))))return explanation(result('07000000','headline'),'reported-development',context.evidence);
+ // A desk does not assert primary-subject relevance. Agreement between the narrative and a bound
+ // subject keyword can identify a more relevant topic without rewriting the publisher's evidence.
+ if(narrative&&provided.keywords.has(narrative.category))return explanation(provided.classification?.category===narrative.category?provided.classification:narrative,'corroborated-subject',context.evidence);
+ if(provided.classification)return explanation(provided.classification,'publisher-metadata',context.evidence);
+ if(section==='conflict')return explanation(null,'conflicting-sections',context.evidence,true);
+ if(section!==null)return explanation(result(section,'publisher-section'),'publisher-section',context.evidence);
+ if(narrative)return explanation(narrative,'headline',context.evidence);
+ if(card.sourceIds.includes('news-unclassified')||headlineSubjectText(card.title)!==card.title||context.evidence.length)return explanation(null,'insufficient-evidence',context.evidence);
  const contradicted=contradictedHeadlineHints(card.title,card.sourceUrl),leisure=LEISURE_TRAVEL.test(fold(card.title)),metaphor=literalHeadline(card.title)!==card.title;
  const hints=new Set(card.sourceIds.map(newsCategoryFromSourceId)
   .filter(value=>value!==null&&value!=='world'&&value!=='housing'&&!contradicted.includes(value)&&!(value==='travel'&&!leisure)&&!(value==='weather'&&metaphor))
   .map(value=>value===null?null:legacyCategoryToNewsCategory(value)).filter(isNewsCategoryId));
- if(hints.size===1){const category=[...hints][0];if(category)return result(category,'legacy-topic');}
- return null;
+ if(hints.size===1){const category=[...hints][0];if(category)return explanation(result(category,'legacy-topic'),'legacy-topic',context.evidence);}
+ return explanation(null,hints.size>1?'competing-subjects':'insufficient-evidence',context.evidence,hints.size>1);
+}
+export function classifyEvidenceCard(card:EvidenceInput):NewsClassification|null {
+ return explainEvidenceSubject(card).classification;
 }
 export function classifyLocalCard(card:LocalInput):NewsClassification|null{
  if(card.kind==='forecast')return result('17000000','record-kind');
