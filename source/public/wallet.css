@@ -40,3 +40,17 @@
   .wallet-page .wallet-provider-actions button{flex:1 1 130px}
   .wallet-page #wallet-profile-form fieldset{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Profile entry: account connections precede the long preferences form. */
+.wallet-page .wallet-profile-nav{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0 12px;padding:4px;border:1px solid var(--reader-hairline,var(--line));border-radius:14px;background:var(--reader-story-paper,var(--white))}
+.wallet-page .wallet-profile-nav .text-button{display:flex;flex:1 1 140px;align-items:center;justify-content:center;min-height:44px;margin:0;border:0;border-radius:10px;font-size:13px;text-decoration:none;text-align:center}
+.wallet-page .wallet-profile-nav a:first-child{background:var(--reader-action,var(--black));color:var(--reader-action-ink,var(--white))}
+.wallet-page .wallet-subscription .intro-caption{margin:0 0 3px;font-size:11px;letter-spacing:.12em}
+.wallet-page .wallet-plan-state{display:inline-block;max-width:100%;padding:7px 10px;border:1px solid var(--reader-hairline,var(--line));border-radius:8px;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+.wallet-page #wallet-providers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.wallet-page .wallet-provider{margin:0;border-radius:14px;padding:16px 16px 0}
+.wallet-page .wallet-provider-label{flex-basis:100%}
+.wallet-page .wallet-provider-actions{width:100%}
+.wallet-page .wallet-provider-actions button{flex:1 1 120px}
+.wallet-page :is(#wallet-connections,#wallet-subscription,#wallet-profile-panel){scroll-margin-top:20px}
+@media(max-width:600px){.wallet-page #wallet-providers{grid-template-columns:minmax(0,1fr)}.wallet-page .wallet-profile-nav .text-button{flex-basis:80px;font-size:12px;padding-inline:6px}.wallet-page .briefing-heading h1{font-size:32px}.wallet-page .reader-shell>section{margin-block:22px;padding-top:18px}}

@@ -35,6 +35,7 @@ export const MESSAGE_KEYS=[
   'homeLoadingTitle','homeLoadingDescription','homeLoadingAnnouncement','homeSlowTitle','homeSlowDescription','homeErrorTitle','homeErrorDescription','homeErrorAnnouncement','homeShowUpdates','homeMoreReportsAvailable',
   'homeRetainedLinksExpired','homeRetainedReading','homeEmptyTodayEdition','homeEmptyRecentEdition','homeEmptyTodayAll','homeEmptyRecentAll','homeNationalNotConnectedHint','homeReadingLimit','homeNewReading','homeExpiredContinuation','homeContinueUnseen','homeFindingUnseen','homeRetryLoading','homeFindUnseen','homeManualContinuation','homeContinuationError','homeReadingExhausted','homeCheckNewStories','homeCoverageBreakdown','homeNoVerifiedLocal','homeNationalNotConnected','homeNationalNoEligible',
   'homeEditionGenerated','homeEditionGrouping','homeEditionEmptyAll','homeEditionEmptyLanguage','homeRefreshRetained','homeLocalReadingCount','homeLocalChecking','homeLocalSupporting','homeLocalCoverageBelow','homeUpdateCount','homeUpdateAdded','homeUpdateChanged','homeUpdateRemoved','homeUpdateLocal','homeUpdateApplyHint','homeLocationCity','homeLocationEstimated','homeLocationSaved','homeLocationSelected',
+  'navHome','navProfile',
 ] as const;
 export type MessageKey=typeof MESSAGE_KEYS[number];
 export type Messages=Readonly<Record<MessageKey,string>>;
@@ -431,13 +432,136 @@ const homeDetailRows:Readonly<Record<Locale,string>>={
   "fil":"Nabuo ang edisyon: {time}|Mga konektadong sanggunian lamang ang kasama. Ang mga ulat na may sapat na katiyakang tumutukoy sa iisang pangyayari ay nasa isang card na may mga orihinal na link. Magkahiwalay ang iba't ibang pangyayari.|Walang kasalukuyang publikasyon mula sa mga konektadong sanggunian.|Walang kasalukuyang publikasyon na tumutugma sa napiling wika ng sanggunian.|Hindi available ang pag-refresh; hindi na-renew ang mga naunang pagsusuri sa sanggunian.|Mga lokal na ulat sa na-load na pagbabasa: {count}.|Sinusuri ang lokal na impormasyon.|Mga karagdagang lokal na rekord na available sa ibaba: {count}.|Ipinapakita sa ibaba ang lokal na saklaw.|Mga available na update: {count}|Bago sa pagpiling ito: {count}|Na-update sa pagpiling ito: {count}|Wala na sa pagpili: {count}|Mga pagbabago sa lokal na ulat: {count}|Piliin ang {action} kapag handa na; mananatili ang iyong posisyon sa pagbabasa.|Lungsod: {city}, {country}.|Tinatayang lungsod batay sa iyong koneksyon; hindi alam ang eksaktong lokasyon.|Ginagamit ang iyong na-save na lungsod.|Lungsod na pinili para sa pagbisitang ito.",
 };
 
+const primaryNavigationRows:Readonly<Record<Locale,readonly [string,string]>>={
+  "en": [
+    "Home",
+    "Profile"
+  ],
+  "ro": [
+    "Acasa",
+    "Profil"
+  ],
+  "fr": [
+    "Accueil",
+    "Profil"
+  ],
+  "es": [
+    "Inicio",
+    "Perfil"
+  ],
+  "pt": [
+    "Inicio",
+    "Perfil"
+  ],
+  "de": [
+    "Start",
+    "Profil"
+  ],
+  "it": [
+    "Home",
+    "Profilo"
+  ],
+  "nl": [
+    "Start",
+    "Profiel"
+  ],
+  "pl": [
+    "Start",
+    "Profil"
+  ],
+  "tr": [
+    "Ana sayfa",
+    "Profil"
+  ],
+  "ru": [
+    "Главная",
+    "Профиль"
+  ],
+  "uk": [
+    "Головна",
+    "Профіль"
+  ],
+  "ar": [
+    "الرئيسية",
+    "الملف الشخصي"
+  ],
+  "he": [
+    "בית",
+    "פרופיל"
+  ],
+  "fa": [
+    "خانه",
+    "نمایه"
+  ],
+  "ur": [
+    "ہوم",
+    "پروفائل"
+  ],
+  "hi": [
+    "होम",
+    "प्रोफ़ाइल"
+  ],
+  "bn": [
+    "হোম",
+    "প্রোফাইল"
+  ],
+  "zh-Hans": [
+    "首页",
+    "个人资料"
+  ],
+  "zh-Hant": [
+    "首頁",
+    "個人資料"
+  ],
+  "ja": [
+    "ホーム",
+    "プロフィール"
+  ],
+  "ko": [
+    "홈",
+    "프로필"
+  ],
+  "id": [
+    "Beranda",
+    "Profil"
+  ],
+  "ms": [
+    "Utama",
+    "Profil"
+  ],
+  "vi": [
+    "Trang chủ",
+    "Hồ sơ"
+  ],
+  "th": [
+    "หน้าแรก",
+    "โปรไฟล์"
+  ],
+  "sw": [
+    "Nyumbani",
+    "Wasifu"
+  ],
+  "ta": [
+    "முகப்பு",
+    "சுயவிவரம்"
+  ],
+  "te": [
+    "హోమ్",
+    "ప్రొఫైల్"
+  ],
+  "fil": [
+    "Home",
+    "Profile"
+  ]
+};
+
 export function messageParameters(value:string):readonly string[] {
   return Object.freeze([...value.matchAll(/\{([a-z][a-zA-Z]*)\}/gu)].map(match=>match[1]??'').sort());
 }
 function buildMessages():Readonly<Record<Locale,Messages>> {
-  const result={} as Record<Locale,Messages>,reference=[...rows.en.split('|'),...extraRows.en.split('|'),...appearanceRows.en,...READING_ROWS.en.split('|'),...MEDIA_ROWS.en.split('|'),...homeRows.en.split('|'),...homeLoadingRows.en.split('|'),...homeStreamRows.en.split('|'),...homeDetailRows.en.split('|')];
+  const result={} as Record<Locale,Messages>,reference=[...rows.en.split('|'),...extraRows.en.split('|'),...appearanceRows.en,...READING_ROWS.en.split('|'),...MEDIA_ROWS.en.split('|'),...homeRows.en.split('|'),...homeLoadingRows.en.split('|'),...homeStreamRows.en.split('|'),...homeDetailRows.en.split('|'),...primaryNavigationRows.en];
   for(const {code} of LOCALES){
-    const values=[...rows[code].split('|'),...extraRows[code].split('|'),...appearanceRows[code],...READING_ROWS[code].split('|'),...MEDIA_ROWS[code].split('|'),...homeRows[code].split('|'),...homeLoadingRows[code].split('|'),...homeStreamRows[code].split('|'),...homeDetailRows[code].split('|')];
+    const values=[...rows[code].split('|'),...extraRows[code].split('|'),...appearanceRows[code],...READING_ROWS[code].split('|'),...MEDIA_ROWS[code].split('|'),...homeRows[code].split('|'),...homeLoadingRows[code].split('|'),...homeStreamRows[code].split('|'),...homeDetailRows[code].split('|'),...primaryNavigationRows[code]];
     if(values.length!==MESSAGE_KEYS.length||values.some(value=>!value.trim()))throw Error('I18N_MESSAGE_COUNT:'+code);
     for(const [index,value] of values.entries()){
       if(JSON.stringify(messageParameters(value))!==JSON.stringify(messageParameters(reference[index]??'')))throw Error('I18N_PLACEHOLDERS:'+code+':'+MESSAGE_KEYS[index]);
