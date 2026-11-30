@@ -281,3 +281,23 @@ test('quoted incidents cannot return as a priority bonus through the separate ed
   assert.ok(api.editorialHeadlineSignals('Police investigate a reported offence after “hospital” remarks','public-affairs').includes('investigation-or-regulatory-action'));
  }
 });
+
+
+test('active and directly attached passive representation retain one subject without masking a real later incident',()=>{
+ for(const api of apis)for(const [title,category] of [
+  ['Software simulates a school bus crash','13000000'],
+  ['A school bus crash is simulated by software','13000000'],
+  ['A film recreates a school bus crash','01000000'],
+  ['A school bus crash is recreated in a film','01000000'],
+  ['A school bus crash recreated in a film','01000000'],
+  ['Despite a simulated crash, a bus crashes near a hospital','03000000'],
+  ['A bus crashes during filming of a movie scene, injuring five crew members','03000000'],
+ ])assert.equal(api.newsCategory(minimal(title)),category,title);
+ for(const api of apis)assert.notEqual(api.newsCategory(minimal('Accident-prevention measures for school buses')),'03000000');
+ for(const api of editorials){
+  assert.equal(api.classifyNewsHeadline('Software simulates a school bus crash',url),'technology');
+  assert.equal(api.classifyNewsHeadline('A school bus crash is simulated by software',url),'technology');
+  assert.equal(api.classifyNewsHeadline('A film recreates a school bus crash',url),'culture');
+  assert.equal(api.classifyNewsHeadline('A school bus crash is recreated in a film',url),'culture');
+ }
+});

@@ -61,7 +61,7 @@ const FRAMES:readonly Frame[]=[
  {category:'12000000',rule:'religious-practice',nominal:true,subject:/\b(?:pope|church|worshippers?|pilgrims?|papa|biseric\w*|patriarh\w*|credincios\w*)\b/u,
   development:/\b(?:mass|worship|pilgrimage|prayers?|liturghi\w*|pelerinaj\w*|rugaciun\w*)\b/u},
  {category:'13000000',rule:'technical-development',subject:/\b(?:software|engineers?|inginer\w*|machine learning|artificial intelligence|inteligenta artificiala|semiconductor\w*|programatori\w*)\b/u,
-  development:/\b(?:launch(?:es|ed|ing)?|unveil(?:s|ed|ing)?|develop(?:s|ed|ing)?|predict(?:s|ed|ing)?|introduc(?:e|es|ed|ing)|improv(?:e|es|ed|ing)|prevent(?:s|ed|ing)?|lanseaz\w*|dezvolta|dezvoltat|previne|previn|imbunatat\w*|prezic\w*)\b/u},
+  development:/\b(?:launch(?:es|ed|ing)?|unveil(?:s|ed|ing)?|develop(?:s|ed|ing)?|predict(?:s|ed|ing)?|simulat(?:e|es|ed|ing)|introduc(?:e|es|ed|ing)|improv(?:e|es|ed|ing)|prevent(?:s|ed|ing)?|lanseaz\w*|dezvolta|dezvoltat|previne|previn|imbunatat\w*|prezic\w*)\b/u},
  {category:'14000000',rule:'social-support',subject:/\b(?:homeless|homelessness|child protection|social services|persoane fara adapost|protectia copilului|asistenta sociala)\b/u,
   development:/\b(?:support|shelter\w*|help|protect\w*|sprijin\w*|adapost\w*|ajutor\w*)\b/u},
  {category:'15000000',rule:'sporting-development',subject:/\b(?:football|soccer|tennis|rugby|basketball|fotbal|handbal|baschet|tenis|echipa|atacant\w*)\b/u,
@@ -107,8 +107,12 @@ function scopedPrefix(text:string,index:number):string {
 function witnessRole(text:string,witness:Witness,category:NewsCategoryId,role:SubjectEvidence['role']):SubjectEvidence['role'] {
  if(!['03000000','02000000','16000000'].includes(category))return role;
  const position=witness.development.index??0,prefix=scopedPrefix(text,position);
+ const suffix=text.slice(position+witness.development[0].length);
+ // The operator may govern the event from either side. Match only a directly attached
+ // passive/reduced-relative operator, not arbitrary later filming or preventive context.
+ const passive=/^\s+(?:(?:is|was|were|are|has been|had been|being|este|a fost)\s+)?(?:simulated|recreated|depicted|portrayed|prevented|simulat\w*|reconstituit\w*)\b/u.test(suffix);
  const represented=FICTION.test(prefix)&&/\b(?:films?|movies?|cinema|novels?|regizor\w*|film\w*|serial\w*)\b/u.test(prefix)
-  ||/^\s+(?:simulation|scene|in (?:a|the) (?:film|movie))\b/u.test(text.slice(position+witness.development[0].length));
+  ||/^\s*(?:[- ]prevention\b|\s+(?:simulation|scene|in (?:a|the) (?:film|movie))\b)/u.test(suffix)||passive;
  const anticipated=category==='03000000'&&(PREVENTION.test(prefix)||NEGATION.test(prefix));
  return represented||anticipated?'context':role;
 }
