@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { publicIceoRead } from '../src/iceo/daily-cache.js';
 import type { IceoSnapshot } from '../src/iceo/contracts.js';
+import { EMPTY_RESEARCH_ADMISSIONS,RESEARCH_ADMISSION_HEADER,researchAdmissionHeader } from '../src/iceo/knowledge.js';
 /** Public metadata only. Personal filtering happens in-browser and never enters this cache. */
 export async function handleIceo(request:IncomingMessage,response:ServerResponse,load?:()=>Promise<IceoSnapshot>):Promise<void>{
   response.setHeader('Content-Type','application/json; charset=utf-8');
@@ -12,7 +13,14 @@ export async function handleIceo(request:IncomingMessage,response:ServerResponse
     const result=load?{snapshot:await load(),collection:null}:await publicIceoRead();
     const snapshot=result.snapshot;const body=JSON.stringify(snapshot);
     if(Buffer.byteLength(body)>1_048_576)throw new Error('SNAPSHOT_TOO_LARGE');
-    const etag=`"${createHash('sha256').update(body).digest('hex')}"`;
+    // Confirm research admission through the existing public refresh. Invalid
+    // catalogue state denies research without suppressing ordinary snapshots.
+    let research:string=EMPTY_RESEARCH_ADMISSIONS;
+    try{const {KNOWLEDGE_CARDS}=await import('../src/iceo/knowledge-catalog.js');research=researchAdmissionHeader(KNOWLEDGE_CARDS,Date.now());}catch{/* Deny research only. */}
+    response.setHeader(RESEARCH_ADMISSION_HEADER,research);
+    // Withdrawal (or rollback to a pre-admission release) changes the ETag
+    // even if the public snapshot body is unchanged.
+    const etag=`"${createHash('sha256').update(body).update(research===EMPTY_RESEARCH_ADMISSIONS?'':'\n'+research).digest('hex')}"`;
     response.setHeader('ETag',etag);response.setHeader('X-ICEO-Mode',snapshot.mode);
     response.setHeader('Cache-Control',snapshot.state==='unavailable'?'no-store':'public, max-age=0, s-maxage=10, must-revalidate');
     response.setHeader('X-ICEO-Source-Checked-At',snapshot.generatedAt);

@@ -159,6 +159,66 @@ export function validateKnowledgeCatalog(input:unknown):readonly KnowledgeCard[]
  }
  return cards;
 }
+
+/** Exact research admission acknowledgement for the existing public poll.
+ * Display eligibility only: this is not a licence, signature or credential.
+ * Legacy knowledge never requires this lease.
+ */
+export const RESEARCH_ADMISSION_HEADER='X-DLKT-Research-Admissions' as const;
+export const EMPTY_RESEARCH_ADMISSIONS='v1' as const;
+export const RESEARCH_ADMISSION_LEASE_MS=60_000 as const;
+// Bound the pilot HTTP header, not the general information catalogue.
+const MAX_RESEARCH_ADMISSIONS=32;
+const RESEARCH_DIGEST=/^[a-f0-9]{64}$/u;
+export interface ResearchAdmissionLease {
+ readonly digests:readonly string[];readonly startedAt:number;readonly expiresAt:number;
+}
+function needsResearchAdmission(card:KnowledgeCard):boolean {
+ return card.id.startsWith('dlkt-research-')||reviewedKnowledgeBinding(card.id,card.source.url)?.scope==='global-research';
+}
+function exactResearchDigest(card:KnowledgeCard,approvals:readonly KnowledgeEditorialApproval[]):string|null {
+ if(reviewedKnowledgeBinding(card.id,card.source.url)?.scope!=='global-research')return null;
+ const matches=approvals.filter(approval=>approval.id===card.id);
+ return matches.length===1&&matchesKnowledgeEditorialApproval(card,matches[0]!)?matches[0]!.digest:null;
+}
+/** Renew only exact, approved, currently eligible research catalogue entries.
+ * No acquisition, personal data or new editorial approval is created here.
+ */
+export function researchAdmissionHeader(cards:readonly KnowledgeCard[],now:number,approvals:readonly KnowledgeEditorialApproval[]=KNOWLEDGE_EDITORIAL_APPROVALS):string {
+ if(!Number.isSafeInteger(now)||cards.length>5000||approvals.length>5000)return EMPTY_RESEARCH_ADMISSIONS;
+ const digests=new Set<string>(),ids=new Set<string>();
+ for(const card of cards){
+  if(!needsResearchAdmission(card))continue;
+  const digest=exactResearchDigest(card,approvals);
+  if(digest===null||ids.has(card.id)||digests.has(digest))return EMPTY_RESEARCH_ADMISSIONS;
+  ids.add(card.id);
+  if(Date.parse(card.publishAt??card.reviewedAt)>now||Date.parse(card.reviewBy)<=now)continue;
+  digests.add(digest);
+  if(digests.size>MAX_RESEARCH_ADMISSIONS)return EMPTY_RESEARCH_ADMISSIONS;
+ }
+ return [EMPTY_RESEARCH_ADMISSIONS,...[...digests].sort()].join('.');
+}
+/** Fail closed for missing, stale or malformed acknowledgement. The monotonic
+ * lease starts at request initiation, not late response settlement.
+ */
+export function readResearchAdmissionLease(raw:string|null,age:string|null,startedAt:number,now:number):ResearchAdmissionLease|null {
+ if(!Number.isFinite(startedAt)||!Number.isFinite(now)||startedAt<0||now<startedAt||
+  typeof raw!=='string'||raw.length>2+MAX_RESEARCH_ADMISSIONS*65||
+  (age!==null&&(!/^\d{1,2}$/u.test(age)||Number(age)>10)))return null;
+ const [version,...digests]=raw.split('.');
+ if(version!==EMPTY_RESEARCH_ADMISSIONS||!digests.length||digests.length>MAX_RESEARCH_ADMISSIONS||
+  digests.some((digest,index)=>!RESEARCH_DIGEST.test(digest)||(index>0&&digest<=digests[index-1]!)))return null;
+ const expiresAt=startedAt+RESEARCH_ADMISSION_LEASE_MS-Number(age??0)*1000;
+ if(!Number.isFinite(expiresAt)||now>=expiresAt)return null;
+ return Object.freeze({digests:Object.freeze(digests),startedAt,expiresAt});
+}
+export function researchKnowledgeVisible(card:KnowledgeCard,lease:ResearchAdmissionLease|null,now:number,approvals:readonly KnowledgeEditorialApproval[]=KNOWLEDGE_EDITORIAL_APPROVALS):boolean {
+ if(!needsResearchAdmission(card))return true;
+ if(!lease||!Number.isFinite(now)||now<lease.startedAt||now>=lease.expiresAt)return false;
+ const digest=exactResearchDigest(card,approvals);
+ return digest!==null&&lease.digests.includes(digest);
+}
+
 export function knowledgeLanguage(locale:string):KnowledgeLanguage{
  const root=locale.toLowerCase().split(/[-_]/u)[0];return root==='ro'||root==='it'?root:'en';
 }

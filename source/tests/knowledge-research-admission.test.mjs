@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
-import {safeKnowledgeSource,validKnowledgeCard,knowledgeRightsForCard,knowledgeEditorialPayload,matchesKnowledgeEditorialApproval,validateKnowledgeCatalog,selectKnowledgeCards,KNOWLEDGE_EDITORIAL_APPROVALS} from '../.build/src/iceo/knowledge.js';
+import {safeKnowledgeSource,validKnowledgeCard,knowledgeRightsForCard,knowledgeEditorialPayload,matchesKnowledgeEditorialApproval,validateKnowledgeCatalog,selectKnowledgeCards,KNOWLEDGE_EDITORIAL_APPROVALS,RESEARCH_ADMISSION_HEADER,EMPTY_RESEARCH_ADMISSIONS,RESEARCH_ADMISSION_LEASE_MS,researchAdmissionHeader,readResearchAdmissionLease,researchKnowledgeVisible} from '../.build/src/iceo/knowledge.js';
 import {selectInlineKnowledge} from '../.build/src/iceo/knowledge-stream.js';
 import {knowledgeShareEligible} from '../.build/src/share/link.js';
 import {resolveKnowledgeShare} from '../.build/src/share/knowledge-resolution.js';
@@ -165,7 +165,7 @@ test('source-only release rehearsal: exact admission and atomic withdrawal prese
   for(const [file,body] of Object.entries(files))writeFileSync(join(dir,file),body,{encoding:'utf8',flag:'wx',mode:0o600});
   const load=file=>import(pathToFileURL(join(dir,file)).href);
   const boundary=await load('knowledge.mjs'),reader=await load('knowledge-stream.mjs');
-  return {boundary,reader,loadCatalogue:()=>load('knowledge-catalog.mjs')};
+  return {boundary,reader,loadCatalogue:()=>load('knowledge-catalog.mjs'),dir};
  }
  const before=await isolated('before');
  const enabled=await isolated('enabled',{card:true,approval:true});
@@ -178,6 +178,43 @@ test('source-only release rehearsal: exact admission and atomic withdrawal prese
  assert.equal(active.length,27);
  assert.deepEqual(active.filter(c=>c.id!==eurostat.id),baseline);
  assert.deepEqual(restored,baseline);
+ // Run the real compiled public handler against isolated release module
+ // graphs. Replace only import locations and clock; no live service calls.
+ let api=readFileSync(new URL('../.build/api/iceo.js',import.meta.url),'utf8');
+ for(const [from,to] of [
+  ["'../src/iceo/daily-cache.js'",JSON.stringify(new URL('daily-cache.js',compiled).href)],
+  ["'../src/iceo/knowledge.js'","'./knowledge.mjs'"],
+  ["'../src/iceo/knowledge-catalog.js'","'./knowledge-catalog.mjs'"],
+  ['researchAdmissionHeader(KNOWLEDGE_CARDS, Date.now())','researchAdmissionHeader(KNOWLEDGE_CARDS, '+now+')']
+ ])api=replaceOnce(api,from,to);
+ async function apiFor(version){
+  const file=join(version.dir,'iceo.mjs');writeFileSync(file,api,{encoding:'utf8',flag:'wx',mode:0o600});
+  return (await import(pathToFileURL(file).href)).handleIceo;
+ }
+ const snapshot={mode:'fixture',state:'ready',generatedAt:'2026-12-01T00:00:00.000Z',cards:[],sources:[]};
+ const request=async(handler,etag=null,method='GET')=>{
+  const response={headers:{},statusCode:0,body:'',setHeader(key,value){this.headers[key]=value;},end(body=''){this.body=body;}};
+  await handler({method,url:'/api/iceo',headers:etag===null?{}:{'if-none-match':etag}},response,async()=>snapshot);
+  return response;
+ };
+ const beforeApi=await apiFor(before),enabledApi=await apiFor(enabled),withdrawnApi=await apiFor(withdrawn);
+ const expected=enabled.boundary.researchAdmissionHeader(active,now);
+ assert.notEqual(expected,'v1');
+ const prior=await request(beforeApi),admitted=await request(enabledApi);
+ assert.equal(prior.statusCode,200);assert.equal(prior.headers[RESEARCH_ADMISSION_HEADER],'v1');
+ assert.equal(admitted.statusCode,200);assert.equal(admitted.headers[RESEARCH_ADMISSION_HEADER],expected);
+ assert.equal(admitted.body,prior.body);
+ assert.notEqual(admitted.headers.ETag,prior.headers.ETag);
+ const unchanged=await request(enabledApi,admitted.headers.ETag);
+ assert.equal(unchanged.statusCode,304);
+ assert.equal(unchanged.headers[RESEARCH_ADMISSION_HEADER],expected);
+ const removed=await request(withdrawnApi,admitted.headers.ETag);
+ assert.equal(removed.headers[RESEARCH_ADMISSION_HEADER],'v1');
+ assert.equal(removed.headers.ETag,prior.headers.ETag);
+ assert.equal(removed.statusCode,200);
+ const headResponse=await request(beforeApi,null,'HEAD');
+ assert.equal(headResponse.statusCode,200);assert.equal(headResponse.body,'');
+ assert.equal(headResponse.headers[RESEARCH_ADMISSION_HEADER],'v1');
  assert.deepEqual(enabled.boundary.KNOWLEDGE_EDITORIAL_APPROVALS.filter(a=>a.id!==eurostat.id),KNOWLEDGE_EDITORIAL_APPROVALS);
  assert.deepEqual(withdrawn.boundary.KNOWLEDGE_EDITORIAL_APPROVALS,KNOWLEDGE_EDITORIAL_APPROVALS);
  assert.equal(active.filter(c=>c.id===eurostat.id).length,1);
@@ -208,4 +245,49 @@ test('source-only release rehearsal: exact admission and atomic withdrawal prese
  assert.equal(knowledgeShareEligible(eurostat),false);
  assert.equal(await resolveKnowledgeShare({id:eurostat.id,revision:eurostat.revision,digest:decision.digest,language:'en'},now),null);
  assert.deepEqual(KNOWLEDGE_EDITORIAL_APPROVALS,withdrawn.boundary.KNOWLEDGE_EDITORIAL_APPROVALS);
+});
+
+test('research acknowledgement is exact-item, time-bounded and preserves legacy eligibility',()=>{
+ const approval=card=>{const payload=knowledgeEditorialPayload(card);return {id:card.id,revision:card.revision,payload,digest:sha(payload)};};
+ const euro=approval(eurostat),oecd=approval(candidate),both=[euro,oecd];
+ const current=researchAdmissionHeader([eurostat,candidate],now,both);
+ assert.equal(current,['v1',...[euro.digest,oecd.digest].sort()].join('.'));
+ assert.equal(researchAdmissionHeader(KNOWLEDGE_CARDS,now),EMPTY_RESEARCH_ADMISSIONS);
+ assert.equal(researchAdmissionHeader([eurostat],now),EMPTY_RESEARCH_ADMISSIONS);
+ assert.equal(researchAdmissionHeader([eurostat],now,[{...euro,payload:euro.payload+' '}]),EMPTY_RESEARCH_ADMISSIONS);
+ assert.equal(researchAdmissionHeader([eurostat,eurostat],now,[euro]),EMPTY_RESEARCH_ADMISSIONS);
+ assert.equal(researchAdmissionHeader([eurostat],Date.parse(eurostat.reviewBy),[euro]),EMPTY_RESEARCH_ADMISSIONS);
+ assert.equal(researchAdmissionHeader([eurostat],Date.parse(eurostat.reviewedAt)-1,[euro]),EMPTY_RESEARCH_ADMISSIONS);
+ const lease=readResearchAdmissionLease(current,'2',1000,1500);
+ assert.ok(lease);assert.equal(lease.expiresAt,1000+RESEARCH_ADMISSION_LEASE_MS-2000);
+ assert.equal(researchKnowledgeVisible(eurostat,lease,1500,both),true);
+ assert.equal(researchKnowledgeVisible(candidate,lease,1500,both),true);
+ assert.equal(researchKnowledgeVisible(eurostat,lease,1500),false);
+ assert.equal(researchKnowledgeVisible(eurostat,lease,999,both),false);
+ assert.equal(researchKnowledgeVisible(eurostat,lease,lease.expiresAt,both),false);
+ assert.equal(researchKnowledgeVisible({...eurostat,revision:2},lease,1500,both),false);
+ assert.equal(researchKnowledgeVisible({...KNOWLEDGE_CARDS[0],id:'dlkt-research-unreviewed'},lease,1500,both),false);
+ const remaining=readResearchAdmissionLease(researchAdmissionHeader([candidate],now,both),null,2000,2100);
+ assert.equal(researchKnowledgeVisible(eurostat,remaining,2100,both),false);
+ assert.equal(researchKnowledgeVisible(candidate,remaining,2100,both),true);
+ for(const raw of [null,'','v1','v2.'+euro.digest,'v1.'+euro.digest+'.'+euro.digest,'v1.'+euro.digest.toUpperCase(),'v1.'+'a'.repeat(64)+'.'+'0'.repeat(64),'v1.'+Array(33).fill(euro.digest).join('.')]){
+  assert.equal(readResearchAdmissionLease(raw,null,1000,2000),null);
+ }
+ for(const age of ['11','-1','abc','1.5',' 2'])assert.equal(readResearchAdmissionLease(current,age,1000,2000),null);
+ assert.equal(readResearchAdmissionLease(current,null,1000,61000),null);
+ assert.equal(readResearchAdmissionLease(current,null,1000,999),null);
+ assert.equal(readResearchAdmissionLease(current,null,NaN,2000),null);
+ assert.ok(KNOWLEDGE_CARDS.every(card=>researchKnowledgeVisible(card,null,2000)));
+});
+test('browser reuses the existing refresh, filters both lanes and clears a research lease on failure or page suspension',()=>{
+ const js=readFileSync(new URL('../.build/src/iceo/browser.js',import.meta.url),'utf8');
+ assert.equal((js.match(/fetch\('\/api\/iceo'/gu)??[]).length,1);
+ assert.match(js,/readResearchAdmissionLease\(response\.headers\.get\(RESEARCH_ADMISSION_HEADER\)/u);
+ assert.match(js,/response\.status === 304 && snapshot\) \{\s*acceptResearch\(response\)/u);
+ assert.match(js,/const availableKnowledge = KNOWLEDGE_CARDS\.filter\(knowledgeVisible\)/u);
+ assert.match(js,/const independentCatalog = availableKnowledge\.filter/u);
+ assert.match(js,/!knowledgeVisible\(entry\.item\.card\) \|\| !isInlineKnowledgeCurrent/u);
+ assert.match(js,/knowledgeDelay, researchDelay, following\.nextDelay/u);
+ assert.match(js,/catch \(error\) \{\s*researchAdmission = null;\s*publicRefreshFailures/u);
+ assert.match(js,/researchAdmission = null;\s*researchVisibilityGeneration\+\+;/u);
 });
