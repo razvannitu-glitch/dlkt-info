@@ -95,6 +95,7 @@ function clearPrivate() {
     personalReader.clear();
     personalFields.clear();
     panel.hidden = true;
+    document.getElementById('wallet-preferences-link')?.setAttribute('href', '#wallet-account');
     signIn.hidden = true;
     signOut.hidden = true;
     deleteButton.hidden = true;
@@ -184,6 +185,7 @@ function render(value, message, verifiedOwner) {
     signIn.hidden = value.account !== 'signed-out';
     signOut.hidden = value.account !== 'signed-in';
     panel.hidden = value.account !== 'signed-in';
+    document.getElementById('wallet-preferences-link')?.setAttribute('href', value.account === 'signed-in' ? '#wallet-profile-panel' : '#wallet-account');
     if (value.account === 'unavailable') {
         setStatus(message ?? 'Account sign-in and private profile saving are not activated yet. No email address is collected here. You can explore the connection requirements below.');
         return;

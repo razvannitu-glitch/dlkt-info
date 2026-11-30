@@ -131,7 +131,7 @@ export function selectIndependentKnowledge(cards, context, now, seed, seen = new
  * Original news objects and their order are preserved. An exhausted catalogue
  * leaves news uninterrupted; it is never recycled or padded with placeholders.
  */
-export function interleaveKnowledge(news, knowledge) {
+export function interleaveKnowledge(news, knowledge, excludedIds = new Set()) {
     const newsKeys = new Set(), knowledgeIds = new Set();
     for (const item of news) {
         if (typeof item.key !== 'string' || !item.key || newsKeys.has(item.key))
@@ -153,8 +153,10 @@ export function interleaveKnowledge(news, knowledge) {
         const next = knowledge[knowledgeIndex];
         if (next === undefined)
             continue;
-        result.push({ kind: 'knowledge', item: next, afterNews });
+        // A card moved to independent discovery keeps its reserved position, without duplication.
         knowledgeIndex++;
+        if (!excludedIds.has(next.card.id))
+            result.push({ kind: 'knowledge', item: next, afterNews });
     }
     return result;
 }
