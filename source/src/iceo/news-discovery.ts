@@ -625,6 +625,14 @@ function retryAt(response:Response,now:number):string|null{
   const raw=response.headers.get('retry-after');if(!raw)return null;const at=/^\d+$/u.test(raw)?now+Number(raw)*1000:Date.parse(raw);
   return Number.isFinite(at)&&at>=now?new Date(Math.min(now+DAY,at)).toISOString():null;
 }
+function rememberOriginBackoff(response:Response,budget:Budget,origin:string,now:number):string|null{
+  const retry=retryAt(response,now);
+  if([401,402,403,429,503].includes(response.status)){
+    const fallback=response.status===503?60_000:900_000;
+    budget.blocked.set(origin,retry??new Date(now+fallback).toISOString());
+  }
+  return retry;
+}
 async function fetchText(fetcher:typeof fetch,url:string,limit:number,budget:Budget,article:boolean,now:number,onRequest?:()=>void):Promise<{text:string;url:string}>{
   const initial=publisherForNewsUrl(url),deadline=Math.min(budget.deadline,Date.now()+(article?budget.timeout:url===NEWS_INDEX_URL?Math.min(8000,budget.timeout*2):Math.min(3000,budget.timeout)));
   const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
@@ -646,8 +654,7 @@ async function fetchText(fetcher:typeof fetch,url:string,limit:number,budget:Bud
         current=next;continue;
       }
       if(!response.ok){
-        const retry=retryAt(response,now);await response.body?.cancel();
-        if([401,402,403,429].includes(response.status))budget.blocked.set(new URL(current).origin,retry??new Date(now+900_000).toISOString());
+        const retry=rememberOriginBackoff(response,budget,new URL(current).origin,now);await response.body?.cancel();
         throw new NewsRequestError(`NEWS_HTTP_${response.status}`,retry);
       }
       const type=(response.headers.get('content-type')??'').split(';')[0]?.trim().toLowerCase()??'';
@@ -716,7 +723,7 @@ export async function discoverNewsWithDiagnostics(fetcher:typeof fetch,now:numbe
   const frontpageFetcher:typeof fetch=async(input,init)=>{
     const url=typeof input==='string'?input:input instanceof URL?input.href:input.url,origin=new URL(url).origin;
     if(originBlocked(budget,origin,now))throw new NewsRequestError('NEWS_ORIGIN_BLOCKED',budget.blocked.get(origin)??null);
-    const response=await fetcher(input,init);if([401,402,403,429].includes(response.status))budget.blocked.set(origin,retryAt(response,now)??new Date(now+900_000).toISOString());
+    const response=await fetcher(input,init);rememberOriginBackoff(response,budget,origin,now);
     return response;
   };
   const frontpagePromise=options.frontpageHighlights===false||pool.length===0||Date.now()>=budget.deadline?Promise.resolve(unavailableFrontpages):collectFrontpageHighlights(frontpageFetcher,pool,now,Math.min(2500,budget.deadline-Date.now())).catch(()=>unavailableFrontpages);
