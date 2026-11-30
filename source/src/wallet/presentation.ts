@@ -3,6 +3,13 @@ import type {Locale} from '../i18n/locale.js';
 import {accountText, topicName} from '../account/presentation.js';
 
 const romanian: Readonly<Record<string, string>> = {
+  "Your profile": "Profilul tau",
+  "Your subscription": "Abonamentul tau",
+  "Connected accounts": "Conturi conectate",
+  "Subscription": "Abonament",
+  "Preferences": "Preferinte",
+  "Not available yet": "Indisponibil momentan",
+  "Subscriptions are not available yet. Signing in does not activate a paid plan.": "Abonamentele nu sunt disponibile inca. Conectarea la cont nu activeaza un plan platit.",
   "Skip to Wallet": "Sari la Info Wallet",
   "Back to briefing": "Inapoi la stiri",
   "A private place for your profile and the accounts that matter to your day.": "Profilul tau si conturile utile in fiecare zi, intr-un spatiu privat.",

@@ -71,7 +71,10 @@ test('Info Wallet preserves the authorized shared frame and original Kate identi
   }
   if(file==='public/header.css'){
    assert.equal(content.toString().split('@media(max-width:1152px){').length,2,'Exactly one compact navigation breakpoint');
-   assert.equal(readFileSync('src/entry/header.ts','utf8').split("matchMedia('(max-width: 1152px)')").length,2,'Header disclosure matches the stylesheet breakpoint');
+   const controller=readFileSync('src/entry/header.ts','utf8');
+   assert.match(controller,/toggle.hidden=false;nav.hidden=true;expanded\(false\)/u,'Settings disclosure is available at every viewport');
+   assert.match(controller,/nav.hidden=false;expanded\(true\)/u);
+   assert.match(readFileSync('public/reader-theme.css','utf8'),/@media\(max-width:760px\)[\s\S]*#reader-primary-nav\{position:fixed;/u);
   }
   // Reader normalization preserves its earlier pin; the new shared frame and unchanged Kate assets are exact.
   assert.equal(createHash('sha256').update(content).digest('hex'),expected,file);

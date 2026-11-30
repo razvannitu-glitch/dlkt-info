@@ -142,7 +142,7 @@ test('homepage renders all server-ordered native pages and keeps operational rec
   assert.match(body,/publicEditionState\(today,\{snapshotState:snapshot\?\.state\?\?null,loading:loading\|\|!initialCheckStarted,failed:lastLoadFailed\}\)/u);
   assert.match(body,/if\(lastLoadFailed&&snapshot\)detailParts\.push\(tr\('homeRefreshRetained'\)\)/u,'failed refresh must disclose retained source-check provenance');
   assert.match(t('en','homeRefreshRetained'),/earlier source checks have not been renewed/u);
-  const newsLoop=body.indexOf('for(const entry of interleaveKnowledge(visible,inlineKnowledgeSelection))');
+  const newsLoop=body.indexOf('for(const entry of interleaveKnowledge(visible,inlineKnowledgeSelection,independentIds))');
   const localLoop=body.indexOf('local.supporting.forEach(');
   assert.ok(newsLoop>=0&&localLoop>newsLoop,'both rendering paths exist and operational records stay separate from server-ordered news');
   assert.match(body,/selectHomeLanguage\(contextualLocal,contextualCity,now,language,homeDayWindow\)/u);
@@ -151,7 +151,7 @@ test('homepage renders all server-ordered native pages and keeps operational rec
   assert.match(body,/aria-busy',String\(loading\|\|newsContinuation.view\(\).loading\)/u);
   assert.match(body,/server.page\?Date.parse\(server.page.expiresAt\):null/u);
   assert.match(body,/homeDayWindow\?Date.parse\(homeDayWindow.end\):null/u,'schedule the local midnight boundary independently of source expiry');
-  assert.match(source,/let newsPeriod:NewsPeriod='today';/u,'the homepage starts in Today, never Recent');
+  assert.match(source,/let newsPeriod:NewsPeriod='recent';/u,'the homepage starts with the rolling day; a calendar filter is an explicit choice');
   assert.match(body,/newsPublishedInDay\(card.date,homeDayWindow\)/u,'staged global updates must also belong to the selected calendar day');
   assert.match(body,/nextDailyEditionDelay\(today,now\)/u);
   assert.match(source,/if\(document.visibilityState!=='visible'\)return/u);
@@ -168,10 +168,29 @@ test('the individual topic forms expose each of the twenty stable category IDs o
 });
 
 
-test('homepage has only the exact Today calendar choice until a verified date archive exists',()=>{
+test('homepage exposes rolling 24-hour and exact Today choices without a historical archive',()=>{
  const html=readFileSync('public/iceo.html','utf8'),source=readFileSync('src/iceo/browser.ts','utf8');
  const selector=html.match(/<select id="home-news-period"[^>]*>([^]*?)<\/select>/u);
- assert.ok(selector);assert.deepEqual([...selector[1].matchAll(/<option value="([^"]+)"/gu)].map(match=>match[1]),['today']);
- assert.match(source,/const value=event.target.value;if\(value!=='today'\)return;/u);
+ assert.ok(selector);assert.deepEqual([...selector[1].matchAll(/<option value="([^"]+)"/gu)].map(match=>match[1]),['recent','today']);
+ assert.match(source,/const value=event.target.value;if\(value!=='today'&&value!=='recent'\)return;/u);
  assert.match(source,/const day=homeDayWindow\?\?server.page\?\.day/u);
+});
+
+test('independent discoveries are outside Today, retain calendar and category eligibility and work without a news page',()=>{
+ const source=readFileSync('src/iceo/browser.ts','utf8');
+ const block=source.slice(source.indexOf('const independentContext='),source.indexOf('const independentIds='));
+ const render=source.slice(source.indexOf('if(independentKnowledgeSelection.length){'),source.indexOf('if(contextualCity&&!suppressLocalPending)extrasHost.append(commercialCardNode'));
+ assert.ok(block.length>0);
+ assert.match(block,/card\.publishAt===undefined\|\|!newsPublishedInDay\(card\.publishAt,independentDay\)/u);
+ assert.match(block,/newsFilter==='all'\|\|card\.category===newsFilter/u);
+ assert.match(block,/selectIndependentKnowledge\(independentCatalog,independentContext,now/u);
+ assert.match(render,/extrasHost\.append\(independentKnowledgeHeading\(\)\)/u);
+ assert.match(render,/node\.dataset\.editionPart='knowledge'/u);
+ assert.match(render,/extrasHost\.append\(node\)/u);
+ assert.doesNotMatch(block,/server\.page|visible\.length|loadingPhase|host\.append\(node\)/u);
+ assert.match(source,/observeKnowledgeExposure\(section,id=>/u);
+ assert.match(block,/homeDayWindow\?\?currentNewsDayWindow\(now,independentContext.timeZone,null\)/u,'independent discoveries also have a calendar context in the rolling edition');
+ assert.match(source,/filter\(card=>!independentIds.has\(card.id\)\)/u,'independent selections cannot also be inserted in the news cadence');
+ const css=readFileSync('public/knowledge.css','utf8');
+ assert.match(css,/#home-local-extras>\.knowledge-card\{position:relative;/u);
 });

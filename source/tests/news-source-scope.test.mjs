@@ -112,12 +112,14 @@ test('the real home source control starts all, preserves the chosen interface la
 
 });
 
-test('source language choices stay outside period details and do not imply translation',()=>{
+test('source language choices stay in the shared filter disclosure and do not imply translation',()=>{
  const nodes=DomUtils.findAll(node=>node.type==='tag',parseDocument(readFileSync('public/iceo.html','utf8')).children);
  const language=nodes.find(node=>node.attribs?.id==='home-news-language');
  const scope=nodes.find(node=>node.attribs?.id==='home-news-source-scope');
- assert.ok(language);assert.equal(language.parent.attribs?.id,'home-news-toolbar');
- for(let parent=language.parent;parent;parent=parent.parent)assert.notEqual(parent.name,'details');
+ assert.ok(language);assert.equal(language.parent.attribs?.class,'news-options-panel');
+ assert.equal(language.parent.parent.attribs?.id,'home-news-options');
+ assert.equal(language.parent.parent.name,'details');
+ assert.equal(language.parent.parent.parent.attribs?.id,'home-news-toolbar');
  assert.equal(scope.attribs['aria-describedby'],'home-news-language-label');
  assert.equal(scope.attribs['aria-pressed'],undefined);
  assert.equal(DomUtils.textContent(scope),'Sources in English');

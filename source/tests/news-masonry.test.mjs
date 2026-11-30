@@ -190,7 +190,7 @@ test('compiled inline rendering preserves 11-plus-1 cadence, append prefixes and
   const context={
    server:{retainedCount:0,page:{epoch:17,revision:9,startedAt:new Date(now).toISOString(),language:'en',sourceScope:'all',cityId:'683506',countryCode:'RO',filter:'all',period:'recent',day:null}},
    now,language:'en',newsSourceScope:'all',topCount:80,readingTotal:80,visible:[],host,document:{body:{dataset:{}}},
-   contextualCity:{id:'683506',name:'Bucharest',countryCode:'RO'},inlineKnowledgeSeen:new Set(),inlineKnowledgeContext:'',inlineKnowledgeSelection:[],
+   contextualCity:{id:'683506',name:'Bucharest',countryCode:'RO'},inlineKnowledgeSeen:new Set(),inlineKnowledgeContext:'',inlineKnowledgeSelection:[],independentIds:new Set(),
    pageItemByKey:new Map(originals.map(item=>[item.key,{kind:item.kind,key:item.key,category:item.category,card:originalCard(item)}])),
    newsContinuation:{editionFor:key=>{assert.ok(context.pageItemByKey.has(key));return context.server.page;},updatesFor:key=>{assert.ok(context.pageItemByKey.has(key));return [];},currentSourcesFor:key=>{assert.ok(context.pageItemByKey.has(key));return null;}},
    newsReadingUpdatesNode,
@@ -230,6 +230,8 @@ test('compiled inline rendering preserves 11-plus-1 cadence, append prefixes and
  assert.equal(facts(changed).length,2);assert.equal(changed.length,24);
  assert.ok(facts(changed).every(node=>!seen.has(node.card.id)),'a new context excludes only facts with qualified exposure history');
  assert.equal(h.context.inlineKnowledgeSeen.size,seen.size,'the two inserted cards have no qualified exposure yet');assert.equal(h.context.historyWrites,0);
+ const reserved=harness();reserved.context.independentIds.add(selected[0].card.id);
+ assert.ok(facts(reserved.render(44)).every(node=>!reserved.context.independentIds.has(node.card.id)),'independent discovery identities are excluded from inline selection');
  const firstId=selected[0].card.id,expires=now+1000;
  // Build the historical expiry fixture only from records already time-eligible
  // on the fixture date. Do not retimestamp a later exact-approved editorial

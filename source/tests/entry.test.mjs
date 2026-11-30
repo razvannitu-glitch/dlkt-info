@@ -18,11 +18,13 @@ test('city correction and return navigation are accessible without a hidden sear
 
 
 test('main briefing and optional profile management have separate entry points',()=>{
- const nav=byId('header-navigation'),options=byId('entry-options');
+ const nav=byId('reader-primary-nav'),options=byId('entry-options');
+ assert.equal(byId('reader-profile').attribs.href,'/wallet');
+ assert.equal(byId('reader-home-slot').children.filter(n=>n.type==='tag').length,2);
  assert.equal(DomUtils.findAll(n=>n.attribs?.id==='entry-today',nav.children).length,1);
  assert.equal(DomUtils.findAll(n=>n.attribs?.id==='entry-daily',nav.children).length,0);
  assert.equal(DomUtils.findAll(n=>n.attribs?.id==='entry-daily',options.children).length,1);
- assert.equal(DomUtils.textContent(byId('entry-today')),"Today's top");
+ assert.equal(DomUtils.textContent(byId('entry-today')),'Home');
  assert.equal(DomUtils.textContent(byId('entry-daily')),'Manage my briefing');
  assert.equal(all(n=>n.attribs?.id==='entry-daily').length,1);
  assert.equal(all(n=>n.attribs?.id==='entry-today').length,1);
@@ -37,6 +39,6 @@ test('empty topic searches return local edition and intentional queries remain s
 test('topic exploration names its worldwide scope instead of claiming a local briefing',()=>{
  assert.equal(DomUtils.textContent(byId('result-heading')),'Topic results.');
  assert.match(DomUtils.textContent(byId('topic-workspace')),/Worldwide topic results from connected sources/u);
- assert.equal(DomUtils.textContent(byId('entry-return')),"Today's top");
+ assert.equal(DomUtils.textContent(byId('entry-return')),'Home');
  assert.equal(byId('entry-return').attribs.type,'button');
 });

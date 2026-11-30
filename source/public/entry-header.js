@@ -1,13 +1,13 @@
-/** One native navigation: horizontal on desktop, a full-width disclosure on mobile. */
+/** Permanent primary navigation and a separate settings disclosure on every viewport. */
 export function setupHeader() {
     const toggle = document.getElementById('header-menu');
     const nav = document.getElementById('header-navigation');
+    const primary = document.getElementById('reader-primary-nav');
     const header = nav?.closest('.site-header');
     if (!(toggle instanceof HTMLButtonElement) || !nav || !header)
         return;
-    const narrow = matchMedia('(max-width: 1152px)');
     const label = toggle.querySelector('[data-menu-label]');
-    const first = () => nav.querySelector('button:not([hidden]),a[href]');
+    const first = () => nav.querySelector('button:not([hidden]),a[href],select');
     const expanded = (open) => {
         toggle.setAttribute('aria-expanded', String(open));
         toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
@@ -16,28 +16,18 @@ export function setupHeader() {
     };
     const close = (restore = nav.contains(document.activeElement)) => {
         expanded(false);
-        if (narrow.matches)
-            nav.hidden = true;
-        if (restore && narrow.matches)
+        nav.hidden = true;
+        if (restore)
             toggle.focus();
     };
     const current = () => {
-        for (const item of nav.querySelectorAll('[aria-current]'))
-            item.removeAttribute('aria-current');
+        for (const id of ['entry-today', 'entry-return', 'world-nav', 'entry-saved']) {
+            document.getElementById(id)?.removeAttribute('aria-current');
+        }
         const view = document.body.dataset.entryView;
         const selected = document.body.dataset.worldExplore === 'active' ? 'world-nav' : view === 'start' ? 'entry-today' : view === 'topics' && document.querySelector('[data-view="saved"][aria-pressed="true"]') ? 'entry-saved' : null;
         if (selected)
             document.getElementById(selected)?.setAttribute('aria-current', 'page');
-    };
-    const layout = () => {
-        const inside = nav.contains(document.activeElement), onToggle = document.activeElement === toggle;
-        toggle.hidden = !narrow.matches;
-        nav.hidden = narrow.matches;
-        expanded(false);
-        if (narrow.matches && inside)
-            toggle.focus();
-        else if (!narrow.matches && onToggle)
-            first()?.focus();
     };
     toggle.addEventListener('click', () => {
         if (toggle.getAttribute('aria-expanded') === 'true') {
@@ -48,29 +38,56 @@ export function setupHeader() {
         expanded(true);
         first()?.focus();
     });
-    document.addEventListener('keydown', event => { if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
-        event.preventDefault();
-        close(true);
-    } });
-    document.addEventListener('click', event => { if (event.target instanceof Node && !nav.contains(event.target) && !toggle.contains(event.target))
-        close(); });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+            event.preventDefault();
+            close(true);
+        }
+    });
+    document.addEventListener('click', event => {
+        if (event.target instanceof Node && !nav.contains(event.target) && !toggle.contains(event.target))
+            close();
+    });
     nav.addEventListener('click', event => {
-        if (!(event.target instanceof Element) || !event.target.closest('button,a'))
+        if (!(event.target instanceof Element))
+            return;
+        const action = event.target.closest('button,a');
+        if (!action || action.id === 'reader-theme-toggle')
             return;
         const dialog = document.querySelector('dialog[open]');
         close();
         if (dialog)
-            dialog.addEventListener('close', () => { queueMicrotask(() => { if (narrow.matches && (document.activeElement === document.body || nav.contains(document.activeElement) || dialog.contains(document.activeElement)))
-                toggle.focus(); }); }, { once: true });
+            dialog.addEventListener('close', () => {
+                queueMicrotask(() => {
+                    if (document.activeElement === document.body || nav.contains(document.activeElement) || dialog.contains(document.activeElement))
+                        toggle.focus();
+                });
+            }, { once: true });
         queueMicrotask(current);
     });
-    nav.addEventListener('focusout', event => { const next = event.relatedTarget; if (next instanceof Node && !nav.contains(next) && next !== toggle)
-        close(false); });
+    nav.addEventListener('focusout', event => {
+        const next = event.relatedTarget;
+        if (next instanceof Node && !nav.contains(next) && next !== toggle)
+            close(false);
+    });
+    primary?.addEventListener('click', () => queueMicrotask(current));
     document.addEventListener('dlkt:entry-view', current);
     document.addEventListener('dlkt:explore-view', current);
     document.addEventListener('dlkt:reader-selected', () => queueMicrotask(current));
-    narrow.addEventListener('change', layout);
-    layout();
+    // Reserve the measured mobile bar, including safe area and enlarged text.
+    const reservePrimary = () => {
+        if (primary)
+            document.documentElement.style.setProperty('--reader-nav-space', Math.ceil(primary.getBoundingClientRect().height) + 'px');
+    };
+    if (primary && typeof ResizeObserver !== 'undefined') {
+        const observer = new ResizeObserver(reservePrimary);
+        observer.observe(primary);
+    }
+    window.addEventListener('resize', reservePrimary);
+    toggle.hidden = false;
+    nav.hidden = true;
+    expanded(false);
     current();
     header.dataset.navigationReady = 'true';
+    reservePrimary();
 }

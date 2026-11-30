@@ -98,12 +98,40 @@ export function appendEligibleKnowledge(existing, cards, context, now, seed, see
     }
     return result.length === existing.length ? existing : Object.freeze(result);
 }
+/** Independent, explicitly non-news discovery. Select at most one eligible
+ * card per reviewed format; retain the current session's cards while valid,
+ * and never recycle previously exposed identities to fill a missing format.
+ * The caller excludes the catalogue reserved for the dated news edition. */
+export function selectIndependentKnowledge(cards, context, now, seed, seen = new Set(), existing = []) {
+    if (seen.size > 5000 || [...seen].some(id => !KNOWLEDGE_ID.test(id)))
+        throw Error('INLINE_KNOWLEDGE_HISTORY_INVALID');
+    const eligible = selectInlineKnowledge(cards, context, now, seed);
+    const byId = new Map(eligible.map(item => [item.card.id, item]));
+    const selected = [], formats = new Set(), ids = new Set();
+    const take = (item) => {
+        const format = item.card.format ?? 'did-you-know';
+        if (ids.has(item.card.id) || formats.has(format))
+            return;
+        ids.add(item.card.id);
+        formats.add(format);
+        selected.push(item);
+    };
+    for (const prior of existing) {
+        const current = byId.get(prior.card.id);
+        if (current && current.scope === prior.scope)
+            take(current);
+    }
+    for (const item of eligible)
+        if (!seen.has(item.card.id))
+            take(item);
+    return Object.freeze(selected);
+}
 /**
  * Project an append-only news prefix with the same selected knowledge list.
  * Original news objects and their order are preserved. An exhausted catalogue
  * leaves news uninterrupted; it is never recycled or padded with placeholders.
  */
-export function interleaveKnowledge(news, knowledge) {
+export function interleaveKnowledge(news, knowledge, excludedIds = new Set()) {
     const newsKeys = new Set(), knowledgeIds = new Set();
     for (const item of news) {
         if (typeof item.key !== 'string' || !item.key || newsKeys.has(item.key))
@@ -125,8 +153,10 @@ export function interleaveKnowledge(news, knowledge) {
         const next = knowledge[knowledgeIndex];
         if (next === undefined)
             continue;
-        result.push({ kind: 'knowledge', item: next, afterNews });
+        // A card moved to independent discovery keeps its reserved position, without duplication.
         knowledgeIndex++;
+        if (!excludedIds.has(next.card.id))
+            result.push({ kind: 'knowledge', item: next, afterNews });
     }
     return result;
 }

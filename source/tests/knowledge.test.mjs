@@ -85,12 +85,13 @@ test('knowledge assets integrate into the real reader without starting a second 
  for(const id of ['reader-content-switch','reader-news-mode','reader-knowledge-mode','knowledge-discovery','knowledge-cards','knowledge-category','knowledge-plan'])assert.equal(html.includes('id="'+id+'"'),false,id);
  for(const id of ['home-news-period','home-news-day'])assert.equal((html.match(new RegExp('id="'+id+'"','g'))??[]).length,1,id);
  assert.match(html,/<link rel="stylesheet" href="\/knowledge\.css">/);
- assert.doesNotMatch(browser,/setupKnowledgeReader|knowledgeModeActive/);assert.match(browser,/let newsPeriod:NewsPeriod='today'/);
+ assert.doesNotMatch(browser,/setupKnowledgeReader|knowledgeModeActive/);assert.match(browser,/let newsPeriod:NewsPeriod='recent'/);
  assert.match(browser,/filter:newsFilter,period:newsPeriod/);
  const controller=readFileSync('src/iceo/knowledge-browser.ts','utf8');
  assert.doesNotMatch(controller,/\.innerHTML\s*=|localStorage|sessionStorage|\/api\/checkout|\bfetch\(/);
  assert.doesNotMatch(controller,/setupKnowledgeReader|knowledgeModeActive|knowledge-explore/);
- assert.match(browser,/interleaveKnowledge\(visible,inlineKnowledgeSelection\)/);
+ assert.match(browser,/interleaveKnowledge\(visible,inlineKnowledgeSelection,independentIds\)/);
+ assert.match(browser,/const independentIds=new Set\(independentKnowledgeSelection\.map\(item=>item\.card\.id\)\)/);
 });
 
 test('knowledge geography is explicit, bounded and multilingual',()=>{

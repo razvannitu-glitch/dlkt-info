@@ -15,9 +15,9 @@ import { countryEditionProfile } from './country-editions.js';
 import { commercialCardNode } from './commercial-browser.js';
 import { NEWS_CATEGORIES, newsCategoryLabel, isNewsCategoryId } from './news-taxonomy.js';
 import { NewsMasonry } from './news-masonry.js';
-import { knowledgeCardNode } from './knowledge-browser.js';
+import { knowledgeCardNode, independentKnowledgeHeading } from './knowledge-browser.js';
 import { KNOWLEDGE_CARDS } from './knowledge-catalog.js';
-import { selectInlineKnowledge, isInlineKnowledgeCurrent, appendEligibleKnowledge, interleaveKnowledge, readKnowledgeSeen, writeKnowledgeSeen } from './knowledge-stream.js';
+import { selectInlineKnowledge, isInlineKnowledgeCurrent, appendEligibleKnowledge, selectIndependentKnowledge, interleaveKnowledge, readKnowledgeSeen, writeKnowledgeSeen } from './knowledge-stream.js';
 import { nextKnowledgeBoundary } from './knowledge.js';
 import { observeKnowledgeExposure, KNOWLEDGE_EXPOSURE_LIMIT } from './knowledge-exposure.js';
 import { currentNewsDayWindow, newsPublishedInDay } from './news-day.js';
@@ -89,14 +89,16 @@ let newsMasonry = null;
 const newsContinuation = new NewsContinuation(fetch, Date.now, () => queueMicrotask(renderDiscovery));
 let restartNewsEdition = false;
 let newsFilter = 'all', stopNewsObserver = () => { };
-// The public homepage is a strict calendar-day edition. Historical day selection requires a separate verified archive.
-let newsPeriod = 'today';
+// A rolling day keeps useful original reports available after midnight. Today remains an explicit calendar filter.
+let newsPeriod = 'recent';
 let homeDayWindow = null;
 let newsSourceScope = 'all';
 let newsInteractionKey = '', newsInteractionRevision = 0;
 const inlineKnowledgeSeen = readKnowledgeSeen();
 let inlineKnowledgeContext = '';
 let inlineKnowledgeSelection = [];
+let independentKnowledgeContext = '';
+let independentKnowledgeSelection = [];
 let stopKnowledgeObserver = () => { };
 let lastLocalLanguageRefresh = 0;
 const currentCardByNode = new WeakMap();
@@ -1319,7 +1321,7 @@ function renderDiscovery() {
     if (todayOption)
         todayOption.textContent = tr('navToday');
     if (recentOption)
-        recentOption.textContent = tr('homeRecentPeriod');
+        recentOption.textContent = tr('last24Hours');
     periodPicker.value = newsPeriod;
     required('#home-news-options-label').textContent = tr('homeFilters');
     required('#home-news-options-period').textContent = (newsPeriod === 'today' ? todayOption : recentOption)?.textContent ?? '';
@@ -1342,6 +1344,7 @@ function renderDiscovery() {
         picker.dataset.countsKey = countsKey;
     }
     picker.value = newsFilter;
+    required('#home-news-selection').textContent = [newsFilter === 'all' ? tr('allCategories') : newsFilter === 'other' ? tr('otherTopics') : newsCategoryLabel(newsFilter, language), newsPeriod === 'today' ? tr('navToday') : tr('last24Hours'), newsSourceScope === 'all' ? originalSourcesLabel : selectedSourcesLabel].join(' · ');
     const progress = required('#home-news-progress');
     const progressCopy = server.retainedCount > 0
         ? tr('homeRetainedProgress', { visible: visible.length, received: server.activeReceivedCount, total: topCount })
@@ -1351,13 +1354,27 @@ function renderDiscovery() {
     progress.title = tr(newsSourceScope === 'all' ? 'homeArticleCountAll' : 'homeArticleCountEdition', { stories: stream.total, articles: server.page?.articleTotal ?? 0 });
     host.dataset.editionState = editionState;
     host.dataset.dailyCoverage = 'connected-sources';
+    // A slow, empty or unavailable news edition must not suppress valid
+    // non-news discoveries. Never present these as today's publications.
+    // Reserve explicitly dated Today cards for the existing eleven-news cadence.
+    const independentContext = { cityId: contextualCity?.id ?? null, countryCode: contextualCity?.countryCode ?? null, timeZone: contextualCity?.timezone ?? 'UTC' };
+    const independentDay = homeDayWindow ?? currentNewsDayWindow(now, independentContext.timeZone, null);
+    const independentKey = JSON.stringify([language, independentContext, newsFilter, newsPeriod, independentDay?.date ?? null]);
+    if (independentKey !== independentKnowledgeContext) {
+        independentKnowledgeContext = independentKey;
+        independentKnowledgeSelection = [];
+    }
+    const independentCatalog = KNOWLEDGE_CARDS.filter(card => (newsFilter === 'all' || card.category === newsFilter) &&
+        (card.publishAt === undefined || !newsPublishedInDay(card.publishAt, independentDay)));
+    independentKnowledgeSelection = selectIndependentKnowledge(independentCatalog, independentContext, now, 'discovery:' + String(independentDay?.date ?? ''), inlineKnowledgeSeen, independentKnowledgeSelection);
+    const independentIds = new Set(independentKnowledgeSelection.map(item => item.card.id));
     const inlinePage = server.page;
     // An editorial review date is not a publication date. Only explicitly published
     // knowledge from the selected calendar day may join the Today edition.
     const knowledgeDay = inlinePage?.period === 'today' ? inlinePage.day : null;
-    const inlineCatalog = inlinePage?.period === 'today'
+    const inlineCatalog = (inlinePage?.period === 'today'
         ? (knowledgeDay === null ? [] : KNOWLEDGE_CARDS.filter(card => card.publishAt !== undefined && newsPublishedInDay(card.publishAt, knowledgeDay)))
-        : KNOWLEDGE_CARDS;
+        : KNOWLEDGE_CARDS).filter(card => !independentIds.has(card.id));
     const inlineContext = inlinePage ? JSON.stringify([inlinePage.language, inlinePage.sourceScope ?? 'edition', inlinePage.cityId, inlinePage.countryCode, inlinePage.filter, inlinePage.period, inlinePage.day?.date ?? null, inlinePage.day?.timeZone ?? null]) : '';
     if (inlineContext !== inlineKnowledgeContext) {
         inlineKnowledgeContext = inlineContext;
@@ -1369,7 +1386,7 @@ function renderDiscovery() {
     if (server.retainedCount > 0)
         host.append(make('p', 'discovery-section-label privacy-note', tr('homeRetainedReading', { count: server.retainedCount })));
     let newsIndex = 0;
-    for (const entry of interleaveKnowledge(visible, inlineKnowledgeSelection)) {
+    for (const entry of interleaveKnowledge(visible, inlineKnowledgeSelection, independentIds)) {
         if (entry.kind === 'knowledge') {
             if (!isInlineKnowledgeCurrent(entry.item, { cityId: inlinePage?.cityId ?? null, countryCode: inlinePage?.countryCode ?? null, timeZone: inlinePage?.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, now))
                 continue;
@@ -1509,6 +1526,14 @@ function renderDiscovery() {
             supportHost.append(node);
         });
     }
+    if (independentKnowledgeSelection.length) {
+        extrasHost.append(independentKnowledgeHeading());
+        for (const entry of independentKnowledgeSelection) {
+            const node = knowledgeCardNode(entry.card, entry.scope);
+            node.dataset.editionPart = 'knowledge';
+            extrasHost.append(node);
+        }
+    }
     if (contextualCity && !suppressLocalPending)
         extrasHost.append(commercialCardNode({ city: contextualCity.name, country: countryLabel(contextualCity.countryCode, contextualCity.country) }, language));
     if (!suppressLocalPending && !local.supporting.length && !localNewsCount && (contextualCity || contextualLocationPending)) {
@@ -1631,7 +1656,7 @@ function renderDiscovery() {
         if (Math.abs(offset) > 1)
             window.scrollBy(0, offset);
     }
-    stopKnowledgeObserver = observeKnowledgeExposure(target, id => {
+    stopKnowledgeObserver = observeKnowledgeExposure(section, id => {
         if (inlineKnowledgeSeen.size >= KNOWLEDGE_EXPOSURE_LIMIT || inlineKnowledgeSeen.has(id) || !KNOWLEDGE_CARDS.some(card => card.id === id))
             return;
         inlineKnowledgeSeen.add(id);
@@ -1693,7 +1718,7 @@ required('#discovery').addEventListener('change', event => {
         return;
     if (event.target.id === 'home-news-period') {
         const value = event.target.value;
-        if (value !== 'today')
+        if (value !== 'today' && value !== 'recent')
             return;
         newsPeriod = value;
         renderDiscovery();

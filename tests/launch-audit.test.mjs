@@ -45,7 +45,7 @@ test('missing static asset or accessible anchor fails before release',()=>{
  const candidate=fixture();candidate.assetAvailable=()=>false;
  assert.ok(assessLaunchSurface(candidate).failures.includes('same-origin-public-assets'));
  candidate.assetAvailable=fixture().assetAvailable;
- candidate.html=candidate.html.replace('href="#briefing"','href="#nonexistent-section"');
+ candidate.html=candidate.html.replace('href="#reader-content"','href="#nonexistent-section"');
  assert.ok(assessLaunchSurface(candidate).failures.includes('keyboard-and-motion'));
  assert.ok(assessLaunchSurface(candidate).failures.includes('working-hash-navigation'));
 });

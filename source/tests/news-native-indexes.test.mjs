@@ -153,12 +153,14 @@ test('alternate-title admission never borrows dateModified and retains original-
 test('native-index discovery preserves canonical identity, primary-title hash and exact provenance without importing alternate fields',async()=>{
   const source=index('dw-ro-news'),xml=sitemap([{sourceUrl:roUrl,title:shortTitle,language:'ro'}]);
   const requests=[];let stored;
+  const unexpected=[];
   const fetcher=async input=>{
     const url=String(input);requests.push(url);
     if(url===source.url)return response(xml,'application/xml');
     if(url===roUrl)return response(document(),'text/html');
-    if(url===NEWS_INDEX_URL||NEWS_DISCOVERY_INDEXES.some(value=>value.url===url))return new Response('Unavailable',{status:503});
-    throw new Error('Unexpected outbound request: '+url);
+    // Absent fixture indexes do not declare an outage of the target origin.
+    if(url===NEWS_INDEX_URL||NEWS_DISCOVERY_INDEXES.some(value=>value.url===url))return new Response('Index not supplied by this fixture',{status:404});
+    unexpected.push(url);throw new Error('Unexpected outbound request: '+url);
   };
   const results=await discoverNews(fetcher,now,[],async rows=>{stored=rows;},{frontpageHighlights:false,maxArticleRequests:1});
   const cards=results.flatMap(result=>result.cards);assert.equal(cards.length,1);
@@ -178,4 +180,5 @@ test('native-index discovery preserves canonical identity, primary-title hash an
   const repeated=(await discoverNews(fetcher,now+1000,[],undefined,{frontpageHighlights:false,maxArticleRequests:1})).flatMap(result=>result.cards)[0];
   assert.equal(repeated.contentHash,card.contentHash);assert.equal(repeated.id,card.id);
   assert.notEqual(repeated.observedAt,card.observedAt);
+  assert.deepEqual(unexpected,[],'both acquisitions stay within the explicit fixture');
 });

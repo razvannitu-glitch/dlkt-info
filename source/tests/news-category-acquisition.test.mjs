@@ -6,6 +6,7 @@ import {classifyNewsHeadline,EDITORIAL_CATEGORY_TOPICS} from '../.build/src/iceo
 import {classifyNewsSubject} from '../.build/src/iceo/news-taxonomy.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {groupStories} from '../.build/src/iceo/story-grouping.js';
+import {createNewsBackoffFetch} from '../.build/src/iceo/news-backoff.js';
 import {NEWS_CATEGORY_ACQUISITION_POLICY,NEWS_ACQUISITION_ROTATION_MS,newsAcquisitionOrder,validateNewsCandidate,discoverNews,discoverNewsWithDiagnostics,rotatedPublisherIndexes,readNewsArticleMetadata} from '../.build/src/iceo/news-discovery.js';
 
 const now=Date.parse('2026-11-23T12:00:00.000Z'),stamp=new Date(now).toISOString(),date=new Date(now-60_000).toISOString();
@@ -325,4 +326,114 @@ test('deferral preserves a still-valid observation without refreshing it and nev
  assert.equal(result.diagnostics.totals.retained,1);assert.equal(result.diagnostics.totals.verifiedNow,0);
  const expired=await discoverNewsWithDiagnostics(fetcher,now+120_001,[],undefined,{...options,originBackoff,retainedCards:[old],maxArticleRequests:1});
  assert.equal(expired.sources.flatMap(source=>source.cards).length,0);assert.equal(expired.diagnostics.totals.retained,0);
+});
+
+function serviceUnavailableFixture(phase){
+ const index=NEWS_DISCOVERY_INDEXES.find(row=>row.id==='guardian-news');assert.ok(index);
+ const slot=Math.floor(now/NEWS_ACQUISITION_ROTATION_MS),count=NEWS_DISCOVERY_INDEXES.length;
+ const indexSlot=NEWS_DISCOVERY_INDEXES.indexOf(index);
+ const at=phase==='index'?now+((indexSlot-slot%count+count)%count)*NEWS_ACQUISITION_ROTATION_MS:now;
+ if(phase==='index')assert.equal(rotatedPublisherIndexes(at,1)[0].id,index.id);
+ const rows=[
+  publisherFixture('The Guardian','https://www.theguardian.com','/technology/service-unavailable-',7600,
+   'Regulator investigates artificial intelligence software maker over export controls'),
+  publisherFixture('BBC','https://www.bbc.com','/news/articles/service-unavailable-',7601,
+   'New artificial intelligence software launches for laptops'),
+ ];
+ const refusedUrl=phase==='index'?index.url:'https://www.theguardian.com/international';
+ assert.equal(new URL(refusedUrl).origin,new URL(rows[0].sourceUrl).origin);
+ assert.equal(newsAcquisitionOrder(rows,1,at)[0]?.sourceUrl,rows[0].sourceUrl,
+  'the refused publisher would otherwise consume the only original slot');
+ const pages=new Set(['https://apnews.com/','https://www.theguardian.com/international',
+  'https://www.pcgamer.com/','https://www.bbc.com/news']);
+ return {
+  at,rows,refusedUrl,
+  options:{publisherIndexes:phase==='index',publisherIndexBatch:1,
+   frontpageHighlights:phase==='homepage',maxArticleRequests:1,concurrency:1},
+  response(input,articleCalls,retryAfter='600'){
+   const url=String(input);
+   if(url===NEWS_INDEX_URL)return new Response(
+    rss(rows).replace(new Date(now).toUTCString(),new Date(at).toUTCString()),
+    {headers:{'content-type':'application/rss+xml'}});
+   if(url===refusedUrl)return new Response('publisher unavailable',{
+    status:503,headers:retryAfter===null?{}:{'Retry-After':retryAfter}});
+   if(pages.has(url))return new Response('<main></main>',{headers:{'content-type':'text/html'}});
+   articleCalls.push(url);
+   const candidate=rows.find(row=>row.sourceUrl===url);assert.ok(candidate,'only approved fixture originals are requested');
+   return new Response(metadata(candidate),{headers:{'content-type':'text/html'}});
+  },
+ };
+}
+
+for(const phase of ['index','homepage'])for(const retryAfter of ['600',null]){
+ test(`a ${phase} 503 ${retryAfter===null?'without Retry-After':'with Retry-After'} releases the only original slot`,async()=>{
+  const fixture=serviceUnavailableFixture(phase),calls=[],originBackoff=new Map();
+  let persisted=[];
+  const result=await discoverNewsWithDiagnostics(
+   async input=>fixture.response(input,calls,retryAfter),fixture.at,[],
+   async rows=>{persisted=rows;},{...fixture.options,originBackoff});
+  assert.deepEqual(calls,[fixture.rows[1].sourceUrl],
+   'the same one-request budget verifies the other publisher');
+  assert.deepEqual(result.sources.flatMap(source=>source.cards).map(card=>({sourceUrl:card.sourceUrl,date:card.date})),
+   [{sourceUrl:fixture.rows[1].sourceUrl,date}]);
+  assert.equal(result.diagnostics.totals.scheduled,1);
+  assert.equal(result.diagnostics.totals.requestAttempts,1);
+  assert.equal(result.diagnostics.totals.verifiedNow,1);
+  assert.deepEqual(new Set(persisted.map(row=>row.sourceUrl)),new Set(fixture.rows.map(row=>row.sourceUrl)),
+   'temporary refusal preserves both discovery candidates');
+  const origin=new URL(fixture.rows[0].sourceUrl).origin;
+  const duration=retryAfter===null?60_000:600_000;
+  assert.equal(originBackoff.get(origin),new Date(fixture.at+duration).toISOString());
+  const deferred=result.diagnostics.groups.find(group=>group.publisherId==='guardian');assert.ok(deferred);
+  assert.equal(deferred.counts.attempted,0);
+  assert.deepEqual(deferred.reasons,[{code:'origin-backoff',count:1}]);
+  if(retryAfter===null){
+   const resumedAt=fixture.at+60_000,resumedCalls=[];
+   const resumed=await discoverNewsWithDiagnostics(async input=>{
+    const url=String(input);
+    if(url===NEWS_INDEX_URL)return new Response(
+     rss(fixture.rows).replace(new Date(now).toUTCString(),new Date(resumedAt).toUTCString()),
+     {headers:{'content-type':'application/rss+xml'}});
+    resumedCalls.push(url);assert.equal(url,fixture.rows[0].sourceUrl);
+    return new Response(metadata(fixture.rows[0]),{headers:{'content-type':'text/html'}});
+   },resumedAt,[],undefined,{...options,originBackoff,maxArticleRequests:1,concurrency:1});
+   assert.deepEqual(resumedCalls,[fixture.rows[0].sourceUrl],
+    'the missing-header fallback restores eligibility at exactly sixty seconds');
+   assert.equal(originBackoff.has(origin),false);
+   assert.equal(resumed.diagnostics.totals.requestAttempts,1);
+   assert.equal(resumed.diagnostics.totals.verifiedNow,1);
+   assert.equal(resumed.sources.flatMap(source=>source.cards)[0]?.date,date);
+  }
+ });
+}
+
+test('a different backoff worker releases the original slot when a stored 503 denies the publisher index',async()=>{
+ const fixture=serviceUnavailableFixture('index'),records=new Map();
+ const store={
+  read:async key=>records.get(key),
+  write:async(key,value)=>{records.set(key,structuredClone(value));},
+ };
+ const first=createNewsBackoffFetch(async input=>{
+  assert.equal(String(input),fixture.refusedUrl);
+  return new Response('publisher unavailable',{status:503,headers:{'Retry-After':'600'}});
+ },store,()=>fixture.at);
+ const refused=await first(fixture.refusedUrl);assert.equal(refused.status,503);await refused.body?.cancel();
+ const wireCalls=[],articleCalls=[],originBackoff=new Map();
+ const blockedOrigin=new URL(fixture.rows[0].sourceUrl).origin;
+ const second=createNewsBackoffFetch(async input=>{
+  const url=String(input);wireCalls.push(url);
+  assert.notEqual(new URL(url).origin,blockedOrigin,'a stored refusal never contacts its publisher');
+  return fixture.response(input,articleCalls);
+ },store,()=>fixture.at);
+ const result=await discoverNewsWithDiagnostics(second,fixture.at,[],undefined,{...fixture.options,originBackoff});
+ assert.deepEqual(articleCalls,[fixture.rows[1].sourceUrl],
+  'a local 503 from the shared gate cannot consume the only original slot');
+ assert.equal(wireCalls.length,2);
+ assert.deepEqual(new Set(wireCalls),new Set([NEWS_INDEX_URL,fixture.rows[1].sourceUrl]));
+ assert.equal(originBackoff.get(blockedOrigin),new Date(fixture.at+600_000).toISOString());
+ assert.equal(result.diagnostics.totals.scheduled,1);
+ assert.equal(result.diagnostics.totals.requestAttempts,1);
+ assert.equal(result.diagnostics.totals.verifiedNow,1);
+ assert.deepEqual(result.sources.flatMap(source=>source.cards).map(card=>({sourceUrl:card.sourceUrl,date:card.date})),
+  [{sourceUrl:fixture.rows[1].sourceUrl,date}]);
 });

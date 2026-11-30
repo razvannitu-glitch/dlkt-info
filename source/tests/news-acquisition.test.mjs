@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createHash} from 'node:crypto';
 import {NEWS_INDEX_URL,NEWS_DISCOVERY_INDEXES,sourceLanguage} from '../.build/src/iceo/news-sources.js';
-import {mergeNewsCandidates,newsAcquisitionOrder,NEWS_ACQUISITION_ROTATION_MS,discoverNews,readPublisherNewsCandidates,readNewsArticleMetadata} from '../.build/src/iceo/news-discovery.js';
+import {mergeNewsCandidates,newsAcquisitionOrder,NEWS_ACQUISITION_ROTATION_MS,NewsVerificationCache,discoverNews,readPublisherNewsCandidates,readNewsArticleMetadata} from '../.build/src/iceo/news-discovery.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {reconcile,fitPublicSnapshot} from '../.build/src/iceo/engine.js';
 import {validDailySnapshot} from '../.build/src/iceo/daily-cache.js';
@@ -89,6 +89,92 @@ test('retention rejects expired evidence, private extras, altered hashes and non
   assert.deepEqual(result.flatMap(value=>value.cards),[fresh]);
   const later=await discoverNews(fetcher([],now+3_600_000),now+3_600_000,[],undefined,{...options,retainedCards:[fresh]});
   assert.equal(later.flatMap(value=>value.cards).length,0);
+});
+
+
+function indexedOriginalFetcher(rows,originals,at,requests){
+ const documents=new Map(originals.map(row=>[row.sourceUrl,row]));
+ return async input=>{
+  const url=String(input);
+  if(url===NEWS_INDEX_URL)return new Response(gal(rows,at),{headers:{'content-type':'application/rss+xml'}});
+  requests.push(url);const original=documents.get(url);assert.ok(original,'only an explicitly provided original can be requested');
+  return new Response(html(original),{headers:{'content-type':'text/html'}});
+ };
+}
+
+test('a verified index title variant releases capacity while a material index update is reverified',async()=>{
+ const verificationCache=new NewsVerificationCache();
+ const indexed={...candidate(9400),title:'Regulator investigates artificial intelligence software maker over export controls'};
+ const original={...indexed,title:indexed.title+' after complaint'},firstCalls=[];
+ const settings={...options,maxArticleRequests:1,concurrency:1,verificationCache};
+ const first=(await discoverNews(indexedOriginalFetcher([indexed],[original],now,firstCalls),now,[],undefined,settings)).flatMap(result=>result.cards);
+ assert.deepEqual(firstCalls,[indexed.sourceUrl]);assert.equal(first.length,1);
+ assert.equal(first[0].title,original.title,'the original title remains the published evidence');
+ const next=now+NEWS_ACQUISITION_ROTATION_MS,newcomer=candidate(9401),nextCalls=[];
+ assert.ok(newsAcquisitionOrder([indexed,newcomer],2,next,new Set(),first).some(row=>row.sourceUrl===indexed.sourceUrl),
+  'without the verified binding the different original title remains a verification candidate');
+ const second=(await discoverNews(indexedOriginalFetcher([indexed,newcomer],[original,newcomer],next,nextCalls),
+  next,[],undefined,{...settings,retainedCards:first})).flatMap(result=>result.cards);
+ assert.deepEqual(nextCalls,[newcomer.sourceUrl],'the unchanged original releases the same one-request budget');
+ assert.deepEqual(second.find(card=>card.sourceUrl===indexed.sourceUrl),first[0],
+  'reuse never changes the original title, publication date, observation time or content hash');
+ const revised={...indexed,title:'Regulator does not investigate artificial intelligence software maker over export controls'};
+ const revisedOriginal={...revised,title:revised.title+' after complaint'},changedAt=next+NEWS_ACQUISITION_ROTATION_MS,changedCalls=[];
+ const changed=(await discoverNews(indexedOriginalFetcher([revised],[revisedOriginal],changedAt,changedCalls),
+  changedAt,[],undefined,{...settings,retainedCards:second})).flatMap(result=>result.cards);
+ const updated=changed.find(card=>card.sourceUrl===indexed.sourceUrl);assert.ok(updated);
+ assert.deepEqual(changedCalls,[indexed.sourceUrl],'a changed index statement cannot reuse the old binding');
+ assert.equal(updated.title,revisedOriginal.title);assert.equal(updated.date,date);
+ assert.equal(updated.observedAt,new Date(changedAt).toISOString());
+ assert.notEqual(updated.contentHash,first[0].contentHash);
+ const failedAt=changedAt+NEWS_ACQUISITION_ROTATION_MS,failedCalls=[];
+ const corrected={...indexed,title:indexed.title+' after new evidence'};
+ const failed=(await discoverNews(fetcher([corrected],failedAt,failedCalls,new Set([indexed.sourceUrl])),
+  failedAt,[],undefined,{...settings,retainedCards:changed})).flatMap(result=>result.cards);
+ assert.deepEqual(failedCalls,[indexed.sourceUrl]);
+ assert.ok(failed.every(card=>card.sourceUrl!==indexed.sourceUrl),
+  'a failed material revalidation cannot restore the previously cached original');
+});
+
+test('verified index bindings remain tied to the exact original hash and observation',async()=>{
+ const verificationCache=new NewsVerificationCache();
+ const indexed={...candidate(9500),title:'Regulator investigates artificial intelligence software maker over export controls'};
+ const original={...indexed,title:indexed.title+' after complaint'},calls=[];
+ const first=(await discoverNews(indexedOriginalFetcher([indexed],[original],now,calls),
+  now,[],undefined,{...options,maxArticleRequests:1,verificationCache})).flatMap(result=>result.cards);
+ assert.equal(first.length,1);
+ const later=now+NEWS_ACQUISITION_ROTATION_MS;
+ const changedDate={...first[0],date:new Date(Date.parse(date)+1000).toISOString()};
+ changedDate.contentHash=digest(cardContent(changedDate));
+ const changedObservation={...first[0],observedAt:new Date(now+1000).toISOString()};
+ for(const retained of [changedDate,changedObservation]){
+  assert.deepEqual(newsAcquisitionOrder([indexed],1,later,new Set(),[retained],verificationCache),[indexed],
+   'a binding to another accepted observation cannot suppress original verification');
+ }
+ const coldCalls=[];
+ const cold=(await discoverNews(indexedOriginalFetcher([indexed],[original],later,coldCalls),
+  later,[],undefined,{...options,maxArticleRequests:1,verificationCache:new NewsVerificationCache(),retainedCards:first})).flatMap(result=>result.cards);
+ assert.deepEqual(coldCalls,[indexed.sourceUrl],'a cold worker rechecks instead of manufacturing a binding');
+ assert.equal(cold[0]?.observedAt,new Date(later).toISOString());
+});
+
+test('verified index bindings do not extend the existing fifty-six-minute reuse boundary',async()=>{
+ const verificationCache=new NewsVerificationCache();
+ const indexed={...candidate(9600),title:'Regulator investigates artificial intelligence software maker over export controls'};
+ const original={...indexed,title:indexed.title+' after complaint'},firstCalls=[];
+ const settings={...options,maxArticleRequests:1,concurrency:1,verificationCache};
+ const first=(await discoverNews(indexedOriginalFetcher([indexed],[original],now,firstCalls),
+  now,[],undefined,settings)).flatMap(result=>result.cards);
+ assert.equal(first.length,1);
+ const renewal=now+3_600_000-2*NEWS_ACQUISITION_ROTATION_MS,beforeCalls=[];
+ const retained=(await discoverNews(indexedOriginalFetcher([indexed],[original],renewal-1,beforeCalls),
+  renewal-1,[],undefined,{...settings,retainedCards:first})).flatMap(result=>result.cards);
+ assert.deepEqual(beforeCalls,[]);assert.deepEqual(retained,first);
+ const renewalCalls=[];
+ const failed=(await discoverNews(fetcher([indexed],renewal,renewalCalls,new Set([indexed.sourceUrl])),
+  renewal,[],undefined,{...settings,retainedCards:first})).flatMap(result=>result.cards);
+ assert.deepEqual(renewalCalls,[indexed.sourceUrl],'the original is reverified at the unchanged renewal boundary');
+ assert.deepEqual(failed,[],'failed renewal cannot survive through the title binding');
 });
 
 function index(id){const value=NEWS_DISCOVERY_INDEXES.find(entry=>entry.id===id);assert.ok(value);return value;}

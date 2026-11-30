@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {NEWS_SOURCE_LANGUAGES,NEWS_PUBLISHERS,NEWS_DISCOVERY_INDEXES,sourceLanguage,sourcePublicationContext} from '../.build/src/iceo/news-sources.js';
+import {NEWS_SOURCE_LANGUAGES,NEWS_PUBLISHERS,NEWS_DISCOVERY_INDEXES,NEWS_INDEX_URL,sourceLanguage,sourcePublicationContext} from '../.build/src/iceo/news-sources.js';
 import {classifyNewsHeadline,headlineDiscoveryPriority} from '../.build/src/iceo/editorial-categories.js';
 import {readPublisherNewsCandidates,readNewsArticleMetadata,matchingNewsHeadline,validateNewsCandidate,discoverNews} from '../.build/src/iceo/news-discovery.js';
 
@@ -151,12 +151,16 @@ test('reviewed editions without token rules require exact original headlines inc
 });
 test('new publisher indexes keep the original-page gate and shared HTTP budget even when feeds succeed',async()=>{
   const index=source('ar'),row={sourceUrl:url('ar'),title:subjects.ar.technology},requests=[];
+  const unexpected=[];
   const fetcher=async value=>{
     const target=String(value);requests.push(target);
     if(target===index.url)return new Response(rss(index,[row]),{headers:{'content-type':'application/rss+xml'}});
     if(target===row.sourceUrl)return new Response('Access denied',{status:403});
-    return new Response('Unavailable',{status:503});
+    // Absent fixture indexes do not declare an outage of the target origin.
+    if(target===NEWS_INDEX_URL||NEWS_DISCOVERY_INDEXES.some(value=>value.url===target))return new Response('Index not supplied by this fixture',{status:404});
+    unexpected.push(target);throw new Error('Unexpected outbound request: '+target);
   };
   const results=await discoverNews(fetcher,now,[],undefined,{frontpageHighlights:false,maxArticleRequests:1});
+  assert.deepEqual(unexpected,[],'every outbound URL belongs to the explicit fixture');
   assert.equal(requests.filter(value=>value===row.sourceUrl).length,1);assert.equal(results.flatMap(result=>result.cards).length,0);
 });

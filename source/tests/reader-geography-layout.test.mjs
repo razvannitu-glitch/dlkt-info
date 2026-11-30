@@ -10,9 +10,9 @@ const glance=readFileSync(new URL('../public/glance-browser.js',import.meta.url)
 const source=readFileSync(new URL('../src/glance/browser.ts',import.meta.url),'utf8');
 const backend=readFileSync(new URL('../src/iceo/news-page.ts',import.meta.url),'utf8');
 
-test('verified local cards precede city and global news in one scroll',()=>{
+test('editorial stream precedes verified local utility cards in one scroll',()=>{
  const local=html.indexOf('<div id="home-local-cards"></div>'),stream=html.indexOf('<div id="discovery-cards"'),pagination=html.indexOf('<div id="home-more-controls"'),extras=html.indexOf('<div id="home-local-extras">');
- assert.ok(local>0&&local<stream&&stream<pagination&&pagination<extras);
+ assert.ok(stream>0&&stream<pagination&&pagination<local&&local<extras);
  assert.match(reader,/reconcileDiscovery\(support, supportHost\);/);
  assert.match(reader,/reconcileDiscovery\(extras, extrasHost\);/);
  assert.match(reader,/extrasHost\.append\(commercialCardNode\(/);
@@ -39,9 +39,10 @@ test('redundant Use my location button is absent in all supported languages',()=
  assert.match(html,/id="glance-city"/);
 });
 test('mobile utility controls use explicit rows and display one date with complete city and values',()=>{
- assert.match(theme,/@media\(max-width:760px\)[\s\S]*grid-template-areas:'date city' 'utilities actions'/);
- assert.match(theme,/@media\(max-width:379px\)[\s\S]*grid-template-areas:'date city' 'utilities utilities' 'actions actions'/);
- assert.match(theme,/#today-glance \.glance-heading:has\(#glance-weather-quick:not\(\[hidden\]\)\):has\(#glance-forex-quick:not\(\[hidden\]\)\)\{\s*grid-template-columns:[^;]+;grid-template-areas:'date city' 'utilities utilities' 'actions actions'/);
+ assert.match(theme,/@media\(max-width:760px\)[\s\S]*grid-template-areas:'date city' 'utilities utilities'/);
+ assert.match(theme,/#today-glance \.glance-utilities:has\(>button\[hidden\]\)\{grid-template-columns:minmax\(0,1fr\)\}/);
+ assert.doesNotMatch(theme,/grid-template-areas:[^;]*actions/,'settings moved out of the context rail');
+ assert.match(theme,/#today-glance \.glance-utilities:not\(:has\(>button:not\(\[hidden\]\)\)\)\{display:none\}/);
  assert.match(theme,/#today-glance \.glance-utilities\{[^}]*overflow:visible/);
  assert.match(theme,/#today-glance \.glance-utilities \.text-button\{[^}]*max-width:none[^}]*min-height:44px[^}]*overflow:visible/);
  assert.match(theme,/#today-glance #glance-city-label\{[^}]*white-space:normal;overflow:visible;text-overflow:clip/);
