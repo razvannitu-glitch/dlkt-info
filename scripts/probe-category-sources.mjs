@@ -171,9 +171,13 @@ function robotsPolicy(response){
   push();
   const named=groups.filter(g=>g.agents.some(agent=>agent!=='*'&&'dlkt-info-iceo'.includes(agent)));
   const chosen=named.length?named:groups.filter(g=>g.agents.includes('*'));
-  const rules=chosen.flatMap(g=>g.rules);
+  // Identical allow/path pairs cannot change longest-match or allow-on-tie
+  // semantics. Preserve every distinct restriction and both sides of a
+  // conflict. Keep the existing 200-distinct-rule safety ceiling.
+  const applicableRules=chosen.flatMap(g=>g.rules);
+  const rules=[...new Map(applicableRules.map(rule=>[JSON.stringify([rule.allow,rule.path]),rule])).values()];
   const parsing={bodyEvidence,recognizedLines,malformedDirectives,groupCount:groups.length,applicableGroupCount:chosen.length,
-    totalRuleCount:groups.reduce((count,g)=>count+g.rules.length,0),directiveEvidence};
+    totalRuleCount:groups.reduce((count,g)=>count+g.rules.length,0),rawApplicableRuleCount:applicableRules.length,duplicateApplicableRuleCount:applicableRules.length-rules.length,directiveEvidence};
   const denialBody=/^\s*(?:access denied|forbidden|unauthorized|too many requests)\b/iu.test(text)
     ||(/^(?:error)$/iu.test(bodyEvidence?.rootElement??'')&&/<(?:Code|code)>\s*(?:AccessDenied|Forbidden|Unauthorized|TooManyRequests)\s*</u.test(text))
     ||(bodyEvidence?.bodyKind==='html'||bodyEvidence?.rootElement==='html')&&/<title[^>]*>\s*(?:just a moment|access denied|attention required|forbidden|sign in|log in)\b/iu.test(text);
@@ -329,7 +333,21 @@ function verifyRobotsParsing(){
   assert.equal(empty.bodyEvidence.bodyKind,'rss');assert.equal(empty.groupCount,0);assert.equal(empty.recognizedLines,0);
   assert.equal(decide('<Error><Code>AccessDenied</Code></Error>').allowed,false,'successful HTTP denial bodies still block');
   for(const status of [401,402,403,429,500,503])assert.equal(robotsDecision(robotsPolicy({status,ok:false}),'https://rss.stirileprotv.ro/').allowed,false,'HTTP denial/server failure remains blocked');
-  return {state:'passed',cases:16};
+  // The actual Eurostat observation exceeded the rule ceiling by 3. Test
+  // identical-rule elimination without widening any applicable permission.
+  const repeated='User-agent: *\n'+Array.from({length:203},()=> 'Disallow: /private').join('\n');
+  const deduplicated=robotsPolicy(response(repeated));
+  assert.equal(deduplicated.state,'observed');assert.equal(deduplicated.rawApplicableRuleCount,203);assert.equal(deduplicated.rules.length,1);assert.equal(deduplicated.duplicateApplicableRuleCount,202);
+  assert.equal(robotsDecision(deduplicated,'https://ec.europa.eu/private/a').allowed,false);
+  assert.equal(robotsDecision(deduplicated,'https://ec.europa.eu/eurostat/help/copyright-notice').allowed,true);
+  const unique='User-agent: *\n'+Array.from({length:201},(_,i)=>'Disallow: /private/'+i).join('\n');
+  const tooMany=robotsPolicy(response(unique));
+  assert.equal(tooMany.state,'unavailable');assert.equal(tooMany.reason,'robots-rule-limit');assert.equal(tooMany.rules.length,201);assert.equal(robotsDecision(tooMany,'https://ec.europa.eu/other').allowed,false);
+  const conflict=robotsPolicy(response('User-agent: *\n'+Array.from({length:202},()=> 'Disallow: /same').join('\n')+'\nAllow: /same\nDisallow: /same/child'));
+  assert.equal(conflict.rules.length,3);assert.equal(robotsDecision(conflict,'https://ec.europa.eu/same').allowed,true);assert.equal(robotsDecision(conflict,'https://ec.europa.eu/same/child').allowed,false);
+  assert.equal(decide(repeated+'\nCrawl-delay: 5','https://ec.europa.eu/other').allowed,false);
+  assert.equal(decide(repeated+'\nDisallow: malformed','https://ec.europa.eu/other').allowed,false);
+  return {state:'passed',cases:21};
 }
 const robotsParserChecks=verifyRobotsParsing();
 if(probeGroup==='knowledge-editorial'||probeGroup==='knowledge-nsw-admission'||probeGroup==='knowledge-eurostat-editorial'){
