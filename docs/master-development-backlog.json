@@ -1649,7 +1649,7 @@
       "dependsOn": [],
       "scope": "Audit actual reader behavior, accessibility and existing design contract.",
       "acceptance": "Check keyboard/focus, small screen layout, scrolling, loading/error states, canonical distribution and locale retention; preserve visual identity unless specifically approved.",
-      "nextAction": "2026-12-01 22:45 UTC — Current owner has explicitly authorized repairs and publication. Loading motion parity was released through #156 and is inherited by public main 7ace7b00; the source change keeps the same 1.4s desktop keyframes, easing and stagger on touch during initial/slow loading, with reduced-motion/error/hidden guards. Exact offline Chromium evidence remains #156 job143001585619 and #157 successor browser verification; these are not native Safari certificates. Preserve REVIEW for remaining actual-reader/localization scope. Subject classification candidate 431e4c3 is under exact CI and final independent reviews; publication will use normal PR gates and verified production identity. Do not reopen superseded #154 or infer collection recovery from motion.",
+      "nextAction": "2026-12-01 22:45 UTC — Current owner has explicitly authorized repairs and publication. Loading motion parity was released through #156 and is inherited by public main 7ace7b00; the source change keeps the same 1.4s desktop keyframes, easing and stagger on touch during initial/slow loading, with reduced-motion/error/hidden guards. Exact offline Chromium evidence remains #156 job143001585619 and #157 successor browser verification; these are not native Safari certificates. Preserve REVIEW for remaining actual-reader/localization scope. Subject classification candidate 431e4c3 is under exact CI and final independent reviews; publication will use normal PR gates and verified production identity. Do not reopen superseded #154 or infer collection recovery from motion.\n2026-12-01 23:14 UTC — PR #158 db1b5d3f failed exact PR merge-test offline Chromium 46767332986 at 390 px: trusted pointerdown/touchstart/touchend recorded, no scroll or touchmove in trace, card viewport fraction 0. No reset after intent detected; this observation does not prove a live reader defect or its cause. Existing external successor 165121df replaces the single long synthetic gesture with bounded physical CDP strokes within viewport, requires positive scroll advance for each stroke, no reset, trusted input and retains >=50% card exposure assertion. One QA script only versus prior candidate, no design/runtime changes; all four PR checks in progress at read. Verify 2980/2980 on prior merge-test is not current-head acceptance. Keep REVIEW, do not adopt, bypass or duplicate test. Await exact successor Chromium and independent review, then assess real reader/native Safari separately.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292352",
@@ -2460,6 +2460,18 @@
           "sha": "b786e9f7b5b0b5f802f423083163404725798c8e",
           "status": "PASS",
           "detail": "Offline Chromium controlled transport PASS; not native Safari or hosted actual motion."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46767332986/job/143071429003",
+          "sha": "db1b5d3f89b33233b006b70c740eb533e0641404",
+          "status": "FAIL",
+          "detail": "Offline Chromium merge-test checkout e1b29e5; 390px independent card exposure fraction 0, trusted touch start/end but no scroll advance or touchmove observed. No demonstrated live scroll regression."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/commit/165121df0c48623e311e74509b7cac057ad2b7c9",
+          "sha": "165121df0c48623e311e74509b7cac057ad2b7c9",
+          "status": "IN_PROGRESS",
+          "detail": "One-path QA successor; bounded touch strokes require actual scroll advance, fail on reset, and preserve exposure assertion. Exact offline workflow 46767911835 in progress on read; no adoption."
         }
       ],
       "approval": "authorized-release-only"
@@ -2892,7 +2904,7 @@
       "dependsOn": [],
       "scope": "Map operating health and independent monitoring.",
       "acceptance": "Measure actual observable scheduler/refresh continuity, closed errors and public readbacks; reproduce confirmed failures and verify owner-authorized repairs before and after release. Preserve admission, rights, source identity and existing resource budgets. Distinguish CI fixtures, skipped monitors and static receipts from real production continuity.",
-      "nextAction": "2026-12-01 22:45 UTC — Owner explicitly authorized sequential repairs and publication in the current DLKT session. Exact current production remains main 7ace7b001de4d2591eaf1faaf083be3d6f64e152, deployment dpl_7fPVneh6CEnNbCiVM1ZZ4ZRDG4ZH. Six distinct post-promotion no-fresh-source cycles were observed through 22:18:59 UTC; PR157 did not prove recovery. Existing collection diagnostics were discarded before corpus staging on this rejection. Candidate 431e4c3e2b79bebd73db35be02a186f4be1b1e56 adds one validated aggregate without raw identifiers or publication changes, with independent functional and security review on the unchanged diagnostic delta. The same candidate repairs confirmed AI/UN subject projection; final generator and exact candidate release gates remain required. After normal reviewed release, inspect actual scheduled-cycle counters before implementing a further collector correction. No new schedules, providers, credentials, rights, limits or admission bypasses. Keep IN_PROGRESS until actual runtime recovery is demonstrated.",
+      "nextAction": "2026-12-01 22:45 UTC — Owner explicitly authorized sequential repairs and publication in the current DLKT session. Exact current production remains main 7ace7b001de4d2591eaf1faaf083be3d6f64e152, deployment dpl_7fPVneh6CEnNbCiVM1ZZ4ZRDG4ZH. Six distinct post-promotion no-fresh-source cycles were observed through 22:18:59 UTC; PR157 did not prove recovery. Existing collection diagnostics were discarded before corpus staging on this rejection. Candidate 431e4c3e2b79bebd73db35be02a186f4be1b1e56 adds one validated aggregate without raw identifiers or publication changes, with independent functional and security review on the unchanged diagnostic delta. The same candidate repairs confirmed AI/UN subject projection; final generator and exact candidate release gates remain required. After normal reviewed release, inspect actual scheduled-cycle counters before implementing a further collector correction. No new schedules, providers, credentials, rights, limits or admission bypasses. Keep IN_PROGRESS until actual runtime recovery is demonstrated.\n2026-12-01 23:14 UTC — Current official production still READY on main 7ace7b00 / dpl_7fPVneh6CEnNbCiVM1ZZ4ZRDG4ZH. Scoped runtime logs contain nine no-fresh-source warnings in 22:29:50–23:14:50 UTC. Public read-only monitor 46767333145 at 23:11:32 UTC independently fails collection-state, fresh-source-check, fresh-scheduled-publication and fresh-durable-readback: revision 6652, partial, last reported scheduled success 22:58:48.291 UTC; an intervening success timestamp is not sustained recovery. PR #158 candidate db1b5d3f Verify passed 91+2889=2980/2980 tests, no failures/skips, 15/15 static, npm audit reports zero; public reader passed on existing live main, but offline browser and public ICEO monitor failed. Latest isolated successor 165121df changes only the browser QA script, not collection/admission; four PR checks in progress on read, independent exact-head review not established. Do not duplicate the active candidate or publish; await actual complete exact-head evidence, then inspect aggregate diagnostics only if separately released via authorized path. P0 remains open; no new production mutation or collection correction by this cycle.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46172292394",
@@ -3288,6 +3300,18 @@
           "sha": "431e4c3e2b79bebd73db35be02a186f4be1b1e56",
           "status": "OBSERVED",
           "detail": "Owner-authorized candidate: strict aggregate rejection diagnostics plus subject-context corrections. Read-only independent diagnostic functional/security reviews accepted unchanged daily-cache delta at 6aef1dd. No release or runtime recovery asserted."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46767333145/job/143071429354",
+          "sha": "7ace7b001de4d2591eaf1faaf083be3d6f64e152",
+          "status": "FAIL",
+          "detail": "Read-only official production at 23:11:32 UTC: revision 6652 partial; four freshness/collection failures; nine no-fresh-source runtime warnings in the independently scoped 45-minute window ending 23:14:50 UTC. PR #158 monitor is not hosted candidate proof."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/158",
+          "sha": "165121df0c48623e311e74509b7cac057ad2b7c9",
+          "status": "IN_PROGRESS",
+          "detail": "Successor to db1b5d3f; one browser QA-only commit, four workflows in progress on read, no independent exact-head review observed. Diagnostic code not live. HOLD."
         }
       ],
       "approval": "authorized-release-only"
