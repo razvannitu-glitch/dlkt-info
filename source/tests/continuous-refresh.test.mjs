@@ -11,6 +11,7 @@ import {discoverNewsWithDiagnostics,NewsVerificationCache} from '../.build/src/i
 import {NEWS_INDEX_URL} from '../.build/src/iceo/news-sources.js';
 import {finalizeEditorialCollection} from '../.build/src/iceo/editorial-engine.js';
 import {ICEO_SOURCES} from '../.build/src/iceo/registry.js';
+import {NewsDiagnosticsBuilder,validNewsDiagnostics} from '../.build/src/iceo/news-diagnostics.js';
 
 const START=Date.parse('2026-11-21T12:00:00.000Z');
 const iso=value=>new Date(value).toISOString();
@@ -523,4 +524,77 @@ test('durable collection revalidates a retained original through the unchanged f
  assert.deepEqual(ledger.envelope.snapshot,renewed,'failure cannot publish or re-date the last good snapshot');
  const requestsBeforeRead=originalRequests.length;await service.read();
  assert.equal(originalRequests.length,requestsBeforeRead,'public reads never perform reserved revalidation');
+});
+
+
+function rejectedAcquisitionFixture(mode='rate-limited'){
+ const builder=new NewsDiagnosticsBuilder(START);
+ const candidates=[
+  {sourceUrl:'https://www.bbc.com/news/articles/controlled-rejected-original'},
+  {sourceUrl:'https://www.bbc.com/news/articles/controlled-retained-original'},
+ ];
+ builder.index(null,true,null);builder.pool(candidates);builder.scheduled(candidates.slice(0,1));
+ if(mode!=='deadline')builder.request(candidates[0].sourceUrl);
+ builder.failed(candidates[0].sourceUrl,mode==='deadline'?'NEWS_GLOBAL_DEADLINE':'NEWS_HTTP_429');
+ builder.retain({...candidates[1],observedAt:iso(START-60_000)});
+ return builder.finish();
+}
+
+test('rejected acquisition logs distinguish an attempted refusal from a deadline before any original request',async()=>{
+ for(const mode of ['rate-limited','deadline']){
+  const diagnostics=rejectedAcquisitionFixture(mode),value=snapshot(),records=[],old=console.warn;
+  assert.equal(validNewsDiagnostics(diagnostics,START),true);
+  value.sources[0].verifiedAt=iso(START-60_000);
+  const before=JSON.stringify({value,diagnostics}),ledger=new Ledger();let stages=0;
+  console.warn=(...args)=>{records.push(args);};
+  try{
+   const service=new ContinuousSnapshotService(ledger,async()=>({snapshot:value,corpus:{},diagnostics}),null,()=>START,45_000,
+    {async stage(){stages++;throw Error('must not stage');},async read(){throw Error('must not read');}});
+   await assert.rejects(service.refresh(),{message:'CONTINUOUS_SNAPSHOT_INVALID'});
+  }finally{console.warn=old;}
+  const summaries=records.filter(row=>row[0]==='DLKT_ICEO_ACQUISITION_REJECTED');
+  assert.equal(summaries.length,1);const summary=JSON.parse(summaries[0][1]);
+  assert.equal(summary.version,'iceo-rejected-acquisition-1');
+  assert.deepEqual(summary.counts,diagnostics.totals);
+  assert.equal(summary.counts.scheduled,1);assert.equal(summary.counts.verifiedNow,0);assert.equal(summary.counts.retained,1);
+  assert.equal(summary.counts.requestAttempts,mode==='deadline'?0:1);
+  assert.equal(summary.counts.deferredBeforeAttempt,mode==='deadline'?1:0);
+  assert.deepEqual(summary.indexes,{attempted:1,verified:1,unavailable:0,deferred:0});
+  assert.deepEqual(summary.reasons,[{code:mode,count:1},{code:'request-capacity',count:1}],
+   'unscheduled pool capacity stays distinct from a request actually reaching its cap');
+  assert.deepEqual(records.slice(1),[
+   ['DLKT_ICEO_REFRESH_PHASE_FAILED','snapshot-validate','CONTINUOUS_SNAPSHOT_INVALID'],
+   ['DLKT_ICEO_SNAPSHOT_REJECTED','no-fresh-source'],
+  ]);
+  assert.equal(stages,0);assert.equal(ledger.publishes,0);assert.deepEqual(ledger.failures,['invalid-snapshot']);
+  assert.equal(JSON.stringify({value,diagnostics}),before);
+  const output=JSON.stringify(records);
+  for(const excluded of ['https://','www.bbc.com','controlled-rejected-original','controlled-retained-original','publisherId','indexId','lastVerifiedAt','checkedAt'])
+   assert.equal(output.includes(excluded),false,excluded);
+ }
+});
+
+test('malformed or secret-bearing acquisition diagnostics cannot add output to a rejected snapshot',async()=>{
+ const mutations=[
+  value=>{value.privateUrl='https://private.invalid/secret-token';},
+  value=>{value.totals.requestAttempts='secret-token';},
+  value=>{value.issues=['secret-token'];},
+  value=>{value.groups[0].reasons[0].code='secret-token';},
+ ];
+ for(const mutate of mutations){
+  const diagnostics=clone(rejectedAcquisitionFixture());mutate(diagnostics);
+  assert.equal(validNewsDiagnostics(diagnostics,START),false);
+  const value=snapshot(),ledger=new Ledger(),records=[],old=console.warn;value.sources[0].verifiedAt=iso(START-60_000);
+  console.warn=(...args)=>{records.push(args);};
+  try{
+   await assert.rejects(new ContinuousSnapshotService(ledger,async()=>({snapshot:value,corpus:{},diagnostics}),null,()=>START).refresh(),
+    {message:'CONTINUOUS_SNAPSHOT_INVALID'});
+  }finally{console.warn=old;}
+  assert.deepEqual(records,[
+   ['DLKT_ICEO_REFRESH_PHASE_FAILED','snapshot-validate','CONTINUOUS_SNAPSHOT_INVALID'],
+   ['DLKT_ICEO_SNAPSHOT_REJECTED','no-fresh-source'],
+  ]);
+  assert.equal(JSON.stringify(records).includes('secret-token'),false);
+  assert.equal(ledger.publishes,0);assert.deepEqual(ledger.failures,['invalid-snapshot']);
+ }
 });

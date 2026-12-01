@@ -383,3 +383,189 @@ test('Saint in a renamed hospital is an institution name rather than a religious
  for(const api of [contextCompiled,contextPublic])assert.equal(api.analyzeSubjectContext(title).state,'insufficient');
  for(const api of apis)assert.notEqual(api.newsCategory(minimal(title)),'12000000');
 });
+
+
+const leadershipAiObservation=JSON.parse(readFileSync(new URL('./evidence/leadership-ai-subject-observation-20261201.json',import.meta.url),'utf8'));
+const leadershipAiExpected=new Map([
+ ['3f60accb7eed564f73ed3553',{category:'13000000',reason:'corroborated-subject',legacy:'technology'}],
+ ['424416928491dace090dd63f',{category:'13000000',reason:'headline',legacy:'technology'}],
+ ['31e7b3fff4dd71a375509494',{category:'11000000',reason:'reported-development',legacy:'public-affairs'}],
+]);
+for(const record of leadershipAiObservation.cards)test('observed leadership or AI subject preserves original evidence: '+record.id,()=>{
+ const wanted=leadershipAiExpected.get(record.id),before=JSON.stringify(record);assert.ok(wanted);
+ assert.equal(validArchiveCard(record),true);
+ assert.equal(createHash('sha256').update(JSON.stringify(cardContent(record))).digest('hex'),record.contentHash);
+ for(const api of apis){
+  const decision=api.explainEvidenceSubject(record);
+  assert.equal(decision.classification?.category,wanted.category,record.title);
+  assert.equal(decision.reason,wanted.reason,record.title);
+  assert.equal(api.newsCategory(record),wanted.category);
+ }
+ for(const api of editorials){
+  assert.equal(api.classifyNewsHeadline(record.title,record.sourceUrl),wanted.legacy,record.title);
+  assert.equal(api.editorialInterestTopic(record),wanted.legacy,record.title);
+ }
+ assert.equal(JSON.stringify(record),before);
+});
+
+test('public leadership selection describes politics while actual institutional recruitment remains employment',()=>{
+ const political=[
+  'Two women race for top UN job: What is their record?',
+  'Two candidates compete to become the next UN secretary-general',
+  'Candidates campaign for the top NATO post',
+  'Parliament appoints a new prime minister',
+  'Delegates elect the next UN chief',
+  'Candidatii concureaza pentru functia de secretar general al ONU',
+  'O candidata intra in cursa pentru postul de primar',
+ ];
+ const employment=[
+  'UN job vacancies for interpreters and engineers',
+  'The United Nations recruits staff for new jobs',
+  'Candidates compete for a job at a software company',
+  'Engineers apply for jobs at a software company',
+  'O institutie anunta posturi vacante pentru angajari',
+  'Primaria publica noi posturi vacante pentru ingineri',
+  'O companie software ofera locuri de munca',
+ ];
+ for(const api of apis){
+  for(const title of political)assert.equal(api.newsCategory(minimal(title,{sourceIds:['news-work'],topic:'work-education'})),'11000000',title);
+  for(const title of employment)assert.equal(api.newsCategory(minimal(title)),'09000000',title);
+ }
+ for(const api of editorials){
+  for(const title of political)assert.equal(api.classifyNewsHeadline(title,url),'public-affairs',title);
+  for(const title of employment)assert.equal(api.classifyNewsHeadline(title,url),'work',title);
+ }
+});
+
+test('AI concept corroboration uses bound technical metadata and explicit objects without overruling financial developments',()=>{
+ const bound=(title,sections=['Business'],keywords=['artificial intelligence'])=>minimal(title,{
+  articleSubject:{basis:'publisher-jsonld',articleUrl:url,sections,keywords},
+ });
+ for(const api of apis){
+  for(const title of [
+   'A new AI model becomes available',
+   'The AI assistant gains a new capability',
+   'New AI tools are available to developers',
+   'An artificial intelligence system gains new capabilities',
+   'Software discusses artificial-intelligence tools',
+   'Software discusses a new AI-model',
+  ]){
+   const record=bound(title),before=JSON.stringify(record),decision=api.explainEvidenceSubject(record);
+   assert.equal(decision.classification?.category,'13000000',title);
+   assert.equal(decision.reason,'corroborated-subject',title);
+   assert.equal(JSON.stringify(record),before);
+  }
+  for(const title of [
+   'An AI model maker reports quarterly earnings',
+   'Revenue rises at an artificial intelligence company',
+   'A software company reports annual financial results',
+  ])for(const sections of [['Business'],[],['Technology']]){
+   assert.equal(api.newsCategory(bound(title,sections)),'04000000',title+' / '+JSON.stringify(sections));
+  }
+  for(const title of [
+   'Ai o veste noua despre companie',
+   'Ai modelul formularului pentru inscriere',
+   'A participant said “AI model”',
+   'AI “unrelated words” model becomes available',
+  ]){
+   const decision=api.explainEvidenceSubject(bound(title));
+   assert.equal(decision.classification?.category,'04000000',title);
+   assert.equal(decision.reason,'publisher-metadata',title);
+  }
+  for(const [title,keyword] of [
+   ['Software discusses artificial “unrelated words” intelligence','artificial intelligence'],
+   ['Software discusses machine “unrelated words” learning','machine learning'],
+   ['Software discusses artificial. Intelligence is another topic','artificial intelligence'],
+   ['Software discusses artificial． Intelligence is another topic','artificial intelligence'],
+   ['Software discusses artificial！ Intelligence is another topic','artificial intelligence'],
+   ['Software discusses artificial？ Intelligence is another topic','artificial intelligence'],
+   ['Software discusses artificial； Intelligence is another topic','artificial intelligence'],
+   ['Software discusses AI． Model design is another topic','artificial intelligence'],
+   ["Software discusses artificial。 Intelligence is another topic",'artificial intelligence'],
+   ["Software discusses artificial｡ Intelligence is another topic",'artificial intelligence'],
+   ["Software discusses artificial؟ Intelligence is another topic",'artificial intelligence'],
+   ["Software discusses artificial؛ Intelligence is another topic",'artificial intelligence'],
+   ["Software discusses artificial। Intelligence is another topic",'artificial intelligence'],
+   ["Software discusses artificial, intelligence is another topic",'artificial intelligence'],
+   ["Software discusses artificial: intelligence is another topic",'artificial intelligence'],
+  ]){
+   const decision=api.explainEvidenceSubject(bound(title,['Business'],[keyword]));
+   assert.equal(decision.classification?.category,'04000000',title);
+   assert.equal(decision.reason,'publisher-metadata',title);
+  }
+  for(const keyword of ['science, technology','science; technology','science | technology']){
+   const decision=api.explainEvidenceSubject(bound('Software discusses science, technology and research',['Business'],[keyword]));
+   assert.equal(decision.classification?.category,'13000000',keyword);
+   assert.equal(decision.reason,'corroborated-subject',keyword);
+  }
+  const canonical=api.explainEvidenceSubject(bound(
+   'Hollywood discusses arts, culture, entertainment and media',
+   ['Business'],['arts, culture, entertainment and media'],
+  ));
+  assert.equal(canonical.classification?.category,'01000000');
+  assert.equal(canonical.reason,'corroborated-subject','complete canonical labels keep their original mapping');
+  for(const [title,keyword] of [
+   ['Software discusses science','science, technology'],
+   ['Software discusses science; someone says “technology”','science, technology'],
+   ['Software discusses artificial, intelligence is another topic','artificial, intelligence'],
+  ]){
+   const decision=api.explainEvidenceSubject(bound(title,['Business'],[keyword]));
+   assert.equal(decision.classification?.category,'04000000',title);
+   assert.equal(decision.reason,'publisher-metadata',title);
+  }
+  const unrelated=bound('A new announcement',[],['artificial intelligence']);
+  unrelated.articleSubject.articleUrl=url+'-different';
+  assert.equal(api.classifyEvidenceCard(unrelated),null,'unbound tags cannot supply a subject');
+  const conflicted=bound('A new AI model becomes available',['Business','Technology']);
+  assert.equal(api.explainEvidenceSubject(conflicted).reason,'conflicting-sections');
+  assert.equal(api.classifyEvidenceCard(conflicted),null);
+ }
+});
+
+test('political leadership in quotations or fiction is not an independently reported political development',()=>{
+ for(const api of apis){
+  const quoted=minimal('A participant said “Two candidates race for top UN job”');
+  assert.equal(api.classifyEvidenceCard(quoted),null);
+  assert.equal(api.classifyEvidenceCard(minimal('Un participant spune „Primaria publica posturi vacante”')),null);
+  assert.equal(api.newsCategory(minimal('A film depicts candidates who race for top UN job')),'01000000');
+  for(const title of [
+   'Candidates race for top UN job; workers strike over salary cuts',
+   'Candidates race for top UN job and a company reports quarterly earnings',
+   'Candidates race for top UN job and a company reports revenue',
+   'Candidates race for top UN job and company profits rise',
+  ]){
+   assert.equal(api.explainEvidenceSubject(minimal(title)).state,'ambiguous',title);
+   assert.equal(api.classifyEvidenceCard(minimal(title)),null,title);
+  }
+ }
+});
+
+test('retained leadership and AI originals have matching page, stream, badge, count and filter projections',async()=>{
+ const now=Date.parse(leadershipAiObservation.generatedAt);
+ const value=epoch(leadershipAiObservation.cards,[],{now,id:'1205',revision:1}),before=JSON.stringify(value);
+ const service=new NewsPageService(new CorpusMemoryStore([value]),writer,()=>now);
+ const page=await service.read(pageContext);
+ assert.equal(page.articleTotal,3);assert.equal(page.total,3);assert.equal(page.nextCursor,null);
+ const views=leadershipAiObservation.cards.map(card=>({...readingCard(card,now),reason:'Observed original',localMatch:false,grouping:'single'}));
+ const stream=selectNewsStream({first:views,more:[]},[],now);
+ assert.deepEqual(stream.counts,page.counts);
+ assert.equal(page.counts['13000000'],2);assert.equal(page.counts['11000000'],1);
+ assert.equal(Object.values(page.counts).reduce((sum,count)=>sum+count,0),3);
+ for(const [category,ids] of [
+  ['13000000',['3f60accb7eed564f73ed3553','424416928491dace090dd63f']],
+  ['11000000',['31e7b3fff4dd71a375509494']],
+  ['04000000',[]],['09000000',[]],
+ ]){
+  const selected=await service.read({...pageContext,filter:category});
+  assert.equal(selected.filteredTotal,ids.length);
+  assert.deepEqual(selected.items.map(item=>item.card.id).sort(),[...ids].sort());
+  const visible=selectNewsStream({first:views,more:[]},[],now,category);
+  assert.deepEqual(visible.filtered.map(item=>item.view.card.id).sort(),[...ids].sort());
+  assert.deepEqual(selected.counts,page.counts);
+ }
+ for(const record of leadershipAiObservation.cards){
+  assert.equal(page.items.find(item=>item.card.id===record.id)?.category,leadershipAiExpected.get(record.id).category);
+  assert.deepEqual(value.corpus.cards.find(card=>card.id===record.id),record);
+ }
+ assert.equal(JSON.stringify(value),before);assert.equal(publicSnapshotDigest(value.corpus),value.digest);
+});

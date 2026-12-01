@@ -1,0 +1,90 @@
+{
+  "version": "dlkt-observed-subject-regression-1",
+  "observedAt": "2026-12-01T21:50:00Z",
+  "source": "https://www.dlkt.ee/api/iceo",
+  "generatedAt": "2026-12-01T21:47:05.034Z",
+  "productionCommit": "7ace7b001de4d2591eaf1faaf083be3d6f64e152",
+  "boundary": "Public original publication metadata copied without changes. Classification expectations are DLKT inferences, not publisher assertions or independent article-body fact checking.",
+  "cards": [
+    {
+      "id": "3f60accb7eed564f73ed3553",
+      "date": "2026-12-01T17:35:16.110Z",
+      "kind": "publication",
+      "title": "Amazon Says Its Open-Weight Ergo AI Model Is the ‘Most Capable’ to Date",
+      "topic": "technology",
+      "version": null,
+      "boundary": "Original publisher headline and publication metadata checked. Discovery uses GDELT and reviewed publisher news indexes; not independent corroboration of the reported facts.",
+      "deadline": null,
+      "identity": "https://www.wired.com/story/amazon-says-its-open-weight-ergo-ai-model-is-the-most-capable-to-date/",
+      "dateLabel": "Published",
+      "publisher": "WIRED",
+      "sourceIds": [
+        "news-technology"
+      ],
+      "sourceUrl": "https://www.wired.com/story/amazon-says-its-open-weight-ergo-ai-model-is-the-most-capable-to-date/",
+      "observedAt": "2026-12-01T21:30:35.188Z",
+      "attribution": "Source: WIRED. News discovery: GDELT (https://www.gdeltproject.org/) and public publisher indexes. No article body or images republished.",
+      "contentHash": "0e76e6a13c594a4956960ad0052fb55dd1f77e7bf2e1f63745f2860be53f7948",
+      "sourceState": "verified",
+      "articleSubject": {
+        "basis": "publisher-jsonld",
+        "keywords": [
+          "amazon",
+          "artificial intelligence",
+          "business",
+          "china",
+          "deepseek",
+          "open source",
+          "splitscreenimagerightinset",
+          "web"
+        ],
+        "sections": [
+          "business"
+        ],
+        "articleUrl": "https://www.wired.com/story/amazon-says-its-open-weight-ergo-ai-model-is-the-most-capable-to-date/"
+      }
+    },
+    {
+      "id": "424416928491dace090dd63f",
+      "date": "2026-12-01T17:45:01.000Z",
+      "kind": "publication",
+      "title": "Amazon releases open-weight AI model as potential China crackdown looms",
+      "topic": "technology",
+      "version": null,
+      "boundary": "Original publisher headline and publication metadata checked. Discovery uses GDELT and reviewed publisher news indexes; not independent corroboration of the reported facts.",
+      "deadline": null,
+      "identity": "https://www.cnbc.com/2026/12/01/aws-ergo-open-weight-ai-model.html",
+      "dateLabel": "Published",
+      "publisher": "CNBC",
+      "sourceIds": [
+        "news-technology"
+      ],
+      "sourceUrl": "https://www.cnbc.com/2026/12/01/aws-ergo-open-weight-ai-model.html",
+      "observedAt": "2026-12-01T21:00:44.538Z",
+      "attribution": "Source: CNBC. News discovery: GDELT (https://www.gdeltproject.org/) and public publisher indexes. No article body or images republished.",
+      "contentHash": "7fc039c64a44d8093130c75d949cc4c0e6e0dacd21d3264334c4a2d81da49f50",
+      "sourceState": "verified"
+    },
+    {
+      "id": "31e7b3fff4dd71a375509494",
+      "date": "2026-12-01T14:27:46.000Z",
+      "kind": "publication",
+      "title": "Two women race for top UN job: What’s their track record on women’s rights?",
+      "topic": "work-education",
+      "version": null,
+      "boundary": "Original publisher headline and publication metadata checked. Discovery uses GDELT and reviewed publisher news indexes; not independent corroboration of the reported facts.",
+      "deadline": null,
+      "identity": "https://www.aljazeera.com/news/2026/12/1/two-women-race-for-top-un-job-whats-their-track-record-on-womens-rights",
+      "dateLabel": "Published",
+      "publisher": "Al Jazeera",
+      "sourceIds": [
+        "news-work"
+      ],
+      "sourceUrl": "https://www.aljazeera.com/news/2026/12/1/two-women-race-for-top-un-job-whats-their-track-record-on-womens-rights",
+      "observedAt": "2026-12-01T21:30:35.188Z",
+      "attribution": "Source: Al Jazeera. News discovery: GDELT (https://www.gdeltproject.org/) and public publisher indexes. No article body or images republished.",
+      "contentHash": "ad7e0fc29237526275deb523e59e8a5beaca530e9a3bf37deb859c7554c12c14",
+      "sourceState": "verified"
+    }
+  ]
+}

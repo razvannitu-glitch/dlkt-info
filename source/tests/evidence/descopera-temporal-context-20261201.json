@@ -1,0 +1,42 @@
+{
+  "version": "dlkt-observed-subject-regression-1",
+  "source": "https://www.dlkt.ee/api/iceo",
+  "snapshotGeneratedAt": "2026-12-01T22:46:55.406Z",
+  "productionCommit": "7ace7b001de4d2591eaf1faaf083be3d6f64e152",
+  "renderedCategory": "Vreme",
+  "boundary": "Exact original publication metadata observed in the public API and matched to the rendered card. The expected abstention is a DLKT category inference, not a publisher assertion or independent fact check of the article body.",
+  "cards": [
+    {
+      "articleSubject": {
+        "articleUrl": "https://www.descopera.ro/dnews/21164269-ce-se-gasea-pe-mesele-romanilor-de-ziua-nationala-in-vremea-regilor-si-a-lui-ceausescu",
+        "basis": "publisher-jsonld",
+        "keywords": [
+          "fasole",
+          "ziua naţională"
+        ],
+        "sections": [
+          "D:News"
+        ]
+      },
+      "attribution": "Source: Descopera. News discovery: GDELT (https://www.gdeltproject.org/) and public publisher indexes. No article body or images republished.",
+      "boundary": "Original publisher headline and publication metadata checked. Discovery uses GDELT and reviewed publisher news indexes; not independent corroboration of the reported facts.",
+      "contentHash": "eb77ee7803699f099cbc114fa774cdc58f9b940feedc5c0249bc5d02af1ffc13",
+      "date": "2026-12-01T01:00:26.000Z",
+      "dateLabel": "Published",
+      "deadline": null,
+      "id": "f12e1ad6f1ce0177027a496e",
+      "identity": "https://www.descopera.ro/dnews/21164269-ce-se-gasea-pe-mesele-romanilor-de-ziua-nationala-in-vremea-regilor-si-a-lui-ceausescu",
+      "kind": "publication",
+      "observedAt": "2026-12-01T22:10:39.419Z",
+      "publisher": "Descopera",
+      "sourceIds": [
+        "news-unclassified"
+      ],
+      "sourceState": "verified",
+      "sourceUrl": "https://www.descopera.ro/dnews/21164269-ce-se-gasea-pe-mesele-romanilor-de-ziua-nationala-in-vremea-regilor-si-a-lui-ceausescu",
+      "title": "Ce se găsea pe mesele românilor de Ziua Națională în vremea regilor și a lui Ceaușescu?",
+      "topic": "other",
+      "version": null
+    }
+  ]
+}

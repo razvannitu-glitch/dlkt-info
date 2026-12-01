@@ -11,6 +11,9 @@ import * as publicSemantics from '../public/editorial-subject-semantics.js';
 import {validArchiveCard} from '../.build/src/share/archive.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {NewsPageService} from '../.build/src/iceo/news-page.js';
+import {readingCard} from '../.build/src/iceo/reader.js';
+import {selectNewsStream} from '../.build/src/iceo/news-stream.js';
+import {publicSnapshotDigest} from '../.build/src/iceo/refresh-ledger.js';
 import {article,epoch,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
 
 const evidence=JSON.parse(readFileSync(new URL('./evidence/hotnews-temporal-context-20261130.json',import.meta.url),'utf8'));
@@ -142,4 +145,105 @@ test('signed r10 page and source cursors expire before the temporal category cha
  await assert.rejects(service.read({...context,cursor:sign(base)}),error=>error.code==='NEWS_EDITION_EXPIRED');
  await assert.rejects(service.readSources(sign({...base,kind:'sources',storyKey:'story:'+'a'.repeat(64),after:1})),error=>error.code==='NEWS_EDITION_EXPIRED');
  assert.equal(store.reads.length,reads);
+});
+
+
+const nominalEvidence=JSON.parse(readFileSync(new URL('./evidence/descopera-temporal-context-20261201.json',import.meta.url),'utf8'));
+const [nominalOriginal]=nominalEvidence.cards,NOMINAL_NOW=Date.parse(nominalEvidence.snapshotGeneratedAt);
+
+test('the exact historical dining headline loses unsupported Weather without inventing another category',()=>{
+ const before=JSON.stringify(nominalOriginal);
+ assert.equal(validArchiveCard(nominalOriginal),true);
+ assert.equal(createHash('sha256').update(JSON.stringify(cardContent(nominalOriginal))).digest('hex'),nominalOriginal.contentHash);
+ for(const api of taxonomies){
+  assert.equal(api.classifyEvidenceCard(nominalOriginal),null);
+  assert.equal(api.newsCategory(nominalOriginal),null);
+ }
+ for(const api of editorials){
+  assert.equal(api.classifyEditorialCard(nominalOriginal),null);
+  assert.equal(api.editorialInterestTopic(nominalOriginal),'other');
+ }
+ assert.equal(JSON.stringify(nominalOriginal),before);
+});
+
+test('nominal temporal relations are shared across Unicode forms and reject stale weather hints',()=>{
+ const eras=['în vremea regilor','in vremea regilor','pe vremea bunicilor','de pe vremea bunicilor',
+  'in vremea imperiului','în vremea copilăriei','in vremea copilariei','i\u0302n vremea regilor','în vremea crizei'];
+ for(const era of eras){
+  const title='O amintire '+era;
+  for(const api of helpers)assert.notEqual(api.withoutTemporalWeatherPhrases(title),title,era);
+  for(const api of taxonomies)assert.equal(api.classifyEvidenceCard(card(title,['news-weather'],'weather')),null,era);
+  for(const api of editorials){
+   const value=card(title,['news-weather'],'weather');
+   assert.equal(api.classifyEditorialCard(value),null,era);
+   assert.equal(api.editorialInterestTopic(value),'other',era);
+  }
+ }
+ for(const api of helpers)assert.ok(api.withoutTemporalWeatherPhrases('O amintire în vremea Regilor').includes('Regilor'));
+ for(const api of taxonomies){
+  const quoted=card('O amintire în vremea regilor: „Prognoza meteo”',['news-weather'],'weather');
+  assert.equal(api.classifyEvidenceCard(quoted),null,'a quoted forecast cannot restore the removed temporal signal');
+ }
+});
+
+test('literal meteorological complements and independent forecasts survive temporal disambiguation',()=>{
+ const complements=['ploii','ploilor','furtunilor','ninsorilor','frigului','viscolului','gerului','înghețului',
+  'ceții','zăpezii','caniculei','secetei','brumei','arșiței','temperaturii','umidității','rece','ploioasă'];
+ for(const prefix of ['în','pe','de pe','din'])for(const complement of complements){
+  const title='O plimbare '+prefix+' vremea '+complement;
+  for(const api of helpers)assert.equal(api.withoutTemporalWeatherPhrases(title),title,title);
+  for(const api of taxonomies)assert.equal(api.classifyNewsSubject(title,url)?.category,'17000000',title);
+ }
+ const forecasts=['Prognoza ANM: temperaturi mai scazute decat in vremea bunicilor',
+  'In vremea regilor, prognoza meteo anticipa ploi','Vremea rece revine ca in vremea bunicilor'];
+ for(const title of forecasts){
+  for(const api of taxonomies)assert.equal(api.classifyNewsSubject(title,url)?.category,'17000000',title);
+  for(const api of editorials)assert.equal(api.classifyEditorialCard(card(title,['news-weather'],'weather'))?.category,'weather',title);
+ }
+});
+
+test('retained nominal-temporal original has coherent page, stream and filter membership without corpus changes',async()=>{
+ const cards=[structuredClone(nominalOriginal),article(9910,{now:NOMINAL_NOW,language:'ro',category:'17000000'})];
+ const value=epoch(cards,[],{now:NOMINAL_NOW,id:'1206',revision:1}),before=JSON.stringify(value);
+ const service=new NewsPageService(new CorpusMemoryStore([value]),writer,()=>NOMINAL_NOW);
+ const all=await service.read(context),weather=await service.read({...context,filter:'17000000'}),other=await service.read({...context,filter:'other'});
+ assert.equal(all.total,2);assert.equal(all.counts.other,1);assert.equal(all.counts['17000000'],1);
+ assert.deepEqual(other.items.map(item=>item.card.id),[nominalOriginal.id]);
+ assert.ok(weather.items.every(item=>item.card.id!==nominalOriginal.id));
+ assert.deepEqual(weather.counts,all.counts);assert.deepEqual(other.counts,all.counts);
+ const views=cards.map(card=>({...readingCard(card,NOMINAL_NOW),reason:'Observed original and controlled comparison',localMatch:false,grouping:'single'}));
+ const stream=selectNewsStream({first:views,more:[]},[],NOMINAL_NOW);
+ assert.deepEqual(stream.counts,all.counts);
+ assert.deepEqual(selectNewsStream({first:views,more:[]},[],NOMINAL_NOW,'other').filtered.map(item=>item.view.card.id),[nominalOriginal.id]);
+ assert.deepEqual(all.items.find(item=>item.card.id===nominalOriginal.id)?.card,nominalOriginal);
+ assert.equal(JSON.stringify(value),before);assert.equal(publicSnapshotDigest(value.corpus),value.digest);
+});
+
+test('validly signed pre-repair r13 cursors expire before corpus reads while current continuations work',async()=>{
+ const query={...context,language:'en'};
+ const pageStore=new CorpusMemoryStore([epoch(Array.from({length:25},(_,index)=>article(9920+index,{now:NOMINAL_NOW})),[],{now:NOMINAL_NOW,id:'1207',revision:1})]);
+ const grouped=Array.from({length:7},(_,index)=>{
+  const value=article(9960+index,{now:NOMINAL_NOW});
+  value.title='COP31 negotiators discuss a new draft agreement: original '+index;
+  value.contentHash=createHash('sha256').update(JSON.stringify(cardContent(value))).digest('hex');return value;
+ });
+ const sourceStore=new CorpusMemoryStore([epoch(grouped,[],{now:NOMINAL_NOW,id:'1208',revision:1})]);
+ const pages=new NewsPageService(pageStore,writer,()=>NOMINAL_NOW),sources=new NewsPageService(sourceStore,writer,()=>NOMINAL_NOW);
+ const first=await pages.read(query),group=await sources.read(query);
+ const pageCursor=first.nextCursor,sourceCursor=group.items.find(item=>item.story?.nextSourcesCursor)?.story.nextSourcesCursor;
+ assert.ok(pageCursor);assert.ok(sourceCursor);
+ assert.equal((await pages.read({...query,cursor:pageCursor})).items.length,5,'current page continuation remains valid');
+ assert.equal((await sources.readSources(sourceCursor)).sources.length,3,'current source continuation remains valid');
+ const signingKey=createHmac('sha256',writer).update('dlkt-info/news-page/cursor-key/v1').digest();
+ const previous=token=>{
+  const payload=JSON.parse(Buffer.from(token.split('.')[0],'base64url').toString('utf8'));
+  assert.equal(payload.orderVersion,'iptc17-local-national-world-publisher-rounds-20261202-r14');
+  payload.orderVersion='iptc17-local-national-world-publisher-rounds-20261130-r13';
+  const encoded=Buffer.from(JSON.stringify(payload),'utf8').toString('base64url');
+  return encoded+'.'+createHmac('sha256',signingKey).update('dlkt-info/news-page/cursor/v1:'+encoded).digest('base64url');
+ };
+ const pageReads=pageStore.reads.length,sourceReads=sourceStore.reads.length;
+ await assert.rejects(pages.read({...query,cursor:previous(pageCursor)}),error=>error.code==='NEWS_EDITION_EXPIRED');
+ await assert.rejects(sources.readSources(previous(sourceCursor)),error=>error.code==='NEWS_EDITION_EXPIRED');
+ assert.equal(pageStore.reads.length,pageReads);assert.equal(sourceStore.reads.length,sourceReads);
 });
