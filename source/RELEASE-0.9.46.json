@@ -62,7 +62,7 @@
   "expectedSchemaFingerprint": "602faa7fff15ce376eeab49f9fdaf5df23f3c909dd23bd238bf5bbf957fd9c58",
   "reviewPublicationMode": "human-review-private-no-auto-publication",
   "revision": "iceo-primary-mesh-1",
-  "createdAt": "2026-12-01T20:53:53.234Z",
+  "createdAt": "2026-12-01T21:15:06.321Z",
   "palette": {
     "black": "#000000",
     "white": "#FFFFFF",
@@ -342,7 +342,7 @@
     "public/live.css": "a3f34c4b4bc1e9ccd1cce3724403cccf02a1406d6bc86c58e761c76bdf443049",
     "public/live.html": "121679e024fa0140d49cd159cf7619f0bf6c3c1d876542c4f24ddac908a4fcde",
     "public/live.js": "ed782db0e16741517db01c7a50d3f395fc60329f0b72f5ea47cae0f286c167db",
-    "public/loading.css": "68ce1a457d6658cad85851f425ddc82aa0e1562c8bf74606aedf88c3ac16889d",
+    "public/loading.css": "a52500fd28d6894941c0add16c34c50cb37a57171a1a2f8d18c94d5fbc0ab2ad",
     "public/loading.js": "1230aa1a946c99cbe3454a8a6946e4072ee93bc0e72a8df0e1d5bb50c8a4c8dc",
     "public/local-browser.js": "4ee2c9af338fed0aa0d6317cfc5c576cf6ab2ee6cc8140b1613d7bf48542185d",
     "public/local-card-node.js": "ea7f8f0103613c6149c20a3f243ccae0bcd11c35038afb49efa11225a516a225",

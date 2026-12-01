@@ -1999,10 +1999,66 @@ async function verifyAccountSurfaces(call,origin,outputDir){
  return observations;
 }
 
+/** Measure real rendered motion; CSS timing functions apply between keyframes, separately from effect easing. */
+async function sampleDiscoveryLoadingMotion(call){
+ return evaluate(call,`(async()=>{
+  const panel=document.querySelector('#discovery-loading');
+  const cards=[...panel.querySelectorAll('.edition-loading-mini')];
+  const ranges=cards.map(()=>({min:Infinity,max:-Infinity}));
+  const inspect=()=>cards.map((card,index)=>{
+   const transform=getComputedStyle(card).transform;
+   const y=transform==='none'?0:new DOMMatrix(transform).m42;
+   ranges[index].min=Math.min(ranges[index].min,y);ranges[index].max=Math.max(ranges[index].max,y);
+   return card.getAnimations().map(animation=>{
+    const timing=animation.effect.getTiming();
+    return {name:animation.animationName,playState:animation.playState,currentTime:animation.currentTime,startTime:animation.startTime,
+     definition:{duration:timing.duration,delay:timing.delay,easing:getComputedStyle(card).animationTimingFunction,effectEasing:timing.easing,iterations:String(timing.iterations),
+      keyframes:animation.effect.getKeyframes().map(frame=>({offset:frame.offset,easing:frame.easing,transform:frame.transform}))}};
+   });
+  });
+  await new Promise(resolve=>requestAnimationFrame(resolve));
+  const first=inspect(),started=performance.now();let frames=1,last=first;
+  do{await new Promise(resolve=>requestAnimationFrame(resolve));last=inspect();frames++;}while(performance.now()-started<600);
+  return {phase:panel.dataset.phase,hidden:panel.hidden,frames,elapsed:performance.now()-started,
+   reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,
+   pointerCoarse:matchMedia('(pointer: coarse)').matches,hoverNone:matchMedia('(hover: none)').matches,
+   touchPoints:navigator.maxTouchPoints,
+   cards:cards.map((card,index)=>({index,rendered:card.getClientRects().length>0,range:ranges[index].max-ranges[index].min,
+    first:first[index],last:last[index]}))};
+ })()`);
+}
+function expectDiscoveryLoadingMotion(sample,moving){
+ assert.equal(sample.cards.length,3,'all three illustration cards are inspected');
+ assert.ok(sample.frames>=8&&sample.elapsed>=590,'motion is sampled over real animation frames');
+ for(const card of sample.cards){
+  if(moving){
+   assert.equal(sample.reduced,false);assert.equal(card.rendered,true);
+   assert.equal(card.first.length,1);assert.equal(card.last.length,1);
+   const first=card.first[0],last=card.last[0];
+   assert.equal(last.name,'dlkt-key-assemble');assert.equal(last.playState,'running');
+   assert.ok(Number.isFinite(first.startTime)&&first.startTime===last.startTime,'the animation is not replaced during sampling');
+   assert.ok(last.currentTime-first.currentTime>=200,'the animation timeline advances');
+   assert.ok(card.range>.5,'the rendered transform actually moves: '+JSON.stringify(card));
+   assert.equal(last.definition.duration,1400);assert.equal(last.definition.delay,card.index*120);
+   assert.equal(last.definition.easing,'ease-in-out');assert.equal(last.definition.iterations,'Infinity');
+  }else{
+   assert.deepEqual(card.first,[]);assert.deepEqual(card.last,[]);
+   assert.ok(card.range<.001,'stopped cards have stable transforms');
+  }
+ }
+}
+function expectDiscoveryLoadingTimeline(previous,current){
+ for(let index=0;index<3;index++){
+  const before=previous.cards[index].last[0],after=current.cards[index].first[0];
+  assert.equal(after.startTime,before.startTime,'phase/copy updates preserve the existing animation');
+  assert.ok(after.currentTime>before.currentTime,'pending motion continues beyond the earlier sample');
+ }
+}
+
 /** Real reader/controller and real eight-second timer; transport is loopback-only. */
 async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outputDir}){
  const {t}=await import('../source/.build/src/i18n/locale.js');
- const isolated=await openIsolated(),{call}=isolated,observations=[];
+ const isolated=await openIsolated(),{call}=isolated,observations=[],motion={};
  const seenKey='dlkt-info-knowledge-seen-v1';
  const phaseKeys={
   initial:['homeLoadingTitle','homeLoadingDescription','homeLoadingAnnouncement'],
@@ -2087,10 +2143,17 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   await call('Page.bringToFront');
   await call('Emulation.setFocusEmulationEnabled',{enabled:true});
   await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true,scale:1});
+  await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
   await call('Page.navigate',{url:origin+'/?lang=ro'});
   await loaded(call);
   expect(await wait('ro','initial'),'ro','initial');
+  motion.initial390=await sampleDiscoveryLoadingMotion(call);expectDiscoveryLoadingMotion(motion.initial390,true);
+  assert.ok(motion.initial390.touchPoints>0,'mobile loading supports touch without a hover interaction');
   expect(await wait('ro','slow'),'ro','slow');
+  motion.slow390=await sampleDiscoveryLoadingMotion(call);expectDiscoveryLoadingMotion(motion.slow390,true);
+  expectDiscoveryLoadingTimeline(motion.initial390,motion.slow390);
+  assert.ok(motion.slow390.cards.every(card=>card.first[0].currentTime>4440),'motion outlives the previous three-cycle cutoff');
   const switched=await evaluate(call,`(async()=>{
    const panel=document.querySelector('#discovery-loading'),changes=[];
    const observer=new MutationObserver(records=>changes.push(...records.map(record=>record.oldValue)));
@@ -2103,6 +2166,12 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   assert.deepEqual(switched.changes,[],'changing language does not restart or replace the slow phase');
   assert.equal(switched.phase,'slow');
   const rtl=await wait('ar','slow');expect(rtl,'ar','slow');assert.equal(rtl.direction,'rtl');
+  motion.localeChange390=await sampleDiscoveryLoadingMotion(call);expectDiscoveryLoadingMotion(motion.localeChange390,true);
+  expectDiscoveryLoadingTimeline(motion.slow390,motion.localeChange390);
+  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  motion.reduced390=await sampleDiscoveryLoadingMotion(call);expectDiscoveryLoadingMotion(motion.reduced390,false);
+  assert.equal(motion.reduced390.reduced,true);
+  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
   const screenshot='dlkt-loading-slow-ar-390.png';
   const picture=(await call('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})).data;
   assert.ok(typeof picture==='string'&&picture.length>=1000,'localized slow-state screenshot is present');
@@ -2111,6 +2180,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   assert.equal(await evaluate(call,"document.querySelector('#personalise').open"),true);
   fixture.loading.set('error');
   const failed=await wait('ar','error');expect(failed,'ar','error');
+  motion.error390=await sampleDiscoveryLoadingMotion(call);expectDiscoveryLoadingMotion(motion.error390,false);
   assert.equal(failed.independent[0].id,rtl.independent[0].id,'failure preserves the current independent card');
   await keyboard(call,'Escape');
   assert.equal(await evaluate(call,"document.querySelector('#personalise').open"),false);
@@ -2119,12 +2189,16 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   fixture.loading.set('pending');
   await focusSelector(call,'#discovery-loading-retry');await keyboard(call,'Enter');
   const retry=await wait('ar','initial');expect(retry,'ar','initial');
+  motion.retry390=await sampleDiscoveryLoadingMotion(call);expectDiscoveryLoadingMotion(motion.retry390,true);
+  assert.ok(motion.retry390.cards.every((card,index)=>card.first[0].startTime>motion.initial390.cards[index].first[0].startTime),'a real retry starts a new loading animation');
   assert.equal(retry.independent[0].id,failed.independent[0].id,'retry preserves the current independent card');
   assert.equal(retry.active,'entry-title','retry focuses the stable heading before hiding its button');
   assert.ok(fixture.loading.requests>requestsBefore,'the real retry starts a new request');
   fixture.loading.set('ready');
   const completed=await wait('ar','hidden');
   assert.equal(completed.hidden,true);expectStatus(completed);
+  motion.success390=await sampleDiscoveryLoadingMotion(call);expectDiscoveryLoadingMotion(motion.success390,false);
+  assert.ok(motion.success390.cards.every(card=>!card.rendered),'loaded news removes the illustration immediately');
   assert.ok(completed.copy[2]?.includes(t('ar','partialCoverage')),'successful acquisition announces the edition status and its source-coverage boundary');
   assert.notEqual(completed.copy[2],t('ar','homeLoadingAnnouncement'),'completed reading cannot retain a stale loading announcement');
   expectIndependent(completed,7);
@@ -2159,7 +2233,30 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   const returned=await wait('ar','hidden');expectIndependent(returned,7);
   assert.ok(returned.seen.includes(independentId),'independent exposure survives the next visit');
   assert.ok(returned.independent.every(card=>card.id!==independentId),'the next visit suppresses the exposed independent ID');
-  return {status:'LOCALIZED_LOADING_BROWSER_PASS',viewport:390,observations,screenshot,
+    // Independent fresh contexts prove desktop/mobile parity; geometry scaling remains intentional.
+  motion.parity=[];
+  for(const format of [{width:440,height:956,dpr:3,mobile:true},{width:1440,height:900,dpr:1,mobile:false}]){
+   const variant=await openIsolated();
+   try{
+    fixture.loading.set('pending');
+    await variant.call('Page.bringToFront');
+    await variant.call('Emulation.setFocusEmulationEnabled',{enabled:true});
+    await variant.call('Emulation.setDeviceMetricsOverride',{width:format.width,height:format.height,deviceScaleFactor:format.dpr,mobile:format.mobile,scale:1});
+    await variant.call('Emulation.setTouchEmulationEnabled',{enabled:format.mobile,maxTouchPoints:1});
+    await variant.call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+    await variant.call('Page.navigate',{url:origin+'/?lang=ro'});
+    await loaded(variant.call);
+    const normal=await sampleDiscoveryLoadingMotion(variant.call);expectDiscoveryLoadingMotion(normal,true);
+    assert.equal(normal.phase,'initial');assert.equal(normal.hidden,false);
+    assert.equal(normal.touchPoints>0,format.mobile);
+    assert.deepEqual(normal.cards.map(card=>card.last[0].definition),motion.initial390.cards.map(card=>card.last[0].definition),'mobile and desktop use the same motion definition');
+    await variant.call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    const reduced=await sampleDiscoveryLoadingMotion(variant.call);expectDiscoveryLoadingMotion(reduced,false);
+    assert.equal(reduced.reduced,true);
+    motion.parity.push({viewport:format.width,dpr:format.dpr,mobile:format.mobile,normal,reduced});
+   }finally{await variant.close();fixture.loading.set('ready');}
+  }
+  return {status:'LOCALIZED_LOADING_BROWSER_PASS',viewport:390,observations,screenshot,motion,
    independentWithoutNews:true,independentBelowCadence:true,independentStableDuringRetry:true,
    independentExposure:true,independentReloadSuppression:true,independentId,independentScreenshot,
    realSlowTimer:true,localeSwitchKeepsPhase:true,dialogFocusRecovery:true,retryFocus:true,retrySuccess:true,
