@@ -2062,22 +2062,34 @@ async function exposeIndependentCardByTouch(call,read){
   const card=document.querySelector('#home-local-extras>article[data-knowledge-id]');
   if(!card)throw Error('DLKT_TOUCH_CARD_MISSING');
   const box=card.getBoundingClientRect(),first=[],tail=[],listeners=[];
+  const describe=node=>{if(!(node instanceof Element))return null;const style=getComputedStyle(node),rect=node.getBoundingClientRect();
+   return {tag:node.tagName,id:node.id,overflowY:style.overflowY,touchAction:style.touchAction,
+    pointerEvents:style.pointerEvents,inert:node.inert===true,scrollTop:node.scrollTop,scrollHeight:node.scrollHeight,
+    clientHeight:node.clientHeight,top:rect.top,height:rect.height};};
+  const pageState=()=>{const hit=document.elementFromPoint(Math.round(innerWidth/2),Math.round(innerHeight*.75)),ancestors=[];
+   for(let node=hit;node&&ancestors.length<8;node=node.parentElement)ancestors.push(describe(node));
+   return {root:describe(document.documentElement),body:describe(document.body),scrolling:describe(document.scrollingElement),
+    anchor:ancestors,dialogs:[...document.querySelectorAll('dialog[open]')].slice(0,8).map(node=>node.id),
+    photos:[...document.querySelectorAll('#discovery-cards img[data-article-photo]')].slice(0,9).map(node=>({complete:node.complete,naturalWidth:node.naturalWidth})),
+    viewport:visualViewport?{top:visualViewport.offsetTop,pageTop:visualViewport.pageTop,height:visualViewport.height,scale:visualViewport.scale}:null};};
   let intent=null,highest=scrollY,resetAfterIntent=false,count=0;
   const record=event=>{
    if(intent===null&&event.isTrusted&&['touchstart','wheel','pointerdown'].includes(event.type))intent={kind:event.type,isTrusted:event.isTrusted};
    if(intent!==null){highest=Math.max(highest,scrollY);if(event.type==='scroll'&&highest>10&&scrollY<1)resetAfterIntent=true;}
-   const row={kind:event.type,isTrusted:event.isTrusted,ms:Math.round(performance.now()),scrollY};
+   const row={kind:event.type,isTrusted:event.isTrusted,ms:Math.round(performance.now()),scrollY,
+    target:event.target instanceof Element?{tag:event.target.tagName,id:event.target.id}:null,
+    touchY:event.touches?.[0]?.clientY??null,defaultPrevented:event.defaultPrevented};
    count++;if(first.length<8)first.push(row);else{tail.push(row);if(tail.length>24)tail.shift();}
   };
-  for(const name of ['touchstart','touchend','pointerdown','wheel','scroll','load','pageshow']){
+  for(const name of ['touchstart','touchmove','touchend','pointerdown','pointercancel','wheel','scroll','load','pageshow']){
    window.addEventListener(name,record,{capture:true,passive:true});listeners.push(name);
   }
   window.__dlktIndependentTouchTrace={finish(){
    for(const name of listeners)window.removeEventListener(name,record,true);
-   const result={intent,resetAfterIntent,count,first,tail,scrollY,restoration:history.scrollRestoration,ready:document.readyState};
+   const result={intent,resetAfterIntent,count,first,tail,scrollY,restoration:history.scrollRestoration,ready:document.readyState,page:pageState()};
    delete window.__dlktIndependentTouchTrace;return result;
   }};
-  return {top:box.top,height:box.height,viewportWidth:innerWidth,viewportHeight:innerHeight,scrollY,ready:document.readyState};
+  return {top:box.top,height:box.height,viewportWidth:innerWidth,viewportHeight:innerHeight,scrollY,ready:document.readyState,page:pageState()};
  })()`);
  const distance=Math.round(before.top-(before.viewportHeight-Math.min(before.height,before.viewportHeight))/2);
  assert.ok(Number.isFinite(distance)&&Math.abs(distance)>0&&Math.abs(distance)<=15000,'bounded native gesture distance');
