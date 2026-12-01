@@ -6,7 +6,10 @@ import {createRefreshLedger,publicSnapshotDigest,CONTINUOUS_REFRESH_INTERVAL_MS,
 import {handleIceoRefresh,refreshRequestTrigger} from '../.build/api/iceo-refresh.js';
 import {handleIceo} from '../.build/api/iceo.js';
 import {cardValidationFailure,validCard} from '../.build/src/iceo/card-validation.js';
-import {IceoEngine} from '../.build/src/iceo/engine.js';
+import {IceoEngine,reconcile} from '../.build/src/iceo/engine.js';
+import {discoverNewsWithDiagnostics,NewsVerificationCache} from '../.build/src/iceo/news-discovery.js';
+import {NEWS_INDEX_URL} from '../.build/src/iceo/news-sources.js';
+import {finalizeEditorialCollection} from '../.build/src/iceo/editorial-engine.js';
 import {ICEO_SOURCES} from '../.build/src/iceo/registry.js';
 
 const START=Date.parse('2026-11-21T12:00:00.000Z');
@@ -450,4 +453,74 @@ test('overridden collection predicates cannot turn rejection into a valid snapsh
       assert.equal(validDailySnapshot(value,START),false);
     }
   }
+});
+
+
+test('durable collection revalidates a retained original through the unchanged freshness gate when official cache is warm',async()=>{
+ const ledger=new Ledger(),publishedAt=iso(START-60_000),verificationCache=new NewsVerificationCache();
+ const officialSource=ICEO_SOURCES.find(source=>source.id==='ecb-news');assert.ok(officialSource);
+ let officialRequests=0,revalidateRetained=false,failOriginals=false,lastCollected;
+ const officialEngine=new IceoEngine(async()=>{
+  officialRequests++;
+  return new Response('<rss><channel><title>ECB - European Central Bank</title><item><title>Controlled official statement</title>'+
+   '<link>https://www.ecb.europa.eu/press/controlled-renewal.html</link><pubDate>'+
+   new Date(START-60_000).toUTCString()+'</pubDate></item></channel></rss>',{headers:{'content-type':'application/rss+xml'}});
+ },()=>ledger.now);
+ const rows=[1,2,3].map(index=>({sourceUrl:'https://www.reuters.com/technology/durable-revalidation-'+index,
+  title:'New artificial intelligence software launches for laptops',publisher:'Reuters',indexedAt:iso(START),category:'technology'}));
+ const originalRequests=[];
+ const fetcher=async input=>{
+  const url=String(input);
+  if(url===NEWS_INDEX_URL)return new Response('<rss><channel><title>GDELT Article List RSS Feed</title><link>'+
+   NEWS_INDEX_URL+'</link><lastBuildDate>'+new Date(ledger.now).toUTCString()+'</lastBuildDate>'+
+   rows.map(row=>'<item><title>'+row.title+'</title><link>'+row.sourceUrl+'</link></item>').join('')+
+   '</channel></rss>',{headers:{'content-type':'application/rss+xml'}});
+  const row=rows.find(row=>row.sourceUrl===url);assert.ok(row,'only an approved original may be reverified');
+  originalRequests.push(url);
+  const html=failOriginals?'<html><head></head></html>':'<html><head><link rel="canonical" href="'+url+
+   '"><script type="application/ld+json">'+JSON.stringify({'@type':'NewsArticle',url,headline:row.title,datePublished:publishedAt})+
+   '</script></head></html>';
+  return new Response(html,{headers:{'content-type':'text/html'}});
+ };
+ const collect=async(signal,previous)=>{
+  const official=await officialEngine.read(officialSource,signal);
+  const news=await discoverNewsWithDiagnostics(fetcher,ledger.now,rows,undefined,
+   {publisherIndexes:false,frontpageHighlights:false,maxArticleRequests:60,verificationCache,
+    retainedCards:previous?.cards??[],revalidateRetained});
+  lastCollected=finalizeEditorialCollection(reconcile([official,...news.sources]),[],news.diagnostics,ledger.now).snapshot;
+  return lastCollected;
+ };
+ const service=new ContinuousSnapshotService(ledger,collect,null,()=>ledger.now);
+ assert.equal((await service.refresh(scheduled(ledger.now))).state,'published');
+ assert.equal(ledger.publishes,1);assert.equal(officialRequests,1);assert.equal(originalRequests.length,3);
+ const original=clone(ledger.envelope.snapshot),officialBefore=original.sources.find(source=>source.id==='ecb-news');
+ originalRequests.length=0;ledger.now+=CONTINUOUS_REFRESH_INTERVAL_MS;
+ await assert.rejects(service.refresh(scheduled(ledger.now)),/CONTINUOUS_SNAPSHOT_INVALID/,
+  'fully reusable articles plus warm official cache reproduce the real rejection');
+ assert.equal(originalRequests.length,0);assert.equal(officialRequests,1);assert.equal(ledger.publishes,1);
+ assert.deepEqual(ledger.envelope.snapshot,original);assert.deepEqual(ledger.failures,['invalid-snapshot']);
+ revalidateRetained=true;ledger.now+=CONTINUOUS_REFRESH_INTERVAL_MS;
+ const receipt=await service.refresh(scheduled(ledger.now));
+ assert.equal(receipt.state,'published');assert.equal(receipt.persistedReadback,true);
+ assert.equal(ledger.publishes,2);assert.equal(officialRequests,1);assert.equal(originalRequests.length,1);
+ assert.equal(receipt.lastScheduledSuccessAt,iso(ledger.now));
+ const renewed=ledger.envelope.snapshot,renewedUrl=originalRequests[0];
+ assert.deepEqual(renewed.sources.find(source=>source.id==='ecb-news'),officialBefore,
+  'cache freshness is not fabricated for official sources');
+ for(const prior of original.cards){
+  const current=renewed.cards.find(card=>card.id===prior.id);assert.ok(current);
+  if(current.sourceUrl===renewedUrl){
+   assert.equal(current.observedAt,iso(ledger.now));assert.equal(current.contentHash,prior.contentHash);
+   assert.equal(current.date,prior.date);assert.equal(current.title,prior.title);
+  }else assert.deepEqual(current,prior,'only the original actually fetched gets a new observation');
+ }
+ originalRequests.length=0;failOriginals=true;ledger.now+=CONTINUOUS_REFRESH_INTERVAL_MS;
+ await assert.rejects(service.refresh(scheduled(ledger.now)),/CONTINUOUS_SNAPSHOT_INVALID/);
+ assert.equal(originalRequests.length,1);assert.equal(officialRequests,1);assert.equal(ledger.publishes,2);
+ assert.ok(lastCollected.cards.every(card=>card.sourceUrl!==originalRequests[0]),
+  'a failed selected original is not resurrected from retained cards');
+ assert.ok(lastCollected.sources.every(source=>source.verifiedAt===null||Date.parse(source.verifiedAt)<ledger.now-5_000));
+ assert.deepEqual(ledger.envelope.snapshot,renewed,'failure cannot publish or re-date the last good snapshot');
+ const requestsBeforeRead=originalRequests.length;await service.read();
+ assert.equal(originalRequests.length,requestsBeforeRead,'public reads never perform reserved revalidation');
 });
