@@ -1,9 +1,19 @@
 /** Pure headline disambiguation. These checks label subjects, never source trust or event location. */
 const normalized = (value) => value.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
 // Temporal Romanian uses of "vremea" describe an era, not meteorological conditions.
-// Preserve case: other callers distinguish capitalized game titles from reported offences.
+// Recognize the grammatical relation without publisher or named-person exceptions.
+const ROMANIAN_TEMPORAL_NOMINAL = /^[\p{L}\p{M}]{1,60}(?:ului|lor|ei|ii)$/u;
+const ROMANIAN_LITERAL_WEATHER_COMPLEMENT = /^(?:rea|rece|calda|buna|frumoasa|ploioasa|instabila|plo(?:aie|aia|i|ii|ile|ilor)|furtun(?:a|i|ii|ile|ilor)|ninso(?:are|area)|ninsor(?:i|ii|ile|ilor)|(?:vant|ger|frig|viscol|inghet|polei)(?:ul|ului|uri|urile|urilor|e|ele|elor)?|ceata|cetii|zapada|zapezi(?:i|le|lor)?|grindina|grindinei|canicula|caniculei|caldur(?:a|i|ii|ile|ilor)|secet(?:a|ei|e|ele|elor)|brum(?:a|ei)|arsit(?:a|ei)|temperatur(?:a|i|ii|ile|ilor)|umiditat(?:e|ea|ii))$/u;
+/** Mask only the temporal relation for inference; source text and casing remain untouched. */
 export function withoutTemporalWeatherPhrases(value) {
-    return value.replace(/\bdin\s+vremea\b|(?<!\p{L})(?:(?:de\s+)?pe|[îi]n)\s+vremea(?=\s+(?:lui|lor|aceea|aceasta|aia)\b)/giu, ' . ');
+    return value.replace(/(?<![\p{L}\p{M}\p{N}])(?:din|(?:de\s+)?pe|(?:î|i\u0302?)n)\s+vremea(?![\p{L}\p{M}\p{N}])/giu, (phrase, offset) => {
+        const raw = /^\s+([\p{L}\p{M}]{1,80})(?![\p{L}\p{M}\p{N}])/u.exec(value.slice(offset + phrase.length))?.[1] ?? '';
+        const next = normalized(raw).normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC');
+        if (ROMANIAN_LITERAL_WEATHER_COMPLEMENT.test(next))
+            return phrase;
+        const temporal = /^din\s/iu.test(phrase) || /^(?:lui|lor|ei|aceea|aceasta|aia)$/u.test(next) || ROMANIAN_TEMPORAL_NOMINAL.test(next);
+        return temporal ? ' . ' : phrase;
+    });
 }
 const ROMANIAN_WEATHER_CONTEXT = /\b(?:prognoza meteo|prognoza anm|avertizare meteorologica|administratia nationala de meteorologie|vremea (?:rea|rece|calda|buna|frumoasa|ploioasa|instabila))\b/u;
 const FAIR_WEATHER = /\bfair[\s\p{Pd}]+weather\b/gu;
