@@ -2055,7 +2055,7 @@ function expectDiscoveryLoadingTimeline(previous,current){
  }
 }
 
-/** Scroll by one actual touch gesture; passive diagnostics never reposition the reader. */
+/** Follow the reader with bounded in-viewport touch strokes; never reposition by script. */
 async function exposeIndependentCardByTouch(call,read){
  const before=await evaluate(call,`(()=>{
   if(location.hostname!=='127.0.0.1')throw Error('DLKT_TOUCH_DIAGNOSTIC_NON_FIXTURE');
@@ -2080,11 +2080,12 @@ async function exposeIndependentCardByTouch(call,read){
     target:event.target instanceof Element?{tag:event.target.tagName,id:event.target.id}:null,
     touchY:event.touches?.[0]?.clientY??null,defaultPrevented:event.defaultPrevented};
    count++;if(first.length<8)first.push(row);else{tail.push(row);if(tail.length>24)tail.shift();}
+   setTimeout(()=>{row.defaultPrevented=event.defaultPrevented;},0);
   };
   for(const name of ['touchstart','touchmove','touchend','pointerdown','pointercancel','wheel','scroll','load','pageshow']){
    window.addEventListener(name,record,{capture:true,passive:true});listeners.push(name);
   }
-  window.__dlktIndependentTouchTrace={finish(){
+  window.__dlktIndependentTouchTrace={get resetAfterIntent(){return resetAfterIntent;},finish(){
    for(const name of listeners)window.removeEventListener(name,record,true);
    const result={intent,resetAfterIntent,count,first,tail,scrollY,restoration:history.scrollRestoration,ready:document.readyState,page:pageState()};
    delete window.__dlktIndependentTouchTrace;return result;
@@ -2092,20 +2093,49 @@ async function exposeIndependentCardByTouch(call,read){
   return {top:box.top,height:box.height,viewportWidth:innerWidth,viewportHeight:innerHeight,scrollY,ready:document.readyState,page:pageState()};
  })()`);
  const distance=Math.round(before.top-(before.viewportHeight-Math.min(before.height,before.viewportHeight))/2);
- assert.ok(Number.isFinite(distance)&&Math.abs(distance)>0&&Math.abs(distance)<=15000,'bounded native gesture distance');
+ const strokes=[];
  let exposed=null,trace=null;
  try{
-  // CDP gesture distances describe the finger movement, opposite to document scroll.
-  await call('Input.synthesizeScrollGesture',{x:Math.round(before.viewportWidth/2),y:Math.round(before.viewportHeight*.75),
-   yDistance:-distance,gestureSourceType:'touch',preventFling:true,speed:2400,repeatCount:0});
-  for(let attempt=0;attempt<20;attempt++){
+  assert.ok(Number.isFinite(distance)&&distance>0&&distance<=15000,'bounded forward reader journey');
+  const stride=Math.floor(before.viewportHeight*.45),limit=Math.ceil(distance/stride)+2;
+  assert.ok(stride>0&&limit<=48,'bounded count of physical touch strokes');
+  // Give the compositor two frames to register the passive touch observation.
+  await evaluate(call,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  for(let stroke=0;stroke<limit;stroke++){
    exposed=await read();
    if(exposed.independent[0]?.fraction>=.5)break;
-   await pause(50);
+   const box=exposed.independent[0];
+   assert.ok(box&&box.top>=0,'the journey must not overshoot and compensate for a reset');
+   const remaining=Math.round(box.top-(before.viewportHeight-Math.min(box.height,before.viewportHeight))/2);
+   const length=Math.min(stride,Math.max(32,remaining)),x=Math.round(before.viewportWidth/2),y=Math.round(before.viewportHeight*.75);
+   assert.ok(y-length>=24&&y<before.viewportHeight-24,'every touch path stays in the viewport');
+   const start=await evaluate(call,'({scrollY,reset:window.__dlktIndependentTouchTrace?.resetAfterIntent??false})');
+   let touching=false;
+   try{
+    await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0}]});touching=true;
+    for(let frame=1;frame<=12;frame++){
+     await pause(16);
+     await call('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y-length*frame/12,id:0}]});
+    }
+    // Hold the finger still before release, so the next observation is not a fling.
+    await pause(200);
+   }finally{
+    if(touching)await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   }
+   let end=null;
+   for(let attempt=0;attempt<10;attempt++){
+    end=await evaluate(call,'({scrollY,reset:window.__dlktIndependentTouchTrace?.resetAfterIntent??false})');
+    if(end.scrollY>start.scrollY+1)break;
+    await pause(50);
+   }
+   strokes.push({requested:length,before:start.scrollY,after:end?.scrollY});
+   assert.ok(end&&end.scrollY>start.scrollY+1,'each physical stroke must advance the reader: '+JSON.stringify(strokes));
+   assert.equal(end.reset,false,'a reset is an immediate failure and cannot be compensated');
   }
+  exposed=await read();
  }finally{
   trace=await evaluate(call,'window.__dlktIndependentTouchTrace?.finish()??null');
-  console.log('DLKT_INDEPENDENT_TOUCH_EXPOSURE '+JSON.stringify({before,distance,after:exposed?.independent??null,trace}));
+  console.log('DLKT_INDEPENDENT_TOUCH_EXPOSURE '+JSON.stringify({before,distance,strokes,after:exposed?.independent??null,trace}));
  }
  assert.equal(trace?.intent?.isTrusted,true,'the browser delivered actual reader input');
  assert.equal(trace?.resetAfterIntent,false,'reader input must not be reset to the page top');
