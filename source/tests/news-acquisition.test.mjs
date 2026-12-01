@@ -4,6 +4,8 @@ import {createHash} from 'node:crypto';
 import {NEWS_INDEX_URL,NEWS_DISCOVERY_INDEXES,NEWS_SOURCES,sourceLanguage} from '../.build/src/iceo/news-sources.js';
 import {mergeNewsCandidates,newsAcquisitionOrder,NEWS_ACQUISITION_ROTATION_MS,NewsVerificationCache,discoverNews,discoverNewsWithDiagnostics,readPublisherNewsCandidates,readNewsArticleMetadata} from '../.build/src/iceo/news-discovery.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
+import {classifyNewsSubject} from '../.build/src/iceo/news-taxonomy.js';
+import {headlineDiscoveryPriority} from '../.build/src/iceo/editorial-categories.js';
 import {reconcile,fitPublicSnapshot} from '../.build/src/iceo/engine.js';
 import {validDailySnapshot} from '../.build/src/iceo/daily-cache.js';
 
@@ -388,7 +390,7 @@ test('full candidate planning reads each headline a bounded linear number of tim
  assert.ok(scheduled.every(row=>rows.includes(row)),'planning preserves exact input identities');
 });
 
-test('planning facts are recomputed for each observation and retain dynamic queue allocation',()=>{
+test('planning facts are recomputed when inputs change between observations',()=>{
  const rows=Array.from({length:20},(_,index)=>candidate(index)),featured=new Set();
  const first=newsAcquisitionOrder(rows,10,now,featured);
  assert.equal(first.length,10);
@@ -424,4 +426,26 @@ test('the full durable pool reaches original verification inside the unchanged a
  assert.equal(requests.length,60);
  assert.ok(firstOriginalMs!==null);
  t.diagnostic(JSON.stringify({kind:'controlled-full-pool-acquisition',pool:5000,requestBudget:60,deadlineMs:27000,firstOriginalMs:Math.round(firstOriginalMs),elapsedMs:Math.round(performance.now()-began),network:'mocked',productionRecovery:false}));
+});
+
+test('each publisher choice uses the category attempts already allocated in this cycle',()=>{
+ const make=(host,publisher,category,district)=>({
+  sourceUrl:'https://www.'+host+'/'+category+'/acquisition-'+district.toLowerCase(),
+  title:category==='technology'?'New artificial intelligence software launches for laptops in district '+district:'Hospitals discuss routine care in district '+district,
+  publisher,indexedAt:new Date(now).toISOString(),category,
+ });
+ const et=make('edweek.org','Education Week','technology','Alpha');
+ const eh=make('edweek.org','Education Week','health','Alpha');
+ const vt=make('theverge.com','The Verge','technology','Beta');
+ const vh=make('theverge.com','The Verge','health','Beta');
+ const rows=[et,eh,vt,vh];
+ assert.equal(Math.floor(now/NEWS_ACQUISITION_ROTATION_MS)%2,0);
+ for(const row of rows){
+  assert.equal(sourceLanguage(row.sourceUrl),'en');
+  assert.equal(classifyNewsSubject(row.title,row.sourceUrl)?.category,row.category==='technology'?'13000000':'07000000');
+  assert.equal(headlineDiscoveryPriority(row.title,row.category),row.category==='technology'?1:0);
+ }
+ const selected=newsAcquisitionOrder(rows,4,now);
+ assert.deepEqual(selected.map(row=>row.sourceUrl),[et.sourceUrl,vh.sourceUrl,eh.sourceUrl,vt.sourceUrl],
+  'the second publisher fills health after the first technology attempt, before the next category gap is chosen');
 });
