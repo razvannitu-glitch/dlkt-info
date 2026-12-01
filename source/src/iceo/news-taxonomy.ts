@@ -81,7 +81,7 @@ const SECTIONS:Readonly<Record<string,NewsCategoryId>>=Object.freeze({
  religion:'12000000',religie:'12000000',
  // Exact subject keyword observed on the bound original France24 Spanish article; place names alone never imply war.
  'guerra-en-ucrania':'16000000',
- science:'13000000',technology:'13000000',tech:'13000000','artificial-intelligence':'13000000','machine-learning':'13000000','deep-learning':'13000000','large-language-models':'13000000','inteligenta-artificiala':'13000000',software:'13000000',programming:'13000000','software-development':'13000000','web-development':'13000000',astronomy:'13000000',space:'13000000','science-and-technology':'13000000',stiinta:'13000000',tehnologie:'13000000',wissenschaft:'13000000',tecnologia:'13000000',
+ science:'13000000',technology:'13000000',tech:'13000000',software:'13000000',programming:'13000000','software-development':'13000000','web-development':'13000000',astronomy:'13000000',space:'13000000','science-and-technology':'13000000',stiinta:'13000000',tehnologie:'13000000',wissenschaft:'13000000',tecnologia:'13000000',
  society:'14000000',societate:'14000000',familie:'14000000',societe:'14000000',gesellschaft:'14000000',
  sport:'15000000',sports:'15000000',football:'15000000',soccer:'15000000',motorsport:'15000000',motogp:'15000000',deportes:'15000000',fotbal:'15000000',
  weather:'17000000',meteo:'17000000',
@@ -266,11 +266,15 @@ function publisherSubject(card:EvidenceInput):Readonly<{classification:NewsClass
  }));
   const sections=mapped(metadata.sections,true),keywords=mapped(metadata.keywords,false);
  const words=(value:string):string=>' '+fold(value).replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
- const narrativeWords=words(literalHeadline(card.title));
- // A bound technical keyword can corroborate its acronym only beside an explicit
- // technical object. Romanian "ai" alone and removed quotations supply no evidence.
- const conceptWords=narrativeWords.replace(/\bai(?= (?:models?|systems?|assistants?|chatbots?|tools?|agents?|software)\b)/gu,'artificial intelligence');
- const corroborated=mapped(metadata.keywords.filter(term=>narrativeWords.includes(words(term))||conceptWords.includes(words(term))),false);
+ const projected=literalHeadline(card.title),narrativeWords=words(projected);
+ // Expand an explicit technical acronym before punctuation folding, so removed
+ // quotation spans cannot join "AI" and "model" into new corroborating evidence.
+ const conceptWords=words(fold(projected).replace(/\bai(?=[\s-]+(?:models?|systems?|assistants?|chatbots?|tools?|agents?|software)\b)/gu,'artificial intelligence'));
+ const corroboratedTerms=metadata.keywords.filter(term=>narrativeWords.includes(words(term))||conceptWords.includes(words(term)));
+ const corroborated=mapped(corroboratedTerms,false);
+ // These concepts contribute only to headline/keyword agreement. They do not
+ // create a publisher-only category that could override a financial development.
+ if(corroboratedTerms.some(term=>/^(?:artificial intelligence|machine learning|deep learning|large language models?|inteligenta artificiala)$/u.test(fold(term))))corroborated.add('13000000');
  // A precise section takes precedence over broad keywords. Conflicting sections are not collapsed into one label.
  if(sections.size>1)return {classification:null,conflict:true,keywords:corroborated};
  const choices=sections.size?sections:keywords;

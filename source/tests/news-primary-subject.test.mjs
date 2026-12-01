@@ -422,6 +422,7 @@ test('public leadership selection describes politics while actual institutional 
   'UN job vacancies for interpreters and engineers',
   'The United Nations recruits staff for new jobs',
   'Candidates compete for a job at a software company',
+  'Engineers apply for jobs at a software company',
   'O institutie anunta posturi vacante pentru angajari',
  ];
  for(const api of apis){
@@ -454,11 +455,14 @@ test('AI concept corroboration uses bound technical metadata and explicit object
    'An AI model maker reports quarterly earnings',
    'Revenue rises at an artificial intelligence company',
    'A software company reports annual financial results',
-  ])assert.equal(api.newsCategory(bound(title)),'04000000',title);
+  ])for(const sections of [['Business'],[],['Technology']]){
+   assert.equal(api.newsCategory(bound(title,sections)),'04000000',title+' / '+JSON.stringify(sections));
+  }
   for(const title of [
    'Ai o veste noua despre companie',
    'Ai modelul formularului pentru inscriere',
    'A participant said “AI model”',
+   'AI “unrelated words” model becomes available',
   ]){
    const decision=api.explainEvidenceSubject(bound(title));
    assert.equal(decision.classification?.category,'04000000',title);
@@ -481,6 +485,8 @@ test('political leadership in quotations or fiction is not an independently repo
   for(const title of [
    'Candidates race for top UN job; workers strike over salary cuts',
    'Candidates race for top UN job and a company reports quarterly earnings',
+   'Candidates race for top UN job and a company reports revenue',
+   'Candidates race for top UN job and company profits rise',
   ]){
    assert.equal(api.explainEvidenceSubject(minimal(title)).state,'ambiguous',title);
    assert.equal(api.classifyEvidenceCard(minimal(title)),null,title);
