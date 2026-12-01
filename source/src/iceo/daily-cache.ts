@@ -147,13 +147,13 @@ export function dailySnapshotFailure(value:unknown,now:number):DailySnapshotFail
   if(!integer(value.duplicateCount))return 'snapshot-duplicate-count';
   if(!Array.isArray(value.sources)||value.sources.length===0||value.sources.length>100)return 'sources-shape';
   let rejected:DailySnapshotFailure|null=null;
-  if(!value.sources.every(source=>{rejected=sourceHealthFailure(source);return rejected===null;}))return rejected;
+  if(!value.sources.every(source=>{rejected=sourceHealthFailure(source);return rejected===null;}))return rejected??'source-shape';
   if(!Array.isArray(value.cards)||value.cards.length>5_000)return 'cards-shape';
   if(!value.cards.every(card=>{
     if(!object(card)||!CARD_REQUIRED.every(key=>Object.hasOwn(card,key))
       ||!Object.keys(card).every(key=>CARD_REQUIRED.includes(key)||CARD_OPTIONAL.includes(key))){rejected='card-shape';return false;}
     const reason=cardValidationFailure(card);rejected=reason===null?null:`card-${reason}`;return rejected===null;
-  }))return rejected;
+  }))return rejected??'card-shape';
   if(!Array.isArray(value.coverage)||!value.coverage.every(topic)||new Set(value.coverage).size!==value.coverage.length)return 'coverage';
   const sources=value.sources as SourceHealth[],cards=value.cards as EvidenceCard[];
   const sourceIds=new Set(sources.map(source=>source.id));

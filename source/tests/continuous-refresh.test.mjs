@@ -323,7 +323,7 @@ test('snapshot diagnostic names the first rejected contract predicate without co
     ['snapshot-duplicate-count',v=>{v.duplicateCount=0.1;}],['sources-shape',v=>{v.sources=[];}],
     ['source-shape',v=>{v.sources[0].privateKey='private-fixture';}],
     ['source-id',v=>{v.sources[0].id='x'.repeat(81);}],['source-label',v=>{v.sources[0].label=null;}],
-    ['source-publisher',v=>{v.sources[0].publisher=null;}],['source-topic',v=>{v.sources[0].topic='other';}],
+    ['source-publisher',v=>{v.sources[0].publisher=null;}],['source-topic',v=>{v.sources[0].topic='__invalid_topic__';}],
     ['source-state',v=>{v.sources[0].state='other';}],['source-checked-at',v=>{v.sources[0].checkedAt='bad';}],
     ['source-verified-at',v=>{v.sources[0].verifiedAt='bad';}],['source-count',v=>{v.sources[0].count=-1;}],
     ['source-rejected',v=>{v.sources[0].rejected=-1;}],['source-error',v=>{v.sources[0].error='x'.repeat(301);}],
@@ -350,7 +350,7 @@ test('snapshot diagnostic names the first rejected contract predicate without co
 test('card predicate diagnostic preserves optional fields, empty-string policy and boolean admission',()=>{
   const mutations=[
     ['credits',c=>{c.byline='Attributed author';}],['id',c=>{c.id='not-an-id';}],
-    ['identity',c=>{c.identity=null;}],['title',c=>{c.title='';}],['topic',c=>{c.topic='other';}],
+    ['identity',c=>{c.identity=null;}],['title',c=>{c.title='';}],['topic',c=>{c.topic='__invalid_topic__';}],
     ['kind',c=>{c.kind='other';}],['source-url',c=>{c.sourceUrl='javascript:private-fixture';}],
     ['date',c=>{c.date='bad';}],['observed-at',c=>{c.observedAt='bad';}],['date-label',c=>{c.dateLabel='other';}],
     ['publisher',c=>{c.publisher=null;}],['summary',c=>{c.summary='';}],['boundary',c=>{c.boundary=null;}],
@@ -436,4 +436,18 @@ test('upstream spoofed validation code and reason cannot produce a trusted rejec
   }finally{console.warn=old;}
   assert.deepEqual(records,[['DLKT_ICEO_REFRESH_PHASE_FAILED','collect','CONTINUOUS_SNAPSHOT_INVALID']]);
   assert.deepEqual(ledger.failures,['collector-unavailable']);assert.equal(ledger.publishes,0);
+});
+
+test('overridden collection predicates cannot turn rejection into a valid snapshot',()=>{
+  for(const [field,reason] of [['sources','source-shape'],['cards','card-shape']]){
+    for(const runCallbacks of [false,true]){
+      const value=snapshot();
+      Object.defineProperty(value[field],'every',{value(callback){
+        if(runCallbacks)Array.prototype.every.call(this,callback);
+        return false;
+      }});
+      assert.equal(dailySnapshotFailure(value,START),reason);
+      assert.equal(validDailySnapshot(value,START),false);
+    }
+  }
 });
