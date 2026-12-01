@@ -82,6 +82,12 @@ const LEGAL_EVENT=/\b(?:charged with|convicted|sentenced|class action lawsuit|la
  * instrument; a biography or an insured hazard does not establish a second event. */
 type Relation=Readonly<{category:NewsCategoryId;rule:string;pattern:RegExp}>;
 const RELATIONS:readonly Relation[]=[
+ {category:'11000000',rule:'public-leadership-contest',
+  pattern:/\b(?:races?|racing|runs?|running|campaigns?|campaigning|competes?|competing|vies?|vying)\s+(?:for|to become)\s+(?:(?:a|the|new|next)\s+){0,2}(?:top\s+(?:un|united nations|nato|eu)\s+(?:job|post)|(?:un|united nations|nato|eu)\s+top\s+(?:job|post)|(?:un|united nations|nato)\s+(?:secretary[- ]general|chief|leader)|prime minister|president of the european commission|mayor)\b/u},
+ {category:'11000000',rule:'public-office-selection',
+  pattern:/\b(?:appoints?|appointed|elects?|elected|nominates?|nominated|names?|named|chooses?|chosen)\s+(?:(?:a|the|new|next)\s+){0,2}(?:(?:un|united nations|nato)\s+(?:secretary[- ]general|chief|leader)|prime minister|president of the european commission|mayor)\b/u},
+ {category:'11000000',rule:'public-leadership-contest-ro',
+  pattern:/\b(?:candideaza|concureaza|intra in cursa)\s+pentru\s+(?:(?:postul|functia)\s+de\s+)?(?:secretar general al (?:onu|nato)|prim[- ]ministru|primar|presedinte al comisiei europene)\b/u},
  {category:'12000000',rule:'religious-status-change',
   pattern:/\b(?:(?:deveni|devine|devenit)\s+(?:(?:primul|prima|un|o|noua|noul)\s+)?sfant(?:a)?|(?:become|becomes|became|becoming)\s+(?:(?:a|the|first|new|next|youngest|gen z)\s+){1,3}saint)\b/u},
  {category:'12000000',rule:'religious-recognition-procedure',
