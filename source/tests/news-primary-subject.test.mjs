@@ -470,6 +470,15 @@ test('AI concept corroboration uses bound technical metadata and explicit object
    assert.equal(decision.classification?.category,'04000000',title);
    assert.equal(decision.reason,'publisher-metadata',title);
   }
+  for(const [title,keyword] of [
+   ['Software discusses artificial “unrelated words” intelligence','artificial intelligence'],
+   ['Software discusses machine “unrelated words” learning','machine learning'],
+   ['Software discusses artificial. Intelligence is another topic','artificial intelligence'],
+  ]){
+   const decision=api.explainEvidenceSubject(bound(title,['Business'],[keyword]));
+   assert.equal(decision.classification?.category,'04000000',title);
+   assert.equal(decision.reason,'publisher-metadata',title);
+  }
   const unrelated=bound('A new announcement',[],['artificial intelligence']);
   unrelated.articleSubject.articleUrl=url+'-different';
   assert.equal(api.classifyEvidenceCard(unrelated),null,'unbound tags cannot supply a subject');

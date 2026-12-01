@@ -266,11 +266,14 @@ function publisherSubject(card:EvidenceInput):Readonly<{classification:NewsClass
  }));
   const sections=mapped(metadata.sections,true),keywords=mapped(metadata.keywords,false);
  const words=(value:string):string=>' '+fold(value).replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
- const projected=literalHeadline(card.title),narrativeWords=words(projected);
- // Expand an explicit technical acronym before punctuation folding, so removed
- // quotation spans cannot join "AI" and "model" into new corroborating evidence.
- const conceptWords=words(fold(projected).replace(/\bai(?=[\s-]+(?:models?|systems?|assistants?|chatbots?|tools?|agents?|software)\b)/gu,'artificial intelligence'));
- const corroboratedTerms=metadata.keywords.filter(term=>narrativeWords.includes(words(term))||conceptWords.includes(words(term)));
+ // Each contiguous narrative segment supplies its own corroborating words.
+ // Sentence boundaries and the quotation-removal sentinel must not join terms.
+ const narrativeSegments=literalHeadline(card.title).split(/[.!?;]+/u);
+ const corroborationWords=narrativeSegments.flatMap(segment=>[
+  words(segment),
+  words(fold(segment).replace(/\bai(?=[\s-]+(?:models?|systems?|assistants?|chatbots?|tools?|agents?|software)\b)/gu,'artificial intelligence')),
+ ]);
+ const corroboratedTerms=metadata.keywords.filter(term=>corroborationWords.some(segment=>segment.includes(words(term))));
  const corroborated=mapped(corroboratedTerms,false);
  // These concepts contribute only to headline/keyword agreement. They do not
  // create a publisher-only category that could override a financial development.

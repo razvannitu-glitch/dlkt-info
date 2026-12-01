@@ -7,6 +7,7 @@ import {publicEditorialCollection,type EditorialCollection} from './editorial-en
 import {createNewsCorpusStore,type NewsCorpusStore} from './news-corpus-store.js';
 import {PUBLIC_EDITORIAL_CATEGORIES,EDITORIAL_CATEGORIES_VERSION,type PublicEditorialCategory} from './editorial-categories.js';
 import {NEWS_DISCOVERY_INDEXES} from './news-sources.js';
+import {NEWS_DIAGNOSTIC_REASONS,validNewsDiagnostics} from './news-diagnostics.js';
 import { ICEO_SOURCES } from './registry.js';
 import { safeLink } from './source-links.js';
 import { PUBLIC_TOPICS } from './topics.js';
@@ -36,6 +37,24 @@ export function safeRefreshFailureCode(error:unknown):string {
   return typeof candidate==='string'&&SAFE_FAILURE_CODES.has(candidate)?candidate:'UNCLASSIFIED';
 }
 
+
+
+/** A rejected cycle cannot stage its diagnostics. Preserve only validated totals
+ * and closed reason counts here; never emit publisher/index identities or records. */
+function logRejectedAcquisition(value:unknown,now:number):void {
+  if(!validNewsDiagnostics(value,now))return;
+  const reasons=NEWS_DIAGNOSTIC_REASONS.map(code=>({code,count:value.groups.reduce((sum,group)=>
+    sum+(group.reasons.find(entry=>entry.code===code)?.count??0),0)})).filter(entry=>entry.count>0);
+  const indexes={
+    attempted:value.indexes.filter(index=>index.attempted).length,
+    verified:value.indexes.filter(index=>index.state==='verified').length,
+    unavailable:value.indexes.filter(index=>index.state==='unavailable').length,
+    deferred:value.indexes.filter(index=>index.state==='deferred').length,
+  };
+  console.warn('DLKT_ICEO_ACQUISITION_REJECTED',JSON.stringify({
+    version:'iceo-rejected-acquisition-1',counts:{...value.totals},reasons,indexes,issues:[...value.issues],
+  }));
+}
 
 /** Public source metadata only. This interface never accepts account or request data. */
 export interface DailyCacheStore {
@@ -364,7 +383,13 @@ export class ContinuousSnapshotService {
         else if(Date.parse(snapshot.generatedAt)>this.clock()+5_000)rejectedSnapshot='generated-in-future';
         else if(!snapshot.sources.some(source=>(source.state==='verified'||source.state==='partial')&&source.verifiedAt!==null&&Date.parse(source.verifiedAt)>=started-5_000))rejectedSnapshot='no-fresh-source';
       }
-      if(rejectedSnapshot!==null)throw new Error('CONTINUOUS_SNAPSHOT_INVALID');
+      if(rejectedSnapshot!==null){
+        if(rejectedSnapshot==='no-fresh-source'&&collection?.diagnostics){
+          try{logRejectedAcquisition(collection.diagnostics,this.clock());}
+          catch{/* Observability must not change the existing rejection or publication boundary. */}
+        }
+        throw new Error('CONTINUOUS_SNAPSHOT_INVALID');
+      }
       const snapshotDigest=publicSnapshotDigest(snapshot);failure='publish-unavailable';
       if(collection&&!this.corpusStore)throw new Error('CONTINUOUS_CORPUS_NOT_CONFIGURED');
       phase='corpus-stage';
