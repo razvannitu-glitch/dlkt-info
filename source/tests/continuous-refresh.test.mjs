@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createHash} from 'node:crypto';
-import {ContinuousSnapshotService,validDailySnapshot,CONTINUOUS_PUBLIC_CACHE_MS,safeRefreshFailureCode} from '../.build/src/iceo/daily-cache.js';
+import {ContinuousSnapshotService,validDailySnapshot,dailySnapshotFailure,CONTINUOUS_PUBLIC_CACHE_MS,safeRefreshFailureCode} from '../.build/src/iceo/daily-cache.js';
 import {createRefreshLedger,publicSnapshotDigest,CONTINUOUS_REFRESH_INTERVAL_MS,validRefreshTrigger} from '../.build/src/iceo/refresh-ledger.js';
 import {handleIceoRefresh,refreshRequestTrigger} from '../.build/api/iceo-refresh.js';
 import {handleIceo} from '../.build/api/iceo.js';
+import {cardValidationFailure,validCard} from '../.build/src/iceo/card-validation.js';
 import {IceoEngine} from '../.build/src/iceo/engine.js';
 import {ICEO_SOURCES} from '../.build/src/iceo/registry.js';
 
@@ -309,4 +310,144 @@ test('cached public data fails closed once source freshness expires',async()=>{
   ledger.now=START+3_600_000;
   await assert.rejects(service.snapshot(),/CONTINUOUS_SNAPSHOT_UNAVAILABLE/);
   assert.equal(ledger.reads,2,'expired data is not resurrected from the runtime cache');
+});
+
+test('snapshot diagnostic names the first rejected contract predicate without copying input',()=>{
+  const cases=[
+    ['snapshot-shape',v=>{v.privatePayload='private-fixture';}],
+    ['snapshot-version',v=>{v.version='bad';}],['snapshot-product',v=>{v.product='other';}],
+    ['snapshot-product-version',v=>{v.productVersion='x'.repeat(41);}],['snapshot-mode',v=>{v.mode='other';}],
+    ['snapshot-generated-at',v=>{v.generatedAt='not-a-date';}],['snapshot-future',v=>{v.generatedAt=iso(START+300_001);}],
+    ['snapshot-expired',v=>{v.generatedAt=iso(START-3_600_000);}],['snapshot-state',v=>{v.state='other';}],
+    ['snapshot-flags',v=>{v.accountPersistence=true;}],['snapshot-conflict-count',v=>{v.conflictCount=-1;}],
+    ['snapshot-duplicate-count',v=>{v.duplicateCount=0.1;}],['sources-shape',v=>{v.sources=[];}],
+    ['source-shape',v=>{v.sources[0].privateKey='private-fixture';}],
+    ['source-id',v=>{v.sources[0].id='x'.repeat(81);}],['source-label',v=>{v.sources[0].label=null;}],
+    ['source-publisher',v=>{v.sources[0].publisher=null;}],['source-topic',v=>{v.sources[0].topic='__invalid_topic__';}],
+    ['source-state',v=>{v.sources[0].state='other';}],['source-checked-at',v=>{v.sources[0].checkedAt='bad';}],
+    ['source-verified-at',v=>{v.sources[0].verifiedAt='bad';}],['source-count',v=>{v.sources[0].count=-1;}],
+    ['source-rejected',v=>{v.sources[0].rejected=-1;}],['source-error',v=>{v.sources[0].error='x'.repeat(301);}],
+    ['source-retry-at',v=>{v.sources[0].retryAt='bad';}],['source-scope',v=>{v.sources[0].scope='x'.repeat(4001);}],
+    ['source-terms-url',v=>{v.sources[0].termsUrl='javascript:private-fixture';}],['source-windowed',v=>{v.sources[0].windowed=false;}],
+    ['cards-shape',v=>{v.cards=null;}],['card-shape',v=>{v.cards[0].privatePayload='private-fixture';}],
+    ['card-title',v=>{v.cards[0].title='';}],['coverage',v=>{v.coverage=['science','science'];}],
+    ['duplicate-source-id',v=>{v.sources.push(clone(v.sources[0]));}],
+    ['duplicate-card-id',v=>{v.cards.push(clone(v.cards[0]));}],
+    ['card-source-reference',v=>{v.cards[0].sourceIds=['unknown'];}],
+    ['snapshot-bytes',v=>{v.cards=Array.from({length:300},(_,i)=>({...v.cards[0],id:i.toString(16).padStart(24,'0'),title:'x'.repeat(4000)}));}],
+    ['snapshot-serialization',v=>{Object.defineProperty(v,'toJSON',{value(){throw Error('private-fixture');}});}],
+  ];
+  for(const [expected,mutate] of cases){
+    const value=snapshot();mutate(value);
+    assert.equal(dailySnapshotFailure(value,START),expected,expected);
+    assert.equal(validDailySnapshot(value,START),false,expected);
+  }
+  assert.equal(dailySnapshotFailure(null,START),'snapshot-shape');
+  assert.equal(dailySnapshotFailure(snapshot(),NaN),'snapshot-clock');
+  assert.equal(dailySnapshotFailure(snapshot(),START),null);
+});
+
+test('card predicate diagnostic preserves optional fields, empty-string policy and boolean admission',()=>{
+  const mutations=[
+    ['credits',c=>{c.byline='Attributed author';}],['id',c=>{c.id='not-an-id';}],
+    ['identity',c=>{c.identity=null;}],['title',c=>{c.title='';}],['topic',c=>{c.topic='__invalid_topic__';}],
+    ['kind',c=>{c.kind='other';}],['source-url',c=>{c.sourceUrl='javascript:private-fixture';}],
+    ['date',c=>{c.date='bad';}],['observed-at',c=>{c.observedAt='bad';}],['date-label',c=>{c.dateLabel='other';}],
+    ['publisher',c=>{c.publisher=null;}],['summary',c=>{c.summary='';}],['boundary',c=>{c.boundary=null;}],
+    ['attribution',c=>{c.attribution=null;}],['source-ids',c=>{c.sourceIds=[null];}],
+    ['context',c=>{c.context={privatePayload:'private-fixture'};}],
+    ['article-subject',c=>{c.articleSubject={privatePayload:'private-fixture'};}],
+    ['source-state',c=>{c.sourceState='other';}],['content-hash',c=>{c.contentHash='bad';}],
+    ['version',c=>{c.version=1;}],['deadline',c=>{c.deadline='bad';}],
+  ];
+  assert.equal(cardValidationFailure(null),'object');
+  for(const [expected,mutate] of mutations){
+    const card=snapshot().cards[0];mutate(card);
+    assert.equal(cardValidationFailure(card),expected,expected);assert.equal(validCard(card),false,expected);
+    const value=snapshot();value.cards[0]=card;assert.equal(dailySnapshotFailure(value,START),'card-'+expected);
+  }
+  const card=snapshot().cards[0];
+  Object.assign(card,{identity:'',publisher:'',boundary:'',attribution:'',sourceIds:[],version:''});
+  assert.equal(cardValidationFailure(card),null);assert.equal(validCard(card),true);
+  const value=snapshot();value.cards[0]=card;assert.equal(dailySnapshotFailure(value,START),'card-source-reference');
+});
+
+test('snapshot structural boundaries and unchanged broad-state admission stay exact',()=>{
+  for(const offset of [-3_599_999,300_000]){
+    const value=snapshot();value.generatedAt=iso(START+offset);
+    assert.equal(dailySnapshotFailure(value,START),null);
+  }
+  for(const state of ['ready','partial','unavailable']){
+    const value=snapshot();value.state=state;
+    assert.equal(validDailySnapshot(value,START),true,'outer refresh owns unavailable rejection');
+  }
+  const value=snapshot();value.coverage=[];value.sources[0].count=99;value.cards=[];
+  assert.equal(validDailySnapshot(value,START),true,'diagnostic adds no count or coverage policy');
+});
+
+test('rejected refresh logs only trusted reason, keeps clock short-circuiting, and never stages or publishes',async()=>{
+  const cases=[
+    ['snapshot-shape',v=>{v.privatePayload='private-fixture';},4],
+    ['unavailable',v=>{v.state='unavailable';},4],
+    ['generated-before-run',v=>{v.generatedAt=iso(START-5001);},4],
+    ['generated-in-future',v=>{v.generatedAt=iso(START+5001);},5],
+    ['no-fresh-source',v=>{v.sources[0].verifiedAt=iso(START-5001);},5],
+  ];
+  for(const [reason,mutate,expectedClockReads] of cases){
+    const ledger=new Ledger(),value=snapshot(),records=[],old=console.warn;mutate(value);
+    let clocks=0,stages=0;
+    const corpusStore={async stage(){stages++;throw Error('must not stage');},async read(){throw Error('must not read corpus');}};
+    console.warn=(...args)=>{records.push(args);};
+    try{
+      const service=new ContinuousSnapshotService(ledger,async()=>({snapshot:value,corpus:{},diagnostics:undefined}),null,()=>{clocks++;return START;},45_000,corpusStore);
+      await assert.rejects(service.refresh(),{message:'CONTINUOUS_SNAPSHOT_INVALID'});
+    }finally{console.warn=old;}
+    assert.equal(clocks,expectedClockReads,reason);assert.equal(stages,0);assert.equal(ledger.publishes,0);
+    assert.deepEqual(ledger.failures,['invalid-snapshot']);
+    assert.deepEqual(records,[
+      ['DLKT_ICEO_REFRESH_PHASE_FAILED','snapshot-validate','CONTINUOUS_SNAPSHOT_INVALID'],
+      ['DLKT_ICEO_SNAPSHOT_REJECTED',reason],
+    ]);
+    assert.equal(JSON.stringify(records).includes('private-fixture'),false);
+  }
+});
+
+test('refresh accepts exact five-second boundaries without a diagnostic or timestamp rewrite',async()=>{
+  for(const offset of [-5000,5000]){
+    const ledger=new Ledger(),value=snapshot(),records=[],old=console.warn;
+    value.generatedAt=iso(START+offset);value.sources[0].verifiedAt=iso(START-5000);
+    console.warn=(...args)=>{records.push(args);};
+    try{
+      const receipt=await new ContinuousSnapshotService(ledger,async()=>value,null,()=>START).refresh();
+      assert.equal(receipt.state,'published');
+    }finally{console.warn=old;}
+    assert.equal(ledger.publishes,1);assert.deepEqual(ledger.failures,[]);assert.deepEqual(records,[]);
+    assert.equal(ledger.envelope.snapshot.generatedAt,value.generatedAt);
+    assert.equal(ledger.envelope.snapshot.sources[0].verifiedAt,iso(START-5000));
+  }
+});
+
+test('upstream spoofed validation code and reason cannot produce a trusted rejection diagnostic',async()=>{
+  const ledger=new Ledger(),records=[],old=console.warn;
+  const forged=Object.assign(new Error('private-fixture'),{code:'CONTINUOUS_SNAPSHOT_INVALID',reason:'source-scope',rejectedSnapshot:'private-fixture'});
+  console.warn=(...args)=>{records.push(args);};
+  try{
+    await assert.rejects(new ContinuousSnapshotService(ledger,async()=>{throw forged;},null,()=>START).refresh(),error=>error===forged);
+  }finally{console.warn=old;}
+  assert.deepEqual(records,[['DLKT_ICEO_REFRESH_PHASE_FAILED','collect','CONTINUOUS_SNAPSHOT_INVALID']]);
+  assert.deepEqual(ledger.failures,['collector-unavailable']);assert.equal(ledger.publishes,0);
+});
+
+test('overridden collection predicates cannot turn rejection into a valid snapshot',()=>{
+  for(const [field,reason] of [['sources','source-shape'],['cards','card-shape']]){
+    for(const runCallbacks of [false,true]){
+      const value=snapshot();
+      Object.defineProperty(value[field],'every',{value(callback){
+        if(runCallbacks)Array.prototype.every.call(this,callback);
+        return false;
+      }});
+      assert.equal(dailySnapshotFailure(value,START),reason);
+      assert.equal(validDailySnapshot(value,START),false);
+    }
+  }
 });

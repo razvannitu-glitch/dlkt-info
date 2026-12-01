@@ -14,17 +14,55 @@ export function cardContent(card) {
 function object(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
 function string(value, max = 4000) { return typeof value === 'string' && value.length <= max; }
 function stamp(value) { return string(value, 100) && Number.isFinite(Date.parse(value)); }
+export function cardValidationFailure(value) {
+    if (!object(value))
+        return 'object';
+    if (!validCredits(value))
+        return 'credits';
+    if (!string(value.id, 24) || !/^[a-f0-9]{24}$/u.test(value.id))
+        return 'id';
+    if (!string(value.identity, 3000))
+        return 'identity';
+    if (!string(value.title) || value.title.length === 0)
+        return 'title';
+    if (!TOPICS.includes(value.topic))
+        return 'topic';
+    if (!['publication', 'legal-document', 'software-release', 'procurement-notice'].includes(String(value.kind)))
+        return 'kind';
+    if (safeLink(value.sourceUrl) === null)
+        return 'source-url';
+    if (!stamp(value.date))
+        return 'date';
+    if (!stamp(value.observedAt))
+        return 'observed-at';
+    if (!['Published', 'Document date', 'Updated'].includes(String(value.dateLabel)))
+        return 'date-label';
+    if (!string(value.publisher, 300))
+        return 'publisher';
+    if (value.summary !== undefined && (!string(value.summary, 1000) || value.summary.length === 0))
+        return 'summary';
+    if (!string(value.boundary))
+        return 'boundary';
+    if (!string(value.attribution))
+        return 'attribution';
+    if (!Array.isArray(value.sourceIds) || !value.sourceIds.every(id => string(id, 80)))
+        return 'source-ids';
+    if (value.context !== undefined && !validContextForCard(value.context, value.sourceIds))
+        return 'context';
+    if (value.articleSubject !== undefined && (value.kind !== 'publication' || !validArticleSubject(value.articleSubject, value.sourceUrl)))
+        return 'article-subject';
+    if (!['verified', 'partial', 'stale'].includes(String(value.sourceState)))
+        return 'source-state';
+    if (!string(value.contentHash, 64) || !/^[a-f0-9]{64}$/u.test(value.contentHash))
+        return 'content-hash';
+    if (value.version !== null && !string(value.version, 100))
+        return 'version';
+    if (value.deadline !== null && !stamp(value.deadline))
+        return 'deadline';
+    return null;
+}
 export function validCard(value) {
-    return object(value) && validCredits(value) && string(value.id, 24) && /^[a-f0-9]{24}$/u.test(value.id) && string(value.identity, 3000)
-        && string(value.title) && value.title.length > 0 && TOPICS.includes(value.topic)
-        && ['publication', 'legal-document', 'software-release', 'procurement-notice'].includes(String(value.kind))
-        && safeLink(value.sourceUrl) !== null && stamp(value.date) && stamp(value.observedAt)
-        && ['Published', 'Document date', 'Updated'].includes(String(value.dateLabel)) && string(value.publisher, 300)
-        && (value.summary === undefined || string(value.summary, 1000) && value.summary.length > 0) && string(value.boundary) && string(value.attribution) && Array.isArray(value.sourceIds) && value.sourceIds.every(id => string(id, 80))
-        && (value.context === undefined || validContextForCard(value.context, value.sourceIds))
-        && (value.articleSubject === undefined || value.kind === 'publication' && validArticleSubject(value.articleSubject, value.sourceUrl))
-        && ['verified', 'partial', 'stale'].includes(String(value.sourceState)) && string(value.contentHash, 64) && /^[a-f0-9]{64}$/u.test(value.contentHash)
-        && (value.version === null || string(value.version, 100)) && (value.deadline === null || stamp(value.deadline));
+    return cardValidationFailure(value) === null;
 }
 export function copyCard(card) {
     if (!validCard(card))
