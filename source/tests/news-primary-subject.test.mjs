@@ -447,8 +447,8 @@ test('AI concept corroboration uses bound technical metadata and explicit object
    'The AI assistant gains a new capability',
    'New AI tools are available to developers',
    'An artificial intelligence system gains new capabilities',
-   'Software introduces artificial-intelligence tools',
-   'Software introduces a new AI-model',
+   'Software discusses artificial-intelligence tools',
+   'Software discusses a new AI-model',
   ]){
    const record=bound(title),before=JSON.stringify(record),decision=api.explainEvidenceSubject(record);
    assert.equal(decision.classification?.category,'13000000',title);
@@ -488,6 +488,26 @@ test('AI concept corroboration uses bound technical metadata and explicit object
    ["Software discusses artificial। Intelligence is another topic",'artificial intelligence'],
    ["Software discusses artificial, intelligence is another topic",'artificial intelligence'],
    ["Software discusses artificial: intelligence is another topic",'artificial intelligence'],
+  ]){
+   const decision=api.explainEvidenceSubject(bound(title,['Business'],[keyword]));
+   assert.equal(decision.classification?.category,'04000000',title);
+   assert.equal(decision.reason,'publisher-metadata',title);
+  }
+  for(const keyword of ['science, technology','science; technology','science | technology']){
+   const decision=api.explainEvidenceSubject(bound('Software discusses science, technology and research',['Business'],[keyword]));
+   assert.equal(decision.classification?.category,'13000000',keyword);
+   assert.equal(decision.reason,'corroborated-subject',keyword);
+  }
+  const canonical=api.explainEvidenceSubject(bound(
+   'Hollywood discusses arts, culture, entertainment and media',
+   ['Business'],['arts, culture, entertainment and media'],
+  ));
+  assert.equal(canonical.classification?.category,'01000000');
+  assert.equal(canonical.reason,'corroborated-subject','complete canonical labels keep their original mapping');
+  for(const [title,keyword] of [
+   ['Software discusses science','science, technology'],
+   ['Software discusses science; someone says “technology”','science, technology'],
+   ['Software discusses artificial, intelligence is another topic','artificial, intelligence'],
   ]){
    const decision=api.explainEvidenceSubject(bound(title,['Business'],[keyword]));
    assert.equal(decision.classification?.category,'04000000',title);
