@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { getCache } from '@vercel/functions';
-import { validCard } from './card-validation.js';
+import { cardValidationFailure, type CardValidationFailure } from './card-validation.js';
 import { DAILY_EDITION_POLICY, selectContextualToday } from './contextual-today.js';
 import type { EvidenceCard, IceoSnapshot, SourceHealth, Topic } from './contracts.js';
 import {publicEditorialCollection,type EditorialCollection} from './editorial-engine.js';
@@ -101,39 +101,72 @@ const CARD_REQUIRED = ['id', 'identity', 'title', 'topic', 'kind', 'sourceUrl', 
 const CARD_OPTIONAL = ['summary', 'byline', 'licenseUrl', 'context', 'articleSubject'];
 const SNAPSHOT_KEYS = ['version', 'product', 'productVersion', 'mode', 'generatedAt', 'state', 'sources', 'cards', 'conflictCount', 'duplicateCount', 'deltaAvailable', 'scheduledDelivery', 'accountPersistence', 'coverage'];
 
-function validHealth(value: unknown): value is SourceHealth {
-  return object(value) && exactKeys(value, HEALTH_KEYS)
-    && text(value.id, 80) && text(value.label, 300) && text(value.publisher, 300) && topic(value.topic)
-    && ['verified', 'partial', 'stale', 'unavailable'].includes(String(value.state))
-    && stamp(value.checkedAt) && (value.verifiedAt === null || stamp(value.verifiedAt))
-    && integer(value.count) && integer(value.rejected)
-    && (value.error === null || text(value.error, 300)) && (value.retryAt === null || stamp(value.retryAt))
-    && text(value.scope) && safeLink(value.termsUrl) !== null && value.windowed === true;
+type SourceHealthFailure='source-shape'|'source-id'|'source-label'|'source-publisher'|'source-topic'
+  |'source-state'|'source-checked-at'|'source-verified-at'|'source-count'|'source-rejected'
+  |'source-error'|'source-retry-at'|'source-scope'|'source-terms-url'|'source-windowed';
+export type DailySnapshotFailure='snapshot-clock'|'snapshot-shape'|'snapshot-version'|'snapshot-product'
+  |'snapshot-product-version'|'snapshot-mode'|'snapshot-generated-at'|'snapshot-future'|'snapshot-expired'
+  |'snapshot-state'|'snapshot-flags'|'snapshot-conflict-count'|'snapshot-duplicate-count'|'sources-shape'
+  |SourceHealthFailure|'cards-shape'|'card-shape'|`card-${CardValidationFailure}`|'coverage'
+  |'duplicate-source-id'|'duplicate-card-id'|'card-source-reference'|'snapshot-bytes'|'snapshot-serialization';
+type ContinuousSnapshotFailure=DailySnapshotFailure|'unavailable'|'generated-before-run'|'generated-in-future'|'no-fresh-source';
+
+function sourceHealthFailure(value:unknown):SourceHealthFailure|null {
+  if(!object(value)||!exactKeys(value,HEALTH_KEYS))return 'source-shape';
+  if(!text(value.id,80))return 'source-id';
+  if(!text(value.label,300))return 'source-label';
+  if(!text(value.publisher,300))return 'source-publisher';
+  if(!topic(value.topic))return 'source-topic';
+  if(!['verified','partial','stale','unavailable'].includes(String(value.state)))return 'source-state';
+  if(!stamp(value.checkedAt))return 'source-checked-at';
+  if(value.verifiedAt!==null&&!stamp(value.verifiedAt))return 'source-verified-at';
+  if(!integer(value.count))return 'source-count';
+  if(!integer(value.rejected))return 'source-rejected';
+  if(value.error!==null&&!text(value.error,300))return 'source-error';
+  if(value.retryAt!==null&&!stamp(value.retryAt))return 'source-retry-at';
+  if(!text(value.scope))return 'source-scope';
+  if(safeLink(value.termsUrl)===null)return 'source-terms-url';
+  if(value.windowed!==true)return 'source-windowed';
+  return null;
 }
 
-function publicCard(value: unknown): value is EvidenceCard {
-  return object(value) && CARD_REQUIRED.every(key => Object.hasOwn(value, key))
-    && Object.keys(value).every(key => CARD_REQUIRED.includes(key) || CARD_OPTIONAL.includes(key))
-    && validCard(value);
+/** One validator owns both admission and bounded diagnostics. Unknown keys never enter its result. */
+export function dailySnapshotFailure(value:unknown,now:number):DailySnapshotFailure|null {
+  if(!Number.isFinite(now))return 'snapshot-clock';
+  if(!object(value)||!exactKeys(value,SNAPSHOT_KEYS))return 'snapshot-shape';
+  if(value.version!=='iceo-primary-mesh-1')return 'snapshot-version';
+  if(value.product!=='dlkt-info')return 'snapshot-product';
+  if(!text(value.productVersion,40))return 'snapshot-product-version';
+  if(!['current-official-records','current-source-records'].includes(String(value.mode)))return 'snapshot-mode';
+  if(!stamp(value.generatedAt))return 'snapshot-generated-at';
+  if(Date.parse(value.generatedAt)>now+300_000)return 'snapshot-future';
+  if(now-Date.parse(value.generatedAt)>=3_600_000)return 'snapshot-expired';
+  if(!['ready','partial','unavailable'].includes(String(value.state)))return 'snapshot-state';
+  if(value.deltaAvailable!==false||value.scheduledDelivery!==false||value.accountPersistence!==false)return 'snapshot-flags';
+  if(!integer(value.conflictCount))return 'snapshot-conflict-count';
+  if(!integer(value.duplicateCount))return 'snapshot-duplicate-count';
+  if(!Array.isArray(value.sources)||value.sources.length===0||value.sources.length>100)return 'sources-shape';
+  let rejected:DailySnapshotFailure|null=null;
+  if(!value.sources.every(source=>{rejected=sourceHealthFailure(source);return rejected===null;}))return rejected;
+  if(!Array.isArray(value.cards)||value.cards.length>5_000)return 'cards-shape';
+  if(!value.cards.every(card=>{
+    if(!object(card)||!CARD_REQUIRED.every(key=>Object.hasOwn(card,key))
+      ||!Object.keys(card).every(key=>CARD_REQUIRED.includes(key)||CARD_OPTIONAL.includes(key))){rejected='card-shape';return false;}
+    const reason=cardValidationFailure(card);rejected=reason===null?null:`card-${reason}`;return rejected===null;
+  }))return rejected;
+  if(!Array.isArray(value.coverage)||!value.coverage.every(topic)||new Set(value.coverage).size!==value.coverage.length)return 'coverage';
+  const sources=value.sources as SourceHealth[],cards=value.cards as EvidenceCard[];
+  const sourceIds=new Set(sources.map(source=>source.id));
+  if(sourceIds.size!==sources.length)return 'duplicate-source-id';
+  if(new Set(cards.map(card=>card.id)).size!==cards.length)return 'duplicate-card-id';
+  if(cards.some(card=>card.sourceIds.length===0||card.sourceIds.some(id=>!sourceIds.has(id))))return 'card-source-reference';
+  try{return Buffer.byteLength(JSON.stringify(value),'utf8')<=MAX_BYTES?null:'snapshot-bytes';}
+  catch{return 'snapshot-serialization';}
 }
 
 /** Reject unknown fields before a shared cache can become a public data surface. */
-export function validDailySnapshot(value: unknown, now: number): value is IceoSnapshot {
-  if (!Number.isFinite(now) || !object(value) || !exactKeys(value, SNAPSHOT_KEYS)
-    || value.version !== 'iceo-primary-mesh-1' || value.product !== 'dlkt-info'
-    || !text(value.productVersion, 40) || !['current-official-records','current-source-records'].includes(String(value.mode))
-    || !stamp(value.generatedAt) || Date.parse(value.generatedAt) > now + 300_000
-    || now - Date.parse(value.generatedAt) >= 3_600_000
-    || !['ready', 'partial', 'unavailable'].includes(String(value.state))
-    || value.deltaAvailable !== false || value.scheduledDelivery !== false || value.accountPersistence !== false
-    || !integer(value.conflictCount) || !integer(value.duplicateCount)
-    || !Array.isArray(value.sources) || value.sources.length === 0 || value.sources.length > 100 || !value.sources.every(validHealth)
-    || !Array.isArray(value.cards) || value.cards.length > 5_000 || !value.cards.every(publicCard)
-    || !Array.isArray(value.coverage) || !value.coverage.every(topic) || new Set(value.coverage).size !== value.coverage.length) return false;
-  const sourceIds = new Set(value.sources.map(source => source.id));
-  if (sourceIds.size !== value.sources.length || new Set(value.cards.map(card => card.id)).size !== value.cards.length
-    || value.cards.some(card => card.sourceIds.length === 0 || card.sourceIds.some(id => !sourceIds.has(id)))) return false;
-  try { return Buffer.byteLength(JSON.stringify(value), 'utf8') <= MAX_BYTES; } catch { return false; }
+export function validDailySnapshot(value:unknown,now:number):value is IceoSnapshot {
+  return dailySnapshotFailure(value,now)===null;
 }
 
 const slotStamp = (slot: number): string => new Date(slot * DAILY_CACHE_SLOT_MS).toISOString();
@@ -310,6 +343,7 @@ export class ContinuousSnapshotService {
     const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
     let failure:RefreshFailure='collector-unavailable';
     let phase:ContinuousRefreshPhase='collect';
+    let rejectedSnapshot:ContinuousSnapshotFailure|null=null;
     try{
       if(!Number.isFinite(expires)||expires<=started)throw new Error('CONTINUOUS_LEASE_EXPIRED');
       const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{failure='timeout';const error=new Error('CONTINUOUS_REFRESH_TIMEOUT');reject(error);controller.abort(error);},Math.max(1,Math.min(this.deadlineMs,expires-started-3_000)));});
@@ -323,9 +357,14 @@ export class ContinuousSnapshotService {
       phase='snapshot-validate';
       const collection='snapshot' in collected?collected:null,snapshot=collection?collection.snapshot:collected as IceoSnapshot;
       failure='invalid-snapshot';
-      if(!validDailySnapshot(snapshot,this.clock())||snapshot.state==='unavailable'
-        ||Date.parse(snapshot.generatedAt)<started-5_000||Date.parse(snapshot.generatedAt)>this.clock()+5_000
-        ||!snapshot.sources.some(source=>(source.state==='verified'||source.state==='partial')&&source.verifiedAt!==null&&Date.parse(source.verifiedAt)>=started-5_000))throw new Error('CONTINUOUS_SNAPSHOT_INVALID');
+      rejectedSnapshot=dailySnapshotFailure(snapshot,this.clock());
+      if(rejectedSnapshot===null){
+        if(snapshot.state==='unavailable')rejectedSnapshot='unavailable';
+        else if(Date.parse(snapshot.generatedAt)<started-5_000)rejectedSnapshot='generated-before-run';
+        else if(Date.parse(snapshot.generatedAt)>this.clock()+5_000)rejectedSnapshot='generated-in-future';
+        else if(!snapshot.sources.some(source=>(source.state==='verified'||source.state==='partial')&&source.verifiedAt!==null&&Date.parse(source.verifiedAt)>=started-5_000))rejectedSnapshot='no-fresh-source';
+      }
+      if(rejectedSnapshot!==null)throw new Error('CONTINUOUS_SNAPSHOT_INVALID');
       const snapshotDigest=publicSnapshotDigest(snapshot);failure='publish-unavailable';
       if(collection&&!this.corpusStore)throw new Error('CONTINUOUS_CORPUS_NOT_CONFIGURED');
       phase='corpus-stage';
@@ -366,6 +405,8 @@ export class ContinuousSnapshotService {
     }catch(error){
       // Phase and bounded code only. No source URLs, data, credentials or stack traces.
       console.warn('DLKT_ICEO_REFRESH_PHASE_FAILED',phase,safeRefreshFailureCode(error));
+      // Only our local validator can set this label; upstream error properties cannot spoof it.
+      if(rejectedSnapshot!==null)console.warn('DLKT_ICEO_SNAPSHOT_REJECTED',rejectedSnapshot);
       try{await this.ledger.fail(claim,failure);}catch{/* Lease expiry remains the durable recovery path when persistence is unavailable. */}
       throw error;
     }finally{clearTimeout(timer);controller.abort();}
