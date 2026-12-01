@@ -2055,6 +2055,51 @@ function expectDiscoveryLoadingTimeline(previous,current){
  }
 }
 
+/** Scroll by one actual touch gesture; passive diagnostics never reposition the reader. */
+async function exposeIndependentCardByTouch(call,read){
+ const before=await evaluate(call,`(()=>{
+  if(location.hostname!=='127.0.0.1')throw Error('DLKT_TOUCH_DIAGNOSTIC_NON_FIXTURE');
+  const card=document.querySelector('#home-local-extras>article[data-knowledge-id]');
+  if(!card)throw Error('DLKT_TOUCH_CARD_MISSING');
+  const box=card.getBoundingClientRect(),first=[],tail=[],listeners=[];
+  let intent=null,highest=scrollY,resetAfterIntent=false,count=0;
+  const record=event=>{
+   if(intent===null&&event.isTrusted&&['touchstart','wheel','pointerdown'].includes(event.type))intent={kind:event.type,isTrusted:event.isTrusted};
+   if(intent!==null){highest=Math.max(highest,scrollY);if(event.type==='scroll'&&highest>10&&scrollY<1)resetAfterIntent=true;}
+   const row={kind:event.type,isTrusted:event.isTrusted,ms:Math.round(performance.now()),scrollY};
+   count++;if(first.length<8)first.push(row);else{tail.push(row);if(tail.length>24)tail.shift();}
+  };
+  for(const name of ['touchstart','touchend','pointerdown','wheel','scroll','load','pageshow']){
+   window.addEventListener(name,record,{capture:true,passive:true});listeners.push(name);
+  }
+  window.__dlktIndependentTouchTrace={finish(){
+   for(const name of listeners)window.removeEventListener(name,record,true);
+   const result={intent,resetAfterIntent,count,first,tail,scrollY,restoration:history.scrollRestoration,ready:document.readyState};
+   delete window.__dlktIndependentTouchTrace;return result;
+  }};
+  return {top:box.top,height:box.height,viewportWidth:innerWidth,viewportHeight:innerHeight,scrollY,ready:document.readyState};
+ })()`);
+ const distance=Math.round(before.top-(before.viewportHeight-Math.min(before.height,before.viewportHeight))/2);
+ assert.ok(Number.isFinite(distance)&&Math.abs(distance)>0&&Math.abs(distance)<=15000,'bounded native gesture distance');
+ let exposed=null,trace=null;
+ try{
+  // CDP gesture distances describe the finger movement, opposite to document scroll.
+  await call('Input.synthesizeScrollGesture',{x:Math.round(before.viewportWidth/2),y:Math.round(before.viewportHeight*.75),
+   yDistance:-distance,gestureSourceType:'touch',preventFling:true,speed:2400,repeatCount:0});
+  for(let attempt=0;attempt<20;attempt++){
+   exposed=await read();
+   if(exposed.independent[0]?.fraction>=.5)break;
+   await pause(50);
+  }
+ }finally{
+  trace=await evaluate(call,'window.__dlktIndependentTouchTrace?.finish()??null');
+  console.log('DLKT_INDEPENDENT_TOUCH_EXPOSURE '+JSON.stringify({before,distance,after:exposed?.independent??null,trace}));
+ }
+ assert.equal(trace?.intent?.isTrusted,true,'the browser delivered actual reader input');
+ assert.equal(trace?.resetAfterIntent,false,'reader input must not be reset to the page top');
+ return exposed;
+}
+
 /** Real reader/controller and real eight-second timer; transport is loopback-only. */
 async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outputDir}){
  const {t}=await import('../source/.build/src/i18n/locale.js');
@@ -2210,9 +2255,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   const fresh=await wait('ar','hidden');expectIndependent(fresh,7);
   assert.deepEqual(fresh.seen,[],'inserting an offscreen independent card does not write history');
   const independentId=fresh.independent[0].id;
-  await evaluate(call,'(()=>{const card=document.querySelector("#home-local-extras>article[data-knowledge-id]");card.scrollIntoView({block:"center",behavior:"instant"});return true;})()');
-  await pause(100);
-  const exposed=await read();
+  const exposed=await exposeIndependentCardByTouch(call,read);
   assert.equal(exposed.independent[0].id,independentId);
   assert.ok(exposed.independent[0].fraction>=0.5,'the independent card is actually exposed in the viewport: '+JSON.stringify(exposed.independent));
   let qualified=null;
