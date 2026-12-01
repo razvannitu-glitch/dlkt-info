@@ -474,6 +474,11 @@ test('AI concept corroboration uses bound technical metadata and explicit object
    ['Software discusses artificial “unrelated words” intelligence','artificial intelligence'],
    ['Software discusses machine “unrelated words” learning','machine learning'],
    ['Software discusses artificial. Intelligence is another topic','artificial intelligence'],
+   ['Software discusses artificial． Intelligence is another topic','artificial intelligence'],
+   ['Software discusses artificial！ Intelligence is another topic','artificial intelligence'],
+   ['Software discusses artificial？ Intelligence is another topic','artificial intelligence'],
+   ['Software discusses artificial； Intelligence is another topic','artificial intelligence'],
+   ['Software discusses AI． Model design is another topic','artificial intelligence'],
   ]){
    const decision=api.explainEvidenceSubject(bound(title,['Business'],[keyword]));
    assert.equal(decision.classification?.category,'04000000',title);

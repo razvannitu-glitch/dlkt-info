@@ -268,7 +268,7 @@ function publisherSubject(card:EvidenceInput):Readonly<{classification:NewsClass
  const words=(value:string):string=>' '+fold(value).replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
  // Each contiguous narrative segment supplies its own corroborating words.
  // Sentence boundaries and the quotation-removal sentinel must not join terms.
- const narrativeSegments=literalHeadline(card.title).split(/[.!?;]+/u);
+ const narrativeSegments=fold(literalHeadline(card.title)).split(/[.!?;]+/u);
  const corroborationWords=narrativeSegments.flatMap(segment=>[
   words(segment),
   words(fold(segment).replace(/\bai(?=[\s-]+(?:models?|systems?|assistants?|chatbots?|tools?|agents?|software)\b)/gu,'artificial intelligence')),
