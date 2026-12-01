@@ -424,6 +424,8 @@ test('public leadership selection describes politics while actual institutional 
   'Candidates compete for a job at a software company',
   'Engineers apply for jobs at a software company',
   'O institutie anunta posturi vacante pentru angajari',
+  'Primaria publica noi posturi vacante pentru ingineri',
+  'O companie software ofera locuri de munca',
  ];
  for(const api of apis){
   for(const title of political)assert.equal(api.newsCategory(minimal(title,{sourceIds:['news-work'],topic:'work-education'})),'11000000',title);
@@ -481,6 +483,7 @@ test('political leadership in quotations or fiction is not an independently repo
  for(const api of apis){
   const quoted=minimal('A participant said “Two candidates race for top UN job”');
   assert.equal(api.classifyEvidenceCard(quoted),null);
+  assert.equal(api.classifyEvidenceCard(minimal('Un participant spune „Primaria publica posturi vacante”')),null);
   assert.equal(api.newsCategory(minimal('A film depicts candidates who race for top UN job')),'01000000');
   for(const title of [
    'Candidates race for top UN job; workers strike over salary cuts',

@@ -82,6 +82,8 @@ const LEGAL_EVENT=/\b(?:charged with|convicted|sentenced|class action lawsuit|la
  * instrument; a biography or an insured hazard does not establish a second event. */
 type Relation=Readonly<{category:NewsCategoryId;rule:string;pattern:RegExp}>;
 const RELATIONS:readonly Relation[]=[
+ {category:'09000000',rule:'employment-announcement-ro',
+  pattern:/\b(?:anunta|ofera|publica)\s+(?:(?:noi|noile|mai multe)\s+)?(?:posturi vacante|locuri de munca)\b/u},
  {category:'09000000',rule:'employment-application',
   pattern:/\b(?:apply|applies|applied|applying|compete|competes|competed|competing)\s+for\s+(?:(?:a|an|the|new)\s+){0,2}jobs?\b/u},
  {category:'04000000',rule:'financial-reporting',
