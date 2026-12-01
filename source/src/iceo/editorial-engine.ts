@@ -21,7 +21,7 @@ export function finalizeEditorialCollection(full:IceoSnapshot,local:readonly New
 /** Public news discovery and official records share one read-only catalog; no private profile enters it. */
 async function collectEditorialData(
  fetcher:typeof fetch=fetch,clock:()=>number=Date.now,officialLoad:(()=>Promise<IceoSnapshot>)|undefined=undefined,
- environment:Readonly<Record<string,string|undefined>>=process.env,signal?:AbortSignal,previousSnapshot?:Pick<IceoSnapshot,'cards'>,
+ environment:Readonly<Record<string,string|undefined>>=process.env,signal?:AbortSignal,previousSnapshot?:Pick<IceoSnapshot,'cards'>,revalidateRetained=false,
 ):Promise<EditorialData>{
  signal?.throwIfAborted();
  const boundedFetch:typeof fetch=signal?((input,init)=>{signal.throwIfAborted();return fetcher(input,{...init,signal:init?.signal?AbortSignal.any([signal,init.signal]):signal});}):fetcher;
@@ -40,6 +40,7 @@ async function collectEditorialData(
   },{
     ...(environment.VERCEL==='1'?{publisherIndexBatch:7,deadlineMs:27_000,maxArticleRequests:60}:{}),
     ...(previousSnapshot?{retainedCards:previousSnapshot.cards}:{}),
+    ...(revalidateRetained?{revalidateRetained:true}:{}),
   });
  })();
  const [base,discovered]=await Promise.all([official,news]);signal?.throwIfAborted();
@@ -87,7 +88,7 @@ export function publicEditorialCollection(signal:AbortSignal,previousSnapshot?:I
  pendingCollection??=(async()=>{
   const retained=await retainedEditorialCards(previousSnapshot,signal,async()=>createNewsCorpusStore(process.env)?.read());
   signal.throwIfAborted();
-  const [collected,local]=await Promise.all([collectEditorialData(fetch,Date.now,undefined,process.env,signal,retained),collectCorpusLocalNews(signal)]);
+  const [collected,local]=await Promise.all([collectEditorialData(fetch,Date.now,undefined,process.env,signal,retained,true),collectCorpusLocalNews(signal)]);
   signal.throwIfAborted();
   // Generation describes this completed union. Individual source observation times are never rewritten.
   return finalizeEditorialCollection(collected.full,local,collected.diagnostics,Date.now());

@@ -16,7 +16,7 @@ import {NEWS_INDEX_URL,NEWS_PUBLISHERS,NEWS_CATEGORY_SOURCES,NEWS_UNCLASSIFIED_S
 
 /** Untrusted discovery metadata. indexedAt is never a publisher publication date. */
 export interface NewsCandidate {readonly sourceUrl:string;readonly title:string;readonly publisher:string;readonly indexedAt:string;readonly category:PublicEditorialCategory|null}
-export interface NewsDiscoveryOptions {readonly deadlineMs?:number;readonly requestTimeoutMs?:number;readonly maxArticleRequests?:number;readonly concurrency?:number;readonly publisherIndexes?:boolean;readonly publisherIndexBatch?:number;readonly frontpageHighlights?:boolean;readonly originBackoff?:Map<string,string|null>;readonly retainedCards?:readonly EvidenceCard[];readonly verificationCache?:NewsVerificationCache}
+export interface NewsDiscoveryOptions {readonly deadlineMs?:number;readonly requestTimeoutMs?:number;readonly maxArticleRequests?:number;readonly concurrency?:number;readonly publisherIndexes?:boolean;readonly publisherIndexBatch?:number;readonly frontpageHighlights?:boolean;readonly originBackoff?:Map<string,string|null>;readonly retainedCards?:readonly EvidenceCard[];readonly verificationCache?:NewsVerificationCache;readonly revalidateRetained?:boolean}
 const DAY=86_400_000,INDEX_BYTES=3_145_728,HTML_BYTES=1_048_576,MAX_CANDIDATES=5000;
 export const NEWS_ACQUISITION_ROTATION_MS=120_000;
 const NEWS_VERIFICATION_REUSE_MS=COMPARISON_MAX_AGE_MS-2*NEWS_ACQUISITION_ROTATION_MS;
@@ -237,7 +237,7 @@ interface CategoryAcquisitionQueue {
  * within each reviewed language. A scheduled request is not an accepted article.
  * Unknown subjects/languages keep their rotation and can use all remaining capacity.
  */
-export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:number,now:number,featuredUrls:ReadonlySet<string>=new Set(),retainedCards:readonly EvidenceCard[]=[],verificationCache?:NewsVerificationCache):readonly NewsCandidate[]{
+export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:number,now:number,featuredUrls:ReadonlySet<string>=new Set(),retainedCards:readonly EvidenceCard[]=[],verificationCache?:NewsVerificationCache,revalidateRetained=false):readonly NewsCandidate[]{
  if(!Number.isFinite(now)||!Number.isSafeInteger(limit)||limit<1||limit>80)throw new Error('NEWS_SCHEDULE_INVALID');
  const unique=new Map<string,NewsCandidate>();
  for(const row of values)if(!unique.has(row.sourceUrl)&&!explicitlyPromotional(row.title))unique.set(row.sourceUrl,row);
@@ -323,6 +323,17 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
  // publication language is unknown; an unknown language never becomes an edition.
  const leadingDevelopment=ordered.find(row=>!unchanged(row)&&candidatePriority(row)===2);
  if(leadingDevelopment)take(leadingDevelopment);
+ // A durable publication needs a real current observation even when all originals
+ // are reusable. Reserve one existing request slot, after access/backoff filtering.
+ // Oldest-first selection rotates observations; only the normal fetch and metadata
+ // validation below may renew a card. Cached evidence itself is never re-dated.
+ if(revalidateRetained){
+  const renewal=ordered.flatMap(row=>{
+   const prior=fresh.get(row.sourceUrl);
+   return prior&&unchanged(row)?[{row,observed:Date.parse(prior.observedAt)}]:[];
+  }).sort((a,b)=>a.observed-b.observed||a.row.sourceUrl.localeCompare(b.row.sourceUrl))[0];
+  if(renewal)take(renewal.row);
+ }
  // Many language editions of one publisher must not consume the first pass.
  // Reserve at least one quarter of the finite batch for language/category gaps.
  const publisherCoverage=new Map<string,number>(),byPublisher=new Map<string,NewsCandidate[]>();
@@ -790,7 +801,7 @@ export async function discoverNewsWithDiagnostics(fetcher:typeof fetch,now:numbe
     if(!originBlocked(budget,new URL(candidate.sourceUrl).origin,now))return true;
     deferredOrigins.push(candidate);diagnostics.deferBeforeScheduling(candidate.sourceUrl,'origin-backoff');return false;
   });
-  const selected=newsAcquisitionOrder(available,budget.remaining,now,featuredUrls,eligibleRetained,verificationCache);diagnostics.scheduled(selected);
+  const selected=newsAcquisitionOrder(available,budget.remaining,now,featuredUrls,eligibleRetained,verificationCache,options.revalidateRetained===true);diagnostics.scheduled(selected);
   const selectedUrls=new Set(selected.map(row=>row.sourceUrl));
   const identities=new Map<string,{card:EvidenceCard;category:NewsCandidate['category'];candidateUrl:string}>(),conflicts=new Set<string>();
   const cards=new Map<NewsCandidate['category'],EvidenceCard[]>(),errors=new Map<NewsCandidate['category'],string[]>(),retries=new Map<NewsCandidate['category'],string>();let cursor=0;
