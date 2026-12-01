@@ -59,6 +59,20 @@ const FICTION = /\b(?:scene|scenei|fictional|fictiv\w*|depict\w*|recreat\w*|recr
 const PREVENTION = /\b(?:prevent\w*|preveni\w*|previn\w*|predict\w*|simulat\w*|risk of|riscul de|risc de)\b/u;
 const LEGAL_EVENT = /\b(?:charged with|convicted|sentenced|class action lawsuit|lawsuit filed|files? (?:a )?lawsuit|criminal trial|trimis in judecata|condamnat\w*|arestat\w*)\b/u;
 const RELATIONS = [
+    { category: '09000000', rule: 'employment-announcement-ro',
+        pattern: /\b(?:anunta|ofera|publica)\s+(?:(?:noi|noile|mai multe)\s+)?(?:posturi vacante|locuri de munca)\b/u },
+    { category: '09000000', rule: 'employment-application',
+        pattern: /\b(?:apply|applies|applied|applying|compete|competes|competed|competing)\s+for\s+(?:(?:a|an|the|new)\s+){0,2}jobs?\b/u },
+    { category: '04000000', rule: 'financial-reporting',
+        pattern: /\b(?:reports?|reported|announces?|announced|posts?|posted|raporteaza|anunta)\s+(?:(?:a|the|new|higher|lower|record|annual|quarterly|net|financial|increased|decreased)\s+){0,4}(?:revenues?|earnings|profits?|venituri|profituri)\b/u },
+    { category: '04000000', rule: 'financial-indicator-movement',
+        pattern: /\b(?:revenues?|earnings|profits?|share prices?|veniturile|profitul)\s+(?:(?:has|have|had)\s+)?(?:rise|rises|risen|rose|fall|falls|fallen|fell|jump|jumps|jumped|drop|drops|dropped|grow|grows|grown|grew|decline|declines|declined|increase|increases|increased|decrease|decreases|decreased|surge|surges|surged|creste|cresc|scade|scad)\b/u },
+    { category: '11000000', rule: 'public-leadership-contest',
+        pattern: /\b(?:races?|racing|runs?|running|campaigns?|campaigning|competes?|competing|vies?|vying)\s+(?:for|to become)\s+(?:(?:a|the|new|next)\s+){0,2}(?:top\s+(?:un|united nations|nato|eu)\s+(?:job|post)|(?:un|united nations|nato|eu)\s+top\s+(?:job|post)|(?:un|united nations|nato)\s+(?:secretary[- ]general|chief|leader)|prime minister|president of the european commission|mayor)\b/u },
+    { category: '11000000', rule: 'public-office-selection',
+        pattern: /\b(?:appoints?|appointed|elects?|elected|nominates?|nominated|names?|named|chooses?|chosen)\s+(?:(?:a|the|new|next)\s+){0,2}(?:(?:un|united nations|nato)\s+(?:secretary[- ]general|chief|leader)|prime minister|president of the european commission|mayor)\b/u },
+    { category: '11000000', rule: 'public-leadership-contest-ro',
+        pattern: /\b(?:candideaza|concureaza|intra in cursa)\s+pentru\s+(?:(?:postul|functia)\s+de\s+)?(?:secretar general al (?:onu|nato)|prim[- ]ministru|primar|presedinte al comisiei europene)\b/u },
     { category: '12000000', rule: 'religious-status-change',
         pattern: /\b(?:(?:deveni|devine|devenit)\s+(?:(?:primul|prima|un|o|noua|noul)\s+)?sfant(?:a)?|(?:become|becomes|became|becoming)\s+(?:(?:a|the|first|new|next|youngest|gen z)\s+){1,3}saint)\b/u },
     { category: '12000000', rule: 'religious-recognition-procedure',
