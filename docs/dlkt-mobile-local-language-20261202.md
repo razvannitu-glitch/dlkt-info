@@ -172,3 +172,19 @@ boundary: the global source allowlist cannot validate local publisher originals.
 The correction must use the existing local publisher registry with exact source,
 city and URL identity, and retain the stricter global allowlist. Fresh compilation,
 source tests and native browser evidence are required for the repaired candidate.
+
+## Canonical combined candidate accepted
+
+Generation run 46983442729 for input cc05b96ee70d5c7d2fac62d75e2fdce7dcaec7ca
+passed 136 packaging and 3,104 source tests (3,240 total), strict TypeScript,
+release verification, local packaging and the dependency audit with zero reported
+vulnerabilities. The complete generated source index and all 20 export preimages
+were independently verified before committing the exported artifact. Source hash:
+`7b8de3e149f8e7a32bd8a0a35f09954c040c156c9ff109657ad0c4ee566af8cf`.
+
+The full active-source/public/template scan now reports no retired INFO origin or
+mail recipient. Earlier failing generation runs are retained as diagnostic evidence;
+the later tests correct their actual failures without relaxing the retirement,
+filter, freshness, source identity or publication gates. Native browser acceptance
+is still required for this exact generated source. Hosted authentication and the
+real translation provider remain separate unresolved activation dependencies.

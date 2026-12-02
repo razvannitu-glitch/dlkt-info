@@ -8,7 +8,6 @@ import { weatherMotionNode, updateWeatherMotion } from './glance-weather-motion.
 import { getLocale, countryLabel, translate } from './i18n-browser.js';
 import { NewsTicker } from './glance-ticker.js';
 import { selectHomeLanguage } from './home-local.js';
-import { sourceLanguage, newsLanguageMatches } from './news-sources.js';
 const get = (id) => { const n = document.getElementById(id); if (!n)
     throw Error('GLANCE_ELEMENT_MISSING'); return n; };
 const node = (tag, text = '', className = '') => { const n = document.createElement(tag); n.textContent = text; n.className = className; return n; };
@@ -184,7 +183,7 @@ export function setupGlance() {
                 addNews(card.title, card.publisher, card.sourceUrl);
             }
         for (const publication of snapshot?.publications ?? []) {
-            if (!eligiblePublication(publication, now) || !newsLanguageMatches(sourceLanguage(publication), locale))
+            if (!eligiblePublication(publication, now))
                 continue;
             addNews(publication.title, publication.publisher, publication.sourceUrl);
         }

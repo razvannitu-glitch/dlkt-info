@@ -11,9 +11,11 @@ import { publicEditionState } from './home-edition.js';
 import { observeNewsStream, NEWS_PAGE_SIZE } from './news-stream.js';
 import { NewsContinuation, continuationItems } from './news-continuation.js';
 import { newsStorySourcesNode, newsReadingUpdatesNode, syncNewsReadingUpdates } from './news-story-browser.js';
+import { createEditorialTranslationReader, EDITORIAL_TRANSLATION_READER_ENABLED } from './editorial-translation-reader.js';
 import { countryEditionProfile } from './country-editions.js';
 import { commercialCardNode } from './commercial-browser.js';
-import { NEWS_CATEGORIES, newsCategoryLabel, isNewsCategoryId } from './news-taxonomy.js';
+import { NEWS_CATEGORIES, newsCategoryLabel } from './news-taxonomy.js';
+import { bindNewsFilters, newsFilterActionLabels } from './news-filters.js';
 import { NewsMasonry } from './news-masonry.js';
 import { ReaderCardMotion } from './card-motion.js';
 import { knowledgeCardNode, independentKnowledgeHeading } from './knowledge-browser.js';
@@ -109,6 +111,9 @@ let independentKnowledgeSelection = [];
 let stopKnowledgeObserver = () => { };
 let lastLocalLanguageRefresh = 0;
 const currentCardByNode = new WeakMap();
+const editorialTranslations = createEditorialTranslationReader({ host: document.body, locale: getLocale(), enabled: EDITORIAL_TRANSLATION_READER_ENABLED, automatic: true,
+    branding: { badgeUrl: '/google-translate-attribution.png', nightBadgeUrl: '/google-translate-attribution-night.png', noticeUrl: '/translation-notice.html' } });
+const presentEditorialSource = (node, source, edition) => editorialTranslations.register(node, source, edition.epoch);
 function schedulePublicRefresh() {
     clearTimeout(publicRefreshTimer);
     if (document.visibilityState !== 'visible')
@@ -719,7 +724,7 @@ async function shareSource(card, button, fallback) {
         announcement.textContent = 'Copy the original source link from the selected field.';
     }
 }
-function cardNode(view, index, total, saved, automaticInsights = true, followPresentation = 'category', publicationTimeZone = 'UTC', showOriginalLanguage = false) {
+function cardNode(view, index, total, saved, automaticInsights = true, followPresentation = 'category', publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null) {
     const fragment = template.content.cloneNode(true);
     const node = fragment.querySelector('article');
     if (!node)
@@ -771,11 +776,17 @@ function cardNode(view, index, total, saved, automaticInsights = true, followPre
         originalText(original);
     if (title && sourceUrl) {
         const titleLink = make('a', 'card-title-link', presentation.headline);
+        if (presentation.headline === card.title) {
+            titleLink.dataset.editorialOriginalField = 'title';
+            originalText(titleLink);
+        }
         titleLink.href = sourceUrl;
         titleLink.target = '_blank';
         titleLink.rel = 'noopener noreferrer';
         title.replaceChildren(titleLink);
     }
+    else if (title && title.childElementCount === 0 && title.textContent === card.title)
+        title.dataset.editorialOriginalField = 'title';
     const credit = cardCreditsNode(card);
     if (credit)
         node.querySelector('.card-meta')?.after(credit);
@@ -788,6 +799,7 @@ function cardNode(view, index, total, saved, automaticInsights = true, followPre
         if (card.summary !== undefined && presentation.visibleContext === card.summary) {
             const wording = make('span', '', card.summary);
             originalText(wording);
+            wording.dataset.editorialOriginalField = 'summary';
             readingContext.replaceChildren(make('strong', '', tr('publisherExcerpt') + ': '), wording);
         }
         else if (presentation.visibleContext !== null)
@@ -833,6 +845,7 @@ function cardNode(view, index, total, saved, automaticInsights = true, followPre
         const excerpt = make('p', 'card-context publisher-excerpt');
         const wording = make('span', '', card.summary);
         originalText(wording);
+        wording.dataset.editorialOriginalField = 'summary';
         excerpt.append(make('strong', '', tr('publisherExcerpt') + ': '), wording);
         readingContext?.after(excerpt);
     }
@@ -876,7 +889,10 @@ function cardNode(view, index, total, saved, automaticInsights = true, followPre
             const url = safeLink(item.sourceUrl);
             if (!url)
                 continue;
-            const row = make('li', ''), a = make('a', '', `${item.publisher}: ${item.title}`);
+            const row = make('li', ''), a = make('a', ''), relatedTitle = make('span', '', item.title);
+            originalText(relatedTitle, item);
+            relatedTitle.dataset.editorialOriginalField = 'title';
+            a.append(document.createTextNode(item.publisher + ': '), relatedTitle);
             originalText(a, item);
             a.href = url;
             a.target = '_blank';
@@ -912,6 +928,7 @@ function cardNode(view, index, total, saved, automaticInsights = true, followPre
             saveRelated.dataset.saveCard = item.id;
             saveRelated.addEventListener('click', () => { const exists = deviceState.cards.some(entry => entry.id === item.id); void writeDevice(() => exists ? device.remove(item.id) : device.save(currentCardByNode.get(row) ?? item), exists ? 'Card removed from this browser.' : 'Card saved in this browser only.'); });
             row.append(saveRelated);
+            editorialTranslations.register(row, { kind: 'global', card: item }, editionEpoch);
             list?.append(row);
         }
     }
@@ -978,6 +995,7 @@ function cardNode(view, index, total, saved, automaticInsights = true, followPre
         if (photograph.querySelector('img[data-article-photo]'))
             photograph.querySelector('.card-photo-caption')?.remove();
     }
+    editorialTranslations.register(node, { kind: 'global', card }, editionEpoch);
     return node;
 }
 function render() {
@@ -1002,7 +1020,7 @@ function render() {
         feedback.textContent = 'Enter a positive whole number for the card budget.';
         return;
     }
-    const selection = selectReadingCards(selectNewsLanguage(snapshot.cards, getLocale()), s, Date.now());
+    const selection = selectReadingCards(snapshot.cards, s, Date.now());
     cards.replaceChildren(...selection.cards.map((card, i) => cardNode(card, i, selection.cards.length)));
     pruneInsights();
     heading.replaceChildren(document.createTextNode(mode === 'briefing' ? 'Topic results' : 'Explore records'), make('span', 'title-dot', '.'));
@@ -1134,6 +1152,7 @@ function reconcileDiscovery(target, next) {
         if (!same)
             return node;
         syncNewsReadingUpdates(existing, node);
+        editorialTranslations.retain(existing, node);
         existing.className = node.className;
         if (node.dataset.editionPart)
             existing.dataset.editionPart = node.dataset.editionPart;
@@ -1205,6 +1224,8 @@ function retainedNewsSourcesNode(item, page, language) {
         link.dir = 'auto';
         link.lang = newsOriginalLanguage(source) ?? '';
         link.setAttribute('translate', 'no');
+        if (link.childElementCount === 0 && link.textContent === source.card.title)
+            link.dataset.editorialOriginalField = 'title';
         row.append(meta, link);
         if (citation) {
             const original = make('a', 'text-button', tr('openSource'));
@@ -1213,6 +1234,7 @@ function retainedNewsSourcesNode(item, page, language) {
             original.rel = 'noopener noreferrer';
             row.append(original);
         }
+        presentEditorialSource(row, source, page);
         list.append(row);
     }
     const note = make('p', 'news-story-sources-status', tr('homeRetainedLinksExpired'));
@@ -1225,6 +1247,10 @@ function renderDiscovery() {
     stopKnowledgeObserver();
     worldExplorer?.update();
     const interactionKey = JSON.stringify([getLocale(), newsSourceScope, newsFilter, newsPeriod, contextualCity?.id ?? null, document.body.dataset.entryView, document.body.dataset.worldExplore ?? null]);
+    editorialTranslations.setLocale(getLocale());
+    editorialTranslations.setContext(interactionKey);
+    if (restartNewsEdition)
+        editorialTranslations.reset();
     if (interactionKey !== newsInteractionKey || restartNewsEdition) {
         newsInteractionKey = interactionKey;
         newsInteractionRevision++;
@@ -1245,6 +1271,7 @@ function renderDiscovery() {
         controls.replaceChildren();
         toolbar.hidden = true;
         pruneInsights();
+        editorialTranslations.afterRender();
         return;
     }
     // At the top, late local data must not move the reader to a previously visible card.
@@ -1262,7 +1289,7 @@ function renderDiscovery() {
     const context = { countryCode: contextualCity?.countryCode ?? null, preferredTopics: interests, ...(city ? { city } : {}) };
     const language = getLocale(), globalContext = { countryCode: null, preferredTopics: [] };
     homeDayWindow = newsPeriod === 'today' ? currentNewsDayWindow(now, contextualCity?.timezone ?? 'UTC', homeDayWindow) : null;
-    const local = selectHomeLanguage(contextualLocal, contextualCity, now, language, homeDayWindow);
+    const local = selectHomeLanguage(contextualLocal, contextualCity, now, language, homeDayWindow, newsSourceScope);
     const awaitingLocal = contextualLocationPending || contextualCity !== null && contextualLocalState === 'loading';
     const candidate = snapshot ? selectContextualToday((newsSourceScope === 'all' ? consistentCards(snapshot.cards) : selectNewsLanguage(snapshot.cards, language)).filter(card => homeDayWindow === null || newsPublishedInDay(card.date, homeDayWindow)), globalContext, now) : { first: [], more: [] };
     const contextKey = JSON.stringify([language, newsSourceScope, context.countryCode, city?.id ?? null, newsPeriod, homeDayWindow?.date ?? null, [...interests].sort()]);
@@ -1311,17 +1338,21 @@ function renderDiscovery() {
     if (delays.length && document.visibilityState === 'visible')
         discoveryExpiry = setTimeout(renderDiscovery, Math.min(...delays));
     host.replaceChildren();
-    required('#home-news-language-caption').textContent = tr('navSources');
-    const selectedSourcesLabel = tr('homeSourcesInLanguage', { language: languageLabel(language) });
-    required('#home-news-language-label').textContent = newsSourceScope === 'all' ? originalSourcesLabel : selectedSourcesLabel;
-    const sourceScopeButton = required('#home-news-source-scope');
-    sourceScopeButton.textContent = newsSourceScope === 'edition' ? originalSourcesLabel : selectedSourcesLabel;
-    sourceScopeButton.dataset.sourceScope = newsSourceScope;
-    const englishButton = required('#home-news-english');
-    englishButton.textContent = tr('homeEnglishEdition');
-    englishButton.hidden = newsSourceScope === 'edition' && language === 'en';
-    englishButton.setAttribute('aria-label', tr('homeSwitchEnglishEdition'));
-    englishButton.lang = language;
+    const filtersOpen = required('#home-news-options').open;
+    required('#home-news-language-caption').textContent = tr('homeNewsSourceLanguage');
+    const selectedSourcesLabel = tr('sourceLanguage', { language: languageLabel(language) });
+    const sourceScopePicker = required('#home-news-source-scope');
+    const allSourceOption = sourceScopePicker.querySelector('option[value="all"]'), editionSourceOption = sourceScopePicker.querySelector('option[value="edition"]');
+    if (allSourceOption)
+        allSourceOption.textContent = tr('homeAllSourceLanguages');
+    if (editionSourceOption)
+        editionSourceOption.textContent = languageLabel(language);
+    if (!filtersOpen)
+        sourceScopePicker.value = newsSourceScope;
+    sourceScopePicker.dataset.sourceScope = newsSourceScope;
+    const filterActions = newsFilterActionLabels(language);
+    required('#home-news-apply').textContent = filterActions.apply;
+    required('#home-news-reset').textContent = filterActions.reset;
     const periodPicker = required('#home-news-period');
     required('#home-news-period-label').textContent = tr('homePeriod');
     const todayOption = periodPicker.querySelector('option[value="today"]'), recentOption = periodPicker.querySelector('option[value="recent"]');
@@ -1329,7 +1360,8 @@ function renderDiscovery() {
         todayOption.textContent = tr('navToday');
     if (recentOption)
         recentOption.textContent = tr('last24Hours');
-    periodPicker.value = newsPeriod;
+    if (!filtersOpen)
+        periodPicker.value = newsPeriod;
     required('#home-news-options-label').textContent = tr('homeFilters');
     required('#home-news-options-period').textContent = (newsPeriod === 'today' ? todayOption : recentOption)?.textContent ?? '';
     const day = homeDayWindow ?? server.page?.day, dayNote = required('#home-news-day');
@@ -1340,7 +1372,7 @@ function renderDiscovery() {
     filterLabel.textContent = tr('category');
     const picker = required('#home-news-category');
     const countsKey = JSON.stringify([language, newsSourceScope, stream.total, stream.counts]);
-    if (picker.dataset.countsKey !== countsKey) {
+    if (!filtersOpen && picker.dataset.countsKey !== countsKey) {
         const options = [];
         const addOption = (value, label, count) => { const option = make('option', '', label + ' · ' + new Intl.NumberFormat(language).format(count)); option.value = value; options.push(option); };
         addOption('all', tr('allCategories'), stream.total);
@@ -1350,7 +1382,8 @@ function renderDiscovery() {
         picker.replaceChildren(...options);
         picker.dataset.countsKey = countsKey;
     }
-    picker.value = newsFilter;
+    if (!filtersOpen)
+        picker.value = newsFilter;
     required('#home-news-selection').textContent = [newsFilter === 'all' ? tr('allCategories') : newsFilter === 'other' ? tr('otherTopics') : newsCategoryLabel(newsFilter, language), newsPeriod === 'today' ? tr('navToday') : tr('last24Hours'), newsSourceScope === 'all' ? originalSourcesLabel : selectedSourcesLabel].join(' · ');
     const progress = required('#home-news-progress');
     const progressCopy = server.retainedCount > 0
@@ -1358,6 +1391,9 @@ function renderDiscovery() {
         : tr('homeShownProgress', { visible: visible.length, total: topCount });
     if (progress.textContent !== progressCopy)
         progress.textContent = progressCopy;
+    const filterProgress = required('#home-news-filter-progress');
+    if (filterProgress.textContent !== progressCopy)
+        filterProgress.textContent = progressCopy;
     progress.title = tr(newsSourceScope === 'all' ? 'homeArticleCountAll' : 'homeArticleCountEdition', { stories: stream.total, articles: server.page?.articleTotal ?? 0 });
     host.dataset.editionState = editionState;
     host.dataset.dailyCoverage = 'connected-sources';
@@ -1406,7 +1442,7 @@ function renderDiscovery() {
             host.append(make('p', 'discovery-section-label', tr('homeUnseenUpdatedStories')));
         let node;
         if (item.kind === 'global') {
-            node = cardNode(item.view, index, readingTotal, undefined, false, 'related', originalPage?.day?.timeZone ?? contextualCity?.timezone ?? 'UTC', newsSourceScope === 'all');
+            node = cardNode(item.view, index, readingTotal, undefined, false, 'related', originalPage?.day?.timeZone ?? contextualCity?.timezone ?? 'UTC', newsSourceScope === 'all', originalPage?.epoch ?? null);
             node.dataset.liveSignature = JSON.stringify([language, newsSourceScope, editionCardSignature(item.view.card), editionStorySignature(item.view)]);
         }
         else {
@@ -1416,6 +1452,7 @@ function renderDiscovery() {
             node.dataset.homeLocalId = item.card.id;
             node.dataset.cityId = contextualCity.id;
             node.dataset.liveSignature = JSON.stringify([language, newsSourceScope, item.card]);
+            editorialTranslations.register(node, { kind: 'local', card: item.card }, originalPage?.epoch ?? null);
             const originalLanguage = originalItem ? newsOriginalLanguage(originalItem) : null;
             const title = node.querySelector('h3');
             if (title) {
@@ -1438,7 +1475,7 @@ function renderDiscovery() {
         if (originalItem?.story && originalPage) {
             node.dataset.storyKey = originalItem.story.key;
             node.dataset.liveSignature = JSON.stringify([node.dataset.liveSignature, originalItem.story, originalPage.epoch, originalPage.revision, originalPage.startedAt]);
-            const sources = newsStorySourcesNode(originalItem, originalPage, language, contextualCity ?? undefined) ?? retainedNewsSourcesNode(originalItem, originalPage, language);
+            const sources = newsStorySourcesNode(originalItem, originalPage, language, contextualCity ?? undefined, presentEditorialSource) ?? retainedNewsSourcesNode(originalItem, originalPage, language);
             if (sources) {
                 node.querySelector('.related')?.remove();
                 const evidence = node.querySelector('.evidence');
@@ -1448,7 +1485,7 @@ function renderDiscovery() {
                     node.append(sources);
             }
         }
-        const updates = newsReadingUpdatesNode(newsContinuation.updatesFor(item.key), language, contextualCity ?? undefined, newsContinuation.currentSourcesFor(item.key));
+        const updates = newsReadingUpdatesNode(newsContinuation.updatesFor(item.key), language, contextualCity ?? undefined, newsContinuation.currentSourcesFor(item.key), presentEditorialSource);
         if (updates) {
             const evidence = node.querySelector(':scope > .evidence');
             if (evidence)
@@ -1572,6 +1609,7 @@ function renderDiscovery() {
     reconcileDiscovery(support, supportHost);
     reconcileDiscovery(extras, extrasHost);
     pruneInsights();
+    editorialTranslations.afterRender();
     if (newsMasonry === null)
         newsMasonry = new NewsMasonry(target);
     newsMasonry.update();
@@ -1723,47 +1761,23 @@ required('#discovery').addEventListener('click', event => {
     else if (event.target.closest('[data-public-more]'))
         void showNewsPage(true);
 });
-required('#discovery').addEventListener('change', event => {
-    if (!(event.target instanceof HTMLSelectElement))
-        return;
-    if (event.target.id === 'home-news-period') {
-        const value = event.target.value;
-        if (value !== 'today' && value !== 'recent')
-            return;
-        newsPeriod = value;
-        renderDiscovery();
-        return;
-    }
-    if (event.target.id !== 'home-news-category')
-        return;
-    const value = event.target.value;
-    if (value !== 'all' && value !== 'other' && !isNewsCategoryId(value))
-        return;
-    const restoreFocus = document.activeElement === event.target;
-    newsFilter = value;
+bindNewsFilters({
+    dialog: required('#home-news-options'),
+    trigger: required('#home-news-options-toggle'),
+    form: required('#home-news-options-form'),
+    category: required('#home-news-category'),
+    period: required('#home-news-period'),
+    source: required('#home-news-source-scope'),
+    reset: required('#home-news-reset'),
+    close: required('#home-news-options-close'),
+    city: required('#home-city'),
+    advanced: required('#home-news-advanced'),
+}, () => ({ category: newsFilter, period: newsPeriod, sourceScope: newsSourceScope }), selection => {
+    newsFilter = selection.category;
+    newsPeriod = selection.period;
+    newsSourceScope = selection.sourceScope;
     renderDiscovery();
-    if (restoreFocus)
-        required('#home-news-category').focus({ preventScroll: true });
 });
-// The native disclosure is a non-modal filter panel; Escape restores its trigger.
-const newsOptions = required('#home-news-options');
-document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || !newsOptions.open)
-        return;
-    event.preventDefault();
-    newsOptions.open = false;
-    required('#home-news-options-toggle').focus();
-});
-document.addEventListener('pointerdown', event => {
-    if (newsOptions.open && event.target instanceof Node && !newsOptions.contains(event.target))
-        newsOptions.open = false;
-});
-document.addEventListener('focusin', event => {
-    if (newsOptions.open && event.target instanceof Node && !newsOptions.contains(event.target))
-        newsOptions.open = false;
-});
-required('#home-news-source-scope').addEventListener('click', () => { newsSourceScope = newsSourceScope === 'all' ? 'edition' : 'all'; renderDiscovery(); });
-required('#home-news-english').addEventListener('click', () => { newsSourceScope = 'edition'; const picker = required('#reader-language'); picker.value = 'en'; picker.dispatchEvent(new Event('change', { bubbles: true })); renderDiscovery(); required('#home-news-category').focus(); });
 // Automatic location and saved choices inform this page without choosing a view or writing memory.
 document.addEventListener('dlkt:city-selected', event => {
     if (!(event instanceof CustomEvent) || !object(event.detail) || !validCity(event.detail.city))
@@ -1811,12 +1825,13 @@ document.addEventListener('visibilitychange', () => {
             schedulePublicRefresh();
     }
     else {
+        editorialTranslations.reset();
         clearTimeout(discoveryExpiry);
         clearTimeout(publicRefreshTimer);
         clearTimeout(savedUpdateExpiry);
     }
 });
-window.addEventListener('pagehide', () => { stopNewsObserver(); stopKnowledgeObserver(); newsMasonry?.disconnect(); newsMasonry = null; });
+window.addEventListener('pagehide', () => { editorialTranslations.reset(); stopNewsObserver(); stopKnowledgeObserver(); newsMasonry?.disconnect(); newsMasonry = null; });
 window.addEventListener('pageshow', () => { renderDiscovery(); schedulePublicRefresh(); });
 document.addEventListener('dlkt:entry-view', event => {
     if (!(event instanceof CustomEvent) || !object(event.detail))
@@ -1969,7 +1984,7 @@ setupLanguage();
 worldExplorer = setupExplore({ snapshot: () => snapshot, loading: () => loading, failed: () => lastLoadFailed,
     card: (view, index, total) => cardNode(view, index, total, undefined, false), reconcile: reconcileDiscovery,
     refresh: () => { void load(); }, saved: memoryControls });
-document.addEventListener('dlkt:language-changed', () => { applyInterfaceLanguage(); render(); });
+document.addEventListener('dlkt:language-changed', () => { editorialTranslations.setLocale(getLocale()); applyInterfaceLanguage(); render(); });
 const organizationPreview = openOrganizationFocus();
 window.addEventListener('hashchange', openOrganizationFocus);
 // Public cards do not wait for browser storage, location or a saved-profile restoration.

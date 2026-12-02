@@ -62,7 +62,8 @@ function indexLanguage(index) {
 }
 /** Pure presentation of a validated country and the current, matching page's aggregate counts.
  * Trim reference-label whitespace (present in GeoNames BQ); preserve the catalog and every country option.
- * Unknown counts never become zero. This helper does not change the selected language or news order.
+ * Unknown counts never become zero. Reading language does not narrow the country source inventory.
+ * This helper does not change the selected language or news order.
  */
 export function countryEditionProfile(country, language, coverage, navigatorLanguages = []) {
     if (!validCountry(country) || typeof language !== 'string' || localeFromPreference(language) !== language || !validBrowserLanguages(navigatorLanguages))
@@ -72,8 +73,8 @@ export function countryEditionProfile(country, language, coverage, navigatorLang
     const defaultLanguage = localeFromCountry(country.code, navigatorLanguages) ?? 'en', likelyLanguage = likelyCountryLanguage(country.code);
     const defaultLanguageSupported = likelyLanguage !== null && newsLanguageMatches(likelyLanguage, resolveLocale(likelyLanguage));
     const countryEditions = configured.filter(edition => edition.countryCode === country.code);
-    const configuredPublisherIds = uniqueSorted(countryEditions.filter(edition => edition.languages.some(value => newsLanguageMatches(value, language))).map(edition => edition.publisherId));
-    const configuredIndexIds = uniqueSorted(NEWS_DISCOVERY_INDEXES.filter(index => configuredPublisherIds.includes(index.publisherId) && newsLanguageMatches(indexLanguage(index), language)).map(index => index.id));
+    const configuredPublisherIds = uniqueSorted(countryEditions.map(edition => edition.publisherId));
+    const configuredIndexIds = uniqueSorted(NEWS_DISCOVERY_INDEXES.filter(index => configuredPublisherIds.includes(index.publisherId) && indexLanguage(index) !== null).map(index => index.id));
     const counts = coverage === undefined ? null : Object.freeze({ ...coverage });
     const state = counts && counts.national + counts.local > 0 ? 'available'
         : configuredPublisherIds.length === 0 ? 'unconnected' : counts ? 'currentNoArticles' : 'unknown';
@@ -82,7 +83,8 @@ export function countryEditionProfile(country, language, coverage, navigatorLang
         englishReadingOption: true, configuredPublisherIds, configuredIndexIds,
         countryEditionLanguages: uniqueSorted(countryEditions.flatMap(edition => edition.languages)),
         state, coverage: counts,
-        englishRecommended: language !== 'en' && counts !== null && counts.national + counts.local + counts.international === 0,
+        // Changing the reading language cannot repair missing source coverage or promise a translation.
+        englishRecommended: false,
     });
 }
 /** One profile for every existing country option; never filter the list down to configured publishers. */

@@ -29,8 +29,10 @@ export function localCardNode(card, c, now = Date.now(), options = {}) {
     }
     const head = node('header');
     head.append(node('span', ro ? romanianKinds[card.kind] : localCardLabel(card), 'card-topic'), node('span', c.name, 'card-index'));
-    const body = node('div', '', 'card-content');
-    body.append(node('h3', reading.title));
+    const body = node('div', '', 'card-content'), title = node('h3', reading.title);
+    if (card.kind === 'local-news' && card.news?.title === reading.title)
+        title.dataset.editorialOriginalField = 'title';
+    body.append(title);
     const expanded = compact ? node('div', '', 'local-reading-content') : body;
     if (card.kind === 'forecast')
         body.append(weatherMotionNode(card, now));
@@ -39,8 +41,12 @@ export function localCardNode(card, c, now = Date.now(), options = {}) {
     if (preview)
         body.append(localReadingParagraph(preview, 'card-context local-summary', temperatureRange));
     for (const p of reading.paragraphs)
-        if (!compact || p !== preview)
-            expanded.append(localReadingParagraph(p, 'card-context', temperatureRange));
+        if (!compact || p !== preview) {
+            const paragraph = localReadingParagraph(p, 'card-context', temperatureRange);
+            if (card.kind === 'local-news' && card.news?.summary === p)
+                paragraph.dataset.editorialOriginalField = 'summary';
+            expanded.append(paragraph);
+        }
     if (reading.period)
         body.append(node('p', reading.period, 'card-date'));
     if (reading.nextStep)

@@ -97,5 +97,5 @@ export function organizationPilotRequest(setup, name) {
         throw Error('ORGANIZATION_REQUEST_INVALID');
     const plan = ORGANIZATION_PLANS[setup.plan];
     const body = [`Hello DLKT,`, ``, `I would like to discuss a ${plan.name} pilot.`, ...(name.trim() ? [`Organization: ${name.trim()}`] : []), `Proposed plan: ${plan.name}`, `Indicative price: ${plan.price}. Final scope, taxes and terms to be agreed before payment.`, `Requested reading topics: ${setup.topics.map(t => ORGANIZATION_TOPICS.find(x => x.id === t)?.label).join(', ')}`, `Source filter: ${setup.query || '(none)'}`, `Reading length: ${setup.budget} cards.`, ``, `Please confirm the available coverage, pilot scope, duration, success measures and a final offer before any subscription starts.`, `I understand this request does not create an account, verify an organization, publish updates, activate alerts or start a paid subscription.`].join('\n');
-    return { body, mailto: 'mailto:office@dlkt.ee?subject=' + encodeURIComponent('DLKT pilot · ' + plan.name) + '&body=' + encodeURIComponent(body) };
+    return { body, mailto: 'mailto:office@dlkt.info?subject=' + encodeURIComponent('DLKT pilot · ' + plan.name) + '&body=' + encodeURIComponent(body) };
 }
