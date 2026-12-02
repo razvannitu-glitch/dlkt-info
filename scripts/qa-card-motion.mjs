@@ -167,6 +167,9 @@ export async function verifyCardMotion({openIsolated,origin,fixture,evaluate,loa
     assert.equal(entry.activeEffects,0);
 
     // All feedback states come from native input and the shipped stylesheet.
+    // Focusing a card can reveal other, previously unseen cards. Observe and
+    // settle that distinct interaction before testing locale/theme replay.
+    await start('pointer-and-focus-feedback');
     await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});await pause(190);
     const resting=await feedback(target.key);assert.ok(resting?.hit,'the actual article surface is reachable');
     let indicated;
@@ -187,6 +190,7 @@ export async function verifyCardMotion({openIsolated,origin,fixture,evaluate,loa
     assert.equal(focused.active,0,'focused reading stays geometrically still');
     await evaluate(call,'(()=>{document.activeElement?.blur();return true;})()');
 
+    const feedbackTrace=await finish();
     // Keep an actual prior DOM reference while the real language handler replaces cards.
     const beforeRerender=await read(),seenKeys=beforeRerender.nodes.filter(node=>node.state==='seen').map(node=>node.key);
     const tracked=target.key;
@@ -239,7 +243,7 @@ export async function verifyCardMotion({openIsolated,origin,fixture,evaluate,loa
     assert.ok(typeof image==='string'&&image.length>1_000);
     const screenshot='dlkt-card-motion-'+format.width+'.png';writeFileSync(join(outputDir,screenshot),Buffer.from(image,'base64'),{mode:0o600});
     observations.push({viewport:format.width,mobile:format.mobile,definition,initial,entry,target:target.key,strokes,
-     feedback:{resting,indicated,focused,pointerCancellation:format.mobile},rerender:{actualReplacement:replaced,seenKeys,trace:rerender,themeBefore,themeAfter},
+     feedback:{resting,indicated,focused,pointerCancellation:format.mobile,trace:feedbackTrace},rerender:{actualReplacement:replaced,seenKeys,trace:rerender,themeBefore,themeAfter},
      focusEntry:{key:focusTarget.key,state:focusState,trace:focusEntry},reduced:{freshReload:true,initial:reducedInitial,key:reducedTarget.key,state:reducedState,strokes:reducedStrokes,trace:reduced,restored},screenshot});
    }catch(error){
     try{
