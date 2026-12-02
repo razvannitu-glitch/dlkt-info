@@ -316,7 +316,7 @@ for (const source of [
 
 if (packageJson.version !== '0.9.46'
   || packageJson.devDependencies?.['@electric-sql/pglite'] !== '0.5.16'
-  || packageJson.dependencies?.['fast-xml-parser'] !== '5.12.0'
+  || packageJson.dependencies?.['fast-xml-parser'] !== '5.12.1'
   || packageJson.dependencies?.['@vercel/blob'] !== '2.9.0'
   || packageJson.overrides?.zod !== '4.6.7'
   || !packageJson.scripts?.test?.includes('tests/database/*.test.mjs')
