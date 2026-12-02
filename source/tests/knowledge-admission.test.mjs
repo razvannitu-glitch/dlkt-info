@@ -33,7 +33,7 @@ test('the first actual release candidate is bound to the reviewed copy, fresh ex
  for(const page of [r.source,r.terms]){assert.equal(page.status,200);assert.equal(page.complete,true);assert.equal(page.canonicalObserved,true);assert.ok(Object.values(page.claimAnchors).every(a=>a.matches===1));}
  assert.deepEqual(evidence.decisions.map(d=>d.scope),['feed','standalone']);
  for(const decision of evidence.decisions){assert.equal(decision.decision,'permit-on-verified-release');assert.equal(decision.id,id);assert.equal(decision.revision,1);assert.equal(decision.digest,digest);assert.equal(decision.evidenceDigest,observationDigest);assert.equal(decision.reviewedAt,card.reviewedAt);assert.equal(decision.expiresAt,card.reviewBy);}
- assert.deepEqual(KNOWLEDGE_EDITORIAL_APPROVALS.filter(a=>a.id===id).map(a=>[a.id,a.revision,a.digest]),[[id,1,digest]]);
+ assert.deepEqual(KNOWLEDGE_EDITORIAL_APPROVALS.map(a=>[a.id,a.revision,a.digest]),[[id,1,digest]]);
  assert.equal(KNOWLEDGE_EDITORIAL_APPROVALS[0].payload,knowledgeEditorialPayload(card));
  const view=await resolveKnowledgeShare({id,revision:1,digest,language:'en'},observed);
  assert.ok(view);assert.equal(view.validUntil,expires);

@@ -2,14 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {handleIceo} from '../.build/api/iceo.js';
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
 import {KNOWLEDGE_EDITORIAL_APPROVALS,knowledgeEditorialPayload,knowledgeRightsForCard,validateKnowledgeCatalog,researchAdmissionHeader,readResearchAdmissionLease,researchKnowledgeVisible} from '../.build/src/iceo/knowledge.js';
 import {selectInlineKnowledge,interleaveKnowledge} from '../.build/src/iceo/knowledge-stream.js';
 import {resolveKnowledgeShare} from '../.build/src/share/knowledge-resolution.js';
 const e=JSON.parse(readFileSync(new URL('./evidence/eurostat-ai-education-admission-20261130.json',import.meta.url),'utf8'));
-const id='dlkt-research-eurostat-ai-education',card=KNOWLEDGE_CARDS.find(item=>item.id===id),digest='028e126718616fbf6438345ec7d437baf57dbb7df8e19bce27467fc9cfe2525f';
+const historical=JSON.parse(readFileSync(new URL('./evidence/eurostat-withdrawn-candidate-20261202.json',import.meta.url),'utf8'));
+const id='dlkt-research-eurostat-ai-education',card=historical.card,digest='028e126718616fbf6438345ec7d437baf57dbb7df8e19bce27467fc9cfe2525f';
 const sha=value=>createHash('sha256').update(value,'utf8').digest('hex');
-test('Eurostat revision 2 binds a new independent decision to the unmodified current-source observation',()=>{
+test('withdrawal release preserves the historical exact revision 2 decision and unmodified source observation',()=>{
  assert.ok(card);assert.equal(e.kind,'dlkt-exact-admission-release-candidate');assert.equal(e.cardId,id);
  assert.equal(sha(knowledgeEditorialPayload(card)),digest);assert.equal(e.candidateDigest,digest);
  assert.equal(e.reviewedAt,card.reviewedAt);assert.equal(e.reviewBy,card.reviewBy);
@@ -62,34 +64,44 @@ test('Eurostat revision 2 binds a new independent decision to the unmodified cur
  assert.equal(e.release.activationAllowed,false);assert.equal(e.release.state,'HOLD');
  assert.deepEqual(knowledgeRightsForCard(card),e.rights);
 });
-test('Eurostat is one exact extra card; all 26 prior cards and NSW approval are preserved',()=>{
+test('withdrawal removes the exact Eurostat card and approval while all 26 prior cards and NSW remain intact',()=>{
  const prior=KNOWLEDGE_CARDS.filter(item=>item.id!==id);
  assert.equal(prior.length,e.baseline.count);assert.equal(e.baseline.count,26);
  assert.equal(sha(JSON.stringify(prior)),e.baseline.canonicalJsonSha256);
- assert.equal(KNOWLEDGE_CARDS.length,27);assert.equal(validateKnowledgeCatalog(KNOWLEDGE_CARDS).length,27);
- assert.equal(KNOWLEDGE_CARDS.filter(item=>item.id===id).length,1);
- assert.deepEqual(KNOWLEDGE_EDITORIAL_APPROVALS.map(a=>[a.id,a.digest]),[['dlkt-elsewhere-nsw-fuelcheck','d4c1df98ae87865402292c04c46811d60eee7ed3bde9583f1e16cd243611110e'],[id,digest]]);
+ assert.equal(KNOWLEDGE_CARDS.length,26);assert.equal(validateKnowledgeCatalog(KNOWLEDGE_CARDS).length,26);
+ assert.equal(KNOWLEDGE_CARDS.filter(item=>item.id===id).length,0);
+ assert.equal(sha(JSON.stringify(KNOWLEDGE_CARDS)),e.baseline.canonicalJsonSha256);
+ assert.throws(()=>validateKnowledgeCatalog([card]),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
+ assert.deepEqual(KNOWLEDGE_EDITORIAL_APPROVALS.map(a=>[a.id,a.digest]),[['dlkt-elsewhere-nsw-fuelcheck','d4c1df98ae87865402292c04c46811d60eee7ed3bde9583f1e16cd243611110e']]);
  for(const language of ['en','ro','it'])for(const field of ['title','explanation','connection']){
   const changed=structuredClone(card);changed.copy[language][field]+=' Unreviewed.';
   assert.throws(()=>validateKnowledgeCatalog([changed]),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
  }
  for(const change of [{revision:1},{revision:3},{reviewBy:'2026-12-30T00:00:00.000Z'}])assert.throws(()=>validateKnowledgeCatalog([{...card,...change}]),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
 });
-test('real admitted Eurostat participates in the reader only with its exact unexpired acknowledgement',async()=>{
+test('actual withdrawn handler clears the old-reader lease before natural expiry and preserves news',async()=>{
  const now=Date.parse(card.reviewedAt)+1000,context={countryCode:null,cityId:null,timeZone:'UTC'};
- const header=researchAdmissionHeader(KNOWLEDGE_CARDS,now);
- assert.equal(header,'v1.'+digest);
- const lease=readResearchAdmissionLease(header,'0',1000,1500);assert.ok(lease);
- assert.equal(researchKnowledgeVisible(card,lease,1500),true);
- assert.equal(researchKnowledgeVisible(card,null,1500),false);
- assert.equal(researchKnowledgeVisible(card,lease,61000),false);
- assert.equal(researchAdmissionHeader(KNOWLEDGE_CARDS,Date.parse(card.reviewBy)),'v1');
- assert.equal(researchAdmissionHeader(KNOWLEDGE_CARDS,Date.parse(card.reviewedAt)-1),'v1');
- const selected=selectInlineKnowledge([card],context,now,'eurostat-admission');
- assert.equal(selected.length,1);assert.equal(selected[0].scope,'global');assert.equal(selected[0].card.id,id);
+ assert.equal(historical.authoredCandidateCommit,'8f44ebc6e016f2a549aee3cf0680ccd79b121b06');
+ assert.equal(historical.approval.payload,knowledgeEditorialPayload(card));
+ assert.equal(historical.approval.digest,digest);assert.equal(sha(historical.approval.payload),digest);
+ assert.equal(researchAdmissionHeader(KNOWLEDGE_CARDS,now),'v1');
+ const before=readResearchAdmissionLease('v1.'+digest,'0',1000,1500);
+ assert.ok(before);assert.equal(researchKnowledgeVisible(card,before,1500,[historical.approval]),true);
+ const snapshot={mode:'fixture',state:'ready',generatedAt:'2026-12-02T00:08:55.000Z',cards:[],sources:[]};
+ const response={headers:{},statusCode:0,body:'',setHeader(key,value){this.headers[key]=value;},end(body=''){this.body=body;}};
+ await handleIceo({method:'GET',url:'/api/iceo',headers:{}},response,async()=>snapshot);
+ assert.equal(response.statusCode,200);assert.equal(response.headers['X-DLKT-Research-Admissions'],'v1');
+ assert.equal(response.body,JSON.stringify(snapshot));
+ assert.equal(response.headers.ETag,'"'+sha(response.body)+'"');
+ assert.notEqual(response.headers.ETag,'"'+sha(response.body+'\n'+'v1.'+digest)+'"');
+ const after=readResearchAdmissionLease(response.headers['X-DLKT-Research-Admissions'],'0',2000,2500);
+ assert.equal(after,null);assert.ok(2500<before.expiresAt);
+ assert.equal(researchKnowledgeVisible(card,after,2500,[historical.approval]),false,'old approved module graph hides the withdrawn item');
+ assert.ok(KNOWLEDGE_CARDS.every(item=>researchKnowledgeVisible(item,after,2500)));
+ const selected=selectInlineKnowledge(KNOWLEDGE_CARDS,context,now,'eurostat-withdrawal');
+ assert.equal(selected.some(item=>item.card.id===id),false);
  const news=Array.from({length:33},(_,i)=>({key:'article-'+i})),mixed=interleaveKnowledge(news,selected);
  assert.deepEqual(mixed.filter(item=>item.kind==='news').map(item=>item.item),news);
- assert.equal(mixed.filter(item=>item.kind==='knowledge').length,1);
- assert.equal(selectInlineKnowledge([card],context,Date.parse(card.reviewBy),'eurostat-admission').length,0);
+ assert.equal(mixed.some(item=>item.kind==='knowledge'&&item.item.card.id===id),false);
  assert.equal(await resolveKnowledgeShare({id,revision:card.revision,digest,language:'en'},now),null);
 });
