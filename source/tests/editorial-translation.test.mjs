@@ -58,7 +58,7 @@ test('default deny; only exact field-specific rights prepare minimal public inpu
  assert.deepEqual(request.input,{sourceLanguage:'en',targetLanguage:'ro',fields:{title:original.title}});
  assert.deepEqual(Object.keys(request.input).sort(),['fields','sourceLanguage','targetLanguage']);
  assert.ok(Object.isFrozen(request.input.fields));assert.ok(Object.isFrozen(request.reference));
- for(const patch of [{transmissionApproved:false},{publicationApproved:false},{fields:[]},{fields:['title','title']},{fields:['fullArticle']},
+ for(const patch of [{transmissionApproved:false},{publicationApproved:false},{fields:[]},{fields:Array(1)},{fields:Object.assign(Array(2),{0:'title'})},{fields:['title','title']},{fields:['fullArticle']},
   {sourceLanguage:'und'},{sourceLanguage:'und-Latn'},{sourceLanguage:'mul'},{sourceLanguage:'zxx'},{sourceLanguage:'ro'},{sourceLanguage:'en_us'},{evidenceUrl:'http://example.com/'},{reviewedAt:iso(now+1)},
   {reviewedAt:'2026-11-31T12:00:00Z'},{expiresAt:iso(now)},{identity:'substitution'},{contentHash:'b'.repeat(64)},{revision:'c'.repeat(64)},
   {sourceUrl:'https://www.ecb.europa.eu/other'},{cardId:'b'.repeat(24)},{kind:'local'},{cityId:'683506'},{unreviewedExtra:true}]){

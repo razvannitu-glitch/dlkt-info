@@ -143,7 +143,9 @@ export function prepareEditorialTranslation(original:EditorialTranslationOrigina
  const reviewed=instant(grant.reviewedAt),expires=instant(grant.expiresAt);
  if(!Number.isFinite(reviewed)||!Number.isFinite(expires)||reviewed>now||expires<=now||expires<=reviewed)return null;
  if(!Array.isArray(grant.fields)||grant.fields.length===0||grant.fields.length>2||new Set(grant.fields).size!==grant.fields.length||!grant.fields.every(field=>fields.includes(field)))return null;
- const selected=fields.filter(field=>grant.fields.includes(field)),input:Partial<Record<TranslationField,string>>={};
+ const selected=fields.filter(field=>grant.fields.includes(field));
+ if(selected.length!==grant.fields.length)return null;
+ const input:Partial<Record<TranslationField,string>>={};
  for(const field of selected){const value=source.fields[field];if(!plain(value,bound(field)))return null;input[field]=value;}
  const sourceReference=reference(source),expiresAt=new Date(Math.min(expires,Date.parse(source.availableUntil))).toISOString();
  const key=hash(['dlkt-editorial-translation-v2',sourceReference,source.availableUntil,grant.sourceLanguage,locale,translatorVersion,selected,grant.decisionId,grant.evidenceUrl,grant.reviewedAt,grant.expiresAt]);
