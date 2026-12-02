@@ -1,5 +1,6 @@
 import type {EvidenceCard} from './contracts.js';
 import {validCard} from './card-validation.js';
+import {validNewsOrderEvidence,type NewsOrderEvidence} from './news-order-evidence.js';
 import {NEWS_CATEGORIES,isNewsCategoryId,newsCategory,type NewsCategoryId} from './news-taxonomy.js';
 import type {NewsStreamFilter} from './news-stream.js';
 import {sourceLanguage,newsLanguageMatches,sourceEditionCountryCode} from './news-sources.js';
@@ -13,9 +14,9 @@ export type {NewsPeriod,NewsDayWindow} from './news-day.js';
 export type NewsSourceScope='edition'|'all';
 export const validNewsSourceScope=(value:unknown):value is NewsSourceScope=>value==='edition'||value==='all';
 
-export const NEWS_PAGE_VERSION='dlkt-news-page-4' as const;
+export const NEWS_PAGE_VERSION='dlkt-news-page-5' as const;
 export const NEWS_STORY_SOURCES_VERSION='dlkt-news-sources-1' as const;
-export const NEWS_SERVER_PAGE_SIZE=20,NEWS_SOURCE_PAGE_SIZE=20,NEWS_STORY_PREVIEW_SIZE=3,NEWS_MAX_RESPONSE_BYTES=1_048_576;
+export const NEWS_SERVER_PAGE_SIZE=20,NEWS_SOURCE_PAGE_SIZE=20,NEWS_STORY_PREVIEW_SIZE=3,NEWS_MAX_RESPONSE_BYTES=1_572_864;
 export type NewsPageOriginal=
  |{readonly kind:'global';readonly key:string;readonly category:NewsCategoryId|null;readonly card:EvidenceCard}
  |{readonly kind:'local';readonly key:string;readonly category:NewsCategoryId|null;readonly card:LocalCard};
@@ -26,7 +27,8 @@ export interface NewsStorySummary {
  readonly key:string;readonly basis:'matching-headlines'|'shared-event';
  readonly related:readonly NewsStorySource[];readonly sourceTotal:number;readonly nextSourcesCursor:string|null;
 }
-export type NewsPageItem=NewsPageOriginal&{readonly story?:NewsStorySummary};
+/** Lookup may return an original without ranking; every version-5 page item requires nf. */
+export type NewsPageItem=NewsPageOriginal&{readonly story?:NewsStorySummary;readonly nf?:NewsOrderEvidence};
 /** Full edition counts. National means reviewed publisher-edition provenance, not a story's event location. */
 export interface NewsCountryCoverage {readonly national:number;readonly local:number;readonly international:number}
 export interface NewsPage {
@@ -104,24 +106,34 @@ function distinctSources(sources:readonly NewsStorySource[]):boolean {
  }
  return true;
 }
+function orderMatchesOriginal(evidence:NewsOrderEvidence,sources:readonly NewsStorySource[]):boolean {
+ const source=sources.find(item=>item.card.id===evidence.sourceId);
+ if(!source)return false;
+ const published=source.kind==='global'?source.card.date:source.card.news?.publishedAt;
+ return typeof published==='string'&&Number.isFinite(Date.parse(published))&&evidence.localReference===(source.kind==='local')
+  &&evidence.publishedAt===new Date(published).toISOString()
+  &&(!evidence.frontpage||source.kind==='global'&&source.card.sourceIds.includes('editorial-frontpage'));
+}
 export function validNewsPageItem(value:unknown,now:number,city?:City):value is NewsPageItem {
- if(!object(value)||!fields(value,['kind','key','category','card'],['story'])||(value.category!==null&&!isNewsCategoryId(value.category)))return false;
- const primaryValid=value.kind==='global'?validNewsGlobalCard(value.card,now)&&value.key==='article:'+value.card.id&&value.category===newsCategory(value.card)
-  :value.kind==='local'&&object(value.card)&&object(value.card.news)&&validNewsCityId(value.card.news.cityId)
-   &&validNewsLocalCard(value.card,value.card.news.cityId,now,city)&&value.key==='local:'+value.card.id&&value.category===newsCategory(value.card);
+ if(!object(value)||!fields(value,['kind','key','category','card'],['story','nf'])||(value.category!==null&&!isNewsCategoryId(value.category))
+  ||value.nf!==undefined&&!validNewsOrderEvidence(value.nf))return false;
+ const primary={kind:value.kind,card:value.card};
+ if(!validNewsStorySource(primary,now,city))return false;
+ const primaryValid=primary.kind==='global'?value.key==='article:'+primary.card.id&&value.category===newsCategory(primary.card)
+  :value.key==='local:'+primary.card.id&&value.category===newsCategory(primary.card);
  if(!primaryValid)return false;
- if(value.story===undefined)return true;
+ if(value.story===undefined)return value.nf===undefined||orderMatchesOriginal(value.nf,[primary]);
  const story=value.story;
  if(!object(story)||!exact(story,['key','basis','related','sourceTotal','nextSourcesCursor'])||typeof story.key!=='string'||!STORY_KEY.test(story.key)
   ||typeof story.basis!=='string'||!['matching-headlines','shared-event'].includes(story.basis)||!integer(story.sourceTotal)||story.sourceTotal<2
   ||!Array.isArray(story.related)||story.related.length>NEWS_STORY_PREVIEW_SIZE||story.related.length>=story.sourceTotal
   ||(story.nextSourcesCursor!==null&&!cursor(story.nextSourcesCursor))
   ||(story.nextSourcesCursor===null)!==(story.related.length+1===story.sourceTotal))return false;
- const originals:NewsStorySource[]=[];
- for(const source of [{kind:value.kind,card:value.card},...story.related]){
+ const originals:NewsStorySource[]=[primary];
+ for(const source of story.related){
   if(!validNewsStorySource(source,now,city))return false;originals.push(source);
  }
- return distinctSources(originals);
+ return distinctSources(originals)&&(value.nf===undefined||orderMatchesOriginal(value.nf,originals));
 }
 /** Reviewed original language only; an unknown source is never labelled with the interface locale. */
 export function newsOriginalLanguage(source:NewsStorySource):string|null {
@@ -166,7 +178,7 @@ export function validNewsPage(value:unknown,now=Date.now(),city?:City):value is 
  const language=value.language as Locale,keys=new Set<string>(),stories=new Set<string>(),ids=new Set<string>(),urls=new Set<string>(),identities=new Set<string>();
  const observed={national:0,local:0,international:0};let declaredSources=0;
  for(const item of value.items){
-  if(!validNewsPageItem(item,now,city)||(value.filter!=='all'&&(item.category??'other')!==value.filter))return false;
+  if(!validNewsPageItem(item,now,city)||item.nf===undefined||(value.filter!=='all'&&(item.category??'other')!==value.filter))return false;
   if(keys.has(item.key)||item.story&&stories.has(item.story.key))return false;
   keys.add(item.key);if(item.story)stories.add(item.story.key);
   declaredSources+=item.story?.sourceTotal??1;

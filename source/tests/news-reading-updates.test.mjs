@@ -10,7 +10,7 @@ import {validArchiveCard} from '../.build/src/share/archive.js';
 import {ICEO_SOURCES} from '../.build/src/iceo/registry.js';
 import {NEWS_CATEGORIES,newsCategory} from '../.build/src/iceo/news-taxonomy.js';
 import {storyThreadKey} from '../.build/src/iceo/story-grouping.js';
-import {article,epoch,CorpusMemoryStore,hash} from './fixtures/news-corpus.mjs';
+import {article,epoch,CorpusMemoryStore,hash,syntheticNF} from './fixtures/news-corpus.mjs';
 
 const NOW=Date.parse('2026-11-23T22:00:00.000Z'),iso=value=>new Date(value).toISOString();
 const context={language:'en',sourceScope:'all',cityId:null,filter:'all',period:'recent'};
@@ -23,7 +23,7 @@ function changed(card,extra={}){
 function original(id,extra={}){
  return changed(article(id,{now:NOW,category:'04000000',published:NOW-60_000}),extra);
 }
-function item(card){return {kind:'global',key:'article:'+card.id,category:newsCategory(card),card};}
+function item(card){return syntheticNF({kind:'global',key:'article:'+card.id,category:newsCategory(card),card});}
 function group(cards,{key='same checked event',sourceTotal=cards.length}={}){
  return {...item(cards[0]),story:{key:'story:'+hash(key),basis:'shared-event',related:cards.slice(1).map(card=>({kind:'global',card})),
   sourceTotal,nextSourcesCursor:sourceTotal>cards.length?token:null}};
@@ -31,7 +31,7 @@ function group(cards,{key='same checked event',sourceTotal=cards.length}={}){
 function page(items,revision=1,at=NOW,extra={}){
  const counts=Object.fromEntries(['other',...NEWS_CATEGORIES.map(category=>category.id)].map(id=>[id,0]));
  for(const value of items)counts[value.category??'other']++;
- return {version:'dlkt-news-page-4',epoch:String(revision),revision,generatedAt:iso(at),startedAt:iso(at),expiresAt:iso(at+900_000),
+ return {version:'dlkt-news-page-5',epoch:String(revision),revision,generatedAt:iso(at),startedAt:iso(at),expiresAt:iso(at+900_000),
   ...context,countryCode:null,day:null,coverage:{national:0,local:0,international:items.length},items,
   total:items.length,articleTotal:items.reduce((count,value)=>count+(value.story?.sourceTotal??1),0),filteredTotal:items.length,
   counts,nextCursor:null,...extra};

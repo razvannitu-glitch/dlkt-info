@@ -4,11 +4,13 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {createHash} from 'node:crypto';
 import {NewsContinuation,continuationItems} from '../.build/src/iceo/news-continuation.js';
+import {NEWS_MAX_RESPONSE_BYTES} from '../.build/src/iceo/news-page-contracts.js';
 import {NEWS_CATEGORIES} from '../.build/src/iceo/news-taxonomy.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {newsDayWindow} from '../.build/src/iceo/news-day.js';
 import {t} from '../.build/src/i18n/locale.js';
+import {syntheticNF} from './fixtures/news-corpus.mjs';
 const now=Date.parse('2026-11-22T20:00:00.000Z'),iso=new Date(now).toISOString();
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const context={language:'en',cityId:null,filter:'all'};
@@ -19,11 +21,11 @@ function item(index){
   publisher:'The Guardian',deadline:null,version:null,id:hash(url).slice(0,24),topic:'business',kind:'publication',sourceIds:['news-business'],
   observedAt:iso,contentHash:'',boundary:'Publisher reporting.',attribution:'Source: The Guardian.',sourceState:'verified'};
  card.contentHash=hash(cardContent(card));
- return {kind:'global',key:'article:'+card.id,category:'04000000',card};
+ return syntheticNF({kind:'global',key:'article:'+card.id,category:'04000000',card});
 }
 function page(offset=0,total=60,overrides={}){
  const counts=Object.fromEntries(['other',...NEWS_CATEGORIES.map(c=>c.id)].map(id=>[id,id==='04000000'?total:0]));
- return {version:'dlkt-news-page-4',epoch:'101',revision:3,generatedAt:iso,startedAt:iso,expiresAt:new Date(now+900000).toISOString(),
+ return {version:'dlkt-news-page-5',epoch:'101',revision:3,generatedAt:iso,startedAt:iso,expiresAt:new Date(now+900000).toISOString(),
   language:'en',cityId:null,countryCode:null,period:'recent',day:null,coverage:{national:0,local:0,international:total},filter:'all',items:Array.from({length:Math.min(20,total-offset)},(_,i)=>item(offset+i)),total,articleTotal:total,filteredTotal:total,counts,
   nextCursor:offset+20<total?cursor(offset+20):null,...overrides};
 }
@@ -98,11 +100,16 @@ test('mixed editions, changed context and duplicate pages fail closed without di
  }
 });
 test('oversized and private-field responses are rejected before any card is rendered',async()=>{
- for(const result of [new Response('{}',{headers:{'content-type':'application/json','content-length':'1048577'}}),
-  response({...page(),writerKey:'private'})]){
+ const oversized=new Response(JSON.stringify(page()),{headers:{'content-type':'application/json','content-length':String(NEWS_MAX_RESPONSE_BYTES+1)}});
+ const body=oversized.body;assert.ok(body);
+ let readerCalls=0;const getReader=body.getReader.bind(body);
+ body.getReader=(...args)=>{readerCalls++;return getReader(...args);};
+ for(const result of [oversized,response({...page(),writerKey:'private'})]){
   const model=new NewsContinuation(async()=>result,()=>now);await model.start(context);
   assert.equal(model.view().error,'invalid');assert.equal(model.view().items.length,0);
  }
+ assert.equal(readerCalls,0,'an oversized declared length is rejected before acquiring a body reader');
+ assert.equal(oversized.bodyUsed,false);
 });
 
 test('a country change starts a new edition and cannot reuse country coverage or a previous cursor',async()=>{

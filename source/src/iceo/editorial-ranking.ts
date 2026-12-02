@@ -76,13 +76,15 @@ function current(card:EvidenceCard,now:number):boolean {
     &&Number.isFinite(observed)&&observed<=now+300_000&&now-observed<COMPARISON_MAX_AGE_MS;
 }
 
-/** Public story ranking is independent of the legacy recall-first personal reader. */
-export function rankEditorialCards(records:readonly EvidenceCard[],now:number,context:EditorialReaderContext={countryCode:null,preferredTopics:[]}):readonly RankedEditorialCard[] {
+export interface EditorialOriginalOptions {readonly classifyUnclassifiedHeadlines?:boolean}
+/** Evaluate every checked original before grouping; the optional existing
+ * headline fallback changes reading evidence, never original source metadata. */
+export function rankEditorialOriginals(records:readonly EvidenceCard[],now:number,context:EditorialReaderContext={countryCode:null,preferredTopics:[]},options:EditorialOriginalOptions={}):readonly RankedEditorialCard[] {
   if(!Number.isFinite(now)||records.length>5000)throw Error('EDITORIAL_INPUT_INVALID');
   validateEditorialContext(context);
   const views:RankedEditorialCard[]=[];
   for(const card of consistentCards(records.filter(record=>current(record,now)))){
-    const existing=classifyEditorialCard(card),subject=existing===null&&!card.sourceIds.includes('news-unclassified')?classifyNewsHeadline(card.title,card.sourceUrl):null;
+    const existing=classifyEditorialCard(card),subject=existing===null&&(!card.sourceIds.includes('news-unclassified')||options.classifyUnclassifiedHeadlines===true)?classifyNewsHeadline(card.title,card.sourceUrl):null;
     const classification:EditorialClassification|null=existing??(subject===null?null:{category:subject,basis:'headline-subject'});
     const category=classification?.category;
     const headline=category===undefined?Object.freeze([]):editorialHeadlineSignals(card.title,category),geography=contextForCard(card);
@@ -99,7 +101,11 @@ export function rankEditorialCards(records:readonly EvidenceCard[],now:number,co
       editorial:Object.freeze({classification:classification?.basis??'unclassified',signals,headlineSignals:headline,relatedListingsAreIndependentConfirmations:false,
         developmentPriority:development.priority,globalEssential:development.globalEssential,developmentReason:development.reason,relevance})}));
   }
-  views.sort(order);
+  return Object.freeze(views.sort(order));
+}
+/** Public story ranking is independent of the legacy recall-first personal reader. */
+export function rankEditorialCards(records:readonly EvidenceCard[],now:number,context:EditorialReaderContext={countryCode:null,preferredTopics:[]}):readonly RankedEditorialCard[] {
+  const views=rankEditorialOriginals(records,now,context);
   const byId=new Map(views.map(view=>[view.card.id,view]));
   const groups=groupStories(views.map(view=>view.card),(a,b)=>{
     const left=byId.get(a.id),right=byId.get(b.id);

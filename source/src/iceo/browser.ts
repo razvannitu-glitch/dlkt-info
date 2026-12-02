@@ -9,7 +9,7 @@ import {nextDailyEditionDelay,selectContextualToday} from './contextual-today.js
 import {LiveEdition,editionCardSignature,editionStorySignature,editionUpdateLabel,PUBLIC_EDITION_POLL_MS,publicEditionPollDelay} from './live-edition.js';
 import {publicEditionState} from './home-edition.js';
 import {observeNewsStream,NEWS_PAGE_SIZE,type NewsStreamFilter} from './news-stream.js';
-import {NewsContinuation,continuationItems} from './news-continuation.js';
+import {NewsContinuation,continuationItems,type NewsContinuationItem} from './news-continuation.js';
 import {newsStorySourcesNode,newsReadingUpdatesNode,syncNewsReadingUpdates} from './news-story-browser.js';
 import {countryEditionProfile} from './country-editions.js';
 import {commercialCardNode} from './commercial-browser.js';
@@ -17,7 +17,7 @@ import {NEWS_CATEGORIES,newsCategoryLabel,isNewsCategoryId} from './news-taxonom
 import {NewsMasonry} from './news-masonry.js';
 import {knowledgeCardNode,independentKnowledgeHeading} from './knowledge-browser.js';
 import {KNOWLEDGE_CARDS} from './knowledge-catalog.js';
-import {selectInlineKnowledge,isInlineKnowledgeCurrent,appendEligibleKnowledge,selectIndependentKnowledge,interleaveKnowledge,readKnowledgeSeen,writeKnowledgeSeen,type InlineKnowledge} from './knowledge-stream.js';
+import {selectInlineKnowledge,isInlineKnowledgeCurrent,appendEligibleKnowledge,selectIndependentKnowledge,KnowledgeReadingOrder,readKnowledgeSeen,writeKnowledgeSeen,type InlineKnowledge} from './knowledge-stream.js';
 import {nextKnowledgeBoundary} from './knowledge.js';
 import {observeKnowledgeExposure,KNOWLEDGE_EXPOSURE_LIMIT} from './knowledge-exposure.js';
 import {currentNewsDayWindow,newsPublishedInDay,type NewsDayWindow,type NewsPeriod} from './news-day.js';
@@ -96,6 +96,7 @@ let newsInteractionKey='',newsInteractionRevision=0;
 const inlineKnowledgeSeen=readKnowledgeSeen();
 let inlineKnowledgeContext='';
 let inlineKnowledgeSelection:readonly InlineKnowledge[]=[];
+const inlineReadingOrder=new KnowledgeReadingOrder<NewsContinuationItem>();
 let independentKnowledgeContext='';
 let independentKnowledgeSelection:readonly InlineKnowledge[]=[];
 let stopKnowledgeObserver:()=>void=()=>{};
@@ -720,7 +721,7 @@ function renderDiscovery():void {
   host.dataset.editionState=editionState;host.dataset.dailyCoverage='connected-sources';
   // A slow, empty or unavailable news edition must not suppress valid
   // non-news discoveries. Never present these as today's publications.
-  // Reserve explicitly dated Today cards for the existing eleven-news cadence.
+  // Reserve explicitly dated Today cards for the mixed category-round reading.
   const independentContext={cityId:contextualCity?.id??null,countryCode:contextualCity?.countryCode??null,timeZone:contextualCity?.timezone??'UTC'};
   const independentDay=homeDayWindow??currentNewsDayWindow(now,independentContext.timeZone,null);
   const independentKey=JSON.stringify([language,independentContext,newsFilter,newsPeriod,independentDay?.date??null]);
@@ -737,8 +738,8 @@ function renderDiscovery():void {
   const knowledgeDay=inlinePage?.period==='today'?inlinePage.day:null;
   const inlineCatalog=(inlinePage?.period==='today'
     ?(knowledgeDay===null?[]:KNOWLEDGE_CARDS.filter(card=>card.publishAt!==undefined&&newsPublishedInDay(card.publishAt,knowledgeDay)))
-    :KNOWLEDGE_CARDS).filter(card=>!independentIds.has(card.id));
-  const inlineContext=inlinePage?JSON.stringify([inlinePage.language,inlinePage.sourceScope??'edition',inlinePage.cityId,inlinePage.countryCode,inlinePage.filter,inlinePage.period,inlinePage.day?.date??null,inlinePage.day?.timeZone??null]):'';
+    :KNOWLEDGE_CARDS).filter(card=>!independentIds.has(card.id)&&(inlinePage?.filter==='all'||card.category===inlinePage?.filter));
+  const inlineContext=inlinePage?JSON.stringify([server.readingId,inlinePage.language,inlinePage.sourceScope??'edition',inlinePage.cityId,inlinePage.countryCode,inlinePage.filter,inlinePage.period,inlinePage.day?.date??null,inlinePage.day?.timeZone??null]):'';
   if(inlineContext!==inlineKnowledgeContext){
     inlineKnowledgeContext=inlineContext;
     inlineKnowledgeSelection=inlinePage?selectInlineKnowledge(inlineCatalog.filter(card=>!inlineKnowledgeSeen.has(card.id)),{cityId:inlinePage.cityId,countryCode:inlinePage.countryCode,timeZone:inlinePage.day?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone},now,inlinePage.epoch+':'+inlinePage.revision):[];
@@ -746,11 +747,11 @@ function renderDiscovery():void {
     inlineKnowledgeSelection=appendEligibleKnowledge(inlineKnowledgeSelection,inlineCatalog,{cityId:inlinePage.cityId,countryCode:inlinePage.countryCode,timeZone:inlinePage.day?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone},now,inlinePage.epoch+':'+inlinePage.revision,inlineKnowledgeSeen);
   }
   if(server.retainedCount>0)host.append(make('p','discovery-section-label privacy-note',tr('homeRetainedReading',{count:server.retainedCount})));
-  let newsIndex=0;
-  for(const entry of interleaveKnowledge(visible,inlineKnowledgeSelection,independentIds)){
+  let newsIndex=0,visibleTailCategory:string|null=null;
+  for(const entry of inlineReadingOrder.present(inlineContext,visible,server.rounds,inlineKnowledgeSelection,server.newsExhausted,independentIds)){
     if(entry.kind==='knowledge'){
       if(!isInlineKnowledgeCurrent(entry.item,{cityId:inlinePage?.cityId??null,countryCode:inlinePage?.countryCode??null,timeZone:inlinePage?.day?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone},now))continue;
-      host.append(knowledgeCardNode(entry.item.card,entry.item.scope));
+      host.append(knowledgeCardNode(entry.item.card,entry.item.scope));visibleTailCategory=entry.item.card.category;
       continue;
     }
     const item=entry.item,index=newsIndex++,originalItem=pageItemByKey.get(item.key),originalPage=newsContinuation.editionFor(item.key);
@@ -776,10 +777,11 @@ function renderDiscovery():void {
     }
     const updates=newsReadingUpdatesNode(newsContinuation.updatesFor(item.key),language,contextualCity??undefined,newsContinuation.currentSourcesFor(item.key));
     if(updates){const evidence=node.querySelector(':scope > .evidence');if(evidence)evidence.before(updates);else node.append(updates);}
-    node.dataset.editionPart='stream';node.dataset.newsStreamKey=item.key;node.dataset.newsCategory=item.category??'other';
+    node.dataset.editionPart='stream';node.dataset.newsStreamKey=item.key;node.dataset.newsCategory=item.category??'other';visibleTailCategory=item.category??'other';
     const label=node.querySelector('.card-topic');if(label)label.textContent=item.category?newsCategoryLabel(item.category,language):tr('otherTopics');
     host.append(node);
   }
+  newsContinuation.setVisibleTailCategory(visibleTailCategory);
   if(!visible.length&&loadingPhase==='hidden'){
     let copy:string;
     if(editionState==='unavailable')copy=tr('storiesUnavailable');
@@ -797,8 +799,8 @@ function renderDiscovery():void {
     streamEnd.append(make('p','privacy-note',tr('homeExpiredContinuation')));
     const update=make('button','secondary',tr('homeContinueUnseen'));update.type='button';update.id='home-more-button';update.dataset.publicMore='true';streamEnd.append(update);
   }else if(server.loading||server.error||server.canContinue){
-    const label=server.loading?tr('homeFindingUnseen'):server.error?tr('homeRetryLoading'):server.manualContinuation?tr('homeFindUnseen'):tr('showMore',{count:Math.min(NEWS_PAGE_SIZE,remainingCount),remaining:remainingCount});
-    if(server.manualContinuation)streamEnd.append(make('p','privacy-note',tr('homeManualContinuation')));
+    const label=server.loading?tr('homeFindingUnseen'):server.error?tr('homeRetryLoading'):server.manualContinuation||server.retainedCount>0||server.queuedCount>0?tr('homeFindUnseen'):tr('showMore',{count:Math.min(NEWS_PAGE_SIZE,remainingCount),remaining:remainingCount});
+    if(server.manualContinuation||server.queuedCount>0)streamEnd.append(make('p','privacy-note',tr('homeManualContinuation')));
     if(server.error)streamEnd.append(make('p','privacy-note',tr('homeContinuationError')));
     const next=make('button','secondary',label);next.type='button';next.disabled=server.loading;next.id='home-more-button';next.dataset.publicMore='true';streamEnd.append(next);
   }else if(visible.length){
