@@ -62,7 +62,7 @@ const FRAMES:readonly Frame[]=[
   development:/\b(?:mass|worship|pilgrimage|prayers?|liturghi\w*|pelerinaj\w*|rugaciun\w*)\b/u},
  {category:'13000000',rule:'technical-development',subject:/\b(?:software|engineers?|inginer\w*|machine learning|artificial intelligence|inteligenta artificiala|semiconductor\w*|programatori\w*)\b/u,
   development:/\b(?:launch(?:es|ed|ing)?|unveil(?:s|ed|ing)?|develop(?:s|ed|ing)?|predict(?:s|ed|ing)?|simulat(?:e|es|ed|ing)|introduc(?:e|es|ed|ing)|improv(?:e|es|ed|ing)|prevent(?:s|ed|ing)?|lanseaz\w*|dezvolta|dezvoltat|previne|previn|imbunatat\w*|prezic\w*)\b/u},
- {category:'14000000',rule:'social-support',subject:/\b(?:homeless|homelessness|child protection|social services|persoane fara adapost|protectia copilului|asistenta sociala)\b/u,
+ {category:'14000000',rule:'social-support',subject:/\b(?:homeless|homelessness|child protection|social services|persoan(?:e|ele|elor) fara adapost|protectia copilului|asistenta sociala)\b/u,
   development:/\b(?:support|shelter\w*|help|protect\w*|sprijin\w*|adapost\w*|ajutor\w*)\b/u},
  {category:'15000000',rule:'sporting-development',subject:/\b(?:football|soccer|tennis|rugby|basketball|fotbal|handbal|baschet|tenis|echipa|atacant\w*)\b/u,
   development:/\b(?:wins?|won|defeat(?:s|ed)?|castig\w*|calific\w*|schimba\b[^.!?;]{0,40}\blot(?:ul)?|changes?\b[^.!?;]{0,40}\b(?:squad|lineup))\b/u},
@@ -82,6 +82,14 @@ const LEGAL_EVENT=/\b(?:charged with|convicted|sentenced|class action lawsuit|la
  * instrument; a biography or an insured hazard does not establish a second event. */
 type Relation=Readonly<{category:NewsCategoryId;rule:string;pattern:RegExp}>;
 const RELATIONS:readonly Relation[]=[
+ // The explicit programme object supplies its subject, independently of its announcer.
+ {category:'01000000',rule:'cultural-institution-programme-ro',
+  pattern:/\b(?:program(?:ul)?|calendar(?:ul)?)\s+(?:(?:complet|cultural|artistic)\s+){0,2}(?:al\s+)?instituti(?:i|ile|ilor)\s+de\s+cultura\b/u},
+ {category:'01000000',rule:'festive-event-programme-ro',
+  pattern:/\b(?:program(?:ul)?|calendar(?:ul)?)\s+(?:(?:complet|cultural|artistic)\s+){0,2}(?:(?:al|pentru|are)\s+)?targ(?:ul|ului)?\s+de\s+craciun\b/u},
+ // An operational appeal must state the action and the people it supports.
+ {category:'14000000',rule:'homeless-assistance-appeal-ro',
+  pattern:/\b(?:face|fac|lanseaza)\s+(?:un\s+)?apel\s+(?:la|catre)\s+(?:cetateni|locuitori)\s+(?:sa\s+(?:semnaleze|raporteze)|pentru\s+a\s+(?:semnala|raporta))\s+(?:(?:prezenta|situatia)\s+)?persoan(?:e|ele|elor)\s+fara\s+adapost\b/u},
  {category:'02000000',rule:'custody-release-decision',
   pattern:/\b(?:approv(?:e[sd]?|ing)|grant(?:s|ed|ing)?|deny|denies|denied|denying|refus(?:e[sd]?|ing)|reject(?:s|ed|ing)?)\s+(?:for\s+)?(?:(?:conditional|early|temporary)\s+){0,2}(?:(?:jail|prison)\s+release|release\s+from\s+(?:jail|prison))\b/u},
  {category:'09000000',rule:'employment-announcement-ro',

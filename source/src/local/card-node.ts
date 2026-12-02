@@ -1,5 +1,6 @@
 import {localCardLabel,type LocalCard,type City} from './contracts.js';
-import {localReading,localReadingPreview,localCardCategory} from './presentation.js';
+import {localReading,localReadingPreview,localCardCategory,forecastPresentation} from './presentation.js';
+import {localReadingParagraph} from './reading-paragraph.js';
 import {localEventCalendar} from './event-calendar.js';
 import {weatherMotionNode} from '../glance/weather-motion.js';
 import {contextPhotoNode} from '../media/browser.js';
@@ -19,9 +20,10 @@ export function localCardNode(card:LocalCard,c:City,now=Date.now(),options:{read
   const body=node('div','','card-content');body.append(node('h3',reading.title));
   const expanded=compact?node('div','','local-reading-content'):body;
   if(card.kind==='forecast')body.append(weatherMotionNode(card,now));
+  const temperatureRange=forecastPresentation(card,locale);
   const preview=compact?(localReadingPreview(card,c,locale)??reading.paragraphs[0]??null):null;
-  if(preview)body.append(node('p',preview,'card-context local-summary'));
-  for(const p of reading.paragraphs)if(!compact||p!==preview)expanded.append(node('p',p,'card-context'));
+  if(preview)body.append(localReadingParagraph(preview,'card-context local-summary',temperatureRange));
+  for(const p of reading.paragraphs)if(!compact||p!==preview)expanded.append(localReadingParagraph(p,'card-context',temperatureRange));
   if(reading.period)body.append(node('p',reading.period,'card-date'));
   if(reading.nextStep)body.append(node('p',reading.nextStep,'card-context'));
   const credit=node('p',(card.news?.byline?card.news.byline+' · ':'')+card.publisher,'card-boundary');

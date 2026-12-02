@@ -11,25 +11,7 @@ export function glanceCalendarDate(now:number,timeZone:string,locale:string):str
  const parts=new Intl.DateTimeFormat(locale,{timeZone,weekday:'long',day:'numeric',month:'long',year:'numeric'}).formatToParts(now);
  return parts.map(part=>part.type==='weekday'?part.value.replace(/^\p{L}/u,letter=>letter.toLocaleUpperCase(locale)):part.value).join('');
 }
-export interface ForecastRangeDisplay {
- readonly minimum:string;
- readonly maximum:string;
- readonly text:string;
-}
-/** Localized display only; the checked forecast record is never rewritten. */
-export function forecastPresentation(card:LocalCard,locale='en'):ForecastRangeDisplay|null {
- if(card.kind!=='forecast')return null;
- const match=/^Hourly forecast temperatures (-?\d+(?:\.\d+)?)–(-?\d+(?:\.\d+)?) °C\./u.exec(card.text);
- if(!match)return null;
- const low=Number(match[1]),high=Number(match[2]);
- if(!Number.isFinite(low)||!Number.isFinite(high)||low>high)return null;
- const formatter=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:20});
- const temperature=(value:number):string=>formatter.formatToParts(value===0?0:value)
-  .map(part=>part.type==='minusSign'?'−':part.value).join('')+'\u00a0°C';
- const minimum=temperature(low),maximum=temperature(high);
- return {minimum,maximum,text:minimum===maximum?minimum:minimum+' … '+maximum};
-}
-export function forecastRange(card:LocalCard,locale='en'):string|null {return forecastPresentation(card,locale)?.text??null;}
+export {forecastPresentation,forecastRange,type ForecastRangeDisplay} from '../local/presentation.js';
 /** Re-project at expiry without polling sources; the calendar also advances in an open tab. */
 export function nextGlanceDelay(cards:readonly LocalCard[],publications:readonly EvidenceCard[],fx:FxReference|null,now:number):number {
  const boundaries=[...cards.map(c=>Date.parse(c.validTo)),...cards.flatMap(c=>c.context?.startsAt?[Date.parse(c.context.startsAt)]:[]),...publications.flatMap(c=>[Date.parse(c.date)+7*86400000,Date.parse(c.observedAt)+6*3600000]),...(fx?[Date.parse(fx.date)+7*86400000,Date.parse(fx.checkedAt)+6*3600000]:[])].filter(t=>t>now);

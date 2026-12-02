@@ -68,6 +68,13 @@ test('eligible glance publishers with unknown language are not silently treated 
 });
 
 // Narrow DOM/event fixture for the real static utility controller and drawer. It performs no visual QA.
+class TextFixture {
+ constructor(value){this.textContent=String(value);this.parentElement=null;}
+ matches(){return false;}
+ querySelectorAll(){return [];}
+ contains(target){return this===target;}
+ cloneNode(){return new TextFixture(this.textContent);}
+}
 class ElementFixture extends EventTarget {
  constructor(tag='div'){super();this.tagName=tag.toUpperCase();this.id='';this.className='';this.dataset={};this.attributes=new Map();this.children=[];this.parentElement=null;this.copy='';this.value='';this.checked=false;this.hidden=false;this.disabled=false;this.open=false;this.clientWidth=320;}
  get textContent(){return this.copy+this.children.map(child=>child.textContent).join('');}
@@ -99,7 +106,7 @@ async function harness(t){
  const doc=new EventTarget();doc.documentElement=new ElementFixture('html');doc.body=new ElementFixture('body');doc.documentElement.append(doc.body);doc.body.dataset.entryView='start';doc.visibilityState='hidden';
  const names=['today-glance','glance-customize','glance-detail','glance-detail-body','glance-status','glance-refresh','glance-list','glance-read','glance-read-label','glance-weather','glance-forex','glance-key','glance-headsup','glance-detail-title','glance-title','glance-date','glance-zone','glance-city','glance-city-label','glance-locate','glance-weather-quick','glance-forex-quick','glance-weather-value','glance-weather-note','glance-forex-value','glance-forex-note','glance-key-value','glance-key-note','glance-empty','glance-show-weather','glance-show-forex','glance-show-key','glance-currency','glance-save-status','glance-customize-open','glance-customize-close','glance-detail-close','glance-list-close','glance-preferences','entry-show-city','choose-place','glance-ribbon','glance-news-sources','glance-ticker-viewport','glance-ticker-track','glance-screen-summary'];
  const dialogs=new Set(['glance-customize','glance-detail','glance-list']),ids=new Map(names.map(id=>{const node=new ElementFixture(dialogs.has(id)?'dialog':'div');node.id=id;doc.body.append(node);return[id,node];}));
- doc.getElementById=id=>ids.get(id)??null;doc.createElement=tag=>new ElementFixture(tag);doc.createElementNS=(_namespace,tag)=>new ElementFixture(tag);
+ doc.getElementById=id=>ids.get(id)??null;doc.createTextNode=value=>new TextFixture(value);doc.createElement=tag=>new ElementFixture(tag);doc.createElementNS=(_namespace,tag)=>new ElementFixture(tag);
  doc.querySelectorAll=selector=>doc.body.querySelectorAll(selector);doc.querySelector=selector=>doc.querySelectorAll(selector)[0]??null;
  const win=new EventTarget();win.location=new URL('https://www.dlkt.ee/?lang=ro');
  const requests=[],writes=[];
@@ -138,8 +145,9 @@ test('static context retains language-bound source links without repeating news 
  assert.equal(h.ids.get('glance-ticker-track').children.length,0);
  const weather=value('glance-weather-value'),currency=value('glance-forex-value');assert.notEqual(weather,'Unavailable');assert.match(currency,/RON/u);
  h.ids.get('glance-weather-quick').focus();h.ids.get('glance-weather-quick').click();
- assert.equal(h.ids.get('glance-detail').open,true);assert.match(value('glance-detail-title'),/Weather in/u);assert.ok(!value('glance-detail-body').includes(originalTitle));
+ assert.equal(h.ids.get('glance-detail').open,true);assert.equal(value('glance-detail-title'),'Vremea in Bucuresti');assert.ok(!value('glance-detail-body').includes(originalTitle));
  h.language('en');await tick();
+ assert.equal(value('glance-detail-title'),'Weather in Bucharest');
  assert.equal(h.ids.get('glance-detail').open,true);assert.equal(value('glance-weather-value'),weather);assert.equal(value('glance-forex-value'),currency);
  assert.ok(!value('glance-detail-body').includes(originalTitle));assert.ok(!value('glance-news-sources').includes(originalTitle),'English does not expose Romanian news in its context links');
  assert.equal(h.ids.get('glance-ribbon').hidden,true);assert.equal(h.ids.get('glance-ticker-track').children.length,0);
@@ -188,8 +196,15 @@ test('negative forecast and currency stay grouped while language changes only th
  assert.equal(forex.querySelector('.glance-currency').textContent,'5,2\u00a0RON');
  assert.match(weather.getAttribute('aria-label'),/^Vreme −4,8\u00a0°C … −3,8\u00a0°C · Forecast/u);
  assert.equal(h.ids.get('glance-date').textContent,'Duminică, 22 noiembrie 2026');
+ weather.focus();weather.click();
+ assert.equal(h.ids.get('glance-detail').open,true);
+ const detailTemperatures=()=>h.ids.get('glance-detail-body').querySelectorAll('.local-temperature-value').map(node=>node.textContent);
+ assert.deepEqual(detailTemperatures(),['−4,8\u00a0°C','−3,8\u00a0°C']);
+ assert.ok(h.ids.get('glance-detail-body').textContent.includes('fara rafale'));
  h.language('en');await tick();
  assert.deepEqual(temperatures(),['−4.8\u00a0°C','−3.8\u00a0°C']);
+ assert.deepEqual(detailTemperatures(),['−4.8\u00a0°C','−3.8\u00a0°C']);
+ assert.ok(h.ids.get('glance-detail-body').textContent.includes('not gusts'));
  assert.equal(h.ids.get('glance-weather-value').textContent,'−4.8\u00a0°C … −3.8\u00a0°C');
  assert.equal(forex.querySelector('.glance-currency').textContent,'5.2\u00a0RON');
  h.language('ro');await tick();

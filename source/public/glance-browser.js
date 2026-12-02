@@ -1,6 +1,8 @@
 import { DEFAULT_PREFERENCES, CURRENCIES, FX_HOME, FX_SOURCE, GLANCE_VERSION, object, validFx, validGlance, validPreferences, eligiblePublication } from './glance-contracts.js';
 import { currentLocalCards, forecastPresentation, glanceCalendarDate, quoteCurrency, nextGlanceDelay, localDay } from './glance-presentation.js';
 import { currentLocalSnapshot, validCity } from './local-contracts.js';
+import { localReading } from './local-presentation.js';
+import { localReadingParagraph } from './local-reading-paragraph.js';
 import { readPreferences, savePreferences, clearPreferences } from './glance-preferences.js';
 import { weatherMotionNode, updateWeatherMotion } from './glance-weather-motion.js';
 import { getLocale, countryLabel, translate } from './i18n-browser.js';
@@ -33,10 +35,20 @@ export function setupGlance() {
     function link(text, url) { const a = node('a', text, 'source-link'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; }
     function tile(id, title, note) { get(id + '-value').textContent = title; get(id + '-note').textContent = note; }
     const quote = () => preferences.currency === 'auto' ? quoteCurrency(city?.countryCode) : preferences.currency;
-    function localDetail(card) { body.append(node('p', card.text), node('p', `Source checked ${date(card.checkedAt, true)}. Usable until ${date(card.validTo, true)}.`, 'privacy-note'), node('p', card.boundary, 'privacy-note')); if (card.sourceUpdatedAt)
-        body.append(node('p', `Source issued ${date(card.sourceUpdatedAt, true)}.`, 'privacy-note')); if (card.context)
-        body.append(node('p', card.context.when), node('p', card.context.place), node('p', card.context.why)); body.append(link(`Open ${card.publisher}`, card.sourceUrl)); if (card.kind === 'forecast')
-        body.append(node('p', 'MET Norway · CC BY 4.0. Temperature range and six-hour precipitation are calculated by DLKT from the source forecast.', 'privacy-note'), link('Source licence', 'https://creativecommons.org/licenses/by/4.0/')); }
+    function localDetail(card) {
+        const locale = getLocale(), reading = card.kind === 'forecast' && city ? localReading(card, city, Date.now(), locale) : null;
+        const range = forecastPresentation(card, locale);
+        for (const text of reading?.paragraphs ?? [card.text])
+            body.append(localReadingParagraph(text, '', range));
+        body.append(node('p', `Source checked ${date(card.checkedAt, true)}. Usable until ${date(card.validTo, true)}.`, 'privacy-note'), node('p', card.boundary, 'privacy-note'));
+        if (card.sourceUpdatedAt)
+            body.append(node('p', `Source issued ${date(card.sourceUpdatedAt, true)}.`, 'privacy-note'));
+        if (card.context)
+            body.append(node('p', card.context.when), node('p', card.context.place), node('p', card.context.why));
+        body.append(link(`Open ${card.publisher}`, card.sourceUrl));
+        if (card.kind === 'forecast')
+            body.append(node('p', 'MET Norway · CC BY 4.0. Temperature range and six-hour precipitation are calculated by DLKT from the source forecast.', 'privacy-note'), link('Source licence', 'https://creativecommons.org/licenses/by/4.0/'));
+    }
     function renderDetail() {
         if (!opened)
             return;
@@ -44,8 +56,8 @@ export function setupGlance() {
         body.replaceChildren();
         const title = get('glance-detail-title');
         if (opened === 'weather') {
-            title.textContent = city ? `Weather in ${city.name}` : 'Your weather';
             const card = cards.find(c => c.kind === 'forecast');
+            title.textContent = card && city ? localReading(card, city, now, getLocale()).title : city ? `Weather in ${city.name}` : 'Your weather';
             if (card) {
                 body.append(weatherMotionNode(card, now));
                 localDetail(card);

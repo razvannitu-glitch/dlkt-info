@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {admissionText,localReading,localReadingPreview,localCoverageReading} from '../.build/src/local/presentation.js';
+import {localReadingParagraph} from '../.build/src/local/reading-paragraph.js';
+import {forecastRange,forecastPresentation} from '../.build/src/glance/presentation.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {renderLocalPlace} from '../.build/src/local/browser.js';
 import {BUCHAREST_REFERENCES} from '../.build/src/local/reference-places.js';
@@ -91,15 +93,15 @@ test('directory rendering does not create an image request even when the browser
  assert.equal(article.querySelectorAll('img').length,0);assert.equal(article.querySelector('figure'),null);assert.equal(article.querySelector('h3'),heading);assert.equal(heading.textContent,place.name);assert.equal(article.querySelector('.source-link'),source);assert.equal(source.href,place.sourceUrl);
 });
 
-test('Romanian rendering uses measured weather numbers and source-backed CMTEB sector context',()=>{
+test('Romanian rendering localizes forecast measurements and preserves source-backed CMTEB sector context',()=>{
  const roCity=findCity('683506'),stamp=new Date(now).toISOString();
  const weather={...event,kind:'forecast',id:'weather:'+roCity.id+':x',text:'Hourly forecast temperatures 2.3–3.9 °C. Total precipitation 0.8 mm over the six hourly periods. Highest hourly wind-speed forecast 17.6 km/h (not gusts).',validFrom:stamp,validTo:new Date(now+21600000).toISOString()};
  const before=JSON.stringify(weather);
  const ro=localReading(weather,roCity,now,'ro');
  assert.equal(ro.title,'Vremea in Bucuresti');
- assert.match(ro.paragraphs.join(' '),/2.3 si 3.9 °C/);
- assert.match(ro.paragraphs.join(' '),/0.8 mm/);
- assert.match(ro.paragraphs.join(' '),/17.6 km\/h/);
+ assert.match(ro.paragraphs.join(' '),/2,3\u00a0°C … 3,9\u00a0°C/);
+ assert.match(ro.paragraphs.join(' '),/0,8\u00a0mm/);
+ assert.match(ro.paragraphs.join(' '),/17,6\u00a0km\/h/);
  assert.doesNotMatch(ro.paragraphs.join(' '),/Hourly forecast/);
  assert.equal(JSON.stringify(weather),before);
  const cmteb={...event,kind:'utility-notice',id:'bucharest:cmteb:overview',context:{...event.context,place:'Bucharest · sectors 1, 4, 6'}};
@@ -112,8 +114,8 @@ test('Romanian rendering uses measured weather numbers and source-backed CMTEB s
 
 test('compact local preview carries actual measurements and keeps forecast qualifiers',()=>{
  const card={...event,kind:'forecast',text:'Hourly forecast temperatures -1.3–0.8 °C. Total precipitation 0.8 mm over the six hourly periods. Highest hourly wind-speed forecast 14.8 km/h (not gusts).'},before=JSON.stringify(card);
- assert.equal(localReadingPreview(card,city,'ro'),'Prognoza: -1.3–0.8 °C · precipitatii 0.8 mm / 6 h.');
- assert.equal(localReadingPreview(card,city,'en'),'Forecast: -1.3–0.8 °C · precipitation 0.8 mm / 6 h.');
+ assert.equal(localReadingPreview(card,city,'ro'),'Prognoza: −1,3\u00a0°C … 0,8\u00a0°C · precipitatii 0,8\u00a0mm / 6 h.');
+ assert.equal(localReadingPreview(card,city,'en'),'Forecast: −1.3\u00a0°C … 0.8\u00a0°C · precipitation 0.8\u00a0mm / 6 h.');
  assert.ok(localReading(card,city,now).paragraphs[0].includes('not gusts'));
  assert.equal(JSON.stringify(card),before);
  for(const text of ['Forecast unavailable.','Hourly forecast temperatures 1–2 °C. Warning: uncertainty.','Hourly forecast temperatures 1–2 °C. Total precipitation 0 mm over the six hourly periods. Highest hourly wind-speed forecast 3 km/h (not gusts). Additional restriction.']){
@@ -194,4 +196,65 @@ test('private local rendering suppresses image requests while preserving provena
  assert.equal(publicCard.querySelector('figure').querySelector('a').href,news.url);
  assertProvenance(publicCard);
  assert.equal(JSON.stringify(card),before,'neither rendering mode mutates the checked source record');
+});
+
+test('glance and local forecast readings share localized atomic temperature endpoints without changing evidence',()=>{
+ const cases=[
+  ['-7.1','-4.8','ro','−7,1\u00a0°C … −4,8\u00a0°C'],
+  ['-7.1','-4.8','en','−7.1\u00a0°C … −4.8\u00a0°C'],
+  ['2.3','3.9','ro','2,3\u00a0°C … 3,9\u00a0°C'],
+  ['-1.3','0.8','ro','−1,3\u00a0°C … 0,8\u00a0°C'],
+  ['-0','0','ro','0\u00a0°C'],
+  ['0','2.5','en','0\u00a0°C … 2.5\u00a0°C'],
+  ['-7.1','-4.8','it','−7,1\u00a0°C … −4,8\u00a0°C'],
+  ['-1.3','0.8','de','−1,3\u00a0°C … 0,8\u00a0°C'],
+ ];
+ for(const [low,high,locale,expected] of cases){
+  const card=Object.freeze({...event,kind:'forecast',context:undefined,
+   text:'Hourly forecast temperatures '+low+'–'+high+' °C. Total precipitation 0.8 mm over the six hourly periods. Highest hourly wind-speed forecast 14.8 km/h (not gusts).',
+   facts:Object.freeze(['Original checked hourly measurements remain unchanged.'])});
+  const before=JSON.stringify(card),preview=localReadingPreview(card,city,locale),reading=localReading(card,city,now,locale);
+  assert.equal(forecastRange(card,locale),expected);
+  assert.ok(preview.includes(expected));assert.ok(reading.paragraphs[0].includes(expected));
+  assert.ok(reading.paragraphs[0].includes(locale==='ro'?'fara rafale':'not gusts'));
+  assert.equal(JSON.stringify(card),before);
+  assert.doesNotMatch(preview,/[–-]−|[–-]-|\d °C/);
+  assert.equal((expected.match(/\u00a0°C/gu)??[]).length,low==='-0'&&high==='0'?1:2);
+ }
+});
+test('invalid or extended forecast wording is preserved without an invented localized range',()=>{
+ for(const text of [
+  'Hourly forecast temperatures 3–-2 °C. Total precipitation 0 mm over the six hourly periods. Highest hourly wind-speed forecast 3 km/h (not gusts).',
+  'Hourly forecast temperatures 1–2 °C. Total precipitation 0 mm over the six hourly periods. Highest hourly wind-speed forecast 3 km/h (not gusts). Additional restriction.',
+  'Forecast unavailable.'
+ ]){
+  const card={...event,kind:'forecast',context:undefined,text},before=JSON.stringify(card);
+  for(const locale of ['ro','en','it']){
+   assert.equal(localReadingPreview(card,city,locale),null);
+   assert.deepEqual(localReading(card,city,now,locale).paragraphs,[text]);
+  }
+  assert.equal(JSON.stringify(card),before);
+ }
+});
+
+test('shared forecast paragraphs keep each number with its unit and preserve all surrounding text',t=>{
+ directoryDom(t);
+ for(const [low,high,locale] of [['-7.1','-4.8','ro'],['-1.3','0.8','en'],['7','7','it'],['-0','0','ro']]){
+  const card={...event,kind:'forecast',text:'Hourly forecast temperatures '+low+'–'+high+' °C. Total precipitation 0 mm over the six hourly periods. Highest hourly wind-speed forecast 3 km/h (not gusts).'};
+  const range=forecastPresentation(card,locale);assert.ok(range);
+  const text='<img src=x onerror=alert(1)> '+range.text+'; full source restriction.';
+  const paragraph=localReadingParagraph(text,'card-context',range);
+  assert.equal(paragraph.className,'card-context');assert.equal(paragraph.textContent,text);
+  assert.deepEqual(paragraph.querySelectorAll('.local-temperature-value').map(unit=>unit.textContent),range.minimum===range.maximum?[range.minimum]:[range.minimum,range.maximum]);
+  assert.equal(paragraph.querySelector('img'),null,'source wording is text and is never parsed as HTML');
+ }
+});
+test('unknown forecast wording remains verbatim without manufactured temperature nodes',t=>{
+ directoryDom(t);
+ for(const range of [null,forecastPresentation({kind:'forecast',text:'Hourly forecast temperatures -1–2 °C.'},'ro')]){
+  const text='Forecast unavailable. Original restriction <b>unchanged</b>.';
+  const paragraph=localReadingParagraph(text,'',range);
+  assert.equal(paragraph.textContent,text);assert.equal(paragraph.querySelectorAll('.local-temperature-value').length,0);
+  assert.equal(paragraph.querySelector('b'),null);
+ }
 });
