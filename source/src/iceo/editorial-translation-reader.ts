@@ -1,6 +1,7 @@
 import {LOCALES,localeFromPreference,t,type Locale} from '../i18n/locale.js';
 import {editorialTranslationMessages} from '../i18n/editorial-translation-messages.js';
 import {safeLink} from './card-validation.js';
+import {newsSourceForUrl} from '../local/news-policy.js';
 import {newsOriginalLanguage,type NewsStorySource} from './news-page-contracts.js';
 import {editorialPlainText,validEditorialTranslationQuery,type EditorialTranslationQuery} from './editorial-translation-contracts.js';
 import {
@@ -346,16 +347,20 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
  const reader:EditorialTranslationReader={
   register(node,source,epoch){
    if(disposed)return;
-   const context=editorialTranslationReaderContext(source,epoch,locale),url=safeLink(source.card.sourceUrl);
+   const context=editorialTranslationReaderContext(source,epoch,locale),article=source.kind==='local'?source.card.news:undefined;
+   const localFeed=article?newsSourceForUrl(source.card.sourceUrl):undefined;
+   // Local reports have their own reviewed publisher registry; do not broaden global source links.
+   const url=source.kind==='global'?safeLink(source.card.sourceUrl)
+    :article&&localFeed&&source.card.sourceUrl===article.url&&localFeed.id===article.sourceId
+     &&localFeed.cityId===article.cityId&&localFeed.publisher===article.publisher&&source.card.publisher===article.publisher?article.url:null;
    if(!context||!url){
     const previous=originals.get(node);previous?.button.remove();originals.delete(node);delete node.dataset.editorialReference;automatic.refresh();refresh();return;
    }
-   const article=source.kind==='local'?source.card.news:undefined;
    const publishedAt=source.kind==='global'?source.card.date:article!.publishedAt;
    const byline=source.kind==='global'?source.card.byline:article?.byline,license=source.kind==='global'?source.card.licenseUrl:article?.licenseUrl;
    const provenance:OriginalProvenance=Object.freeze({publisher:source.card.publisher,url,publishedAt,
     attribution:source.kind==='global'?source.card.attribution:article!.attribution,byline:byline??null,
-    licenseUrl:license===undefined?null:safeLink(license),language:newsOriginalLanguage(source)??''});
+    licenseUrl:license===undefined?null:source.kind==='local'?(localFeed?.licenseUrl===license?license:null):safeLink(license),language:newsOriginalLanguage(source)??''});
    const reference=JSON.stringify([source.kind,context.query.id,context.query.revision,context.query.cityId,epoch]);
    const fingerprint=JSON.stringify([reference,context.originalFields,provenance]);
    const previous=originals.get(node),button=previous?.button??document.createElement('button');

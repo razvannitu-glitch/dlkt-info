@@ -31,7 +31,7 @@ export function readNewsFilterSelection(category:string,period:string,sourceScop
 }
 
 const actionRows:Readonly<Record<Locale,readonly [string,string]>>={
- en:['Apply','Reset'],ro:['Aplica','Reseteaza'],fr:['Appliquer','Réinitialiser'],es:['Aplicar','Restablecer'],
+ en:['Apply','Reset'],ro:['Aplică','Resetează'],fr:['Appliquer','Réinitialiser'],es:['Aplicar','Restablecer'],
  pt:['Aplicar','Repor'],de:['Anwenden','Zurücksetzen'],it:['Applica','Reimposta'],nl:['Toepassen','Herstellen'],
  pl:['Zastosuj','Resetuj'],tr:['Uygula','Sıfırla'],ru:['Применить','Сбросить'],uk:['Застосувати','Скинути'],
  ar:['تطبيق','إعادة ضبط'],he:['החלה','איפוס'],fa:['اعمال','بازنشانی'],ur:['لاگو کریں','دوبارہ ترتیب دیں'],

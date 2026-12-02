@@ -14,6 +14,7 @@ import {newsCard} from '../.build/src/local/service.js';
 import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {newsDayWindow,newsPublishedInDay} from '../.build/src/iceo/news-day.js';
+import {newsFilterControls} from './news-filter-controls-fixture.mjs';
 const now=Date.parse('2026-11-22T12:00:00.000Z'),checkedAt=new Date(now).toISOString(),city=findCity('683506');
 const global=(id,language='en')=>Object.freeze({id:id.toString(16).padStart(24,'0'),identity:'controlled:'+id,title:'Scientists publish research result '+id,topic:'science',kind:'publication',
  sourceUrl:'https://www.dw.com/'+language+'/controlled-research-'+id+'/a-'+(12340000+id),publisher:id%2?'DW':'DW controlled second publisher',sourceIds:['news-science'],
@@ -113,18 +114,26 @@ test('IPTC category counts cover the whole corpus and filtering never changes so
  assert.throws(()=>selectNewsStream(today,[],now,'invented-category'),/NEWS_STREAM_CONTEXT_INVALID/u);
  assert.throws(()=>newsStreamPage(all,0),/NEWS_STREAM_PAGE_INVALID/u);
 });
-test('native language and freshness remain eligibility gates before the complete stream is paginated',()=>{
+test('all-source reading retains original languages while explicit edition scope and freshness remain enforced',()=>{
  const records=[global(401,'ro'),global(402,'en'),{...global(403,'ro'),date:new Date(now-86_400_000).toISOString()},
  {...global(404,'en'),sourceState:'stale'},{...global(405,'ro'),date:new Date(now+1).toISOString()}];
- const local=localSnapshot(2),context={countryCode:'RO',preferredTopics:[]};
+ const local=localSnapshot(2),context={countryCode:'RO',preferredTopics:[]},before=JSON.stringify([records,local]);
+ for(const language of ['ro','en']){
+  const today=selectContextualToday(records,context,now),originals=selectHomeLanguage(local,city,now,language);
+  const selection=selectNewsStream(today,originals.cards,now);assert.equal(selection.total,4);
+  assert.deepEqual(new Set(selection.items.filter(item=>item.kind==='global').map(item=>item.view.card)),new Set(records.slice(0,2)));
+  assert.equal(selection.items.filter(item=>item.kind==='local').length,2);
+  for(const item of selection.items)assert.strictEqual(item.kind==='global'?item.view.card:item.card,item.kind==='global'?records.find(card=>card.id===item.view.card.id):local.cards.find(card=>card.id===item.card.id));
+ }
  for(const [language,expectedGlobal,expectedLocal] of [['ro',records[0],2],['en',records[1],0]]){
-  const today=selectContextualToday(selectNewsLanguage(records,language),context,now),native=selectHomeLanguage(local,city,now,language);
+  const today=selectContextualToday(selectNewsLanguage(records,language),context,now),native=selectHomeLanguage(local,city,now,language,null,'edition');
   const selection=selectNewsStream(today,native.cards,now);assert.equal(selection.total,1+expectedLocal);
   assert.strictEqual(selection.items.find(item=>item.kind==='global').view.card,expectedGlobal);
   assert.equal(selection.items.filter(item=>item.kind==='local').length,expectedLocal);
  }
+ assert.equal(JSON.stringify([records,local]),before,'scope selection cannot rewrite original reports or evidence');
  assert.equal(selectHomeLanguage(local,city,now+300000,'ro').cards.length,0);
- const expired=selectContextualToday(selectNewsLanguage(records,'ro'),context,now+3_600_000);
+ const expired=selectContextualToday(records,context,now+3_600_000);
  assert.equal(selectNewsStream(expired,[],now+3_600_000).total,0);
 });
 test('manual page projection remains available independently of scroll observation',()=>{
@@ -132,23 +141,21 @@ test('manual page projection remains available independently of scroll observati
  assert.equal(newsStreamPage(selection).length,20);assert.equal(newsStreamPage(selection,40).length,40);assert.equal(newsStreamPage(selection,60).length,45);
 });
 
-test('changing the category restores keyboard focus on the replacement select without stealing unrelated focus',()=>{
- const source=readFileSync('.build/src/iceo/browser.js','utf8');
- const registration=source.match(/required\('#discovery'\)\.addEventListener\('change', event => \{[\s\S]*?\n\}\);/u)?.[0];assert.ok(registration);
- const document={activeElement:null};let handler,select,renders=0;
- class Select {constructor(value){this.id='home-news-category';this.value=value;this.focusCount=0;}focus(options){this.focusCount++;this.options=options;document.activeElement=this;}}
- const host={addEventListener(type,callback){assert.equal(type,'change');handler=callback;}};
- const context={document,HTMLSelectElement:Select,isNewsCategoryId:value=>NEWS_CATEGORIES.some(category=>category.id===value),
-  required:selector=>selector==='#discovery'?host:selector==='#home-news-category'?select:null,
-  renderDiscovery:()=>{renders++;select=new Select(context.newsFilter);if(document.activeElement instanceof Select)document.activeElement=null;}};
- runInNewContext("var newsFilter='all';\n"+registration,context);
- const original=new Select(NEWS_CATEGORIES[0].id);document.activeElement=original;handler({target:original});
- assert.equal(renders,1);assert.equal(context.newsFilter,original.value);assert.equal(select.value,original.value,'the replacement picker reflects the selected server category');
- assert.equal(document.activeElement,select);assert.equal(select.focusCount,1);assert.equal(select.options.preventScroll,true);
- const programmatic=new Select('other'),unrelated={id:'source-action'};document.activeElement=unrelated;handler({target:programmatic});
- assert.equal(renders,2);assert.equal(context.newsFilter,'other');assert.equal(select.value,'other');assert.equal(select.focusCount,0,'a programmatic change must not focus the picker');assert.equal(document.activeElement,unrelated);
- const before=renders,previous=select;handler({target:new Select('unknown-category')});assert.equal(renders,before);
- assert.equal(context.newsFilter,'other');assert.strictEqual(select,previous);assert.strictEqual(document.activeElement,unrelated);
+test('the compiled category binding commits only on Apply, restores its trigger and rejects invalid drafts',()=>{
+ const fixture=newsFilterControls(),{elements,document}=fixture;
+ elements.trigger.click();elements.category.focus();elements.category.value=NEWS_CATEGORIES[0].id;
+ elements.category.dispatchEvent(new Event('change'));
+ assert.equal(fixture.commits.length,0);assert.equal(fixture.read().category,'all');assert.strictEqual(document.activeElement,elements.category);
+ fixture.submit();assert.equal(fixture.commits.length,1);assert.equal(fixture.read().category,NEWS_CATEGORIES[0].id);
+ assert.strictEqual(document.activeElement,elements.trigger);assert.equal(elements.trigger.focusOptions.preventScroll,true);
+ const unrelated={id:'source-action'};document.activeElement=unrelated;elements.category.value='other';elements.category.dispatchEvent(new Event('change'));
+ assert.equal(fixture.commits.length,1);assert.equal(fixture.read().category,NEWS_CATEGORIES[0].id);
+ assert.strictEqual(document.activeElement,unrelated,'a change on a closed draft does not steal unrelated focus');
+ elements.trigger.click();assert.equal(elements.category.value,NEWS_CATEGORIES[0].id,'reopening restores the actual applied category');
+ elements.category.value='unknown-category';fixture.submit();
+ assert.equal(elements.dialog.open,true);assert.equal(fixture.commits.length,1);assert.equal(fixture.read().category,NEWS_CATEGORIES[0].id);
+ elements.dialog.dispatchEvent(new Event('cancel',{cancelable:true}));
+ assert.equal(elements.dialog.open,false);assert.strictEqual(document.activeElement,elements.trigger);
 });
 
 test('editorial queue relevance and exact deduplication survive without a highlighted prefix',()=>{

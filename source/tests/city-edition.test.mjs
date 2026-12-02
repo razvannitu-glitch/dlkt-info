@@ -179,15 +179,27 @@ test('Romanian local publications under24h join Top as the same checked records 
  assert.equal(Object.isFrozen(selection.topNews),true);assert.equal(Object.isFrozen(selection.supporting),true);
 });
 
-test('English excludes Romanian news while retaining the exact current forecast and non-news local support',()=>{
+test('reading language retains Romanian originals and an explicit edition filter narrows only source language',()=>{
  const snapshot=freeze(local(parsed(b365,['Bucuresti: Metrorex anunta programul magistralei 6'],60),[forecast(),event(42)]));
- const before=JSON.stringify(snapshot),english=selectHomeLanguage(snapshot,city,now,'en');
- assert.deepEqual(english.topNews,[]);assert.equal(english.cards.length,2);
- assert.deepEqual(new Set(english.supporting.map(card=>card.kind)),new Set(['forecast','event']));
- assert.ok(english.cards.every(card=>card.kind!=='local-news'));
- for(const card of english.supporting)assert.strictEqual(card,snapshot.cards.find(record=>record.id===card.id));
- const romanian=selectHomeLanguage(snapshot,city,now,'ro');assert.equal(romanian.topNews.length,1);
- assert.equal(JSON.stringify(snapshot),before);assert.equal(romanian.topNews[0].checkedAt,checkedAt);
+ const before=JSON.stringify(snapshot),original=snapshot.cards.find(card=>card.kind==='local-news');
+ assert.equal(CITY_NEWS_FEEDS.find(feed=>feed.id===original.news.sourceId).language,'ro');
+ for(const language of ['en','fr','ja','ar','ro']){
+  const selected=selectHomeLanguage(snapshot,city,now,language);
+  assert.equal(selected.cards.length,3,language);assert.deepEqual(selected.topNews,[original]);
+  assert.deepEqual(new Set(selected.supporting.map(card=>card.kind)),new Set(['forecast','event']));
+  for(const card of selected.cards)assert.strictEqual(card,snapshot.cards.find(record=>record.id===card.id));
+  assert.equal(selected.topNews[0].title,original.news.title);assert.equal(selected.topNews[0].sourceUrl,original.news.url);
+  assert.equal(selected.topNews[0].news.publishedAt,original.news.publishedAt);
+  assert.equal(selected.topNews[0].checkedAt,checkedAt);assert.equal(selected.expiresAt,now+300000);
+  assert.deepEqual(selectHomeLanguage(snapshot,city,now+300000,language).cards,[],'language cannot renew the checked source');
+ }
+ const englishEdition=selectHomeLanguage(snapshot,city,now,'en',null,'edition');
+ assert.deepEqual(englishEdition.topNews,[]);assert.equal(englishEdition.cards.length,2);
+ assert.deepEqual(new Set(englishEdition.supporting.map(card=>card.kind)),new Set(['forecast','event']));
+ assert.ok(englishEdition.cards.every(card=>card.kind!=='local-news'));
+ for(const card of englishEdition.supporting)assert.strictEqual(card,snapshot.cards.find(record=>record.id===card.id));
+ assert.strictEqual(selectHomeLanguage(snapshot,city,now,'ro',null,'edition').topNews[0],original);
+ assert.equal(JSON.stringify(snapshot),before,'selection never translates or rewrites publisher evidence');
 });
 
 test('distinct reports on the same headline remain news and never become operational support',()=>{

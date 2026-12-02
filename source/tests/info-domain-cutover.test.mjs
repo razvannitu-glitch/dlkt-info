@@ -55,24 +55,9 @@ test('retired INFO hosts have exact terminal WAF denial before application route
  const config=JSON.parse(readFileSync('vercel.public.json','utf8'));
  assert.equal(config.routes.length,1);
  const rule=config.routes[0];
- assert.equal(rule.src,'^/.*
+ assert.equal(rule.src,'^/.*$');assert.deepEqual(rule.mitigate,{action:'deny'});
  assert.equal(rule.has.length,1);assert.equal(rule.has[0].type,'host');
  for(const field of ['dest','continue','methods','missing','status','headers'])assert.equal(Object.hasOwn(rule,field),false,field);
- const hostMatch=new RegExp(rule.has[0].value,'u'),pathMatch=new RegExp(rule.src,'u');
- for(const host of ['www.dlkt.ee','info.dlkt.ee','dlkt.ee']){
-  assert.equal(hostMatch.test(host),true,host);
-  for(const path of ['/','/account','/api/account-session','/api/auth','/api/connections','/mat','/missing-path'])assert.equal(pathMatch.test(path),true,path);
-  assert.equal(config.redirects.some(item=>item.has?.some(condition=>condition.type==='host'&&new RegExp('^(?:'+condition.value+')$','u').test(host))),false,'no old-host redirect');
- }
- for(const host of ['www.dlkt.info','dlkt.info','world.dlkt.ee','dlkt-fixture.vercel.app','wwwXdlktXee','www.dlkt.ee.attacker.invalid','attacker-www.dlkt.ee','www.dlkt.ee:444']){
-  assert.equal(hostMatch.test(host),false,host);
- }
- const root=JSON.parse(readFileSync('../vercel.json','utf8'));
- assert.deepEqual(root.routes,config.routes);assert.deepEqual(root.redirects,config.redirects);
-});
-);assert.deepEqual(rule.mitigate,{action:'deny'});
- assert.equal(rule.has.length,1);assert.equal(rule.has[0].type,'host');
- for(const field of ['dest','continue','methods','missing'])assert.equal(Object.hasOwn(rule,field),false,field);
  const hostMatch=new RegExp(rule.has[0].value,'u'),pathMatch=new RegExp(rule.src,'u');
  for(const host of ['www.dlkt.ee','info.dlkt.ee','dlkt.ee']){
   assert.equal(hostMatch.test(host),true,host);

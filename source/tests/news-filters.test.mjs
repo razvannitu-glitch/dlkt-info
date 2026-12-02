@@ -72,6 +72,6 @@ test('duplicate open gestures do not replace an in-progress draft or create a se
 });
 test('Apply and Reset have explicit copy in every shipped reader locale',()=>{
  for(const {code} of LOCALES){const labels=newsFilterActionLabels(code);assert.ok(labels.apply.trim());assert.ok(labels.reset.trim());}
- assert.deepEqual(newsFilterActionLabels('ro'),{apply:'Aplica',reset:'Reseteaza'});
+ assert.deepEqual(newsFilterActionLabels('ro'),{apply:'Aplică',reset:'Resetează'});
  assert.deepEqual(DEFAULT_NEWS_FILTERS,{category:'all',period:'recent',sourceScope:'all'});
 });

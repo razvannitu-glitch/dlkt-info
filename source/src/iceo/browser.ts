@@ -734,6 +734,8 @@ function renderDiscovery():void {
     ?tr('homeRetainedProgress',{visible:visible.length,received:server.activeReceivedCount,total:topCount})
     :tr('homeShownProgress',{visible:visible.length,total:topCount});
   if(progress.textContent!==progressCopy)progress.textContent=progressCopy;
+  const filterProgress=required<HTMLElement>('#home-news-filter-progress');
+  if(filterProgress.textContent!==progressCopy)filterProgress.textContent=progressCopy;
   progress.title=tr(newsSourceScope==='all'?'homeArticleCountAll':'homeArticleCountEdition',{stories:stream.total,articles:server.page?.articleTotal??0});
   host.dataset.editionState=editionState;host.dataset.dailyCoverage='connected-sources';
   // A slow, empty or unavailable news edition must not suppress valid

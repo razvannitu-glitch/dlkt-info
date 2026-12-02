@@ -8,7 +8,6 @@ import {weatherMotionNode,updateWeatherMotion} from './weather-motion.js';
 import {getLocale,countryLabel,translate} from '../i18n/browser.js';
 import {NewsTicker} from './ticker.js';
 import {selectHomeLanguage} from '../iceo/home-local.js';
-import {sourceLanguage,newsLanguageMatches} from '../iceo/news-sources.js';
 
 const get=<T extends HTMLElement>(id:string):T=>{const n=document.getElementById(id);if(!n)throw Error('GLANCE_ELEMENT_MISSING');return n as T;};
 const node=<K extends keyof HTMLElementTagNameMap>(tag:K,text='',className=''):HTMLElementTagNameMap[K]=>{const n=document.createElement(tag);n.textContent=text;n.className=className;return n;};
@@ -125,7 +124,7 @@ export function setupGlance():void {
    addNews(card.title,card.publisher,card.sourceUrl);
   }
   for(const publication of snapshot?.publications??[]){
-   if(!eligiblePublication(publication,now)||!newsLanguageMatches(sourceLanguage(publication),locale))continue;
+   if(!eligiblePublication(publication,now))continue;
    addNews(publication.title,publication.publisher,publication.sourceUrl);
   }
   newsLinks.hidden=newsLinks.childElementCount===0;

@@ -157,3 +157,18 @@ The large filter panel must become a bounded, labelled modal with explicit close
 reset and apply controls, predictable focus and no obstruction of its own actions.
 Reading language remains separate from source selection and geographic context.
 Existing geometry, 44px target and no-overflow requirements remain in force.
+
+## Combined source verification feedback
+
+Generation input 727a2ef66b774fc97eea15bf01a25ba026222d93 compiled strict TypeScript
+and synchronized public modules. Run 46980260114 passed 136 packaging tests,
+then stopped at 16 failures in the 3,099-test source suite. It did not export a
+release artifact and is not accepted as a passing release.
+
+The failures include obsolete language-exclusion and inline-filter test contracts,
+a malformed retirement-test string, function-map ordering and the changed legal
+update date. The automatic local-article case also exposed a real registration
+boundary: the global source allowlist cannot validate local publisher originals.
+The correction must use the existing local publisher registry with exact source,
+city and URL identity, and retain the stricter global allowlist. Fresh compilation,
+source tests and native browser evidence are required for the repaired candidate.

@@ -317,8 +317,21 @@ test('compact context names the country and edition coverage without repeating t
  runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania');
  environment.newsSourceScope='edition';runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania · surse nationale');
  environment.coverage.national=0;runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania · surse internationale');
- const labelStart=source.indexOf("required('#home-news-language-label').textContent"),labelEnd=source.indexOf('const sourceScopeButton',labelStart);assert.ok(labelStart>=0&&labelEnd>labelStart);
- environment.newsSourceScope='all';runInNewContext(source.slice(labelStart,labelEnd),environment);assert.equal(label.textContent,'Toate sursele · limbi originale');
+ const sourceStart=source.indexOf("const filtersOpen = required('#home-news-options').open;"),sourceEnd=source.indexOf('const filterActions =',sourceStart);
+ assert.ok(sourceStart>=0&&sourceEnd>sourceStart,'the original-language options are rendered inside the new source selector');
+ const all={textContent:''},edition={textContent:''},dialog={open:false};
+ const picker={value:'edition',dataset:{},querySelector:selector=>selector==='option[value="all"]'?all:selector==='option[value="edition"]'?edition:null};
+ const nodes={'#home-news-options':dialog,'#home-news-language-caption':label,'#home-news-source-scope':picker};
+ environment.required=selector=>{assert.ok(Object.hasOwn(nodes,selector),selector);return nodes[selector];};
+ environment.tr=key=>{const values={homeNewsSourceLanguage:'Limba sursei',sourceLanguage:'Limba sursei: romana',homeAllSourceLanguages:'Toate sursele · limbi originale'};assert.ok(Object.hasOwn(values,key),key);return values[key];};
+ const renderOptions=()=>runInNewContext('(()=>{'+source.slice(sourceStart,sourceEnd)+'})()',environment);
+ environment.newsSourceScope='all';renderOptions();
+ assert.equal(label.textContent,'Limba sursei');assert.equal(all.textContent,'Toate sursele · limbi originale');assert.equal(edition.textContent,'romana');
+ assert.equal(picker.value,'all');assert.equal(picker.dataset.sourceScope,'all');
+ dialog.open=true;picker.value='edition';renderOptions();
+ assert.equal(picker.value,'edition','an open draft is not overwritten by an asynchronous source render');assert.equal(picker.dataset.sourceScope,'all');
+ dialog.open=false;environment.newsSourceScope='edition';renderOptions();
+ assert.equal(picker.value,'edition');assert.equal(picker.dataset.sourceScope,'edition');assert.equal(environment.language,'ro');
 });
 
 test('the public continuation mirror matches the compiled controller exactly',()=>{

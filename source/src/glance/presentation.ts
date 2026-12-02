@@ -1,5 +1,4 @@
 import {selectHomeLocal,selectHomeLanguage} from '../iceo/home-local.js';
-import {sourceLanguage,newsLanguageMatches} from '../iceo/news-sources.js';
 import type {EvidenceCard,Topic} from '../iceo/contracts.js';
 import type {City,LocalCard,LocalSnapshot} from '../local/contracts.js';
 import {eligiblePublication,isoDay,type Currency,type FxReference} from './contracts.js';
@@ -39,7 +38,7 @@ export function keyThing(publications:readonly EvidenceCard[],local:LocalSnapsho
  const event=currentLocalCards(local,city,now).filter(c=>c.kind==='event'&&c.context?.startsAt&&Date.parse(c.context.startsAt)>now&&localDay(Date.parse(c.context.startsAt),timeZone)===localDay(now,timeZone)).sort((a,b)=>Date.parse(a.context?.startsAt??'')-Date.parse(b.context?.startsAt??''))[0];
  if(event)return{kind:'event',title:event.title,reason:'Upcoming today in your selected city, from the connected municipal listings.',event};
  if(city&&!topics.length)return null;
- // The optional reader projection requires reviewed language provenance; unknown never means English.
- const candidates=publications.filter(c=>eligiblePublication(c,now)&&(language===undefined||newsLanguageMatches(sourceLanguage(c),language))&&(!city||topics.includes(c.topic))&&(c.topic!=='health'||city?.countryCode==='US'||topics.includes('health'))&&(c.topic!=='public-affairs'||city?.countryCode==='GB'||topics.includes('public-affairs'))).sort((a,b)=>Number(topics.includes(b.topic))-Number(topics.includes(a.topic))||Date.parse(b.date)-Date.parse(a.date)||a.id.localeCompare(b.id));
+ // Reading language does not narrow eligible originals or supply missing language provenance.
+ const candidates=publications.filter(c=>eligiblePublication(c,now)&&(!city||topics.includes(c.topic))&&(c.topic!=='health'||city?.countryCode==='US'||topics.includes('health'))&&(c.topic!=='public-affairs'||city?.countryCode==='GB'||topics.includes('public-affairs'))).sort((a,b)=>Number(topics.includes(b.topic))-Number(topics.includes(a.topic))||Date.parse(b.date)-Date.parse(a.date)||a.id.localeCompare(b.id));
  const p=candidates[0];return p?{kind:'publication',title:p.title,reason:topics.includes(p.topic)?'A recent publication from one of your selected topics.':p.topic==='health'?'A recent US FDA announcement, relevant to the selected country.':p.topic==='public-affairs'?'A recent UK government announcement, relevant to the selected country.':`A recent ${p.topic==='environment'?'Earth science':'science'} publication from the connected publishers.`,publication:p}:null;
 }

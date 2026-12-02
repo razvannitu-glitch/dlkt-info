@@ -144,8 +144,17 @@ test('all cities in New Zealand and the Netherlands receive their eligible natio
    assert.deepEqual(item.card.context,originalPublisherContexts.get(original.sourceIds[0]),'national classification preserves the original source scope');
    assert.equal(item.card.cityId,undefined,'publisher country never fabricates city evidence');
   }
-  const wrongLanguage=await service.read({language:'it',cityId:selectedCity.id,filter:'all',cursor:null});
-  assert.equal(wrongLanguage.total,0);assert.deepEqual(wrongLanguage.coverage,{national:0,local:0,international:0});
+  const allSources=await service.read({language:'it',sourceScope:'all',cityId:selectedCity.id,filter:'all',cursor:null});
+  assert.equal(allSources.total,10);assert.equal(allSources.sourceScope,'all');assert.ok(validNewsPage(allSources,NOW+1000,selectedCity));
+  assert.deepEqual(allSources.coverage,page.coverage);
+  assert.deepEqual(new Set(allSources.items.map(item=>item.card.id)),new Set(page.items.map(item=>item.card.id)));
+  for(const original of originals){
+   const item=allSources.items.find(value=>value.card.id===original.id);
+   assert.strictEqual(item.card,original);assert.equal(sourceLanguage(item.card),'en','reading locale does not relabel the publisher language');
+   assert.equal(item.card.title,original.title);assert.equal(item.card.sourceUrl,original.sourceUrl);
+  }
+  const italianEdition=await service.read({language:'it',sourceScope:'edition',cityId:selectedCity.id,filter:'all',cursor:null});
+  assert.equal(italianEdition.total,0);assert.deepEqual(italianEdition.coverage,{national:0,local:0,international:0});
  }
  const abroad=await service.read({language:'en',cityId:city('Torino','IT').id,filter:'all',cursor:null});
  assert.equal(abroad.total,10);assert.deepEqual(abroad.coverage,{national:0,local:0,international:10});
@@ -159,8 +168,16 @@ test('configured primary sources do not invent live availability, Dutch translat
   assert.deepEqual(awaiting.configuredPublisherIds,[id]);assert.deepEqual(awaiting.configuredIndexIds,[]);
   assert.deepEqual(awaiting.countryEditionLanguages,['en']);assert.equal(awaiting.state,'unknown');assert.equal(awaiting.coverage,null);
   assert.equal(empty.state,'currentNoArticles');assert.equal(empty.coverage.national,0);
-  const unrelatedLanguage=countryEditionProfile(country(code),'it',zero);
-  assert.deepEqual(unrelatedLanguage.configuredPublisherIds,[]);assert.equal(unrelatedLanguage.state,'unconnected');
+  for(const language of ['it','nl','ro','ja','ar']){
+   const profile=countryEditionProfile(country(code),language,zero);
+   assert.equal(profile.language,language);
+   assert.deepEqual(profile.configuredPublisherIds,[id]);assert.deepEqual(profile.configuredIndexIds,[]);
+   assert.deepEqual(profile.countryEditionLanguages,['en'],'source inventory never claims a translated edition');
+   assert.equal(profile.state,'currentNoArticles');assert.deepEqual(profile.coverage,zero);
+   assert.equal(profile.englishRecommended,false,'switching reading language cannot manufacture live source coverage');
+   const unchecked=countryEditionProfile(country(code),language);
+   assert.equal(unchecked.state,'unknown');assert.equal(unchecked.coverage,null);
+  }
  }
  const profiles=countryEditionProfiles(listCountries(),'en');assert.equal(profiles.length,244);
  assert.equal(profiles.filter(profile=>profile.countryEditionLanguages.length).length,16);

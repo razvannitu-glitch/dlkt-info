@@ -6,6 +6,7 @@ import {appendPublicEdition,appendPublicContinuation,dailyEditionSummary,publicE
 import {selectContextualToday} from '../.build/src/iceo/contextual-today.js';
 import {PUBLIC_TOPICS} from '../.build/src/iceo/topics.js';
 import {PUBLIC_EDITORIAL_CATEGORIES,EDITORIAL_CATEGORY_TOPICS} from '../.build/src/iceo/editorial-categories.js';
+import {readNewsFilterSelection} from '../.build/src/iceo/news-filters.js';
 
 // Deterministic DOM and publication fixtures. These are not live articles or a visual test.
 class ElementFixture {
@@ -172,7 +173,9 @@ test('homepage exposes rolling 24-hour and exact Today choices without a histori
  const html=readFileSync('public/iceo.html','utf8'),source=readFileSync('src/iceo/browser.ts','utf8');
  const selector=html.match(/<select id="home-news-period"[^>]*>([^]*?)<\/select>/u);
  assert.ok(selector);assert.deepEqual([...selector[1].matchAll(/<option value="([^"]+)"/gu)].map(match=>match[1]),['recent','today']);
- assert.match(source,/const value=event.target.value;if\(value!=='today'&&value!=='recent'\)return;/u);
+ for(const period of ['recent','today'])assert.deepEqual(readNewsFilterSelection('all',period,'all'),{category:'all',period,sourceScope:'all'});
+ for(const period of ['yesterday','week','archive',''])assert.equal(readNewsFilterSelection('all',period,'all'),null);
+ assert.match(source,/newsPeriod=selection\.period/u,'the validated Apply selection controls the actual edition period');
  assert.match(source,/const day=homeDayWindow\?\?server.page\?\.day/u);
 });
 

@@ -5,6 +5,7 @@ import {createEditorialTranslationReader,editorialTranslationReaderContext,EDITO
 import {parseEditorialTranslationQuery,EDITORIAL_TRANSLATION_PROVIDER,EDITORIAL_TRANSLATION_VERSION} from '../.build/src/iceo/editorial-translation-contracts.js';
 import {editorialTranslationMessages} from '../.build/src/i18n/editorial-translation-messages.js';
 import {newsCard} from '../.build/src/local/service.js';
+import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
 import {NOW,article,local} from './fixtures/news-corpus.mjs';
 
 const TIME=NOW+1000;
@@ -365,4 +366,42 @@ test('queued automatic work waits for fresh visible-page evidence after active w
  held[2].resolve(response(held[2].query));await flush();
  assert.equal(rows[2].querySelector('h3').textContent,'Controlled translated wording '+held[2].query.id);
  h.reader.dispose();h.documentEvent('visibilitychange');h.intersect(rows[2]);await flush();assert.equal(held.length,3);
+});
+
+test('local automatic reading rejects URLs or receipts that do not match the reviewed local publisher and city',async t=>{
+ const h=mounted(t,{automatic:true,locale:'ar'}),localRecord=local(1),article=localRecord.snapshot.articles[0];
+ const valid=newsCard(article,localRecord.city);
+ const invalid=[
+  {...valid,sourceUrl:'https://outside.invalid/story'},
+  {...valid,sourceUrl:article.url+'?redirect=elsewhere'},
+  {...valid,news:{...article,url:'https://outside.invalid/story'}},
+  {...valid,news:{...article,sourceId:'unreviewed-publisher'}},
+  {...valid,publisher:'Unrelated publisher'},
+  {...valid,id:article.id.replace('683506','2643743'),news:{...article,id:article.id.replace('683506','2643743'),cityId:'2643743'}},
+ ];
+ for(const card of invalid){
+  const row=node(h.document,{kind:'local',card});h.reader.register(row,{kind:'local',card},'260');h.reader.afterRender();h.intersect(row);
+  assert.equal(trigger(row),null);
+ }
+ const globalOriginal={kind:'global',card:{...source(270).card,sourceUrl:article.url}},globalRow=node(h.document,globalOriginal);
+ h.reader.register(globalRow,globalOriginal,'260');h.reader.afterRender();h.intersect(globalRow);
+ assert.equal(trigger(globalRow),null,'the global source allowlist does not gain local publisher URLs');
+ await flush();assert.equal(h.calls.length,0);
+});
+
+test('local original dialog retains the exact reviewed licence while automatic projection preserves source credits',async t=>{
+ const h=mounted(t,{automatic:true,locale:'ar'}),localRecord=local(1),base=localRecord.snapshot.articles[0];
+ const feed=CITY_NEWS_FEEDS.find(value=>value.id==='bucharest-buletin');assert.ok(feed?.licenseUrl);
+ const article={...base,id:'local-news:'+feed.cityId+':'+feed.id+':'+ 'e'.repeat(24),sourceId:feed.id,cityId:feed.cityId,
+  title:'Bucuresti: programul unei expozitii',publisher:feed.publisher,url:'https://buletin.de/bucuresti/programul-unei-expozitii/',
+  documentUrl:feed.endpoint,attribution:feed.attribution,licenseUrl:feed.licenseUrl,byline:'By Controlled Author'};
+ const card=newsCard(article,localRecord.city),original={kind:'local',card},before=JSON.stringify(original),row=node(h.document,original);
+ h.reader.register(row,original,null);h.reader.afterRender();h.intersect(row);await flush();
+ assert.equal(h.calls.length,1);assert.notEqual(row.querySelector('h3').textContent,article.title);
+ trigger(row).fire('click');await flush();
+ const copy=h.document.body.querySelector('[data-editorial-original-copy]');assert.ok(copy);
+ const links=copy.querySelectorAll('a');assert.ok(links.some(link=>link.href===article.url));assert.ok(links.some(link=>link.href===feed.licenseUrl));
+ assert.ok(copy.querySelectorAll('p').some(node=>node.textContent===article.byline));
+ assert.ok(copy.querySelectorAll('p').some(node=>node.textContent===feed.attribution));
+ assert.equal(JSON.stringify(original),before);assert.equal(h.calls.length,2);
 });

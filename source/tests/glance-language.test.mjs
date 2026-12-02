@@ -41,29 +41,46 @@ function officialPublications(){
  })));
 }
 
-test('legacy publication selection keeps original Romanian news language-bound without renewing evidence',()=>{
+test('legacy local publication selection retains original news across reading languages without renewing evidence',()=>{
  const local=localFixture(),before=JSON.stringify(local),original=local.cards.find(card=>card.kind==='local-news');
- const ro=keyThing([],local,city,[],now,city.timezone,'ro');
- assert.equal(ro.kind,'local-news');assert.strictEqual(ro.news,original);assert.equal(ro.title,originalTitle);
- assert.strictEqual(keyThing([],local,city,[],now,city.timezone,'ro-RO').news,original);
- assert.equal(keyThing([],local,city,[],now,city.timezone,'en'),null);
- assert.equal(keyThing([],local,city,[],now,city.timezone,'fr'),null);
- assert.equal(keyThing([],local,city,[],now+300000,city.timezone,'ro'),null);
+ assert.equal(CITY_NEWS_FEEDS.find(feed=>feed.id===original.news.sourceId).language,'ro');
+ for(const language of ['ro','ro-RO','en','fr','ja','ar']){
+  const selected=keyThing([],local,city,[],now,city.timezone,language);
+  assert.equal(selected.kind,'local-news');assert.strictEqual(selected.news,original);assert.equal(selected.title,originalTitle);
+  assert.equal(selected.news.sourceUrl,original.news.url);assert.equal(selected.news.news.publishedAt,original.news.publishedAt);
+  assert.equal(keyThing([],local,city,[],now+300000,city.timezone,language),null,'reading language cannot renew source validity');
+ }
  const forecast=currentLocalCards(local,city,now).find(card=>card.kind==='forecast');assert.ok(forecastRange(forecast));
  assert.equal(original.checkedAt,checkedAt);assert.equal(original.news.checkedAt,checkedAt);assert.equal(JSON.stringify(local),before);
 });
 
-test('eligible glance publishers with unknown language are not silently treated as English fallback',()=>{
+test('eligible global originals remain available across reading languages without inventing language provenance',()=>{
  const records=officialPublications(),before=JSON.stringify(records);
  for(const record of records){
   assert.equal(eligiblePublication(record,now),true,record.publisher);
   assert.equal(sourceLanguage(record),null,record.publisher);
-  assert.strictEqual(keyThing([record],null,null,[record.topic],now,'UTC').publication,record,'legacy eligibility remains independently exercised');
-  for(const language of ['en','ro'])assert.equal(keyThing([record],null,null,[record.topic],now,'UTC',language),null,record.publisher+' / '+language);
+  assert.strictEqual(keyThing([record],null,null,[record.topic],now,'UTC').publication,record);
+  for(const language of ['en','ro','ja','ar']){
+   const selected=keyThing([record],null,null,[record.topic],now,'UTC',language);
+   assert.strictEqual(selected.publication,record,record.publisher+' / '+language);
+   assert.equal(selected.title,record.title);assert.equal(selected.publication.sourceUrl,record.sourceUrl);
+   assert.equal(sourceLanguage(selected.publication),null,'selection never assumes English or a translated edition');
+   for(const changed of [
+    {...record,date:new Date(now-7*86400000-1).toISOString()},
+    {...record,observedAt:new Date(now-6*3600000-1).toISOString()},
+    {...record,date:new Date(now+300001).toISOString()},
+    {...record,sourceState:'stale'},
+    {...record,publisher:'Unverified publisher'},
+   ])assert.equal(keyThing([changed],null,null,[record.topic],now,'UTC',language),null,'source validity remains mandatory');
+  }
+  assert.equal(keyThing([record],null,city,[],now,city.timezone,'ro'),null,'known city still needs explicit global interests');
+  const unrelated=record.topic==='science'?'environment':'science';
+  assert.equal(keyThing([record],null,city,[unrelated],now,city.timezone,'ro'),null,'language cannot bypass selected topic relevance');
+  if(['health','public-affairs'].includes(record.topic))assert.equal(keyThing([record],null,null,[],now,'UTC','ro'),null,'country-sensitive topics keep their geography or explicit-interest gate');
  }
- assert.equal(keyThing(records,null,city,['science','environment','health','public-affairs'],now,city.timezone,'en'),null);
+ assert.strictEqual(keyThing(records,null,city,['science','environment','health','public-affairs'],now,city.timezone,'ro').publication,records[0]);
  const malformed={...records[0],sourceUrl:undefined};assert.equal(eligiblePublication(malformed,now),false);
- assert.equal(keyThing([malformed],null,null,['science'],now,'UTC','en'),null,'invalid evidence is rejected before reading its language provenance');
+ assert.equal(keyThing([malformed],null,null,['science'],now,'UTC','en'),null,'invalid evidence is rejected in every reading language');
  assert.equal(JSON.stringify(records),before);
 });
 
@@ -128,12 +145,21 @@ async function harness(t){
   language(locale){win.location.searchParams.set('lang',locale);doc.dispatchEvent(new CustomEventFixture('dlkt:language-changed',{detail:{locale}}));}};
 }
 
-test('static context retains language-bound source links without repeating news in a moving ribbon',async t=>{
+test('static context retains original source links across reading languages without repeating news in a moving ribbon',async t=>{
  const h=await harness(t),local=localFixture(),before=JSON.stringify(local);
  assert.equal(h.requests.length,1);assert.equal(h.requests[0].options.credentials,'omit');
  assert.equal(h.ids.get('glance-weather-quick').hidden,true,'no unchecked forecast appears on the main surface');
  h.selectLocal(local);
  const value=id=>h.ids.get(id).textContent;
+ const assertGlobalOriginals=()=>{
+  for(const original of officialPublications()){
+   const links=h.ids.get('glance-news-sources').children.filter(anchor=>anchor.href===original.sourceUrl);
+   assert.equal(links.length,1);assert.equal(links[0].textContent,original.title);
+   assert.equal(links[0].getAttribute('aria-label'),original.publisher+': '+original.title);
+   assert.equal(sourceLanguage(original),null,'available originals keep unknown language provenance');
+  }
+ };
+ assertGlobalOriginals();
  assert.equal(h.ids.get('glance-weather-quick').hidden,false);assert.equal(h.ids.get('glance-forex-quick').hidden,false);
  assert.equal(value('glance-city-label'),city.name);assert.equal(h.ids.get('glance-date').dateTime,'2026-11-22');
  assert.ok(value('glance-news-sources').includes(originalTitle));
@@ -149,10 +175,15 @@ test('static context retains language-bound source links without repeating news 
  h.language('en');await tick();
  assert.equal(value('glance-detail-title'),'Weather in Bucharest');
  assert.equal(h.ids.get('glance-detail').open,true);assert.equal(value('glance-weather-value'),weather);assert.equal(value('glance-forex-value'),'1 EUR = 5.2\u00a0RON','only the number presentation changes with locale');assert.equal(currency,'1 EUR = 5,2\u00a0RON');
- assert.ok(!value('glance-detail-body').includes(originalTitle));assert.ok(!value('glance-news-sources').includes(originalTitle),'English does not expose Romanian news in its context links');
+ assert.ok(!value('glance-detail-body').includes(originalTitle));
+ const original=local.cards.find(card=>card.kind==='local-news'),links=h.ids.get('glance-news-sources').children.filter(anchor=>anchor.href===original.sourceUrl);
+ assert.equal(h.ids.get('glance-news-sources').hidden,false);assert.equal(links.length,1,'language changes retain one link to the same original');
+ assert.equal(links[0].textContent,originalTitle,'an original source link is not relabelled as a translation');
+ assert.equal(links[0].getAttribute('aria-label'),original.publisher+': '+originalTitle);
+ assert.equal(original.checkedAt,checkedAt);assert.equal(original.news.checkedAt,checkedAt);assertGlobalOriginals();
  assert.equal(h.ids.get('glance-ribbon').hidden,true);assert.equal(h.ids.get('glance-ticker-track').children.length,0);
  h.language('ro');await tick();
- assert.equal(value('glance-weather-value'),weather);assert.equal(value('glance-forex-value'),currency);
+ assert.equal(value('glance-weather-value'),weather);assert.equal(value('glance-forex-value'),currency);assertGlobalOriginals();
  h.ids.get('glance-detail').close();assert.strictEqual(h.doc.activeElement,h.ids.get('glance-weather-quick'),'closing a static signal restores its invoking control');
  h.selectLocal(null);assert.equal(h.ids.get('glance-weather-quick').hidden,true,'failed local verification removes the main forecast command');assert.equal(h.ids.get('glance-forex-quick').hidden,false);
  assert.strictEqual(h.doc.activeElement,h.ids.get('glance-city'),'unavailable evidence returns focus to visible city control');

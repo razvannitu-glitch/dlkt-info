@@ -103,7 +103,7 @@ for(const name of ['catalog','locale','browser','reading-messages','media-messag
  writeFileSync(`public/i18n-${name}.js`,compiled);
 }
 for(const name of ['iceo','explore-browser','follow-browser','daily-browser','glance-browser','news-page-contracts','knowledge-browser','country-editions','news-story-browser','editorial-translation-contracts','editorial-translation-browser','editorial-translation-reader']){
- const js=readFileSync(`public/${name}.js`,'utf8').replaceAll("'../i18n/browser.js'","'./i18n-browser.js'").replaceAll("'../i18n/locale.js'","'./i18n-locale.js'").replaceAll("'../i18n/editorial-translation-messages.js'","'./i18n-editorial-translation-messages.js'");writeFileSync(`public/${name}.js`,js);
+ const js=readFileSync(`public/${name}.js`,'utf8').replaceAll("'../i18n/browser.js'","'./i18n-browser.js'").replaceAll("'../i18n/locale.js'","'./i18n-locale.js'").replaceAll("'../i18n/editorial-translation-messages.js'","'./i18n-editorial-translation-messages.js'").replaceAll("'../local/news-policy.js'","'./local-news-policy.js'");writeFileSync(`public/${name}.js`,js);
 }
 
 // Browser-safe personal preferences, identity receipt and ephemeral reader only.

@@ -44,7 +44,7 @@
 <header class="news-options-header"><h2 id="home-news-dialog-title" data-i18n="homeFilters">Filters</h2><button id="home-news-options-close" class="icon-button" type="button" data-i18n-label="close" aria-label="Close" autofocus><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
 <div class="news-options-scroll">
 <div class="news-options-fields">
-<div id="home-news-filter" class="news-category"><label id="home-news-category-label" class="news-control-label" for="home-news-category">Category</label><select id="home-news-category"><option value="all">All categories</option></select></div>
+<div id="home-news-filter" class="news-category"><label id="home-news-category-label" class="news-control-label" for="home-news-category">Category</label><select id="home-news-category" aria-describedby="home-news-filter-progress"><option value="all">All categories</option></select><p id="home-news-filter-progress" class="sr-only" aria-live="off"></p></div>
 <div class="news-period"><label id="home-news-period-label" class="news-control-label" for="home-news-period">Period</label><select id="home-news-period"><option value="recent" selected>Last 24 hours</option><option value="today">Today</option></select></div>
 </div>
 <details id="home-news-advanced" class="news-options-advanced"><summary data-i18n="navSources">Sources</summary>

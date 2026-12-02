@@ -168,11 +168,11 @@ test('a mismatched period response cannot replace or append to the selected Toda
 function continuationActions(model,selected){
  const reader=readFileSync('.build/src/iceo/browser.js','utf8');
  const actionStart=reader.indexOf('function refreshNewsEdition()'),clickStart=reader.indexOf("required('#discovery').addEventListener('click'",actionStart);
- const changeStart=reader.indexOf("required('#discovery').addEventListener('change'",clickStart);
+ const filtersStart=reader.indexOf('bindNewsFilters({',clickStart);
  const header=reader.match(/required\('#discovery-refresh'\)\.addEventListener\('click', refreshNewsEdition\);/u)?.[0];
  const start=reader.indexOf('void newsContinuation.start('),end=reader.indexOf('const server =',start);
  const footerStart=reader.indexOf("const streamEnd = document.createElement('div');"),footerEnd=reader.indexOf('controls.replaceChildren(...streamEnd.childNodes);',footerStart);
- assert.ok(actionStart>=0&&clickStart>actionStart&&changeStart>clickStart&&header);
+ assert.ok(actionStart>=0&&clickStart>actionStart&&filtersStart>clickStart&&header);
  assert.ok(start>=0&&end>start&&footerStart>=0&&footerEnd>footerStart);
  const beginEdition=reader.slice(start,end),footer=reader.slice(footerStart,footerEnd+'controls.replaceChildren(...streamEnd.childNodes);'.length);
  const listeners=new Map(),pending=[],accepted=[];let sourceChecks=0,localChecks=0;
@@ -192,7 +192,7 @@ function continuationActions(model,selected){
   newsContinuation:{view:()=>model.view(),start:(...args)=>{const job=model.start(...args);pending.push(job);return job;},next:(...args)=>{const job=model.next(...args);pending.push(job);return job;}},
  };
  environment.renderDiscovery=()=>{accepted.push(environment.applyPublicUpdate);runInNewContext(beginEdition,environment);};
- runInNewContext(reader.slice(actionStart,changeStart)+'\n'+header,environment);
+ runInNewContext(reader.slice(actionStart,filtersStart)+'\n'+header,environment);
  return {
   clickFooter(){
    environment.server=model.view();environment.visible=model.view().items;environment.remainingCount=Math.max(0,(model.view().page?.filteredTotal??0)-model.view().activeReceivedCount);
