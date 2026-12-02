@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createEditorialTranslationController,mountEditorialTranslationView} from '../.build/src/iceo/editorial-translation-browser.js';
+import {createEditorialTranslationController,mountEditorialTranslationView,validEditorialTranslationBranding} from '../.build/src/iceo/editorial-translation-browser.js';
 import {editorialTranslationMessages} from '../.build/src/i18n/editorial-translation-messages.js';
 import {LOCALES} from '../.build/src/i18n/locale.js';
 import {editorialTranslationFailure} from '../.build/src/iceo/editorial-translation-contracts.js';
@@ -110,13 +110,30 @@ class ElementFixture {
  set textContent(value){this.text=value;this.children=[];}
  get textContent(){return this.text+this.children.map(value=>value.textContent).join('');}
  setAttribute(name,value){this.attributes[name]=value;}
+ getAttribute(name){return this.attributes[name]??null;}
+ set src(value){this.attributes.src=value;this.srcAssignments=(this.srcAssignments??0)+1;}
+ get src(){return this.attributes.src??'';}
+ focus(){this.ownerDocument.activeElement=this;}
  addEventListener(name,listener){this.events.set(name,listener);}
  removeEventListener(name,listener){if(this.events.get(name)===listener)this.events.delete(name);}
  append(...values){for(const value of values){value.parent=this;this.children.push(value);}}
  replaceChildren(...values){this.text='';this.children=[];this.append(...values);}
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(value=>value!==this);}
 }
-const documentFixture=()=>{const document={createElement:tag=>new ElementFixture(tag,document),createTextNode:text=>{const node=new ElementFixture('#text',document);node.text=text;return node;}};return document;};
+const documentFixture=(theme='prism')=>{
+ const events=new Map();
+ const document={
+  documentElement:{dataset:{readerTheme:theme}},activeElement:null,events,
+  createElement:tag=>new ElementFixture(tag,document),
+  createTextNode:text=>{const node=new ElementFixture('#text',document);node.text=text;return node;},
+  addEventListener(name,listener){const listeners=events.get(name)??new Set();listeners.add(listener);events.set(name,listeners);},
+  removeEventListener(name,listener){const listeners=events.get(name);listeners?.delete(listener);if(listeners?.size===0)events.delete(name);},
+  dispatchEvent(event){for(const listener of [...(events.get(event.type)??[])])listener.call(document,event);return true;},
+ };
+ return document;
+};
+const branding=Object.freeze({badgeUrl:'/google-translate-attribution.png',nightBadgeUrl:'/google-translate-attribution-night.png',noticeUrl:'/translation-notice.html'});
+const changeTheme=(document,theme)=>{document.documentElement.dataset.readerTheme=theme;document.dispatchEvent({type:'dlkt:theme-changed',detail:{theme}});};
 
 test('localized DOM projection preserves original nodes, sets field-specific machine language/RTL and requires official attribution slots',async()=>{
  const item=await fixture({grantPatch:{targetLanguage:'ar',fields:['title','summary']}}),document=documentFixture();
@@ -125,34 +142,82 @@ test('localized DOM projection preserves original nodes, sets field-specific mac
  const reply=success(item.query,{title:'عنوان مترجم',summary:'ملخص مترجم'},{sourceLanguages:{title:'en',summary:'zh-Hant'}});
  const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async()=>response(reply)});
  controller.setContext(context(item));
- const dispose=mountEditorialTranslationView(container,controller,{locale:'ar',branding:{badgeUrl:'/google-translate-gray.png',noticeUrl:'/translation.html'}});
+ const dispose=mountEditorialTranslationView(container,controller,{locale:'ar',branding});
  const section=container.children[0];assert.equal(section.lang,'ar');assert.equal(section.dir,'rtl');
  await controller.load();
  const result=section.children[1],title=result.children[0],summary=result.children[1];
  assert.equal(title.textContent,reply.fields.title);assert.equal(title.lang,'ar-x-mtfrom-en');assert.equal(title.dir,'rtl');
  assert.equal(summary.lang,'ar-x-mtfrom-zh-Hant');assert.equal(summary.attributes.translate,'no');
- assert.equal(result.children[2].href,'https://translate.google.com/');assert.equal(result.children[2].children[0].src,'/google-translate-gray.png');
+ assert.equal(result.children[2].href,'https://translate.google.com/');assert.equal(result.children[2].children[0].src,branding.badgeUrl);
  assert.equal(original.textContent,item.source.card.title);assert.equal(article.children[0],original);
- result.children[2].children[0].events.get('error')();assert.equal(result.children.length,0);
+ const badge=result.children[2].children[0],assignments=badge.srcAssignments;
+ badge.events.get('error')();assert.equal(result.children.length,0);
+ assert.equal(section.children[0].textContent,editorialTranslationMessages('ar').unavailable);
+ changeTheme(document,'night');assert.equal(result.children.length,0);assert.equal(badge.srcAssignments,assignments,'a failed badge is no longer the current result');
  controller.showOriginal();assert.equal(original.textContent,item.source.card.title);
  dispose();controller.dispose();assert.equal(container.children.length,0);assert.equal(article.children[0],original);
 });
 
-test('no branding configuration means no transformed DOM output, while all30 locales have complete UI copy',async()=>{
+test('both official badge slots must use the same local-only URL guard',()=>{
+ assert.equal(validEditorialTranslationBranding(branding),true);
+ assert.equal(validEditorialTranslationBranding({...branding,badgeUrl:'/marks/color.svg',nightBadgeUrl:'/marks/night.svg'}),true);
+ assert.equal(validEditorialTranslationBranding(null),false);
+ const {nightBadgeUrl:_night,...missingNight}=branding;
+ assert.equal(validEditorialTranslationBranding(missingNight),false);
+ for(const field of ['badgeUrl','nightBadgeUrl'])for(const url of [
+  undefined,null,'','https://translate.google.com/logo.png','//example.org/logo.png',
+  '/marks//logo.png','/../logo.png','/marks/../logo.png','/marks\\logo.png',
+  '/logo.png?remote=1','/logo.png#fragment','/logo.html','data:image/png;base64,abc',
+ ]){
+  assert.equal(validEditorialTranslationBranding({...branding,[field]:url}),false,field+': '+String(url));
+ }
+});
+
+test('an initial night result switches original badges in both directions without rerendering, refetching or moving focus',async()=>{
+ const item=await fixture(),document=documentFixture('night'),container=document.createElement('div'),clock=timers();
+ let calls=0;
+ const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,schedule:clock.schedule,fetcher:async()=>{
+  calls++;return response(success(item.query));
+ }});
+ controller.setContext(context(item));
+ const dispose=mountEditorialTranslationView(container,controller,{locale:'ro',branding});
+ assert.equal(document.events.get('dlkt:theme-changed')?.size,1);assert.equal(calls,0);
+ await controller.load();
+ const section=container.children[0],result=section.children[1],children=[...result.children];
+ const attribution=children.find(node=>node.tagName==='a'),badge=attribution.children[0],notice=children.filter(node=>node.tagName==='a').at(-1);
+ const reply=controller.state.reply,status=section.children[0].textContent;
+ assert.equal(badge.src,branding.nightBadgeUrl);assert.equal(badge.srcAssignments,1);notice.focus();
+ for(const [theme,url] of [['prism',branding.badgeUrl],['night',branding.nightBadgeUrl],['night',branding.nightBadgeUrl]]){
+  const before=badge.src,assignments=badge.srcAssignments;
+  changeTheme(document,theme);
+  assert.equal(badge.src,url);assert.equal(badge.srcAssignments,assignments+Number(before!==url),'repeating a theme does not reload the same image');
+  assert.equal(result.children.length,children.length);children.forEach((node,index)=>assert.equal(result.children[index],node,'theme changes preserve the current reading nodes'));
+  assert.equal(document.activeElement,notice);assert.equal(section.children[0].textContent,status);
+  assert.equal(controller.state.reply,reply);assert.equal(controller.state.status,'ready');assert.equal(calls,1);
+ }
+ const assignments=badge.srcAssignments;
+ dispose();assert.equal(document.events.has('dlkt:theme-changed'),false);assert.equal(container.children.length,0);
+ changeTheme(document,'prism');assert.equal(badge.src,branding.nightBadgeUrl);assert.equal(badge.srcAssignments,assignments);assert.equal(calls,1);
+ controller.dispose();
+});
+
+test('missing or invalid branding means no transformed DOM output, while all30 locales have complete UI copy',async()=>{
  for(const {code} of LOCALES){
   const copy=editorialTranslationMessages(code);assert.equal(Object.keys(copy).length,9);assert.equal(Object.isFrozen(copy),true);
   assert.ok(Object.values(copy).every(value=>typeof value==='string'&&value.length>0&&value.length<500&&!/[<>]/u.test(value)));
  }
- const item=await fixture(),document=documentFixture(),container=document.createElement('div');
- let calls=0;
- const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async()=>{calls++;return response(success(item.query));}});
- controller.setContext(context(item));const dispose=mountEditorialTranslationView(container,controller,{locale:'ro',branding:null});
- assert.equal(container.children[0].children[0].textContent,editorialTranslationMessages('ro').unavailable);
- const action=container.children[0].children[2].children[0];assert.equal(action.disabled,true);action.events.get('click')();
- await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,0);
- await controller.load();assert.equal(container.children[0].children[1].children.length,0);
- assert.equal(container.children[0].children[0].textContent,editorialTranslationMessages('ro').unavailable);
- dispose();controller.dispose();
+ for(const configuration of [null,{badgeUrl:branding.badgeUrl,noticeUrl:branding.noticeUrl},{...branding,nightBadgeUrl:'https://example.org/badge.png'}]){
+  const item=await fixture(),document=documentFixture(),container=document.createElement('div');
+  let calls=0;
+  const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async()=>{calls++;return response(success(item.query));}});
+  controller.setContext(context(item));const dispose=mountEditorialTranslationView(container,controller,{locale:'ro',branding:configuration});
+  assert.equal(container.children[0].children[0].textContent,editorialTranslationMessages('ro').unavailable);
+  const action=container.children[0].children[2].children[0];assert.equal(action.disabled,true);action.events.get('click')();
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,0);
+  await controller.load();assert.equal(container.children[0].children[1].children.length,0);
+  assert.equal(container.children[0].children[0].textContent,editorialTranslationMessages('ro').unavailable);
+  dispose();controller.dispose();
+ }
 });
 
 test('invalid content type cancels an unread response stream and aborts the request without waiting for more bytes',async()=>{

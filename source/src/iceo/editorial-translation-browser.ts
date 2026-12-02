@@ -148,6 +148,8 @@ export function createEditorialTranslationController(options:EditorialTranslatio
 export interface EditorialTranslationBranding {
  /** Local, officially supplied Google Translate badge, imported and reviewed with the public assets. */
  readonly badgeUrl:string;
+ /** Officially supplied light badge for the existing dark reader surface, without recolouring the image. */
+ readonly nightBadgeUrl:string;
  /** Existing local help/notice document containing the required disclaimer and original-source explanation. */
  readonly noticeUrl:string;
 }
@@ -155,9 +157,11 @@ export interface EditorialTranslationViewOptions {
  readonly locale:Locale;
  readonly branding:EditorialTranslationBranding|null;
 }
+const localTranslationBadgeUrl=(value:unknown):value is string=>typeof value==='string'
+ &&/^\/[a-z0-9][a-z0-9/_-]*\.(?:png|svg)$/u.test(value)&&!value.includes('//');
 export function validEditorialTranslationBranding(value:EditorialTranslationBranding|null):value is EditorialTranslationBranding {
- return value!==null&&/^\/[a-z0-9][a-z0-9/_-]*\.(?:png|svg)$/u.test(value.badgeUrl)
-  &&/^\/[a-z0-9][a-z0-9/_-]*(?:\.html)?(?:#[a-z0-9-]+)?$/u.test(value.noticeUrl)&&!value.badgeUrl.includes('//')&&!value.noticeUrl.includes('//');
+ return value!==null&&localTranslationBadgeUrl(value.badgeUrl)&&localTranslationBadgeUrl(value.nightBadgeUrl)
+  &&/^\/[a-z0-9][a-z0-9/_-]*(?:\.html)?(?:#[a-z0-9-]+)?$/u.test(value.noticeUrl)&&!value.noticeUrl.includes('//');
 }
 /** Mount only in a dedicated sibling container. Disposal leaves the original card/source/attribution untouched. */
 export function mountEditorialTranslationView(container:HTMLElement,controller:EditorialTranslationController,options:EditorialTranslationViewOptions):()=>void {
@@ -170,10 +174,17 @@ export function mountEditorialTranslationView(container:HTMLElement,controller:E
  translate.type='button';translate.textContent=messages.translate;original.type='button';original.textContent=messages.showOriginal;
  actions.append(translate,original);root.append(status,result,actions);container.append(root);
  const brandingReady=validEditorialTranslationBranding(options.branding);
+ let currentBadge:HTMLImageElement|null=null;
+ const updateBadge=():void=>{
+  if(currentBadge===null||!validEditorialTranslationBranding(options.branding))return;
+  const source=document.documentElement.dataset.readerTheme==='night'?options.branding.nightBadgeUrl:options.branding.badgeUrl;
+  if(currentBadge.getAttribute('src')!==source)currentBadge.src=source;
+ };
+ document.addEventListener('dlkt:theme-changed',updateBadge);
  const load=():void=>{if(brandingReady)void controller.load();},restore=():void=>controller.showOriginal();
  translate.addEventListener('click',load);original.addEventListener('click',restore);
  const unsubscribe=controller.subscribe(state=>{
-  result.replaceChildren();root.setAttribute('aria-busy',String(state.status==='loading'));
+  currentBadge=null;result.replaceChildren();root.setAttribute('aria-busy',String(state.status==='loading'));
   translate.disabled=!brandingReady||state.query===null||state.status==='loading'||state.reply?.status==='unavailable'&&state.reply.code==='TRANSLATION_DISABLED';
   original.hidden=state.status!=='ready';status.textContent=!brandingReady?messages.unavailable:state.status==='loading'?messages.loading
    :state.status==='pending'?messages.pending:state.status==='unavailable'||state.status==='expired'?messages.unavailable:'';
@@ -191,11 +202,11 @@ export function mountEditorialTranslationView(container:HTMLElement,controller:E
   }
   const attribution=document.createElement('a'),badge=document.createElement('img'),notice=document.createElement('a');
   attribution.href='https://translate.google.com/';attribution.rel='noopener noreferrer';
-  badge.src=options.branding.badgeUrl;badge.alt='Google Translate';
-  badge.addEventListener('error',()=>{if(controller.state.reply===reply){result.replaceChildren();status.textContent=messages.unavailable;}},{once:true});
+  badge.alt='Google Translate';currentBadge=badge;updateBadge();
+  badge.addEventListener('error',()=>{if(currentBadge===badge&&controller.state.reply===reply){currentBadge=null;result.replaceChildren();status.textContent=messages.unavailable;}},{once:true});
   attribution.append(badge);
   notice.href=options.branding.noticeUrl;notice.textContent=messages.details;
   result.append(attribution,document.createTextNode(' '),notice);
  });
- return ()=>{unsubscribe();translate.removeEventListener('click',load);original.removeEventListener('click',restore);root.remove();};
+ return ()=>{unsubscribe();document.removeEventListener('dlkt:theme-changed',updateBadge);currentBadge=null;translate.removeEventListener('click',load);original.removeEventListener('click',restore);root.remove();};
 }
