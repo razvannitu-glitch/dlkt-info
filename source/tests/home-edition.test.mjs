@@ -142,7 +142,7 @@ test('homepage renders all server-ordered native pages and keeps operational rec
   assert.match(body,/publicEditionState\(today,\{snapshotState:snapshot\?\.state\?\?null,loading:loading\|\|!initialCheckStarted,failed:lastLoadFailed\}\)/u);
   assert.match(body,/if\(lastLoadFailed&&snapshot\)detailParts\.push\(tr\('homeRefreshRetained'\)\)/u,'failed refresh must disclose retained source-check provenance');
   assert.match(t('en','homeRefreshRetained'),/earlier source checks have not been renewed/u);
-  const newsLoop=body.indexOf('for(const entry of interleaveKnowledge(visible,inlineKnowledgeSelection,independentIds))');
+  const newsLoop=body.indexOf('for(const entry of inlineReadingOrder.present(inlineContext,visible,server.rounds,inlineKnowledgeSelection,server.newsExhausted,independentIds))');
   const localLoop=body.indexOf('local.supporting.forEach(');
   assert.ok(newsLoop>=0&&localLoop>newsLoop,'both rendering paths exist and operational records stay separate from server-ordered news');
   assert.match(body,/selectHomeLanguage\(contextualLocal,contextualCity,now,language,homeDayWindow\)/u);
@@ -190,7 +190,9 @@ test('independent discoveries are outside Today, retain calendar and category el
  assert.doesNotMatch(block,/server\.page|visible\.length|loadingPhase|host\.append\(node\)/u);
  assert.match(source,/observeKnowledgeExposure\(section,id=>/u);
  assert.match(block,/homeDayWindow\?\?currentNewsDayWindow\(now,independentContext.timeZone,null\)/u,'independent discoveries also have a calendar context in the rolling edition');
- assert.match(source,/filter\(card=>!independentIds.has\(card.id\)\)/u,'independent selections cannot also be inserted in the news cadence');
+ assert.match(source,/const independentIds=new Set\(independentKnowledgeSelection\.map\(item=>item\.card\.id\)\)/u);
+ assert.match(source,/filter\(card=>!independentIds\.has\(card\.id\)&&\(inlinePage\?\.filter==='all'\|\|card\.category===inlinePage\?\.filter\)\)/u,'the inline catalogue excludes independent selections and respects the selected category');
+ assert.match(source,/inlineReadingOrder\.present\(inlineContext,visible,server\.rounds,inlineKnowledgeSelection,server\.newsExhausted,independentIds\)/u,'independent selections are also excluded from the retained mixed reading order');
  const css=readFileSync('public/knowledge.css','utf8');
  assert.match(css,/#home-local-extras>\.knowledge-card\{position:relative;/u);
 });

@@ -136,9 +136,9 @@ test('a large event exposes every original through signed bounded source pages w
  assert.deepEqual(sizes,[20,20,20,1]);assert.equal(seen.length,65);assert.equal(new Set(seen.map(card=>card.sourceUrl)).size,65);
  assert.deepEqual(new Set(seen.map(card=>card.sourceUrl)),new Set(cards.map(card=>card.sourceUrl)));
  // Discovery originals have no excerpt: exceed the response budget through valid article volume.
- const oversized=Array.from({length:1800},(_,index)=>report(1000+index,'COP31 talks discuss the draft agreement: source '+index));
+ const oversized=Array.from({length:2600},(_,index)=>report(1000+index,'COP31 talks discuss the draft agreement: source '+index));
  assert.ok(Buffer.byteLength(JSON.stringify(oversized))>NEWS_MAX_RESPONSE_BYTES);
- const bounded=await service(oversized).read(query());assert.equal(bounded.articleTotal,1800);assert.equal(bounded.items[0].story.sourceTotal,1800);
+ const bounded=await service(oversized).read(query());assert.equal(bounded.articleTotal,2600);assert.equal(bounded.items[0].story.sourceTotal,2600);
  assert.ok(Buffer.byteLength(JSON.stringify(bounded))<=NEWS_MAX_RESPONSE_BYTES);assert.ok(bounded.items[0].story.nextSourcesCursor);
 });
 

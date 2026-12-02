@@ -45,7 +45,7 @@ test('unknown paths and unadmitted language hosts remain unknown instead of beco
   'https://user@www.scmp.com/news/controlled-fixture','https://www.scmp.com:444/news/controlled-fixture',
  ])assert.equal(sourceLanguage(url),null,url);
 });
-test('verified originals gain the correct English edition priority without fabricated Arabic, Chinese or city coverage',async()=>{
+test('verified originals keep English provenance without fabricated Arabic, Chinese or city priority',async()=>{
  const originals=profiles.map((profile,index)=>{
   const original={...article(index+1),id:hash(profile.url).slice(0,24),identity:profile.url,sourceUrl:profile.url,
    publisher:profile.label,title:'Parliament debates a controlled publication fixture '+index,
@@ -54,6 +54,7 @@ test('verified originals gain the correct English edition priority without fabri
  });
  const international=article(99,{category:'11000000'}),stored=epoch([...originals,international]),before=JSON.stringify(stored);
  const service=new NewsPageService(new CorpusMemoryStore([stored]),KEY,()=>NOW+1000);
+ const expectedOrder=[...originals,international].map(card=>card.id).sort();
  for(const [index,profile] of profiles.entries()){
   const city=searchCities(profile.city,profile.country,12).find(value=>value.countryCode===profile.country);assert.ok(city);
   const page=await service.read({language:'en',cityId:city.id,filter:'all',cursor:null});
@@ -62,7 +63,11 @@ test('verified originals gain the correct English edition priority without fabri
   const original=page.items.find(item=>item.card.id===originals[index].id);assert.equal(original.card,originals[index]);
   assert.equal(original.kind,'global');assert.equal(original.card.context,undefined);
   const sameCategory=page.items.filter(item=>item.category===original.category);
-  assert.equal(sameCategory[0].card.id,original.card.id,'reviewed country provenance leads its existing category queue');
+  assert.equal(sameCategory.length,3,'all controlled political publications remain in the same category');
+  for(const item of sameCategory)assert.deepEqual(item.nf,{version:'dlkt-nf-1',development:1,essential:false,localReference:false,
+   relevance:0,discovered:true,headline:0,frontpage:false,publishedAt:new Date(item.card.date).toISOString(),sourceId:item.card.id},
+   'publisher country is provenance, not article-place evidence or a stronger editorial signal');
+  assert.deepEqual(sameCategory.map(item=>item.card.id),expectedOrder,'equal evidence and publication time retain stable identity order in both selected countries');
   const native=await service.read({language:profile.otherLanguage,cityId:city.id,filter:'all',cursor:null});
   assert.equal(native.total,0);assert.deepEqual(native.coverage,{national:0,local:0,international:0});
  }

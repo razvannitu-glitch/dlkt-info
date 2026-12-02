@@ -1,5 +1,5 @@
 import { selectKnowledgeCards, validateKnowledgeCatalog } from './knowledge.js';
-/** Exactly eleven news reports appear between distinct reviewed knowledge cards. */
+/** Compatibility utility for fixed-cadence callers. The current news feed uses KnowledgeReadingOrder. */
 export const INLINE_KNOWLEDGE_INTERVAL = 12;
 const NEWS_PER_KNOWLEDGE = INLINE_KNOWLEDGE_INTERVAL - 1;
 /** Local-only reading history; no device identifier, account token or network request. */
@@ -125,6 +125,109 @@ export function selectIndependentKnowledge(cards, context, now, seed, seen = new
         if (!seen.has(item.card.id))
             take(item);
     return Object.freeze(selected);
+}
+/** One mixed reading without moving a published slot when a page or catalogue grows.
+ * News keeps the server's sequence. Knowledge fills categories with no news in
+ * that round; the last news of a category postpones its knowledge to the next.
+ * No extra fetch, ranking estimate, source mutation or persistence is introduced. */
+export class KnowledgeReadingOrder {
+    context = '';
+    entries = [];
+    newsKeys = [];
+    closedRounds = 0;
+    assigned = new Set();
+    withdrawn = new Set();
+    waiting = [];
+    present(context, news, rounds, knowledge, newsExhausted, excludedIds = new Set()) {
+        if (typeof context !== 'string' || context.length > 4096 || news.length > 5000 || knowledge.length > 5000)
+            throw Error('INLINE_READING_CONTEXT_INVALID');
+        const keys = new Set(), ids = new Set();
+        let end = 0;
+        for (const item of news) {
+            if (typeof item.key !== 'string' || !item.key || keys.has(item.key))
+                throw Error('INLINE_NEWS_IDENTITY_INVALID');
+            keys.add(item.key);
+        }
+        for (const [index, round] of rounds.entries()) {
+            if (!Number.isSafeInteger(round.start) || !Number.isSafeInteger(round.end) || round.start !== end || round.end < round.start || round.end > news.length
+                || typeof round.complete !== 'boolean' || index < rounds.length - 1 && !round.complete)
+                throw Error('INLINE_READING_ROUND_INVALID');
+            const categories = news.slice(round.start, round.end).map(item => item.category ?? 'other');
+            if (new Set(categories).size !== categories.length || categories.length !== round.categories.length || categories.some((category, at) => category !== round.categories[at]))
+                throw Error('INLINE_READING_ROUND_INVALID');
+            end = round.end;
+        }
+        if (end !== news.length || newsExhausted && rounds.some(round => !round.complete))
+            throw Error('INLINE_READING_ROUND_INVALID');
+        for (const item of knowledge) {
+            if (ids.has(item.card.id))
+                throw Error('INLINE_KNOWLEDGE_DUPLICATE');
+            ids.add(item.card.id);
+        }
+        if (context !== this.context) {
+            this.context = context;
+            this.entries = [];
+            this.newsKeys = [];
+            this.closedRounds = 0;
+            this.assigned.clear();
+            this.withdrawn.clear();
+            this.waiting = [];
+        }
+        if (this.newsKeys.length > news.length || this.newsKeys.some((key, index) => key !== news[index]?.key) || this.closedRounds > rounds.length)
+            throw Error('INLINE_NEWS_PREFIX_INVALID');
+        // Newly admitted facts can join only the next unclosed round. Previous slots,
+        // including later-expired facts, retain their positions and cannot be refilled.
+        for (const item of knowledge)
+            if (!this.assigned.has(item.card.id)) {
+                if (this.assigned.size === 5000)
+                    break;
+                this.assigned.add(item.card.id);
+                this.waiting.push(item);
+            }
+        for (const id of excludedIds)
+            if (this.assigned.has(id))
+                this.withdrawn.add(id);
+        const appendFacts = (newsCategories) => {
+            const used = new Set(newsCategories), remaining = [], selected = [];
+            for (const item of this.waiting) {
+                if (used.has(item.card.category)) {
+                    remaining.push(item);
+                    continue;
+                }
+                used.add(item.card.category);
+                selected.push(item);
+            }
+            if (newsCategories.size === 0 && selected.length > 1) {
+                const previous = this.entries.at(-1), category = previous?.kind === 'knowledge' ? previous.item.card.category : previous?.item.category ?? 'other';
+                if (selected[0]?.card.category === category) {
+                    const first = selected.shift();
+                    if (first)
+                        selected.push(first);
+                }
+            }
+            for (const item of selected)
+                this.entries.push({ kind: 'knowledge', item, afterNews: this.newsKeys.length });
+            this.waiting = remaining;
+        };
+        for (let index = this.closedRounds; index < rounds.length; index++) {
+            const round = rounds[index];
+            for (let at = this.newsKeys.length; at < round.end; at++) {
+                const item = news[at];
+                this.entries.push({ kind: 'news', item });
+                this.newsKeys.push(item.key);
+            }
+            if (!round.complete)
+                break;
+            appendFacts(new Set(round.categories));
+            this.closedRounds = index + 1;
+        }
+        // With the news corpus checked exhausted, the remaining finite catalogue
+        // continues in its own category rounds. It is not dropped or recycled.
+        if (newsExhausted)
+            while (this.waiting.length > 0)
+                appendFacts(new Set());
+        return Object.freeze(this.entries.filter(entry => entry.kind !== 'knowledge' || !this.withdrawn.has(entry.item.card.id)));
+    }
 }
 /**
  * Project an append-only news prefix with the same selected knowledge list.

@@ -1,70 +1,54 @@
-import type {GeoFeedBand} from './geo-balance.js';
-
-interface Candidate<T> {readonly item:T;readonly position:number;readonly category:string;readonly publisher:string;readonly band:GeoFeedBand}
-interface PublisherQueue<T> {readonly items:Candidate<T>[];offset:number;served:number}
-interface CategoryQueue<T> {readonly publishers:Map<string,PublisherQueue<T>>;remaining:number}
-
-const BAND_ORDER=['local','national','international'] as const;
-
+export interface NewsEditionOrdering<T> {
+ readonly category:(item:T)=>string;
+ readonly publisher:(item:T)=>string;
+ /** Supported editorial evidence only. A negative result means the left item is stronger. */
+ readonly comparePriority:(left:T,right:T)=>number;
+ /** Publication time, then a stable identity; never input position or request time. */
+ readonly compareStable:(left:T,right:T)=>number;
+}
+interface Candidate<T> {readonly item:T;readonly category:string;readonly publisher:string}
+interface CategoryQueue<T> {readonly items:Candidate<T>[];offset:number}
 /**
- * Order one already eligible, grouped edition before filtering or pagination.
- * Complete each geographic band before starting the next. Category cycles and
- * publisher exposure are independent within each band. Original order remains
- * intact inside each category/publisher/band queue, and every item is retained.
+ * DLKT NF v1: one grouped story per active category in a global round.
+ * Geography never starts another round. Each category keeps its strongest head;
+ * publisher diversity only breaks equal editorial evidence between heads.
+ * The next round avoids the preceding category while another is available:
+ * diversity constrains eligibility, then the strongest eligible head wins.
  */
-export function balanceNewsEdition<T>(
- items:readonly T[],category:(item:T)=>string,publisher:(item:T)=>string,band:(item:T)=>GeoFeedBand,
-):readonly T[] {
+export function balanceNewsEdition<T>(items:readonly T[],ordering:NewsEditionOrdering<T>):readonly T[] {
  if(!Array.isArray(items)||items.length>5000)throw Error('NEWS_EDITION_ORDER_INPUT_INVALID');
- const bands=new Map<GeoFeedBand,Candidate<T>[]>();
- for(const scope of BAND_ORDER)bands.set(scope,[]);
- // Partition first: an earlier international record cannot hide a local
- // record from the same normalized publisher and category.
- for(const [position,item]of items.entries()){
-  const subject=category(item),label=publisher(item),scope=band(item);
-  if(typeof subject!=='string'||!subject.trim()||typeof label!=='string'||!label.trim())throw Error('NEWS_EDITION_ORDER_IDENTITY_INVALID');
-  if(scope!=='local'&&scope!=='national'&&scope!=='international')throw Error('NEWS_EDITION_ORDER_SCOPE_INVALID');
-  const owner=label.normalize('NFKC').trim().toLowerCase();
-  bands.get(scope)!.push({item,position,category:subject,publisher:owner,band:scope});
+ if(!ordering||typeof ordering.category!=='function'||typeof ordering.publisher!=='function'
+  ||typeof ordering.comparePriority!=='function'||typeof ordering.compareStable!=='function')throw Error('NEWS_EDITION_ORDER_CONTEXT_INVALID');
+ const queues=new Map<string,CategoryQueue<T>>();
+ for(const item of items){
+  const category=ordering.category(item),publisher=ordering.publisher(item);
+  if(typeof category!=='string'||!category.trim()||typeof publisher!=='string'||!publisher.trim())throw Error('NEWS_EDITION_ORDER_IDENTITY_INVALID');
+  const queue=queues.get(category)??{items:[],offset:0};
+  queue.items.push({item,category,publisher:publisher.normalize('NFKC').trim().toLowerCase()});queues.set(category,queue);
  }
- const result:T[]=[];
+ const compare=(callback:(left:T,right:T)=>number,left:Candidate<T>,right:Candidate<T>):number=>{
+  const result=callback(left.item,right.item);
+  if(!Number.isFinite(result))throw Error('NEWS_EDITION_ORDER_COMPARISON_INVALID');
+  return result;
+ };
+ for(const queue of queues.values())queue.items.sort((a,b)=>compare(ordering.comparePriority,a,b)||compare(ordering.compareStable,a,b));
+ const result:T[]=[],pending=new Set(queues.keys()),exposure=new Map<string,number>();
  let previousCategory:string|null=null,previousPublisher:string|null=null;
- for(const scope of BAND_ORDER){
-  const bandItems=bands.get(scope)!;
-  const queues=new Map<string,CategoryQueue<T>>(),exposure=new Map<string,number>();
-  for(const entry of bandItems){
-   const group=queues.get(entry.category)??{publishers:new Map<string,PublisherQueue<T>>(),remaining:0};
-   const queue:PublisherQueue<T>=group.publishers.get(entry.publisher)??{items:[],offset:0,served:0};
-   queue.items.push(entry);group.publishers.set(entry.publisher,queue);group.remaining++;queues.set(entry.category,group);
-  }
-  const heads=(active:ReadonlySet<string>):Candidate<T>[]=>{
-   const rows:Candidate<T>[]=[];
-   for(const subject of active)for(const queue of queues.get(subject)!.publishers.values()){
-    const entry=queue.items[queue.offset];if(entry!==undefined)rows.push(entry);
-   }
-   return rows;
-  };
-  const pending=new Set(queues.keys());
-  let served=0;
-  const take=(entry:Candidate<T>):void=>{
-   const group=queues.get(entry.category)!,queue=group.publishers.get(entry.publisher)!;
-   queue.offset++;queue.served++;group.remaining--;pending.delete(entry.category);
-   exposure.set(entry.publisher,(exposure.get(entry.publisher)??0)+1);
-   previousCategory=entry.category;previousPublisher=entry.publisher;result.push(entry.item);served++;
-  };
-  while(served<bandItems.length){
-   if(pending.size===0)for(const [subject,group]of queues)if(group.remaining>0)pending.add(subject);
-   let candidates=heads(pending);
-   const differentCategory=candidates.filter(entry=>entry.category!==previousCategory);
-   if(differentCategory.length)candidates=differentCategory;
-   const differentPublisher=candidates.filter(entry=>entry.publisher!==previousPublisher);
-   if(differentPublisher.length)candidates=differentPublisher;
-   candidates.sort((a,b)=>(exposure.get(a.publisher)??0)-(exposure.get(b.publisher)??0)
-    ||queues.get(a.category)!.publishers.get(a.publisher)!.served-queues.get(b.category)!.publishers.get(b.publisher)!.served
-    ||a.position-b.position);
-   const selected=candidates[0];if(selected===undefined)throw Error('NEWS_EDITION_ORDER_EXHAUSTED');
-   take(selected);
-  }
+ while(result.length<items.length){
+  if(pending.size===0)for(const [category,queue]of queues)if(queue.offset<queue.items.length)pending.add(category);
+  let candidates=[...pending].flatMap(category=>{
+   const queue=queues.get(category)!,head=queue.items[queue.offset];return head===undefined?[]:[head];
+  });
+  const alternatives=candidates.filter(entry=>entry.category!==previousCategory);
+  if(alternatives.length)candidates=alternatives;
+  candidates.sort((a,b)=>compare(ordering.comparePriority,a,b)
+   ||Number(a.publisher===previousPublisher)-Number(b.publisher===previousPublisher)
+   ||(exposure.get(a.publisher)??0)-(exposure.get(b.publisher)??0)
+   ||compare(ordering.compareStable,a,b));
+  const selected=candidates[0];if(selected===undefined)throw Error('NEWS_EDITION_ORDER_EXHAUSTED');
+  queues.get(selected.category)!.offset++;pending.delete(selected.category);
+  exposure.set(selected.publisher,(exposure.get(selected.publisher)??0)+1);
+  previousCategory=selected.category;previousPublisher=selected.publisher;result.push(selected.item);
  }
  return Object.freeze(result);
 }

@@ -1,4 +1,5 @@
 import { validCard } from './card-validation.js';
+import { validNewsOrderEvidence } from './news-order-evidence.js';
 import { NEWS_CATEGORIES, isNewsCategoryId, newsCategory } from './news-taxonomy.js';
 import { sourceLanguage, newsLanguageMatches, sourceEditionCountryCode } from './news-sources.js';
 import { localeFromPreference } from './i18n-locale.js';
@@ -6,9 +7,9 @@ import { validCity } from './local-contracts.js';
 import { newsFeed, validLocalNewsArticle, NEWS_WINDOW_MS } from './local-news-policy.js';
 import { newsPublishedInDay, validNewsDayWindow, validNewsPeriod } from './news-day.js';
 export const validNewsSourceScope = (value) => value === 'edition' || value === 'all';
-export const NEWS_PAGE_VERSION = 'dlkt-news-page-4';
+export const NEWS_PAGE_VERSION = 'dlkt-news-page-5';
 export const NEWS_STORY_SOURCES_VERSION = 'dlkt-news-sources-1';
-export const NEWS_SERVER_PAGE_SIZE = 20, NEWS_SOURCE_PAGE_SIZE = 20, NEWS_STORY_PREVIEW_SIZE = 3, NEWS_MAX_RESPONSE_BYTES = 1_048_576;
+export const NEWS_SERVER_PAGE_SIZE = 20, NEWS_SOURCE_PAGE_SIZE = 20, NEWS_STORY_PREVIEW_SIZE = 3, NEWS_MAX_RESPONSE_BYTES = 1_572_864;
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const exact = (value, keys) => Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const fields = (value, required, optional = []) => required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
@@ -71,16 +72,28 @@ function distinctSources(sources) {
     }
     return true;
 }
-export function validNewsPageItem(value, now, city) {
-    if (!object(value) || !fields(value, ['kind', 'key', 'category', 'card'], ['story']) || (value.category !== null && !isNewsCategoryId(value.category)))
+function orderMatchesOriginal(evidence, sources) {
+    const source = sources.find(item => item.card.id === evidence.sourceId);
+    if (!source)
         return false;
-    const primaryValid = value.kind === 'global' ? validNewsGlobalCard(value.card, now) && value.key === 'article:' + value.card.id && value.category === newsCategory(value.card)
-        : value.kind === 'local' && object(value.card) && object(value.card.news) && validNewsCityId(value.card.news.cityId)
-            && validNewsLocalCard(value.card, value.card.news.cityId, now, city) && value.key === 'local:' + value.card.id && value.category === newsCategory(value.card);
+    const published = source.kind === 'global' ? source.card.date : source.card.news?.publishedAt;
+    return typeof published === 'string' && Number.isFinite(Date.parse(published)) && evidence.localReference === (source.kind === 'local')
+        && evidence.publishedAt === new Date(published).toISOString()
+        && (!evidence.frontpage || source.kind === 'global' && source.card.sourceIds.includes('editorial-frontpage'));
+}
+export function validNewsPageItem(value, now, city) {
+    if (!object(value) || !fields(value, ['kind', 'key', 'category', 'card'], ['story', 'nf']) || (value.category !== null && !isNewsCategoryId(value.category))
+        || value.nf !== undefined && !validNewsOrderEvidence(value.nf))
+        return false;
+    const primary = { kind: value.kind, card: value.card };
+    if (!validNewsStorySource(primary, now, city))
+        return false;
+    const primaryValid = primary.kind === 'global' ? value.key === 'article:' + primary.card.id && value.category === newsCategory(primary.card)
+        : value.key === 'local:' + primary.card.id && value.category === newsCategory(primary.card);
     if (!primaryValid)
         return false;
     if (value.story === undefined)
-        return true;
+        return value.nf === undefined || orderMatchesOriginal(value.nf, [primary]);
     const story = value.story;
     if (!object(story) || !exact(story, ['key', 'basis', 'related', 'sourceTotal', 'nextSourcesCursor']) || typeof story.key !== 'string' || !STORY_KEY.test(story.key)
         || typeof story.basis !== 'string' || !['matching-headlines', 'shared-event'].includes(story.basis) || !integer(story.sourceTotal) || story.sourceTotal < 2
@@ -88,13 +101,13 @@ export function validNewsPageItem(value, now, city) {
         || (story.nextSourcesCursor !== null && !cursor(story.nextSourcesCursor))
         || (story.nextSourcesCursor === null) !== (story.related.length + 1 === story.sourceTotal))
         return false;
-    const originals = [];
-    for (const source of [{ kind: value.kind, card: value.card }, ...story.related]) {
+    const originals = [primary];
+    for (const source of story.related) {
         if (!validNewsStorySource(source, now, city))
             return false;
         originals.push(source);
     }
-    return distinctSources(originals);
+    return distinctSources(originals) && (value.nf === undefined || orderMatchesOriginal(value.nf, originals));
 }
 /** Reviewed original language only; an unknown source is never labelled with the interface locale. */
 export function newsOriginalLanguage(source) {
@@ -148,7 +161,7 @@ export function validNewsPage(value, now = Date.now(), city) {
     const observed = { national: 0, local: 0, international: 0 };
     let declaredSources = 0;
     for (const item of value.items) {
-        if (!validNewsPageItem(item, now, city) || (value.filter !== 'all' && (item.category ?? 'other') !== value.filter))
+        if (!validNewsPageItem(item, now, city) || item.nf === undefined || (value.filter !== 'all' && (item.category ?? 'other') !== value.filter))
             return false;
         if (keys.has(item.key) || item.story && stories.has(item.story.key))
             return false;

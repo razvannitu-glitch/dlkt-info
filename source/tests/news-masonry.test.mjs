@@ -6,7 +6,7 @@ import {parseDocument,DomUtils} from 'htmlparser2';
 import {NewsMasonry,newsMasonryPositions} from '../.build/src/iceo/news-masonry.js';
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
 import {newsReadingUpdatesNode} from '../.build/src/iceo/news-story-browser.js';
-import {selectInlineKnowledge,interleaveKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent} from '../.build/src/iceo/knowledge-stream.js';
+import {selectInlineKnowledge,KnowledgeReadingOrder,appendEligibleKnowledge,isInlineKnowledgeCurrent} from '../.build/src/iceo/knowledge-stream.js';
 import {newsPublishedInDay} from '../.build/src/iceo/news-day.js';
 import {newsOriginalLanguage} from '../.build/src/iceo/news-page-contracts.js';
 import {t as translateMessage} from '../.build/src/i18n/locale.js';
@@ -168,97 +168,98 @@ test('the English shortcut leaves keyboard focus in the visible toolbar after se
  runInNewContext(source.slice(start,end),context);action();assert.equal(changes,1);assert.equal(focuses,1);assert.equal(renders,1);assert.equal(context.newsSourceScope,'edition');
 });
 
-test('compiled inline rendering preserves 11-plus-1 cadence, append prefixes and unseen facts without expired slots',()=>{
+test('compiled inline rendering preserves mixed category rounds, page prefixes, filters and original lifecycle boundaries',()=>{
  const source=readFileSync('.build/src/iceo/browser.js','utf8'),renderStart=source.indexOf('function renderDiscovery()');
  const start=source.indexOf('const inlinePage = server.page;',renderStart),end=source.indexOf('if (!visible.length && loadingPhase',start);
  assert.ok(renderStart>=0&&start>renderStart&&end>start);
  const body=source.slice(start,end),now=Date.parse('2026-11-23T12:00:00.000Z');
+ const A='04000000',B='13000000',C='05000000',D='06000000',newsCategories=[A,B,C];
  const originals=Array.from({length:80},(_,index)=>{
   const card=Object.freeze({id:'original-'+index,title:'Original article '+index,sourceUrl:'https://www.theguardian.com/world/2026/nov/23/inline-fixture-'+index,date:new Date(now-index*1000).toISOString(),observedAt:new Date(now).toISOString(),contentHash:index.toString(16).padStart(64,'0')});
-  return Object.freeze(index%7===0?{kind:'local',key:'news-'+index,category:'13000000',card}:{kind:'global',key:'news-'+index,category:'13000000',view:Object.freeze({card})});
+  return Object.freeze(index%7===0?{kind:'local',key:'news-'+index,category:newsCategories[index%3],card}:{kind:'global',key:'news-'+index,category:newsCategories[index%3],view:Object.freeze({card})});
  });
- const originalsBefore=JSON.stringify(originals);
- const originalCard=item=>item.kind==='global'?item.view.card:item.card;
+ const originalsBefore=JSON.stringify(originals),originalCard=item=>item.kind==='global'?item.view.card:item.card;
  const sequence=nodes=>nodes.map(node=>node.fixtureKind==='knowledge'?'knowledge:'+node.card.id:node.dataset.newsStreamKey);
  const facts=nodes=>nodes.filter(node=>node.fixtureKind==='knowledge');
- function harness(catalog=KNOWLEDGE_CARDS){
+ const catalogue=[A,B,C,D,D,D].map((category,index)=>({...structuredClone(KNOWLEDGE_CARDS[0]),id:'nf-renderer-fact-'+index,category}));
+ function harness(catalog=catalogue){
   const host={children:[],append(node){this.children.push(node);}};
   function newsNode(card){
    const heading={setAttribute(){},after(){}},topic={},link={},details={};
    return {fixtureKind:'news',card,dataset:{},querySelector:selector=>selector==='h3'?heading:selector==='.card-topic'?topic:selector==='.card-content > .source-link'?link:selector==='.evidence > summary'?details:null};
   }
   const context={
-   server:{retainedCount:0,page:{epoch:17,revision:9,startedAt:new Date(now).toISOString(),language:'en',sourceScope:'all',cityId:'683506',countryCode:'RO',filter:'all',period:'recent',day:null}},
+   server:{readingId:1,queuedCount:0,rounds:[],newsExhausted:false,retainedCount:0,page:{epoch:17,revision:9,startedAt:new Date(now).toISOString(),language:'en',sourceScope:'all',cityId:'683506',countryCode:'RO',filter:'all',period:'recent',day:null}},
    now,language:'en',newsSourceScope:'all',topCount:80,readingTotal:80,visible:[],host,document:{body:{dataset:{}}},
-   contextualCity:{id:'683506',name:'Bucharest',countryCode:'RO'},inlineKnowledgeSeen:new Set(),inlineKnowledgeContext:'',inlineKnowledgeSelection:[],independentIds:new Set(),
+   contextualCity:{id:'683506',name:'Bucharest',countryCode:'RO'},inlineKnowledgeSeen:new Set(),inlineKnowledgeContext:'',inlineKnowledgeSelection:[],inlineReadingOrder:new KnowledgeReadingOrder(),independentIds:new Set(),
    pageItemByKey:new Map(originals.map(item=>[item.key,{kind:item.kind,key:item.key,category:item.category,card:originalCard(item)}])),
-   newsContinuation:{editionFor:key=>{assert.ok(context.pageItemByKey.has(key));return context.server.page;},updatesFor:key=>{assert.ok(context.pageItemByKey.has(key));return [];},currentSourcesFor:key=>{assert.ok(context.pageItemByKey.has(key));return null;}},
+   newsContinuation:{editionFor:key=>{assert.ok(context.pageItemByKey.has(key));return context.server.page;},updatesFor:key=>{assert.ok(context.pageItemByKey.has(key));return [];},currentSourcesFor:key=>{assert.ok(context.pageItemByKey.has(key));return null;},setVisibleTailCategory:category=>{context.actualTailCategory=category;}},
    newsReadingUpdatesNode,
    newsStorySourcesNode(){throw Error('Ungrouped originals must not create a source-group disclosure');},
-   KNOWLEDGE_CARDS:catalog,selectInlineKnowledge,interleaveKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent,newsPublishedInDay,historyWrites:0,
+   KNOWLEDGE_CARDS:catalog,selectInlineKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent,newsPublishedInDay,historyWrites:0,
    writeKnowledgeSeen:seen=>{assert.ok(seen instanceof Set);context.historyWrites++;return true;},
-   knowledgeCardNode:(card,scope)=>({fixtureKind:'knowledge',card,scope,dataset:{}}),
+   knowledgeCardNode:(card,scope)=>({fixtureKind:'knowledge',card,scope,dataset:{newsCategory:card.category}}),
    cardNode:view=>newsNode(view.card),localCardNode:card=>newsNode(card),
    newsOriginalLanguage,languageLabel:language=>language,make:(_tag,className,textContent)=>({className,textContent,dataset:{}}),
    editionCardSignature:card=>card.id,editionStorySignature:view=>view.card.id,newsCategoryLabel:category=>category,tr:key=>key,
   };
   runInNewContext('function renderInline(){\n'+body+'\n}',context);
   return {context,render(count){
-   context.visible=originals.slice(0,count);host.children=[];runInNewContext('renderInline();',context);
+   const pool=originals.filter(item=>context.server.page.filter==='all'||item.category===context.server.page.filter);
+   context.visible=pool.slice(0,count);context.topCount=pool.length;context.readingTotal=pool.length;
+   const width=context.server.page.filter==='all'?3:1;
+   context.server.newsExhausted=context.visible.length===pool.length;
+   context.server.rounds=Array.from({length:Math.ceil(context.visible.length/width)},(_,index)=>{
+    const start=index*width,end=Math.min(start+width,context.visible.length);
+    return {start,end,categories:context.visible.slice(start,end).map(item=>item.category),complete:end%width===0||end===pool.length};
+   });
+   host.children=[];runInNewContext('renderInline();',context);
    const nodes=[...host.children],news=nodes.filter(node=>node.fixtureKind==='news');
-   assert.equal(news.length,count);news.forEach((node,index)=>{assert.strictEqual(node.card,originalCard(originals[index]));assert.equal(node.dataset.newsStreamKey,originals[index].key);});
+   assert.equal(news.length,context.visible.length);news.forEach((node,index)=>{assert.strictEqual(node.card,originalCard(pool[index]));assert.equal(node.dataset.newsStreamKey,pool[index].key);});
+   assert.equal(context.actualTailCategory,nodes.at(-1)?.dataset.newsCategory??null,'continuation receives the actual visible mixed frontier');
    return nodes;
   }};
  }
- const h=harness();let previous=h.render(10);const selected=h.context.inlineKnowledgeSelection;
- assert.ok(selected.length>=8);assert.equal(facts(previous).length,0);assert.equal(h.context.inlineKnowledgeSeen.size,0);
- for(const count of [11,22,33,44,66]){
+ const h=harness();let previous=h.render(2);const selected=h.context.inlineKnowledgeSelection;
+ assert.equal(selected.length,6);assert.equal(facts(previous).length,0,'a partial first round cannot inject a repeated category');
+ for(const count of [20,40,60,80]){
   const next=h.render(count);
-  assert.deepEqual(sequence(next).slice(0,previous.length),sequence(previous),'existing prefix at '+count+' news');
-  assert.strictEqual(h.context.inlineKnowledgeSelection,selected,'append reuses the same selected catalogue');
-  previous=next;
+  assert.deepEqual(sequence(next).slice(0,previous.length),sequence(previous),'the full mixed prefix stays fixed at '+count+' news');
+  assert.strictEqual(h.context.inlineKnowledgeSelection,selected);previous=next;
  }
- assert.deepEqual(previous.flatMap((node,index)=>node.fixtureKind==='knowledge'?[index+1]:[]),[12,24,36,48,60,72]);
- assert.deepEqual(facts(previous).map(node=>node.card.id),selected.slice(0,6).map(item=>item.card.id));
- assert.equal(h.context.inlineKnowledgeSeen.size,0,'DOM insertion is not qualified exposure');assert.equal(h.context.historyWrites,0);
- assert.deepEqual(sequence(h.render(66)),sequence(previous));
- // Simulate the separate observer qualifying these six cards before a context change.
- const seen=new Set(facts(previous).map(node=>node.card.id));
+ assert.equal(facts(previous).length,6,'all eligible facts remain reachable after their news queues are exhausted');
+ assert.equal(new Set(sequence(previous)).size,previous.length);assert.equal(h.context.inlineKnowledgeSeen.size,0);assert.equal(h.context.historyWrites,0);
+ assert.deepEqual(sequence(h.render(80)),sequence(previous));
+ const first=harness().render(20),firstFacts=facts(first);
+ assert.equal(firstFacts.length,3);assert.ok(firstFacts.every(node=>node.card.category===D));
+ assert.deepEqual(firstFacts.map(node=>first.slice(0,first.indexOf(node)).filter(prior=>prior.fixtureKind==='news').length),[3,6,9],
+  'category D fills a complete round, not an unconditional eleven-news slot');
+ const seen=new Set(facts(previous).filter(node=>node.card.category===D).map(node=>node.card.id));
  for(const id of seen)h.context.inlineKnowledgeSeen.add(id);
- h.context.server.page={...h.context.server.page,filter:'13000000',period:'recent',day:null};
- const changed=h.render(22);
- assert.equal(facts(changed).length,2);assert.equal(changed.length,24);
- assert.ok(facts(changed).every(node=>!seen.has(node.card.id)),'a new context excludes only facts with qualified exposure history');
- assert.equal(h.context.inlineKnowledgeSeen.size,seen.size,'the two inserted cards have no qualified exposure yet');assert.equal(h.context.historyWrites,0);
- const reserved=harness();reserved.context.independentIds.add(selected[0].card.id);
- assert.ok(facts(reserved.render(44)).every(node=>!reserved.context.independentIds.has(node.card.id)),'independent discovery identities are excluded from inline selection');
- const firstId=selected[0].card.id,expires=now+1000;
- // Build the historical expiry fixture only from records already time-eligible
- // on the fixture date. Do not retimestamp a later exact-approved editorial
- // edition into the past; that would correctly invalidate its approval.
- const bounded=KNOWLEDGE_CARDS.filter(card=>Date.parse(card.publishAt??card.reviewedAt)<=now).map(card=>({...card,reviewedAt:new Date(now-1000).toISOString(),reviewBy:new Date(card.id===firstId?expires:now+10000).toISOString()}));
- const expiring=harness(bounded);assert.equal(facts(expiring.render(10)).length,0);
- const slots=expiring.context.inlineKnowledgeSelection;assert.equal(slots[0].card.id,firstId);
+ h.context.server.page={...h.context.server.page,filter:A};
+ const filtered=h.render(20);assert.equal(facts(filtered).length,0);assert.equal(h.context.inlineKnowledgeSelection.length,1);
+ const filteredEnd=h.render(27);assert.equal(facts(filteredEnd).length,1);
+ assert.ok(filteredEnd.every(node=>node.dataset.newsCategory===A),'the selected category applies to both news and knowledge');
+ assert.equal(h.context.inlineKnowledgeSeen.size,seen.size);assert.equal(h.context.historyWrites,0);
+ const reserved=harness();reserved.context.independentIds.add(firstFacts[0].card.id);
+ assert.ok(facts(reserved.render(40)).every(node=>!reserved.context.independentIds.has(node.card.id)),'independent identities do not duplicate inline');
+ const firstD=firstFacts[0].card.id,expires=now+1000;
+ const expiring=harness(catalogue.map(card=>({...card,reviewBy:new Date(card.id===firstD?expires:now+10000).toISOString()})));
+ assert.equal(facts(expiring.render(2)).length,0);const slots=expiring.context.inlineKnowledgeSelection;
  expiring.context.now=expires;
- const afterExpiry=expiring.render(44),shown=facts(afterExpiry);
- assert.strictEqual(expiring.context.inlineKnowledgeSelection,slots,'expiry does not compact the selected slots');
- assert.equal(shown.length,3);assert.deepEqual(shown.map(node=>node.card.id),slots.slice(1,4).map(item=>item.card.id));
- assert.deepEqual(shown.map(node=>afterExpiry.indexOf(node)+1),[23,35,47],
-  'an expired fact is not replaced early; later facts keep their eleven-story slots');
- assert.equal(expiring.context.inlineKnowledgeSeen.has(firstId),false);assert.equal(expiring.context.inlineKnowledgeSeen.has(slots[1].card.id),false);assert.equal(expiring.context.historyWrites,0);
- // The existing cadence remains available to a non-calendar reader. Today
- // admits only explicit editorial publication timestamps, never review dates.
- const editorial=selected.filter(item=>item.card.geography===undefined&&item.card.format!=='on-this-day'&&item.card.publishAt===undefined).slice(0,3).map(item=>item.card);
- assert.equal(editorial.length,3,'controlled legacy editorial fixtures');
+ const afterExpiry=expiring.render(20),shown=facts(afterExpiry);
+ assert.strictEqual(expiring.context.inlineKnowledgeSelection,slots,'expiry preserves assigned selection slots');
+ assert.equal(shown.length,2);assert.ok(shown.every(node=>node.card.id!==firstD));
+ assert.deepEqual(shown.map(node=>afterExpiry.slice(0,afterExpiry.indexOf(node)).filter(prior=>prior.fixtureKind==='news').length),[6,9],
+  'an expired fact is hidden without moving later facts into its previous round');
+ assert.ok(facts(expiring.render(40)).every(node=>node.card.id!==firstD));assert.equal(expiring.context.historyWrites,0);
  const day={date:'2026-11-23',timeZone:'UTC',start:'2026-11-23T00:00:00.000Z',end:'2026-11-24T00:00:00.000Z'};
- const todayCards=editorial.map((card,index)=>({...card,reviewedAt:'2026-11-21T00:00:00.000Z',reviewBy:'2026-11-25T00:00:00.000Z',...(index===0?{publishAt:'2026-11-23T09:00:00.000Z'}:index===1?{publishAt:'2026-11-22T23:59:59.000Z'}:{})}));
- const strict=harness(todayCards);
- strict.context.server.page={...strict.context.server.page,period:'today',day};
- const strictNodes=strict.render(44);
- assert.deepEqual(facts(strictNodes).map(node=>node.card.id),[todayCards[0].id],'only explicitly published Today content is interleaved');
+ const todayCards=catalogue.filter(card=>card.category===D).map((card,index)=>({...card,reviewedAt:'2026-11-21T00:00:00.000Z',reviewBy:'2026-11-25T00:00:00.000Z',...(index===0?{publishAt:'2026-11-23T09:00:00.000Z'}:index===1?{publishAt:'2026-11-22T23:59:59.000Z'}:{})}));
+ const strict=harness(todayCards);strict.context.server.page={...strict.context.server.page,period:'today',day};
+ assert.deepEqual(facts(strict.render(20)).map(node=>node.card.id),[todayCards[0].id],'Today admits only an explicit publication date from that day');
  assert.equal(strict.context.inlineKnowledgeSelection.length,1);
  strict.context.now=Date.parse('2026-11-24T00:00:01.000Z');
  strict.context.server.page={...strict.context.server.page,day:{date:'2026-11-24',timeZone:'UTC',start:'2026-11-24T00:00:00.000Z',end:'2026-11-25T00:00:00.000Z'}};
- assert.equal(facts(strict.render(44)).length,0,'prior-day editorial slots reset at local midnight');
+ assert.equal(facts(strict.render(20)).length,0,'prior-day editorial slots cannot reappear at local midnight');
  assert.equal(JSON.stringify(originals),originalsBefore);
 });

@@ -9,7 +9,7 @@ import {NEWS_CATEGORIES,newsCategory} from '../.build/src/iceo/news-taxonomy.js'
 import {newsDayWindow} from '../.build/src/iceo/news-day.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {newsCard} from '../.build/src/local/service.js';
-import {NOW,iso,article,local,hash} from './fixtures/news-corpus.mjs';
+import {NOW,iso,article,local,hash,syntheticNF} from './fixtures/news-corpus.mjs';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 
 const TIME=NOW+1000;
@@ -23,7 +23,7 @@ const global=(id,language='en',options={})=>{
  return {kind:'global',card};
 };
 function pageFor(originals,{language='ro',sourceScope,city,period='recent'}={}){
- const items=originals.map(source=>({...source,key:(source.kind==='global'?'article:':'local:')+source.card.id,category:newsCategory(source.card)}));
+ const items=originals.map(source=>syntheticNF({...source,key:(source.kind==='global'?'article:':'local:')+source.card.id,category:newsCategory(source.card)}));
  const counts=Object.fromEntries(['other',...NEWS_CATEGORIES.map(category=>category.id)].map(id=>[id,0]));
  for(const item of items)counts[item.category??'other']++;
  const localCount=items.filter(item=>item.kind==='local').length;
