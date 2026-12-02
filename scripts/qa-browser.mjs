@@ -2464,6 +2464,7 @@ async function verifyLocalePreference({openIsolated,origin,fixture,personal}) {
   const browserLanguage=await evaluate(call,'navigator.languages[0]');
   assert.equal(new Intl.Locale(browserLanguage).language,'en','the isolated runner supplies a supported English browser preference');
   await visit(origin+'/','en',null);
+  await country('RO');await expect('en',null);
   await country('FR');await expect('en',null);
   await city();await expect('en',null);
   await city(true);await expect('en',null);
