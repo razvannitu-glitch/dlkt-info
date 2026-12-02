@@ -211,35 +211,48 @@ function emitReadingRounds(
  draft:ReadingDraft,queued:NewsReadingSourceContext[],rounds:MutableReadingRound[],
  unscanned:ReadonlyMap<string,number>,baseLength:number,recompose:boolean,
 ):void {
+ const buckets=new Map<string,{entries:NewsReadingSourceContext[];index:number}>(),aliases=new Map<NewsReadingSourceContext,ReadingKeys>();
+ const positions=new Map<NewsReadingSourceContext,number>(),consumed=new Set<NewsReadingSourceContext>();
+ for(const [index,entry]of queued.entries()){
+  const category=readingCategory(entry.item),bucket=buckets.get(category)??{entries:[],index:0};
+  bucket.entries.push(entry);buckets.set(category,bucket);aliases.set(entry,readingKeys(entry.item));positions.set(entry,index);
+ }
+ // Only category heads are reconsidered. Every queued alias is parsed once,
+ // and a consumed entry advances one queue rather than rescanning the corpus.
  for(;;){
-  // A prior accepted representative can make a buffered item an update.
-  for(let index=0;index<queued.length;){
-   const entry=queued[index]!;
-   if(knownReadingKeys(draft.seen,readingKeys(entry.item))){queued.splice(index,1);acceptReadingEntry(draft,entry);}
-   else index++;
-  }
   const heads=new Map<string,NewsReadingSourceContext>();
-  for(const entry of queued){const category=readingCategory(entry.item);if(!heads.has(category))heads.set(category,entry);}
+  for(const [category,bucket]of buckets){
+   while(bucket.index<bucket.entries.length){
+    const entry=bucket.entries[bucket.index]!,reading=aliases.get(entry)!;
+    if(!knownReadingKeys(draft.seen,reading)){heads.set(category,entry);break;}
+    bucket.index++;consumed.add(entry);acceptReadingEntry(draft,entry);
+   }
+  }
   const possible=new Set([...heads.keys(),...[...unscanned].filter(([,count])=>count>0).map(([category])=>category)]);
   let round=rounds.at(-1);
   if(round&&!round.complete){
    const used=new Set(round.categories);if([...possible].every(category=>used.has(category)))round.complete=true;
   }
-  if(queued.length===0)return;
+  if(heads.size===0)break;
   if(!round||round.complete){
    const at=baseLength+draft.additions.length;round={start:at,end:at,categories:[],complete:false};rounds.push(round);
   }
   const used=new Set(round.categories),available=[...possible].filter(category=>!used.has(category));
-  if(recompose&&available.some(category=>!heads.has(category)))return;
-  const entry=recompose
-   ?available.flatMap(category=>{const head=heads.get(category);return head?[head]:[];}).sort(compareReadingHeads)[0]
-   :queued[0];
-  if(entry===undefined)return;
+  if(recompose&&available.some(category=>!heads.has(category)))break;
+  let candidates=available.flatMap(category=>{const head=heads.get(category);return head?[head]:[];});
+  if(recompose&&used.size===0&&candidates.length>1){
+   const previous=rounds.at(-2)?.categories.at(-1);
+   candidates=candidates.filter(entry=>readingCategory(entry.item)!==previous);
+  }
+  const entry=recompose?candidates.sort(compareReadingHeads)[0]
+   :[...heads.values()].sort((a,b)=>positions.get(a)!-positions.get(b)!)[0];
+  if(entry===undefined)break;
   const category=readingCategory(entry.item);
   if(used.has(category))throw Error('NEWS_PAGE_INVALID');
-  queued.splice(queued.indexOf(entry),1);
+  buckets.get(category)!.index++;consumed.add(entry);
   if(acceptReadingEntry(draft,entry)){round.categories.push(category);round.end=baseLength+draft.additions.length;}
  }
+ const pending=queued.filter(entry=>!consumed.has(entry));queued.splice(0,queued.length,...pending);
 }
 
 /** Fresh editions are validated independently; an explicit refresh preserves the reading prefix. */

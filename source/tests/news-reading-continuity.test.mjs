@@ -16,7 +16,7 @@ import {findCity} from '../.build/src/local/cities.js';
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
 import {selectInlineKnowledge,isInlineKnowledgeCurrent} from '../.build/src/iceo/knowledge-stream.js';
 import {KNOWLEDGE_EXPOSURE_LIMIT} from '../.build/src/iceo/knowledge-exposure.js';
-import {article,epoch,CorpusMemoryStore,hash} from './fixtures/news-corpus.mjs';
+import {article,epoch,CorpusMemoryStore,hash,syntheticNF} from './fixtures/news-corpus.mjs';
 
 const NOW=Date.parse('2026-11-23T22:00:00.000Z'),iso=value=>new Date(value).toISOString();
 const context={language:'en',sourceScope:'all',cityId:null,filter:'all',period:'recent'};
@@ -26,11 +26,11 @@ const reply=value=>new Response(JSON.stringify(value),{headers:{'content-type':'
 function entry(id,now=NOW,extra={}){
  const card={...article(id,{now,category:'04000000',published:now-60_000}),...extra};
  card.contentHash=hash(cardContent(card));
- return {kind:'global',key:'article:'+card.id,category:'04000000',card};
+ return syntheticNF({kind:'global',key:'article:'+card.id,category:'04000000',card});
 }
 function page(offset=0,total=60,extra={}){
  const counts=Object.fromEntries(['other',...NEWS_CATEGORIES.map(category=>category.id)].map(id=>[id,id==='04000000'?total:0]));
- return {version:'dlkt-news-page-4',epoch:'1',revision:1,generatedAt:iso(NOW),startedAt:iso(NOW),expiresAt:iso(NOW+900_000),
+ return {version:'dlkt-news-page-5',epoch:'1',revision:1,generatedAt:iso(NOW),startedAt:iso(NOW),expiresAt:iso(NOW+900_000),
   ...context,countryCode:null,day:null,coverage:{national:0,local:0,international:total},items:Array.from({length:Math.min(20,total-offset)},(_,index)=>entry(index+offset)),
   total,articleTotal:total,filteredTotal:total,counts,nextCursor:offset+20<total?token(offset+20):null,...extra};
 }
