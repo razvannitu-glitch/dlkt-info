@@ -1,0 +1,169 @@
+name: Inspect official Google Translate attribution assets
+
+on:
+  push:
+    branches:
+      - planning/dlkt-google-translate-assets-20261202
+    paths:
+      - .github/workflows/google-translate-assets.yml
+
+permissions: {}
+
+concurrency:
+  group: dlkt-google-translate-assets-20261202
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: github.repository == 'razvannitu-glitch/dlkt-info'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Fetch and inspect only the official bounded archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import io
+          import json
+          import pathlib
+          import signal
+          import stat
+          import struct
+          import urllib.parse
+          import urllib.request
+          import zipfile
+          import zlib
+          
+          URL = "https://docs.cloud.google.com/static/translate/images/google-translate-attribution.zip"
+          HOST = "docs.cloud.google.com"
+          MAX_DOWNLOAD = 1_048_576
+          MAX_ENTRIES = 64
+          MAX_PNG = 131_072
+          MAX_EXPORT = 524_288
+          
+          def require(condition, message):
+              if not condition:
+                  raise RuntimeError(message)
+          
+          def emit(kind, value):
+              print("DLKT_GOOGLE_ASSET_" + kind + " " + json.dumps(value, ensure_ascii=True, separators=(",", ":"), sort_keys=True), flush=True)
+          
+          def validate_url(value):
+              parsed = urllib.parse.urlsplit(value)
+              require(parsed.scheme == "https" and parsed.hostname == HOST and parsed.port in (None, 443)
+                      and parsed.username is None and parsed.password is None and not parsed.fragment,
+                      "URL outside the exact HTTPS host")
+              return value
+          
+          class SameHostRedirects(urllib.request.HTTPRedirectHandler):
+              def __init__(self):
+                  self.count = 0
+          
+              def redirect_request(self, request, response, code, message, headers, new_url):
+                  self.count += 1
+                  require(self.count <= 3, "Too many redirects")
+                  validate_url(new_url)
+                  return super().redirect_request(request, response, code, message, headers, new_url)
+          
+          def expired(_number, _frame):
+              raise TimeoutError("Bounded asset retrieval exceeded 60 seconds")
+          
+          signal.signal(signal.SIGALRM, expired)
+          signal.alarm(60)
+          redirects = SameHostRedirects()
+          opener = urllib.request.build_opener(redirects)
+          request = urllib.request.Request(validate_url(URL), method="GET", headers={
+              "Accept": "application/zip,application/octet-stream;q=0.9",
+              "Accept-Encoding": "identity",
+              "User-Agent": "DLKT-official-attribution-asset-check/1",
+          })
+          with opener.open(request, timeout=15) as response:
+              require(response.status == 200, "Unexpected HTTP status")
+              final_url = validate_url(response.geturl())
+              require(response.headers.get("Content-Encoding", "identity").lower() in ("", "identity"), "Encoded download rejected")
+              declared = response.headers.get("Content-Length")
+              require(declared is None or declared.isdecimal() and int(declared) <= MAX_DOWNLOAD, "Declared archive exceeds 1 MiB")
+              chunks = []
+              size = 0
+              while True:
+                  chunk = response.read(min(16384, MAX_DOWNLOAD + 1 - size))
+                  if not chunk:
+                      break
+                  size += len(chunk)
+                  require(size <= MAX_DOWNLOAD, "Archive exceeds 1 MiB")
+                  chunks.append(chunk)
+              archive_bytes = b"".join(chunks)
+              if declared is not None:
+                  require(size == int(declared), "Archive length mismatch")
+          require(archive_bytes.startswith(b"PK\x03\x04"), "Not a ZIP archive")
+          archive_hash = hashlib.sha256(archive_bytes).hexdigest()
+          emit("ARCHIVE", {"source": URL, "finalUrl": final_url, "redirects": redirects.count, "bytes": len(archive_bytes), "sha256": archive_hash})
+          
+          inventory = []
+          pngs = []
+          seen = set()
+          with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+              entries = archive.infolist()
+              require(0 < len(entries) <= MAX_ENTRIES, "Archive entry count outside bound")
+              for item in entries:
+                  name = item.filename
+                  require(name == item.orig_filename and len(name) <= 240 and "\\" not in name
+                          and ":" not in name and not any(ord(ch) < 32 or ord(ch) == 127 for ch in name),
+                          "Unsafe archive entry name")
+                  path = pathlib.PurePosixPath(name)
+                  require(not path.is_absolute() and path.parts and all(part not in ("", ".", "..") for part in name.rstrip("/").split("/")),
+                          "Archive traversal rejected")
+                  require(name not in seen, "Duplicate archive entry")
+                  seen.add(name)
+                  mode = (item.external_attr >> 16) & 0xFFFF
+                  require(stat.S_IFMT(mode) in (0, stat.S_IFREG, stat.S_IFDIR), "Nonregular archive entry rejected")
+                  require(not item.flag_bits & 1 and item.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED),
+                          "Encrypted or unsupported archive entry")
+                  require(item.file_size >= 0 and item.compress_size >= 0 and item.compress_size <= MAX_DOWNLOAD, "Invalid archive entry size")
+                  inventory.append({"name": name, "bytes": item.file_size, "compressedBytes": item.compress_size,
+                                    "crc32": format(item.CRC, "08x"), "directory": item.is_dir()})
+                  if item.is_dir() or path.suffix.lower() != ".png" or item.file_size > MAX_PNG:
+                      continue
+                  require(sum(len(data) for _, data, _ in pngs) + item.file_size <= MAX_EXPORT, "PNG export exceeds 512 KiB")
+                  with archive.open(item, "r") as source:
+                      data = source.read(MAX_PNG + 1)
+                  require(len(data) == item.file_size and len(data) <= MAX_PNG, "PNG decompression bound mismatch")
+                  require(len(data) >= 45 and data[:8] == b"\x89PNG\r\n\x1a\n", "Invalid PNG signature")
+                  offset = 8
+                  chunks = []
+                  dimensions = None
+                  ended = False
+                  while offset < len(data):
+                      require(offset + 12 <= len(data), "Truncated PNG chunk")
+                      length = struct.unpack(">I", data[offset:offset+4])[0]
+                      kind = data[offset+4:offset+8]
+                      end = offset + 12 + length
+                      require(end <= len(data), "PNG chunk exceeds exact bytes")
+                      payload = data[offset+8:offset+8+length]
+                      crc = struct.unpack(">I", data[offset+8+length:end])[0]
+                      require(zlib.crc32(kind + payload) & 0xFFFFFFFF == crc, "PNG CRC mismatch")
+                      if not chunks:
+                          require(kind == b"IHDR" and length == 13, "Missing PNG IHDR")
+                          width, height, depth, colour, compression, filtering, interlace = struct.unpack(">IIBBBBB", payload)
+                          require(0 < width <= 2048 and 0 < height <= 2048 and compression == 0 and filtering == 0 and interlace in (0, 1),
+                                  "PNG dimensions or methods outside bound")
+                          dimensions = {"width": width, "height": height, "bitDepth": depth, "colourType": colour}
+                      chunks.append(kind.decode("ascii"))
+                      if kind == b"IEND":
+                          require(length == 0 and end == len(data), "Data after PNG IEND")
+                          ended = True
+                          break
+                      offset = end
+                  require(ended and b"IDAT" in [value.encode("ascii") for value in chunks], "Incomplete PNG image")
+                  pngs.append((name, data, dimensions))
+          emit("INVENTORY", inventory)
+          require(pngs, "No bounded PNG badge found")
+          for name, data, dimensions in pngs:
+              digest = hashlib.sha256(data).hexdigest()
+              emit("PNG", {"name": name, "bytes": len(data), "sha256": digest, **dimensions, "base64": base64.b64encode(data).decode("ascii")})
+          emit("COMPLETE", {"archiveSha256": archive_hash, "pngCount": len(pngs), "exportedBytes": sum(len(data) for _, data, _ in pngs), "executedArchiveFiles": False})
+          signal.alarm(0)
+          PY
