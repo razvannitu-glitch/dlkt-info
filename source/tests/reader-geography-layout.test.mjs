@@ -21,10 +21,12 @@ test('editorial stream precedes verified local utility cards in one scroll',()=>
  assert.doesNotMatch(reader,/home-local-more|remainingLocal|local\.supporting\.slice\(2\)/,'all selected local cards stay directly in the continuous grid');
 });
 test('backend groups and balances the complete edition before projecting category pages',()=>{
- const grouping=backend.indexOf('groups=groupNewsStories('),balancing=backend.indexOf('balanceNewsEdition(selection.items,');
+ const grouping=backend.indexOf('groups=groupNewsStories(originals)'),balancing=backend.indexOf('balanceNewsEdition(groups,');
+ const projection=backend.indexOf('filtered=edition.items.filter('),pagination=backend.indexOf('visibleGroups=filtered.slice(');
  assert.ok(grouping>0&&balancing>grouping,'source groups are complete before their representatives are balanced');
- assert.match(backend,/iptc17-local-national-world-publisher-rounds-20261202-r16/);
- assert.doesNotMatch(backend,/sort\(\(a,b\)=>scopePriority\(a\)-scopePriority\(b\)\)/,'geography is composed with publisher diversity before pagination, not patched onto individual pages');
+ assert.ok(projection>balancing&&pagination>projection,'the complete grouped order is projected by category before taking the page');
+ assert.match(backend,/dlkt-nf-v1-global-category-rounds-20261202-r17/);
+ assert.doesNotMatch(backend,/sort\(\(a,b\)=>scopePriority\(a\)-scopePriority\(b\)\)/,'global category rounds are not replaced with per-page geography sorting');
  assert.match(backend,/this\.orders\.set\(key,result\)/,'the complete order remains immutable between pages');
 });
 test('redundant Use my location button is absent in all supported languages',()=>{
