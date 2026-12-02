@@ -3,7 +3,7 @@ name: Inspect official Google Translate attribution assets
 on:
   push:
     branches:
-      - planning/dlkt-google-translate-assets-20261202
+      - planning/dlkt-google-translate-assets-diagnostic-20261202
     paths:
       - .github/workflows/google-translate-assets.yml
 
