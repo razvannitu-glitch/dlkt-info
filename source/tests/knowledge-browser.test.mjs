@@ -112,8 +112,9 @@ test('the renderer refuses mismatched rights bindings rather than silently dropp
  assert.throws(()=>renderer('en')(card,'global'),/KNOWLEDGE_RIGHTS_BINDING_INVALID/);
 });
 
-test('admitted Eurostat renders its original date, corrected limits and complete text-only attribution in every reviewed language',()=>{
- const card=KNOWLEDGE_CARDS.find(item=>item.id==='dlkt-research-eurostat-ai-education');assert.ok(card);
+test('historical withdrawn Eurostat fixture preserves original date, corrected limits and text-only attribution in every reviewed language',()=>{
+ const {card}=JSON.parse(readFileSync(new URL('./evidence/eurostat-withdrawn-candidate-20261202.json',import.meta.url),'utf8'));
+ assert.equal(KNOWLEDGE_CARDS.some(item=>item.id===card.id),false);
  const originalDates={en:'10 February 2026',ro:'10 februarie 2026',it:'10 febbraio 2026'};
  for(const language of ['en','ro','it']){
   const all=descendants(renderer(language)(card,'global'));
