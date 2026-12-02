@@ -1,0 +1,54 @@
+name: DLKT INFO Eurostat transport self-test
+
+on:
+  push:
+    branches:
+      - planning/dlkt-hosted-eurostat-nf-qa-20261202
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dlkt-eurostat-transport-self-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  self-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    env:
+      DLKT_PROTECTED_QA_AUTHORIZED: "0"
+    steps:
+      - name: Checkout exact QA source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Validate script syntax
+        run: node --check scripts/qa-hosted-eurostat.mjs
+      - name: Verify transport boundaries without network or browser
+        run: node scripts/qa-hosted-eurostat.mjs --self-test
+      - name: Diagnose real Chrome startup without credentials or external navigation
+        run: |
+          node --check scripts/qa-eurostat-chrome-startup.mjs
+          node scripts/qa-eurostat-chrome-startup.mjs
+      - name: Start bounded credential-free worker
+        id: rehearsal-worker
+        background: true
+        run: node scripts/qa-hosted-eurostat.mjs --rehearsal-worker
+      - name: Verify readiness from a separate foreground step
+        run: node scripts/qa-hosted-eurostat.mjs --rehearsal-ready
+      - name: Join worker and verify cleanup
+        wait: rehearsal-worker
+      - name: Preserve sanitized rehearsal evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dlkt-eurostat-qa-rehearsal
+          path: ${{ runner.temp }}/dlkt-eurostat-rehearsal
+          retention-days: 7
+          if-no-files-found: ignore
