@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {createHash} from 'node:crypto';
 import {NewsContinuation,continuationItems} from '../.build/src/iceo/news-continuation.js';
+import {NEWS_MAX_RESPONSE_BYTES} from '../.build/src/iceo/news-page-contracts.js';
 import {NEWS_CATEGORIES} from '../.build/src/iceo/news-taxonomy.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {findCity} from '../.build/src/local/cities.js';
@@ -99,11 +100,16 @@ test('mixed editions, changed context and duplicate pages fail closed without di
  }
 });
 test('oversized and private-field responses are rejected before any card is rendered',async()=>{
- for(const result of [new Response('{}',{headers:{'content-type':'application/json','content-length':'1048577'}}),
-  response({...page(),writerKey:'private'})]){
+ const oversized=new Response(JSON.stringify(page()),{headers:{'content-type':'application/json','content-length':String(NEWS_MAX_RESPONSE_BYTES+1)}});
+ const body=oversized.body;assert.ok(body);
+ let readerCalls=0;const getReader=body.getReader.bind(body);
+ body.getReader=(...args)=>{readerCalls++;return getReader(...args);};
+ for(const result of [oversized,response({...page(),writerKey:'private'})]){
   const model=new NewsContinuation(async()=>result,()=>now);await model.start(context);
   assert.equal(model.view().error,'invalid');assert.equal(model.view().items.length,0);
  }
+ assert.equal(readerCalls,0,'an oversized declared length is rejected before acquiring a body reader');
+ assert.equal(oversized.bodyUsed,false);
 });
 
 test('a country change starts a new edition and cannot reuse country coverage or a previous cursor',async()=>{
