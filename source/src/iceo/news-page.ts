@@ -134,7 +134,7 @@ export class NewsPageService implements NewsPageReader {
     essential:view?.editorial.globalEssential??false,localReference:item.kind==='local',relevance:view?.editorial.relevance.priority??0,
     discovered:view!==undefined&&(view.editorial.classification==='category-discovery'||view.card.sourceIds.includes('news-unclassified')),
     headline:headlineSignalPriority(view?.editorial.headlineSignals??[]),frontpage:view?.editorial.signals.includes('publisher-frontpage')??false,
-    publishedAt:published(item),sourceId:item.card.id};
+    publishedAt:new Date(published(item)).toISOString(),sourceId:item.card.id};
    if(!validNewsOrderEvidence(evidence))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
    bySource.set(sourceKey(item),Object.freeze(evidence));
   }

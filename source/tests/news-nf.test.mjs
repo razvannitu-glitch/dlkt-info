@@ -111,6 +111,24 @@ test('Page5 requires strict finite source-bound evidence while independent origi
  for(const patch of [{sourceId:'foreign-original'},{publishedAt:iso(NOW-20000)},{frontpage:true}])assert.equal(validNewsPage({...page,items:[{...item,nf:{...nf,...patch}}]},time),false,JSON.stringify(patch));
  assert.equal('nf' in item.card,false);assert.equal(item.nf.sourceId,item.card.id);
 });
+
+test('valid original timestamps retain their representation while NF normalizes only the derived ordering date',async()=>{
+ const records=[
+  report(310,'Controlled publication without fractional seconds',{date:'2026-11-22T11:59:50Z'}),
+  report(311,'Controlled publication with positive offset',{date:'2026-11-22T13:59:49+02:00'}),
+  report(312,'Controlled publication with negative offset',{date:'2026-11-22T06:59:48-05:00'})
+ ],before=JSON.stringify(records),{service}=reader(records),page=await service.read(query());
+ assert.equal(page.total,3);assert.equal(page.articleTotal,3);assert.equal(validNewsPage(page,time),true);
+ for(const record of records){
+  const item=page.items.find(candidate=>candidate.card.id===record.id);
+  assert.equal(item.card,record);assert.equal(item.card.date,record.date);assert.equal(item.nf.publishedAt,new Date(record.date).toISOString());
+  assert.equal(validNewsPageItem(item,time),true);
+  assert.equal(validNewsPageItem({...item,nf:{...item.nf,publishedAt:iso(Date.parse(record.date)+1)}},time),false);
+  assert.equal(validNewsPageItem({...item,nf:{...item.nf,sourceId:records.find(other=>other.id!==record.id).id}},time),false);
+ }
+ assert.equal(JSON.stringify(records),before);
+});
+
 test('browser and server use identical priority and stable tie semantics',()=>{
  const base=syntheticNF(original(article(400))).nf,values=[{...base,development:3,essential:true,sourceId:'a'},
   {...base,development:2,headline:2,discovered:true,sourceId:'b'},{...base,localReference:true,sourceId:'local-news:683506:fixture'},

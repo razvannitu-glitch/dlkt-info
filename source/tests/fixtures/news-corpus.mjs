@@ -55,5 +55,5 @@ export class CorpusMemoryStore {
 /** Explicit neutral evidence for controlled transport fixtures, never a production fallback. */
 export function syntheticNF(item){
  return {...item,nf:{version:'dlkt-nf-1',development:1,essential:false,localReference:item.kind==='local',
-  relevance:0,discovered:false,headline:0,frontpage:false,publishedAt:item.kind==='global'?item.card.date:item.card.news.publishedAt,sourceId:item.card.id}};
+  relevance:0,discovered:false,headline:0,frontpage:false,publishedAt:new Date(item.kind==='global'?item.card.date:item.card.news.publishedAt).toISOString(),sourceId:item.card.id}};
 }
