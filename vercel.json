@@ -54,6 +54,9 @@
     "api/news-page.ts": {
       "maxDuration": 15
     },
+    "api/news-translate.ts": {
+      "maxDuration": 60
+    },
     "api/admin.ts": {
       "maxDuration": 45
     },
