@@ -96,7 +96,7 @@ export function createEditorialTranslationReader(options) {
         originalHost = document.createElement('section');
         originalHost.className = 'glance-detail-body';
         translationHost = document.createElement('div');
-        translationHost.className = 'card-content glance-detail-body';
+        translationHost.className = 'glance-detail-body';
         originalHost.setAttribute('data-editorial-original-copy', '');
         dialog.append(closeButton, originalHost, translationHost);
         dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
