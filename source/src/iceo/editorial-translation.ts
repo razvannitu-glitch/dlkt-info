@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {editorialLanguage as language,editorialPlainText as plain} from './editorial-translation-contracts.js';
+import {editorialLanguage as language,editorialPlainText as plain,editorialSameLanguage} from './editorial-translation-contracts.js';
 import {localeFromPreference,type Locale} from '../i18n/locale.js';
 import {findCity} from '../local/cities.js';
 import {newsFeed,NEWS_WINDOW_MS} from '../local/news-policy.js';
@@ -171,7 +171,7 @@ export function prepareEditorialReading(original:EditorialTranslationOriginal,gr
 /** Prepare exact approved fields only when translation/detection is actually required. */
 export function prepareEditorialTranslation(original:EditorialTranslationOriginal,grant:unknown,target:unknown,translatorVersion:unknown,now:number):EditorialTranslationRequest|null {
  const request=prepareEditorialReading(original,grant,target,translatorVersion,now);
- return request?.input.sourceLanguage===request?.input.targetLanguage?null:request;
+ return request?.input.sourceLanguage&&editorialSameLanguage(request.input.sourceLanguage,request.input.targetLanguage)?null:request;
 }
 
 /** Digest used by a trusted per-field review; no review is created or approved here. */
@@ -212,11 +212,11 @@ export function acceptEditorialTranslation(original:EditorialTranslationOriginal
   sourceLanguages[field]=sourceLanguage;
   const same=value.trim().normalize('NFC')===input.trim().normalize('NFC');
   if(outcome==='translated'){
-   if(same||review||sourceLanguage===request.input.targetLanguage)return null;
+   if(same||review||editorialSameLanguage(sourceLanguage,request.input.targetLanguage))return null;
   }else if(outcome==='original'){
-   if(request.sourceMode!=='detect'||sourceLanguage!==request.input.targetLanguage||value!==input||review)return null;
+   if(request.sourceMode!=='detect'||!editorialSameLanguage(sourceLanguage,request.input.targetLanguage)||value!==input||review)return null;
   }else if(outcome==='unchanged'){
-   if(value!==input||sourceLanguage===request.input.targetLanguage||!review||review.outputHash!==editorialTranslationFieldHash(field,value))return null;
+   if(value!==input||editorialSameLanguage(sourceLanguage,request.input.targetLanguage)||!review||review.outputHash!==editorialTranslationFieldHash(field,value))return null;
    unchangedReviewIds[field]=review.decisionId;expires=Math.min(expires,Date.parse(review.expiresAt));
   }else return null;
   translated[field]=value;outcomes[field]=outcome;

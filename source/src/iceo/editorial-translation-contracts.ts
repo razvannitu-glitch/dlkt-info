@@ -27,6 +27,18 @@ export function editorialLanguage(value:unknown):value is string {
   ||['und','mul','zxx'].includes(value.split('-')[0]??''))return false;
  try{return new Intl.Locale(value).toString()===value;}catch{return false;}
 }
+/** Current targets select a language; Chinese script choices remain distinct. */
+export function editorialSameLanguage(source:string,target:Locale):boolean {
+ try{
+  const locale=new Intl.Locale(source);
+  if(target==='zh-Hans'||target==='zh-Hant'){
+   if(locale.language!=='zh')return false;
+   const script=locale.script??(['TW','HK','MO'].includes(locale.region??'')?'Hant':'Hans');
+   return target==='zh-'+script;
+  }
+  return locale.language===target;
+ }catch{return false;}
+}
 export const editorialHash=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/u.test(value);
 export function editorialInstant(value:unknown):number {
  if(typeof value!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(value))return NaN;
@@ -110,7 +122,7 @@ export function validEditorialTranslationReply(value:unknown,query:EditorialTran
   const text=value.fields[field];if(text===undefined)continue;
   const outcome=value.outcomes[field],sourceLanguage=value.sourceLanguages[field];
   if(!editorialPlainText(text,field==='title'?4000:1000)||!editorialLanguage(sourceLanguage)||!['translated','unchanged','original'].includes(String(outcome)))return false;
-  if(outcome==='original'){if(sourceLanguage!==query.targetLanguage)return false;}else transformed=true;
+  if(outcome==='original'){if(!editorialSameLanguage(sourceLanguage,query.targetLanguage))return false;}else transformed=true;
  }
  return value.status==='original'?!transformed:transformed&&value.provider===EDITORIAL_TRANSLATION_PROVIDER;
 }
