@@ -209,7 +209,7 @@ interface MutableReadingRound {start:number;end:number;categories:string[];compl
 /** Recompose only a not-yet-displayed tail. Unscanned categories are never guessed empty. */
 function emitReadingRounds(
  draft:ReadingDraft,queued:NewsReadingSourceContext[],rounds:MutableReadingRound[],
- unscanned:ReadonlyMap<string,number>,baseLength:number,recompose:boolean,
+ unscanned:ReadonlyMap<string,number>,baseLength:number,recompose:boolean,visibleTail:string|null,
 ):void {
  const buckets=new Map<string,{entries:NewsReadingSourceContext[];index:number}>(),aliases=new Map<NewsReadingSourceContext,ReadingKeys>();
  const positions=new Map<NewsReadingSourceContext,number>(),consumed=new Set<NewsReadingSourceContext>();
@@ -241,7 +241,7 @@ function emitReadingRounds(
   if(recompose&&available.some(category=>!heads.has(category)))break;
   let candidates=available.flatMap(category=>{const head=heads.get(category);return head?[head]:[];});
   if(recompose&&used.size===0&&candidates.length>1){
-   const previous=rounds.at(-2)?.categories.at(-1);
+   const previous=round.start===baseLength&&draft.additions.length===0?visibleTail??rounds.at(-2)?.categories.at(-1):rounds.at(-2)?.categories.at(-1);
    candidates=candidates.filter(entry=>readingCategory(entry.item)!==previous);
   }
   const entry=recompose?candidates.sort(compareReadingHeads)[0]
@@ -267,6 +267,7 @@ export class NewsContinuation {
  private unseen:readonly NewsReadingSourceContext[]=[];
  private rounds:readonly NewsReadingRound[]=[];
  private readingId=0;
+ private visibleTailCategory:string|null=null;
  private seen=new Set<string>();
  private owners=new Map<string,string|null>();
  private novelty=new Map<string,ReadingNovelty>();
@@ -298,6 +299,11 @@ export class NewsContinuation {
    manualContinuation:this.manualContinuation,limitReached:this.limitReached,
    canContinue:this.context!==null&&!this.limitReached&&(expired||this.unseen.length>0||this.activePage?.nextCursor!==null)});
  }
+ /** The browser reports the actual mixed-feed frontier, including knowledge cards. */
+ setVisibleTailCategory(category:string|null):void {
+  if(category!==null&&(this.page===null||!Object.hasOwn(this.page.counts,category)))throw Error('NEWS_READING_CATEGORY_INVALID');
+  this.visibleTailCategory=category;
+ }
  /** The original validated edition context, never the latest edition's source cursor context. */
  editionFor(key:string):NewsPage|null {return this.itemEditions.get(key)??null;}
  /** Only meaningful checked changes; each keeps its own edition and source times. */
@@ -311,7 +317,7 @@ export class NewsContinuation {
   if(same&&!restart)return this.pending??Promise.resolve();
   this.controller?.abort();this.generation++;this.context=Object.freeze({...context,sourceScope:context.sourceScope??'edition'});this.key=key;this.dayWindow=day;
   if(!same){
-   this.page=null;this.items=Object.freeze([]);this.rounds=Object.freeze([]);this.readingId++;this.seen.clear();this.itemEditions.clear();this.owners.clear();this.novelty.clear();this.updates.clear();this.currentSources.clear();this.updateUnits=0;this.limitReached=false;
+   this.page=null;this.items=Object.freeze([]);this.rounds=Object.freeze([]);this.readingId++;this.visibleTailCategory=null;this.seen.clear();this.itemEditions.clear();this.owners.clear();this.novelty.clear();this.updates.clear();this.currentSources.clear();this.updateUnits=0;this.limitReached=false;
   }
   this.retainedCount=same?this.items.length:0;
   this.activePage=null;this.activeItems=Object.freeze([]);this.unseen=Object.freeze([]);this.usedCursors.clear();this.freshStart=restart||rollover;
@@ -407,7 +413,7 @@ export class NewsContinuation {
      const unscanned=new Map(Object.entries(value.counts).map(([category,count])=>[category,value.filter==='all'||category===value.filter?count:0]));
      for(const item of activeItems){const category=readingCategory(item);unscanned.set(category,(unscanned.get(category)??0)-1);}
      if([...unscanned.values()].some(count=>count<0))throw Error('NEWS_PAGE_INVALID');
-     emitReadingRounds(draft,queued,rounds,unscanned,this.items.length,this.retainedCount>0);
+     emitReadingRounds(draft,queued,rounds,unscanned,this.items.length,this.retainedCount>0,this.visibleTailCategory);
      const reserved=new Set(draft.seen);
      for(const entry of queued)retainReadingKeys(reserved,readingKeys(entry.item));
      if(this.items.length+draft.additions.length+queued.length+draft.updateUnits>NEWS_READING_MAX_ITEMS||reserved.size>NEWS_READING_MAX_KEYS){

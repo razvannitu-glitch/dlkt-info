@@ -171,11 +171,16 @@ export class KnowledgeReadingOrder<T extends CategoryReadingItem> {
    this.assigned.add(item.card.id);this.waiting.push(item);
   }
   const appendFacts=(newsCategories:ReadonlySet<string>):void=>{
-   const used=new Set(newsCategories),remaining:InlineKnowledge[]=[];
+   const used=new Set(newsCategories),remaining:InlineKnowledge[]=[],selected:InlineKnowledge[]=[];
    for(const item of this.waiting){
     if(used.has(item.card.category)){remaining.push(item);continue;}
-    used.add(item.card.category);this.entries.push({kind:'knowledge',item,afterNews:this.newsKeys.length});
+    used.add(item.card.category);selected.push(item);
    }
+   if(newsCategories.size===0&&selected.length>1){
+    const previous=this.entries.at(-1),category=previous?.kind==='knowledge'?previous.item.card.category:previous?.item.category??'other';
+    if(selected[0]?.card.category===category){const first=selected.shift();if(first)selected.push(first);}
+   }
+   for(const item of selected)this.entries.push({kind:'knowledge',item,afterNews:this.newsKeys.length});
    this.waiting=remaining;
   };
   for(let index=this.closedRounds;index<rounds.length;index++){

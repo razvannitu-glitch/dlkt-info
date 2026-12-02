@@ -747,11 +747,11 @@ function renderDiscovery():void {
     inlineKnowledgeSelection=appendEligibleKnowledge(inlineKnowledgeSelection,inlineCatalog,{cityId:inlinePage.cityId,countryCode:inlinePage.countryCode,timeZone:inlinePage.day?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone},now,inlinePage.epoch+':'+inlinePage.revision,inlineKnowledgeSeen);
   }
   if(server.retainedCount>0)host.append(make('p','discovery-section-label privacy-note',tr('homeRetainedReading',{count:server.retainedCount})));
-  let newsIndex=0;
+  let newsIndex=0,visibleTailCategory:string|null=null;
   for(const entry of inlineReadingOrder.present(inlineContext,visible,server.rounds,inlineKnowledgeSelection,server.newsExhausted,independentIds)){
     if(entry.kind==='knowledge'){
       if(!isInlineKnowledgeCurrent(entry.item,{cityId:inlinePage?.cityId??null,countryCode:inlinePage?.countryCode??null,timeZone:inlinePage?.day?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone},now))continue;
-      host.append(knowledgeCardNode(entry.item.card,entry.item.scope));
+      host.append(knowledgeCardNode(entry.item.card,entry.item.scope));visibleTailCategory=entry.item.card.category;
       continue;
     }
     const item=entry.item,index=newsIndex++,originalItem=pageItemByKey.get(item.key),originalPage=newsContinuation.editionFor(item.key);
@@ -777,10 +777,11 @@ function renderDiscovery():void {
     }
     const updates=newsReadingUpdatesNode(newsContinuation.updatesFor(item.key),language,contextualCity??undefined,newsContinuation.currentSourcesFor(item.key));
     if(updates){const evidence=node.querySelector(':scope > .evidence');if(evidence)evidence.before(updates);else node.append(updates);}
-    node.dataset.editionPart='stream';node.dataset.newsStreamKey=item.key;node.dataset.newsCategory=item.category??'other';
+    node.dataset.editionPart='stream';node.dataset.newsStreamKey=item.key;node.dataset.newsCategory=item.category??'other';visibleTailCategory=item.category??'other';
     const label=node.querySelector('.card-topic');if(label)label.textContent=item.category?newsCategoryLabel(item.category,language):tr('otherTopics');
     host.append(node);
   }
+  newsContinuation.setVisibleTailCategory(visibleTailCategory);
   if(!visible.length&&loadingPhase==='hidden'){
     let copy:string;
     if(editionState==='unavailable')copy=tr('storiesUnavailable');
