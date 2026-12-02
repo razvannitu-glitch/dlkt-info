@@ -15,11 +15,13 @@ export function readerCardMotionKey(card:Pick<HTMLElement,'dataset'>):string|nul
  return item[0]+':'+item[1];
 }
 
-/** One instance belongs to the page, so replacing an article cannot replay its entry. */
+/** One instance belongs to the page; a replacement cannot replay an entry that started. */
 export class ReaderCardMotion {
  private readonly seen=new Set<string>();
+ // A subset of seen: only an unstarted, detached effect grants one replacement attempt.
+ private readonly retries=new Map<string,'ready'|'consumed'>();
  private readonly pending=new Set<HTMLElement>();
- private readonly active=new Map<HTMLElement,Animation>();
+ private readonly active=new Map<HTMLElement,{key:string;animation:Animation}>();
  private readonly win:Window|null;
  private intersections:IntersectionObserver|null=null;
  private mutations:MutationObserver|null=null;
@@ -71,9 +73,10 @@ export class ReaderCardMotion {
  private watch(card:HTMLElement):void {
   if(!this.eligible(card)||this.pending.has(card))return;
   const key=readerCardMotionKey(card);if(key===null)return;
-  card.dataset.readerCardMotion=this.seen.has(key)?'seen':'pending';
-  if(this.seen.has(key))return;
-  if(this.pending.size>=CARD_MOTION_IDENTITY_LIMIT||this.seen.size>=CARD_MOTION_IDENTITY_LIMIT){this.saturated=true;this.stopObserving();return;}
+  const seen=this.seen.has(key),retry=this.retries.get(key)==='ready';
+  card.dataset.readerCardMotion=seen&&!retry?'seen':'pending';
+  if(seen&&!retry)return;
+  if(this.pending.size>=CARD_MOTION_IDENTITY_LIMIT||!seen&&this.seen.size>=CARD_MOTION_IDENTITY_LIMIT){this.saturated=true;this.stopObserving();return;}
   this.pending.add(card);
   try{this.intersections?.observe(card);}catch{this.pending.delete(card);card.dataset.readerCardMotion='seen';}
  }
@@ -86,29 +89,43 @@ export class ReaderCardMotion {
   if(this.disposed||!this.pending.has(card)||!this.visible(card)||this.root.ownerDocument.visibilityState!=='visible')return;
   const key=readerCardMotionKey(card);
   this.pending.delete(card);this.intersections?.unobserve(card);card.dataset.readerCardMotion='seen';
-  if(key===null||this.seen.has(key))return;
-  if(this.seen.size>=CARD_MOTION_IDENTITY_LIMIT){this.saturated=true;this.stopObserving();return;}
-  this.seen.add(key);
+  if(key===null)return;
+  if(this.seen.has(key)){
+   if(this.retries.get(key)!=='ready')return;
+   this.retries.set(key,'consumed');
+  }else{
+   if(this.seen.size>=CARD_MOTION_IDENTITY_LIMIT){this.saturated=true;this.stopObserving();return;}
+   this.seen.add(key);
+  }
   if(this.media?.matches!==false||this.pressed===card||card.contains(this.root.ownerDocument.activeElement)||this.active.size>=CARD_MOTION_CONCURRENCY_LIMIT||typeof card.animate!=='function')return;
   try{
    const animation=card.animate([{transform:'translateY(8px)',opacity:.94},{transform:'translateY(0px)',opacity:1}],
     {duration:CARD_REVEAL_DURATION_MS,easing:'cubic-bezier(.22,1,.36,1)',fill:'none'});
    animation.id='dlkt-card-enter';
-   this.active.set(card,animation);
-   const finished=():void=>{if(this.active.get(card)===animation)this.active.delete(card);};
+   this.active.set(card,{key,animation});
+   const finished=():void=>{if(this.active.get(card)?.animation===animation)this.active.delete(card);};
    animation.onfinish=finished;animation.oncancel=finished;
   }catch{
    // No CSS or inline style was hidden, even if the native animation fails.
   }
  }
- private cancel(card:HTMLElement):void {
-  const animation=this.active.get(card);if(!animation)return;
+ private cancel(card:HTMLElement,detached=false):void {
+  const active=this.active.get(card),key=active?.key??readerCardMotionKey(card);
+  if(!detached&&key!==null&&this.retries.get(key)==='ready')this.retries.set(key,'consumed');
+  if(!active)return;
+  const {animation}=active;
+  // Read native state before cancel() resets it. Connected scope changes never grant a retry.
+  if(detached&&!card.isConnected&&this.seen.has(active.key)&&!this.retries.has(active.key)&&
+   animation.pending===true&&animation.startTime===null&&animation.currentTime===0)this.retries.set(active.key,'ready');
   this.active.delete(card);animation.cancel();
  }
- private cancelAll():void {for(const card of this.active.keys())this.cancel(card);}
+ private cancelAll():void {
+  for(const key of this.retries.keys())this.retries.set(key,'consumed');
+  for(const card of this.active.keys())this.cancel(card);
+ }
  private prune():void {
   for(const card of this.pending)if(!this.eligible(card)){this.intersections?.unobserve(card);this.pending.delete(card);}
-  for(const card of this.active.keys())if(!this.eligible(card))this.cancel(card);
+  for(const card of this.active.keys())if(!this.eligible(card))this.cancel(card,true);
   if(this.pressed&&!this.eligible(this.pressed))this.clearPress();
  }
  private target(event:Event):HTMLElement|null {
@@ -146,7 +163,7 @@ export class ReaderCardMotion {
  }
  disconnect():void {
   if(this.disposed)return;this.disposed=true;
-  this.stopObserving();this.cancelAll();this.clearPress();this.seen.clear();
+  this.stopObserving();this.cancelAll();this.clearPress();this.seen.clear();this.retries.clear();
   if(this.media){
    if(typeof this.media.removeEventListener==='function')this.media.removeEventListener('change',this.preference);
    else this.media.removeListener(this.preference);

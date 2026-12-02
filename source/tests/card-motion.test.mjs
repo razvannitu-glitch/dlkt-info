@@ -17,7 +17,7 @@ function harness(t,{reduced=false,hidden=false,observer=true,mutations=true,lega
    closest:selector=>{assert.equal(selector,READER_CARD_SELECTOR);return node;},
    contains:target=>target===node||target?.card===node,getClientRects:()=>node.visible?[node.rect]:[],
    getBoundingClientRect:()=>node.rect,
-   animate(frames,options){const animation={id:'',cancelled:false,onfinish:null,oncancel:null,cancel(){this.cancelled=true;this.oncancel?.();},finish(){this.onfinish?.();}};node.played.push({frames,options,animation});return animation;}};
+   animate(frames,options){const animation={id:'',pending:false,startTime:1,currentTime:0,cancelled:false,onfinish:null,oncancel:null,cancel(){this.cancelled=true;this.pending=false;this.startTime=null;this.currentTime=null;this.oncancel?.();},finish(){this.pending=false;this.currentTime=options.duration;this.onfinish?.();}};node.played.push({frames,options,animation});return animation;}};
   return node;
  }
  for(let index=0;index<initial;index++)root.cards.push(card('initial-'+index));
@@ -39,11 +39,12 @@ function harness(t,{reduced=false,hidden=false,observer=true,mutations=true,lega
  const append=node=>{root.cards.push(node);mutationObservers[0]?.callback([{addedNodes:[node]}]);};
  const remove=node=>{root.cards=root.cards.filter(item=>item!==node);node.isConnected=false;mutationObservers[0]?.callback([{addedNodes:[]}]);};
  const intersect=(nodes,{intersecting=true,ratio=.4}={})=>intersections[0]?.callback(nodes.map(target=>({target,isIntersecting:intersecting,intersectionRatio:ratio})));
+ const unstarted=node=>{const animation=node.played.at(-1).animation;Object.assign(animation,{pending:true,startTime:null,currentTime:0});return animation;};
  const preference=value=>{media.matches=value;for(const listener of mediaListeners)listener();};
  const visibility=value=>{doc.visibilityState=value;documentListeners.get('visibilitychange')?.();};
  const press=(node,pointerType='touch',pointerId=7)=>rootListeners.get('pointerdown').fn({target:node,pointerType,pointerId});
  const release=(type='pointerup',pointerId=7)=>windowListeners.get(type)?.({pointerId});
- return {root,doc,win,motion,card,append,remove,intersect,preference,visibility,press,release,intersections,mutationObservers,mediaListeners,windowListeners,documentListeners,rootListeners};
+ return {root,doc,win,motion,card,append,remove,intersect,unstarted,preference,visibility,press,release,intersections,mutationObservers,mediaListeners,windowListeners,documentListeners,rootListeners};
 }
 
 test('motion identities ignore rendering context and share story/local identities across views',()=>{
@@ -138,6 +139,112 @@ test('detached articles cancel and unobserve; stale observer callbacks cannot an
  h.remove(active);h.remove(pending);
  assert.equal(active.played[0].animation.cancelled,true);assert.ok(h.intersections[0].removed.includes(pending));
  h.intersect([active,pending]);assert.equal(active.played.length,1);assert.equal(pending.played.length,0);
+});
+
+
+test('a detached report whose native effect never started gets one replacement attempt and never a third',t=>{
+ const h=harness(t),first=h.card('first',{dataset:{storyKey:'startup-story',liveSignature:'without-location'}});
+ h.append(first);h.intersect([first]);const original=h.unstarted(first);h.remove(first);
+ assert.equal(original.cancelled,true);assert.equal(original.currentTime,null,'the cancellation resets native state after eligibility was read');
+ const replacement=h.card('second',{dataset:{storyKey:'startup-story',liveSignature:'localized'}});
+ h.append(replacement);assert.equal(replacement.dataset.readerCardMotion,'pending');h.intersect([replacement]);
+ assert.equal(replacement.played.length,1);assert.deepEqual(replacement.played[0].frames,first.played[0].frames);assert.deepEqual(replacement.played[0].options,first.played[0].options);
+ h.unstarted(replacement);h.remove(replacement);
+ const third=h.card('third',{dataset:{storyKey:'startup-story',liveSignature:'another-update'}});
+ h.append(third);h.intersect([third]);assert.equal(third.played.length,0);assert.equal(third.dataset.readerCardMotion,'seen');
+ h.mutationObservers[0].callback([{addedNodes:[third]}]);h.intersect([third]);assert.equal(third.played.length,0);
+});
+
+test('one mutation delivery can detach the unstarted original and discover its actual replacement',t=>{
+ const h=harness(t),first=h.card('before',{dataset:{storyKey:'same-batch'}});h.append(first);h.intersect([first]);h.unstarted(first);
+ const replacement=h.card('after',{dataset:{storyKey:'same-batch'}});
+ first.isConnected=false;h.root.cards=[replacement];h.mutationObservers[0].callback([{addedNodes:[replacement]}]);
+ assert.equal(first.played[0].animation.cancelled,true);h.intersect([replacement]);assert.equal(replacement.played.length,1);
+ replacement.played[0].animation.finish();h.remove(replacement);
+ const later=h.card('later',{dataset:{storyKey:'same-batch'}});h.append(later);h.intersect([later]);assert.equal(later.played.length,0);
+});
+
+test('started, progressed and indeterminate native effects never grant a replacement attempt',t=>{
+ const h=harness(t),states=[
+  {label:'started at zero',pending:false,startTime:10,currentTime:0},
+  {label:'resolved start while pending',pending:true,startTime:10,currentTime:0},
+  {label:'progressed without start',pending:true,startTime:null,currentTime:16},
+  {label:'unresolved current time',pending:true,startTime:null,currentTime:null},
+  {label:'not pending',pending:false,startTime:null,currentTime:0},
+  {label:'pending state unavailable',pending:undefined,startTime:null,currentTime:0}
+ ];
+ for(const [index,state]of states.entries()){
+  const first=h.card('native-state-'+index);h.append(first);h.intersect([first]);Object.assign(first.played[0].animation,state);h.remove(first);
+  const replacement=h.card('native-state-'+index);h.append(replacement);h.intersect([replacement]);
+  assert.equal(replacement.played.length,0,state.label);assert.equal(replacement.dataset.readerCardMotion,'seen',state.label);
+ }
+});
+
+test('a connected card leaving the reader scope or selector does not qualify as detached',t=>{
+ const h=harness(t);
+ for(const mode of ['scope','selector']){
+  const first=h.card('connected-'+mode);h.append(first);h.intersect([first]);h.unstarted(first);
+  if(mode==='scope')h.root.cards=h.root.cards.filter(node=>node!==first);else first.recognized=false;
+  h.mutationObservers[0].callback([{addedNodes:[]}]);assert.equal(first.isConnected,true);assert.equal(first.played[0].animation.cancelled,true);
+  const replacement=h.card('connected-'+mode);h.append(replacement);h.intersect([replacement]);assert.equal(replacement.played.length,0,mode);
+ }
+});
+
+test('focus, touch, reduced motion, backgrounding and external cancellation do not arm an unstarted retry',t=>{
+ const h=harness(t),actions=[
+  ['focus',node=>{h.doc.activeElement={card:node};h.rootListeners.get('focusin').fn({target:node});h.doc.activeElement=null;}],
+  ['touch',node=>{h.press(node);h.release();}],
+  ['reduced',()=>{h.preference(true);h.preference(false);}],
+  ['hidden',()=>{h.visibility('hidden');h.visibility('visible');}],
+  ['external',node=>node.played[0].animation.cancel()]
+ ];
+ for(const[label,cancel]of actions){
+  const first=h.card('cancel-'+label);h.append(first);h.intersect([first]);h.unstarted(first);cancel(first);
+  assert.equal(first.played[0].animation.cancelled,true,label);h.remove(first);
+  const replacement=h.card('cancel-'+label);h.append(replacement);h.intersect([replacement]);assert.equal(replacement.played.length,0,label);
+ }
+});
+
+test('intentional interaction or page preferences consume an already armed replacement opportunity',t=>{
+ const h=harness(t),actions=[
+  ['focus',true,node=>{h.doc.activeElement={card:node};h.rootListeners.get('focusin').fn({target:node});h.doc.activeElement=null;}],
+  ['touch',true,node=>{h.press(node);h.release();}],
+  ['reduced',false,()=>{h.preference(true);h.preference(false);}],
+  ['hidden',false,()=>{h.visibility('hidden');h.visibility('visible');}]
+ ];
+ for(const[label,needsTarget,cancel]of actions){
+  const first=h.card('ready-'+label);h.append(first);h.intersect([first]);h.unstarted(first);h.remove(first);
+  const replacement=h.card('ready-'+label);
+  if(needsTarget){h.append(replacement);cancel(replacement);}else{cancel();h.append(replacement);}
+  h.intersect([replacement]);assert.equal(replacement.played.length,0,label);assert.equal(replacement.dataset.readerCardMotion,'seen',label);
+  h.remove(replacement);const later=h.card('ready-'+label);h.append(later);h.intersect([later]);assert.equal(later.played.length,0,label+' remains consumed');
+ }
+});
+
+test('retry eligibility retains the identity that owned the cancelled animation',t=>{
+ const h=harness(t),other=h.card('other',{dataset:{storyKey:'other-story'}});h.append(other);h.intersect([other]);other.played[0].animation.finish();
+ const first=h.card('first',{dataset:{storyKey:'original-story'}});h.append(first);h.intersect([first]);h.unstarted(first);
+ first.dataset.storyKey='other-story';h.remove(first);
+ const unrelated=h.card('unrelated',{dataset:{storyKey:'other-story'}});h.append(unrelated);h.intersect([unrelated]);assert.equal(unrelated.played.length,0);
+ const replacement=h.card('replacement',{dataset:{storyKey:'original-story'}});h.append(replacement);h.intersect([replacement]);assert.equal(replacement.played.length,1);
+});
+
+test('a replacement attempt obeys the active effect ceiling and cannot queue a delayed retry',t=>{
+ const h=harness(t),first=h.card('limited-retry');h.append(first);h.intersect([first]);h.unstarted(first);h.remove(first);
+ const busy=Array.from({length:CARD_MOTION_CONCURRENCY_LIMIT},(_,index)=>h.card('busy-'+index));
+ for(const node of busy)h.append(node);h.intersect(busy);assert.equal(busy.filter(node=>node.played.length).length,CARD_MOTION_CONCURRENCY_LIMIT);
+ const replacement=h.card('limited-retry');h.append(replacement);h.intersect([replacement]);assert.equal(replacement.played.length,0);
+ for(const node of busy)node.played[0].animation.finish();h.intersect([replacement]);assert.equal(replacement.played.length,0);
+ h.remove(replacement);const later=h.card('limited-retry');h.append(later);h.intersect([later]);assert.equal(later.played.length,0);
+});
+
+test('a permitted replacement reuses its identity slot at the ceiling without admitting a new identity',t=>{
+ const h=harness(t,{reduced:true});
+ for(let index=0;index<CARD_MOTION_IDENTITY_LIMIT-1;index++){const node=h.card('filled-'+index);h.append(node);h.intersect([node]);h.remove(node);}
+ h.preference(false);const first=h.card('final-slot');h.append(first);h.intersect([first]);h.unstarted(first);h.remove(first);
+ const replacement=h.card('final-slot');h.append(replacement);h.intersect([replacement]);assert.equal(replacement.played.length,1);replacement.played[0].animation.finish();
+ const extra=h.card('over-limit');h.append(extra);h.intersect([extra]);assert.equal(extra.played.length,0);assert.equal(h.intersections[0].closed,true);assert.equal(h.mutationObservers[0].closed,true);
+ const previous=h.card('filled-0');h.append(previous);h.intersect([previous]);assert.equal(previous.played.length,0);
 });
 
 test('missing observer support and native animation failures leave readable static cards',t=>{

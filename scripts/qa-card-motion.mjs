@@ -19,9 +19,16 @@ function installMotionProbe(){
    if(!record){
     const timing=animation.effect.getTiming();
     record={key:key(card),samples:0,startTime:null,minTime:Infinity,maxTime:-Infinity,minY:Infinity,maxY:-Infinity,
+     pendingAtFirstSample:animation.pending,readyState:'pending',readyError:null,cancelled:false,detachedOnCancel:false,
      duration:timing.duration,iterations:timing.iterations,fill:timing.fill,easing:timing.easing,
      keyframes:animation.effect.getKeyframes().map(value=>({offset:value.offset,transform:value.transform,opacity:value.opacity}))};
     instances.set(animation,record);records.push(record);
+    // Observe the original ready promise. A native cancel event resets times,
+    // so its currentTime cannot establish that playback had never started.
+    const observed=record;
+    animation.ready.then(()=>{observed.readyState='resolved';if(Number.isFinite(animation.startTime))observed.startTime??=animation.startTime;},
+     error=>{observed.readyState='rejected';observed.readyError=error?.name??'UnknownError';});
+    animation.addEventListener('cancel',()=>{observed.cancelled=true;observed.detachedOnCancel=!card.isConnected;},{once:true});
    }
    record.samples++;
    if(Number.isFinite(animation.startTime))record.startTime??=animation.startTime;
@@ -63,22 +70,33 @@ function feedbackProbe(key){
   x,y,hit:Boolean(hit&&card.contains(hit)),inViewport:box.top>=0&&box.bottom<=innerHeight-65,
   active:card.getAnimations().filter(animation=>animation.id==='dlkt-card-enter').length};
 }
-function assertFiniteProgress(report,{mobile}){
+export function assertFiniteProgress(report,{mobile}){
  assert.equal(report.expired,false,'the bounded native probe is completed before its deadline');
  assert.equal(report.media.coarse,mobile,'actual primary pointer media matches the scenario');
  assert.equal(report.media.noHover,mobile,'actual hover media matches the scenario');
  assert.equal(report.media.touchPoints>0,mobile);
  assert.equal(report.media.reduced,false);
  assert.ok(report.documentWidth<=report.viewportWidth+2,'entry motion cannot create horizontal overflow');
- const progressed=report.records.filter(row=>row.samples>=3&&row.progress>=32&&row.movement>.5);
+ const progressed=report.records.filter(row=>Number.isFinite(row.startTime)&&row.readyState==='resolved'&&row.samples>=3&&row.progress>=32&&row.movement>.5);
+ const preStartAbort=row=>row.startTime===null&&row.pendingAtFirstSample===true&&row.readyState==='rejected'&&row.readyError==='AbortError'
+  &&row.cancelled===true&&row.detachedOnCancel===true&&row.minTime===0&&row.maxTime===0&&row.progress===0&&row.movement===0;
  assert.ok(progressed.length>0,'at least one real article effect progresses across rendered frames: '+JSON.stringify(report));
  for(const row of report.records){
   assert.equal(row.duration,240);assert.equal(row.iterations,1);assert.equal(row.fill,'none');
   assert.equal(row.easing.replace(/\s+/gu,''),'cubic-bezier(0.22,1,0.36,1)');
-  assert.ok(Number.isFinite(row.startTime),'the effect runs on the browser timeline');
+  assert.ok(Number.isFinite(row.startTime)||(preStartAbort(row)&&progressed.some(next=>next!==row&&next.key===row.key)),
+   'every effect runs natively or is a confirmed pre-start detached cancellation with a progressing replacement: '+JSON.stringify(row));
   assert.equal(row.keyframes.length,2);
   assert.equal(row.keyframes[0].transform,'translateY(8px)');assert.equal(row.keyframes[1].transform,'translateY(0px)');
   assert.equal(Number(row.keyframes[0].opacity),.94);assert.equal(Number(row.keyframes[1].opacity),1);
+ }
+ for(const key of new Set(report.records.map(row=>row.key))){
+  const attempts=report.records.filter(row=>row.key===key);
+  assert.ok(attempts.length<=2,'one identity has at most one pre-start replacement retry');
+  if(attempts.length===2){
+   assert.equal(preStartAbort(attempts[0]),true,'the first attempt must be cancelled before native playback');
+   assert.ok(progressed.includes(attempts[1]),'only the later replacement may prove native progress for the identity');
+  }
  }
  return progressed[0];
 }

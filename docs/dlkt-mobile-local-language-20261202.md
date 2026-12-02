@@ -87,3 +87,27 @@ geometry limits remain 174px mobile and 64px desktop; browser acceptance is stil
 required. The independent location review also found a pre-existing same-ID
 geography overwrite in the snapshot event path; the handler now rejects it before
 state mutation, with two added DOM tests. These edits require a fresh CI run.
+
+## Native startup observation and bounded repair
+
+The canonical generation for input cecee3a4 passed 91 packaging and 2,979 source
+tests with no reported dependency vulnerabilities. Release verification also
+passed on fb2ec8ad. Native Chromium observation then exposed a distinct startup
+case: a location/context replacement may detach a news node before its native
+animation starts. Marking that identity seen immediately suppressed all future
+motion for its replacement. This is a product finding, not a passed native gate.
+
+The follow-up controller retains every seen identity and permits at most one
+replacement attempt only when the detached original still has native pending=true,
+startTime=null and currentTime=0 before cancellation. An already started effect,
+connected scope change, focus, touch, reduced-motion or hidden-page cancellation
+cannot grant retry credit. The retry state is a subset of the existing bounded
+identity memory and does not add timers or an animation queue.
+
+The native observer retains both effects and checks the original ready promise,
+cancellation and detached target before allowing a null timeline start. A later
+effect for the same identity must still demonstrate real sampled progress. Guard
+fixtures reject missing cancellation evidence, borrowing another story's progress,
+reversed attempt order, replay after playback and more than two attempts. These
+fixtures are not browser evidence. The new source and full native journey require
+fresh canonical verification before release.
