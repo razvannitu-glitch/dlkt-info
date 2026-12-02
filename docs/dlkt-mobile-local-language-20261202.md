@@ -67,3 +67,23 @@ The public mobile/local/domain fixes remain independent of the disabled
 translation candidate. Domain publication must verify hosted authentication,
 callback destinations and existing links before claiming a complete cutover.
 Only observed tests, release receipts and public behavior may be marked verified.
+
+## Operational configuration readback
+
+The production Vercel environment variable DLKT_INFO_CONNECTIONS_ORIGIN was
+updated to https://www.dlkt.info and read back with its existing production-only
+scope on 2 December 2026. Other environment variables and provider gates were
+not edited. This prepares future builds; it is not evidence of a deployed release.
+Hosted Supabase authentication settings remain pending administrative sign-in.
+
+## Generation feedback
+
+Generation f4a69f05 compiled strict TypeScript and passed 91 packaging tests.
+Its source suite passed 2975 of 2977 tests; the two failures exposed an omitted
+motion asset in the packaging test fixture and the previous mobile row-layout
+expectation. The fixture now includes both shipped motion assets, and the layout
+assertion requires the new full city/date/utility rows declared above. The native
+geometry limits remain 174px mobile and 64px desktop; browser acceptance is still
+required. The independent location review also found a pre-existing same-ID
+geography overwrite in the snapshot event path; the handler now rejects it before
+state mutation, with two added DOM tests. These edits require a fresh CI run.

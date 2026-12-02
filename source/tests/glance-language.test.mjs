@@ -249,3 +249,53 @@ test('unsupported and unresolved cities never masquerade as an automatic USD pre
  assert.equal(forex.querySelector('.glance-currency').textContent,'1,1\u00a0USD','an explicit currency preference remains available in any location');
  assert.equal(h.writes.length,1);assert.equal(h.requests.length,1);
 });
+
+test('ordinary snapshots cannot change the selected geography or clear its verified weather',async t=>{
+ const h=await harness(t),local=localFixture();h.selectLocal(local);
+ const readContext=()=>({
+  city:h.ids.get('glance-city-label').textContent,zone:h.ids.get('glance-zone').textContent,
+  timezone:h.ids.get('glance-date').dataset.timezone,day:h.ids.get('glance-date').dateTime,date:h.ids.get('glance-date').textContent,
+  weather:h.ids.get('glance-weather-quick').textContent,weatherHidden:h.ids.get('glance-weather-quick').hidden,
+  weatherNote:h.ids.get('glance-weather-note').textContent,forex:h.ids.get('glance-forex-quick').textContent,
+  locationBasis:h.ids.get('today-glance').dataset.locationBasis,
+ });
+ const before=readContext();assert.equal(before.weatherHidden,false);
+ const mismatches=[
+  ['id',{...city,id:'5128581'}],
+  ['latitude',{...city,lat:city.lat+0.1}],
+  ['longitude',{...city,lon:city.lon+0.1}],
+  ['country',{...city,countryCode:'US',country:'United States'}],
+  ['timezone',{...city,timezone:'America/New_York'}],
+ ];
+ for(const [view,origin] of [['start',undefined],['start','daily'],['daily',undefined]]){
+  h.doc.body.dataset.entryView=view;
+  for(const [field,changed] of mismatches){
+   h.doc.dispatchEvent(new CustomEventFixture('dlkt:local-snapshot',{detail:{city:{...changed,name:'Unexpected replacement'},snapshot:null,origin}}));
+   assert.deepEqual(readContext(),before,field+' cannot replace the city in '+view+' with origin '+String(origin));
+  }
+ }
+ assert.equal(h.requests.length,1);assert.deepEqual(h.writes,[]);
+});
+
+test('explicit city selection replaces geography before accepting its own verified snapshot',async t=>{
+ const h=await harness(t);h.selectLocal(localFixture());
+ const next={id:'5128581',name:'New York',countryCode:'US',country:'United States',region:'New York',lat:40.71427,lon:-74.00597,timezone:'America/New_York'};
+ const weather=h.ids.get('glance-weather-quick'),previousWeather=weather.textContent,calendar=h.ids.get('glance-date');
+ h.doc.dispatchEvent(new CustomEventFixture('dlkt:city-selected',{detail:{city:next,restored:false,estimated:false}}));
+ assert.equal(h.ids.get('glance-city-label').textContent,'New York');
+ assert.equal(calendar.dataset.timezone,'America/New_York');
+ assert.equal(h.ids.get('today-glance').dataset.locationBasis,'selected-city');
+ assert.equal(weather.hidden,true,'the preceding city forecast disappears while the selected city loads');
+ const start=Math.ceil(now/3600000)*3600000;
+ const payload={type:'Feature',geometry:{coordinates:[next.lon,next.lat]},properties:{meta:{updated_at:checkedAt,units:{air_temperature:'celsius',wind_speed:'m/s',precipitation_amount:'mm'}},timeseries:Array.from({length:7},(_,index)=>({time:new Date(start+index*3600000).toISOString(),data:{instant:{details:{air_temperature:11+index,wind_speed:1}},next_1_hours:{details:{precipitation_amount:0}}}}))}};
+ const forecast=weatherCard(payload,next,checkedAt,now);
+ const snapshot=freeze({version:'dlkt-local-1',city:next,checkedAt,state:'ready',weatherState:'ready',transportState:'not-covered',cards:[forecast]});
+ assert.equal(currentLocalSnapshot(snapshot,next,now),true);
+ h.doc.dispatchEvent(new CustomEventFixture('dlkt:local-snapshot',{detail:{city:next,snapshot}}));
+ assert.equal(weather.hidden,false);assert.notEqual(weather.textContent,previousWeather);
+ assert.equal(h.ids.get('glance-weather-value').textContent,forecastRange(forecast,'ro'));
+ assert.match(h.ids.get('glance-weather-note').textContent,/New York/u);
+ assert.equal(calendar.dataset.timezone,'America/New_York');
+ assert.equal(h.ids.get('glance-forex-quick').querySelector('.glance-currency').textContent,'1,1\u00a0USD');
+ assert.equal(h.requests.length,1);assert.deepEqual(h.writes,[]);
+});

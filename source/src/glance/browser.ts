@@ -156,7 +156,15 @@ export function setupGlance():void {
  refresh.addEventListener('click',()=>{void refreshCity();void load();});get<HTMLButtonElement>('glance-city').addEventListener('click',()=>get<HTMLButtonElement>('choose-place').click());
  for(const [id,kind] of [['glance-weather','weather'],['glance-forex','forex'],['glance-weather-quick','weather'],['glance-forex-quick','forex'],['glance-headsup','notice']] as const)get<HTMLButtonElement>(id).addEventListener('click',()=>openSignal(kind));
  document.addEventListener('dlkt:city-selected',event=>{if(event instanceof CustomEvent&&object(event.detail)&&validCity(event.detail.city)){if(event.detail.restored===true&&document.body.dataset.entryView==='daily'&&city)return;++localTicket;localBusy=true;city=event.detail.city;estimatedCity=event.detail.estimated===true;local=null;render();}});
- document.addEventListener('dlkt:local-snapshot',event=>{if(!(event instanceof CustomEvent)||!object(event.detail)||!validCity(event.detail.city))return;const c=event.detail.city;if(city&&city.id!==c.id&&!(event.detail.origin==='daily'&&document.body.dataset.entryView==='daily'))return;++localTicket;localBusy=false;if(city?.id!==c.id)estimatedCity=false;city=c;local=currentLocalSnapshot(event.detail.snapshot,c,Date.now())?event.detail.snapshot:null;render();});
+ document.addEventListener('dlkt:local-snapshot',event=>{
+  if(!(event instanceof CustomEvent)||!object(event.detail)||!validCity(event.detail.city))return;
+  const c=event.detail.city,dailySelection=event.detail.origin==='daily'&&document.body.dataset.entryView==='daily';
+  const geographyChanged=city!==null&&(city.id!==c.id||city.countryCode!==c.countryCode||city.lat!==c.lat||city.lon!==c.lon||city.timezone!==c.timezone);
+  // A source response cannot change the selected place. The active daily view may explicitly select its own city.
+  if(geographyChanged&&!dailySelection)return;
+  ++localTicket;localBusy=false;if(!city||geographyChanged)estimatedCity=false;city=c;
+  local=currentLocalSnapshot(event.detail.snapshot,c,Date.now())?event.detail.snapshot:null;render();
+ });
  document.addEventListener('dlkt:daily-cleared',()=>{preferences={...DEFAULT_PREFERENCES};clearPreferences(()=>localStorage);render();});
  document.addEventListener('dlkt:language-changed',render);
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')render();else clearTimeout(timer);});window.addEventListener('pageshow',render);

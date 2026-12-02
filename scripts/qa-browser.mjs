@@ -12,6 +12,7 @@ import {personalProfileFixture,verifyPersonalProfileFlow,verifyAccountPreference
 import {syntheticEmailFixture,verifyAuthenticationEmailPreview} from './qa-auth-email.mjs';
 import {knowledgeDistributionFixture,verifyKnowledgeDistribution} from './qa-knowledge-distribution.mjs';
 import {audienceChoiceFixture,verifyAudienceChoice} from './qa-audience-choice.mjs';
+import {verifyCardMotion} from './qa-card-motion.mjs';
 
 const root=resolve(fileURLToPath(new URL('..',import.meta.url)));
 const publicDir=join(root,'.dlkt-local-build','public-launch');
@@ -2302,6 +2303,8 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   expect(await wait('ro','initial'),'ro','initial');
   motion.initial390=await sampleDiscoveryLoadingMotion(call);expectDiscoveryLoadingMotion(motion.initial390,true);
   assert.ok(motion.initial390.touchPoints>0,'mobile loading supports touch without a hover interaction');
+  assert.equal(motion.initial390.pointerCoarse,true,'the mobile loader runs with a coarse primary pointer');
+  assert.equal(motion.initial390.hoverNone,true,'the mobile loader runs without hover');
   expect(await wait('ro','slow'),'ro','slow');
   motion.slow390=await sampleDiscoveryLoadingMotion(call);expectDiscoveryLoadingMotion(motion.slow390,true);
   expectDiscoveryLoadingTimeline(motion.initial390,motion.slow390);
@@ -2399,6 +2402,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
     const normal=await sampleDiscoveryLoadingMotion(variant.call);expectDiscoveryLoadingMotion(normal,true);
     assert.equal(normal.phase,'initial');assert.equal(normal.hidden,false);
     assert.equal(normal.touchPoints>0,format.mobile);
+    assert.equal(normal.pointerCoarse,format.mobile);assert.equal(normal.hoverNone,format.mobile);
     assert.deepEqual(normal.cards.map(card=>card.last[0].definition),motion.initial390.cards.map(card=>card.last[0].definition),'mobile and desktop use the same motion definition');
     await variant.call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
     const reduced=await sampleDiscoveryLoadingMotion(variant.call);expectDiscoveryLoadingMotion(reduced,false);
@@ -2599,6 +2603,7 @@ async function run(){
   const localizedLoading=await verifyLocalizedDiscoveryLoading({
    openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,outputDir,
   });
+  const cardMotion=await verifyCardMotion({openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,evaluate,loaded,focusSelector,keyboard,pause,outputDir});
   const knowledgeDistribution=await verifyKnowledgeDistribution({fixture:knowledge,origin:'http://'+HOST+':'+binding.port,openIsolated:()=>openIsolatedChrome(port),evaluate,loaded,focusSelector,keyboard,pause,outputDir});
   const audienceChoice=await verifyAudienceChoice({fixture:audience,origin:'http://'+HOST+':'+binding.port,openIsolated:()=>openIsolatedChrome(port),evaluate,loaded,pause});
   await cdp('Page.bringToFront');
@@ -2606,6 +2611,7 @@ async function run(){
   for(const f of formats){
    const previousLocalRequests=fixture.localRequests;
    await cdp('Emulation.setDeviceMetricsOverride',{width:f.width,height:f.height,deviceScaleFactor:f.dpr??1,mobile:f.mobile,scale:1});
+   await cdp('Emulation.setTouchEmulationEnabled',{enabled:f.mobile,maxTouchPoints:1});
    await cdp('Page.navigate',{url:'http://'+HOST+':'+binding.port+'/'});
    await loaded(cdp);await pause(400);
    await selectControlledEdition(cdp,fixture);
@@ -2683,7 +2689,7 @@ async function run(){
   const localePreference=await verifyLocalePreference({openIsolated:()=>openIsolatedChrome(port),
    origin:'http://'+HOST+':'+binding.port,fixture,personal});
   const result={version:'dlkt-info-offline-browser-smoke-3',status:'OFFLINE_BROWSER_PASS',
-   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',viewports:observations,knowledgeDistribution,audienceChoice,localNewsHeadline,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,localizedLoading,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
+   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',viewports:observations,knowledgeDistribution,audienceChoice,localNewsHeadline,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,localizedLoading,cardMotion,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
    limitations:['News pages use the actual service over controlled corpus fixtures. The additional private phase uses synthetic account identities; no external publisher request, hosted authentication, payment or production runtime availability is tested.',
     'The three grouped publisher headlines and four reviewed-source originals reproduce observed metadata; source-check and publication dates are controlled fixtures.',
     'Local weather and CMTEB records are synthetic controlled fixtures validated by the actual city/source contracts, not live operator or forecast checks.',

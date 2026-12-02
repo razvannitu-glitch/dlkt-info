@@ -41,7 +41,7 @@ test('redundant Use my location button is absent in all supported languages',()=
  assert.match(html,/id="glance-city"/);
 });
 test('mobile utility controls use explicit rows and display one date with complete city and values',()=>{
- assert.match(theme,/@media\(max-width:760px\)[\s\S]*grid-template-areas:'date city' 'utilities utilities'/);
+ assert.match(theme,/@media\(max-width:760px\)[\s\S]*grid-template-areas:'city' 'date' 'utilities'/);
  assert.match(theme,/#today-glance \.glance-utilities:has\(>button\[hidden\]\)\{grid-template-columns:minmax\(0,1fr\)\}/);
  assert.doesNotMatch(theme,/grid-template-areas:[^;]*actions/,'settings moved out of the context rail');
  assert.match(theme,/#today-glance \.glance-utilities:not\(:has\(>button:not\(\[hidden\]\)\)\)\{display:none\}/);
