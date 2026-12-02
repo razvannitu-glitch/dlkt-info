@@ -20,3 +20,5 @@ jobs:
           package-manager-cache: false
       - name: Read the exact patched package metadata
         run: npm view --registry=https://registry.npmjs.org --fetch-retries=0 --fetch-timeout=15000 fast-xml-parser@5.12.1 version dist.tarball dist.integrity dependencies --json
+      - name: Read the required XML builder patch metadata
+        run: npm view --registry=https://registry.npmjs.org --fetch-retries=0 --fetch-timeout=15000 fast-xml-builder@1.3.2 version dist.tarball dist.integrity dependencies --json
