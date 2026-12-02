@@ -24,6 +24,7 @@ const dataKey=name=>name.slice(5).replace(/-([a-z])/gu,(_match,value)=>value.toU
 class ElementFixture {
  constructor(tag,document){this.tagName=tag.toUpperCase();this.ownerDocument=document;this.children=[];this.parentElement=null;this.dataset={};this.attributes={};this.events=new Map();this.className='';this.open=false;this.hidden=false;this.disabled=false;}
  set innerHTML(_value){assert.fail('Originals and translation projections must use text nodes');}
+ get classList(){return {add:(name)=>{this.className=[...new Set([...this.className.split(/\s+/u).filter(Boolean),name])].join(' ');}};}
  get textContent(){return this.children.map(node=>node.textContent).join('');}
  set textContent(value){this.replaceChildren();if(value)this.append(new TextFixture(String(value),this.ownerDocument));}
  get isConnected(){return this===this.ownerDocument.body||Boolean(this.parentElement?.isConnected);}
@@ -32,7 +33,7 @@ class ElementFixture {
  remove(){if(this.parentElement){const parent=this.parentElement;parent.children=parent.children.filter(child=>child!==this);this.parentElement=null;}}
  contains(node){for(let current=node;current;current=current.parentElement)if(current===this)return true;return false;}
  setAttribute(name,value){if(name.startsWith('data-'))this.dataset[dataKey(name)]=String(value);else this.attributes[name]=String(value);}
- getAttribute(name){return name.startsWith('data-')?this.dataset[dataKey(name)]??null:this.attributes[name]??null;}
+ getAttribute(name){return name==='src'?this.src??null:name.startsWith('data-')?this.dataset[dataKey(name)]??null:this.attributes[name]??null;}
  removeAttribute(name){if(name.startsWith('data-'))delete this.dataset[dataKey(name)];else delete this.attributes[name];}
  matches(selector){
   if(selector.startsWith('.'))return this.className.split(/\s+/u).includes(selector.slice(1));
@@ -59,8 +60,12 @@ function dom(){
   constructor(callback){this.callback=callback;this.active=false;observers.push(this);}
   observe(){this.active=true;}disconnect(){this.active=false;}
  }
+ const events=new Map();
  const document={activeElement:null,defaultView:{Element:ElementFixture,MutationObserver:MutationFixture},
+  addEventListener(type,listener){const callbacks=events.get(type)??new Set();callbacks.add(listener);events.set(type,callbacks);},
+  removeEventListener(type,listener){events.get(type)?.delete(listener);},
   createElement(tag){return new ElementFixture(tag,this);},createTextNode(text){return new TextFixture(text,this);}};
+ document.documentElement=document.createElement('html');document.documentElement.dataset.readerTheme='prism';
  document.body=document.createElement('body');document.body.dataset.translationEnabled='true';
  return {document,mutate(){for(const observer of observers)if(observer.active)observer.callback();}};
 }
@@ -122,6 +127,8 @@ test('one delegated reader translates the clicked original and keeps every sourc
  trigger(first).fire('click');await flush();assert.equal(h.calls.length,1);
  assert.deepEqual(h.calls[0].query,{id:a.card.id,revision:a.card.contentHash,cityId:null,epoch:'15',targetLanguage:'ro'});
  const dialog=h.document.body.querySelector('dialog');assert.ok(dialog.open);assert.equal(h.document.body.querySelectorAll('dialog').length,1);
+ assert.equal(dialog.className,'focus-dialog');assert.ok(dialog.querySelector('.dialog-header').contains(dialog.querySelector('h2')));
+ assert.ok(dialog.querySelectorAll('button').every(button=>button.className.split(/\s+/u).includes('text-button')));
  assert.equal(dialog.querySelector('h2').textContent,a.card.title);assert.equal(first.querySelector('h3'),title);assert.equal(first.querySelector('a'),link);
  assert.equal(title.textContent,a.card.title);assert.equal(link.href,a.card.sourceUrl);
  trigger(second).fire('click');await flush();assert.equal(h.calls.length,2);assert.equal(h.calls[1].query.id,b.card.id);assert.equal(h.calls[1].query.epoch,'16');

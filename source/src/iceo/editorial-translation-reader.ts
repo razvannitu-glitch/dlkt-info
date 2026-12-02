@@ -91,10 +91,11 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
  };
  const ensureDialog=():void=>{
   if(dialog)return;
-  dialog=document.createElement('dialog');dialog.id='editorial-reading-dialog';dialog.setAttribute('aria-labelledby','editorial-reading-original-title');
+  dialog=document.createElement('dialog');dialog.id='editorial-reading-dialog';dialog.className='focus-dialog';dialog.setAttribute('aria-labelledby','editorial-reading-original-title');
   closeButton=document.createElement('button');closeButton.type='button';closeButton.className='text-button';
   closeButton.addEventListener('click',()=>close());
-  originalHost=document.createElement('section');translationHost=document.createElement('div');
+  originalHost=document.createElement('section');originalHost.className='glance-detail-body';
+  translationHost=document.createElement('div');translationHost.className='card-content glance-detail-body';
   originalHost.setAttribute('data-editorial-original-copy','');
   dialog.append(closeButton,originalHost,translationHost);
   dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
@@ -108,17 +109,18 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
    const element=document.createElement(tag);element.textContent=text;element.lang=record.provenance.language;
    element.dir='auto';element.setAttribute('translate','no');return element;
   };
-  const title=originalText('h2',record.context.originalFields.title??'');title.id='editorial-reading-original-title';originalHost.append(title);
+  const title=originalText('h2',record.context.originalFields.title??'');title.id='editorial-reading-original-title';
+  const heading=document.createElement('div'),headingBody=document.createElement('div');heading.className='dialog-header';headingBody.append(title);heading.append(headingBody);originalHost.append(heading);
   if(record.context.originalFields.summary!==undefined)originalHost.append(originalText('p',record.context.originalFields.summary));
   const publisher=originalText('p',record.provenance.publisher),date=document.createElement('time');
   date.dateTime=record.provenance.publishedAt;date.textContent=record.provenance.publishedAt;publisher.append(document.createTextNode(' · '),date);
   const link=document.createElement('a');link.href=record.provenance.url;link.target='_blank';link.rel='noopener noreferrer';
-  link.textContent=t(locale,'openSource');originalHost.append(publisher,link);
+  link.textContent=t(locale,'openSource');link.className='text-button';originalHost.append(publisher,link);
   if(record.provenance.byline)originalHost.append(originalText('p',record.provenance.byline));
   if(record.provenance.attribution)originalHost.append(originalText('p',record.provenance.attribution));
   if(record.provenance.licenseUrl){
    const license=document.createElement('a');license.href=record.provenance.licenseUrl;license.target='_blank';license.rel='noopener noreferrer';
-   license.textContent=record.provenance.licenseUrl;originalHost.append(license);
+   license.textContent=record.provenance.licenseUrl;license.className='insight-hash';originalHost.append(license);
   }
  };
  const open=(node:HTMLElement):void=>{
