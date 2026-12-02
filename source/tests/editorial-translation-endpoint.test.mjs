@@ -73,3 +73,13 @@ test('response disconnect during work propagates AbortSignal and late output can
  response.destroyed=true;response.emit('close');assert.equal(signal.aborted,true);
  hold.resolve();await work;incoming.destroy();assert.equal(response.ends,0);assert.equal(response.listenerCount('close'),0);
 });
+
+test('an unfinished POST body times out without entering the reader and releases event listeners',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const item=await fixture(),incoming=request(item.query),response=new ResponseFixture();let calls=0;
+ const pending=handleNewsTranslate(incoming,response,{environment:item.env,now:()=>NOW,reader:{async read(query){calls++;return success(query);}}});
+ t.mock.timers.tick(1000);await pending;incoming.destroy();
+ assert.equal(response.statusCode,400);assert.equal(calls,0);
+ for(const name of ['data','end','error','aborted'])assert.equal(incoming.listenerCount(name),0,name);
+ assert.equal(response.listenerCount('close'),0);
+});

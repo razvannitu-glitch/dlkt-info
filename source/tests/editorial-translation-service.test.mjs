@@ -151,3 +151,42 @@ test('client cancellation rejects immediately and ignored abort cannot publish o
  hold.resolve();await until(()=>item.storage.list().some(value=>value.pathname.includes('/bucket-')&&JSON.parse(value.body).entries[0].state==='failed'));
  await assert.rejects(reader.read(item.query),{code:'TRANSLATION_TIMEOUT'});assert.equal(calls,1);
 });
+
+test('an ambiguous committed cache write is unavailable first and can be verified on a later read without another provider attempt',async()=>{
+ const item=await fixture(),provider=callsProvider();let uncertain=true;
+ const storage={read:(...args)=>item.storage.read(...args),create:(...args)=>item.storage.create(...args),
+  async compareAndSwap(path,body,etag){
+   const result=await item.storage.compareAndSwap(path,body,etag);
+   if(uncertain&&path.includes('/bucket-')&&JSON.parse(body).entries.some(entry=>entry.state==='complete')){
+    uncertain=false;throw Error('Connection lost after cache commit');
+   }
+   return result;
+  }};
+ const reader=service(item,provider,{storage});
+ await assert.rejects(reader.read(item.query),{code:'TRANSLATION_STORAGE_UNAVAILABLE'});
+ assert.equal(provider.calls.length,1);
+ assert.equal((await reader.read(item.query)).status,'translated');assert.equal(provider.calls.length,1);
+ assert.equal((await item.budget()).charges.length,1);
+});
+
+test('membership lost or grant expired while provider work runs cannot publish eventual output',async()=>{
+ for(const kind of ['global','local']){
+  const item=await fixture({kind});let calls=0;
+  const provider={async translate(request){calls++;item.setSource(null);return providerReply(request);}};
+  await assert.rejects(service(item,provider).read(item.query),{code:'TRANSLATION_SOURCE_UNAVAILABLE'});assert.equal(calls,1);
+ }
+ const item=await fixture({grantPatch:{expiresAt:iso(NOW+13000)}});
+ const provider={async translate(request){item.advance(14000);return providerReply(request);}};
+ await assert.rejects(service(item,provider).read(item.query),{code:'TRANSLATION_RIGHTS_UNAVAILABLE'});
+ assert.equal((await item.budget()).charges.length,1);
+});
+
+test('overall service deadline rejects a provider ignoring cancellation without requiring caller abort',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const item=await fixture(),hold=deferred();let signal,calls=0;
+ const provider={async translate(request,received){signal=received;calls++;await hold.promise;return providerReply(request);}};
+ const pending=service(item,provider).read(item.query),rejection=assert.rejects(pending,{code:'TRANSLATION_TIMEOUT'});
+ await until(()=>calls===1);t.mock.timers.tick(40000);await rejection;assert.equal(signal.aborted,true);
+ hold.resolve();await until(()=>item.storage.list().some(value=>value.pathname.includes('/bucket-')&&JSON.parse(value.body).entries[0].state==='failed'));
+ assert.equal((await item.budget()).charges.length,1);assert.equal(calls,1);
+});

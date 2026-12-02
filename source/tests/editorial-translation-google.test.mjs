@@ -120,3 +120,12 @@ test('external cancellation aborts the only attempt and a provider ignoring abor
  await assert.rejects(result,{code:'TRANSLATION_PROVIDER_TIMEOUT'});assert.equal(signal.aborted,true);assert.equal(calls,1);
  pending.resolve(json(translated('Late response')));await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,1);
 });
+
+test('provider deadline is enforced even when fetch ignores cancellation',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const {request}=await fixture(),hold=deferred();let signal,calls=0;
+ const provider=createGoogleEditorialTranslationProvider(KEY,async(_url,options)=>{signal=options.signal;calls++;return hold.promise;});
+ const pending=provider.translate(request),rejection=assert.rejects(pending,{code:'TRANSLATION_PROVIDER_TIMEOUT'});
+ await until(()=>calls===1);t.mock.timers.tick(12000);await rejection;assert.equal(signal.aborted,true);assert.equal(calls,1);
+ hold.resolve(json(translated('Late ignored response')));await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,1);
+});

@@ -111,3 +111,33 @@ test('unknown crashed attempts are never taken over and storage errors do not ex
  await assert.rejects(new EditorialTranslationStore(broken,configuration(environment()),()=>NOW).permitRead(),
   error=>error.code==='TRANSLATION_STORAGE_UNAVAILABLE'&&!error.message.includes('credential'));
 });
+
+test('ambiguous successful budget write retains its debit and never grants dispatch after the adapter reports failure',async()=>{
+ const item=await fixture();let uncertain=true;
+ const storage={read:(...args)=>item.storage.read(...args),create:(...args)=>item.storage.create(...args),
+  async compareAndSwap(path,body,etag){
+   const record=await item.storage.compareAndSwap(path,body,etag);
+   if(uncertain&&path===item.budgetPath&&JSON.parse(body).charges.length>0){uncertain=false;throw Error('Connection lost after committed CAS');}
+   return record;
+  }};
+ const store=new EditorialTranslationStore(storage,item.config,item.clock);
+ await assert.rejects(store.claim(key(1),100,NOW+120000),{code:'TRANSLATION_STORAGE_UNAVAILABLE'});
+ const book=await item.budget();assert.equal(book.charges.length,1);assert.ok(book.counters.every(value=>value.codepoints===100));
+ await assert.rejects(store.claim(key(1),100,NOW+120000),{code:'TRANSLATION_STORAGE_UNAVAILABLE'});
+ assert.deepEqual(await item.budget(),book);
+});
+
+test('ambiguous claim creation cannot be taken over or dispatch without a durable budget reservation',async()=>{
+ const item=await fixture();let uncertain=true;
+ const storage={read:(...args)=>item.storage.read(...args),compareAndSwap:(...args)=>item.storage.compareAndSwap(...args),
+  async create(path,body){
+   const record=await item.storage.create(path,body);
+   if(uncertain&&path.includes('/bucket-')){uncertain=false;throw Error('Connection lost after committed create');}
+   return record;
+  }};
+ const store=new EditorialTranslationStore(storage,item.config,item.clock);
+ await assert.rejects(store.claim(key(1),100,NOW+120000),{code:'TRANSLATION_STORAGE_UNAVAILABLE'});
+ assert.equal((await store.claim(key(1),100,NOW+120000)).state,'pending');
+ item.advance(45001);await assert.rejects(store.claim(key(1),100,NOW+120000),{code:'TRANSLATION_PREVIOUS_ATTEMPT'});
+ assert.equal((await item.budget()).charges.length,0);
+});
