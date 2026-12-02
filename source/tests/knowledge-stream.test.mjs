@@ -253,5 +253,5 @@ test('mixed reading validates boundaries and keeps existing slots when an indepe
  assert.deepEqual(order.present('reserved',news,rounds,knowledge,false),first,'invalid projections leave accepted slots intact');
  const excluded=order.present('reserved',news,rounds,knowledge,false,new Set(['nf-reserved-b']));
  assert.deepEqual(nfKeys(excluded),['one','nf-reserved-c']);
- assert.deepEqual(order.present('reserved',news,rounds,knowledge,false),first,'exclusion does not compact or replace reserved logical slots');
+ assert.deepEqual(order.present('reserved',news,rounds,knowledge,false),excluded,'a fact moved to the independent surface cannot reappear inline in the same reading');
 });

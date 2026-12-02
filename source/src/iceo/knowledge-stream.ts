@@ -140,6 +140,7 @@ export class KnowledgeReadingOrder<T extends CategoryReadingItem> {
  private newsKeys:string[]=[];
  private closedRounds=0;
  private assigned=new Set<string>();
+ private withdrawn=new Set<string>();
  private waiting:InlineKnowledge[]=[];
  present(
   context:string,news:readonly T[],rounds:readonly KnowledgeNewsRound[],knowledge:readonly InlineKnowledge[],
@@ -161,7 +162,7 @@ export class KnowledgeReadingOrder<T extends CategoryReadingItem> {
   if(end!==news.length||newsExhausted&&rounds.some(round=>!round.complete))throw Error('INLINE_READING_ROUND_INVALID');
   for(const item of knowledge){if(ids.has(item.card.id))throw Error('INLINE_KNOWLEDGE_DUPLICATE');ids.add(item.card.id);}
   if(context!==this.context){
-   this.context=context;this.entries=[];this.newsKeys=[];this.closedRounds=0;this.assigned.clear();this.waiting=[];
+   this.context=context;this.entries=[];this.newsKeys=[];this.closedRounds=0;this.assigned.clear();this.withdrawn.clear();this.waiting=[];
   }
   if(this.newsKeys.length>news.length||this.newsKeys.some((key,index)=>key!==news[index]?.key)||this.closedRounds>rounds.length)throw Error('INLINE_NEWS_PREFIX_INVALID');
   // Newly admitted facts can join only the next unclosed round. Previous slots,
@@ -170,6 +171,7 @@ export class KnowledgeReadingOrder<T extends CategoryReadingItem> {
    if(this.assigned.size===5000)break;
    this.assigned.add(item.card.id);this.waiting.push(item);
   }
+  for(const id of excludedIds)if(this.assigned.has(id))this.withdrawn.add(id);
   const appendFacts=(newsCategories:ReadonlySet<string>):void=>{
    const used=new Set(newsCategories),remaining:InlineKnowledge[]=[],selected:InlineKnowledge[]=[];
    for(const item of this.waiting){
@@ -194,7 +196,7 @@ export class KnowledgeReadingOrder<T extends CategoryReadingItem> {
   // With the news corpus checked exhausted, the remaining finite catalogue
   // continues in its own category rounds. It is not dropped or recycled.
   if(newsExhausted)while(this.waiting.length>0)appendFacts(new Set());
-  return Object.freeze(this.entries.filter(entry=>entry.kind!=='knowledge'||!excludedIds.has(entry.item.card.id)));
+  return Object.freeze(this.entries.filter(entry=>entry.kind!=='knowledge'||!this.withdrawn.has(entry.item.card.id)));
  }
 }
 
