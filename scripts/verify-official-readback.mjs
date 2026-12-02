@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-export const OFFICIAL_ORIGIN='https://www.dlkt.ee';
+export const OFFICIAL_ORIGIN='https://www.dlkt.info';
 const PATHS=Object.freeze(['/release.json','/','/robots.txt','/sources','/terms','/privacy','/contact','/about','/company','/header.css','/iceo.css','/iceo.js']);
 const HTML_ROUTES=new Set(['/','/sources','/terms','/privacy','/contact','/about','/company']);
 const ASSETS=Object.freeze(['/header.css','/iceo.css','/iceo.js']);

@@ -10,7 +10,7 @@ import {localCardPhotoReference} from '../source/.build/src/local/photo-referenc
 import {articlePhotoPath} from '../source/.build/src/media/article-photo-reference.js';
 import {readArticlePhoto} from '../source/.build/src/media/article-photo-source.js';
 import {resolvePhotoArticle} from '../source/.build/api/article-photo.js';
-const origin='https://www.dlkt.ee',expected='fbbb42b6a4b41165d4850922a48ebd742f60f6ff',started=Date.now(),deadline=started+75000;
+const origin='https://www.dlkt.info',expected='fbbb42b6a4b41165d4850922a48ebd742f60f6ff',started=Date.now(),deadline=started+75000;
 const evidence=JSON.parse(readFileSync(new URL('../docs/local-source-photos-20261126-primary-evidence.json',import.meta.url),'utf8'));
 const source=evidence.verified.pages[0].url;
 const allowed=new Set([origin+'/release.json',origin+'/api/local?city=683506','https://arcub.ro/robots.txt',ARCUB_AGENDA,source]);
@@ -23,7 +23,7 @@ async function bounded(input,init={}){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),Math.min(15000,deadline-Date.now()));
  try{
   const response=await fetch(address,{...init,credentials:'omit',redirect:'manual',cache:'no-store',signal:controller.signal,
-   headers:{Accept:'application/json','User-Agent':'DLKT-Info/0.9.46 (+https://www.dlkt.ee)',...init.headers}});
+   headers:{Accept:'application/json','User-Agent':'DLKT-Info/0.9.46 (+https://www.dlkt.info)',...init.headers}});
   observation.status=response.status;observation.cacheControl=response.headers.get('cache-control');observation.vercelCache=response.headers.get('x-vercel-cache');
   observation.type=response.headers.get('content-type');assert.ok(response.body);
   const reader=response.body.getReader(),parts=[];let total=0;

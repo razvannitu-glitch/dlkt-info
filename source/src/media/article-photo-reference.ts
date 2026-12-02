@@ -4,7 +4,7 @@ export interface ArticlePhotoReference {
  readonly cityId?:string;
 }
 const PATH='/api/article-photo';
-const ORIGIN='https://www.dlkt.ee';
+const ORIGIN='https://www.dlkt.info';
 const globalId=/^[a-f0-9]{24}$/u;
 const revision=/^[a-f0-9]{64}$/u;
 const cityId=/^[1-9]\d{0,11}$/u;

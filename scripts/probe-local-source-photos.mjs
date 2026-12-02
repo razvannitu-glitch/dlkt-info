@@ -15,7 +15,7 @@ async function get(url,kind) {
  attempts[kind]++;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),Math.min(12_000,deadline-Date.now()));
  try {
-  const response=await fetch(url,{redirect:'manual',credentials:'omit',cache:'no-store',signal:controller.signal,headers:{'User-Agent':'DLKT-Info/0.9.46 (+https://www.dlkt.ee)','Accept-Encoding':'identity',Accept:kind==='robots'?'text/plain':kind==='image'?'image/jpeg,image/png,image/webp':'text/html'}});
+  const response=await fetch(url,{redirect:'manual',credentials:'omit',cache:'no-store',signal:controller.signal,headers:{'User-Agent':'DLKT-Info/0.9.46 (+https://www.dlkt.info)','Accept-Encoding':'identity',Accept:kind==='robots'?'text/plain':kind==='image'?'image/jpeg,image/png,image/webp':'text/html'}});
   const type=(response.headers.get('content-type')??'').split(';')[0].trim().toLowerCase();
   if(response.status!==200){await response.body?.cancel();if(kind==='robots'&&response.status===404)return{bytes:Buffer.alloc(0),status:404,type};throw Error('LOCAL_PHOTO_HTTP_'+response.status);}
   const accepted=kind==='robots'?['text/plain']:kind==='image'?['image/jpeg','image/png','image/webp']:['text/html','application/xhtml+xml'];

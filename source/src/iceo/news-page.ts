@@ -38,7 +38,7 @@ function validRequest(value:unknown):value is NewsPageRequest {
   &&(value.cursor===null||typeof value.cursor==='string'&&value.cursor.length<=2048&&TOKEN.test(value.cursor));
 }
 export function parseNewsPageRequest(input:string|URL):NewsPageRequest {
- let url:URL;try{url=new URL(input instanceof URL?input.href:input,'https://www.dlkt.ee');}catch{throw new NewsPageError('NEWS_PAGE_QUERY_INVALID');}
+ let url:URL;try{url=new URL(input instanceof URL?input.href:input,'https://www.dlkt.info');}catch{throw new NewsPageError('NEWS_PAGE_QUERY_INVALID');}
  const keys=['lang','category','city','cursor','period','sourceScope'],entries=[...url.searchParams];
  if(url.href.length>4096||url.hash||entries.some(([key])=>!keys.includes(key))||keys.some(key=>url.searchParams.getAll(key).length>1)
   ||url.searchParams.getAll('lang').length!==1)throw new NewsPageError('NEWS_PAGE_QUERY_INVALID');
@@ -49,7 +49,7 @@ export function parseNewsPageRequest(input:string|URL):NewsPageRequest {
 }
 /** Source continuation carries context only in the signed cursor, never a caller-supplied URL. */
 export function parseNewsSourcesRequest(input:string|URL):string|null {
- let url:URL;try{url=new URL(input instanceof URL?input.href:input,'https://www.dlkt.ee');}catch{throw new NewsPageError('NEWS_PAGE_QUERY_INVALID');}
+ let url:URL;try{url=new URL(input instanceof URL?input.href:input,'https://www.dlkt.info');}catch{throw new NewsPageError('NEWS_PAGE_QUERY_INVALID');}
  if(!url.searchParams.has('sources'))return null;
  const entries=[...url.searchParams],token=url.searchParams.get('sources');
  if(url.href.length>4096||url.hash||entries.length!==1||entries[0]?.[0]!=='sources'||token===null||token.length>2048||!TOKEN.test(token))throw new NewsPageError('NEWS_PAGE_QUERY_INVALID');

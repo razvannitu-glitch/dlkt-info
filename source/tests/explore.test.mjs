@@ -43,7 +43,7 @@ test('five catalog cities preserve category and remembered state while URL reope
     const previous=state;state=selectExploreCity(state,destination);
     assert.equal(state.category,'culture');assert.equal(state.countryCode,destination.countryCode);
     assert.notEqual(previous,state);assert.equal(Object.isFrozen(state),true);
-    const url=exploreUrl('https://www.dlkt.ee/?ref=shared&ref=second#card-123',state);
+    const url=exploreUrl('https://www.dlkt.info/?ref=shared&ref=second#card-123',state);
     assert.deepEqual(parseExploreState(url),state);
     assert.deepEqual(new URL(url).searchParams.getAll('ref'),['shared','second']);
     assert.equal(new URL(url).hash,'#card-123');
@@ -58,7 +58,7 @@ test('country and worldwide transitions clear city but retain category; exit ret
   assert.deepEqual(country,{active:true,cityId:null,countryCode:'FR',category:'science'});
   assert.deepEqual(selectExploreCountry(country,null),{active:true,cityId:null,countryCode:null,category:'science'});
   assert.equal(selectExploreCity(start,null).countryCode,'JP');
-  const base=new URL('https://www.dlkt.ee/path?ref=one&ref=two#existing');
+  const base=new URL('https://www.dlkt.info/path?ref=one&ref=two#existing');
   const original=base.href,active=exploreUrl(base,start);
   assert.equal(base.href,original,'URL argument is not mutated');
   assert.equal(exploreUrl(active,EMPTY_EXPLORE_STATE),original);
@@ -66,17 +66,17 @@ test('country and worldwide transitions clear city but retain category; exit ret
 });
 
 test('URL input is bounded to canonical IDs/categories and repeated values do not select an arbitrary first value',()=>{
-  const invalid=parseExploreState('https://www.dlkt.ee/?explore=1&city=1850147&city=2988507&country=jp&category=javascript:alert(1)');
+  const invalid=parseExploreState('https://www.dlkt.info/?explore=1&city=1850147&city=2988507&country=jp&category=javascript:alert(1)');
   assert.deepEqual(invalid,{active:true,cityId:null,countryCode:'JP',category:null});
   for(const cityId of ['0','-1','1e4','1234567890123','https://example.org','<script>']){
-    assert.equal(parseExploreState('https://www.dlkt.ee/?explore=1&city='+encodeURIComponent(cityId)).cityId,null);
+    assert.equal(parseExploreState('https://www.dlkt.info/?explore=1&city='+encodeURIComponent(cityId)).cityId,null);
   }
-  assert.equal(parseExploreState('https://www.dlkt.ee/?city=1850147').active,false);
-  assert.equal(parseExploreState('https://www.dlkt.ee/?explore=1&explore=0').active,false);
-  assert.equal(parseExploreState('https://www.dlkt.ee/?explore=1&country=%C3%9F').countryCode,null);
+  assert.equal(parseExploreState('https://www.dlkt.info/?city=1850147').active,false);
+  assert.equal(parseExploreState('https://www.dlkt.info/?explore=1&explore=0').active,false);
+  assert.equal(parseExploreState('https://www.dlkt.info/?explore=1&country=%C3%9F').countryCode,null);
   assert.throws(()=>selectExploreCountry(EMPTY_EXPLORE_STATE,'JAPAN'),/EXPLORE_STATE_INVALID/);
   assert.throws(()=>selectExploreCategory(EMPTY_EXPLORE_STATE,'unknown'),/EXPLORE_STATE_INVALID/);
-  assert.throws(()=>exploreUrl('https://www.dlkt.ee/',{...EMPTY_EXPLORE_STATE,cityId:'bad'}),/EXPLORE_STATE_INVALID/);
+  assert.throws(()=>exploreUrl('https://www.dlkt.info/',{...EMPTY_EXPLORE_STATE,cityId:'bad'}),/EXPLORE_STATE_INVALID/);
 });
 
 test('exploration evaluates the full eligible publication corpus without a thirty-card cap',()=>{

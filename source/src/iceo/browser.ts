@@ -15,6 +15,7 @@ import {countryEditionProfile} from './country-editions.js';
 import {commercialCardNode} from './commercial-browser.js';
 import {NEWS_CATEGORIES,newsCategoryLabel,isNewsCategoryId} from './news-taxonomy.js';
 import {NewsMasonry} from './news-masonry.js';
+import {ReaderCardMotion} from './card-motion.js';
 import {knowledgeCardNode,independentKnowledgeHeading} from './knowledge-browser.js';
 import {KNOWLEDGE_CARDS} from './knowledge-catalog.js';
 import {selectInlineKnowledge,isInlineKnowledgeCurrent,appendEligibleKnowledge,selectIndependentKnowledge,KnowledgeReadingOrder,readKnowledgeSeen,writeKnowledgeSeen,type InlineKnowledge} from './knowledge-stream.js';
@@ -46,6 +47,11 @@ import {pressReviewCitation} from './source-links.js';
 import {attachInsight,pruneInsights} from './insight-browser.js';
 import { selectReadingCards, savedReadingCards, type ReaderSettings, type ReadingCard } from './reader.js';
 import type { EvidenceCard, IceoSnapshot, SourceHealth, Topic } from './contracts.js';
+
+const readerCardMotion=new ReaderCardMotion(document.body);
+window.addEventListener('pagehide',event=>{
+ if(!event.persisted)readerCardMotion.disconnect();
+});
 
 const TOPICS = PUBLIC_TOPICS;
 const labels=TOPIC_LABELS;

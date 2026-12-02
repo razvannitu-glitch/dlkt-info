@@ -26,12 +26,12 @@ export async function handleAdmin(req:IncomingMessage,res:ServerResponse,deps:{e
  if(ids.size===0){send(res,404,renderUnavailable('Not found'));return;}
  if(req.method!=='GET'){res.setHeader('Allow','GET');send(res,405,renderUnavailable('Method not allowed'));return;}
  const host=(req.headers.host??'').toLowerCase();
- const allowed=new Set(['www.dlkt.ee','info.dlkt.ee']);
+ const allowed=new Set(['www.dlkt.info']);
  if(env.VERCEL_URL&&/^[a-z0-9.-]+\.vercel\.app$/u.test(env.VERCEL_URL))allowed.add(env.VERCEL_URL);
  if(!allowed.has(host)||req.headers['sec-fetch-site']==='cross-site'){send(res,403,renderUnavailable('Access denied'));return;}
  let range;
  try{
-  const u=new URL(req.url??'/admin','https://www.dlkt.ee');
+  const u=new URL(req.url??'/admin','https://www.dlkt.info');
   // Chat links may append this exact attribution. It is not an analytics input.
   // Never forward it to a provider, relax the range allowlist, or trust arbitrary parameters.
   const attribution=u.searchParams.getAll('utm_source');

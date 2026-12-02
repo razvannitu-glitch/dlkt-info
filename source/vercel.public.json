@@ -140,6 +140,61 @@
   ],
   "redirects": [
     {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "www\\.dlkt\\.ee"
+        }
+      ],
+      "destination": "https://www.dlkt.info/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "info\\.dlkt\\.ee"
+        }
+      ],
+      "destination": "https://www.dlkt.info/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "dlkt\\.ee"
+        }
+      ],
+      "destination": "https://www.dlkt.info/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "dlkt\\.info"
+        }
+      ],
+      "destination": "https://www.dlkt.info/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "dlkt-info\\.vercel\\.app"
+        }
+      ],
+      "destination": "https://www.dlkt.info/:path*",
+      "permanent": true
+    },
+    {
       "source": "/mat/:path*",
       "destination": "https://world.dlkt.ee/mat/:path*",
       "permanent": true

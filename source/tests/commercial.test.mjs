@@ -4,7 +4,7 @@ import {commercialAreaFromSearch,commercialRequestUrl,prepareCommercialRequest,v
 const brief={business:'Example business',city:'Torino',country:'Italia',offer:'Lunch menu EUR 12, weekdays only',destination:'https://example.com/offers/lunch?area=torino',validUntil:'2026-12-31'};
 test('commercial request preserves city and country for any valid area without claiming live inventory',()=>{
  for(const area of [{city:'Torino',country:'Italia'},{city:'Funafuti',country:'Tuvalu'},{city:'東京',country:'日本'}]){
-  const url=new URL(commercialRequestUrl(area,'ro'),'https://www.dlkt.ee');
+  const url=new URL(commercialRequestUrl(area,'ro'),'https://www.dlkt.info');
   assert.equal(url.pathname,'/organizations');assert.equal(url.hash,'#advertise');
   assert.deepEqual(commercialAreaFromSearch(url.search),area);assert.equal(url.searchParams.get('lang'),'ro');
  }

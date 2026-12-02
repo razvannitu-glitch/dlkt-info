@@ -10,7 +10,7 @@ console.log(JSON.stringify({artifactDirectory:artifacts.directory}));
 const base=process.env.ICEO_BASE??'http://127.0.0.1:3100';
 const report={base,checkedAt:new Date().toISOString(),environment:'controlled public snapshot and archive responses in a real browser',checks:[],errors:[],archiveRequests:[]};
 const check=(name,pass)=>{report.checks.push({name,passed:Boolean(pass)});assert.ok(pass,name);};
-const id='a'.repeat(24),revision='b'.repeat(64),path='/card/'+id+'?v='+revision,link='https://www.dlkt.ee'+path;
+const id='a'.repeat(24),revision='b'.repeat(64),path='/card/'+id+'?v='+revision,link='https://www.dlkt.info'+path;
 let scenario='pending',release;
 const held=new Promise(resolve=>{release=resolve;});
 function snapshot(){

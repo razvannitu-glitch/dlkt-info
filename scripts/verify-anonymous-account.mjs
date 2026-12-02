@@ -1,7 +1,7 @@
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
-export const ACCOUNT_ORIGIN='https://www.dlkt.ee';
+export const ACCOUNT_ORIGIN='https://www.dlkt.info';
 const MAX_BYTES=16_384;
 const TIMEOUT_MS=12_000;
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);

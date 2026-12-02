@@ -5,7 +5,7 @@ import {handleConnections} from '../.build/api/connections.js';
 
 const OWNER = '11111111-1111-4111-8111-111111111111';
 const SESSION = '22222222-2222-4222-8222-222222222222';
-const ORIGIN = 'https://info.dlkt.ee';
+const ORIGIN = 'https://www.dlkt.info';
 const NOW = '2026-11-20T12:00:00.000Z';
 const token = (claims = {}) => [Buffer.from(JSON.stringify({alg: 'HS256', typ: 'JWT'})).toString('base64url'), Buffer.from(JSON.stringify({sub: OWNER, role: 'authenticated', session_id: SESSION, ...claims})).toString('base64url'), 'fixtureSignatureNotReal0000'].join('.');
 const TOKEN = token();
@@ -19,7 +19,7 @@ const json = (value, status = 200) => new Response(JSON.stringify(value), {statu
 function request(method = 'GET', body, {headers = {}, url = '/api/connections', raw} = {}) {
   const req = Readable.from(raw !== undefined ? [Buffer.from(raw)] : body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
   req.method = method; req.url = url;
-  req.headers = {host: 'info.dlkt.ee', origin: ORIGIN, 'x-forwarded-proto': 'https', 'x-dlkt-info-request': 'connections-v1', 'content-type': 'application/json', cookie: `__Host-dlkt_info_at=${TOKEN}`, ...headers};
+  req.headers = {host: 'www.dlkt.info', origin: ORIGIN, 'x-forwarded-proto': 'https', 'x-dlkt-info-request': 'connections-v1', 'content-type': 'application/json', cookie: `__Host-dlkt_info_at=${TOKEN}`, ...headers};
   return req;
 }
 function response() { return {statusCode: 0, headers: {}, body: null,

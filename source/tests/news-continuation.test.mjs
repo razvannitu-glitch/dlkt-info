@@ -45,7 +45,7 @@ test('receiver-sensitive browser fetch is called without binding the news contro
  assert.equal(model.view().error,null);assert.equal(model.view().items.length,40);
  assert.deepEqual(model.view().items.slice(0,20),prefix);
  assert.equal(requests.length,2);assert.deepEqual(receivers,[undefined,undefined]);
- assert.equal(new URL(requests[1].url,'https://www.dlkt.ee').searchParams.get('cursor'),cursor(20));
+ assert.equal(new URL(requests[1].url,'https://www.dlkt.info').searchParams.get('cursor'),cursor(20));
  assert.equal(requests.every(request=>request.init.method==='GET'&&request.init.credentials==='omit'),true);
  assert.deepEqual(requests.map(request=>request.init.cache),['default','no-store']);
 });
@@ -57,8 +57,8 @@ test('three server pages preserve the exact prefix and fetch continuation only o
  await model.next();assert.deepEqual(model.view().items.slice(0,20),first);
  await model.next();assert.equal(model.view().items.length,60);assert.equal(model.view().error,null);
  assert.deepEqual(continuationItems(model.view().items,now).map(v=>v.key),model.view().items.map(v=>v.key));
- assert.equal(new URL(requests[1].url,'https://www.dlkt.ee').searchParams.get('cursor'),cursor(20));
- assert.equal(new URL(requests[1].url,'https://www.dlkt.ee').searchParams.get('lang'),'en');
+ assert.equal(new URL(requests[1].url,'https://www.dlkt.info').searchParams.get('cursor'),cursor(20));
+ assert.equal(new URL(requests[1].url,'https://www.dlkt.info').searchParams.get('lang'),'en');
  assert.equal(requests.every(r=>r.init.credentials==='omit'),true);
  await model.next();assert.equal(requests.length,3);
 });
@@ -115,7 +115,7 @@ test('oversized and private-field responses are rejected before any card is rend
 test('a country change starts a new edition and cannot reuse country coverage or a previous cursor',async()=>{
  const london=findCity('2643743'),torino=findCity('3165524');assert.ok(london);assert.ok(torino);
  const requests=[];const model=new NewsContinuation(async url=>{
-  requests.push(new URL(url,'https://www.dlkt.ee'));
+  requests.push(new URL(url,'https://www.dlkt.info'));
   const city=requests.at(-1).searchParams.get('city');
   return response(page(0,20,{cityId:city,countryCode:city===london.id?'GB':'IT',coverage:{national:city===london.id?20:0,local:0,international:city===london.id?0:20}}));
  },()=>now);
@@ -145,15 +145,15 @@ test('country and full-edition coverage are immutable across continuation pages'
 test('Today and Recent are separate contexts; changing period cancels the old request and resets the cursor',async()=>{
  const jobs=[];const model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url,signal:init.signal,resolve})),()=>now);
  const today={...context,period:'today'},day=newsDayWindow(now);
- const pending=model.start(today);assert.equal(new URL(jobs[0].url,'https://www.dlkt.ee').searchParams.get('period'),'today');
+ const pending=model.start(today);assert.equal(new URL(jobs[0].url,'https://www.dlkt.info').searchParams.get('period'),'today');
  const changed=model.start({...context,period:'recent'});assert.equal(jobs[0].signal.aborted,true);
- assert.equal(new URL(jobs[1].url,'https://www.dlkt.ee').searchParams.has('cursor'),false);
+ assert.equal(new URL(jobs[1].url,'https://www.dlkt.info').searchParams.has('cursor'),false);
  jobs[1].resolve(response(page(0,40)));await changed;
  jobs[0].resolve(response(page(0,20,{period:'today',day})));await pending;
  assert.equal(model.view().page.period,'recent');assert.equal(model.view().items.length,20);
- const next=model.next();assert.equal(new URL(jobs[2].url,'https://www.dlkt.ee').searchParams.get('cursor'),cursor(20));
+ const next=model.next();assert.equal(new URL(jobs[2].url,'https://www.dlkt.info').searchParams.get('cursor'),cursor(20));
  jobs[2].resolve(response(page(20,40)));await next;assert.equal(model.view().items.length,40);
- const reset=model.start(today);assert.equal(new URL(jobs[3].url,'https://www.dlkt.ee').searchParams.has('cursor'),false);
+ const reset=model.start(today);assert.equal(new URL(jobs[3].url,'https://www.dlkt.info').searchParams.has('cursor'),false);
  jobs[3].resolve(response(page(0,20,{period:'today',day})));await reset;
  assert.equal(model.view().error,null);assert.equal(model.view().page.period,'today');assert.equal(model.view().items.length,20);
 });
@@ -232,7 +232,7 @@ test('header and footer updates keep the reading prefix while adopting a fresh c
   assert.equal(requests.length,3,trigger);assert.equal(model.view().loading,true);assert.deepEqual(model.view().items,before);
   assert.equal(actions.checks().sourceChecks,trigger==='expired footer'?0:1);assert.equal(actions.checks().localChecks,trigger==='expired footer'?0:1);
   if(trigger!=='expired footer')assert.equal(actions.checks().accepted[0],true);
-  const query=new URL(requests[2].url,'https://www.dlkt.ee').searchParams;
+  const query=new URL(requests[2].url,'https://www.dlkt.info').searchParams;
   assert.equal(query.has('cursor'),false);assert.equal(query.get('lang'),selected.language);
   assert.equal(query.get('city'),city.id);assert.equal(query.get('category'),'all');assert.equal(query.get('period'),'recent');
   assert.equal(requests[2].init.credentials,'omit');assert.equal(requests[2].init.cache,'no-store');
@@ -243,7 +243,7 @@ test('header and footer updates keep the reading prefix while adopting a fresh c
 });
 
 test('source scope changes cancel pending requests and cannot reuse a previous cursor or late page',async()=>{
- const jobs=[],model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url:new URL(url,'https://www.dlkt.ee'),signal:init.signal,resolve})),()=>now);
+ const jobs=[],model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url:new URL(url,'https://www.dlkt.info'),signal:init.signal,resolve})),()=>now);
  const first=model.start({...context,sourceScope:'all'});
  assert.equal(jobs[0].url.searchParams.get('sourceScope'),'all');
  const selected=model.start({...context,sourceScope:'edition'});
@@ -270,14 +270,14 @@ test('scope defaults are edition-compatible and explicit all never accepts an ed
   await append.start({...context,sourceScope});const prefix=[...append.view().items];assert.equal(append.view().error,null);
   await append.next();assert.equal(append.view().error,'invalid');assert.deepEqual(append.view().items,prefix);
  }
- const queries=[],legacy=new NewsContinuation(async url=>{queries.push(new URL(url,'https://www.dlkt.ee'));return response(page(0,20));},()=>now);
+ const queries=[],legacy=new NewsContinuation(async url=>{queries.push(new URL(url,'https://www.dlkt.info'));return response(page(0,20));},()=>now);
  await legacy.start(context);assert.equal(legacy.view().error,null);assert.equal(queries[0].searchParams.get('sourceScope'),'edition');
  await legacy.start({...context,sourceScope:'edition'});assert.equal(queries.length,1,'missing scope and explicit edition share the compatible context');
 });
 
 test('category changes and explicit refresh preserve all scope while resetting their page identity',async()=>{
  const queries=[],model=new NewsContinuation(async url=>{
-  const query=new URL(url,'https://www.dlkt.ee').searchParams;queries.push(query);
+  const query=new URL(url,'https://www.dlkt.info').searchParams;queries.push(query);
   return response(page(0,20,{sourceScope:query.get('sourceScope'),filter:query.get('category'),epoch:String(100+queries.length)}));
  },()=>now);
  const selected={...context,sourceScope:'all'};

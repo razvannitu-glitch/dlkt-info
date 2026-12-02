@@ -108,7 +108,7 @@ async function harness(t){
  const dialogs=new Set(['glance-customize','glance-detail','glance-list']),ids=new Map(names.map(id=>{const node=new ElementFixture(dialogs.has(id)?'dialog':'div');node.id=id;doc.body.append(node);return[id,node];}));
  doc.getElementById=id=>ids.get(id)??null;doc.createTextNode=value=>new TextFixture(value);doc.createElement=tag=>new ElementFixture(tag);doc.createElementNS=(_namespace,tag)=>new ElementFixture(tag);
  doc.querySelectorAll=selector=>doc.body.querySelectorAll(selector);doc.querySelector=selector=>doc.querySelectorAll(selector)[0]??null;
- const win=new EventTarget();win.location=new URL('https://www.dlkt.ee/?lang=ro');
+ const win=new EventTarget();win.location=new URL('https://www.dlkt.info/?lang=ro');
  const requests=[],writes=[];
  const fx=freeze({checkedAt,date:'2026-11-20',previousDate:'2026-11-19',rates:{USD:1.1,RON:5.2},previousRates:{USD:1.09,RON:5.19}});
  const publicSnapshot=freeze({version:GLANCE_VERSION,generatedAt:checkedAt,forex:fx,publications:officialPublications()});
@@ -148,7 +148,7 @@ test('static context retains language-bound source links without repeating news 
  assert.equal(h.ids.get('glance-detail').open,true);assert.equal(value('glance-detail-title'),'Vremea in Bucuresti');assert.ok(!value('glance-detail-body').includes(originalTitle));
  h.language('en');await tick();
  assert.equal(value('glance-detail-title'),'Weather in Bucharest');
- assert.equal(h.ids.get('glance-detail').open,true);assert.equal(value('glance-weather-value'),weather);assert.equal(value('glance-forex-value'),currency);
+ assert.equal(h.ids.get('glance-detail').open,true);assert.equal(value('glance-weather-value'),weather);assert.equal(value('glance-forex-value'),'1 EUR = 5.2\u00a0RON','only the number presentation changes with locale');assert.equal(currency,'1 EUR = 5,2\u00a0RON');
  assert.ok(!value('glance-detail-body').includes(originalTitle));assert.ok(!value('glance-news-sources').includes(originalTitle),'English does not expose Romanian news in its context links');
  assert.equal(h.ids.get('glance-ribbon').hidden,true);assert.equal(h.ids.get('glance-ticker-track').children.length,0);
  h.language('ro');await tick();
@@ -194,7 +194,7 @@ test('negative forecast and currency stay grouped while language changes only th
  assert.equal(h.ids.get('glance-weather-value').textContent,'−4,8\u00a0°C … −3,8\u00a0°C');
  assert.equal(weather.querySelector('.glance-range-end').textContent,' … −3,8\u00a0°C');
  assert.equal(forex.querySelector('.glance-currency').textContent,'5,2\u00a0RON');
- assert.match(weather.getAttribute('aria-label'),/^Vreme −4,8\u00a0°C … −3,8\u00a0°C · Forecast/u);
+ assert.match(weather.getAttribute('aria-label'),/^Vreme −4,8\u00a0°C … −3,8\u00a0°C · Prognoza/u);
  assert.equal(h.ids.get('glance-date').textContent,'Duminică, 22 noiembrie 2026');
  weather.focus();weather.click();
  assert.equal(h.ids.get('glance-detail').open,true);
@@ -212,4 +212,40 @@ test('negative forecast and currency stay grouped while language changes only th
  assert.equal(h.ids.get('glance-date').dateTime,'2026-11-22');
  assert.equal(h.requests.length,1,'locale changes never renew weather or forex evidence');
  assert.deepEqual(h.writes,[]);assert.equal(JSON.stringify(local),before);
+});
+
+test('city context keeps dated ECB provenance, actual timezone and explicit location precision',async t=>{
+ const h=await harness(t);h.selectLocal(localFixture());
+ const root=h.ids.get('today-glance'),calendar=h.ids.get('glance-date'),forex=h.ids.get('glance-forex-quick');
+ assert.equal(root.dataset.locationBasis,'estimated-city');assert.match(h.ids.get('glance-zone').textContent,/aproximativ/u);
+ const ny={id:'5128581',name:'New York',countryCode:'US',country:'United States',region:'New York',lat:40.71427,lon:-74.00597,timezone:'America/New_York'};
+ h.doc.body.dataset.entryView='daily';
+ h.doc.dispatchEvent(new CustomEventFixture('dlkt:local-snapshot',{detail:{city:ny,snapshot:null,origin:'daily'}}));
+ assert.equal(root.dataset.locationBasis,'selected-city','a new saved briefing city does not inherit the previous approximate-IP marker');
+ assert.equal(calendar.dataset.timezone,'America/New_York');assert.doesNotMatch(h.ids.get('glance-zone').textContent,/aproximativ/u);
+ assert.equal(h.ids.get('glance-city-label').textContent,'New York');
+ assert.equal(forex.querySelector('.glance-currency').textContent,'1,1\u00a0USD');
+ h.language('en');await tick();
+ assert.match(h.ids.get('glance-forex-note').textContent,/Nov 20, 2026/u,'ECB calendar date does not shift to Nov 19 in New York');
+ forex.click();
+ assert.match(h.ids.get('glance-detail-body').textContent,/Reference date Nov 20, 2026/u);
+ assert.equal(calendar.dataset.timezone,'America/New_York','changing reading language does not choose another timezone');
+ assert.equal(forex.querySelector('.glance-currency').textContent,'1.1\u00a0USD');
+ assert.equal(h.requests.length,1);assert.deepEqual(h.writes,[]);
+});
+
+test('unsupported and unresolved cities never masquerade as an automatic USD preference',async t=>{
+ const h=await harness(t),forex=h.ids.get('glance-forex-quick');
+ assert.equal(forex.hidden,true,'no city means no inferred local quote');
+ assert.equal(h.ids.get('today-glance').dataset.locationBasis,'unresolved');
+ const unsupported={id:'3369157',name:'Cape Town',countryCode:'ZA',country:'South Africa',region:'Western Cape',lat:-33.92584,lon:18.42322,timezone:'Africa/Johannesburg'};
+ h.doc.dispatchEvent(new CustomEventFixture('dlkt:city-selected',{detail:{city:unsupported,restored:false,estimated:false}}));
+ h.doc.dispatchEvent(new CustomEventFixture('dlkt:local-snapshot',{detail:{city:unsupported,snapshot:null}}));
+ assert.equal(forex.hidden,false,'a selected unsupported local currency has an explicit explanation');
+ assert.match(forex.textContent,/Curs local indisponibil/u);assert.equal(forex.querySelector('.glance-currency'),null);
+ forex.click();assert.match(h.ids.get('glance-detail-body').textContent,/Nu exista un curs conectat pentru moneda locala/u);
+ h.ids.get('glance-detail').close();h.ids.get('glance-customize-open').click();
+ h.ids.get('glance-currency').value='USD';h.ids.get('glance-preferences').dispatchEvent(new Event('submit',{cancelable:true}));
+ assert.equal(forex.querySelector('.glance-currency').textContent,'1,1\u00a0USD','an explicit currency preference remains available in any location');
+ assert.equal(h.writes.length,1);assert.equal(h.requests.length,1);
 });

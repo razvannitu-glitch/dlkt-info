@@ -14,7 +14,7 @@ test('all legal documents ship the exact shared renderer with a unique reading s
 test('footer and document links resolve to shipped pages and actual section anchors',()=>{
  const pages=new Map(LEGAL_DOCUMENTS.map(d=>['/'+d.slug,renderLegalDocument(d)]));pages.set('/',readFileSync('public/iceo.html','utf8'));pages.set('/organizations',readFileSync('public/organizations.html','utf8'));pages.set('/wallet',readFileSync('public/wallet.html','utf8'));pages.set('/account',readFileSync('public/account.html','utf8'));
  const routes=JSON.parse(readFileSync('vercel.public.json','utf8')).rewrites;for(const name of ['organizations','wallet','account'])assert.equal(routes.find(r=>r.source==='/'+name)?.destination,'/'+name+'.html');
- for(const [path,html] of pages){for(const a of elements(html).filter(n=>n.name==='a')){const href=a.attribs.href??'';if(!href.startsWith('/')&&!href.startsWith('#'))continue;const url=new URL(href,'https://www.dlkt.ee'+path);assert.ok(pages.has(url.pathname),`${path}: ${href}`);if(url.hash)assert.ok(elements(pages.get(url.pathname)).some(n=>n.attribs.id===decodeURIComponent(url.hash.slice(1))),`${path}: ${href}`);}}
+ for(const [path,html] of pages){for(const a of elements(html).filter(n=>n.name==='a')){const href=a.attribs.href??'';if(!href.startsWith('/')&&!href.startsWith('#'))continue;const url=new URL(href,'https://www.dlkt.info'+path);assert.ok(pages.has(url.pathname),`${path}: ${href}`);if(url.hash)assert.ok(elements(pages.get(url.pathname)).some(n=>n.attribs.id===decodeURIComponent(url.hash.slice(1))),`${path}: ${href}`);}}
 });
 test('legal clean URLs are explicitly routed and shared across homepage, account and card errors',()=>{
  const config=JSON.parse(readFileSync('vercel.public.json','utf8'));for(const d of LEGAL_DOCUMENTS)assert.equal(config.rewrites.find(r=>r.source==='/'+d.slug)?.destination,'/'+d.slug+'.html');
@@ -110,7 +110,7 @@ test('the compact footer preserves accessible operator and legal information wit
  for(const route of ['company','terms','privacy','cookies','disclaimer','sources'])assert.ok(footer.includes('href="/'+route+'"'));
  const doc=slug=>renderLegalDocument(LEGAL_DOCUMENTS.find(value=>value.slug===slug));
  assert.match(doc('company'),/17335744/u);assert.match(doc('company'),/Sepapaja tn 6/u);
- assert.match(doc('terms'),/platform at www\.dlkt\.ee/u);
+ assert.match(doc('terms'),/platform at www\.dlkt\.info/u);
  for(const value of LEGAL_DOCUMENTS)assert.doesNotMatch(renderLegalDocument(value),/info\.dlkt\.ee|world\.dlkt\.ee|DLKT World/u);
 });
 test('country, account, subscription and analytics notices describe the enabled release',()=>{

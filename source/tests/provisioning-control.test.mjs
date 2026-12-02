@@ -78,7 +78,7 @@ function apiRequest({ method = 'GET', marker, body = null, cookie } = {}) {
   const request = Readable.from(body === null ? [] : [JSON.stringify(body)]);
   request.method = method;
   request.headers = {
-    origin: 'https://preview.example', host: 'preview.example', 'x-forwarded-host': 'preview.example',
+    origin: 'https://www.dlkt.info', host: 'www.dlkt.info', 'x-forwarded-host': 'www.dlkt.info',
     'x-forwarded-proto': 'https', 'x-dlkt-info-request': marker, 'content-type': 'application/json',
     'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty',
     ...(cookie ? { cookie } : {}),

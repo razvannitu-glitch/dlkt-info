@@ -4,7 +4,7 @@ import {existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync}
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
-const ORIGIN = 'https://www.dlkt.ee';
+const ORIGIN = 'https://www.dlkt.info';
 const HOST = '127.0.0.1';
 const MAX_WAIT_MS = 18_000;
 const VIEWPORTS = Object.freeze([

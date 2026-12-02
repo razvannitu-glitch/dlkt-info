@@ -2621,8 +2621,8 @@ async function run(){
    assert.ok(dualGlance.documentWidth<=f.width+2,'dual utilities do not overflow the document at '+f.width+'px');
    assertReaderPresentation(dualGlance.presentation,f.width,{balanced:true,romanian:true,forex:true});
    assert.ok(dualGlance.pendingLabel);assertReaderPresentation(dualGlance.pendingLabel,f.width,{balanced:true,romanian:true,forex:true});
-   const maxGlanceHeight=f.width<=379?174:f.width<=760?124:f.width<=900?118:64;
-   assert.ok(news.layout.glance.height<=maxGlanceHeight,'compact single-signal glance height at '+f.width+'px: '+news.layout.glance.height);
+   const maxGlanceHeight=f.width<=760?174:f.width<=900?118:64;
+   assert.ok(news.layout.glance.height<=maxGlanceHeight,'declared local context strip height at '+f.width+'px: '+news.layout.glance.height);
    await emitVisualPreview(cdp,'top',f.width);
    writeFileSync(join(outputDir,'measured-'+f.width+'.json'),JSON.stringify(news,null,2)+'\n',{mode:0o600});
    try{assertReaderGeometry(news,f,fixture);assertReadingLayout(news,f,fixture);if(f.width===440)assertReadingDetails(news,f,{requireFallback:true});}catch(error){

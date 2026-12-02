@@ -20,7 +20,7 @@ export function connectionOrigin(environment: Environment, servedHost: string): 
   if (!configured) return null;
   try {
     const url = new URL(configured);
-    const allowed = new Set(['www.dlkt.ee', 'info.dlkt.ee']);
+    const allowed = new Set(['www.dlkt.info']);
     if (environment.VERCEL_URL && /^[a-z0-9.-]+\.vercel\.app$/u.test(environment.VERCEL_URL)) allowed.add(environment.VERCEL_URL);
     if (url.protocol !== 'https:' || url.origin !== configured || !allowed.has(url.hostname) || url.hostname !== servedHost || url.username || url.password || url.port || url.search || url.hash) return null;
     return url.origin;

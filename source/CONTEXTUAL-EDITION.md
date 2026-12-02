@@ -1,6 +1,6 @@
 # DLKT INFO — reading language and contextual selection
 
-The official platform and production URL is https://www.dlkt.ee/. Internal project names do not define additional public platforms.
+The official platform and production URL is https://www.dlkt.info/. Internal project names do not define additional public platforms.
 
 ## Language selection
 
@@ -34,4 +34,4 @@ Conservative grouping retains matching publisher wording, declared geographic co
 
 ## Preservation and release
 
-The approved North Ledger palette, six card surfaces, uniform photo geometry, hover contrast, ticker motion, Kate identity and existing account/provider gates are unchanged. This document describes intended behavior. Exact-commit tests, generated-asset integrity, production promotion and checks on https://www.dlkt.ee/ provide release evidence; this document alone does not certify success.
+The approved North Ledger palette, six card surfaces, uniform photo geometry, hover contrast, ticker motion, Kate identity and existing account/provider gates are unchanged. This document describes intended behavior. Exact-commit tests, generated-asset integrity, production promotion and checks on https://www.dlkt.info/ provide release evidence; this document alone does not certify success.

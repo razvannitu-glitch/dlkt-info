@@ -52,8 +52,8 @@ const READY_PROVISIONING = Object.freeze({
 function request({
   method = 'GET',
   body = null,
-  origin = 'https://preview.example',
-  host = 'preview.example',
+  origin = 'https://www.dlkt.info',
+  host = 'www.dlkt.info',
   marker = 'identity-v1',
   contentType = 'application/json',
   cookie,
@@ -142,7 +142,7 @@ test('request-code normalizes input and sends only bounded public metadata', asy
   });
   assert.equal(res.value.statusCode, 202);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, `${URL}/auth/v1/otp?redirect_to=${encodeURIComponent('https://www.dlkt.ee/account?lang=en')}`);
+  assert.equal(calls[0].url, `${URL}/auth/v1/otp?redirect_to=${encodeURIComponent('https://www.dlkt.info/account?lang=en')}`);
   assert.equal(calls[0].init.headers.apikey, KEY);
   assert.deepEqual(calls[0].body, {
     email: 'person@example.com',
@@ -288,10 +288,10 @@ test('authentication email redirects cover the full locale catalog on one fixed 
  const regional=[['en-GB','en'],['ro-RO','ro'],['fr-CA','fr'],['es-MX','es'],['pt-BR','pt'],['de-AT','de'],['it-CH','it'],['nl-BE','nl'],['pl-PL','pl'],['tr-TR','tr'],['ru-RU','ru'],['uk-UA','uk'],['ar-MA','ar'],['he-IL','he'],['fa-IR','fa'],['ur-PK','ur'],['hi-IN','hi'],['bn-BD','bn'],['zh-Hans-CN','zh-Hans'],['zh-Hant-TW','zh-Hant'],['ja-JP','ja'],['ko-KR','ko'],['id-ID','id'],['ms-MY','ms'],['vi-VN','vi'],['th-TH','th'],['sw-KE','sw'],['ta-LK','ta'],['te-IN','te'],['fil-PH','fil']];
  assert.deepEqual(new Set(regional.map(([,expected])=>expected)),codes);
  const cases=[...LOCALES.map(({code})=>[code,code]),...regional,['zh','zh-Hans'],['zh-CN','zh-Hans'],['zh-SG','zh-Hans'],['zh-TW','zh-Hant'],['zh-HK','zh-Hant'],['zh-MO','zh-Hant'],['iw-IL','he'],['in-ID','id'],['tl-PH','fil'],['UR','ur'],['RO-ro','ro'],['EN-gb','en'],['de-DE-u-ca-gregory','de'],['sr-Latn-RS','en'],['','en'],[' ro ','en'],['not_a_locale','en']];
- for(const [input,expected]of cases)assert.equal(authenticationEmailRedirect(input),'https://www.dlkt.ee/account?lang='+expected,input);
+ for(const [input,expected]of cases)assert.equal(authenticationEmailRedirect(input),'https://www.dlkt.info/account?lang='+expected,input);
  for(const input of ['https://attacker.example/account?lang=ro','//attacker.example','ro&redirect_to=https://attacker.example','ro%26lang%3Den','ro\r\nX-Test: injected','en#https://attacker.example']){
   const destination=new globalThis.URL(authenticationEmailRedirect(input));
-  assert.equal(destination.origin,'https://www.dlkt.ee',input);assert.equal(destination.pathname,'/account',input);
+  assert.equal(destination.origin,'https://www.dlkt.info',input);assert.equal(destination.pathname,'/account',input);
   assert.equal(destination.username,'',input);assert.equal(destination.password,'',input);assert.equal(destination.hash,'',input);
   assert.deepEqual([...destination.searchParams.keys()],['lang'],input);assert.ok(codes.has(destination.searchParams.get('lang')),input);
  }
@@ -306,7 +306,7 @@ test('request-code transports the current canonical locale without changing the 
    fetch:async(url,init)=>{calls.push({url,init,body:JSON.parse(String(init.body))});return json({});}
   });
   assert.equal(res.value.statusCode,202,code);assert.equal(calls.length,1,code);
-  const expectedDestination='https://www.dlkt.ee/account?lang='+code;
+  const expectedDestination='https://www.dlkt.info/account?lang='+code;
   assert.equal(calls[0].url,URL+'/auth/v1/otp?redirect_to='+encodeURIComponent(expectedDestination),code);
   const outgoing=new globalThis.URL(String(calls[0].url));assert.equal(outgoing.origin,URL,code);assert.equal(outgoing.pathname,'/auth/v1/otp',code);
   assert.deepEqual([...outgoing.searchParams.keys()],['redirect_to'],code);assert.equal(outgoing.searchParams.get('redirect_to'),expectedDestination,code);
@@ -323,7 +323,7 @@ test('malformed locale metadata uses the existing safe English fallback and cann
    environment:READY_ENV,provisioning:READY_PROVISIONING,fetch:async(url,init)=>{calls.push({url,body:JSON.parse(String(init.body))});return json({});}
   });
   assert.equal(res.value.statusCode,202,JSON.stringify(locale));assert.equal(calls.length,1);
-  assert.equal(calls[0].url,URL+'/auth/v1/otp?redirect_to='+encodeURIComponent('https://www.dlkt.ee/account?lang=en'));
+  assert.equal(calls[0].url,URL+'/auth/v1/otp?redirect_to='+encodeURIComponent('https://www.dlkt.info/account?lang=en'));
   assert.deepEqual(calls[0].body,{email:'person@example.com',create_user:true,data:{locale:'en',timezone:'UTC'}});
  }
 });
@@ -336,13 +336,13 @@ test('identity metadata retains script and regional BCP47 variants before the al
 
 test('identity origin follows received Host and ignores spoofed forwarded-host claims', async () => {
   const { handleIdentityRequest } = await import('../.build/api/auth.js');
-  const bad = request({ method:'GET', host:'www.dlkt.ee', origin:'https://attacker.example' });
+  const bad = request({ method:'GET', host:'www.dlkt.info', origin:'https://attacker.example' });
   bad.headers['x-forwarded-host'] = 'attacker.example';
   const denied = response();
   await handleIdentityRequest(bad, denied.value, { environment:{}, fetch:async()=>{throw Error('unexpected upstream request');} });
   assert.equal(denied.value.statusCode,403);
   assert.deepEqual(denied.json(),{error:'INVALID_REQUEST_ORIGIN'});
-  const good = request({ method:'GET', host:'www.dlkt.ee', origin:'https://www.dlkt.ee' });
+  const good = request({ method:'GET', host:'www.dlkt.info', origin:'https://www.dlkt.info' });
   good.headers['x-forwarded-host'] = 'attacker.example';
   const accepted = response();
   await handleIdentityRequest(good, accepted.value, { environment:{}, fetch:async()=>{throw Error('unexpected upstream request');} });
@@ -352,7 +352,7 @@ test('identity origin follows received Host and ignores spoofed forwarded-host c
 
 test('identity origin rejects non-origin URLs even when their host matches', async () => {
   const { handleIdentityRequest } = await import('../.build/api/auth.js');
-  for(const origin of ['https://preview.example/path','https://preview.example/?foo=1','https://user@preview.example/','https://preview.example/#frag','https://attacker.example']){
+  for(const origin of ['https://www.dlkt.info/path','https://www.dlkt.info/?foo=1','https://user@www.dlkt.info/','https://www.dlkt.info/#frag','https://attacker.example']){
     const denied = response();
     await handleIdentityRequest(request({method:'GET',origin}),denied.value,{environment:{},fetch:async()=>{throw Error('unexpected upstream request');}});
     assert.equal(denied.value.statusCode,403,origin);

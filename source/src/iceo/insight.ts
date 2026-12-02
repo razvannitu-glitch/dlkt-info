@@ -105,7 +105,7 @@ export class InsightService {
       }
       const host=new URL(url).hostname;
       if(this.clock()<(this.nextHostAttempt.get(host)??0))throw new Error('SOURCE_BACKOFF');
-      const headers:Record<string,string>={Accept:card.kind==='software-release'?'application/vnd.github+json':'text/html','User-Agent':'DLKT-Info-ICEO/0.9.2 (+https://www.dlkt.ee)'};
+      const headers:Record<string,string>={Accept:card.kind==='software-release'?'application/vnd.github+json':'text/html','User-Agent':'DLKT-Info-ICEO/0.9.2 (+https://www.dlkt.info)'};
       if(card.kind==='software-release')headers['X-GitHub-Api-Version']='2022-11-28';
       const r=await this.fetcher(url,{method:'GET',headers,credentials:'omit',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(8000)});
       if(r.status!==200){const delay=sourceRetryDelay(r.headers,this.clock());if(delay!==null)this.nextHostAttempt.set(host,this.clock()+Math.max(60,delay)*1000);await r.body?.cancel();throw new Error(r.status>=300&&r.status<400?'SOURCE_REDIRECT_REJECTED':`SOURCE_HTTP_${r.status}`);}

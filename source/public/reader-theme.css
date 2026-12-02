@@ -399,7 +399,7 @@ body[data-entry-view=start] .reader-shell{padding-top:20px}
 .site-header #reader-theme-toggle{flex:0 0 44px;width:44px;min-width:44px;min-height:44px;margin:0;border-radius:10px}
 .site-footer{max-width:var(--reader-frame);padding-inline:var(--reader-gutter);border-top-color:var(--reader-hairline)}
 
-/* Verified city context has two compact rows on phones; preferences live in Menu. */
+/* Selected city, local calendar and source-backed utilities form one readable context panel. */
 #today-glance{border-bottom:1px solid var(--reader-hairline)}
 #today-glance .glance-shell{max-width:var(--reader-frame);padding:4px var(--reader-gutter)}
 #today-glance .glance-heading{display:grid;grid-template-columns:fit-content(180px) minmax(0,1fr) fit-content(360px);grid-template-areas:'date city utilities';align-items:center;gap:4px 16px}
@@ -413,6 +413,7 @@ body[data-entry-view=start] .reader-shell{padding-top:20px}
 #today-glance .glance-utilities{grid-area:utilities;display:flex;align-items:stretch;gap:8px;min-width:0;overflow:visible}
 #today-glance .glance-utilities .text-button{flex:1 1 auto;min-width:44px;max-width:none;min-height:44px;margin:0;padding:7px 10px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--reader-ink);font-size:12px;font-weight:600;line-height:1.35;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 #today-glance .glance-weather-label{display:block}
+#today-glance :is(.glance-forex-label,.glance-utility-meta){display:none}
 #today-glance :is(.glance-temperature,.glance-range-end,.glance-currency){display:inline-block;white-space:nowrap;overflow-wrap:normal;word-break:normal;unicode-bidi:isolate}
 #today-glance .glance-utilities:not(:has(>button:not([hidden]))){display:none}
 
@@ -551,15 +552,21 @@ html:has(#reader-primary-nav){scroll-padding-block-end:calc(var(--reader-nav-spa
  .site-header #reader-primary-nav{position:fixed;inset-inline:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;gap:0;width:100%;min-height:var(--reader-nav-height);box-sizing:border-box;margin:0;padding:6px max(6px,env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));border-top:1px solid var(--reader-hairline);background:var(--reader-story-paper);box-shadow:0 -4px 24px #142D440C}
  .site-header #reader-primary-nav .text-button{flex-direction:column;gap:4px;width:100%;min-height:56px;padding:7px 8px;border-radius:12px;font-size:11px;line-height:1.25;letter-spacing:0}
  .site-header #reader-primary-nav svg{width:21px;height:21px;flex-basis:21px}
- #today-glance .glance-shell{padding:4px var(--reader-gutter)}
- #today-glance .glance-heading{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);grid-template-areas:'date city' 'utilities utilities';gap:0 12px}
- #today-glance .glance-utilities{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #today-glance .glance-shell{padding:8px var(--reader-gutter) 12px}
+ #today-glance .glance-heading{grid-template-columns:minmax(0,1fr);grid-template-areas:'city' 'date' 'utilities';align-items:start;gap:0}
+ #today-glance .glance-location{width:100%}
+ #today-glance #glance-city{width:100%;min-height:44px;justify-content:flex-start;align-items:center;gap:9px;padding:4px 0}
+ #today-glance #glance-city .glance-city-copy{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 9px}
+ #today-glance #glance-city-label{font-size:15px;line-height:1.35;letter-spacing:-.02em}
+ #today-glance .glance-zone{margin:0;font-size:12px;line-height:1.4;color:var(--reader-quiet-ink)}
+ #today-glance .glance-calendar time{font-size:12px;line-height:1.5;overflow-wrap:normal}
+ #today-glance .glance-utilities{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5em),1fr));align-items:stretch;gap:10px;margin-top:8px}
  #today-glance .glance-utilities:has(>button[hidden]){grid-template-columns:minmax(0,1fr)}
- #today-glance .glance-utilities .text-button{width:100%;padding:6px 8px;border-radius:8px;border:0;text-align:start;font-size:11px}
- #today-glance .glance-utilities .text-button:not([hidden]):first-child{padding-inline-start:0}
- #today-glance .glance-utilities .text-button:not([hidden]):last-child{text-align:end;padding-inline-end:0}
- #today-glance .glance-calendar time{font-size:11px;line-height:1.4}
- #today-glance #glance-city{width:100%;justify-content:flex-start;padding:4px 8px}
+ #today-glance .glance-utilities .text-button{box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:3px;width:100%;min-height:72px;margin:0;padding:8px;border:1px solid var(--reader-hairline);border-radius:12px;background:var(--reader-surface);text-align:start;font-size:13px;font-weight:600;line-height:1.4}
+ #today-glance :is(.glance-weather-label,.glance-forex-label){display:block;font-size:11px;font-weight:500;line-height:1.4;color:var(--reader-quiet-ink)}
+ #today-glance .glance-utility-value{display:block;max-width:100%;font-size:13px;font-weight:700;line-height:1.45}
+ #today-glance .glance-utility-meta{display:block;max-width:100%;margin-top:auto;padding-top:2px;font-size:10px;font-weight:400;line-height:1.45;color:var(--reader-quiet-ink);overflow-wrap:anywhere}
+ #today-glance .glance-utilities .text-button:is(:focus-visible,:hover) :is(.glance-weather-label,.glance-forex-label,.glance-utility-meta){color:inherit}
  body[data-entry-view=start] .reader-shell{padding-top:14px}
  #discovery .discovery-heading h1{font-size:27px}
  #discovery #home-news-toolbar{margin-bottom:14px}

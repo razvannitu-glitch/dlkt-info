@@ -29,7 +29,7 @@ function environment(t){
  const descriptors=new Map(['document','window','navigator','HTMLElement'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
  const body=new ElementFixture('body'),host=new ElementFixture('section');host.id='following-brief';body.append(host);
  const document={body,activeElement:null,createElement:tag=>new ElementFixture(tag),getElementById:id=>id==='following-brief'?host:null,querySelectorAll:selector=>body.querySelectorAll(selector)};
- Object.defineProperties(globalThis,{document:{configurable:true,value:document},window:{configurable:true,value:{location:{href:'https://www.dlkt.ee/?lang=en'}}},
+ Object.defineProperties(globalThis,{document:{configurable:true,value:document},window:{configurable:true,value:{location:{href:'https://www.dlkt.info/?lang=en'}}},
  navigator:{configurable:true,value:{language:'en',languages:['en']}},HTMLElement:{configurable:true,value:ElementFixture}});
  t.after(()=>{for(const [key,descriptor] of descriptors)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];});
  return {body,host};
@@ -54,7 +54,7 @@ test('news-stream follow labels and feedback remain neutral through toggle, rend
  assert.equal(button.textContent,'✓ Following related coverage');assert.equal(button.getAttribute('aria-pressed'),'true');
  controller.render();controller.render();assert.equal(button.textContent,'✓ Following related coverage');
  assert.equal(messages[0],'Related coverage is followed in this browser.');
- window.location.href='https://www.dlkt.ee/?lang=ro';assert.equal(getLocale(),'ro');controller.render();
+ window.location.href='https://www.dlkt.info/?lang=ro';assert.equal(getLocale(),'ro');controller.render();
  assert.equal(button.textContent,'✓ Urmaresti stiri conexe');assert.match(button.title,/Filtru asociat:/u);
  button.dispatchEvent(new Event('click'));await write;
  assert.equal(calls[1].category,'shopping');assert.equal(calls[1].followed,false);

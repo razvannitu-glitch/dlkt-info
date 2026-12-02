@@ -9,8 +9,8 @@ test('article photo references round-trip exact record revisions without accepti
  for(const reference of [globalRef,localRef,eventRef]){
   const before=JSON.stringify(reference),path=articlePhotoPath(reference),parsed=parseArticlePhotoReference(path);
   assert.deepEqual(parsed,reference);assert.ok(Object.isFrozen(parsed));assert.equal(JSON.stringify(reference),before);
-  assert.deepEqual(parseArticlePhotoReference(new URL(path,'https://www.dlkt.ee')),reference);
-  const query=new URL(path,'https://www.dlkt.ee').searchParams;
+  assert.deepEqual(parseArticlePhotoReference(new URL(path,'https://www.dlkt.info')),reference);
+  const query=new URL(path,'https://www.dlkt.info').searchParams;
   assert.equal(query.get('id'),reference.id);assert.equal(query.get('v'),reference.revision);
   assert.deepEqual([...query.keys()],reference.cityId?['id','v','city']:['id','v']);
  }
@@ -34,9 +34,9 @@ test('photo endpoint parsing accepts only the exact public route and one value p
  for(const value of [
   '', '/api/card-image'+path.slice('/api/article-photo'.length), path.replace('/api/article-photo','/api/x/../article-photo'),
   path.replace('/api/article-photo','/api/%61rticle-photo'),path+'#fragment',path+'#',path+' ',
-  path+'\n',path.replace('/api/','\\api\\'),'//www.dlkt.ee'+path,'http://www.dlkt.ee'+path,
-  'https://evil.example'+path,'https://info.dlkt.ee'+path,'https://www.dlkt.ee:443'+path,
-  'https://user@www.dlkt.ee'+path,path+'&id='+globalRef.id,path+'&v='+globalRef.revision,
+  path+'\n',path.replace('/api/','\\api\\'),'//www.dlkt.info'+path,'http://www.dlkt.info'+path,
+  'https://evil.example'+path,'https://info.dlkt.ee'+path,'https://www.dlkt.info:443'+path,
+  'https://user@www.dlkt.info'+path,path+'&id='+globalRef.id,path+'&v='+globalRef.revision,
   path+'&url=https%3A%2F%2Fexample.org%2Fphoto.jpg',path+'&city=683506',path+'&unknown=1',
   path.replace('?id=','?i%64='),path.replace('&v=','&%76='),path.replace('?id='+globalRef.id+'&','?'),
   path.replace('&v='+globalRef.revision,''),articlePhotoPath(localRef)+'&city=683506',

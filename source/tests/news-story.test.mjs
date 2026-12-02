@@ -115,7 +115,7 @@ test('whole-edition grouping precedes the twentieth card boundary and category f
  const chosen=items[0].category??'other',filtered=await reader.read(query({filter:chosen}));
  assert.deepEqual(filtered.items.map(item=>item.key),items.filter(item=>(item.category??'other')===chosen).map(item=>item.key));
  const controller=new NewsContinuation(async url=>{
-  const parsed=new URL(url,'https://www.dlkt.ee');return response(await reader.read(query({cursor:parsed.searchParams.get('cursor')})));
+  const parsed=new URL(url,'https://www.dlkt.info');return response(await reader.read(query({cursor:parsed.searchParams.get('cursor')})));
  },()=>NOW);
  await controller.start({language:'en',cityId:null,filter:'all'});const prefix=[...controller.view().items];
  while(controller.view().page.nextCursor!==null)await controller.next();
@@ -178,7 +178,7 @@ test('source transport is anonymous, abortable, byte-bounded and reports expired
  let observed;
  const result=await fetchNewsStorySources(cursor,controller.signal,undefined,async(url,init)=>{observed={url,init};return response(page);},()=>NOW);
  assert.deepEqual(result,page);assert.equal(observed.init.credentials,'omit');assert.equal(observed.init.cache,'no-store');
- assert.equal(new URL(observed.url,'https://www.dlkt.ee').searchParams.size,1);assert.equal(new URL(observed.url,'https://www.dlkt.ee').searchParams.get('sources'),cursor);
+ assert.equal(new URL(observed.url,'https://www.dlkt.info').searchParams.size,1);assert.equal(new URL(observed.url,'https://www.dlkt.info').searchParams.get('sources'),cursor);
  await assert.rejects(fetchNewsStorySources(cursor,controller.signal,undefined,async()=>new Response('',{status:410}),()=>NOW),error=>error instanceof NewsStorySourcesError&&error.code==='expired');
  await assert.rejects(fetchNewsStorySources(cursor,controller.signal,undefined,async()=>response({...page,offset:0}),()=>NOW),error=>error.code==='unavailable');
  await assert.rejects(fetchNewsStorySources(cursor,controller.signal,undefined,async()=>new Response(' '.repeat(NEWS_MAX_RESPONSE_BYTES+1),{headers:{'content-type':'application/json'}}),()=>NOW),error=>error.code==='unavailable');

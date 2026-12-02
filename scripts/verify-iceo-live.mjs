@@ -1,7 +1,7 @@
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
-export const LIVE_ICEO_ORIGIN = 'https://www.dlkt.ee';
+export const LIVE_ICEO_ORIGIN = 'https://www.dlkt.info';
 export const LIVE_ICEO_PATH = '/api/iceo';
 export const LIVE_ICEO_MAX_AGE_MS = 10 * 60_000;
 const FUTURE_SKEW_MS = 60_000;

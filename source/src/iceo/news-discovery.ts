@@ -720,7 +720,7 @@ async function fetchText(fetcher:typeof fetch,url:string,limit:number,budget:Bud
       if(originBlocked(budget,origin,now))throw new NewsRequestError('NEWS_ORIGIN_BLOCKED',budget.blocked.get(origin)??null);
       if(article&&budget.remaining--<=0)throw new NewsRequestError('NEWS_REQUEST_BUDGET_EXHAUSTED');
       onRequest?.();
-      const response=await fetcher(current,{method:'GET',credentials:'omit',redirect:'manual',cache:'no-store',signal:controller.signal,headers:{Accept:article?'text/html, application/xhtml+xml':'application/rss+xml, application/xml, text/xml','User-Agent':'DLKT-Info-ICEO/1.0 (+https://www.dlkt.ee)'}});
+      const response=await fetcher(current,{method:'GET',credentials:'omit',redirect:'manual',cache:'no-store',signal:controller.signal,headers:{Accept:article?'text/html, application/xhtml+xml':'application/rss+xml, application/xml, text/xml','User-Agent':'DLKT-Info-ICEO/1.0 (+https://www.dlkt.info)'}});
       if(response.redirected){await response.body?.cancel();throw new NewsRequestError('NEWS_UNEXPECTED_REDIRECT');}
       if(response.status>=300&&response.status<400){
         const location=response.headers.get('location');await response.body?.cancel();

@@ -115,7 +115,7 @@ test('refresh with replacement publishers preserves both event cards and their o
   let now=NOW;const first=[byPublisher('New Scientist'),byPublisher('Euronews')];
   const store=new CorpusMemoryStore([epoch(first,[],{now:NOW,id:'1',revision:1})]);
   const service=new NewsPageService(store,'cross-publisher-continuation-test-key-'.repeat(3),()=>now);
-  const controller=new Controller(async url=>new Response(JSON.stringify(await service.read(parseNewsPageRequest(new URL(url,'https://www.dlkt.ee')))),{headers:{'content-type':'application/json'}}),()=>now);
+  const controller=new Controller(async url=>new Response(JSON.stringify(await service.read(parseNewsPageRequest(new URL(url,'https://www.dlkt.info')))),{headers:{'content-type':'application/json'}}),()=>now);
   const context={language:'ro',sourceScope:'all',cityId:null,filter:'all',period:'recent'};
   await controller.start(context);assert.equal(controller.view().error,null);
   const prefix=[...controller.view().items],receipts=prefix.map(item=>controller.editionFor(item.key));assert.equal(prefix.length,2);

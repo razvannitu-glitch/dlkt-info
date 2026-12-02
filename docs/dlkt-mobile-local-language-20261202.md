@@ -1,0 +1,69 @@
+# DLKT INFO mobile, local context and reading-language continuation
+
+Task accepted on 2 December 2026. Source inspected before changes: main
+2cb456c1a96bb0b2aab1e149b2ae26945f5f0f6a. Both www.dlkt.info and www.dlkt.ee
+pointed to the same production deployment at the start of this work.
+
+## Acceptance contract recorded before implementation
+
+M1. Result cards have one consistent, restrained viewport-entry animation and
+touch/keyboard feedback on mobile and desktop. Reduced-motion preferences win.
+Content remains visible if observers are unavailable. A locale render or ordinary
+refresh must not repeatedly animate the same story. Existing loading-scene
+animation remains independently tested; passing Chromium is not Safari evidence.
+
+L1. The mobile strip below the header has a complete location, calendar date and
+clear weather/FX controls. The redesign may intentionally increase the previous
+single-line height. Its new acceptance is full labels, controls at least 44 CSS
+pixels, no horizontal overflow at 320, 360, 390, 430 and 440 CSS pixels, and useful
+first-card content above the fixed mobile navigation. Desktop remains compact.
+Keep night appearance, RTL layout and the 440px DPR3 enlarged-text check.
+
+L2. Date and weather use the selected/resolved city context. Approximate city
+location and a city-centre forecast are not precise device/address observations.
+Changing reading language cannot silently change the city. Stale results for a
+previous city must not overwrite the current context.
+
+L3. Automatic FX currency follows a supported country mapping. Unknown or
+unsupported countries cannot silently become USD. Manual currency selection
+remains explicit. The ECB source's date-only reference date is preserved in every
+city timezone; a reference rate is not a live retail or bank quote.
+
+D1. The subsequent explicit instruction makes https://www.dlkt.info/ the sole
+public origin. Replace active canonical/share URLs, ingress allowlists, provider
+identification URLs and operational verification targets. Legacy www.dlkt.ee,
+info.dlkt.ee and apex addresses redirect with their paths and query parameters;
+they never retain authenticated origin authority. Preview deployment hosts remain
+internal verification surfaces. Identity, account and Connections share strict
+served-host checks. Hosted Supabase Site URL, exact locale redirects and email
+templates require independent readback; a repository commit is not that evidence.
+Company mailbox office@dlkt.ee and the separate DLKT World product are unchanged.
+Historical release receipts retain the addresses actually observed at the time.
+Host-bound cookies and browser-only preferences cannot migrate automatically to
+a different origin. Users sign in on .info; account-backed records remain tied
+to their existing identity. No credentials or browser data cross through URLs.
+
+T1. The real public limitation is recorded: the manual language preference fix
+does not translate publisher text. Extend PR163's existing bounded reader for
+automatic visible-card projection without creating another provider path.
+Retain originals/provenance, cancel stale locale/context/revision work and bound
+the request queue. Disabled-provider fixture tests cannot prove live translation
+or linguistic correctness. Public activation requires the real provider,
+protected credential, approved finite budget and source permissions.
+
+C1. Explain creator subscriptions with official YouTube/TikTok capabilities and
+commercial restrictions. No payment product, subscription, social authorization,
+provider account or publication rights are created merely by this design work.
+
+## Scope and evidence
+
+Use one writer per source file. Product changes use the existing canonical asset
+generation, source-pin verification, release gate and native browser workflow.
+No terminal execution in the user's environment. No private message access,
+external sending, provider credential change, paid API call or new automation.
+Independent review covers the raw final change before publication.
+
+The public mobile/local/domain fixes remain independent of the disabled
+translation candidate. Domain publication must verify hosted authentication,
+callback destinations and existing links before claiming a complete cutover.
+Only observed tests, release receipts and public behavior may be marked verified.

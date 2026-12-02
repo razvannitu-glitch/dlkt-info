@@ -9,7 +9,7 @@ const NOW=Date.parse('2026-11-23T22:00:00.000Z'),iso=value=>new Date(value).toIS
 const A='04000000',B='13000000',C='05000000';
 const context={language:'en',sourceScope:'all',cityId:null,filter:'all',period:'recent'};
 const token=offset=>'nf'+offset+'.'+'a'.repeat(43);
-const offsetOf=url=>Number(new URL(url,'https://www.dlkt.ee').searchParams.get('cursor')?.match(/^nf(\d+)\./u)?.[1]??0);
+const offsetOf=url=>Number(new URL(url,'https://www.dlkt.info').searchParams.get('cursor')?.match(/^nf(\d+)\./u)?.[1]??0);
 const reply=value=>new Response(JSON.stringify(value),{headers:{'content-type':'application/json'}});
 function item(id,category,development=1,now=NOW){
  const card=article(id,{now,category,published:now-60000});

@@ -73,7 +73,7 @@ export async function collectGdeltDirectoryOnce(fetcher:typeof fetch,now:number)
  const run=async():Promise<GdeltDirectoryReport>=>{
   const response=await fetcher(NEWS_INDEX_URL,{
    method:'GET',credentials:'omit',redirect:'manual',cache:'no-store',signal:controller.signal,
-   headers:{Accept:'application/rss+xml, application/xml, text/xml','User-Agent':'DLKT-Info-ICEO/1.0 (+https://www.dlkt.ee)'},
+   headers:{Accept:'application/rss+xml, application/xml, text/xml','User-Agent':'DLKT-Info-ICEO/1.0 (+https://www.dlkt.info)'},
   });
   if(response.redirected||response.status>=300&&response.status<400){await response.body?.cancel();throw Error('ICEO_GDELT_REDIRECT_REJECTED');}
   if(!response.ok){await response.body?.cancel();throw Error('ICEO_GDELT_HTTP_UNAVAILABLE');}

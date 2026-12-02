@@ -7,7 +7,7 @@ export async function handlePlaces(req:IncomingMessage,res:ServerResponse):Promi
  res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');
  const send=(code:number,data:unknown)=>{res.statusCode=code;res.end(JSON.stringify(data));};
  try{
- const u=new URL(req.url??'/','https://www.dlkt.ee');const entries=[...u.searchParams.entries()];
+ const u=new URL(req.url??'/','https://www.dlkt.info');const entries=[...u.searchParams.entries()];
  if(req.method==='GET'){
   if(entries.length!==1){send(400,{error:'PLACE_QUERY_INVALID'});return;}const [key,value]=entries[0]??[];
   if(key==='q'&&value!==undefined&&value.length<=100){send(200,{cities:searchCities(value,header(req,'x-vercel-ip-country')),scope:'GeoNames cities15000: larger cities and capitals; not an address search.'});return;}

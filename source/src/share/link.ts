@@ -2,7 +2,7 @@ import {PUBLIC_TOPICS} from '../iceo/topics.js';
 import type {EvidenceCard,Topic} from '../iceo/contracts.js';
 import {validCard} from '../iceo/card-validation.js';
 import {validKnowledgeCard,type KnowledgeCard,type KnowledgeLanguage} from '../iceo/knowledge.js';
-export const PUBLIC_ORIGIN='https://www.dlkt.ee' as const;
+export const PUBLIC_ORIGIN='https://www.dlkt.info' as const;
 export const SHARE_TOPICS=PUBLIC_TOPICS;
 export interface CardReference {readonly id:string;readonly revision:string|null}
 /** Only public document identity and metadata revision enter a link. Never a profile or text query. */

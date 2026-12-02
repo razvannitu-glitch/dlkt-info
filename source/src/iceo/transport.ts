@@ -34,7 +34,7 @@ export async function acquire(source: SourceDefinition, now: number, fetcher: ty
   const url = sourceRequest(source, now);
   const headers: Record<string, string> = {
     Accept: source.adapter === 'ecb-rss' || source.adapter === 'reviewed-feed' ? 'application/rss+xml, application/atom+xml, application/xml' : source.adapter === 'cellar-sparql' ? 'application/sparql-results+json' : 'application/vnd.github+json',
-    'User-Agent': 'DLKT-Info-ICEO/1.0 (+https://www.dlkt.ee)',
+    'User-Agent': 'DLKT-Info-ICEO/1.0 (+https://www.dlkt.info)',
   };
   if (source.adapter === 'github-releases') headers['X-GitHub-Api-Version'] = '2022-11-28';
   if (previous?.etag) headers['If-None-Match'] = previous.etag;

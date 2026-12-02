@@ -25,7 +25,7 @@ test('versioned hosted OTP template equals the reviewed builder and exposes no a
   assert.equal((template.match(/\{\{ \.Token \}\}/gu)??[]).length,1);
   assert.doesNotMatch(template,/\.(?:TokenHash|ConfirmationURL|Data|Email)|<a\b|<script\b|<iframe\b|<form\b|onload=|onclick=|url\(/iu);
   assert.equal(AUTHENTICATION_EMAIL_SUBJECT,'DLKT · Daily Life. Key Things.');
-  assert.equal(AUTHENTICATION_EMAIL_KATE,'https://www.dlkt.ee/kate-head.png');
+  assert.equal(AUTHENTICATION_EMAIL_KATE,'https://www.dlkt.info/kate-head.png');
   assert.ok(Buffer.byteLength(template,'utf8')<65536);
 });
 test('every catalog language selects its own current-request copy, direction and readable synthetic code',()=>{
@@ -45,9 +45,9 @@ test('every catalog language selects its own current-request copy, direction and
   }
 });
 test('unknown or altered redirect uses English; no stale metadata can override an explicit English request',()=>{
-  for(const redirect of ['', 'https://www.dlkt.ee/', 'https://evil.example/account?lang=ro',
-    'https://www.dlkt.ee/account?lang=ro&extra=1','https://www.dlkt.ee/account?lang=ro-RO',
-    'https://www.dlkt.ee/account?lang=en']){
+  for(const redirect of ['', 'https://www.dlkt.info/', 'https://evil.example/account?lang=ro',
+    'https://www.dlkt.info/account?lang=ro&extra=1','https://www.dlkt.info/account?lang=ro-RO',
+    'https://www.dlkt.info/account?lang=en']){
     assert.equal(renderReviewedIfSubset(template,redirect,'00000000'),authenticationEmailPreview('en'),redirect);
   }
   assert.doesNotMatch(template,/\.Data|metadata|user_metadata/u);
