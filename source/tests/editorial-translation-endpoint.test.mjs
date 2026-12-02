@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {PassThrough} from 'node:stream';
+import {EventEmitter} from 'node:events';
+import {handleNewsTranslate} from '../.build/api/news-translate.js';
+import {editorialTranslationUrl,EDITORIAL_TRANSLATION_MARKER,EditorialTranslationError} from '../.build/src/iceo/editorial-translation-contracts.js';
+import {NOW,fixture,success,deferred,until} from './fixtures/editorial-translation.mjs';
+
+class ResponseFixture extends EventEmitter {
+ statusCode=0;headers={};body=null;writableEnded=false;destroyed=false;ends=0;
+ setHeader(key,value){this.headers[key.toLowerCase()]=value;}
+ end(body){assert.equal(this.destroyed,false,'Must not write to disconnected client');this.ends++;this.body=body;this.writableEnded=true;this.emit('close');}
+}
+function request(query,patch={}){
+ const incoming=new PassThrough();incoming.method='POST';incoming.url=editorialTranslationUrl(query);
+ incoming.headers={origin:'https://reader.example',host:'reader.example','x-dlkt-info-request':EDITORIAL_TRANSLATION_MARKER,
+  'sec-fetch-site':'same-origin','sec-fetch-mode':'cors','sec-fetch-dest':'empty','content-length':'0',...patch};
+ return incoming;
+}
+async function run(item,{headers={},method='POST',url,body,env=item.env,reader={async read(query){return success(query);}}}={}){
+ const incoming=request(item.query,headers),response=new ResponseFixture();incoming.method=method;if(url!==undefined)incoming.url=url;
+ const pending=handleNewsTranslate(incoming,response,{environment:env,reader,now:()=>NOW});incoming.end(body);await pending;
+ incoming.destroy();return response;
+}
+test('endpoint accepts only exact same-origin empty POST identities with no-store output',async()=>{
+ const item=await fixture();let calls=0;
+ const response=await run(item,{reader:{async read(query,signal){calls++;assert.equal(signal.aborted,false);assert.deepEqual(query,item.query);return success(query);}}});
+ assert.equal(response.statusCode,200);assert.equal(calls,1);assert.equal(response.headers['cache-control'],'private, no-store');
+ assert.equal(response.headers['x-content-type-options'],'nosniff');assert.equal(response.headers['x-robots-tag'],'noindex, nofollow');
+ assert.deepEqual(JSON.parse(response.body),success(item.query));assert.equal(response.ends,1);
+});
+
+test('disabled, foreign-origin, body-bearing and arbitrary URL/text requests cannot invoke the reader',async()=>{
+ const item=await fixture(),reader={async read(){assert.fail('Rejected request cannot invoke reader');}};
+ assert.equal((await run(item,{reader,env:{}})).statusCode,503);
+ assert.equal((await run(item,{reader,method:'GET'})).statusCode,405);
+ for(const headers of [{origin:'https://foreign.example'},{origin:['https://reader.example']},{host:'foreign.example'},
+  {'x-dlkt-info-request':'wrong'},{'sec-fetch-site':'cross-site'},{'sec-fetch-mode':'navigate'},{'sec-fetch-dest':'document'},
+  {'x-forwarded-host':'reader.example,foreign.example'}]){
+  assert.equal((await run(item,{reader,headers})).statusCode,403,JSON.stringify(headers));
+ }
+ for(const headers of [{'content-length':'4'},{'content-length':'00'},{'transfer-encoding':'chunked'}])
+  assert.equal((await run(item,{reader,headers,body:'text'})).statusCode,400);
+ assert.equal((await run(item,{reader,headers:{'content-length':undefined},body:'hidden text'})).statusCode,400);
+ for(const suffix of ['&text=secret','&url=https%3A%2F%2Fexample.com','&target=fr','#fragment'])
+  assert.equal((await run(item,{reader,url:editorialTranslationUrl(item.query)+suffix})).statusCode,400);
+});
+
+test('typed failures have fixed safe status and retry metadata; provider details never escape',async()=>{
+ const item=await fixture();
+ for(const [code,status,retry] of [['TRANSLATION_PENDING',202,'3'],['TRANSLATION_RATE_LIMITED',429,'60'],['TRANSLATION_BUDGET_EXHAUSTED',429,undefined],
+  ['TRANSLATION_SOURCE_UNAVAILABLE',503,undefined],['TRANSLATION_PROVIDER_TIMEOUT',503,undefined]]){
+  const response=await run(item,{reader:{async read(){throw new EditorialTranslationError(code);}}});
+  assert.equal(response.statusCode,status);assert.equal(response.headers['retry-after'],retry);assert.equal(JSON.parse(response.body).code,code);
+ }
+ const response=await run(item,{reader:{async read(){throw Error('private_api_key=must_not_escape');}}});
+ assert.equal(response.statusCode,503);assert.equal(response.body.includes('must_not_escape'),false);
+ const wrong=await run(item,{reader:{async read(query){return success({...query,revision:'a'.repeat(64)});}}});
+ assert.equal(wrong.statusCode,503);assert.equal(JSON.parse(wrong.body).code,'TRANSLATION_OUTPUT_REJECTED');
+});
+
+test('response disconnect after POST body cancels before provider work even without request.aborted',async()=>{
+ const item=await fixture(),incoming=request(item.query),response=new ResponseFixture();let calls=0;
+ const work=handleNewsTranslate(incoming,response,{environment:item.env,now:()=>NOW,reader:{async read(query){calls++;return success(query);}}});
+ incoming.end();response.destroyed=true;response.emit('close');await work;incoming.destroy();
+ assert.equal(calls,0);assert.equal(response.ends,0);assert.equal(incoming.listenerCount('aborted'),0);assert.equal(response.listenerCount('close'),0);
+});
+
+test('response disconnect during work propagates AbortSignal and late output cannot be written',async()=>{
+ const item=await fixture(),incoming=request(item.query),response=new ResponseFixture(),hold=deferred();let signal;
+ const work=handleNewsTranslate(incoming,response,{environment:item.env,now:()=>NOW,reader:{async read(query,received){signal=received;await hold.promise;return success(query);}}});
+ incoming.end();await until(()=>signal!==undefined);assert.equal(signal.aborted,false);
+ response.destroyed=true;response.emit('close');assert.equal(signal.aborted,true);
+ hold.resolve();await work;incoming.destroy();assert.equal(response.ends,0);assert.equal(response.listenerCount('close'),0);
+});
