@@ -9,23 +9,7 @@ export function glanceCalendarDate(now, timeZone, locale) {
     const parts = new Intl.DateTimeFormat(locale, { timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).formatToParts(now);
     return parts.map(part => part.type === 'weekday' ? part.value.replace(/^\p{L}/u, letter => letter.toLocaleUpperCase(locale)) : part.value).join('');
 }
-/** Localized display only; the checked forecast record is never rewritten. */
-export function forecastPresentation(card, locale = 'en') {
-    if (card.kind !== 'forecast')
-        return null;
-    const match = /^Hourly forecast temperatures (-?\d+(?:\.\d+)?)–(-?\d+(?:\.\d+)?) °C\./u.exec(card.text);
-    if (!match)
-        return null;
-    const low = Number(match[1]), high = Number(match[2]);
-    if (!Number.isFinite(low) || !Number.isFinite(high) || low > high)
-        return null;
-    const formatter = new Intl.NumberFormat(locale, { useGrouping: false, maximumFractionDigits: 20 });
-    const temperature = (value) => formatter.formatToParts(value === 0 ? 0 : value)
-        .map(part => part.type === 'minusSign' ? '−' : part.value).join('') + '\u00a0°C';
-    const minimum = temperature(low), maximum = temperature(high);
-    return { minimum, maximum, text: minimum === maximum ? minimum : minimum + ' … ' + maximum };
-}
-export function forecastRange(card, locale = 'en') { return forecastPresentation(card, locale)?.text ?? null; }
+export { forecastPresentation, forecastRange } from '../local/presentation.js';
 /** Re-project at expiry without polling sources; the calendar also advances in an open tab. */
 export function nextGlanceDelay(cards, publications, fx, now) {
     const boundaries = [...cards.map(c => Date.parse(c.validTo)), ...cards.flatMap(c => c.context?.startsAt ? [Date.parse(c.context.startsAt)] : []), ...publications.flatMap(c => [Date.parse(c.date) + 7 * 86400000, Date.parse(c.observedAt) + 6 * 3600000]), ...(fx ? [Date.parse(fx.date) + 7 * 86400000, Date.parse(fx.checkedAt) + 6 * 3600000] : [])].filter(t => t > now);

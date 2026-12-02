@@ -1,5 +1,5 @@
 import { localCardLabel } from './local-contracts.js';
-import { localReading, localReadingPreview, localCardCategory } from './local-presentation.js';
+import { localReading, localReadingPreview, localCardCategory, forecastPresentation } from './local-presentation.js';
 import { localEventCalendar } from './local-event-calendar.js';
 import { weatherMotionNode } from './glance-weather-motion.js';
 import { contextPhotoNode } from './card-photo-browser.js';
@@ -8,6 +8,19 @@ import { getLocale, translate } from './i18n-browser.js';
 const romanianKinds = { forecast: 'Vreme', transport: 'Transport', 'transport-notice': 'Transport', 'utility-notice': 'Termoficare si apa calda', event: 'Eveniment', 'municipal-news': 'Administratie', 'local-news': 'Stiri locale' };
 const node = (tag, text = '', className = '') => { const n = document.createElement(tag); n.textContent = text; n.className = className; return n; };
 const format = (time, zone, locale = 'en') => new Intl.DateTimeFormat(locale === 'ro' ? 'ro-RO' : 'en-GB', { timeZone: zone, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }).format(new Date(time));
+/** Keep each displayed temperature and unit together without rewriting evidence. */
+function readingParagraph(text, className, range) {
+    const paragraph = node('p', '', className), at = range ? text.indexOf(range.text) : -1;
+    if (!range || at < 0) {
+        paragraph.textContent = text;
+        return paragraph;
+    }
+    paragraph.append(document.createTextNode(text.slice(0, at)), node('span', range.minimum, 'local-temperature-value'));
+    if (range.minimum !== range.maximum)
+        paragraph.append(document.createTextNode(' … '), node('span', range.maximum, 'local-temperature-value'));
+    paragraph.append(document.createTextNode(text.slice(at + range.text.length)));
+    return paragraph;
+}
 /** Shared local-card presentation: homepage and city view retain identical provenance. */
 export function localCardNode(card, c, now = Date.now(), options = {}) {
     const locale = getLocale(), ro = locale === 'ro', reading = localReading(card, c, now, locale), a = node('article', '', 'info-card local-card');
@@ -33,12 +46,13 @@ export function localCardNode(card, c, now = Date.now(), options = {}) {
     const expanded = compact ? node('div', '', 'local-reading-content') : body;
     if (card.kind === 'forecast')
         body.append(weatherMotionNode(card, now));
+    const temperatureRange = forecastPresentation(card, locale);
     const preview = compact ? (localReadingPreview(card, c, locale) ?? reading.paragraphs[0] ?? null) : null;
     if (preview)
-        body.append(node('p', preview, 'card-context local-summary'));
+        body.append(readingParagraph(preview, 'card-context local-summary', temperatureRange));
     for (const p of reading.paragraphs)
         if (!compact || p !== preview)
-            expanded.append(node('p', p, 'card-context'));
+            expanded.append(readingParagraph(p, 'card-context', temperatureRange));
     if (reading.period)
         body.append(node('p', reading.period, 'card-date'));
     if (reading.nextStep)
