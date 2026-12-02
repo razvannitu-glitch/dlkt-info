@@ -9,6 +9,7 @@ export interface EditorialTranslationLimits {
  readonly minuteCodepoints:number;
  readonly minuteProviderRequests:number;
  readonly minuteReads:number;
+ readonly monthlyReads:number;
 }
 export interface EditorialTranslationReadyConfiguration {
  readonly state:'ready';
@@ -48,9 +49,10 @@ export function readEditorialTranslationConfiguration(environment:Readonly<Recor
  const monthlyCodepoints=limit(environment.DLKT_INFO_TRANSLATION_MONTHLY_CODEPOINT_LIMIT,100_000_000);
  const minuteCodepoints=limit(environment.DLKT_INFO_TRANSLATION_MINUTE_CODEPOINT_LIMIT,100_000);
  const minuteProviderRequests=limit(environment.DLKT_INFO_TRANSLATION_MINUTE_PROVIDER_REQUEST_LIMIT,100);
+ const monthlyReads=limit(environment.DLKT_INFO_TRANSLATION_MONTHLY_READ_LIMIT,1000000);
  const minuteReads=limit(environment.DLKT_INFO_TRANSLATION_MINUTE_READ_LIMIT,1000);
- if(dailyCodepoints===null||monthlyCodepoints===null||minuteCodepoints===null||minuteProviderRequests===null||minuteReads===null
-  ||monthlyCodepoints<dailyCodepoints||dailyCodepoints<minuteCodepoints||minuteReads<minuteProviderRequests)return blocked;
+ if(dailyCodepoints===null||monthlyCodepoints===null||minuteCodepoints===null||minuteProviderRequests===null||minuteReads===null||monthlyReads===null
+  ||monthlyCodepoints<dailyCodepoints||dailyCodepoints<minuteCodepoints||minuteReads<minuteProviderRequests||monthlyReads<minuteReads)return blocked;
  let rawOrigins:unknown;
  try{rawOrigins=JSON.parse(environment.DLKT_INFO_TRANSLATION_ALLOWED_ORIGINS??'');}catch{return blocked;}
  if(!Array.isArray(rawOrigins)||rawOrigins.length===0||rawOrigins.length>4)return blocked;
@@ -66,7 +68,7 @@ export function readEditorialTranslationConfiguration(environment:Readonly<Recor
  else if(typeof token==='string'&&/^vercel_blob_rw_[A-Za-z0-9_=-]{20,4096}$/u.test(token))auth=Object.freeze({mode:'token',token});
  else return blocked;
  return Object.freeze({state:'ready',instanceId,budgetId,projectId,registrySha256,providerApprovalId,apiKey,auth,origins:Object.freeze(origins),
-  limits:Object.freeze({dailyCodepoints,monthlyCodepoints,minuteCodepoints,minuteProviderRequests,minuteReads})});
+  limits:Object.freeze({dailyCodepoints,monthlyCodepoints,minuteCodepoints,minuteProviderRequests,minuteReads,monthlyReads})});
 }
 export function editorialTranslationRoot(instanceId:string):string {
  if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(instanceId))throw Error('TRANSLATION_CONFIGURATION_INVALID');
