@@ -1,0 +1,413 @@
+{
+  "kind": "dlkt-exact-admission-release-candidate",
+  "cardId": "dlkt-research-eurostat-ai-education",
+  "revision": 2,
+  "candidateDigest": "028e126718616fbf6438345ec7d437baf57dbb7df8e19bce27467fc9cfe2525f",
+  "reviewedAt": "2026-12-02T00:08:54.000Z",
+  "reviewBy": "2026-12-03T00:08:54.000Z",
+  "originalPublicationDate": "2026-02-10",
+  "dataset": "isoc_ai_iaiu",
+  "priorLabDigest": "f6293c52e1b18382aeabac9427f88dd98da7aed709fb3e5c1288d203d1bf6cc0",
+  "review": {
+    "reportedBy": "Independent editorial reviewer /root/eurostat_editorial_binding",
+    "method": "Primary-source reading and separate EN/RO/IT assessment; AI review, not professional legal certification",
+    "reviewedAt": "2026-12-02T00:08:54.000Z",
+    "wordingStatus": "eligible",
+    "priorFinding": "The reported shares, rather than the entire survey, are the subject of the frequency/outcomes limitation.",
+    "feedScope": "exact-text-only-useful-discovery",
+    "standaloneSuitability": "not-approved",
+    "expiryPolicy": "Fresh revision 2 decision expires after 24 hours from this actual independent review start. Revision 1 remains expired; there is no rolling or automatic renewal.",
+    "confirmedAt": "2026-12-02T00:09:04.000Z",
+    "rightsScope": "Original factual textual summary and DLKT translations only; attribution, source, licence and adaptation notice required. No third-party imagery or logos. No specific source retention/purge requirement identified; withdrawal controls display, not downloaded copies.",
+    "feedSuitability": "eligible",
+    "wordingReviewCommit": "7947246f43d9755f6178b26dab3fe446dd06e13e",
+    "technicalBase": "74dbb5ca0937e8c5cae8a47bf823b2ac5dfa7ff7",
+    "sourceQualificationCommit": "193bbe04d875f1b6803e67c9ec8d9ea1c58c6e2c",
+    "observedDocumentChange": {
+      "rawSourceAndPolicyBodies": "changed-hashes-retained",
+      "editorialContainers": "unchanged",
+      "robots": "unchanged",
+      "decision": "fresh-independent-reading-of-current-primary-source-and-rights"
+    },
+    "sourceEvidenceBinding": {
+      "format": "dlkt-independent-editorial-source-binding-v1",
+      "observationRevision": 1,
+      "observationCandidateDigest": "8f9b6f6a5e16a8480b5032dacef03e24119ca6e24a9f96ec10c65d442362c1b8",
+      "evidenceDigest": "eef97529226e2920e61c1d6f9892dee5966e0ce595b9cb08de7b8d64eade6cf5",
+      "reviewedRevision": 2,
+      "reviewedCandidateDigest": "028e126718616fbf6438345ec7d437baf57dbb7df8e19bce27467fc9cfe2525f",
+      "bindingDigest": "6096f475d87de5f78aa799bdec34fc25ae90f3698652f3781d269f5094be2d08"
+    }
+  },
+  "source": {
+    "publisher": "Eurostat",
+    "url": "https://ec.europa.eu/eurostat/web/products-eurostat-news/w/edn-20260210-1"
+  },
+  "rights": {
+    "credit": "Source: Eurostat, 64% of 16-24-year-olds used AI in 2025, 10 February 2026 (accessed 2 December 2026). © European Union, 2026. Dataset isoc_ai_iaiu. Independent DLKT summary of the statistics and translations of DLKT text, not a translation of the original article. Eurostat is not responsible for this adaptation.",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "policyUrl": "https://ec.europa.eu/eurostat/help/copyright-notice"
+  },
+  "observation": {
+    "commit": "193bbe04d875f1b6803e67c9ec8d9ea1c58c6e2c",
+    "workflowRun": 46450149789,
+    "workflowJob": 143091514273,
+    "transportChecks": {
+      "state": "passed",
+      "cases": 52,
+      "networkRequests": 0,
+      "mode": "exact-url-public-ipv4-pinned-tls"
+    },
+    "robotsParserChecks": {
+      "state": "passed",
+      "cases": 21
+    },
+    "attempts": {
+      "robots": 1,
+      "feed": 0,
+      "article": 2
+    },
+    "receipt": {
+      "id": "dlkt-research-eurostat-ai-education",
+      "revision": 1,
+      "sourceUrl": "https://ec.europa.eu/eurostat/web/products-eurostat-news/w/edn-20260210-1",
+      "policyUrl": "https://ec.europa.eu/eurostat/help/copyright-notice",
+      "candidateDigest": "8f9b6f6a5e16a8480b5032dacef03e24119ca6e24a9f96ec10c65d442362c1b8",
+      "activationAllowed": false,
+      "semanticReviewRequired": true,
+      "rightsReviewRequired": true,
+      "translationReviewRequired": true,
+      "state": "observed-for-review",
+      "reason": null,
+      "robots": {
+        "url": "https://ec.europa.eu/robots.txt",
+        "status": 200,
+        "contentType": "text/plain",
+        "complete": true,
+        "bodySha256": "fc082fc26f8bfdd488e560b11a7e2cc4b774e03c7fd5b51a00bdd3e1e21f75e2"
+      },
+      "access": {
+        "source": {
+          "allowed": true,
+          "reason": "no-matching-disallow"
+        },
+        "policy": {
+          "allowed": true,
+          "reason": "no-matching-disallow"
+        }
+      },
+      "source": {
+        "url": "https://ec.europa.eu/eurostat/web/products-eurostat-news/w/edn-20260210-1",
+        "status": 200,
+        "contentType": "text/html",
+        "complete": true,
+        "bodySha256": "d110b81b97b47198386973571988cb96872874e7add28dfd86411a8da53d6c53",
+        "state": "observed-for-review",
+        "reason": null,
+        "canonicalObserved": true,
+        "mainSha256": "f3ca7534eac9795354f614866e0d9ced2036fe9c69ab9d1141355b552f2c4dc4",
+        "signals": {
+          "date": true,
+          "dataset": true,
+          "educationYouth": true,
+          "educationPopulation": true,
+          "workYouth": true,
+          "workPopulation": true,
+          "youngScope": true,
+          "populationScope": true,
+          "referenceWindow": true
+        },
+        "claimAnchors": {
+          "education-and-work": {
+            "digest": "1fd2e1da69d2d637a76af8a530e9adbaac7d519e097acde018edbce872011454",
+            "matches": 1
+          },
+          "population-scope": {
+            "digest": "615a6771e54fd23ab4199968cb38ba5322b40b3cc30601db8025e0f546f32b3d",
+            "matches": 1
+          },
+          "survey-window": {
+            "digest": "6e5451ba3af5a4d82d2bf69ad1d9dd1ccdddf742a16b8ee328678eca9ea5e4b3",
+            "matches": 1
+          }
+        },
+        "container": {
+          "tag": "section",
+          "id": "content"
+        },
+        "relevantBlocks": [
+          {
+            "digest": "1fd2e1da69d2d637a76af8a530e9adbaac7d519e097acde018edbce872011454",
+            "length": 529,
+            "signals": {
+              "educationYouth": true,
+              "educationPopulation": true,
+              "workYouth": true,
+              "workPopulation": true
+            }
+          }
+        ]
+      },
+      "terms": {
+        "url": "https://ec.europa.eu/eurostat/help/copyright-notice",
+        "status": 200,
+        "contentType": "text/html",
+        "complete": true,
+        "bodySha256": "b369d270a8addf908daba4965c7bd882167a957e4faec6dc7edf98f5655e7eda",
+        "state": "observed-for-review",
+        "reason": null,
+        "canonicalObserved": true,
+        "mainSha256": "4aae9fe4edd4da443ee0547b43eb8cc52fc21cd232bf3aa2ba6978acdd8949e2",
+        "signals": {
+          "licence": true,
+          "commercial": true,
+          "credit": true,
+          "changes": true,
+          "documentConditions": true,
+          "thirdParty": true,
+          "disclaimer": true
+        },
+        "claimAnchors": {
+          "commercial-reuse": {
+            "digest": "793e27dd0492de30e1054e2277729f53210b9f81e3e8fa43866abf5326cd6626",
+            "matches": 1
+          },
+          "document-conditions": {
+            "digest": "fa2e0a1e40311f515ac8f3ba55db4bcfa54feb4181322a9fbd137d5b98049d9d",
+            "matches": 1
+          },
+          "third-party-exclusion": {
+            "digest": "0779f41b3520802084997b5ce72ff2e3122c7f5b6ac9828cc8c03a221c862ab3",
+            "matches": 1
+          },
+          "adaptation-notice": {
+            "digest": "e037fe997eb058e0300f71f9dcf1bb45bb1febdeb1f6c8143caf2e82a41c8eda",
+            "matches": 1
+          }
+        },
+        "container": {
+          "tag": "section",
+          "id": "content"
+        },
+        "relevantBlocks": []
+      },
+      "observedAt": "2026-12-01T23:48:23.448Z",
+      "candidateIdentity": "exact-laboratory-card-digest-not-admission",
+      "revalidation": {
+        "mode": "comparison-only",
+        "activationAllowed": false,
+        "comparison": {
+          "state": "first-valid-observation",
+          "changed": []
+        },
+        "feed": {
+          "state": "review-required",
+          "reason": "trusted-observation-history-required",
+          "validUntil": null
+        },
+        "standalone": {
+          "state": "review-required",
+          "reason": "feed-authorization-not-reusable",
+          "validUntil": null
+        },
+        "evidenceDigest": "eef97529226e2920e61c1d6f9892dee5966e0ce595b9cb08de7b8d64eade6cf5"
+      },
+      "claimEvidence": {
+        "state": "evidence-ready-for-independent-review",
+        "reason": null,
+        "activationAllowed": false,
+        "independentReviewRequired": true,
+        "translationReviewRequired": true,
+        "rightsReviewRequired": true,
+        "claimChecks": [
+          {
+            "id": "education-vs-work",
+            "kind": "primary-source-fact",
+            "meaning": "The reported shares for formal education and professional use are 39.3% and 15.8% for ages 16–24, and 9.4% and 15.1% for ages 16–74 respectively.",
+            "anchors": [
+              "education-and-work",
+              "population-scope"
+            ],
+            "state": "supporting-passages-matched"
+          },
+          {
+            "id": "survey-reference",
+            "kind": "primary-source-fact",
+            "meaning": "The EU household and individual ICT survey reports experience in the preceding three months; the age ranges overlap.",
+            "anchors": [
+              "survey-window",
+              "population-scope"
+            ],
+            "state": "supporting-passages-matched"
+          },
+          {
+            "id": "interpretation-boundary",
+            "kind": "editorial-inference",
+            "meaning": "These participation shares do not establish usage frequency, educational outcomes, or productivity.",
+            "anchors": [
+              "education-and-work",
+              "survey-window"
+            ],
+            "state": "supporting-passages-matched"
+          }
+        ],
+        "fields": [
+          {
+            "language": "en",
+            "field": "topic",
+            "claims": [
+              "education-vs-work"
+            ]
+          },
+          {
+            "language": "en",
+            "field": "title",
+            "claims": [
+              "education-vs-work"
+            ]
+          },
+          {
+            "language": "en",
+            "field": "explanation",
+            "claims": [
+              "education-vs-work",
+              "survey-reference"
+            ]
+          },
+          {
+            "language": "en",
+            "field": "connection",
+            "claims": [
+              "survey-reference",
+              "interpretation-boundary"
+            ]
+          },
+          {
+            "language": "ro",
+            "field": "topic",
+            "claims": [
+              "education-vs-work"
+            ]
+          },
+          {
+            "language": "ro",
+            "field": "title",
+            "claims": [
+              "education-vs-work"
+            ]
+          },
+          {
+            "language": "ro",
+            "field": "explanation",
+            "claims": [
+              "education-vs-work",
+              "survey-reference"
+            ]
+          },
+          {
+            "language": "ro",
+            "field": "connection",
+            "claims": [
+              "survey-reference",
+              "interpretation-boundary"
+            ]
+          },
+          {
+            "language": "it",
+            "field": "topic",
+            "claims": [
+              "education-vs-work"
+            ]
+          },
+          {
+            "language": "it",
+            "field": "title",
+            "claims": [
+              "education-vs-work"
+            ]
+          },
+          {
+            "language": "it",
+            "field": "explanation",
+            "claims": [
+              "education-vs-work",
+              "survey-reference"
+            ]
+          },
+          {
+            "language": "it",
+            "field": "connection",
+            "claims": [
+              "survey-reference",
+              "interpretation-boundary"
+            ]
+          }
+        ],
+        "limits": [
+          "EU survey respondents, overlapping age cohorts, not two disjoint populations or a worldwide estimate.",
+          "Original publication date 10 February 2026 and dataset isoc_ai_iaiu must match the source signals; no claim that this is today's news.",
+          "No causal, frequency, learning-outcome or productivity inference. Original DLKT factual summary and translations of DLKT wording only; exclude third-party photography and visual assets.",
+          "Direct HTML observation at 459de8a9, workflow 46445152553, matched the combined education/work paragraph (529 normalized characters) against the full rendered text; reobserve the revised exact block map. No independent review or publication approval."
+        ],
+        "boundary": "Exact mapped candidate text and complete supporting passages; guidance/inference separate from primary facts. No general semantic or translation proof."
+      },
+      "reviewedDocumentContinuity": {
+        "state": "held",
+        "reviewedLabDigest": "f6293c52e1b18382aeabac9427f88dd98da7aed709fb3e5c1288d203d1bf6cc0",
+        "finalCandidateDigest": "8f9b6f6a5e16a8480b5032dacef03e24119ca6e24a9f96ec10c65d442362c1b8",
+        "activationAllowed": false,
+        "comparisonScope": "complete-normalized-editorial-containers-and-robots-bytes",
+        "rawDocumentHashesRetained": true
+      }
+    },
+    "runAttempt": 2,
+    "startedAt": "2026-12-01T23:48:20.159Z",
+    "finishedAt": "2026-12-01T23:48:23.449Z",
+    "state": "held",
+    "collectionState": "observations-collected",
+    "claimState": "complete",
+    "complete": false,
+    "continuityState": "held",
+    "receiptJsonSha256": "642bb62cf56fbad1594c70bd95fe2d8b188137e94566e2e62dc6028d9850d1bf"
+  },
+  "decisions": [
+    {
+      "scope": "feed",
+      "decision": "permit-on-verified-release",
+      "id": "dlkt-research-eurostat-ai-education",
+      "revision": 2,
+      "digest": "028e126718616fbf6438345ec7d437baf57dbb7df8e19bce27467fc9cfe2525f",
+      "evidenceDigest": "eef97529226e2920e61c1d6f9892dee5966e0ce595b9cb08de7b8d64eade6cf5",
+      "reviewBindingDigest": "6096f475d87de5f78aa799bdec34fc25ae90f3698652f3781d269f5094be2d08",
+      "reviewedAt": "2026-12-02T00:08:54.000Z",
+      "expiresAt": "2026-12-03T00:08:54.000Z"
+    }
+  ],
+  "baseline": {
+    "commit": "db3a13a99797c48971426d9da34c0f81bf149b46",
+    "catalogBlob": "69e8d5dbad650e6ae2a25f83ea217022baadd6e4",
+    "count": 26,
+    "canonicalJsonSha256": "2f8e5b71569aee38cdc02372f47084b980e2d23ba1b97f4bd5a06ff586f4af6e"
+  },
+  "release": {
+    "activationAllowed": false,
+    "state": "HOLD",
+    "required": [
+      "final-exact-head-CI-and-integrity",
+      "independent-final-code-and-security-review",
+      "protected-hosted-enable-and-withdrawal-observation",
+      "unchanged-official-production-before-authorized-cutover",
+      "post-activation-source-only-readback"
+    ]
+  },
+  "boundary": "Feed-only textual pilot, expires after 24 hours without fresh independent review. This committed source decision does not attest deployment or grant broader publisher/standalone rights. Reviewed-at is review start, not original publication. Downloaded public bytes cannot be recalled; withdrawal controls display. Existing monitor/collector budgets, source list, design, billing, schema and credentials unchanged.",
+  "priorAdmission": {
+    "revision": 1,
+    "candidateDigest": "8f9b6f6a5e16a8480b5032dacef03e24119ca6e24a9f96ec10c65d442362c1b8",
+    "reviewedAt": "2026-11-30T15:18:55.000Z",
+    "reviewBy": "2026-12-01T15:18:55.000Z",
+    "decision": "expired-not-renewed",
+    "evidenceDigest": "dbc526283a25a4b749b986b6a08ffaf4e5e97ee6a217902d464552c3d996200d",
+    "commit": "7947246f43d9755f6178b26dab3fe446dd06e13e"
+  }
+}

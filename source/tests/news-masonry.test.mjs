@@ -5,6 +5,7 @@ import {runInNewContext} from 'node:vm';
 import {parseDocument,DomUtils} from 'htmlparser2';
 import {NewsMasonry,newsMasonryPositions} from '../.build/src/iceo/news-masonry.js';
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
+import {researchKnowledgeVisible} from '../.build/src/iceo/knowledge.js';
 import {newsReadingUpdatesNode} from '../.build/src/iceo/news-story-browser.js';
 import {selectInlineKnowledge,interleaveKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent} from '../.build/src/iceo/knowledge-stream.js';
 import {newsPublishedInDay} from '../.build/src/iceo/news-day.js';
@@ -182,6 +183,7 @@ test('compiled inline rendering preserves 11-plus-1 cadence, append prefixes and
  const sequence=nodes=>nodes.map(node=>node.fixtureKind==='knowledge'?'knowledge:'+node.card.id:node.dataset.newsStreamKey);
  const facts=nodes=>nodes.filter(node=>node.fixtureKind==='knowledge');
  function harness(catalog=KNOWLEDGE_CARDS){
+  const knowledgeVisible=card=>researchKnowledgeVisible(card,null,0);
   const host={children:[],append(node){this.children.push(node);}};
   function newsNode(card){
    const heading={setAttribute(){},after(){}},topic={},link={},details={};
@@ -195,7 +197,7 @@ test('compiled inline rendering preserves 11-plus-1 cadence, append prefixes and
    newsContinuation:{editionFor:key=>{assert.ok(context.pageItemByKey.has(key));return context.server.page;},updatesFor:key=>{assert.ok(context.pageItemByKey.has(key));return [];},currentSourcesFor:key=>{assert.ok(context.pageItemByKey.has(key));return null;}},
    newsReadingUpdatesNode,
    newsStorySourcesNode(){throw Error('Ungrouped originals must not create a source-group disclosure');},
-   KNOWLEDGE_CARDS:catalog,selectInlineKnowledge,interleaveKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent,newsPublishedInDay,historyWrites:0,
+   KNOWLEDGE_CARDS:catalog,availableKnowledge:catalog.filter(knowledgeVisible),knowledgeVisible,selectInlineKnowledge,interleaveKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent,newsPublishedInDay,historyWrites:0,
    writeKnowledgeSeen:seen=>{assert.ok(seen instanceof Set);context.historyWrites++;return true;},
    knowledgeCardNode:(card,scope)=>({fixtureKind:'knowledge',card,scope,dataset:{}}),
    cardNode:view=>newsNode(view.card),localCardNode:card=>newsNode(card),
@@ -230,6 +232,16 @@ test('compiled inline rendering preserves 11-plus-1 cadence, append prefixes and
  assert.equal(facts(changed).length,2);assert.equal(changed.length,24);
  assert.ok(facts(changed).every(node=>!seen.has(node.card.id)),'a new context excludes only facts with qualified exposure history');
  assert.equal(h.context.inlineKnowledgeSeen.size,seen.size,'the two inserted cards have no qualified exposure yet');assert.equal(h.context.historyWrites,0);
+ const withdrawal=harness();const initiallyShown=withdrawal.render(44),withdrawnId=facts(initiallyShown)[0].card.id;
+ const reservedSlots=withdrawal.context.inlineKnowledgeSelection,normalVisibility=withdrawal.context.knowledgeVisible;
+ // Exercise the real compiled rendering guard on a retained slot; exact
+ // research leases and HTTP withdrawal are tested in the admission suite.
+ withdrawal.context.knowledgeVisible=card=>card.id!==withdrawnId&&normalVisibility(card);
+ withdrawal.context.availableKnowledge=KNOWLEDGE_CARDS.filter(withdrawal.context.knowledgeVisible);
+ const withdrawnNodes=withdrawal.render(44);
+ assert.strictEqual(withdrawal.context.inlineKnowledgeSelection,reservedSlots,'withdrawal keeps reserved reading slots');
+ assert.deepEqual(facts(withdrawnNodes).map(node=>node.card.id),facts(initiallyShown).slice(1).map(node=>node.card.id));
+ assert.equal(withdrawal.context.historyWrites,0);
  const reserved=harness();reserved.context.independentIds.add(selected[0].card.id);
  assert.ok(facts(reserved.render(44)).every(node=>!reserved.context.independentIds.has(node.card.id)),'independent discovery identities are excluded from inline selection');
  const firstId=selected[0].card.id,expires=now+1000;
