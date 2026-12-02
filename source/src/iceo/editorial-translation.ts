@@ -79,8 +79,9 @@ const referenceKeys=Object.freeze(['kind','cardId','identity','revision','conten
 const grantKeys=Object.freeze([...referenceKeys,'decisionId','sourceLanguage','targetLanguage','translatorVersion','fields','evidenceUrl','reviewedAt','expiresAt','transmissionApproved','publicationApproved']);
 const reviewKeys=Object.freeze(['requestKey','field','outputHash','decisionId','reviewerId','reason','reviewedAt','expiresAt','approved']);
 function language(value:unknown):value is string {
- if(typeof value!=='string'||value.length>35||!/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,3}$/u.test(value))return false;
- try{const parsed=new Intl.Locale(value);return parsed.language!=='und'&&parsed.toString()===value;}catch{return false;}
+ if(typeof value!=='string'||value.length>35||!/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,3}$/u.test(value)
+  ||['und','mul','zxx'].includes(value.split('-')[0]??''))return false;
+ try{const parsed=new Intl.Locale(value);return parsed.toString()===value;}catch{return false;}
 }
 function evidence(value:unknown):boolean {
  if(typeof value!=='string'||value.length>3000)return false;
