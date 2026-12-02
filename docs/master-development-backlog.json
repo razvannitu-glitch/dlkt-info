@@ -3740,7 +3740,7 @@
       ],
       "scope": "Maximum Intelligence per Request: reduce repeated work in the existing bounded global acquisition planner without weakening editorial, source or rights gates.",
       "acceptance": "Exact baseline/candidate output parity for complete merged and selected records, stable ordering, duplicate and retention semantics; no changed request budget or source authorization; benchmark paired offline CPU and wall time, canonical generated integrity, exact committed-head release/browser and independent code review. No production performance or financial claim without measurement.",
-      "nextAction": "Exact isolated #120 final e57ecc6c passed release CI 2884/2884, 15/15 static controls, offline Chromium and ordinary independent Code Review without findings; controlled benchmark parity passed on unchanged authored code. Bounded optimization validated, not adopted or released; no production latency/cost claim. Preserve current #116 certification head and coordinate with #119 before any controlled integration.",
+      "nextAction": "Exact isolated #120 final e57ecc6c passed release CI 2884/2884, 15/15 static controls, offline Chromium and ordinary independent Code Review without findings; controlled benchmark parity passed on unchanged authored code. Bounded optimization validated, not adopted or released; no production latency/cost claim. Preserve current #116 certification head and coordinate with #119 before any controlled integration.\n2026-12-02 current-main reconciliation: equivalent per-invocation candidate-fact and rank memoization already exists in 25450647, alongside later verification-cache binding and explicit oldest eligible original revalidation. Do not transplant #120 or duplicate this optimization. Current main's two relevant blobs match the #160 CI checkout 0090c530; four focused acquisition controls passed, including mocked 5000-row/60-request fixture within 27s budget (first original 2065ms, total 2090ms, no deferred attempts). Not exact whole-tree equivalence or production latency/cost, independent security or full differential parity of later policy. Retain historical VALIDATED scope, no adoption into #116 or new release. Next measure representative current authorized observations only if a real bottleneck remains.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/commit/88173bde62695418d872be7c5ce642f46e412443",
@@ -3807,6 +3807,18 @@
           "sha": "e57ecc6c7e83a4c75188fa433cb8133555ac6c2b",
           "status": "PASS",
           "detail": "Exact-head ordinary independent Code Review completed, no findings or unresolved findings. Separate security review not established."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/2545064740215b06d0188365aed3aebeed30b70b/source/src/iceo/news-discovery.ts",
+          "sha": "2545064740215b06d0188365aed3aebeed30b70b",
+          "status": "OBSERVED",
+          "detail": "Main blob 42e27e550ae6ed0eed1540adc9882505759fb88d has local per-call rank and candidateFacts maps; dynamic attempted counts remain outside cache. Current verification cache exact observation/hash binding and renewal slot differ from old #120 e57ecc6c blob 807753b8. Preserve later freshness, backoff and rights semantics; no wholesale reuse."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46778489575/job/143110127514",
+          "sha": "0090c530d1f1c5c6371699a081af02824930cd6f",
+          "status": "PASS",
+          "detail": "Existing #160 CI synthetic merge checkout verified from logs; current main runtime and test blobs identical to checkout (42e27e550ae6ed0eed1540adc9882505759fb88d and 994ec530458f04bee2970a525befbb766ee3d096). 91+2904 tests, 0 failed/skipped. Four focused controls pass: linear headline reads, per-invocation recomputation, 5000 pool/60 attempted and verified mocked requests with first original 2065ms, total 2090ms (27s deadline), and dynamic category attempts. No rerun or actual network, production savings, full current-tree equivalence, or independent security attestation."
         }
       ],
       "approval": "none"
