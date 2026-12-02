@@ -10,9 +10,9 @@ const ctx={countryCode:'RO',cityId:'683506',timeZone:'Europe/Bucharest'};
 const now=Date.parse('2026-11-27T12:00:00.000Z');
 const select=(cards,at=now)=>selectInlineKnowledge(cards,ctx,at,'rights-lab');
 
-test('laboratory payloads stay denied while exact NSW and Eurostat decisions are separate',()=>{
- assert.equal(KNOWLEDGE_CARDS.length,27);
- assert.deepEqual(KNOWLEDGE_CARDS.filter(card=>knowledgeRightsForCard(card)!==null).map(card=>card.id),[nsw.id,'dlkt-research-eurostat-ai-education']);
+test('both laboratory payloads remain denied; only the separately reviewed NSW edition enters the catalogue',()=>{
+ assert.equal(KNOWLEDGE_CARDS.length,26);
+ assert.deepEqual(KNOWLEDGE_CARDS.filter(card=>knowledgeRightsForCard(card)!==null).map(card=>card.id),[nsw.id]);
  for(const card of knowledgeRightsCandidates){
   assert.equal(validKnowledgeCard(card),true);
   assert.equal(safeKnowledgeSource(card.source.url),true);
@@ -88,9 +88,8 @@ test('committed editorial decisions carry verified SHA-256 and unique identities
   assert.ok(card,'no orphaned editorial approval');
   assert.equal(matchesKnowledgeEditorialApproval(card,approval),true);
  }
- assert.equal(KNOWLEDGE_EDITORIAL_APPROVALS.length,2,'only the exact NSW and Eurostat reviewed payloads are admitted');
+ assert.equal(KNOWLEDGE_EDITORIAL_APPROVALS.length,1,'only the exact NSW reviewed release candidate is admitted');
  assert.equal(KNOWLEDGE_EDITORIAL_APPROVALS[0].digest,'d4c1df98ae87865402292c04c46811d60eee7ed3bde9583f1e16cd243611110e');
- assert.deepEqual(KNOWLEDGE_EDITORIAL_APPROVALS.map(a=>a.id),['dlkt-elsewhere-nsw-fuelcheck','dlkt-research-eurostat-ai-education']);
  for(const card of knowledgeRightsCandidates)assert.throws(()=>validateKnowledgeCatalog([card]),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
 });
 

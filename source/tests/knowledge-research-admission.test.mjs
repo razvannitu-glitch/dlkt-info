@@ -80,8 +80,8 @@ test('reviewing the source is not approval of any wording, translation or revisi
  assert.throws(()=>validateKnowledgeCatalog([candidate]),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
 });
 test('existing catalogue and exact prior approval remain intact',()=>{
- assert.equal(KNOWLEDGE_CARDS.length,27);
- assert.equal(validateKnowledgeCatalog(KNOWLEDGE_CARDS).length,27);
+ assert.equal(KNOWLEDGE_CARDS.length,26);
+ assert.equal(validateKnowledgeCatalog(KNOWLEDGE_CARDS).length,26);
  assert.deepEqual(legacyApprovals.map(a=>[a.id,a.revision,a.digest]),[['dlkt-elsewhere-nsw-fuelcheck',1,'d4c1df98ae87865402292c04c46811d60eee7ed3bde9583f1e16cd243611110e']]);
  for(const approval of KNOWLEDGE_EDITORIAL_APPROVALS){
   const card=KNOWLEDGE_CARDS.find(c=>c.id===approval.id);
@@ -134,7 +134,7 @@ test('Eurostat item remains blocked in feed and standalone distribution until ex
  assert.equal(knowledgeShareEligible(eurostat),false);
  assert.equal(await resolveKnowledgeShare({id:eurostat.id,revision:1,language:'en',digest},now),null);
  assert.notDeepEqual(KNOWLEDGE_CARDS.find(c=>c.id===eurostat.id),eurostat,'synthetic wording and dates never become the reviewed edition');
- assert.equal(KNOWLEDGE_CARDS.length,27);
+ assert.equal(KNOWLEDGE_CARDS.length,26);
 });
 
 // Offline source-only release rehearsal. Synthetic approval is confined to
@@ -298,7 +298,7 @@ test('research acknowledgement is exact-item, time-bounded and preserves legacy 
  assert.equal(readResearchAdmissionLease(current,null,1000,999),null);
  assert.equal(readResearchAdmissionLease(current,null,NaN,2000),null);
  assert.ok(legacyCards.every(card=>researchKnowledgeVisible(card,null,2000)));
- assert.equal(researchKnowledgeVisible(KNOWLEDGE_CARDS.find(card=>card.id===pilotId),null,2000),false);
+ assert.equal(KNOWLEDGE_CARDS.find(card=>card.id===pilotId),undefined,'withdrawn Eurostat is absent from the actual catalogue');
 });
 test('browser reuses the existing refresh, filters both lanes and clears a research lease on failure or page suspension',()=>{
  const js=readFileSync(new URL('../.build/src/iceo/browser.js',import.meta.url),'utf8');
