@@ -116,6 +116,23 @@ jobs:
                                     for item in entries])
               for item in entries:
                   name = item.filename
+                  # These four exact Finder metadata entries were observed in the pinned archive.
+                  # They are inventoried only: never decompressed or extracted.
+                  finder_metadata = {
+                      "png/Icon\r": (0, 0), "svg/Icon\r": (0, 0),
+                      "__MACOSX/png/._Icon\r": (340767, 313101),
+                      "__MACOSX/svg/._Icon\r": (340767, 313101),
+                  }
+                  if name in finder_metadata:
+                      require(name == item.orig_filename and not item.is_dir()
+                              and (item.file_size, item.compress_size) == finder_metadata[name]
+                              and ((item.external_attr >> 16) & 0xFFFF) == 33188
+                              and not item.flag_bits & 1
+                              and item.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED),
+                              "Unexpected Finder metadata in the pinned archive")
+                      inventory.append({"name": name, "bytes": item.file_size, "compressedBytes": item.compress_size,
+                                        "crc32": format(item.CRC, "08x"), "directory": False, "ignoredMetadata": True})
+                      continue
                   require(name == item.orig_filename and len(name) <= 240 and "\\" not in name
                           and ":" not in name and not any(ord(ch) < 32 or ord(ch) == 127 for ch in name),
                           "Unsafe archive entry name")
