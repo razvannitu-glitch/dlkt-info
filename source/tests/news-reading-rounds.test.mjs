@@ -28,7 +28,7 @@ function reader(Controller,first){
  let edition=1,at=NOW,items=first,expires=NOW+900000,fail=false;const requests=[];
  const model=new Controller(async(url,init)=>{
   requests.push({url,init,edition});const offset=offsetOf(url);
-  if(fail){fail=false;const bad=page(items,offset,{revision:edition,now:at,expires});delete bad.items[0].nf;return reply(bad);}
+  if(fail){fail=false;const bad=structuredClone(page(items,offset,{revision:edition,now:at,expires}));delete bad.items[0].nf;return reply(bad);}
   return reply(page(items,offset,{revision:edition,now:at,expires}));
  },()=>at);
  return {model,requests,publish(next,{now=at,validUntil=now+900000}={}){edition++;at=now;items=next;expires=validUntil;},
@@ -76,7 +76,10 @@ test('rollover waits for a new category head beyond three pages without repeatin
   assert.equal(reading.requests.length-before,NEWS_REFRESH_MAX_PAGES);assert.equal(state.activeReceivedCount,60);
   assert.equal(state.queuedCount,30);assert.equal(state.manualContinuation,true);assert.equal(state.canContinue,true);assert.equal(state.newsExhausted,false);
   const paused=reading.requests.length;await reading.model.start(context);assert.equal(reading.requests.length,paused);
-  await reading.model.next();state=reading.model.view();assert.equal(state.error,null);assert.equal(reading.requests.length-paused,2);
+  reading.failNext();await reading.model.next();assert.equal(reading.model.view().error,'invalid');
+  assert.deepEqual(reading.model.view().items,prefix);assert.equal(reading.model.view().queuedCount,30);assert.equal(reading.model.view().activeReceivedCount,60);
+  const retry=reading.requests.length;await reading.model.next();state=reading.model.view();assert.equal(state.error,null);assert.equal(reading.requests.length-retry,2);
+  assert.equal(reading.requests[retry].url,reading.requests[retry-1].url,'invalid recovery retries the same cursor without partial queue changes');
   assert.deepEqual(state.items.slice(0,prefix.length),prefix);assert.strictEqual(reading.model.editionFor(prefix[0].key),receipt);
   assert.deepEqual(state.items.slice(prefix.length,prefix.length+2).map(entry=>entry.category),[A,B]);
   assert.equal(state.items.length,82);assert.equal(new Set(state.items.map(entry=>entry.key)).size,82);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
 import {validKnowledgeCard} from '../.build/src/iceo/knowledge.js';
-import {INLINE_KNOWLEDGE_INTERVAL,selectInlineKnowledge,selectIndependentKnowledge,appendEligibleKnowledge,interleaveKnowledge} from '../.build/src/iceo/knowledge-stream.js';
+import {INLINE_KNOWLEDGE_INTERVAL,selectInlineKnowledge,selectIndependentKnowledge,appendEligibleKnowledge,interleaveKnowledge,KnowledgeReadingOrder} from '../.build/src/iceo/knowledge-stream.js';
 
 const now=Date.parse('2026-11-23T12:00:00.000Z');
 const context={cityId:'683506',countryCode:'RO'};
@@ -193,4 +193,65 @@ test('a replacement independent card cannot duplicate a previously reserved inli
  for(const [index,item] of projected.filter(item=>item.kind==='news').entries())assert.strictEqual(item.item,news[index]);
  const visibleIds=[...changed.map(item=>item.card.id),...projected.filter(item=>item.kind==='knowledge').map(item=>item.item.card.id)];
  assert.equal(new Set(visibleIds).size,visibleIds.length,'separate surfaces have disjoint identities after the lifecycle boundary');
+});
+
+const NF_A='04000000',NF_B='13000000',NF_C='05000000',NF_D='06000000';
+const nfNews=(key,category)=>Object.freeze({key,category});
+const nfFact=(id,category)=>Object.freeze({card:fact(id,category),scope:'global'});
+const nfKeys=entries=>entries.map(entry=>entry.kind==='news'?entry.item.key:entry.item.card.id);
+
+test('the mixed NF reading fills only categories absent from each complete news round',()=>{
+ const news=[nfNews('a1',NF_A),nfNews('b1',NF_B),nfNews('c1',NF_C),nfNews('a2',NF_A),nfNews('b2',NF_B),nfNews('a3',NF_A)];
+ const rounds=[{start:0,end:3,categories:[NF_A,NF_B,NF_C],complete:true},{start:3,end:5,categories:[NF_A,NF_B],complete:true},{start:5,end:6,categories:[NF_A],complete:true}];
+ const knowledge=[nfFact('nf-a-one',NF_A),nfFact('nf-b-one',NF_B),nfFact('nf-c-one',NF_C),nfFact('nf-d-one',NF_D),nfFact('nf-c-two',NF_C),nfFact('nf-d-two',NF_D)];
+ const order=new KnowledgeReadingOrder(),before=JSON.stringify({news,knowledge});
+ const result=order.present('reading-1',news,rounds,knowledge,true);
+ assert.deepEqual(nfKeys(result),['a1','b1','c1','nf-d-one','a2','b2','nf-c-one','nf-d-two','a3','nf-b-one','nf-c-two','nf-a-one']);
+ assert.deepEqual(result.filter(entry=>entry.kind==='news').map(entry=>entry.item),news);
+ assert.equal(JSON.stringify({news,knowledge}),before,'composition never changes originals, categories, geography or provenance');
+ assert.equal(new Set(nfKeys(result)).size,result.length);
+});
+
+test('a page ending inside a round admits no knowledge until the remaining categories arrive',()=>{
+ const a=nfNews('a',NF_A),b=nfNews('b',NF_B),c=nfNews('c',NF_C),next=nfNews('a-next',NF_A);
+ const knowledge=[nfFact('nf-partial-c',NF_C),nfFact('nf-partial-d',NF_D)],order=new KnowledgeReadingOrder();
+ const first=order.present('partial',[a,b],[{start:0,end:2,categories:[NF_A,NF_B],complete:false}],knowledge,false);
+ assert.deepEqual(nfKeys(first),['a','b']);
+ const second=order.present('partial',[a,b,c,next],[{start:0,end:3,categories:[NF_A,NF_B,NF_C],complete:true},{start:3,end:4,categories:[NF_A],complete:false}],knowledge,false);
+ assert.deepEqual(nfKeys(second),['a','b','c','nf-partial-d','a-next']);
+ assert.deepEqual(second.slice(0,first.length),first);
+ const final=order.present('partial',[a,b,c,next],[{start:0,end:3,categories:[NF_A,NF_B,NF_C],complete:true},{start:3,end:4,categories:[NF_A],complete:true}],knowledge,true);
+ assert.deepEqual(nfKeys(final),['a','b','c','nf-partial-d','a-next','nf-partial-c']);
+ assert.deepEqual(final.slice(0,second.length),second);
+});
+
+test('newly admitted knowledge cannot insert into any already displayed completed round',()=>{
+ const firstNews=nfNews('first-a',NF_A),secondNews=nfNews('second-a',NF_A),order=new KnowledgeReadingOrder();
+ const firstFact=nfFact('nf-late-b-one',NF_B),late=[nfFact('nf-late-b-two',NF_B),nfFact('nf-late-c',NF_C)];
+ const firstRound={start:0,end:1,categories:[NF_A],complete:true};
+ const before=order.present('late',[firstNews],[firstRound],[firstFact],false);
+ const unchanged=order.present('late',[firstNews],[firstRound],[firstFact,...late],false);
+ assert.deepEqual(unchanged,before,'new facts wait for a future round rather than refilling the prefix');
+ const after=order.present('late',[firstNews,secondNews],[firstRound,{start:1,end:2,categories:[NF_A],complete:true}],[firstFact,...late],true);
+ assert.deepEqual(nfKeys(after),['first-a','nf-late-b-one','second-a','nf-late-b-two','nf-late-c']);
+ assert.deepEqual(after.slice(0,before.length),before);
+});
+
+test('finite knowledge-only tails retain category rounds and avoid an immediate repeat when another category remains',()=>{
+ const knowledge=[nfFact('nf-only-a-one',NF_A),nfFact('nf-only-b-one',NF_B),nfFact('nf-only-b-two',NF_B),nfFact('nf-only-a-two',NF_A)];
+ const order=new KnowledgeReadingOrder(),shown=order.present('empty-news',[],[],knowledge,true);
+ assert.deepEqual(nfKeys(shown),['nf-only-a-one','nf-only-b-one','nf-only-a-two','nf-only-b-two']);
+ assert.deepEqual(order.present('empty-news',[],[],knowledge,true),shown,'an exhausted catalogue is never recycled');
+ assert.deepEqual(order.present('pending-news',[],[],knowledge,false),[],'a pending news corpus is not falsely treated as exhausted');
+});
+
+test('mixed reading validates boundaries and keeps existing slots when an independent identity is excluded',()=>{
+ const news=[nfNews('one',NF_A)],rounds=[{start:0,end:1,categories:[NF_A],complete:true}],knowledge=[nfFact('nf-reserved-b',NF_B),nfFact('nf-reserved-c',NF_C)];
+ const order=new KnowledgeReadingOrder(),first=order.present('reserved',news,rounds,knowledge,false);
+ assert.throws(()=>order.present('reserved',news,[{...rounds[0],categories:[NF_B]}],knowledge,false),/ROUND_INVALID/);
+ assert.throws(()=>order.present('reserved',[nfNews('replacement',NF_A)],rounds,knowledge,false),/PREFIX_INVALID/);
+ assert.deepEqual(order.present('reserved',news,rounds,knowledge,false),first,'invalid projections leave accepted slots intact');
+ const excluded=order.present('reserved',news,rounds,knowledge,false,new Set(['nf-reserved-b']));
+ assert.deepEqual(nfKeys(excluded),['one','nf-reserved-c']);
+ assert.deepEqual(order.present('reserved',news,rounds,knowledge,false),first,'exclusion does not compact or replace reserved logical slots');
 });

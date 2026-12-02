@@ -263,7 +263,7 @@ test('same-day refresh retains the original reading and localizes the retained c
  const environment={server:reading.model.view(),visible:reading.model.view().items,topCount:1,language:'ro',tr:(key,params)=>t('ro',key,params)};
  runInNewContext(source.slice(start,end)+'\nthis.copy=progressCopy;',environment);
  assert.equal(environment.copy,'2 subiecte în lectură · 1 din 1 încărcate în ediția curentă');
- const retainedStart=source.indexOf('if (server.retainedCount > 0)\n'),retainedEnd=source.indexOf('let newsIndex = 0;',retainedStart);
+ const retainedStart=source.indexOf('if (server.retainedCount > 0)\n'),retainedEnd=source.indexOf('let newsIndex = 0',retainedStart);
  assert.ok(retainedStart>=0&&retainedEnd>retainedStart);
  const displayed=[],retainedEnv={server:reading.model.view(),host:{append:node=>displayed.push(node)},make:(_tag,_class,text)=>text,tr:(key,params)=>t('ro',key,params)};
  runInNewContext(source.slice(retainedStart,retainedEnd),retainedEnv);
@@ -276,7 +276,7 @@ test('calendar eligibility is revalidated after local midnight for both exposed 
  const source=browserSource(),start=source.indexOf("if (entry.kind === 'knowledge')"),end=source.indexOf('const item = entry.item',start);assert.ok(start>=0&&end>start);
  const block='for(const entry of entries){'+source.slice(start,end)+'}';
  const draw=(now,seen)=>{
-  const shown=[],writes=[],environment={entries:[{kind:'knowledge',item:{card,scope:'global'}}],now,inlineKnowledgeSeen:new Set(seen),
+  const shown=[],writes=[],environment={visibleTailCategory:null,entries:[{kind:'knowledge',item:{card,scope:'global'}}],now,inlineKnowledgeSeen:new Set(seen),
    inlinePage:{cityId:null,countryCode:null,day:{timeZone:'UTC'}},Intl,Date,selectInlineKnowledge,isInlineKnowledgeCurrent,
    document:{body:{dataset:{}}},host:{append:value=>shown.push(value)},knowledgeCardNode:record=>record,writeKnowledgeSeen:value=>writes.push([...value])};
   runInNewContext(block,environment);return {shown,writes};
