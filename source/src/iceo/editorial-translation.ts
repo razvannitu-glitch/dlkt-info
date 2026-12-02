@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {editorialLanguage as language,editorialPlainText as plain,editorialSameLanguage} from './editorial-translation-contracts.js';
+import {editorialLanguage as language,editorialPlainText as plain,editorialSameLanguage,EDITORIAL_TRANSLATION_OUTPUT_LIMITS} from './editorial-translation-contracts.js';
 import {localeFromPreference,type Locale} from '../i18n/locale.js';
 import {findCity} from '../local/cities.js';
 import {newsFeed,NEWS_WINDOW_MS} from '../local/news-policy.js';
@@ -208,7 +208,7 @@ export function acceptEditorialTranslation(original:EditorialTranslationOriginal
   const input=request.input.fields[field];if(input===undefined)continue;
   const value=response.fields[field],outcome=response.outcomes[field],review=reviews.get(field);
   const sourceLanguage=request.sourceMode==='detect'&&record(response.sourceLanguages)?response.sourceLanguages[field]:request.input.sourceLanguage;
-  if(!plain(value,bound(field))||!language(sourceLanguage))return null;
+  if(!plain(value,EDITORIAL_TRANSLATION_OUTPUT_LIMITS[field])||!language(sourceLanguage))return null;
   sourceLanguages[field]=sourceLanguage;
   const same=value.trim().normalize('NFC')===input.trim().normalize('NFC');
   if(outcome==='translated'){

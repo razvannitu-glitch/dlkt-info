@@ -6,8 +6,9 @@ export const EDITORIAL_TRANSLATION_ROUTE='/api/news-translate' as const;
 export const EDITORIAL_TRANSLATION_MARKER='editorial-reading-v1' as const;
 export const EDITORIAL_TRANSLATION_PROVIDER='google-basic-v2-nmt' as const;
 export const EDITORIAL_TRANSLATION_FIELDS=Object.freeze(['title','summary'] as const);
-export const EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES=24576;
+export const EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES=65536;
 export const EDITORIAL_TRANSLATION_MAX_INPUT_CODEPOINTS=5000;
+export const EDITORIAL_TRANSLATION_OUTPUT_LIMITS=Object.freeze({title:12000,summary:4000});
 export const EDITORIAL_TRANSLATION_REQUEST_TIMEOUT_MS=12000;
 
 export type EditorialTranslationErrorCode='TRANSLATION_DISABLED'|'TRANSLATION_INVALID_REQUEST'|'TRANSLATION_ORIGIN_REJECTED'
@@ -53,7 +54,7 @@ export interface EditorialTranslationQuery {
 }
 export function validEditorialTranslationQuery(value:unknown):value is EditorialTranslationQuery {
  if(!editorialObject(value)||!editorialExact(value,['id','revision','cityId','epoch','targetLanguage'])
-  ||typeof value.id!=='string'||!editorialHash(value.revision)||!localeFromPreference(value.targetLanguage)
+  ||typeof value.id!=='string'||!editorialHash(value.revision)||localeFromPreference(value.targetLanguage)!==value.targetLanguage
   ||value.epoch!==null&&(typeof value.epoch!=='string'||!/^[1-9]\d{0,15}$/u.test(value.epoch)||!Number.isSafeInteger(Number(value.epoch))))return false;
  if(value.cityId===null)return /^[a-f0-9]{24}$/u.test(value.id);
  return typeof value.cityId==='string'&&/^[1-9]\d{0,11}$/u.test(value.cityId)
@@ -101,6 +102,7 @@ const errorCodes:readonly EditorialTranslationErrorCode[]=[
  'TRANSLATION_BUDGET_EXHAUSTED','TRANSLATION_PENDING','TRANSLATION_PREVIOUS_ATTEMPT','TRANSLATION_PROVIDER_UNAVAILABLE',
  'TRANSLATION_PROVIDER_INVALID','TRANSLATION_PROVIDER_TIMEOUT','TRANSLATION_OUTPUT_REJECTED','TRANSLATION_LANGUAGE_UNSUPPORTED',
 ];
+export const editorialErrorCode=(value:unknown):value is EditorialTranslationErrorCode=>errorCodes.some(code=>code===value);
 export function sameEditorialQuery(a:EditorialTranslationQuery,b:EditorialTranslationQuery):boolean {
  return a.id===b.id&&a.revision===b.revision&&a.cityId===b.cityId&&a.epoch===b.epoch&&a.targetLanguage===b.targetLanguage;
 }
@@ -121,7 +123,7 @@ export function validEditorialTranslationReply(value:unknown,query:EditorialTran
  for(const field of EDITORIAL_TRANSLATION_FIELDS){
   const text=value.fields[field];if(text===undefined)continue;
   const outcome=value.outcomes[field],sourceLanguage=value.sourceLanguages[field];
-  if(!editorialPlainText(text,field==='title'?4000:1000)||!editorialLanguage(sourceLanguage)||!['translated','unchanged','original'].includes(String(outcome)))return false;
+  if(!editorialPlainText(text,EDITORIAL_TRANSLATION_OUTPUT_LIMITS[field])||!editorialLanguage(sourceLanguage)||!['translated','unchanged','original'].includes(String(outcome)))return false;
   if(outcome==='original'){if(!editorialSameLanguage(sourceLanguage,query.targetLanguage))return false;}else transformed=true;
  }
  return value.status==='original'?!transformed:transformed&&value.provider===EDITORIAL_TRANSLATION_PROVIDER;

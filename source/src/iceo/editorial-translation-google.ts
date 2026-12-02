@@ -1,7 +1,7 @@
 import type {Locale} from '../i18n/locale.js';
 import type {EditorialTranslationRequest,TranslationField,TranslationFieldOutcome} from './editorial-translation.js';
 import {
- EDITORIAL_TRANSLATION_FIELDS,EDITORIAL_TRANSLATION_MAX_INPUT_CODEPOINTS,EDITORIAL_TRANSLATION_REQUEST_TIMEOUT_MS,
+ EDITORIAL_TRANSLATION_FIELDS,EDITORIAL_TRANSLATION_MAX_INPUT_CODEPOINTS,EDITORIAL_TRANSLATION_REQUEST_TIMEOUT_MS,EDITORIAL_TRANSLATION_OUTPUT_LIMITS,
  EditorialTranslationError,editorialExact,editorialHash,editorialObject,editorialPlainText,editorialSameLanguage,
 } from './editorial-translation-contracts.js';
 
@@ -64,7 +64,8 @@ export function createGoogleEditorialTranslationProvider(apiKey:string,fetcher:t
  return Object.freeze({async translate(request:EditorialTranslationRequest,signal?:AbortSignal):Promise<EditorialTranslationProviderResponse>{
   const target=GOOGLE_TRANSLATION_TARGETS[request.input.targetLanguage],source=request.input.sourceLanguage===null?null:googleSourceLanguage(request.input.sourceLanguage);
   const names=EDITORIAL_TRANSLATION_FIELDS.filter(field=>Object.hasOwn(request.input.fields,field));
-  if(!editorialHash(request.key)||!target||names.length===0||names.length>2||Object.keys(request.input.fields).length!==names.length
+  if(!editorialHash(request.key)||!Object.hasOwn(GOOGLE_TRANSLATION_TARGETS,request.input.targetLanguage)||typeof target!=='string'
+   ||!['known','detect'].includes(request.sourceMode)||names.length===0||names.length>2||Object.keys(request.input.fields).length!==names.length
    ||names.some(field=>!editorialPlainText(request.input.fields[field],field==='title'?4000:1000))
    ||editorialInputCodepoints(request)>EDITORIAL_TRANSLATION_MAX_INPUT_CODEPOINTS)return invalid();
   if(request.sourceMode==='known'&&source===null||request.sourceMode==='detect'&&request.input.sourceLanguage!==null
@@ -90,7 +91,7 @@ export function createGoogleEditorialTranslationProvider(apiKey:string,fetcher:t
     for(const [index,field] of names.entries()){
      const item:unknown=value.data.translations[index];
      if(!editorialObject(item)||!editorialExact(item,request.sourceMode==='detect'?['translatedText','model','detectedSourceLanguage']:['translatedText','model'])
-      ||item.model!=='nmt'||!editorialPlainText(item.translatedText,field==='title'?4000:1000))return invalid();
+      ||item.model!=='nmt'||!editorialPlainText(item.translatedText,EDITORIAL_TRANSLATION_OUTPUT_LIMITS[field]))return invalid();
      const detected=request.sourceMode==='detect'?googleDetectedLanguage(item.detectedSourceLanguage):request.input.sourceLanguage;
      if(detected===null)throw new EditorialTranslationError('TRANSLATION_LANGUAGE_UNSUPPORTED');
      // format=text returns text. Preserve literal ampersands/entities; never infer or execute HTML.

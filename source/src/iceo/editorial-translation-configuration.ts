@@ -13,6 +13,7 @@ export interface EditorialTranslationLimits {
 export interface EditorialTranslationReadyConfiguration {
  readonly state:'ready';
  readonly instanceId:string;
+ readonly budgetId:string;
  readonly projectId:string;
  readonly registrySha256:string;
  readonly providerApprovalId:string;
@@ -35,10 +36,12 @@ export function readEditorialTranslationConfiguration(environment:Readonly<Recor
  const flag=environment.DLKT_INFO_TRANSLATION_ENABLED;
  if(flag===undefined||flag===''||flag==='0')return disabled;
  if(flag!=='1')return blocked;
+ const budgetId=environment.DLKT_INFO_TRANSLATION_BUDGET_ID;
  const instanceId=environment.DLKT_INFO_TRANSLATION_INSTANCE_ID,projectId=environment.DLKT_INFO_TRANSLATION_PROJECT_ID;
  const registrySha256=environment.DLKT_INFO_TRANSLATION_REGISTRY_SHA256,providerApprovalId=environment.DLKT_INFO_TRANSLATION_PROVIDER_APPROVAL_ID;
  const apiKey=environment.DLKT_INFO_TRANSLATION_GOOGLE_API_KEY;
  if(typeof instanceId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(instanceId)
+  ||typeof budgetId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(budgetId)
   ||typeof projectId!=='string'||!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/u.test(projectId)
   ||!editorialHash(registrySha256)||!identifier(providerApprovalId)||!secret(apiKey,256)||!/^[A-Za-z0-9_-]+$/u.test(apiKey))return blocked;
  const dailyCodepoints=limit(environment.DLKT_INFO_TRANSLATION_DAILY_CODEPOINT_LIMIT,10_000_000);
@@ -62,10 +65,16 @@ export function readEditorialTranslationConfiguration(environment:Readonly<Recor
  if(typeof storeId==='string'&&/^[A-Za-z0-9_-]{8,128}$/u.test(storeId)&&secret(oidcToken,16384))auth=Object.freeze({mode:'oidc',storeId,oidcToken});
  else if(typeof token==='string'&&/^vercel_blob_rw_[A-Za-z0-9_=-]{20,4096}$/u.test(token))auth=Object.freeze({mode:'token',token});
  else return blocked;
- return Object.freeze({state:'ready',instanceId,projectId,registrySha256,providerApprovalId,apiKey,auth,origins:Object.freeze(origins),
+ return Object.freeze({state:'ready',instanceId,budgetId,projectId,registrySha256,providerApprovalId,apiKey,auth,origins:Object.freeze(origins),
   limits:Object.freeze({dailyCodepoints,monthlyCodepoints,minuteCodepoints,minuteProviderRequests,minuteReads})});
 }
 export function editorialTranslationRoot(instanceId:string):string {
  if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(instanceId))throw Error('TRANSLATION_CONFIGURATION_INVALID');
  return EDITORIAL_TRANSLATION_ROOT+'/'+instanceId;
+}
+
+/** A provider project shares one budget and claim namespace across application instance IDs. */
+export function editorialTranslationBudgetRoot(projectId:string):string {
+ if(!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/u.test(projectId))throw Error('TRANSLATION_CONFIGURATION_INVALID');
+ return 'dlkt-info/editorial-translation-budget/v1/'+projectId;
 }
