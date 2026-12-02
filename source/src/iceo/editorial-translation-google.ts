@@ -23,8 +23,16 @@ export function googleDetectedLanguage(value:unknown):string|null {
 export function googleSourceLanguage(value:string):string|null {
  if(value==='zh-Hans')return 'zh-CN';if(value==='zh-Hant')return 'zh-TW';
  if(sourceCodes.has(value))return value;
- try{const parsed=new Intl.Locale(value);return parsed.toString()===value&&sourceCodes.has(parsed.language)?parsed.language:null;}
- catch{return null;}
+ try{
+  const parsed=new Intl.Locale(value);if(parsed.toString()!==value)return null;
+  if(parsed.language==='zh'){
+   if(parsed.script!==undefined&&parsed.script!=='Hans'&&parsed.script!=='Hant')return null;
+   return parsed.script==='Hant'||parsed.script===undefined&&['TW','HK','MO'].includes(parsed.region??'')?'zh-TW':'zh-CN';
+  }
+  // An explicit unlisted script is not silently discarded into a different writing system.
+  if(parsed.script!==undefined)return null;
+  return sourceCodes.has(parsed.language)?parsed.language:null;
+ }catch{return null;}
 }
 export interface EditorialTranslationProviderResponse {
  readonly key:string;

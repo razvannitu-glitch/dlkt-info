@@ -35,7 +35,8 @@ export async function handleNewsTranslate(request:IncomingMessage,response:Serve
  const send=(status:number,value:unknown):void=>{response.statusCode=status;response.end(JSON.stringify(value));};
  if(request.method!=='POST'){response.setHeader('Allow','POST');send(405,editorialTranslationFailure('TRANSLATION_INVALID_REQUEST'));return;}
  const controller=new AbortController(),abort=():void=>{controller.abort();};
- request.once('aborted',abort);
+ const closed=():void=>{if(!response.writableEnded)controller.abort();};
+ request.once('aborted',abort);response.once('close',closed);
  try{
   const query=parseEditorialTranslationQuery(request.url??''),environment=dependencies.environment??process.env;
   const configuration=readEditorialTranslationConfiguration(environment);
@@ -45,14 +46,16 @@ export async function handleNewsTranslate(request:IncomingMessage,response:Serve
   const reader=dependencies.reader===undefined?createEditorialTranslationService(environment):dependencies.reader;
   if(!reader){send(503,editorialTranslationFailure('TRANSLATION_DISABLED'));return;}
   const result=await reader.read(query,controller.signal),now=(dependencies.now??Date.now)();
+  if(controller.signal.aborted||response.destroyed)throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
   if(!validEditorialTranslationReply(result,query,now))throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
   const body=JSON.stringify(result);if(Buffer.byteLength(body,'utf8')>EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES)throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
   response.statusCode=200;response.end(body);
  }catch(error){
+  if(response.destroyed)return;
   const code=error instanceof EditorialTranslationError?error.code:'TRANSLATION_STORAGE_UNAVAILABLE',failure=editorialTranslationFailure(code);
   const status=code==='TRANSLATION_INVALID_REQUEST'?400:code==='TRANSLATION_PENDING'?202
    :code==='TRANSLATION_RATE_LIMITED'||code==='TRANSLATION_BUDGET_EXHAUSTED'?429:503;
   if(failure.retryAfter!==null)response.setHeader('Retry-After',String(failure.retryAfter));send(status,failure);
- }finally{request.removeListener('aborted',abort);controller.abort();}
+ }finally{request.removeListener('aborted',abort);response.removeListener('close',closed);controller.abort();}
 }
 export default handleNewsTranslate;
