@@ -73,3 +73,11 @@ The run reached real dialog interaction: forward Tab wrapped to Close, then the 
 The focused root-only correction sends Shift=8 and adds a real browser keydown receipt to the existing focus check, confirming Tab, Shift/Alt/Ctrl/Meta and trusted-event state. Product keyboard behavior, all focus expectations, viewport/geometry thresholds and the pinned source remain unchanged. A fresh exact-head native result is required; this partial run is not acceptance.
 
 Corrected native QA blob: 4b81990c80c488f7eab11f4cd35de11ee19a7206. The event receipt checks both actual keydown and keyup, with trusted=true, the requested Shift state and Alt/Ctrl/Meta=false.
+
+## Fourth native run and filtered-count assertion
+
+Candidate 7326a3ec70ebcdee70c1f249de26e33e14f9321c passed exact-head Release integrity workflow 46997594075, job 143881121631: 136 packaging and 3,129 source tests, zero failures and zero reported dependency vulnerabilities, with the expected source hash in the actual log.
+
+Native workflow 46997594115, job 143881118247, passed the 320/390px layout and filter interactions, including the actual trusted Shift+Tab event receipts, night and RTL variants. It then failed in the update fixture because selectedUpdate.total was asserted as two. The actual service contract reports total as the complete edition's seven stories and filteredTotal as the two stories in the explicitly chosen category. The two returned items were already correct; the failure was the QA assertion, not the filter context or product count contract.
+
+Reviewed root-only QA blob 603dc6e0414371bc01fcd1f1d4324379653f48b1 replaces that assertion with filteredTotal === 2, requires items.length === 2 and separately requires total === completeUpdate.total. Group source counts, the distinct-event ID and every identity/order/update assertion remain intact. A scoped review of the related update and observed-browse paths found no second occurrence of the same count assumption. The independent reviewer mechanically verified the exact one-hunk delta and its unchanged gates. All previous source and keyboard checks remain in force; full native execution remains pending.

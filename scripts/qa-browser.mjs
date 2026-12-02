@@ -333,7 +333,9 @@ async function newsFixture(){
    const selectedUpdate=await service.read({language:'ro',cityId:city.id,filter:category,cursor:null,period:'today',sourceScope:'all',selection:'browse'});
    const group=selectedUpdate.items.find(item=>item.card.id===reports[0].id||item.story?.related.some(source=>source.card.id===reports[0].id));
    assert.ok(group?.story,'the actual page service groups the controlled original reports');
-   assert.equal(group.story.sourceTotal,stage===0?2:3);assert.equal(selectedUpdate.total,2,'explicit browsing in the actual event category retains both distinct events');
+   assert.equal(group.story.sourceTotal,stage===0?2:3);assert.equal(selectedUpdate.filteredTotal,2,'explicit browsing in the actual event category retains both distinct events');
+   assert.equal(selectedUpdate.items.length,2,'both distinct events are present in this complete category page');
+   assert.equal(selectedUpdate.total,completeUpdate.total,'category browsing preserves the full edition total outside the selected category');
    assert.ok(selectedUpdate.items.some(item=>item.card.id===distinct.id),'the different explicit penalty remains a distinct event');
    return {epoch:storedUpdate.epoch,category,primaryId:group.card.id,primaryTitle:group.card.title,storyKey:group.story.key,
     originalUrls:reports.slice(0,2).map(card=>card.sourceUrl),negativeId:distinct.id,
