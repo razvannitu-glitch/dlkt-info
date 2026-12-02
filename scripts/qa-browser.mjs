@@ -581,6 +581,10 @@ function readerProbe(expected){
   const credit=card?[...card.querySelectorAll('.card-boundary')].find(node=>node.textContent===expectedCard.publisher&&!node.closest('details')):null;
   return {id:expectedCard.id,found:Boolean(card),title:titleReport(card?.querySelector('h3')),
    readingExists:Boolean(reading),readingOpen:reading?.open??null,summaryVisible:visible(reading?.querySelector('summary')),
+   temperatureUnits:[...card?.querySelectorAll('.local-temperature-value')??[]].filter(visible).map(unit=>{
+    const range=document.createRange();range.selectNodeContents(unit);
+    return{text:unit.textContent,whiteSpace:getComputedStyle(unit).whiteSpace,lines:[...range.getClientRects()].filter(r=>r.width>0&&r.height>0).length};
+   }),
    sourceVisible:visible(source),sourceLabel:source?.textContent?.trim()??'',sourceUrl:source?.href??'',sourceTarget:source?.target??'',sourceRel:source?.rel??'',
    creditVisible:visible(credit),creditText:credit?.textContent??'',...(card?rect(card):{})};
  });
@@ -692,6 +696,14 @@ function assertReadingLayout(measured,format,fixture,{compact=true}={}){
   assert.ok(card.sourceRel.split(/\s+/u).includes('noopener')&&card.sourceRel.split(/\s+/u).includes('noreferrer'));
   assert.equal(card.creditVisible,true,'local publisher credit stays visible outside details');
   assert.equal(card.creditText,expected.publisher);
+  if(expected.id.startsWith('weather:')){
+   assert.ok(card.temperatureUnits.length>=2,'local forecast exposes both temperature endpoints');
+   assert.deepEqual([...new Set(card.temperatureUnits.map(unit=>unit.text))],['−4,8\u00a0°C','−3,8\u00a0°C']);
+   for(const unit of card.temperatureUnits){
+    assert.equal(unit.whiteSpace,'nowrap','temperature and unit remain atomic at '+format.width+'px');
+    assert.equal(unit.lines,1,'temperature and unit occupy one painted line at '+format.width+'px');
+   }
+  }
   if(compact)assert.equal(card.readingOpen,false,'utility starts compact without removing its information');
  }
  assert.equal(measured.layout.categoryVisible,measured.layout.filtersOpen,'category is available inside the open Filters panel');

@@ -236,3 +236,6 @@
  :is(#discovery-cards,#world-cards,#cards)>.info-card.editorial-card h3{font-size:22px}
  .info-card.editorial-card .card-actions>.source-link{font-size:13px}
 }
+
+/* A temperature and its unit remain one visual value at narrow widths. */
+.local-card .local-temperature-value{white-space:nowrap}

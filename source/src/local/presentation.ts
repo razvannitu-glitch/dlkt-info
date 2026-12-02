@@ -71,14 +71,52 @@ function compactEventReading(card: LocalCard, city: City, locale: string): Local
 }
 const forecastMeasures=(text:string):RegExpExecArray|null=>/^Hourly forecast temperatures (-?\d+(?:\.\d+)?)–(-?\d+(?:\.\d+)?) °C\. Total precipitation (\d+(?:\.\d+)?) mm over the six hourly periods\. Highest hourly wind-speed forecast (\d+(?:\.\d+)?) km\/h \(not gusts\)\.$/u.exec(text);
 
+export interface ForecastRangeDisplay {
+ readonly minimum:string;
+ readonly maximum:string;
+ readonly text:string;
+}
+/** Localized display only; the checked forecast record is never rewritten. */
+export function forecastPresentation(card:LocalCard,locale='en'):ForecastRangeDisplay|null {
+ if(card.kind!=='forecast')return null;
+ const match=/^Hourly forecast temperatures (-?\d+(?:\.\d+)?)–(-?\d+(?:\.\d+)?) °C\./u.exec(card.text);
+ if(!match)return null;
+ const low=Number(match[1]),high=Number(match[2]);
+ if(!Number.isFinite(low)||!Number.isFinite(high)||low>high)return null;
+ const formatter=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:20});
+ const temperature=(value:number):string=>formatter.formatToParts(value===0?0:value)
+  .map(part=>part.type==='minusSign'?'−':part.value).join('')+'\u00a0°C';
+ const minimum=temperature(low),maximum=temperature(high);
+ return {minimum,maximum,text:minimum===maximum?minimum:minimum+' … '+maximum};
+}
+export function forecastRange(card:LocalCard,locale='en'):string|null {return forecastPresentation(card,locale)?.text??null;}
+
+interface PresentedForecast {readonly range:ForecastRangeDisplay;readonly precipitation:string;readonly wind:string}
+/** Exact generated vocabulary only; source evidence remains unchanged. */
+function presentedForecast(card:LocalCard,locale:string):PresentedForecast|null {
+ const measure=forecastMeasures(card.text),range=forecastPresentation(card,locale);
+ if(!measure||!range)return null;
+ const rain=Number(measure[3]),wind=Number(measure[4]);
+ if(!Number.isFinite(rain)||!Number.isFinite(wind))return null;
+ const formatter=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:20});
+ return{range,precipitation:formatter.format(rain),wind:formatter.format(wind)};
+}
+function forecastReadingSummary(card:LocalCard,locale:string):string|null {
+ const measure=presentedForecast(card,locale);if(!measure)return null;
+ return locale==='ro'
+  ?'Temperaturi prognozate: '+measure.range.text+'. Precipitatii estimate: '+measure.precipitation+'\u00a0mm in sase ore. Viteza maxima orara a vantului: '+measure.wind+'\u00a0km/h (fara rafale).'
+  :'Hourly forecast temperatures '+measure.range.text+'. Total precipitation '+measure.precipitation+'\u00a0mm over the six hourly periods. Highest hourly wind-speed forecast '+measure.wind+'\u00a0km/h (not gusts).';
+}
+
+
 /** Condense only known generated measurements or identified operator sectors.
  * Unknown wording stays complete in the primary reading; the original record is never changed. */
 export function localReadingPreview(card:LocalCard,city:City,locale='en'):string|null{
  const ro=locale==='ro';
  if(card.kind==='forecast'){
-  const measure=forecastMeasures(card.text);if(!measure)return null;
-  return ro?`Prognoza: ${measure[1]}–${measure[2]} °C · precipitatii ${measure[3]} mm / 6 h.`
-    :`Forecast: ${measure[1]}–${measure[2]} °C · precipitation ${measure[3]} mm / 6 h.`;
+  const measure=presentedForecast(card,locale);if(!measure)return null;
+  return ro?'Prognoza: '+measure.range.text+' · precipitatii '+measure.precipitation+'\u00a0mm / 6 h.'
+    :'Forecast: '+measure.range.text+' · precipitation '+measure.precipitation+'\u00a0mm / 6 h.';
  }
  if(card.kind==='utility-notice'&&city.id==='683506'){
   const sectors=card.id==='bucharest:cmteb:overview'?/sectors ([1-6](?:, [1-6])*)$/u.exec(card.context?.place??'')?.[1]
@@ -92,8 +130,7 @@ export function localReadingPreview(card:LocalCard,city:City,locale='en'):string
 export function localReading(card:LocalCard,city:City,now:number,locale='en'):LocalReading{
  if(locale==='ro'&&card.kind==='forecast'){
   const cityName=city.id==='683506'?'Bucuresti':city.name;
-  const measure=forecastMeasures(card.text);
-  const summary=measure?`Temperaturi prognozate intre ${measure[1]} si ${measure[2]} °C. Precipitatii estimate: ${measure[3]} mm in sase ore. Viteza maxima orara a vantului: ${measure[4]} km/h (fara rafale).`:card.text;
+  const summary=forecastReadingSummary(card,locale)??card.text;
   const date=new Intl.DateTimeFormat('ro-RO',{timeZone:city.timezone,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   return{title:'Vremea in '+cityName,paragraphs:[summary],period:date.format(new Date(card.validFrom))+' – '+date.format(new Date(card.validTo))+' (ora locala)',nextStep:null};
  }
@@ -119,7 +156,7 @@ export function localReading(card:LocalCard,city:City,now:number,locale='en'):Lo
  }
  if(card.kind==='forecast'){
   const interval=new Intl.DateTimeFormat('en-GB',{timeZone:city.timezone,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-  return{title:`Weather in ${city.name}`,paragraphs:[card.text],period:`${interval.format(new Date(card.validFrom))} to ${interval.format(new Date(card.validTo))} (${city.name} time)`,nextStep:null};
+  return{title:`Weather in ${city.name}`,paragraphs:[forecastReadingSummary(card,locale)??card.text],period:`${interval.format(new Date(card.validFrom))} to ${interval.format(new Date(card.validTo))} (${city.name} time)`,nextStep:null};
  }
  return{title:card.title,paragraphs:[card.text],period:card.context?.when??null,nextStep:card.context?.action??null};
 }
