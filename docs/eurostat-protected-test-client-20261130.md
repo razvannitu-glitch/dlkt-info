@@ -1,3 +1,25 @@
+# Current protected A-to-B test preparation — 2 December 2026
+
+State: PREPARED / HOSTED HOLD. No protected execution or current access grant is asserted.
+
+A is9b8e1304d977d987e6419a201449a770c72758fb, manifestef5c194c6f2b97ecc07c8fa27cbaab0efa3b8baf27029b52c65371811bc85096, deploymentdpl_HUsonW5LczezJskuuaseVsxEEXnQ. B is00ca37eb06bce39f9b8fd20cb677fb7c50ad12ce, manifest9d371b2975eed0c6c29fcb583edb66ab9efaaeabdcbb756699623d9c60788d6b, deploymentdpl_HfNEZL9j9bYAPHfPhKTz62oKKNrh. Both exact final releases passed91 packaging+2918source tests,audit0 and offline browserQA. Both deployments areREADY. Only the protected testalias is onA; publicwww.dlkt.ee readback remains2545064740215b06d0188365aed3aebeed30b70b.
+
+Eurostat revision2 digest028e126718616fbf6438345ec7d437baf57dbb7df8e19bce27467fc9cfe2525f has the actual independent review window2026-12-02T00:08:54.000Z through2026-12-03T00:08:54.000Z. B removes the card and approval together, retaining the26baselinecards and acknowledgement/ETag/lease code. No original receipt is relabelled.
+
+The client hardcodes oneHTTPSorigin, A/Bcommit+manifest identities, a250GET/HEAD request budget shared across browser and receipt transport, and90seconds from before the first protected request. OIDC staysinmemory. Crossorigin requests, redirects and unrelated credentials are rejected. Chrome receivesonlyPATH/LANG; signal/deadline/cleanup failure preventsPASS.
+
+T3 requires realA200body acknowledgement/ETagbinding and visibleEurostatwithfulloriginaldate/credit/licence/policy. If needed, ordinary foreground exposure and category controls select the card without state/storage/clock changes. A normal UIrefresh renews its actuallease. An atomic readiness receipt bindsrun/attempt/QA-SHA/A/B and at least30seconds remaining before the conservative leasebound; the foreground workflowstep validates it.
+
+The rootcoordinator may then switchonlythepreparedprotectedalias toB whiletheexactworkerisactive. T4requires realBreceipt, actualBsuccessfulresponseandbodybinding, and cardabsence inthesamecontinuouslyvisibledocument beforethatbound. A304must reference an observed200 withmatchingETag+acknowledgement; forB the200mustpostdate readiness. RecheckBreceiptanddocumentcontinuityafterwithdrawal. Naturalexpiry/pagehide/fetchfailure cannot producePASS. Conditional304 remainsUNVERIFIED ifnotobserved; full26-cardpreservation isCIevidence, not aDOMclaim.
+
+Theexistingpreparationworkflow hascontents:read,noid-tokenpermission,andDLKT_PROTECTED_QA_AUTHORIZED=0. Extendedselftests exerciseidentity/time/budgetrejection,body-dependentETags,activeabort, andanactualboundedchild plusseparatereadiness/background-waitcleanup rehearsal. This isnotT3/T4.
+
+Hostedexecutionref remainsuntouched. Theprevious exactSHAtrustgrantwasremoved. AnewexactSHAgrant requires explicitaction-timeauthorization; providerProductionscopeappliestoprotectedProductiondeploymentsinthisproject, whilethisclientrestrictsoneorigin. Removeandreadbackthegrantafteroneboundedrun. Nobypasstoken,shareURL,wildcardgrant,newscheduleorpublicpreviewisauthorized.
+
+## Historical preparation record
+
+Thefollowingolderrevision1identities/deadlinearesupersededbythecurrentpairaboveandretainedonlyforprovenance.
+
 # Protected Eurostat test-client preparation
 
 ## Scope and authority

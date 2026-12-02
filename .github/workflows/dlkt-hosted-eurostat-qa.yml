@@ -39,8 +39,14 @@ jobs:
         run: |
           node --check scripts/qa-hosted-eurostat.mjs
           node scripts/qa-hosted-eurostat.mjs --self-test
-      - name: Inspect exact protected candidate with scoped OIDC transport
+      - name: Observe protected admission and real withdrawal
+        id: hosted
+        background: true
         run: node scripts/qa-hosted-eurostat.mjs --hosted
+      - name: Verify exact A readiness and remaining withdrawal window
+        run: node scripts/qa-hosted-eurostat.mjs --await-ready
+      - name: A verified; awaiting prepared withdrawal B
+        wait: hosted
       - name: Preserve sanitized hosted evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

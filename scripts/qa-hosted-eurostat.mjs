@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
+import {existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, renameSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createHash} from 'node:crypto';
 
 const ORIGIN = 'https://dlkt-info-git-codex-generate-research-admi-2b6f60-dlkt-group-ou.vercel.app';
 const REPO = 'razvannitu-glitch/dlkt-info';
@@ -14,17 +15,23 @@ const ALLOWED_SUBJECTS = Object.freeze([
   'repo:'+REPO+':ref:'+REF,
   'repo:razvannitu-glitch@258917096/dlkt-info@1466510122:ref:'+REF
 ]);
-const EXPECTED_CREDIT = "Source: Eurostat, 64% of 16-24-year-olds used AI in 2025, 10 February 2026 (accessed 30 November 2026). © European Union, 2026. Dataset isoc_ai_iaiu. Independent DLKT summary of the statistics and translations of DLKT text, not a translation of the original article. Eurostat is not responsible for this adaptation.";
+const EXPECTED_CREDIT = "Source: Eurostat, 64% of 16-24-year-olds used AI in 2025, 10 February 2026 (accessed 2 December 2026). © European Union, 2026. Dataset isoc_ai_iaiu. Independent DLKT summary of the statistics and translations of DLKT text, not a translation of the original article. Eurostat is not responsible for this adaptation.";
 const AUTH_HEADER = 'x-vercel-trusted-oidc-idp-token';
 const ADMISSION_HEADER = 'x-dlkt-research-admissions';
-const DIGEST = '8f9b6f6a5e16a8480b5032dacef03e24119ca6e24a9f96ec10c65d442362c1b8';
-const EXPECTED = Object.freeze({
-  origin: ORIGIN,
-  gitCommitSha: '7947246f43d9755f6178b26dab3fe446dd06e13e',
-  manifestSha256: 'e8cfde5807759daadf8f03e7aa21ae286a8e8ad6c83905501fefeb06a4c921d5',
-  reviewedAt: '2026-11-30T15:18:55.000Z',
-  reviewBy: '2026-12-01T15:18:55.000Z'
+const DIGEST = '028e126718616fbf6438345ec7d437baf57dbb7df8e19bce27467fc9cfe2525f';
+const EXPECTED_A = Object.freeze({
+ origin: ORIGIN,
+ gitCommitSha: '9b8e1304d977d987e6419a201449a770c72758fb',
+ manifestSha256: 'ef5c194c6f2b97ecc07c8fa27cbaab0efa3b8baf27029b52c65371811bc85096',
+ reviewedAt: '2026-12-02T00:08:54.000Z',
+ reviewBy: '2026-12-03T00:08:54.000Z'
 });
+const EXPECTED_B = Object.freeze({
+ origin: ORIGIN,
+ gitCommitSha: '00ca37eb06bce39f9b8fd20cb677fb7c50ad12ce',
+ manifestSha256: '9d371b2975eed0c6c29fcb583edb66ab9efaaeabdcbb756699623d9c60788d6b'
+});
+const EXPECTED = EXPECTED_A;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const strongEtag = value => typeof value === 'string' && /^"[a-f0-9]{64}"$/.test(value);
 function requireThat(value, code) { if (!value) throw Error(code); }
@@ -136,15 +143,6 @@ async function obtainToken(env) {
   // This guard is not signature verification. Vercel validates the signed token.
   return {value:data.value, expiresAt:validateTokenClaims(claims, env, Date.now())};
 }
-async function readReceipt(token) {
-  const receipt = await boundedJson(await fetch(ORIGIN+'/release.json', {
-    headers:{[AUTH_HEADER]:token}, redirect:'error', cache:'no-store',
-    signal:AbortSignal.timeout(10_000)
-  }));
-  validateReceipt(receipt);
-  return {gitCommitSha:receipt.gitCommitSha, manifestSha256:receipt.manifestSha256,
-    runtimeVerification:receipt.runtimeVerification};
-}
 function rpcClient(ws) {
   let serial = 0;
   const pending = new Map();
@@ -225,114 +223,252 @@ function observeEurostat(completeCredit, expectedCredit) {
     policy:links.includes('https://ec.europa.eu/eurostat/help/copyright-notice')
   };
 }
-async function hosted() {
-  const report = {format:'dlkt-eurostat-hosted-qa-1',status:'HOLD',candidate:EXPECTED,
-    receiptBefore:null,receiptAfter:null,visibility:'UNVERIFIED',withdrawal:'UNVERIFIED',
-    conditional304:'UNVERIFIED',etagBodyBinding:'UNVERIFIED',responses:[],blocked:{},failure:null};
-  let chrome = null, ws = null, profile = null, secret = '';
-  const output = join(process.env.RUNNER_TEMP ?? tmpdir(), 'dlkt-hosted-eurostat');
-  try {
-    validateConfig(EXPECTED, Date.now()); validateEnvironment(process.env);
-    const token = await obtainToken(process.env); secret = token.value;
-    report.receiptBefore = await readReceipt(token.value);
-    const executable = ['/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium'].find(existsSync);
-    requireThat(executable, 'CHROME_MISSING');
-    profile = mkdtempSync(join(tmpdir(), 'dlkt-eurostat-'));
-    let chromeFailed = false;
-    chrome = spawn(executable, ['--headless=new','--no-sandbox','--disable-dev-shm-usage',
-      '--disable-background-networking','--disable-sync','--no-first-run','--no-default-browser-check',
-      '--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'], {stdio:'ignore'});
-    chrome.on('error', () => { chromeFailed = true; });
-    const port = await waitFor(async () => {
-      requireThat(!chromeFailed && chrome.exitCode === null, 'CHROME_EXITED');
-      const path = join(profile,'DevToolsActivePort');
-      if (!existsSync(path)) return null;
-      const value = Number(readFileSync(path,'utf8').split('\n')[0]);
-      return Number.isInteger(value) && value>0 && value<65536 ? value : null;
-    }, 24000);
-    const targets = await boundedJson(await fetch('http://127.0.0.1:'+port+'/json/list',
-      {signal:AbortSignal.timeout(3000)}));
-    const target = Array.isArray(targets) ? targets.find(item => item.type === 'page') : null;
-    requireThat(target?.webSocketDebuggerUrl?.startsWith('ws://127.0.0.1:'+port+'/devtools/page/'), 'CDP_TARGET_INVALID');
-    ws = new WebSocket(target.webSocketDebuggerUrl);
-    await new Promise((resolve,reject) => {
-      const timer = setTimeout(() => reject(Error('CDP_CONNECT_TIMEOUT')), 5000);
-      ws.addEventListener('open', () => { clearTimeout(timer); resolve(); }, {once:true});
-      ws.addEventListener('error', () => { clearTimeout(timer); reject(Error('CDP_CONNECT_FAILED')); }, {once:true});
-    });
-    const cdp = rpcClient(ws), iceoRequests = new Set(), deadline = Date.now()+90_000;
-    let requestCount = 0, transportFailure = null;
-    ws.addEventListener('message', event => {
-      let message; try { message = JSON.parse(String(event.data)); } catch { return; }
-      const params = message.params ?? {};
-      if (message.method === 'Fetch.requestPaused') {
-        const bounded = ++requestCount <= 250 && Date.now()<deadline &&
-          Date.now()<token.expiresAt-3000 && Date.now()<Date.parse(EXPECTED.reviewBy);
-        const plan = bounded ? requestPlan(params.request,token.value) : {deny:'TRANSPORT_BOUND_EXCEEDED'};
-        if (plan.deny) {
-          report.blocked[plan.deny] = (report.blocked[plan.deny] ?? 0)+1;
-          if (plan.deny !== 'OUTSIDE_ORIGIN') transportFailure = plan.deny;
-        }
-        const task = plan.deny
-          ? cdp('Fetch.failRequest',{requestId:params.requestId,errorReason:'BlockedByClient'})
-          : cdp('Fetch.continueRequest',{requestId:params.requestId,headers:plan.headers});
-        task.catch(() => { transportFailure = 'CDP_TRANSPORT_FAILED'; });
-      }
-      if (message.method === 'Network.requestWillBeSent' && params.request?.url === ORIGIN+'/api/iceo')
-        iceoRequests.add(params.requestId);
-      const response = message.method === 'Network.responseReceived' ? params.response : null;
-      if (response?.url === ORIGIN+'/api/iceo') iceoRequests.add(params.requestId);
-      if (iceoRequests.has(params.requestId) &&
-        (response || message.method === 'Network.responseReceivedExtraInfo') && report.responses.length<40) {
-        report.responses.push({status:response?.status ?? params.statusCode,
-          headers:publicHeaders(response?.headers ?? params.headers,token.value)});
-      }
-    });
-    await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable');
-    await cdp('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'}]});
-    await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
-    await cdp('Page.navigate',{url:ORIGIN+'/'});
-    await waitFor(() => evaluate(cdp, 'Boolean(document.querySelector(\'#home-news-category option[value="13000000"]\'))'), 30_000);
-    await evaluate(cdp, '(() => {const select=document.querySelector("#home-news-category");select.value="13000000";select.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
-    const observation = await waitFor(() => evaluate(cdp,
-      '('+observeEurostat.toString()+')('+hasCompleteCredit.toString()+','+JSON.stringify(EXPECTED_CREDIT)+')'), 45_000);
-    requireThat(!transportFailure, transportFailure ?? 'TRANSPORT_FAILED');
-    requireThat(observation.visible && observation.provenanceVisible && observation.disclosuresOpen &&
-      observation.category === '13000000' && observation.originalDate && observation.credit &&
-      observation.licence && observation.policy &&
-      observation.source === 'https://ec.europa.eu/eurostat/web/products-eurostat-news/w/edn-20260210-1',
-    'EUROSTAT_VISIBLE_PROVENANCE_FAILED');
-    requireThat(report.responses.some(item => [200,304].includes(item.status) &&
-      item.headers[ADMISSION_HEADER] === 'v1.'+DIGEST && strongEtag(item.headers.etag)),
-    'BROWSER_ADMISSION_ETAG_UNVERIFIED');
-    report.observation = observation; report.visibility = 'PASS';
-    report.conditional304 = report.responses.some(item => item.status===304 &&
-      item.headers[ADMISSION_HEADER] === 'v1.'+DIGEST && strongEtag(item.headers.etag)) ? 'OBSERVED' : 'UNVERIFIED';
-    report.receiptAfter = await readReceipt(token.value);
-    mkdirSync(output,{recursive:true});
-    const screenshot = await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
-    writeFileSync(join(output,'eurostat.png'),Buffer.from(screenshot.data,'base64'));
-    report.note = 'Visibility, acknowledgement and ETag syntax observed. ETag/body binding and real withdrawal remain unverified.';
-  } catch (error) {
-    report.status = 'FAIL'; report.failure = codeOf(error);
-  } finally {
-    try { ws?.close(); } catch { report.cleanupFailure = 'CDP_CLOSE_FAILED'; }
-    try {
-      await terminateChrome(chrome);
-      if (profile) rmSync(profile,{recursive:true,force:true});
-    } catch (error) {
-      report.cleanupFailure = codeOf(error);
-    }
-    if (report.cleanupFailure) { report.status = 'FAIL'; report.failure ??= report.cleanupFailure; }
-    try {
-      mkdirSync(output,{recursive:true});
-      writeFileSync(join(output,'report.json'),safeReport(report,secret)+'\n');
-    } catch {
-      report.status = 'FAIL'; report.failure ??= 'REPORT_WRITE_FAILED';
-    }
-    console.log(safeReport(report,secret));
+function qaIdentity(env=process.env){
+ for(const key of ['GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT'])requireThat(/^[1-9]\d{0,19}$/.test(env[key]??''),'QA_RUN_ID_INVALID');
+ requireThat(/^[a-f0-9]{40}$/.test(env.GITHUB_SHA??''),'QA_SHA_INVALID');
+ return {runId:env.GITHUB_RUN_ID,attempt:env.GITHUB_RUN_ATTEMPT,qaSha:env.GITHUB_SHA};
+}
+function qaDirectory(identity,rehearsal=false){return join(process.env.RUNNER_TEMP??tmpdir(),rehearsal?'dlkt-eurostat-rehearsal':'dlkt-hosted-eurostat',identity.runId+'-'+identity.attempt);}
+function atomicJson(path,value){const pending=path+'.pending';writeFileSync(pending,JSON.stringify(value)+'\n',{encoding:'utf8',mode:0o600,flag:'wx'});renameSync(pending,path);}
+function sameReceipt(value,expected){return value?.gitCommitSha===expected.gitCommitSha&&value?.manifestSha256===expected.manifestSha256;}
+function validateReady(value,identity,now){
+ requireThat(value?.format==='dlkt-eurostat-ready-1'&&value.runId===identity.runId&&value.attempt===identity.attempt&&value.qaSha===identity.qaSha&&sameReceipt(value.a,EXPECTED_A)&&sameReceipt(value.b,EXPECTED_B)&&Number.isSafeInteger(value.expiresAt)&&value.expiresAt>now+20_000,'READY_IDENTITY_OR_WINDOW_INVALID');
+}
+function qaBudget(duration,limit,onStop=()=>{}){
+ requireThat(Number.isInteger(duration)&&duration>0&&duration<=90_000&&Number.isInteger(limit)&&limit>0&&limit<=250,'BUDGET_INVALID');
+ const controller=new AbortController();let until=performance.now()+duration,count=0,cause=null,timer;
+ const halt=code=>{if(cause)return;cause=code;controller.abort();onStop(code);};
+ const arm=()=>{clearTimeout(timer);timer=setTimeout(()=>halt('QA_DEADLINE'),Math.max(1,Math.ceil(until-performance.now())));};
+ const check=()=>{if(performance.now()>=until)halt('QA_DEADLINE');requireThat(!cause,cause??'QA_ABORTED');};
+ arm();return {signal:controller.signal,check,halt,get count(){return count;},get cause(){return cause;},get deadline(){return until;},
+ take(){check();if(count>=limit)halt('REQUEST_LIMIT');check();count++;},
+ timeout(cap){check();return Math.ceil(Math.max(1,Math.min(cap,until-performance.now())));},
+ shorten(value){requireThat(Number.isFinite(value)&&value<=until,'BUDGET_EXTENSION_FORBIDDEN');until=value;arm();check();},
+ dispose(){clearTimeout(timer);controller.abort();}
+ };
+}
+function qaPause(ms,signal){return new Promise((resolve,reject)=>{
+ if(signal.aborted){reject(Error('QA_ABORTED'));return;}
+ const finish=error=>{clearTimeout(timer);signal.removeEventListener('abort',failed);error?reject(error):resolve();};
+ const failed=()=>finish(Error('QA_ABORTED'));
+ const timer=setTimeout(()=>finish(),Math.max(1,Math.ceil(ms)));signal.addEventListener('abort',failed,{once:true});
+});}
+async function qaWait(operation,milliseconds,budget,code){
+ const end=Math.min(budget.deadline,performance.now()+milliseconds);
+ while(performance.now()<end){budget.check();const result=await operation();budget.check();if(result)return result;await qaPause(Math.min(200,end-performance.now()),budget.signal);}
+ throw Error(code);
+}
+function bodyTag(bytes,ack){return '"'+createHash('sha256').update(bytes).update(ack==='v1'?'':'\n'+ack).digest('hex')+'"';}
+async function awaitReady(){
+ validateEnvironment(process.env);const identity=qaIdentity(),dir=qaDirectory(identity),budget=qaBudget(90_000,1);
+ try{await qaWait(async()=>{
+  requireThat(!existsSync(join(dir,'report.json')),'QA_ALREADY_FINISHED');const path=join(dir,'ready.json');if(!existsSync(path))return false;
+  const bytes=readFileSync(path);requireThat(bytes.length<=8192,'READY_TOO_LARGE');let ready;try{ready=JSON.parse(bytes.toString('utf8'));}catch{throw Error('READY_INVALID');}
+  validateReady(ready,identity,Date.now());console.log(JSON.stringify(ready));return true;
+ },90_000,budget,'READY_TIMEOUT');}finally{budget.dispose();}
+}
+async function hosted(){
+ const identity=qaIdentity(),output=qaDirectory(identity),rows=new Map();
+ const report={format:'dlkt-eurostat-hosted-qa-2',status:'HOLD',...identity,candidateA:EXPECTED_A,candidateB:EXPECTED_B,visibility:'UNVERIFIED',withdrawal:'UNVERIFIED',etagBodyBinding:'UNVERIFIED',conditional304:'UNVERIFIED',blocked:{},failure:null};
+ let chrome=null,ws=null,profile=null,secret='',budget=null,failure=null,finishing=false;
+ const closeIO=code=>{failure??=code;try{ws?.close();}catch{}try{chrome?.kill('SIGTERM');}catch{}};
+ const stop=code=>budget?budget.halt(code):closeIO(code),cancel=()=>stop('QA_CANCELLED');
+ process.once('SIGTERM',cancel);process.once('SIGINT',cancel);
+ const receipt=async()=>{
+  budget.take();const value=await boundedJson(await fetch(ORIGIN+'/release.json',{headers:{[AUTH_HEADER]:secret,'cache-control':'no-cache'},redirect:'error',cache:'no-store',signal:AbortSignal.any([budget.signal,AbortSignal.timeout(budget.timeout(10_000))])}));budget.check();
+  requireThat(value?.format==='dlkt-info-public-build-1'&&value.product==='dlkt-info'&&value.runtimeVerification==='not-attested-by-receipt','RELEASE_RECEIPT_INVALID');
+  return {gitCommitSha:value.gitCommitSha,manifestSha256:value.manifestSha256,runtimeVerification:value.runtimeVerification};
+ };
+ try{
+  validateConfig(EXPECTED_A,Date.now());validateEnvironment(process.env);
+  requireThat(EXPECTED_A.origin===ORIGIN&&EXPECTED_B.origin===ORIGIN&&/^[a-f0-9]{40}$/.test(EXPECTED_B.gitCommitSha)&&/^[a-f0-9]{64}$/.test(EXPECTED_B.manifestSha256)&&EXPECTED_A.gitCommitSha!==EXPECTED_B.gitCommitSha&&EXPECTED_A.manifestSha256!==EXPECTED_B.manifestSha256,'WITHDRAWAL_IDENTITY_INVALID');
+  mkdirSync(output,{recursive:true,mode:0o700});requireThat(!existsSync(join(output,'ready.json'))&&!existsSync(join(output,'report.json')),'QA_OUTPUT_ALREADY_EXISTS');
+  const token=await obtainToken(process.env);secret=token.value;requireThat(!failure,failure??'QA_ABORTED');
+  const started=performance.now();budget=qaBudget(90_000,250,closeIO);
+  budget.shorten(Math.min(budget.deadline,started+token.expiresAt-Date.now()-3000,started+Date.parse(EXPECTED_A.reviewBy)-Date.now()));
+  report.receiptBefore=await receipt();requireThat(sameReceipt(report.receiptBefore,EXPECTED_A),'INITIAL_RELEASE_NOT_A');
+  const executable=['/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium'].find(existsSync);requireThat(executable,'CHROME_MISSING');
+  profile=mkdtempSync(join(tmpdir(),'dlkt-eurostat-'));let chromeFailed=false;
+  chrome=spawn(executable,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-sync','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore',env:{PATH:process.env.PATH??'',LANG:'C.UTF-8'}});
+  chrome.on('error',()=>{chromeFailed=true;});
+  const port=await qaWait(async()=>{requireThat(!chromeFailed&&chrome.exitCode===null,'CHROME_EXITED');const path=join(profile,'DevToolsActivePort');if(!existsSync(path))return null;const n=Number(readFileSync(path,'utf8').split('\n')[0]);return Number.isInteger(n)&&n>0&&n<65536?n:null;},24_000,budget,'CHROME_START_TIMEOUT');
+  const targets=await boundedJson(await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.any([budget.signal,AbortSignal.timeout(budget.timeout(3000))])}));
+  const target=Array.isArray(targets)?targets.find(t=>t.type==='page'):null;requireThat(target?.webSocketDebuggerUrl?.startsWith('ws://127.0.0.1:'+port+'/devtools/page/'),'CDP_TARGET_INVALID');
+  ws=new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve,reject)=>{const done=error=>{clearTimeout(timer);budget.signal.removeEventListener('abort',failed);error?reject(error):resolve();};const failed=()=>done(Error('CDP_CONNECT_FAILED'));const timer=setTimeout(failed,budget.timeout(5000));ws.addEventListener('open',()=>done(),{once:true});ws.addEventListener('error',failed,{once:true});budget.signal.addEventListener('abort',failed,{once:true});});
+  budget.check();const cdp=rpcClient(ws);let frame=null,loader=null,armed=false;
+  ws.addEventListener('message',event=>{
+   if(finishing)return;let message;try{message=JSON.parse(String(event.data));}catch{return;}const p=message.params??{};
+   if(armed&&message.method==='Page.frameNavigated'&&!p.frame?.parentId&&(p.frame?.id!==frame||p.frame?.loaderId!==loader))stop('DOCUMENT_CHANGED');
+   if(armed&&message.method==='Page.frameDetached'&&p.frameId===frame)stop('DOCUMENT_DETACHED');
+   if(message.method==='Fetch.requestPaused'){
+    let plan;try{if(new URL(p.request.url).origin===ORIGIN)budget.take();plan=requestPlan(p.request,secret);}catch(error){plan={deny:codeOf(error)};}
+    if(plan.deny){report.blocked[plan.deny]=(report.blocked[plan.deny]??0)+1;if(plan.deny!=='OUTSIDE_ORIGIN')stop(plan.deny);}
+    try{const task=plan.deny?cdp('Fetch.failRequest',{requestId:p.requestId,errorReason:'BlockedByClient'}):cdp('Fetch.continueRequest',{requestId:p.requestId,headers:plan.headers});task.catch(()=>{if(!finishing)stop('CDP_TRANSPORT_FAILED');});}catch{stop('CDP_TRANSPORT_FAILED');}
+   }
+   if(message.method==='Network.requestWillBeSent'&&p.request?.url===ORIGIN+'/api/iceo'){
+    if(rows.size>=16||p.redirectResponse){stop('API_OBSERVATION_LIMIT_OR_REDIRECT');return;}
+    const conditional=Object.entries(p.request.headers??{}).find(([key])=>key.toLowerCase()==='if-none-match')?.[1];
+    rows.set(p.requestId,{started:performance.now(),status:null,normal:{},extra:{},headers:{},bytes:null,requestTag:strongEtag(conditional)?conditional:null});
+   }
+   const row=rows.get(p.requestId);if(!row)return;
+   if(message.method==='Network.requestWillBeSentExtraInfo'){
+    const conditional=Object.entries(p.headers??{}).find(([key])=>key.toLowerCase()==='if-none-match')?.[1];
+    if(strongEtag(conditional))row.requestTag=conditional;
+   }
+   if(message.method==='Network.responseReceived'){row.status=p.response.status;row.waitExtra=p.hasExtraInfo===true;row.normal=publicHeaders(p.response.headers,secret);row.headers={...row.normal,...row.extra};}
+   if(message.method==='Network.responseReceivedExtraInfo'){row.wireStatus=p.statusCode;row.extra=publicHeaders(p.headers,secret);row.headers={...row.normal,...row.extra};}
+   if(message.method==='Network.loadingFailed')row.failed=true;
+   if(message.method==='Network.loadingFinished'){row.finished=true;cdp('Network.getResponseBody',{requestId:p.requestId}).then(body=>{const bytes=Buffer.from(body.body,body.base64Encoded?'base64':'utf8');if(bytes.length>1_048_576){stop('API_BODY_TOO_LARGE');return;}row.bytes=bytes;}).catch(()=>{row.bodyUnavailable=true;});}
+  });
+  await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Network.enable');
+  await cdp('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'}]});
+  await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+  const navigationStarted=performance.now(),navigation=await cdp('Page.navigate',{url:ORIGIN+'/'});
+  frame=navigation.frameId;loader=navigation.loaderId;requireThat(typeof frame==='string'&&typeof loader==='string'&&!navigation.errorText,'INITIAL_NAVIGATION_FAILED');
+  await cdp('Page.bringToFront');
+  await qaWait(()=>evaluate(cdp,'Boolean(document.querySelector(\'#home-news-category option[value="13000000"]\'))'),25_000,budget,'READER_START_TIMEOUT');
+  const watch=await cdp('Runtime.evaluate',{expression:'new Promise(resolve=>{const hidden=()=>{if(document.visibilityState!=="visible")resolve("DOCUMENT_HIDDEN");};document.addEventListener("visibilitychange",hidden);window.addEventListener("pagehide",()=>resolve("DOCUMENT_PAGEHIDE"),{once:true});hidden();})',returnByValue:false,awaitPromise:false});
+  const watchId=watch.result?.objectId;requireThat(typeof watchId==='string','VISIBILITY_WATCH_FAILED');armed=true;
+  const alive=async()=>{budget.check();const result=await cdp('Runtime.getProperties',{objectId:watchId,ownProperties:true});requireThat(result.internalProperties?.find(x=>x.name==='[[PromiseState]]')?.value?.value==='pending','DOCUMENT_NOT_CONTINUOUSLY_VISIBLE');requireThat(await evaluate(cdp,'document.visibilityState==="visible"&&location.origin==='+JSON.stringify(ORIGIN)),'DOCUMENT_NOT_VISIBLE');budget.check();};
+  const key=async(name,code)=>{for(const type of ['keyDown','keyUp'])await cdp('Input.dispatchKeyEvent',{type,key:name,code:name,windowsVirtualKeyCode:code});};
+  const selectCategory=async value=>{
+   await alive();await evaluate(cdp,'(()=>{const p=document.querySelector("#home-news-options");if(!p.open)document.querySelector("#home-news-options-toggle").click();document.querySelector("#home-news-category").scrollIntoView({block:"center"});return true;})()');
+   const select=await evaluate(cdp,'(()=>{const n=document.querySelector("#home-news-category"),r=n.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,index:Array.from(n.options).findIndex(o=>o.value==='+JSON.stringify(value)+')};})()');
+   requireThat(select.index>=0&&select.index<32,'CATEGORY_OPTION_INVALID');for(const type of ['mousePressed','mouseReleased'])await cdp('Input.dispatchMouseEvent',{type,x:select.x,y:select.y,button:'left',clickCount:1});
+   await key('Home',36);for(let i=0;i<select.index;i++)await key('ArrowDown',40);await key('Enter',13);
+   requireThat(await evaluate(cdp,'document.querySelector("#home-news-category").value==='+JSON.stringify(value)),'CATEGORY_SELECTION_FAILED');
+  };
+  const wireStatus=row=>row.wireStatus??row.status;
+  const complete=row=>row.finished&&!row.failed&&(!row.waitExtra||row.wireStatus!==undefined);
+  const verifyBody=(row,ack)=>{
+   let body;try{body=JSON.parse(row.bytes.toString('utf8'));}catch{throw Error('API_BODY_INVALID');}
+   requireThat(Array.isArray(body?.cards)&&typeof body.generatedAt==='string','API_SNAPSHOT_INVALID');requireThat(row.headers.etag===bodyTag(row.bytes,ack),'ETAG_BODY_BINDING_FAILED');
+   return {bodySha256:createHash('sha256').update(row.bytes).digest('hex'),bytes:row.bytes.length,generatedAt:body.generatedAt,cards:body.cards.length};
+  };
+  const packet=(ack,after,bodyAfter=-Infinity)=>{
+   const matching=[...rows.values()].filter(r=>r.started>=after&&complete(r)&&r.headers[ADMISSION_HEADER]===ack&&[200,304].includes(wireStatus(r))).reverse();
+   for(const row of matching){
+    let bodyRow=row;
+    if(wireStatus(row)===304){requireThat(row.requestTag===row.headers.etag,'CONDITIONAL_TAG_MISMATCH');bodyRow=[...rows.values()].find(r=>r.started>=bodyAfter&&r.started<=row.started&&complete(r)&&wireStatus(r)===200&&r.bytes&&r.headers[ADMISSION_HEADER]===ack&&r.headers.etag===row.headers.etag);}
+    if(!bodyRow?.bytes)continue;const body=verifyBody(bodyRow,ack);
+    return {row,bodyRow,summary:{status:wireStatus(row),headers:row.headers,...body,bodyFromEarlier200:bodyRow!==row}};
+   }return null;
+  };
+  const ackA='v1.'+DIGEST;
+  await qaWait(async()=>{await alive();return packet(ackA,navigationStarted);},25_000,budget,'ADMISSION_A_UNOBSERVED');
+  await selectCategory('13000000');
+  const euroSelector='#home-local-extras article[data-knowledge-id="dlkt-research-eurostat-ai-education"]';
+  if(!await evaluate(cdp,'Boolean(document.querySelector('+JSON.stringify(euroSelector)+'))')){
+   const competing='#home-local-extras article[data-knowledge-id="dlkt-useful-email-second-step"]';
+   await qaWait(()=>evaluate(cdp,'Boolean(document.querySelector('+JSON.stringify(competing)+'))'),3000,budget,'EXPECTED_USEFUL_SLOT_UNAVAILABLE');
+   await cdp('Page.bringToFront');await evaluate(cdp,'(()=>{document.querySelector('+JSON.stringify(competing)+').scrollIntoView({block:"center"});return true;})()');
+   let visibleSince=null;
+   await qaWait(async()=>{
+    await alive();const qualified=await evaluate(cdp,'(()=>{const n=document.querySelector('+JSON.stringify(competing)+');if(!n||!document.hasFocus())return false;const r=n.getBoundingClientRect(),v=window.visualViewport,l=v?.offsetLeft??0,t=v?.offsetTop??0,w=v?.width??innerWidth,h=v?.height??innerHeight;const possible=Math.min(r.width,w)*Math.min(r.height,h),visible=Math.max(0,Math.min(r.right,l+w)-Math.max(r.left,l))*Math.max(0,Math.min(r.bottom,t+h)-Math.max(r.top,t));return possible>0&&visible>=possible*.5;})()');
+    if(!qualified){visibleSince=null;return false;}visibleSince??=performance.now();return performance.now()-visibleSince>=2300;
+   },5000,budget,'QUALIFIED_EXPOSURE_UNAVAILABLE');
+   await selectCategory('all');await selectCategory('13000000');
+   await qaWait(()=>evaluate(cdp,'Boolean(document.querySelector('+JSON.stringify(euroSelector)+'))'),3000,budget,'EUROSTAT_NOT_SELECTED_AFTER_EXPOSURE');
+   report.ordinaryExposureFallback='competing-useful-card-then-category-navigation';
   }
-  process.exitCode = report.status === 'HOLD' ? 2 : 1;
+  const observe=()=>evaluate(cdp,'('+observeEurostat.toString()+')('+hasCompleteCredit.toString()+','+JSON.stringify(EXPECTED_CREDIT)+')');
+  const validObservation=o=>o?.visible&&o.provenanceVisible&&o.disclosuresOpen&&o.category==='13000000'&&o.originalDate&&o.credit&&o.licence&&o.policy&&o.source==='https://ec.europa.eu/eurostat/web/products-eurostat-news/w/edn-20260210-1';
+  report.observation=await qaWait(async()=>{await alive();const o=await observe();return validObservation(o)?o:null;},5000,budget,'EUROSTAT_VISIBLE_PROVENANCE_FAILED');
+  requireThat(sameReceipt(await receipt(),EXPECTED_A),'A_CHANGED_BEFORE_RENEWAL');
+  const clickRefresh=async()=>{
+   await qaWait(()=>evaluate(cdp,'Boolean(document.querySelector("#discovery-refresh")&&!document.querySelector("#discovery-refresh").disabled)'),3000,budget,'REFRESH_UNAVAILABLE');
+   const beforeClick=performance.now();await evaluate(cdp,'(()=>{document.querySelector("#discovery-refresh").click();return true;})()');return beforeClick;
+  };
+  const aClick=await clickRefresh();
+  const a=await qaWait(async()=>{await alive();return packet(ackA,aClick);},12_000,budget,'RENEWED_ADMISSION_A_UNOBSERVED');
+  await qaWait(async()=>{await alive();const o=await observe();return validObservation(o)?o:null;},3000,budget,'EUROSTAT_LOST_BEFORE_READY');
+  requireThat(sameReceipt(await receipt(),EXPECTED_A),'A_CHANGED_BEFORE_READY');
+  const age=a.row.headers.age??'0';requireThat(/^\d{1,2}$/.test(age)&&Number(age)<=10,'ADMISSION_AGE_INVALID');
+  budget.shorten(Math.min(budget.deadline,aClick+60_000-Number(age)*1000-1000));
+  report.a=a.summary;report.visibility='PASS';
+  const shot=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}),png=Buffer.from(shot.data,'base64');requireThat(png.length<=8_388_608,'SCREENSHOT_TOO_LARGE');writeFileSync(join(output,'eurostat-a.png'),png,{mode:0o600,flag:'wx'});
+  await alive();requireThat(budget.deadline-performance.now()>=30_000,'WITHDRAWAL_WINDOW_TOO_SHORT');
+  const readyAt=performance.now();atomicJson(join(output,'ready.json'),{format:'dlkt-eurostat-ready-1',...identity,a:report.receiptBefore,b:{gitCommitSha:EXPECTED_B.gitCommitSha,manifestSha256:EXPECTED_B.manifestSha256},expiresAt:Math.floor(Date.now()+budget.deadline-performance.now())});
+  report.receiptAfter=await qaWait(async()=>{
+   await alive();const current=await receipt();if(sameReceipt(current,EXPECTED_B))return current;
+   requireThat(sameReceipt(current,EXPECTED_A),'UNEXPECTED_RELEASE_DURING_WAIT');await qaPause(1000,budget.signal);return null;
+  },Math.max(1,budget.deadline-performance.now()),budget,'WITHDRAWAL_RELEASE_NOT_OBSERVED');
+  await alive();const bClick=await clickRefresh();
+  const b=await qaWait(async()=>{
+   await alive();const result=packet('v1',bClick,readyAt);if(!result)return null;
+   const dom=await evaluate(cdp,"({present:!!document.querySelector('article[data-knowledge-id=\"dlkt-research-eurostat-ai-education\"]'),busy:document.querySelector('#discovery-cards')?.getAttribute('aria-busy'),status:document.querySelector('#status')?.textContent??''})");
+   requireThat(!/older source response was ignored|Refresh unavailable|Source check unavailable|No verified snapshot could be loaded/i.test(dom.status),'READER_REFRESH_FAILED');
+   return !dom.present&&dom.busy==='false'?result:null;
+  },Math.max(1,budget.deadline-performance.now()),budget,'WITHDRAWAL_NOT_RENDERED');
+  requireThat(sameReceipt(await receipt(),EXPECTED_B),'B_CHANGED_AFTER_WITHDRAWAL');
+  await alive();requireThat(b.summary.headers.etag!==a.summary.headers.etag,'WITHDRAWAL_ETAG_UNCHANGED');
+  report.b=b.summary;report.withdrawal='PASS';report.etagBodyBinding='PASS';
+  report.sameDocument={frameId:frame,loaderId:loader,continuouslyVisible:true};
+  report.conditional304=[a,b].some(item=>item.summary.status===304)?'OBSERVED':'UNVERIFIED';
+  report.leaseAnchor='before-normal-A-refresh-click';report.elapsedMs=Math.round(performance.now()-started);budget.check();report.status='PASS';
+ }catch(error){report.status='FAIL';report.failure=failure??budget?.cause??codeOf(error);}
+ finally{
+  finishing=true;budget?.dispose();process.removeListener('SIGTERM',cancel);process.removeListener('SIGINT',cancel);
+  try{ws?.close();}catch{report.cleanupFailure='CDP_CLOSE_FAILED';}
+  try{await terminateChrome(chrome);if(profile)rmSync(profile,{recursive:true,force:true});}catch(error){report.cleanupFailure=codeOf(error);}
+  if(report.cleanupFailure){report.status='FAIL';report.failure??=report.cleanupFailure;}
+  report.protectedRequests=budget?.count??0;
+  report.responses=[...rows.values()].map(r=>({status:r.wireStatus??r.status,headers:r.headers,requestTag:r.requestTag,failed:r.failed===true,bodySha256:r.bytes?createHash('sha256').update(r.bytes).digest('hex'):null}));
+  try{mkdirSync(output,{recursive:true,mode:0o700});writeFileSync(join(output,'report.json'),safeReport(report,secret)+'\n',{encoding:'utf8',mode:0o600,flag:'wx'});}catch{report.status='FAIL';report.failure??='REPORT_WRITE_FAILED';}
+  console.log(safeReport(report,secret));
+ }
+ process.exitCode=report.status==='PASS'?0:1;
+}
+function requireRehearsal(){
+ requireThat(process.env.DLKT_PROTECTED_QA_AUTHORIZED==='0'&&!process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN&&!process.env.ACTIONS_ID_TOKEN_REQUEST_URL,'REHEARSAL_CREDENTIALS_PRESENT');
+}
+async function rehearsalWorker(){
+ requireRehearsal();const identity=qaIdentity(),dir=qaDirectory(identity,true);mkdirSync(dir,{recursive:true,mode:0o700});
+ requireThat(!existsSync(join(dir,'ready.json'))&&!existsSync(join(dir,'report.json')),'REHEARSAL_OUTPUT_EXISTS');
+ let child=null,success=false,failure=null;
+ const budget=qaBudget(10_000,1,()=>{try{child?.kill('SIGTERM');}catch{}});
+ try{
+  child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',env:{PATH:process.env.PATH??''}});
+  await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',()=>reject(Error('REHEARSAL_CHILD_FAILED')));});
+  requireThat(child.exitCode===null&&child.signalCode===null,'REHEARSAL_CHILD_EXITED');
+  atomicJson(join(dir,'ready.json'),{format:'dlkt-eurostat-rehearsal-ready-1',...identity,expiresAt:Date.now()+8000});
+  await qaWait(async()=>{
+   requireThat(child.exitCode===null&&child.signalCode===null,'REHEARSAL_CHILD_EXITED');const path=join(dir,'ack.json');if(!existsSync(path))return false;
+   const bytes=readFileSync(path);requireThat(bytes.length<=4096,'REHEARSAL_ACK_TOO_LARGE');const ack=JSON.parse(bytes.toString('utf8'));
+   requireThat(ack.format==='dlkt-eurostat-rehearsal-ack-1'&&ack.runId===identity.runId&&ack.attempt===identity.attempt&&ack.qaSha===identity.qaSha,'REHEARSAL_ACK_INVALID');return true;
+  },9000,budget,'REHEARSAL_HANDSHAKE_TIMEOUT');
+  success=true;
+ }catch(error){failure=budget.cause??codeOf(error);}
+ finally{
+  budget.dispose();try{await terminateChrome(child);}catch(error){success=false;failure=codeOf(error);}
+  const childStopped=child!==null&&(child.exitCode!==null||child.signalCode!==null);
+  const result={format:'dlkt-eurostat-rehearsal-report-1',...identity,status:success&&childStopped?'PASS':'FAIL',childStopped,failure,network:'NOT_USED',oidc:'NOT_REQUESTED',hosted:'NOT_RUN'};
+  atomicJson(join(dir,'report.json'),result);console.log(JSON.stringify(result));process.exitCode=result.status==='PASS'?0:1;
+ }
+}
+async function rehearsalReady(){
+ requireRehearsal();const identity=qaIdentity(),dir=qaDirectory(identity,true),budget=qaBudget(10_000,1);
+ try{await qaWait(async()=>{
+  requireThat(!existsSync(join(dir,'report.json')),'REHEARSAL_ALREADY_FINISHED');const path=join(dir,'ready.json');if(!existsSync(path))return false;
+  const bytes=readFileSync(path);requireThat(bytes.length<=4096,'REHEARSAL_READY_TOO_LARGE');const value=JSON.parse(bytes.toString('utf8'));
+  requireThat(value.format==='dlkt-eurostat-rehearsal-ready-1'&&value.runId===identity.runId&&value.attempt===identity.attempt&&value.qaSha===identity.qaSha&&Number.isSafeInteger(value.expiresAt)&&value.expiresAt>Date.now(),'REHEARSAL_READY_INVALID');
+  atomicJson(join(dir,'ack.json'),{format:'dlkt-eurostat-rehearsal-ack-1',...identity});return true;
+ },9000,budget,'REHEARSAL_READY_TIMEOUT');}finally{budget.dispose();}
+}
+async function extendedSelfTest(){
+ selfTest();
+ const identity={runId:'123',attempt:'1',qaSha:'a'.repeat(40)};
+ const ready={format:'dlkt-eurostat-ready-1',...identity,a:EXPECTED_A,b:EXPECTED_B,expiresAt:30_001};
+ validateReady(ready,identity,0);
+ for(const patch of [{format:'dlkt-eurostat-rehearsal-ready-1'},{attempt:'2'},{qaSha:'b'.repeat(40)},{a:EXPECTED_B},{b:EXPECTED_A},{expiresAt:20_000}])assert.throws(()=>validateReady({...ready,...patch},identity,0),/READY_IDENTITY_OR_WINDOW_INVALID/);
+ const counted=qaBudget(1000,2);try{counted.take();counted.take();assert.equal(counted.count,2);assert.throws(()=>counted.take(),/REQUEST_LIMIT/);assert.equal(counted.count,2);}finally{counted.dispose();}
+ let expired=false;const bounded=qaBudget(250,1,()=>{expired=true;});
+ try{assert.equal(Number.isInteger(bounded.timeout(10_000)),true);assert.throws(()=>bounded.shorten(bounded.deadline+1),/BUDGET_EXTENSION_FORBIDDEN/);await assert.rejects(qaPause(1000,bounded.signal),/QA_ABORTED/);assert.equal(expired,true);assert.equal(bounded.cause,'QA_DEADLINE');}finally{bounded.dispose();}
+ const body=Buffer.from('{"cards":[]}'),ack='v1.'+DIGEST;
+ assert.equal(bodyTag(body,'v1'),'"'+createHash('sha256').update(body).digest('hex')+'"');
+ assert.notEqual(bodyTag(body,ack),bodyTag(body,'v1'));assert.notEqual(bodyTag(Buffer.from('{"cards":[1]}'),ack),bodyTag(body,ack));
+ console.log(JSON.stringify({format:'dlkt-eurostat-orchestration-self-test-1',status:'PASS',network:'NOT_USED',oidc:'NOT_REQUESTED',hosted:'NOT_RUN'}));
 }
 function selfTest() {
   const token = 'fixture.header.signature', request = {url:ORIGIN+'/api/iceo',method:'GET',headers:{accept:'application/json'}};
@@ -394,17 +530,13 @@ function selfTest() {
     EXPECTED_CREDIT.replace('© European Union, 2026. ',''),
     EXPECTED_CREDIT.replace('64% of 16-24-year-olds used AI in 2025, ',''),
     EXPECTED_CREDIT.replace('10 February 2026 ',''),
-    EXPECTED_CREDIT.replace('(accessed 30 November 2026). ',''),
+    EXPECTED_CREDIT.replace('(accessed 2 December 2026). ',''),
     EXPECTED_CREDIT.replace('and translations of DLKT text, ',''),
     EXPECTED_CREDIT.slice(0,-10), null
   ]) check(() => assert.equal(hasCompleteCredit(credit,EXPECTED_CREDIT),false));
   console.log(JSON.stringify({format:'dlkt-eurostat-transport-self-test-1',status:'PASS',checks,
     network:'NOT_USED',browser:'NOT_USED',hosted:'NOT_RUN',withdrawal:'NOT_RUN'}));
 }
-const mode = process.argv[2];
-if (process.argv.length !== 3 || !['--self-test','--hosted'].includes(mode)) {
-  console.error('QA_MODE_REQUIRED'); process.exitCode = 1;
-} else {
-  try { if (mode === '--self-test') selfTest(); else await hosted(); }
-  catch (error) { console.error(codeOf(error)); process.exitCode = 1; }
-}
+const mode=process.argv[2];
+if(process.argv.length!==3||!['--self-test','--hosted','--await-ready','--rehearsal-worker','--rehearsal-ready'].includes(mode)){console.error('QA_MODE_REQUIRED');process.exitCode=1;}
+else{try{if(mode==='--self-test')await extendedSelfTest();else if(mode==='--hosted')await hosted();else if(mode==='--await-ready')await awaitReady();else if(mode==='--rehearsal-worker')await rehearsalWorker();else await rehearsalReady();}catch(error){console.error(codeOf(error));process.exitCode=1;}}
