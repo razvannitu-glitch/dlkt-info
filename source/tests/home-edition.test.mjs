@@ -145,7 +145,7 @@ test('homepage renders all server-ordered native pages and keeps operational rec
   const newsLoop=body.indexOf('for(const entry of inlineReadingOrder.present(inlineContext,visible,server.rounds,inlineKnowledgeSelection,server.newsExhausted,independentIds))');
   const localLoop=body.indexOf('local.supporting.forEach(');
   assert.ok(newsLoop>=0&&localLoop>newsLoop,'both rendering paths exist and operational records stay separate from server-ordered news');
-  assert.match(body,/selectHomeLanguage\(contextualLocal,contextualCity,now,language,homeDayWindow\)/u);
+  assert.match(body,/selectHomeLanguage\(contextualLocal,contextualCity,now,language,homeDayWindow,newsSourceScope\)/u);
   assert.match(body,/selectNewsLanguage\(snapshot.cards,language\)/u);
   assert.match(body,/home-local-heading/u);assert.match(body,/node\.dataset\.homeLocalId=item\.card\.id/u);
   assert.match(body,/aria-busy',String\(loading\|\|newsContinuation.view\(\).loading\)/u);

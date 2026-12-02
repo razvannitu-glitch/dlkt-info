@@ -20,6 +20,7 @@ function harness(){
   document:{visibilityState:'visible',body:{dataset:{entryView:'start'}}},innerHeight:800,
   announcement:{textContent:''},required(){return root;},getLocale(){return context.language;},tr:(key,params)=>t(context.language,key,params),
   renderDiscovery(){renders++;},
+  editorialTranslations:{setLocale(){},setContext(){},reset(){}},
   newsContinuation:{view(){return state;},next(){calls++;return new Promise(resolve=>{release=()=>{state.items.push({key:'new'});state.activeReceivedCount=state.items.length;resolve();};});}},
  };
  const run=vm.runInNewContext('('+handler+')',context);

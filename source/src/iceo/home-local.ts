@@ -2,6 +2,7 @@ import {CITY_NEWS_FEEDS,validLocalNewsArticle,NEWS_WINDOW_MS} from '../local/new
 import {currentLocalSnapshot,validCity,object,stamp,localEventEligible,type City,type LocalCard,type LocalSnapshot} from '../local/contracts.js';
 
 import {newsLanguageMatches} from './news-sources.js';
+import type {NewsSourceScope} from './news-page-contracts.js';
 import {newsPublishedInDay,type NewsDayWindow} from './news-day.js';
 
 export interface HomeLocalSelection {
@@ -135,8 +136,9 @@ export interface HomeLanguageSelection extends HomeLocalSelection {
   readonly topNews:readonly LocalCard[];
   readonly supporting:readonly LocalCard[];
 }
-/** Reuse checked city records. A publication aged24–72h stays local, outside the24h top. */
-export function selectHomeLanguage(snapshot:unknown,city:City|null,now:number,language:string,day:NewsDayWindow|null=null):HomeLanguageSelection {
+/** Reuse checked city records across source languages unless an edition filter is explicit.
+ * A publication aged24–72h stays local, outside the24h top. */
+export function selectHomeLanguage(snapshot:unknown,city:City|null,now:number,language:string,day:NewsDayWindow|null=null,sourceScope:NewsSourceScope='all'):HomeLanguageSelection {
   const selected=selectHomeLocal(snapshot,city,now);
   const cards=selected.cards.filter(card=>{
     // Editorial dates are distinct from the latest check or the validity of operational information.
@@ -144,7 +146,7 @@ export function selectHomeLanguage(snapshot:unknown,city:City|null,now:number,la
     if(card.kind!=='local-news')return true;
     if(day!==null&&(!card.news||!newsPublishedInDay(card.news.publishedAt,day)))return false;
     const feed=CITY_NEWS_FEEDS.find(value=>value.id===card.news?.sourceId);
-    return feed!==undefined&&newsLanguageMatches(feed.language,language);
+    return feed!==undefined&&(sourceScope==='all'||newsLanguageMatches(feed.language,language));
   });
   const topNews=cards.filter(card=>card.kind==='local-news'&&card.news!==undefined
     &&Date.parse(card.news.publishedAt)<=now&&Date.parse(card.news.publishedAt)>now-86_400_000);

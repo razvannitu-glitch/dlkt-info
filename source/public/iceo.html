@@ -38,16 +38,24 @@
 <header class="discovery-heading"><h1 id="entry-title" tabindex="-1"><span id="discovery-title"><span id="today-heading">Recent news</span><span class="title-dot">.</span></span></h1><button id="discovery-refresh" class="secondary" type="button" aria-label="Refresh news">Refresh</button></header>
 <div id="home-news-toolbar" class="news-toolbar" hidden>
 <p id="home-news-selection" class="news-selection"></p><p id="home-news-progress" class="news-progress" aria-live="off"></p>
-<details id="home-news-options" class="news-options">
-<summary id="home-news-options-toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16M9 4v6M15 14v6"/></svg><span id="home-news-options-label">Filters</span><span id="home-news-options-period" class="news-options-period sr-only">Last 24 hours</span></summary>
-<div class="news-options-panel">
-<div id="home-news-filter" class="news-category"><label id="home-news-category-label" class="news-control-label" for="home-news-category">Category</label><select id="home-news-category" aria-describedby="home-news-progress"><option value="all">All categories</option></select></div>
-<div class="news-period"><label id="home-news-period-label" class="news-control-label" for="home-news-period">Period</label><select id="home-news-period" aria-describedby="home-news-day"><option value="recent" selected>Last 24 hours</option><option value="today">Today</option></select></div>
+<button id="home-news-options-toggle" class="news-options-toggle" type="button" aria-haspopup="dialog" aria-controls="home-news-options" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16M9 4v6M15 14v6"/></svg><span id="home-news-options-label">Filters</span><span id="home-news-options-period" class="news-options-period sr-only">Last 24 hours</span></button>
+<dialog id="home-news-options" class="news-options" aria-labelledby="home-news-dialog-title">
+<form id="home-news-options-form" class="news-options-panel">
+<header class="news-options-header"><h2 id="home-news-dialog-title" data-i18n="homeFilters">Filters</h2><button id="home-news-options-close" class="icon-button" type="button" data-i18n-label="close" aria-label="Close" autofocus><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
+<div class="news-options-scroll">
+<div class="news-options-fields">
+<div id="home-news-filter" class="news-category"><label id="home-news-category-label" class="news-control-label" for="home-news-category">Category</label><select id="home-news-category"><option value="all">All categories</option></select></div>
+<div class="news-period"><label id="home-news-period-label" class="news-control-label" for="home-news-period">Period</label><select id="home-news-period"><option value="recent" selected>Last 24 hours</option><option value="today">Today</option></select></div>
+</div>
+<details id="home-news-advanced" class="news-options-advanced"><summary data-i18n="navSources">Sources</summary>
+<div id="home-news-language" class="news-language"><label id="home-news-language-caption" class="news-control-label" for="home-news-source-scope">Source languages</label><select id="home-news-source-scope"><option value="all">All sources</option><option value="edition">English</option></select></div>
 <p id="home-news-day" class="news-day-note"></p>
-<div id="home-news-language" class="news-language" role="group" aria-labelledby="home-news-language-caption"><span id="home-news-language-caption" class="news-control-label">Sources</span><span id="home-news-language-label">All sources</span><div class="news-language-actions"><button id="home-news-source-scope" class="text-button" type="button" aria-describedby="home-news-language-label">Sources in English</button><button id="home-news-english" class="text-button" type="button" lang="en" hidden>English edition</button></div></div>
 <div class="news-context-line"><div class="home-context"><p id="home-location" class="privacy-note">Local context</p><button id="home-city" data-i18n="changeCity" type="button" class="text-button" aria-haspopup="dialog" aria-controls="place-dialog">Change city</button></div><details id="discovery-details" class="edition-details" hidden><summary>About this edition</summary><p id="discovery-details-copy"></p></details></div>
-
-</div></details></div>
+</details>
+</div>
+<footer class="news-options-actions"><button id="home-news-reset" class="secondary" type="button">Reset</button><button id="home-news-apply" class="primary" type="submit">Apply</button></footer>
+</form>
+</dialog></div>
 <p id="discovery-status" class="status sr-only" role="status" aria-live="polite">Loading current stories.</p>
 <div id="discovery-loading" class="edition-loading" data-phase="initial" aria-labelledby="discovery-loading-title">
   <div class="edition-loading-intro">

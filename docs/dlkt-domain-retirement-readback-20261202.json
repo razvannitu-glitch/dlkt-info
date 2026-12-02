@@ -1,0 +1,443 @@
+{
+  "version": 1,
+  "firewall": {
+    "version": 3,
+    "rule": "rule_dlkt_info_retired_hosts_MHMwqE",
+    "priority": 0,
+    "scope": [
+      "www.dlkt.ee",
+      "info.dlkt.ee",
+      "dlkt.ee"
+    ],
+    "action": "deny",
+    "audienceRuleUnchanged": true
+  },
+  "failedRoutingReadback": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46977754275",
+  "passingFirewallReadback": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/46979287395",
+  "report": {
+    "version": "dlkt-domain-retirement-readback-2",
+    "observedAt": "2026-12-02T21:54:05.368Z",
+    "commit": "79140da211a1ea3c49b1958955a276bd946d5bb1",
+    "requests": [
+      {
+        "host": "www.dlkt.info",
+        "path": "/?lang=ro",
+        "method": "GET",
+        "status": 200,
+        "location": null,
+        "cacheControl": "public, max-age=0, must-revalidate",
+        "robots": "noindex, nofollow",
+        "applicationMarkup": true,
+        "sampleBytes": 32768,
+        "sampleSha256": "d4c15591a1f382e795512bf2592f76f9a792873a3d4fe186a2df3525a181a2af"
+      },
+      {
+        "host": "www.dlkt.ee",
+        "path": "/",
+        "method": "GET",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "1d92bfc696afe449aabffd238a8c61fdeade3053eed2dc8ff9423cf7545e4ddc"
+      },
+      {
+        "host": "www.dlkt.ee",
+        "path": "/",
+        "method": "POST",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "d673262218bca35a1c1a927775f0408cb79258244ce3da4c7316824d14476514"
+      },
+      {
+        "host": "www.dlkt.ee",
+        "path": "/account",
+        "method": "GET",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "755457e0f02d2d42421cbd92a9c685a586bfb5abfd1247a742a14656a2104f83"
+      },
+      {
+        "host": "www.dlkt.ee",
+        "path": "/account",
+        "method": "POST",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "80a196418d1abd02b5cb7c7e06ba57db7e13678db7bb99063cf00b1a69b06385"
+      },
+      {
+        "host": "www.dlkt.ee",
+        "path": "/api/account-session",
+        "method": "GET",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "733c115fcce7f84882a0ee18e7f751157af17fa5450391cbc698bc68d86e6bef"
+      },
+      {
+        "host": "www.dlkt.ee",
+        "path": "/api/account-session",
+        "method": "POST",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "0b7277ed4d6a7b3dfe10604535a7686907a4e7b98e4c6e4b9886ec1e0c43f20d"
+      },
+      {
+        "host": "www.dlkt.ee",
+        "path": "/api/auth",
+        "method": "GET",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "7e6e9807cab189dd7fcc400fe3934e8c74d14df64e9ac1bc57ecc7bbb65be73c"
+      },
+      {
+        "host": "www.dlkt.ee",
+        "path": "/api/auth",
+        "method": "POST",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "d1b3de6e63e6e62ea080306c3fc735aa40311b10e7dcd226a20a0f8b63f88aff"
+      },
+      {
+        "host": "www.dlkt.ee",
+        "path": "/api/connections",
+        "method": "GET",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "957ffe99355b66be43e776cc246b272bf171699a347a09fd50e97f72888da176"
+      },
+      {
+        "host": "www.dlkt.ee",
+        "path": "/api/connections",
+        "method": "POST",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "97de3d07c521cfd2128f40457951c6b422747012e270d1c95326121636003877"
+      },
+      {
+        "host": "www.dlkt.ee",
+        "path": "/mat",
+        "method": "GET",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "bed6530037edca58450329bb4b35344d72ed14f6b69656c9c3b86018737b322a"
+      },
+      {
+        "host": "www.dlkt.ee",
+        "path": "/mat",
+        "method": "POST",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "91a4915a6b96adbec2e448edb951023115c43c194b71a391a358fdd8a8c5aae7"
+      },
+      {
+        "host": "www.dlkt.ee",
+        "path": "/__dlkt-retired-probe__",
+        "method": "GET",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "c11f7ede4c392a92ff03457fc1b6d08de0b0fc4b4f1f88a9a6437e91f9ef6e59"
+      },
+      {
+        "host": "www.dlkt.ee",
+        "path": "/__dlkt-retired-probe__",
+        "method": "POST",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "b1ed82ae946f165bd8d154af809f519ee6b19019a2112deea2a946f20aa6c729"
+      },
+      {
+        "host": "info.dlkt.ee",
+        "path": "/",
+        "method": "GET",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "e2b8cb77f652522112357135907a05d361403778021f98b1f8d7db554ecc72d8"
+      },
+      {
+        "host": "info.dlkt.ee",
+        "path": "/",
+        "method": "POST",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "0ecb846f78a6f072b15c1b80c8f6a739e34922370b03c692a7602bc623186337"
+      },
+      {
+        "host": "info.dlkt.ee",
+        "path": "/account",
+        "method": "GET",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "f52cd61cfd1c3f08f8be300e9ef76673c3eb28f7a3f4b7dd3456efb08722b9f6"
+      },
+      {
+        "host": "info.dlkt.ee",
+        "path": "/account",
+        "method": "POST",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "ffd76149b42f72e00882e41f701576532b9d10c4053bf235aabaf9a70258fd01"
+      },
+      {
+        "host": "info.dlkt.ee",
+        "path": "/api/account-session",
+        "method": "GET",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "3b6cfcc790fd48b7f70f70b2c5634477886b30bdce2e15d5708a10fb5d8af809"
+      },
+      {
+        "host": "info.dlkt.ee",
+        "path": "/api/account-session",
+        "method": "POST",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "830b7168f8d6770729de5f80cbc12b64e3234d061d8ed7a1f8b410c4beb43805"
+      },
+      {
+        "host": "info.dlkt.ee",
+        "path": "/api/auth",
+        "method": "GET",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "a628b11fa4c18f8fb7425d25aa63bc5e47ab28894573d5c24fe8e01ea0da7fb4"
+      },
+      {
+        "host": "info.dlkt.ee",
+        "path": "/api/auth",
+        "method": "POST",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "ac49f9b5a27e4dd954f861441aad946404cdda8d2638b84a136626ef23e35f89"
+      },
+      {
+        "host": "info.dlkt.ee",
+        "path": "/api/connections",
+        "method": "GET",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "fe1d312a89c7bde42b047d7338f464cef2ce64155d32b164ae5e61f0b903607e"
+      },
+      {
+        "host": "info.dlkt.ee",
+        "path": "/api/connections",
+        "method": "POST",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "12a30c1ec421cc52ed68d1ba7565e35c43edc0324fde34db8e540da20345e921"
+      },
+      {
+        "host": "info.dlkt.ee",
+        "path": "/mat",
+        "method": "GET",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "b11deb01d28d4851117ff47e9818397c6cd694301aaf70b43328261762955667"
+      },
+      {
+        "host": "info.dlkt.ee",
+        "path": "/mat",
+        "method": "POST",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "bdbdf45d2d86bec0808ac7920cbd1b73a8e047bf2b72e3a3ae3f26f462dfedfa"
+      },
+      {
+        "host": "info.dlkt.ee",
+        "path": "/__dlkt-retired-probe__",
+        "method": "GET",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "ee1ee9a696ce122168054a8f1d78b5fa8139151496bbaf6956ec889601908c9b"
+      },
+      {
+        "host": "info.dlkt.ee",
+        "path": "/__dlkt-retired-probe__",
+        "method": "POST",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "beb2afca84d51e8698ff6f31d54a5e47f9039c15893d765077388c49ffc4842a"
+      },
+      {
+        "host": "dlkt.ee",
+        "path": "/",
+        "method": "GET",
+        "status": 403,
+        "location": null,
+        "cacheControl": "private, no-store, max-age=0",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 7655,
+        "sampleSha256": "f82d46afcd0f1169b73bafa45bf3a2b63acbc567107ea23e8936a98f21dff0ae"
+      },
+      {
+        "host": "dlkt.info",
+        "path": "/",
+        "method": "GET",
+        "status": 308,
+        "location": "https://www.dlkt.info/",
+        "cacheControl": "public, max-age=0, must-revalidate",
+        "robots": null,
+        "applicationMarkup": false,
+        "sampleBytes": 56,
+        "sampleSha256": "999d0baf019186c5dcfd687d25f95e94a90269c26dff347f2e35af21717584dc"
+      }
+    ],
+    "dns": [
+      {
+        "host": "dlkt.info",
+        "kind": "MX",
+        "status": "ENODATA"
+      },
+      {
+        "host": "dlkt.info",
+        "kind": "TXT",
+        "status": "ENODATA"
+      },
+      {
+        "host": "_dmarc.dlkt.info",
+        "kind": "TXT",
+        "status": "ANSWER",
+        "values": [
+          "v=DMARC1; p=quarantine; adkim=r; aspf=r; rua=mailto:dmarc_rua@onsecureserver.net;"
+        ]
+      },
+      {
+        "host": "dlkt.ee",
+        "kind": "MX",
+        "status": "ANSWER",
+        "values": [
+          {
+            "exchange": "mail.dlkt.ee",
+            "priority": 0
+          }
+        ]
+      }
+    ],
+    "limits": {
+      "timeoutMs": 10000,
+      "bodyBytes": 32768,
+      "retries": 0
+    },
+    "limitations": [
+      "DNS records do not prove mailbox provisioning or message delivery.",
+      "No credentials, sign-in, email, provider request or account mutation is sent.",
+      "This readback does not verify translation or hosted Supabase configuration."
+    ],
+    "status": "PASS"
+  },
+  "remaining": [
+    "Project domain associations and external DNS are not removed.",
+    "Hosted Supabase authentication configuration still requires administrative sign-in.",
+    "Owner confirmed office@dlkt.info, home@dlkt.info and contact@dlkt.info; this public DNS observation did not find an MX answer and does not prove mailbox provisioning or delivery."
+  ]
+}

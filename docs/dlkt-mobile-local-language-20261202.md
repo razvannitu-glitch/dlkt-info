@@ -31,13 +31,17 @@ city timezone; a reference rate is not a live retail or bank quote.
 
 D1. The subsequent explicit instruction makes https://www.dlkt.info/ the sole
 public origin. Replace active canonical/share URLs, ingress allowlists, provider
-identification URLs and operational verification targets. Legacy www.dlkt.ee,
-info.dlkt.ee and apex addresses redirect with their paths and query parameters;
-they never retain authenticated origin authority. Preview deployment hosts remain
+identification URLs and operational verification targets. The owner's subsequent retirement instruction supersedes the earlier redirect
+proposal. Legacy www.dlkt.ee, info.dlkt.ee and dlkt.ee must be denied at the firewall, never
+serve INFO and never retain authenticated origin authority. The .info apex and
+Vercel alias still redirect to the sole canonical origin. Preview deployment hosts remain
 internal verification surfaces. Identity, account and Connections share strict
 served-host checks. Hosted Supabase Site URL, exact locale redirects and email
 templates require independent readback; a repository commit is not that evidence.
-Company mailbox office@dlkt.ee and the separate DLKT World product are unchanged.
+The owner confirmed office@dlkt.info, home@dlkt.info and contact@dlkt.info.
+The current office contact is replaced in source, generated pages and organization
+requests. Hosted SMTP sender/reply-to configuration requires independent readback.
+The separate DLKT World product is outside this INFO publication.
 Historical release receipts retain the addresses actually observed at the time.
 Host-bound cookies and browser-only preferences cannot migrate automatically to
 a different origin. Users sign in on .info; account-backed records remain tied
@@ -128,3 +132,28 @@ control height is 48px, with automatic growth and wrapping for longer text.
 Outer vertical padding and the utility gap are reduced. Fonts, city/date rules,
 desktop, the 174/64px strip ceilings and the 360px first-card gate are unchanged.
 Actual geometry must be measured again; the expected improvement is not a pass.
+
+## Current retirement and redesign continuation
+
+On 2 December the owner explicitly requested deactivation, superseding the earlier
+legacy-host redirection behavior. Vercel project routing version
+6b2f29db-3e0e-4d46-ac07-ee84932f4ac0 replaces only the former INFO canonical rule
+with an exact three-host 410 response. The remaining eleven project rules were
+read back unchanged. HTTP run 46977754275 found that /mat still redirected to the
+separate World product, so the routing rule alone did not meet retirement.
+The independently reviewed exact-host firewall deny rule is now first in active
+firewall version 3. It has no persistent-IP duration; the existing audience rate
+rule was read back byte-identical. Run 46979287395 at 2026-12-02T21:54:05Z then
+verified 28 old www/info GET and POST probes as terminal 403 without Location or
+INFO markup, old apex as 403, canonical www as 200 and .info apex as 308 to www.
+The source configuration mirrors this denial through routes.mitigate.action=deny.
+DNS/domain
+associations and hosted Supabase configuration are not claimed removed by this
+routing mutation. Historical receipts are not rewritten as if their observations
+had occurred on the new domain.
+
+The mobile filter redesign follows the owner's supplied 440px Safari screenshot.
+The large filter panel must become a bounded, labelled modal with explicit close,
+reset and apply controls, predictable focus and no obstruction of its own actions.
+Reading language remains separate from source selection and geographic context.
+Existing geometry, 44px target and no-overflow requirements remain in force.

@@ -2,8 +2,8 @@ import {footerBrandLink,headerBrandLink,BRAND_NAME} from '../brand/identity.js';
 import {ICEO_SOURCES} from '../iceo/registry.js';
 import {NEWS_PUBLISHERS} from '../iceo/news-sources.js';
 import {NEWS_CATEGORIES} from '../iceo/news-taxonomy.js';
-export const LEGAL_UPDATED='22 November 2026';
-export const COMPANY={name:'DLKT Group OÜ',registry:'17335744',address:'Harju maakond, Tallinn, Lasnamäe linnaosa, Sepapaja tn 6, 15551, Estonia',email:'office@dlkt.ee',register:'https://ariregister.rik.ee/eng/company/17335744/DLKT-Group-O%C3%9C'} as const;
+export const LEGAL_UPDATED='2 December 2026';
+export const COMPANY={name:'DLKT Group OÜ',registry:'17335744',address:'Harju maakond, Tallinn, Lasnamäe linnaosa, Sepapaja tn 6, 15551, Estonia',email:'office@dlkt.info',register:'https://ariregister.rik.ee/eng/company/17335744/DLKT-Group-O%C3%9C'} as const;
 export type LegalSlug='about'|'terms'|'privacy'|'cookies'|'disclaimer'|'sources'|'accessibility'|'company'|'contact';
 export interface LegalSection {readonly id:string;readonly title:string;readonly paragraphs:readonly string[]}
 export interface LegalDocument {readonly updated?:string;readonly slug:LegalSlug;readonly title:string;readonly lead:string;readonly sections:readonly LegalSection[]}

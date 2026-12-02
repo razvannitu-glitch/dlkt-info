@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setupExplore} from '../.build/src/explore/browser.js';
+import {t as translate} from '../.build/src/i18n/locale.js';
 
 // This event/DOM fixture exercises the actual controller and deferred responses.
 // It does not claim CSS layout, browser rendering or live provider coverage.
@@ -126,25 +127,33 @@ test('changing language cancels an in-flight search and late city results cannot
  assert.match(h.ids.get('world-place-title').textContent,/[\u0600-\u06ff]/u);assert.deepEqual(h.writes,[]);
 });
 
-test('locale changes select native articles and switching back restores the exact original source record',async t=>{
+test('reading language preserves every eligible source while explicit geography still filters originals',async t=>{
  const now=new Date().toISOString();
  const english=Object.freeze({id:'c'.repeat(24),identity:'english-source-fixture',title:'Tokyo opens a new public museum',kind:'publication',topic:'culture',publisher:'BBC',sourceUrl:'https://www.bbc.com/news/articles/controller-language-fixture',sourceIds:Object.freeze(['news-culture']),date:now,dateLabel:'Published',observedAt:now,contentHash:'d'.repeat(64),boundary:'Controlled fixture.',deadline:null,version:null,attribution:'BBC',sourceState:'verified'});
- const japanese=Object.freeze({...english,id:'e'.repeat(24),identity:'japanese-source-fixture',title:'東京で新しい美術館が開館',sourceUrl:'https://www.bbc.com/japanese/articles/controller-language-fixture',contentHash:'f'.repeat(64)});
+ const japanese=Object.freeze({...english,id:'e'.repeat(24),identity:'japanese-source-fixture',title:'東京の病院が新しい診療棟を開設',topic:'health',sourceIds:Object.freeze(['news-health']),sourceUrl:'https://www.bbc.com/japanese/articles/controller-language-fixture',contentHash:'f'.repeat(64)});
  const unknown=Object.freeze({...english,id:'1'.repeat(24),identity:'unknown-language-fixture',title:'An original publication with unreviewed language',publisher:'Global Voices',sourceUrl:'https://globalvoices.org/2026/11/21/controller-language-fixture/',sourceIds:Object.freeze(['gv-world']),contentHash:'2'.repeat(64),attribution:'Global Voices'});
- const records=Object.freeze([english,japanese,unknown]),before=JSON.stringify(records);
+ const records=Object.freeze([english,japanese,unknown]),before=JSON.stringify(records),expected=records.map(record=>record.id).sort();
  const h=harness(t,'https://www.dlkt.info/?explore=1&lang=en',{snapshot:{cards:records,generatedAt:now,state:'ready'}});await tick();
- assert.equal(h.renderings.at(-1).length,1);const firstEnglish=h.renderings.at(-1)[0];assert.equal(firstEnglish.id,english.id);assert.ok(firstEnglish.text.includes(english.title));
- h.win.location.searchParams.set('lang','ja');h.doc.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:'ja'}}));
- assert.equal(h.renderings.at(-1).length,1);const shownJapanese=h.renderings.at(-1)[0];
- assert.equal(shownJapanese.id,japanese.id);assert.notEqual(shownJapanese.signature,firstEnglish.signature);assert.ok(shownJapanese.text.includes(japanese.title));assert.ok(!shownJapanese.text.includes(english.title));
+ const first=h.renderings.at(-1),firstEnglish=first.find(item=>item.id===english.id);
+ assert.deepEqual(first.map(item=>item.id).sort(),expected);
+ assert.ok(h.ids.get('world-coverage-copy').textContent.startsWith(translate('en','homeOriginalSources')+' · '));
+ for(const language of ['ro','ja','ar']){
+  h.win.location.searchParams.set('lang',language);h.doc.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:language}}));
+  const shown=h.renderings.at(-1);
+  assert.deepEqual(shown.map(item=>item.id).sort(),expected,'reading '+language+' does not remove a source with another or unknown original language');
+  for(const record of records)assert.ok(shown.find(item=>item.id===record.id).text.includes(record.title),'the source wording remains the exact original');
+  assert.notEqual(shown.find(item=>item.id===english.id).signature,firstEnglish.signature,'localized interface labels reconcile');
+  assert.ok(h.ids.get('world-coverage-copy').textContent.startsWith(translate(language,'homeOriginalSources')+' · '));
+ }
  h.win.location.searchParams.set('lang','en');h.doc.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:'en'}}));
- assert.equal(h.renderings.at(-1).length,1);const returnedEnglish=h.renderings.at(-1)[0];
- assert.equal(returnedEnglish.id,english.id);assert.equal(returnedEnglish.signature,firstEnglish.signature);
- assert.ok(h.renderedCards.includes(english));assert.ok(h.renderedCards.includes(japanese));assert.ok(!h.renderedCards.includes(unknown));
- assert.ok(h.renderedCards.every(record=>record===english||record===japanese));assert.equal(JSON.stringify(records),before);assert.deepEqual(h.writes,[]);
+ assert.deepEqual(h.renderings.at(-1),first,'returning to English restores the same original cards and presentation identity');
+ for(const record of records)assert.ok(h.renderedCards.includes(record));
+ assert.ok(h.renderedCards.every(record=>records.includes(record)));assert.equal(JSON.stringify(records),before);assert.deepEqual(h.writes,[]);
  h.pop('https://www.dlkt.info/?explore=1&country=FR&lang=ro');await tick();assert.equal(h.ids.get('world-place-title').textContent,'Franța');
- assert.equal(h.renderings.at(-1).length,0,'an uncovered edition does not silently keep English or Japanese headlines');
- assert.equal(JSON.stringify(records),before);
+ assert.equal(h.renderings.at(-1).length,0,'explicit country selection still requires evidence in the original article');
+ h.pop('https://www.dlkt.info/?explore=1&lang=ro');await tick();
+ assert.deepEqual(h.renderings.at(-1).map(item=>item.id).sort(),expected,'removing only the country filter restores foreign originals in Romanian');
+ assert.equal(JSON.stringify(records),before);assert.deepEqual(h.writes,[]);
 });
 
 test('shared Explore URLs retain the chosen language and exclude unrelated private query values',async t=>{

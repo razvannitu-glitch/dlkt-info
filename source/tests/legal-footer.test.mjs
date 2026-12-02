@@ -22,7 +22,7 @@ test('legal clean URLs are explicitly routed and shared across homepage, account
  const source=readFileSync('src/share/render.ts','utf8');assert.match(source,/footerHtml\(\)/u);assert.ok(renderSharedError('unavailable').includes(footerHtml()));
 });
 test('published company identifiers omit unrelated private registry fields and invented inboxes',()=>{
- assert.equal(COMPANY.registry,'17335744');assert.equal(COMPANY.email,'office@dlkt.ee');for(const d of LEGAL_DOCUMENTS){const html=renderLegalDocument(d);assert.doesNotMatch(html,/(?<!\d)[3-6]\d{10}(?!\d)|privacy@dlkt\.ee|legal@dlkt\.ee|GDPR certified|WCAG certified|fully GDPR compliant/iu);}
+ assert.equal(COMPANY.registry,'17335744');assert.equal(COMPANY.email,'office@dlkt.info');for(const d of LEGAL_DOCUMENTS){const html=renderLegalDocument(d);assert.doesNotMatch(html,/(?<!\d)[3-6]\d{10}(?!\d)|privacy@dlkt\.ee|legal@dlkt\.ee|GDPR certified|WCAG certified|fully GDPR compliant/iu);}
 });
 
 test('account notices separate conditional sign-in, private storage and separately authorized connections',()=>{
