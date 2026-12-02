@@ -1,6 +1,8 @@
 import {DEFAULT_PREFERENCES,CURRENCIES,FX_HOME,FX_SOURCE,GLANCE_VERSION,object,validFx,validGlance,validPreferences,eligiblePublication,type GlancePreferences,type GlanceSnapshot} from './contracts.js';
 import {currentLocalCards,forecastPresentation,glanceCalendarDate,quoteCurrency,nextGlanceDelay,localDay} from './presentation.js';
 import {currentLocalSnapshot,validCity,type City,type LocalSnapshot,type LocalCard} from '../local/contracts.js';
+import {localReading} from '../local/presentation.js';
+import {localReadingParagraph} from '../local/reading-paragraph.js';
 import {readPreferences,savePreferences,clearPreferences} from './preferences.js';
 import {weatherMotionNode,updateWeatherMotion} from './weather-motion.js';
 import {getLocale,countryLabel,translate} from '../i18n/browser.js';
@@ -24,11 +26,15 @@ export function setupGlance():void {
  function link(text:string,url:string):HTMLAnchorElement {const a=node('a',text,'source-link');a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a;}
  function tile(id:string,title:string,note:string):void{get<HTMLElement>(id+'-value').textContent=title;get<HTMLElement>(id+'-note').textContent=note;}
  const quote=()=>preferences.currency==='auto'?quoteCurrency(city?.countryCode):preferences.currency;
- function localDetail(card:LocalCard):void{body.append(node('p',card.text),node('p',`Source checked ${date(card.checkedAt,true)}. Usable until ${date(card.validTo,true)}.`,'privacy-note'),node('p',card.boundary,'privacy-note'));if(card.sourceUpdatedAt)body.append(node('p',`Source issued ${date(card.sourceUpdatedAt,true)}.`,'privacy-note'));if(card.context)body.append(node('p',card.context.when),node('p',card.context.place),node('p',card.context.why));body.append(link(`Open ${card.publisher}`,card.sourceUrl));if(card.kind==='forecast')body.append(node('p','MET Norway · CC BY 4.0. Temperature range and six-hour precipitation are calculated by DLKT from the source forecast.','privacy-note'),link('Source licence','https://creativecommons.org/licenses/by/4.0/'));}
+ function localDetail(card:LocalCard):void{
+  const locale=getLocale(),reading=card.kind==='forecast'&&city?localReading(card,city,Date.now(),locale):null;
+  const range=forecastPresentation(card,locale);
+  for(const text of reading?.paragraphs??[card.text])body.append(localReadingParagraph(text,'',range));
+  body.append(node('p',`Source checked ${date(card.checkedAt,true)}. Usable until ${date(card.validTo,true)}.`,'privacy-note'),node('p',card.boundary,'privacy-note'));if(card.sourceUpdatedAt)body.append(node('p',`Source issued ${date(card.sourceUpdatedAt,true)}.`,'privacy-note'));if(card.context)body.append(node('p',card.context.when),node('p',card.context.place),node('p',card.context.why));body.append(link(`Open ${card.publisher}`,card.sourceUrl));if(card.kind==='forecast')body.append(node('p','MET Norway · CC BY 4.0. Temperature range and six-hour precipitation are calculated by DLKT from the source forecast.','privacy-note'),link('Source licence','https://creativecommons.org/licenses/by/4.0/'));}
  function renderDetail():void {
   if(!opened)return;const now=Date.now(),cards=currentLocalCards(local,city,now);body.replaceChildren();
   const title=get<HTMLElement>('glance-detail-title');
-  if(opened==='weather'){title.textContent=city?`Weather in ${city.name}`:'Your weather';const card=cards.find(c=>c.kind==='forecast');if(card){body.append(weatherMotionNode(card,now));localDetail(card);}else body.append(node('p',city?'No current forecast is available. Refresh to check the connected source.':'Choose a city to see its city-centre forecast.'));}
+  if(opened==='weather'){const card=cards.find(c=>c.kind==='forecast');title.textContent=card&&city?localReading(card,city,now,getLocale()).title:city?`Weather in ${city.name}`:'Your weather';if(card){body.append(weatherMotionNode(card,now));localDetail(card);}else body.append(node('p',city?'No current forecast is available. Refresh to check the connected source.':'Choose a city to see its city-centre forecast.'));}
   if(opened==='forex'){title.textContent='Currency reference';const fx=snapshot?.forex,q=quote();if(fx&&validFx(fx,now)&&fx.rates[q]!==undefined){const n=fx.rates[q],previous=fx.previousRates[q];body.append(node('p',`1 EUR = ${new Intl.NumberFormat('en-GB',{maximumFractionDigits:4}).format(n)} ${q}`),node('p',`Reference date ${date(fx.date)}. Source checked ${date(fx.checkedAt,true)}.`,'privacy-note'));if(previous!==undefined&&fx.previousDate)body.append(node('p',`Change ${((n/previous-1)*100).toFixed(2)}% against the ${date(fx.previousDate)} reference, calculated by DLKT.`));body.append(node('p','ECB reference rates are informational, not live prices or executable exchange quotes. The source data are available free of charge from the ECB.','privacy-note'),link('Open ECB reference rates',FX_HOME),link('Original ECB XML',FX_SOURCE));}else body.append(node('p','The selected reference rate is unavailable or expired. Refresh to check the ECB source.'));}
   if(opened==='notice'){title.textContent='Local heads-up';const card=cards.find(c=>c.kind==='transport-notice');if(card)localDetail(card);else body.append(node('p','This source check has expired. Refresh local sources for the current publisher notices.'));}
  }

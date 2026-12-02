@@ -1299,6 +1299,30 @@ async function verifyDisclosures(call,format,fixture){
  assert.equal(await evaluate(call,"document.getElementById('glance-list').open"),false);
  assert.equal(await evaluate(call,"document.activeElement?.id"),'header-menu','a menu-launched context dialog restores the visible menu trigger');
  assert.equal(await evaluate(call,"document.getElementById('glance-ribbon').hidden"),true,'ordinary headlines are not repeated in the moving ribbon');
+ const expectedWeather=fixture.localExpected.find(value=>value.id.startsWith('weather:'));assert.ok(expectedWeather);
+ await focusSelector(call,'#glance-weather-quick');await keyboard(call,'Enter');
+ const weatherDialog=await evaluate(call,'('+function weatherDialogProbe(){
+  const dialog=document.getElementById('glance-detail'),body=document.getElementById('glance-detail-body');
+  return {open:dialog.open,title:document.getElementById('glance-detail-title').textContent,
+   text:body.textContent,source:body.querySelector('.source-link')?.href??null,
+   sourceTarget:body.querySelector('.source-link')?.target??null,sourceRel:body.querySelector('.source-link')?.rel??null,
+   width:document.documentElement.scrollWidth,
+   units:[...body.querySelectorAll('.local-temperature-value')].map(unit=>{
+    const range=document.createRange();range.selectNodeContents(unit);
+    return {text:unit.textContent,whiteSpace:getComputedStyle(unit).whiteSpace,lines:[...range.getClientRects()].filter(r=>r.width>0&&r.height>0).length};
+   })};
+ }.toString()+')()');
+ assert.equal(weatherDialog.open,true,'weather control opens its real dialog');
+ assert.equal(weatherDialog.title,expectedWeather.reading.title);
+ for(const paragraph of expectedWeather.reading.paragraphs)assert.ok(weatherDialog.text.includes(paragraph),'dialog uses the same complete forecast reading');
+ assert.deepEqual(weatherDialog.units.map(unit=>unit.text),['−4,8\u00a0°C','−3,8\u00a0°C']);
+ for(const unit of weatherDialog.units){assert.equal(unit.whiteSpace,'nowrap');assert.equal(unit.lines,1,'dialog number and Celsius unit stay on one painted line at '+format.width+'px');}
+ assert.equal(weatherDialog.source,expectedWeather.sourceUrl);assert.equal(weatherDialog.sourceTarget,'_blank');
+ assert.ok(weatherDialog.sourceRel.split(/\s+/u).includes('noopener')&&weatherDialog.sourceRel.split(/\s+/u).includes('noreferrer'));
+ assert.ok(weatherDialog.width<=format.width+2,'weather dialog has no horizontal document overflow');
+ await keyboard(call,'Escape');
+ assert.equal(await evaluate(call,"document.getElementById('glance-detail').open"),false);
+ assert.equal(await evaluate(call,"document.activeElement?.id"),'glance-weather-quick','weather dialog restores its visible trigger');
  const local=[];
  for(const expected of fixture.localExpected){
   const selector='#home-local-cards article[data-local-id="'+expected.id+'"] details.local-reading';
@@ -1332,7 +1356,7 @@ async function verifyDisclosures(call,format,fixture){
   assert.ok(original.width>=43.5&&original.height>=43.5,'expanded original source links remain 44px targets');
  }
  if(sourcesWereOpen!==true)await toggleDetails(call,groupSelector,false);
- await evaluate(call,'(()=>{window.scrollTo(0,0);return true;})()');return {filters:true,local,originals:originals.length};
+ await evaluate(call,'(()=>{window.scrollTo(0,0);return true;})()');return {filters:true,weatherDialog,local,originals:originals.length};
 }
 function contrastProbe({allCards=false,rootSelector=null}={}){
  const rgba=value=>{

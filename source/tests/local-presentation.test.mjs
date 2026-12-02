@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {admissionText,localReading,localReadingPreview,localCoverageReading} from '../.build/src/local/presentation.js';
-import {forecastRange} from '../.build/src/glance/presentation.js';
+import {localReadingParagraph} from '../.build/src/local/reading-paragraph.js';
+import {forecastRange,forecastPresentation} from '../.build/src/glance/presentation.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {renderLocalPlace} from '../.build/src/local/browser.js';
 import {BUCHAREST_REFERENCES} from '../.build/src/local/reference-places.js';
@@ -233,5 +234,27 @@ test('invalid or extended forecast wording is preserved without an invented loca
    assert.deepEqual(localReading(card,city,now,locale).paragraphs,[text]);
   }
   assert.equal(JSON.stringify(card),before);
+ }
+});
+
+test('shared forecast paragraphs keep each number with its unit and preserve all surrounding text',t=>{
+ directoryDom(t);
+ for(const [low,high,locale] of [['-7.1','-4.8','ro'],['-1.3','0.8','en'],['7','7','it'],['-0','0','ro']]){
+  const card={...event,kind:'forecast',text:'Hourly forecast temperatures '+low+'–'+high+' °C. Total precipitation 0 mm over the six hourly periods. Highest hourly wind-speed forecast 3 km/h (not gusts).'};
+  const range=forecastPresentation(card,locale);assert.ok(range);
+  const text='<img src=x onerror=alert(1)> '+range.text+'; full source restriction.';
+  const paragraph=localReadingParagraph(text,'card-context',range);
+  assert.equal(paragraph.className,'card-context');assert.equal(paragraph.textContent,text);
+  assert.deepEqual(paragraph.querySelectorAll('.local-temperature-value').map(unit=>unit.textContent),range.minimum===range.maximum?[range.minimum]:[range.minimum,range.maximum]);
+  assert.equal(paragraph.querySelector('img'),null,'source wording is text and is never parsed as HTML');
+ }
+});
+test('unknown forecast wording remains verbatim without manufactured temperature nodes',t=>{
+ directoryDom(t);
+ for(const range of [null,forecastPresentation({kind:'forecast',text:'Hourly forecast temperatures -1–2 °C.'},'ro')]){
+  const text='Forecast unavailable. Original restriction <b>unchanged</b>.';
+  const paragraph=localReadingParagraph(text,'',range);
+  assert.equal(paragraph.textContent,text);assert.equal(paragraph.querySelectorAll('.local-temperature-value').length,0);
+  assert.equal(paragraph.querySelector('b'),null);
  }
 });

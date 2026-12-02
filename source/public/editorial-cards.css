@@ -238,4 +238,4 @@
 }
 
 /* A temperature and its unit remain one visual value at narrow widths. */
-.local-card .local-temperature-value{white-space:nowrap}
+.local-card .local-temperature-value,#glance-detail .local-temperature-value{white-space:nowrap}
