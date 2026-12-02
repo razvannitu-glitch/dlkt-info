@@ -259,6 +259,53 @@ async function qaWait(operation,milliseconds,budget,code){
  throw Error(code);
 }
 function bodyTag(bytes,ack){return '"'+createHash('sha256').update(bytes).update(ack==='v1'?'':'\n'+ack).digest('hex')+'"';}
+
+function unresolvedApiEvidence(row){
+ return !row.failed&&(!row.finished||row.status===null||row.status===undefined||(row.waitExtra&&row.wireStatus===undefined)||((row.wireStatus??row.status)===200&&!row.bytes&&!row.bodyUnavailable));
+}
+function inspectStrictApiRows(allRows,{ackA,readyAt,priorFailure=null}){
+ if(priorFailure)return{failure:priorFailure,pending:0,verified:0};
+ const statusOf=row=>row.wireStatus??row.status;
+ const headersReady=row=>Number.isInteger(row.status)&&(!row.waitExtra||Number.isInteger(row.wireStatus));
+ const verifyBody=row=>{
+  requireThat(Buffer.isBuffer(row.bytes)&&row.bytes.length<=1_048_576,'API_BODY_UNAVAILABLE_AFTER_READY');
+  let value;try{value=JSON.parse(row.bytes.toString('utf8'));}catch{throw Error('API_BODY_INVALID');}
+  requireThat(Array.isArray(value?.cards)&&typeof value.generatedAt==='string'&&Number.isFinite(Date.parse(value.generatedAt)),'API_SNAPSHOT_INVALID');
+  requireThat(row.headers.etag===bodyTag(row.bytes,row.headers[ADMISSION_HEADER]),'ETAG_BODY_BINDING_FAILED');
+ };
+ let pending=0,verified=0;
+ try{
+  for(const row of allRows.filter(item=>item.strict)){
+   requireThat(!row.failed,'API_FAILED_AFTER_READY');
+   if(row.status===null||row.status===undefined){pending++;continue;}
+   const status=statusOf(row);
+   requireThat(status===200||status===304,'API_HTTP_FAILED_AFTER_READY');
+   if(!headersReady(row)){pending++;continue;}
+   const ack=row.headers[ADMISSION_HEADER];
+   requireThat(ack===ackA||ack==='v1','API_ADMISSION_INVALID_AFTER_READY');
+   requireThat(strongEtag(row.headers.etag),'API_ETAG_INVALID_AFTER_READY');
+   if(ack===ackA)requireThat(/^(?:[0-9]|10)$/.test(row.headers.age??'0'),'API_ADMISSION_AGE_INVALID_AFTER_READY');
+   if(!row.finished){pending++;continue;}
+   if(status===200){
+    requireThat(!row.bodyUnavailable,'API_BODY_UNAVAILABLE_AFTER_READY');
+    if(!row.bytes){pending++;continue;}
+    verifyBody(row);
+   }else{
+    requireThat(row.requestTag===row.headers.etag,'CONDITIONAL_TAG_MISMATCH');
+    const earlier=allRows.filter(item=>item!==row&&item.started<=row.started&&statusOf(item)===200&&headersReady(item)&&item.headers[ADMISSION_HEADER]===ack&&item.headers.etag===row.headers.etag&&(ack!=='v1'||item.started>=readyAt));
+    const proof=earlier.find(item=>item.finished&&!item.failed&&!item.bodyUnavailable&&Buffer.isBuffer(item.bytes));
+    if(!proof){
+     if(earlier.some(item=>!item.failed&&!item.bodyUnavailable&&(!item.finished||!item.bytes))){pending++;continue;}
+     throw Error('API_304_WITHOUT_VERIFIED_200');
+    }
+    verifyBody(proof);
+   }
+   verified++;
+  }
+ }catch(error){return{failure:codeOf(error),pending,verified};}
+ return{failure:null,pending,verified};
+}
+
 async function awaitReady(){
  validateEnvironment(process.env);const identity=qaIdentity(),dir=qaDirectory(identity),budget=qaBudget(90_000,1);
  try{await qaWait(async()=>{
@@ -297,6 +344,13 @@ async function hosted(){
   ws=new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve,reject)=>{const done=error=>{clearTimeout(timer);budget.signal.removeEventListener('abort',failed);error?reject(error):resolve();};const failed=()=>done(Error('CDP_CONNECT_FAILED'));const timer=setTimeout(failed,budget.timeout(5000));ws.addEventListener('open',()=>done(),{once:true});ws.addEventListener('error',failed,{once:true});budget.signal.addEventListener('abort',failed,{once:true});});
   budget.check();const cdp=rpcClient(ws);let frame=null,loader=null,armed=false;
+  let strictApi=false,readyAt=Infinity,strictFailure=null;
+  const ackA='v1.'+DIGEST;
+  function validateStrictRows(){
+   if(!strictApi||finishing)return{failure:strictFailure,pending:0,verified:0};
+   const result=inspectStrictApiRows([...rows.values()],{ackA,readyAt,priorFailure:strictFailure});
+   strictFailure??=result.failure;if(strictFailure)stop(strictFailure);return result;
+  }
   ws.addEventListener('message',event=>{
    if(finishing)return;let message;try{message=JSON.parse(String(event.data));}catch{return;}const p=message.params??{};
    if(armed&&message.method==='Page.frameNavigated'&&!p.frame?.parentId&&(p.frame?.id!==frame||p.frame?.loaderId!==loader))stop('DOCUMENT_CHANGED');
@@ -309,9 +363,10 @@ async function hosted(){
    if(message.method==='Network.requestWillBeSent'&&p.request?.url===ORIGIN+'/api/iceo'){
     if(rows.size>=16||p.redirectResponse){stop('API_OBSERVATION_LIMIT_OR_REDIRECT');return;}
     const conditional=Object.entries(p.request.headers??{}).find(([key])=>key.toLowerCase()==='if-none-match')?.[1];
-    rows.set(p.requestId,{started:performance.now(),status:null,normal:{},extra:{},headers:{},bytes:null,requestTag:strongEtag(conditional)?conditional:null});
+    rows.set(p.requestId,{started:performance.now(),strict:strictApi,status:null,normal:{},extra:{},headers:{},bytes:null,requestTag:strongEtag(conditional)?conditional:null});
    }
    const row=rows.get(p.requestId);if(!row)return;
+   if(strictApi)row.strict=true;
    if(message.method==='Network.requestWillBeSentExtraInfo'){
     const conditional=Object.entries(p.headers??{}).find(([key])=>key.toLowerCase()==='if-none-match')?.[1];
     if(strongEtag(conditional))row.requestTag=conditional;
@@ -319,7 +374,8 @@ async function hosted(){
    if(message.method==='Network.responseReceived'){row.status=p.response.status;row.waitExtra=p.hasExtraInfo===true;row.normal=publicHeaders(p.response.headers,secret);row.headers={...row.normal,...row.extra};}
    if(message.method==='Network.responseReceivedExtraInfo'){row.wireStatus=p.statusCode;row.extra=publicHeaders(p.headers,secret);row.headers={...row.normal,...row.extra};}
    if(message.method==='Network.loadingFailed')row.failed=true;
-   if(message.method==='Network.loadingFinished'){row.finished=true;cdp('Network.getResponseBody',{requestId:p.requestId}).then(body=>{const bytes=Buffer.from(body.body,body.base64Encoded?'base64':'utf8');if(bytes.length>1_048_576){stop('API_BODY_TOO_LARGE');return;}row.bytes=bytes;}).catch(()=>{row.bodyUnavailable=true;});}
+   if(message.method==='Network.loadingFinished'){row.finished=true;cdp('Network.getResponseBody',{requestId:p.requestId}).then(body=>{if(strictApi)row.strict=true;const bytes=Buffer.from(body.body,body.base64Encoded?'base64':'utf8');if(bytes.length>1_048_576){stop('API_BODY_TOO_LARGE');return;}row.bytes=bytes;validateStrictRows();}).catch(()=>{if(strictApi)row.strict=true;row.bodyUnavailable=true;validateStrictRows();});}
+   validateStrictRows();
   });
   await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Network.enable');
   await cdp('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'}]});
@@ -355,7 +411,6 @@ async function hosted(){
     return {row,bodyRow,summary:{status:wireStatus(row),headers:row.headers,...body,bodyFromEarlier200:bodyRow!==row}};
    }return null;
   };
-  const ackA='v1.'+DIGEST;
   await qaWait(async()=>{await alive();return packet(ackA,navigationStarted);},25_000,budget,'ADMISSION_A_UNOBSERVED');
   await selectCategory('13000000');
   const euroSelector='#home-local-extras article[data-knowledge-id="dlkt-research-eurostat-ai-education"]';
@@ -389,7 +444,10 @@ async function hosted(){
   report.a=a.summary;report.visibility='PASS';
   const shot=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}),png=Buffer.from(shot.data,'base64');requireThat(png.length<=8_388_608,'SCREENSHOT_TOO_LARGE');writeFileSync(join(output,'eurostat-a.png'),png,{mode:0o600,flag:'wx'});
   await alive();requireThat(budget.deadline-performance.now()>=30_000,'WITHDRAWAL_WINDOW_TOO_SHORT');
-  const readyAt=performance.now();atomicJson(join(output,'ready.json'),{format:'dlkt-eurostat-ready-1',...identity,a:report.receiptBefore,b:{gitCommitSha:EXPECTED_B.gitCommitSha,manifestSha256:EXPECTED_B.manifestSha256},expiresAt:Math.floor(Date.now()+budget.deadline-performance.now())});
+  readyAt=performance.now();strictApi=true;
+  for(const row of rows.values())if(unresolvedApiEvidence(row))row.strict=true;
+  validateStrictRows();budget.check();
+  atomicJson(join(output,'ready.json'),{format:'dlkt-eurostat-ready-1',...identity,a:report.receiptBefore,b:{gitCommitSha:EXPECTED_B.gitCommitSha,manifestSha256:EXPECTED_B.manifestSha256},expiresAt:Math.floor(Date.now()+budget.deadline-performance.now())});
   report.receiptAfter=await qaWait(async()=>{
    await alive();const current=await receipt();if(sameReceipt(current,EXPECTED_B))return current;
    requireThat(sameReceipt(current,EXPECTED_A),'UNEXPECTED_RELEASE_DURING_WAIT');await qaPause(1000,budget.signal);return null;
@@ -403,6 +461,8 @@ async function hosted(){
   },Math.max(1,budget.deadline-performance.now()),budget,'WITHDRAWAL_NOT_RENDERED');
   requireThat(sameReceipt(await receipt(),EXPECTED_B),'B_CHANGED_AFTER_WITHDRAWAL');
   await alive();requireThat(b.summary.headers.etag!==a.summary.headers.etag,'WITHDRAWAL_ETAG_UNCHANGED');
+  const validation=validateStrictRows();budget.check();requireThat(!validation.failure&&validation.pending===0,'API_EVIDENCE_INCOMPLETE');
+  report.postReadinessApi=validation;
   report.b=b.summary;report.withdrawal='PASS';report.etagBodyBinding='PASS';
   report.sameDocument={frameId:frame,loaderId:loader,continuouslyVisible:true};
   report.conditional304=[a,b].some(item=>item.summary.status===304)?'OBSERVED':'UNVERIFIED';
@@ -468,6 +528,47 @@ async function extendedSelfTest(){
  const body=Buffer.from('{"cards":[]}'),ack='v1.'+DIGEST;
  assert.equal(bodyTag(body,'v1'),'"'+createHash('sha256').update(body).digest('hex')+'"');
  assert.notEqual(bodyTag(body,ack),bodyTag(body,'v1'));assert.notEqual(bodyTag(Buffer.from('{"cards":[1]}'),ack),bodyTag(body,ack));
+
+ const ackA='v1.'+DIGEST,readyAt=20;
+ const bytes=Buffer.from('{"cards":[],"generatedAt":"2026-12-02T00:08:55.000Z"}');
+ const row=(ack,status,started,patch={})=>({started,status,wireStatus:status,waitExtra:true,finished:true,failed:false,strict:true,headers:{[ADMISSION_HEADER]:ack,etag:bodyTag(bytes,ack),age:'0'},requestTag:status===304?bodyTag(bytes,ack):null,bytes:status===200?bytes:null,bodyUnavailable:status===304,...patch});
+ const inspect=(items,priorFailure=null)=>inspectStrictApiRows(items,{ackA,readyAt,priorFailure});
+ const goodB=row('v1',200,40);
+ assert.deepEqual(inspect([goodB]),{failure:null,pending:0,verified:1});
+ const broken=[
+  [row(ackA,200,10,{failed:true}),'API_FAILED_AFTER_READY'],
+  [row(ackA,500,30),'API_HTTP_FAILED_AFTER_READY'],
+  [row(ackA,200,30,{headers:{etag:bodyTag(bytes,ackA)}}),'API_ADMISSION_INVALID_AFTER_READY'],
+  [row(ackA,200,30,{headers:{[ADMISSION_HEADER]:'v1.'+'f'.repeat(64),etag:bodyTag(bytes,ackA)}}),'API_ADMISSION_INVALID_AFTER_READY'],
+  [row(ackA,200,30,{headers:{[ADMISSION_HEADER]:ackA,etag:'"abc"'}}),'API_ETAG_INVALID_AFTER_READY'],
+  [row(ackA,200,30,{headers:{[ADMISSION_HEADER]:ackA,etag:'"'+'0'.repeat(64)+'"'}}),'ETAG_BODY_BINDING_FAILED'],
+  [row(ackA,200,30,{bytes:Buffer.from('{')}),'API_BODY_INVALID'],
+  [row(ackA,200,30,{bytes:null,bodyUnavailable:true}),'API_BODY_UNAVAILABLE_AFTER_READY'],
+  [row(ackA,200,30,{bytes:Buffer.from('{"cards":[],"generatedAt":"invalid"}')}),'API_SNAPSHOT_INVALID'],
+  [row(ackA,200,30,{headers:{[ADMISSION_HEADER]:ackA,etag:bodyTag(bytes,ackA),age:'11'}}),'API_ADMISSION_AGE_INVALID_AFTER_READY'],
+ ];
+ for(const [bad,code] of broken){
+  const failed=inspect([bad]);assert.equal(failed.failure,code);
+  const recovered=inspect([goodB],failed.failure);assert.equal(recovered.failure,code,'a later successful B response never clears a failure');
+ }
+ const a200=row(ackA,200,10,{strict:false}),a304=row(ackA,304,30);
+ assert.deepEqual(inspect([a200,a304]),{failure:null,pending:0,verified:1});
+ assert.equal(inspect([a304]).failure,'API_304_WITHOUT_VERIFIED_200');
+ assert.equal(inspect([a200,{...a304,requestTag:null}]).failure,'CONDITIONAL_TAG_MISMATCH');
+ const b200=row('v1',200,25,{strict:false}),b304=row('v1',304,35);
+ assert.deepEqual(inspect([b200,b304]),{failure:null,pending:0,verified:1});
+ assert.equal(inspect([{...b200,started:10},b304]).failure,'API_304_WITHOUT_VERIFIED_200','B body proof before readiness cannot attest withdrawal');
+ assert.equal(inspect([a200,b304]).failure,'API_304_WITHOUT_VERIFIED_200','A body cannot authorize B304');
+ const unfinished=row(ackA,200,5,{finished:false,bytes:null,bodyUnavailable:false});
+ const waiting=inspect([unfinished]);assert.deepEqual(waiting,{failure:null,pending:1,verified:0});
+ assert.throws(()=>requireThat(waiting.pending===0,'API_EVIDENCE_INCOMPLETE'),/API_EVIDENCE_INCOMPLETE/);
+ assert.equal(inspect([{...unfinished,failed:true}]).failure,'API_FAILED_AFTER_READY','a request started before readiness still fails the strict interval');
+ const pendingProof={...a200,bytes:null,bodyUnavailable:false};
+ assert.deepEqual(inspect([pendingProof,a304]),{failure:null,pending:1,verified:0});
+ assert.deepEqual(inspect([{...pendingProof,bytes},a304]),{failure:null,pending:0,verified:1});
+ assert.equal(unresolvedApiEvidence(unfinished),true);assert.equal(unresolvedApiEvidence(pendingProof),true);
+ assert.equal(unresolvedApiEvidence(a200),false);assert.equal(unresolvedApiEvidence({...unfinished,failed:true}),false);
+
  console.log(JSON.stringify({format:'dlkt-eurostat-orchestration-self-test-1',status:'PASS',network:'NOT_USED',oidc:'NOT_REQUESTED',hosted:'NOT_RUN'}));
 }
 function selfTest() {
