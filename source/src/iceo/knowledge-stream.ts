@@ -1,6 +1,6 @@
 import {selectKnowledgeCards,validateKnowledgeCatalog,type KnowledgeCard,type KnowledgeFormat} from './knowledge.js';
 
-/** Exactly eleven news reports appear between distinct reviewed knowledge cards. */
+/** Compatibility utility for fixed-cadence callers. The current news feed uses KnowledgeReadingOrder. */
 export const INLINE_KNOWLEDGE_INTERVAL=12 as const;
 const NEWS_PER_KNOWLEDGE=INLINE_KNOWLEDGE_INTERVAL-1;
 /** Local-only reading history; no device identifier, account token or network request. */

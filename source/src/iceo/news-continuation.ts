@@ -202,8 +202,8 @@ function compareReadingHeads(a:NewsReadingSourceContext,b:NewsReadingSourceConte
  const left=a.item.nf,right=b.item.nf;
  // Page 5 validation requires the shared descriptor; there is no invented runtime score.
  if(left===undefined||right===undefined)throw Error('NEWS_PAGE_INVALID');
- return compareNewsOrderPriority(left,right)||compareNewsOrderStable(left,right)
-  ||(a.item.story?.key??a.item.key).localeCompare(b.item.story?.key??b.item.key);
+ const first=a.item.story?.key??a.item.key,second=b.item.story?.key??b.item.key;
+ return compareNewsOrderPriority(left,right)||compareNewsOrderStable(left,right)||(first<second?-1:first>second?1:0);
 }
 interface MutableReadingRound {start:number;end:number;categories:string[];complete:boolean}
 /** Recompose only a not-yet-displayed tail. Unscanned categories are never guessed empty. */

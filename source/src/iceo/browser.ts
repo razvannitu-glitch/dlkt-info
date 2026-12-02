@@ -721,7 +721,7 @@ function renderDiscovery():void {
   host.dataset.editionState=editionState;host.dataset.dailyCoverage='connected-sources';
   // A slow, empty or unavailable news edition must not suppress valid
   // non-news discoveries. Never present these as today's publications.
-  // Reserve explicitly dated Today cards for the existing eleven-news cadence.
+  // Reserve explicitly dated Today cards for the mixed category-round reading.
   const independentContext={cityId:contextualCity?.id??null,countryCode:contextualCity?.countryCode??null,timeZone:contextualCity?.timezone??'UTC'};
   const independentDay=homeDayWindow??currentNewsDayWindow(now,independentContext.timeZone,null);
   const independentKey=JSON.stringify([language,independentContext,newsFilter,newsPeriod,independentDay?.date??null]);
