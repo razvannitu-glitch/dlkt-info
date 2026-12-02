@@ -15,7 +15,7 @@ export type EditorialTranslationErrorCode='TRANSLATION_DISABLED'|'TRANSLATION_IN
  |'TRANSLATION_SOURCE_UNAVAILABLE'|'TRANSLATION_RIGHTS_UNAVAILABLE'|'TRANSLATION_RIGHTS_CHANGED'|'TRANSLATION_STORAGE_UNAVAILABLE'
  |'TRANSLATION_RATE_LIMITED'|'TRANSLATION_BUDGET_EXHAUSTED'|'TRANSLATION_PENDING'|'TRANSLATION_PREVIOUS_ATTEMPT'
  |'TRANSLATION_PROVIDER_UNAVAILABLE'|'TRANSLATION_PROVIDER_INVALID'|'TRANSLATION_PROVIDER_TIMEOUT'
- |'TRANSLATION_OUTPUT_REJECTED'|'TRANSLATION_LANGUAGE_UNSUPPORTED';
+ |'TRANSLATION_OUTPUT_REJECTED'|'TRANSLATION_LANGUAGE_UNSUPPORTED'|'TRANSLATION_TIMEOUT';
 export class EditorialTranslationError extends Error {
  constructor(readonly code:EditorialTranslationErrorCode){super(code);this.name='EditorialTranslationError';}
 }
@@ -80,7 +80,7 @@ export function editorialTranslationUrl(query:EditorialTranslationQuery):string 
 }
 export interface EditorialTranslationSuccess {
  readonly version:typeof EDITORIAL_TRANSLATION_VERSION;
- readonly status:'translated'|'original';
+ readonly status:'translated'|'original'|'reviewed';
  readonly query:EditorialTranslationQuery;
  readonly key:string;
  readonly expiresAt:string;
@@ -100,7 +100,7 @@ const errorCodes:readonly EditorialTranslationErrorCode[]=[
  'TRANSLATION_DISABLED','TRANSLATION_INVALID_REQUEST','TRANSLATION_ORIGIN_REJECTED','TRANSLATION_SOURCE_UNAVAILABLE',
  'TRANSLATION_RIGHTS_UNAVAILABLE','TRANSLATION_RIGHTS_CHANGED','TRANSLATION_STORAGE_UNAVAILABLE','TRANSLATION_RATE_LIMITED',
  'TRANSLATION_BUDGET_EXHAUSTED','TRANSLATION_PENDING','TRANSLATION_PREVIOUS_ATTEMPT','TRANSLATION_PROVIDER_UNAVAILABLE',
- 'TRANSLATION_PROVIDER_INVALID','TRANSLATION_PROVIDER_TIMEOUT','TRANSLATION_OUTPUT_REJECTED','TRANSLATION_LANGUAGE_UNSUPPORTED',
+ 'TRANSLATION_PROVIDER_INVALID','TRANSLATION_PROVIDER_TIMEOUT','TRANSLATION_OUTPUT_REJECTED','TRANSLATION_LANGUAGE_UNSUPPORTED','TRANSLATION_TIMEOUT',
 ];
 export const editorialErrorCode=(value:unknown):value is EditorialTranslationErrorCode=>errorCodes.some(code=>code===value);
 export function sameEditorialQuery(a:EditorialTranslationQuery,b:EditorialTranslationQuery):boolean {
@@ -111,7 +111,7 @@ export function validEditorialTranslationReply(value:unknown,query:EditorialTran
  if(value.status==='unavailable'||value.status==='pending')return editorialExact(value,['version','status','code','retryAfter'])
   &&errorCodes.some(code=>code===value.code)&&(value.status==='pending')===(value.code==='TRANSLATION_PENDING')
   &&(value.retryAfter===null||typeof value.retryAfter==='number'&&Number.isSafeInteger(value.retryAfter)&&value.retryAfter>=1&&value.retryAfter<=3600);
- if(!['translated','original'].includes(String(value.status))||!editorialExact(value,['version','status','query','key','expiresAt','provider','fields','outcomes','sourceLanguages'])
+ if(!['translated','original','reviewed'].includes(String(value.status))||!editorialExact(value,['version','status','query','key','expiresAt','provider','fields','outcomes','sourceLanguages'])
   ||!validEditorialTranslationQuery(value.query)||!sameEditorialQuery(value.query,query)||!editorialHash(value.key)
   ||editorialInstant(value.expiresAt)<=now||!Number.isFinite(editorialInstant(value.expiresAt))
   ||value.provider!==null&&value.provider!==EDITORIAL_TRANSLATION_PROVIDER
@@ -119,14 +119,14 @@ export function validEditorialTranslationReply(value:unknown,query:EditorialTran
  const names=Object.keys(value.fields).sort();
  if(names.length===0||names.length>2||names.some(name=>name!=='title'&&name!=='summary')
   ||JSON.stringify(names)!==JSON.stringify(Object.keys(value.outcomes).sort())||JSON.stringify(names)!==JSON.stringify(Object.keys(value.sourceLanguages).sort()))return false;
- let transformed=false;
+ let transformed=false,translated=false;
  for(const field of EDITORIAL_TRANSLATION_FIELDS){
   const text=value.fields[field];if(text===undefined)continue;
   const outcome=value.outcomes[field],sourceLanguage=value.sourceLanguages[field];
   if(!editorialPlainText(text,EDITORIAL_TRANSLATION_OUTPUT_LIMITS[field])||!editorialLanguage(sourceLanguage)||!['translated','unchanged','original'].includes(String(outcome)))return false;
-  if(outcome==='original'){if(!editorialSameLanguage(sourceLanguage,query.targetLanguage))return false;}else transformed=true;
+  if(outcome==='original'){if(!editorialSameLanguage(sourceLanguage,query.targetLanguage))return false;}else{transformed=true;if(outcome==='translated')translated=true;}
  }
- return value.status==='original'?!transformed:transformed&&value.provider===EDITORIAL_TRANSLATION_PROVIDER;
+ return value.status==='original'?!transformed:value.provider===EDITORIAL_TRANSLATION_PROVIDER&&(value.status==='translated'?translated:transformed&&!translated);
 }
 export function editorialTranslationFailure(code:EditorialTranslationErrorCode):EditorialTranslationUnavailable {
  return Object.freeze({version:EDITORIAL_TRANSLATION_VERSION,status:code==='TRANSLATION_PENDING'?'pending':'unavailable',code,
