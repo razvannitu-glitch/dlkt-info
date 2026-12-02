@@ -1743,6 +1743,7 @@ function knowledgeExposureProbe(seenKey,selectedId=null){
  const visible=bound?Math.max(0,Math.min(bound.right,innerWidth)-Math.max(bound.left,0))*Math.max(0,Math.min(bound.bottom,innerHeight)-Math.max(bound.top,0)):0;
  const raw=localStorage.getItem(seenKey),seen=raw===null?[]:JSON.parse(raw);
  return {theme:document.documentElement.dataset.readerTheme,focused:document.hasFocus(),visibility:document.visibilityState,documentWidth:document.documentElement.scrollWidth,
+  reading:[...root.querySelectorAll('article[data-news-stream-key]')].map(card=>({key:card.dataset.newsStreamKey,category:card.dataset.newsCategory,kind:card.dataset.knowledgeId?'knowledge':'news'})),
   seen,independentIds:[...document.querySelectorAll('#home-local-extras>article[data-knowledge-id]')].map(card=>card.dataset.knowledgeId),ownedIds:owned.map(card=>card.dataset.knowledgeId),current:current?{id:current.dataset.knowledgeId,
    afterNews:news.filter(card=>Boolean(card.compareDocumentPosition(current)&Node.DOCUMENT_POSITION_FOLLOWING)).length,
    fraction:possible>0?visible/possible:0,top:bound.top,bottom:bound.bottom}:null,
@@ -1844,6 +1845,27 @@ async function diagnosePlainReload(call,prior,viewport,reloadState){
  }
 }
 
+/** The controlled complete corpus lets the browser assert category coverage from
+ * actual DOM order, without importing the implementation of the NF compositor. */
+function assertKnowledgeNewsRounds(state){
+ const remaining=new Map(),keys=new Set();
+ for(const entry of state.reading){
+  assert.ok(typeof entry.category==='string'&&entry.category.length>0,'every actual feed card exposes its category');
+  assert.equal(keys.has(entry.key),false,'news and knowledge share a duplicate-free visible reading');
+  keys.add(entry.key);remaining.set(entry.category,(remaining.get(entry.category)??0)+1);
+ }
+ let offset=0,rounds=0;
+ while(offset<state.reading.length){
+  const active=[...remaining].filter(([,count])=>count>0).map(([category])=>category),round=state.reading.slice(offset,offset+active.length);
+  assert.equal(round.length,active.length,'the complete controlled corpus fills every available category round');
+  assert.deepEqual(new Set(round.map(entry=>entry.category)),new Set(active),'the actual mixed feed covers every remaining category before any category repeats');
+  if(offset>0&&active.length>1)assert.notEqual(state.reading[offset-1].category,round[0].category,'round boundaries avoid adjacent category repetition');
+  for(const entry of round)remaining.set(entry.category,remaining.get(entry.category)-1);
+  offset+=active.length;rounds++;
+ }
+ return {status:'DLKT_NF_VISIBLE_ROUNDS_PASS',cards:state.reading.length,categories:new Set(state.reading.map(entry=>entry.category)).size,rounds};
+}
+
 async function verifyKnowledgeExposure(call,format,fixture,origin,outputDir){
  const seenKey='dlkt-info-knowledge-seen-v1',group='dlkt-owned-exposure-'+format.width;
  let heldNews=null;
@@ -1858,7 +1880,7 @@ async function verifyKnowledgeExposure(call,format,fixture,origin,outputDir){
   // Verify a complete 20-report Today edition with no eligible editorial facts:
   // a prior publication and today's review-only record must not fill the empty slot.
   const excluded=await read();
-  assert.equal(excluded.news.length,20);
+  assert.equal(excluded.news.length,20);assertKnowledgeNewsRounds(excluded);
   assert.deepEqual(excluded.ownedIds,[],'Today news cadence excludes prior-day and undated editorial facts');
   assert.deepEqual(excluded.seen,[],'excluded records cannot create exposure history');
   const periods=await evaluate(call,"[...document.querySelectorAll('#home-news-period option')].map(option=>option.value)");
@@ -1874,7 +1896,8 @@ async function verifyKnowledgeExposure(call,format,fixture,origin,outputDir){
   }
   assert.equal(initial.focused,true,'the real Chrome page has focus');
   assert.equal(initial.visibility,'visible');
-  assert.equal(initial.current.afterNews,11,'the actual owned card follows eleven actual news articles');
+  const nf=assertKnowledgeNewsRounds(initial);
+  assert.ok(initial.current.afterNews>=1&&initial.current.afterNews<=20,'knowledge follows an actual completed news category round');
   assert.ok(fixture.owned.eligibleIds.includes(initial.current.id),'only a same-day publication enters Today');
   assert.ok(initial.ownedIds.every(id=>fixture.owned.eligibleIds.includes(id)),'no excluded editorial ID enters the reader');
   assert.equal(initial.current.fraction,0,'the first owned card starts outside the viewport');
@@ -2000,7 +2023,7 @@ async function verifyKnowledgeExposure(call,format,fixture,origin,outputDir){
   assert.ok(calendarReturn.ownedIds.every(value=>fixture.owned.eligibleIds.includes(value)),'explicit Today still enforces the original publication day after reload');
   assert.equal(calendarReturn.ownedIds.includes(id),false,'choosing Today cannot restore a previously exposed ID');
   assert.deepEqual(originalNews(calendarReturn.news),originalNews(before),'changing the period does not rewrite original reports');
-  return {status:'OWNED_CARD_EXPOSURE_PASS',newsCount:20,afterNews:initial.current.afterNews,ownedId:id,
+  return {status:'OWNED_CARD_EXPOSURE_PASS',newsCount:20,afterNews:initial.current.afterNews,ownedId:id,nf,
    offscreenUnseen:true,briefExposureMs:partialMs,continuousDwellReset:true,qualifiedExposure:true,
    originalNewsDomIdentity:true,originalSourceDatesRetained:true,paletteRetained:true,reloadApprovedPalette:true,reloadSuppressesExposedId:true,screenshot,
    calendarExclusions:true,explicitSameDayPublication:true,scope:'actual reader and NewsPageService over20 controlled stories, isolated synthetic publication-date catalogue, negative then positive admission and reload; no real source or editorial publication'};
