@@ -1,7 +1,7 @@
 import { PUBLIC_TOPICS } from './topics.js';
 import { validCard } from './card-validation.js';
 import { validKnowledgeCard } from './knowledge.js';
-export const PUBLIC_ORIGIN = 'https://www.dlkt.ee';
+export const PUBLIC_ORIGIN = 'https://www.dlkt.info';
 export const SHARE_TOPICS = PUBLIC_TOPICS;
 /** Only public document identity and metadata revision enter a link. Never a profile or text query. */
 export function cardPath(card) {
