@@ -1242,11 +1242,12 @@ function retainedNewsSourcesNode(item, page, language) {
     return details;
 }
 function renderDiscovery() {
+    const newsSelection = newsFilter === 'all' ? 'nf' : 'browse';
     clearTimeout(discoveryExpiry);
     stopNewsObserver();
     stopKnowledgeObserver();
     worldExplorer?.update();
-    const interactionKey = JSON.stringify([getLocale(), newsSourceScope, newsFilter, newsPeriod, contextualCity?.id ?? null, document.body.dataset.entryView, document.body.dataset.worldExplore ?? null]);
+    const interactionKey = JSON.stringify([getLocale(), newsSourceScope, newsSelection, newsFilter, newsPeriod, contextualCity?.id ?? null, document.body.dataset.entryView, document.body.dataset.worldExplore ?? null]);
     editorialTranslations.setLocale(getLocale());
     editorialTranslations.setContext(interactionKey);
     if (restartNewsEdition)
@@ -1257,7 +1258,7 @@ function renderDiscovery() {
     }
     renderReturnBrief();
     const section = required('#discovery'), target = required('#discovery-cards'), host = document.createElement('div'), note = required('#discovery-status'), button = required('#discovery-refresh');
-    const support = required('#home-local-cards'), supportHost = document.createElement('div'), extras = required('#home-local-extras'), extrasHost = document.createElement('div'), controls = required('#home-more-controls'), toolbar = required('#home-news-toolbar');
+    const support = required('#home-local-cards'), supportHost = document.createElement('div'), extras = required('#home-local-extras'), extrasHost = document.createElement('div'), controls = required('#home-more-controls'), toolbar = required('#home-news-toolbar'), filterTrigger = required('#home-news-options-toggle');
     button.disabled = loading;
     target.setAttribute('aria-busy', String(loading || newsContinuation.view().loading));
     if (document.body.dataset.entryView !== 'start') {
@@ -1270,6 +1271,7 @@ function renderDiscovery() {
         extras.replaceChildren();
         controls.replaceChildren();
         toolbar.hidden = true;
+        filterTrigger.hidden = true;
         pruneInsights();
         editorialTranslations.afterRender();
         return;
@@ -1295,7 +1297,7 @@ function renderDiscovery() {
     const contextKey = JSON.stringify([language, newsSourceScope, context.countryCode, city?.id ?? null, newsPeriod, homeDayWindow?.date ?? null, [...interests].sort()]);
     const live = liveEdition.present(candidate, contextKey, now, applyPublicUpdate, newsReading.hasVisibleLocal(now));
     const today = live.selection, reading = newsReading.present(today, local.cards, contextKey, language, now, applyPublicUpdate);
-    void newsContinuation.start({ language, sourceScope: newsSourceScope, cityId: contextualCity?.id ?? null, filter: newsFilter, period: newsPeriod, ...(contextualCity ? { city: contextualCity } : {}) }, restartNewsEdition);
+    void newsContinuation.start({ language, sourceScope: newsSourceScope, selection: newsSelection, cityId: contextualCity?.id ?? null, filter: newsFilter, period: newsPeriod, ...(contextualCity ? { city: contextualCity } : {}) }, restartNewsEdition);
     restartNewsEdition = false;
     applyPublicUpdate = false;
     const server = newsContinuation.view(), visible = continuationItems(server.items, now);
@@ -1305,8 +1307,14 @@ function renderDiscovery() {
     const topCount = server.page?.filteredTotal ?? 0, remainingCount = Math.max(0, topCount - server.activeReceivedCount), readingTotal = server.retainedCount > 0 ? visible.length : topCount, localNewsCount = server.items.filter(item => item.kind === 'local').length;
     target.dataset.newsLanguage = language;
     target.dataset.sourceScope = newsSourceScope;
+    target.dataset.newsSelection = newsSelection;
     button.textContent = newsUpdates ? tr('homeShowUpdates') + ' · ' + new Intl.NumberFormat(language).format(newsUpdates) : tr('refresh');
     button.setAttribute('aria-label', button.textContent);
+    button.title = button.textContent;
+    if (newsUpdates)
+        button.dataset.updateCount = new Intl.NumberFormat(language).format(Math.min(newsUpdates, 99)) + (newsUpdates > 99 ? '+' : '');
+    else
+        delete button.dataset.updateCount;
     const globalEditionState = publicEditionState(today, { snapshotState: snapshot?.state ?? null, loading: loading || !initialCheckStarted, failed: lastLoadFailed });
     const editionState = visible.length > 0 ? 'ready' : server.page ? (topCount > 0 ? 'ready' : 'empty') : server.loading ? 'pending' : server.error ? 'unavailable' : globalEditionState;
     const loadingPhase = discoveryLoading.phase({ pending: editionState === 'pending', unavailable: editionState === 'unavailable', firstCount: visible.length, moreCount: remainingCount });
@@ -1314,6 +1322,7 @@ function renderDiscovery() {
     renderDiscoveryLoading(discoveryLoadingElements, loadingPhase, tr);
     note.classList.add('sr-only');
     toolbar.hidden = false;
+    filterTrigger.hidden = false;
     discoveryLoadingElements.hint.textContent = tr('originalContentNote');
     discoveryLoadingElements.personalise.textContent = tr('navPersonalise');
     discoveryLoadingElements.retry.textContent = tr('refresh');
@@ -1371,10 +1380,10 @@ function renderDiscovery() {
     const filterLabel = required('#home-news-category-label');
     filterLabel.textContent = tr('category');
     const picker = required('#home-news-category');
-    const countsKey = JSON.stringify([language, newsSourceScope, stream.total, stream.counts]);
+    const countsKey = JSON.stringify([language, newsSourceScope, newsSelection, stream.total, stream.counts]);
     if (!filtersOpen && picker.dataset.countsKey !== countsKey) {
         const options = [];
-        const addOption = (value, label, count) => { const option = make('option', '', label + ' · ' + new Intl.NumberFormat(language).format(count)); option.value = value; options.push(option); };
+        const addOption = (value, label, count) => { const option = make('option', '', newsSelection === 'nf' ? label : label + ' · ' + new Intl.NumberFormat(language).format(count)); option.value = value; options.push(option); };
         addOption('all', tr('allCategories'), stream.total);
         for (const category of NEWS_CATEGORIES)
             addOption(category.id, newsCategoryLabel(category.id, language), stream.counts[category.id] ?? 0);
@@ -1397,29 +1406,33 @@ function renderDiscovery() {
     progress.title = tr(newsSourceScope === 'all' ? 'homeArticleCountAll' : 'homeArticleCountEdition', { stories: stream.total, articles: server.page?.articleTotal ?? 0 });
     host.dataset.editionState = editionState;
     host.dataset.dailyCoverage = 'connected-sources';
-    // A slow, empty or unavailable news edition must not suppress valid
-    // non-news discoveries. Never present these as today's publications.
-    // Reserve explicitly dated Today cards for the mixed category-round reading.
+    // Explicit category browsing can include independent knowledge without
+    // presenting its review dates as today's publication dates. Finite NF
+    // contains only the news originals with verified stable topic identities.
     const independentContext = { cityId: contextualCity?.id ?? null, countryCode: contextualCity?.countryCode ?? null, timeZone: contextualCity?.timezone ?? 'UTC' };
     const independentDay = homeDayWindow ?? currentNewsDayWindow(now, independentContext.timeZone, null);
-    const independentKey = JSON.stringify([language, independentContext, newsFilter, newsPeriod, independentDay?.date ?? null]);
+    const independentKey = JSON.stringify([language, independentContext, newsSelection, newsFilter, newsPeriod, independentDay?.date ?? null]);
     if (independentKey !== independentKnowledgeContext) {
         independentKnowledgeContext = independentKey;
         independentKnowledgeSelection = [];
     }
-    const independentCatalog = KNOWLEDGE_CARDS.filter(card => (newsFilter === 'all' || card.category === newsFilter) &&
+    const independentCatalog = newsSelection === 'nf' ? [] : KNOWLEDGE_CARDS.filter(card => (newsFilter === 'all' || card.category === newsFilter) &&
         (card.publishAt === undefined || !newsPublishedInDay(card.publishAt, independentDay)));
-    independentKnowledgeSelection = selectIndependentKnowledge(independentCatalog, independentContext, now, 'discovery:' + String(independentDay?.date ?? ''), inlineKnowledgeSeen, independentKnowledgeSelection);
+    independentKnowledgeSelection = newsSelection === 'nf' ? [] : selectIndependentKnowledge(independentCatalog, independentContext, now, 'discovery:' + String(independentDay?.date ?? ''), inlineKnowledgeSeen, independentKnowledgeSelection);
     const independentIds = new Set(independentKnowledgeSelection.map(item => item.card.id));
     const inlinePage = server.page;
     // An editorial review date is not a publication date. Only explicitly published
     // knowledge from the selected calendar day may join the Today edition.
     const knowledgeDay = inlinePage?.period === 'today' ? inlinePage.day : null;
-    const inlineCatalog = (inlinePage?.period === 'today'
+    const inlineCatalog = newsSelection === 'nf' ? [] : (inlinePage?.period === 'today'
         ? (knowledgeDay === null ? [] : KNOWLEDGE_CARDS.filter(card => card.publishAt !== undefined && newsPublishedInDay(card.publishAt, knowledgeDay)))
         : KNOWLEDGE_CARDS).filter(card => !independentIds.has(card.id) && (inlinePage?.filter === 'all' || card.category === inlinePage?.filter));
-    const inlineContext = inlinePage ? JSON.stringify([server.readingId, inlinePage.language, inlinePage.sourceScope ?? 'edition', inlinePage.cityId, inlinePage.countryCode, inlinePage.filter, inlinePage.period, inlinePage.day?.date ?? null, inlinePage.day?.timeZone ?? null]) : '';
-    if (inlineContext !== inlineKnowledgeContext) {
+    const inlineContext = inlinePage ? JSON.stringify([server.readingId, inlinePage.language, inlinePage.sourceScope ?? 'edition', inlinePage.selection ?? 'browse', inlinePage.cityId, inlinePage.countryCode, inlinePage.filter, inlinePage.period, inlinePage.day?.date ?? null, inlinePage.day?.timeZone ?? null]) : '';
+    if (newsSelection === 'nf') {
+        inlineKnowledgeContext = inlineContext;
+        inlineKnowledgeSelection = [];
+    }
+    else if (inlineContext !== inlineKnowledgeContext) {
         inlineKnowledgeContext = inlineContext;
         inlineKnowledgeSelection = inlinePage ? selectInlineKnowledge(inlineCatalog.filter(card => !inlineKnowledgeSeen.has(card.id)), { cityId: inlinePage.cityId, countryCode: inlinePage.countryCode, timeZone: inlinePage.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, now, inlinePage.epoch + ':' + inlinePage.revision) : [];
     }
@@ -1429,7 +1442,8 @@ function renderDiscovery() {
     if (server.retainedCount > 0)
         host.append(make('p', 'discovery-section-label privacy-note', tr('homeRetainedReading', { count: server.retainedCount })));
     let newsIndex = 0, visibleTailCategory = null;
-    for (const entry of inlineReadingOrder.present(inlineContext, visible, server.rounds, inlineKnowledgeSelection, server.newsExhausted, independentIds)) {
+    const readingEntries = newsSelection === 'nf' ? visible.map(item => ({ kind: 'news', item })) : inlineReadingOrder.present(inlineContext, visible, server.rounds, inlineKnowledgeSelection, server.newsExhausted, independentIds);
+    for (const entry of readingEntries) {
         if (entry.kind === 'knowledge') {
             if (!isInlineKnowledgeCurrent(entry.item, { cityId: inlinePage?.cityId ?? null, countryCode: inlinePage?.countryCode ?? null, timeZone: inlinePage?.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, now))
                 continue;
@@ -1543,7 +1557,10 @@ function renderDiscovery() {
         next.type = 'button';
         next.disabled = server.loading;
         next.id = 'home-more-button';
-        next.dataset.publicMore = 'true';
+        if (newsSelection === 'nf' && server.error)
+            next.dataset.newsRestart = 'true';
+        else
+            next.dataset.publicMore = 'true';
         streamEnd.append(next);
     }
     else if (visible.length) {
@@ -1712,11 +1729,16 @@ function renderDiscovery() {
     }, { isActive: () => document.body.dataset.entryView === 'start' && !document.body.dataset.worldExplore && !document.querySelector('dialog[open]') });
     memoryControls();
 }
-/** Explicit updates start a fresh cursor while preserving this context's reading prefix. */
+/** Explicit NF updates replace a validated finite edition; category browsing retains its reading prefix. */
 function refreshNewsEdition() {
-    restartNewsEdition = true;
+    const finite = newsFilter === 'all';
+    restartNewsEdition = !finite;
     applyPublicUpdate = true;
     renderDiscovery();
+    if (finite) {
+        newsInteractionRevision++;
+        void newsContinuation.refreshFiniteEdition();
+    }
     void load();
     if (contextualCity && contextualLocalState !== 'loading') {
         contextualLocalState = 'loading';

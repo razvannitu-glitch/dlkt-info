@@ -8,11 +8,11 @@ function original(item) {
 }
 function contextOf(page) {
     return Object.freeze({ epoch: page.epoch, revision: page.revision, generatedAt: page.generatedAt, startedAt: page.startedAt, expiresAt: page.expiresAt,
-        language: page.language, cityId: page.cityId, countryCode: page.countryCode, period: page.period, filter: page.filter, sourceScope: page.sourceScope ?? 'edition',
+        language: page.language, cityId: page.cityId, countryCode: page.countryCode, period: page.period, filter: page.filter, sourceScope: page.sourceScope ?? 'edition', selection: page.selection ?? 'browse',
         day: page.day === null ? null : Object.freeze({ ...page.day }) });
 }
 function sameContext(expected, page) {
-    if ((expected.sourceScope ?? 'edition') !== (page.sourceScope ?? 'edition') || CONTEXT_FIELDS.some(key => expected[key] !== page[key]))
+    if ((expected.sourceScope ?? 'edition') !== (page.sourceScope ?? 'edition') || (expected.selection ?? 'browse') !== (page.selection ?? 'browse') || CONTEXT_FIELDS.some(key => expected[key] !== page[key]))
         return false;
     const a = expected.day, b = page.day;
     return a === null ? b === null : b !== null && a.date === b.date && a.timeZone === b.timeZone && a.start === b.start && a.end === b.end;
@@ -35,7 +35,11 @@ export function createNewsStorySourcesState(item, page, now = Date.now(), city) 
         return null;
     // The main-feed page may be a later batch. This one-item validation projection keeps
     // every edition count/context guard without revalidating twenty other cards per panel.
-    if (!validNewsPage({ ...page, items: [item], nextCursor: null }, now, city))
+    if (page.selection === 'nf') {
+        if (!validNewsPage(page, now, city) || !page.items.some(original => original === item || JSON.stringify(original) === JSON.stringify(item)))
+            return null;
+    }
+    else if (!validNewsPage({ ...page, items: [item], nextCursor: null }, now, city))
         return null;
     return Object.freeze({ context: contextOf(page), storyKey: item.story.key, sourceTotal: item.story.sourceTotal,
         sources: Object.freeze([original(item), ...item.story.related]), nextCursor: item.story.nextSourcesCursor, usedCursors: Object.freeze([]) });

@@ -2487,7 +2487,26 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   await fixture.owned.browse('13000000');await selectControlledEdition(call,fixture,'13000000','ar','recent');
   const fresh=await wait('ar','hidden','browse');expectSelection(fresh,fixture.storyCount,'browse');
   assert.deepEqual(fresh.seen,[],'inserting an offscreen independent card does not write history');
-  const independentId=fresh.independent[0].id;
+  const independentId=fresh.independent[0].id,independentSelector='#home-local-extras>article[data-knowledge-id="'+independentId+'"]';
+  const retainedReading=fresh.reading;
+  function assertIndependentUnseen(state,label){
+   assert.equal(state.independent[0]?.id,independentId,label+': the actual discovery identity remains stable');
+   assert.equal(state.seen.includes(independentId),false,label+': no exposure receipt is written');
+   assert.deepEqual(state.reading,retainedReading,label+': news and inline discovery order remain unchanged');
+  }
+  assert.equal(fresh.independent[0].fraction,0,'the independent Science discovery starts outside the viewport');
+  await pause(2200);
+  const offscreen=await read();assert.equal(offscreen.independent[0].fraction,0);assertIndependentUnseen(offscreen,'offscreen dwell beyond two seconds');
+  const partialStarted=Date.now();
+  await evaluate(call,'(()=>{document.querySelector('+JSON.stringify(independentSelector)+').scrollIntoView({block:"center",behavior:"instant"});return true;})()');
+  await pause(550);
+  const brief=await read();assert.ok(brief.independent[0].fraction>=0.5,'the brief exposure reaches the actual qualifying visible area');
+  assertIndependentUnseen(brief,'brief visible dwell');
+  await evaluate(call,'(()=>{window.scrollTo({top:0,behavior:"instant"});return true;})()');
+  const partialMs=Date.now()-partialStarted;
+  assert.ok(partialMs<1900,'the measured brief exposure remains below the two-second threshold');
+  await pause(2200);
+  const reset=await read();assert.equal(reset.independent[0].fraction,0);assertIndependentUnseen(reset,'leaving the viewport resets continuous dwell');
   const exposed=await exposeIndependentCardByTouch(call,read);
   assert.equal(exposed.independent[0].id,independentId);
   assert.ok(exposed.independent[0].fraction>=0.5,'the independent card is actually exposed in the viewport: '+JSON.stringify(exposed.independent));
@@ -2537,6 +2556,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   }
   return {status:'LOCALIZED_LOADING_BROWSER_PASS',viewport:390,observations,screenshot,motion,
    finiteNfWithoutFiller:true,finiteNfStableDuringRetry:true,explicitScienceDiscovery:true,scienceBrowseStories:fixture.storyCount,
+   independentOffscreenUnseen:true,independentBriefExposureMs:partialMs,independentContinuousDwellReset:true,
    independentExposure:true,independentReloadSuppression:true,independentId,independentScreenshot,
    realSlowTimer:true,localeSwitchKeepsPhase:true,dialogFocusRecovery:true,retryFocus:true,retrySuccess:true,
    scope:'Actual compiled public reader in isolated Chromium with controlled loopback pending, failure and success responses. No live source or native linguistic acceptance.'};

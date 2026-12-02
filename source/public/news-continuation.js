@@ -1,10 +1,11 @@
-import { validNewsPage, validNewsStorySourcesPage, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
+import { validNewsPage, validNewsStorySourcesPage, newsSelectionIdentity, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
 import { currentNewsDayWindow } from './news-day.js';
 import { readingCard } from './reader.js';
 import { editorialCategory } from './editorial-categories.js';
 import { compareNewsOrderPriority, compareNewsOrderStable } from './news-order-evidence.js';
+import { selectFiniteNewsEdition } from './news-edition-order.js';
 import { storyThreadKey, romanianIncidentRecord, romanianIncidentThreadKey, printedLocalIncidentPlace } from './story-grouping.js';
-const contextKey = (context, day) => JSON.stringify([context.language, context.cityId, context.city?.countryCode ?? null, context.city?.timezone ?? 'UTC', context.filter, context.period ?? 'recent', context.sourceScope ?? 'edition', day?.date ?? null]);
+const contextKey = (context, day) => JSON.stringify([context.language, context.cityId, context.city?.countryCode ?? null, context.city?.timezone ?? 'UTC', context.filter, context.period ?? 'recent', context.sourceScope ?? 'edition', context.selection ?? 'browse', day?.date ?? null]);
 const MAX_PAGE_BYTES = NEWS_MAX_RESPONSE_BYTES;
 async function jsonBody(response, signal) {
     if (!(response.headers.get('content-type') ?? '').toLowerCase().includes('application/json'))
@@ -308,6 +309,34 @@ function emitReadingRounds(draft, queued, rounds, unscanned, baseLength, recompo
     const pending = queued.filter(entry => !consumed.has(entry));
     queued.splice(0, queued.length, ...pending);
 }
+/** Finite NF keeps every displayed identity reserved across refresh and recovery. */
+function emitFiniteReading(draft, queued, rounds, previous) {
+    const entries = new Map(queued.map(entry => [entry.item, entry]));
+    const compare = (a, b) => {
+        if (a.nf === undefined || b.nf === undefined)
+            throw Error('NEWS_PAGE_INVALID');
+        return compareNewsOrderPriority(a.nf, b.nf);
+    };
+    const stable = (a, b) => {
+        if (a.nf === undefined || b.nf === undefined)
+            throw Error('NEWS_PAGE_INVALID');
+        const left = a.story?.key ?? a.key, right = b.story?.key ?? b.key;
+        return compareNewsOrderStable(a.nf, b.nf) || (left < right ? -1 : left > right ? 1 : 0);
+    };
+    const selected = selectFiniteNewsEdition(queued.map(entry => entry.item), {
+        identity: item => newsSelectionIdentity(item, item.story?.key ?? item.key), comparePriority: compare, compareStable: stable,
+    }, previous);
+    for (const item of selected) {
+        const entry = entries.get(item);
+        if (entry === undefined)
+            throw Error('NEWS_PAGE_INVALID');
+        acceptReadingEntry(draft, entry);
+    }
+    // A conflicting candidate cannot become eligible without a new reading context.
+    queued.splice(0);
+    const items = [...previous, ...draft.additions.map(entry => entry.item)];
+    rounds.splice(0, rounds.length, ...(items.length ? [{ start: 0, end: items.length, categories: items.map(readingCategory), complete: true }] : []));
+}
 /** Fresh editions are validated independently; an explicit refresh preserves the reading prefix. */
 export class NewsContinuation {
     fetcher;
@@ -381,7 +410,7 @@ export class NewsContinuation {
             return this.pending ?? Promise.resolve();
         this.controller?.abort();
         this.generation++;
-        this.context = Object.freeze({ ...context, sourceScope: context.sourceScope ?? 'edition' });
+        this.context = Object.freeze({ ...context, sourceScope: context.sourceScope ?? 'edition', selection: context.selection ?? 'browse' });
         this.key = key;
         this.dayWindow = day;
         if (!same) {
@@ -410,6 +439,74 @@ export class NewsContinuation {
         this.pending = null;
         this.manualContinuation = false;
         return this.next();
+    }
+    /** An explicit NF refresh replaces the finite edition only after a complete valid response. */
+    refreshFiniteEdition() {
+        const context = this.context;
+        if (context === null || context.selection !== 'nf')
+            return Promise.resolve();
+        this.controller?.abort();
+        const generation = ++this.generation, key = this.key;
+        const staged = new NewsContinuation(this.fetcher, this.clock);
+        this.loading = true;
+        this.error = null;
+        this.manualContinuation = false;
+        // The staged reader uses the same timeout, transport bounds and closed NF page contract.
+        const loading = staged.start(context, true);
+        this.controller = staged.controller;
+        const job = (async () => {
+            try {
+                await loading;
+                if (generation !== this.generation || key !== this.key)
+                    return;
+                const value = staged.view(), page = value.page;
+                if (value.error !== null || page === null || page.selection !== 'nf' || page.nextCursor !== null
+                    || page.items.length !== page.total || page.total > Object.keys(page.counts).length
+                    || value.queuedCount !== 0 || !value.newsExhausted) {
+                    this.error = value.error ?? 'invalid';
+                    return;
+                }
+                // Move the validated edition as one unit. No changed event exposes a half-replaced prefix.
+                this.context = staged.context;
+                this.key = staged.key;
+                this.dayWindow = staged.dayWindow;
+                this.page = staged.page;
+                this.activePage = staged.activePage;
+                this.activeItems = staged.activeItems;
+                this.items = staged.items;
+                this.unseen = staged.unseen;
+                this.rounds = staged.rounds;
+                this.readingId++;
+                this.visibleTailCategory = null;
+                this.seen = staged.seen;
+                this.itemEditions = staged.itemEditions;
+                this.owners = staged.owners;
+                this.novelty = staged.novelty;
+                this.updates = staged.updates;
+                this.currentSources = staged.currentSources;
+                this.updateUnits = staged.updateUnits;
+                this.usedCursors = staged.usedCursors;
+                this.retainedCount = 0;
+                this.limitReached = staged.limitReached;
+                this.freshStart = false;
+                this.error = null;
+            }
+            catch {
+                if (generation === this.generation && key === this.key)
+                    this.error = 'unavailable';
+            }
+            finally {
+                if (generation === this.generation) {
+                    this.loading = false;
+                    this.pending = null;
+                    this.controller = null;
+                    this.changed();
+                }
+            }
+        })();
+        this.pending = job;
+        this.changed();
+        return job;
     }
     /** Only the explicit reading-limit action discards same-context reading memory. */
     reset() {
@@ -470,6 +567,8 @@ export class NewsContinuation {
                     if (cursor !== null && this.usedCursors.has(cursor))
                         throw Error('NEWS_PAGE_INVALID');
                     const query = new URLSearchParams({ lang: context.language, category: context.filter, period: context.period ?? 'recent', sourceScope: context.sourceScope ?? 'edition' });
+                    if (context.selection === 'nf')
+                        query.set('selection', 'nf');
                     if (context.cityId !== null)
                         query.set('city', context.cityId);
                     if (cursor !== null)
@@ -507,7 +606,7 @@ export class NewsContinuation {
                         this.manualContinuation = true;
                         return;
                     }
-                    if (!validNewsPage(value, this.clock(), context.city) || value.language !== context.language || value.cityId !== context.cityId || value.countryCode !== (context.city?.countryCode ?? null) || value.filter !== context.filter || value.period !== (context.period ?? 'recent') || (value.sourceScope ?? 'edition') !== (context.sourceScope ?? 'edition'))
+                    if (!validNewsPage(value, this.clock(), context.city) || value.language !== context.language || value.cityId !== context.cityId || value.countryCode !== (context.city?.countryCode ?? null) || value.filter !== context.filter || value.period !== (context.period ?? 'recent') || (value.sourceScope ?? 'edition') !== (context.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (context.selection ?? 'browse'))
                         throw Error('NEWS_PAGE_INVALID');
                     if (this.dayWindow !== null && (value.day?.date !== this.dayWindow.date || value.day.timeZone !== this.dayWindow.timeZone || this.dayChanged(this.clock())))
                         throw Error('NEWS_PAGE_INVALID');
@@ -518,7 +617,7 @@ export class NewsContinuation {
                     }
                     const prior = this.activePage;
                     if (prior && (value.epoch !== prior.epoch || value.revision !== prior.revision || value.generatedAt !== prior.generatedAt || value.startedAt !== prior.startedAt
-                        || value.period !== prior.period || (value.sourceScope ?? 'edition') !== (prior.sourceScope ?? 'edition') || JSON.stringify(value.day) !== JSON.stringify(prior.day)
+                        || value.period !== prior.period || (value.sourceScope ?? 'edition') !== (prior.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (prior.selection ?? 'browse') || JSON.stringify(value.day) !== JSON.stringify(prior.day)
                         || value.expiresAt !== prior.expiresAt || value.total !== prior.total || value.articleTotal !== prior.articleTotal || value.filteredTotal !== prior.filteredTotal || value.countryCode !== prior.countryCode
                         || value.coverage.national !== prior.coverage.national || value.coverage.local !== prior.coverage.local || value.coverage.international !== prior.coverage.international
                         || Object.keys(prior.counts).some(key => value.counts[key] !== prior.counts[key])))
@@ -551,8 +650,9 @@ export class NewsContinuation {
                     const draft = { seen: new Set(this.seen), owners: new Map(this.owners), novelty: new Map(this.novelty),
                         updates: new Map(this.updates), currentSources: new Map(this.currentSources), additions: [], updateUnits: this.updateUnits };
                     const queued = [...this.unseen], rounds = this.rounds.map(round => ({ ...round, categories: [...round.categories] }));
-                    // Store only the envelope, never an extra copy of every scanned page.
-                    const edition = Object.freeze({ ...value, items: Object.freeze([]), nextCursor: null });
+                    // Browsing stores only an envelope. A finite NF page has at most18 items and is shared
+                    // by its source contexts so every source disclosure can validate the complete NF contract.
+                    const edition = context.selection === 'nf' ? Object.freeze(value) : Object.freeze({ ...value, items: Object.freeze([]), nextCursor: null });
                     for (const item of value.items) {
                         const entry = Object.freeze({ item, edition });
                         if (knownReadingKeys(draft.seen, readingKeys(item)))
@@ -567,7 +667,10 @@ export class NewsContinuation {
                     }
                     if ([...unscanned.values()].some(count => count < 0))
                         throw Error('NEWS_PAGE_INVALID');
-                    emitReadingRounds(draft, queued, rounds, unscanned, this.items.length, this.retainedCount > 0, this.visibleTailCategory);
+                    if (context.selection === 'nf')
+                        emitFiniteReading(draft, queued, rounds, this.items);
+                    else
+                        emitReadingRounds(draft, queued, rounds, unscanned, this.items.length, this.retainedCount > 0, this.visibleTailCategory);
                     const reserved = new Set(draft.seen);
                     for (const entry of queued)
                         retainReadingKeys(reserved, readingKeys(entry.item));

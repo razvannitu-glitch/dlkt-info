@@ -67,6 +67,9 @@ const RELATIONS = [
     // An operational appeal must state the action and the people it supports.
     { category: '14000000', rule: 'homeless-assistance-appeal-ro',
         pattern: /\b(?:face|fac|lanseaza)\s+(?:un\s+)?apel\s+(?:la|catre)\s+(?:cetateni|locuitori)\s+(?:sa\s+(?:semnaleze|raporteze)|pentru\s+a\s+(?:semnala|raporta))\s+(?:(?:prezenta|situatia)\s+)?persoan(?:e|ele|elor)\s+fara\s+adapost\b/u },
+    // A stated corporal penalty is the reported event even when a concert explains its cause.
+    { category: '02000000', rule: 'corporal-punishment-ro',
+        pattern: /\b(?:pedepsit[a-z]*\s+(?:cu|la)|(?:a|au)\s+primit)\s+\d{1,4}\s+(?:de\s+)?lovituri\s+de\s+bici\b/u },
     { category: '02000000', rule: 'custody-release-decision',
         pattern: /\b(?:approv(?:e[sd]?|ing)|grant(?:s|ed|ing)?|deny|denies|denied|denying|refus(?:e[sd]?|ing)|reject(?:s|ed|ing)?)\s+(?:for\s+)?(?:(?:conditional|early|temporary)\s+){0,2}(?:(?:jail|prison)\s+release|release\s+from\s+(?:jail|prison))\b/u },
     { category: '09000000', rule: 'employment-announcement-ro',
