@@ -1,0 +1,199 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createEditorialTranslationReader,editorialTranslationReaderContext,EDITORIAL_TRANSLATION_READER_ENABLED} from '../.build/src/iceo/editorial-translation-reader.js';
+import {parseEditorialTranslationQuery,EDITORIAL_TRANSLATION_PROVIDER,EDITORIAL_TRANSLATION_VERSION} from '../.build/src/iceo/editorial-translation-contracts.js';
+import {editorialTranslationMessages} from '../.build/src/i18n/editorial-translation-messages.js';
+import {newsCard} from '../.build/src/local/service.js';
+import {NOW,article,local} from './fixtures/news-corpus.mjs';
+
+const TIME=NOW+1000;
+const branding={badgeUrl:'/google-translate-attribution.png',nightBadgeUrl:'/google-translate-attribution-night.png',noticeUrl:'/translation-notice.html'};
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+const source=id=>({kind:'global',card:article(id)});
+function response(query){
+ const value={version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query,key:'a'.repeat(64),expiresAt:new Date(TIME+60000).toISOString(),
+  provider:EDITORIAL_TRANSLATION_PROVIDER,fields:{title:'Controlled translated wording '+query.id},outcomes:{title:'translated'},sourceLanguages:{title:query.targetLanguage==='en'?'ro':'en'}};
+ return new Response(JSON.stringify(value),{status:200,headers:{'content-type':'application/json'}});
+}
+class TextFixture {
+ constructor(text,document){this.textContent=text;this.ownerDocument=document;this.parentElement=null;}
+ remove(){if(this.parentElement){const parent=this.parentElement;parent.children=parent.children.filter(child=>child!==this);this.parentElement=null;}}
+}
+const dataKey=name=>name.slice(5).replace(/-([a-z])/gu,(_match,value)=>value.toUpperCase());
+class ElementFixture {
+ constructor(tag,document){this.tagName=tag.toUpperCase();this.ownerDocument=document;this.children=[];this.parentElement=null;this.dataset={};this.attributes={};this.events=new Map();this.className='';this.open=false;this.hidden=false;this.disabled=false;}
+ set innerHTML(_value){assert.fail('Originals and translation projections must use text nodes');}
+ get classList(){return {add:(name)=>{this.className=[...new Set([...this.className.split(/\s+/u).filter(Boolean),name])].join(' ');}};}
+ get textContent(){return this.children.map(node=>node.textContent).join('');}
+ set textContent(value){this.replaceChildren();if(value)this.append(new TextFixture(String(value),this.ownerDocument));}
+ get isConnected(){return this===this.ownerDocument.body||Boolean(this.parentElement?.isConnected);}
+ append(...nodes){for(const node of nodes){node.remove();node.parentElement=this;this.children.push(node);}}
+ replaceChildren(...nodes){for(const node of [...this.children])node.remove();this.append(...nodes);}
+ remove(){if(this.parentElement){const parent=this.parentElement;parent.children=parent.children.filter(child=>child!==this);this.parentElement=null;}}
+ contains(node){for(let current=node;current;current=current.parentElement)if(current===this)return true;return false;}
+ setAttribute(name,value){if(name.startsWith('data-'))this.dataset[dataKey(name)]=String(value);else this.attributes[name]=String(value);}
+ getAttribute(name){return name==='src'?this.src??null:name.startsWith('data-')?this.dataset[dataKey(name)]??null:this.attributes[name]??null;}
+ removeAttribute(name){if(name.startsWith('data-'))delete this.dataset[dataKey(name)];else delete this.attributes[name];}
+ matches(selector){
+  if(selector.startsWith('.'))return this.className.split(/\s+/u).includes(selector.slice(1));
+  const attr=/^([a-z0-9-]+)?\[([a-z0-9-]+)\]$/u.exec(selector);
+  return attr?(!attr[1]||this.tagName.toLowerCase()===attr[1])&&this.getAttribute(attr[2])!==null:this.tagName.toLowerCase()===selector;
+ }
+ querySelectorAll(selector){const result=[];for(const child of this.children){if(!(child instanceof ElementFixture))continue;if(child.matches(selector))result.push(child);result.push(...child.querySelectorAll(selector));}return result;}
+ querySelector(selector){return this.querySelectorAll(selector)[0]??null;}
+ closest(selector){for(let node=this;node;node=node.parentElement)if(node instanceof ElementFixture&&node.matches(selector))return node;return null;}
+ addEventListener(type,listener){const callbacks=this.events.get(type)??new Set();callbacks.add(listener);this.events.set(type,callbacks);}
+ removeEventListener(type,listener){this.events.get(type)?.delete(listener);}
+ fire(type){
+  const event={type,target:this,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;}};
+  for(let node=this;node;node=node.parentElement)for(const listener of [...(node.events?.get(type)??[])])listener(event);
+  return event;
+ }
+ focus(){this.ownerDocument.activeElement=this;}
+ showModal(){this.open=true;this.querySelector('button')?.focus();}
+ close(){this.open=false;this.fire('close');}
+}
+function dom(){
+ const observers=[];
+ class MutationFixture{
+  constructor(callback){this.callback=callback;this.active=false;observers.push(this);}
+  observe(){this.active=true;}disconnect(){this.active=false;}
+ }
+ const events=new Map();
+ const document={activeElement:null,defaultView:{Element:ElementFixture,MutationObserver:MutationFixture},
+  addEventListener(type,listener){const callbacks=events.get(type)??new Set();callbacks.add(listener);events.set(type,callbacks);},
+  removeEventListener(type,listener){events.get(type)?.delete(listener);},
+  createElement(tag){return new ElementFixture(tag,this);},createTextNode(text){return new TextFixture(text,this);}};
+ document.documentElement=document.createElement('html');document.documentElement.dataset.readerTheme='prism';
+ document.body=document.createElement('body');document.body.dataset.translationEnabled='true';
+ return {document,mutate(){for(const observer of observers)if(observer.active)observer.callback();}};
+}
+function mounted(t,settings={}){
+ const environment=dom(),calls=[],timers=[];
+ const reader=createEditorialTranslationReader({host:environment.document.body,locale:'ro',branding,enabled:true,
+  now:()=>TIME,schedule(callback,delay){const timer={callback,delay,cancelled:false};timers.push(timer);return ()=>{timer.cancelled=true;};},
+  fetcher:async(url,options)=>{const query=parseEditorialTranslationQuery(url);calls.push({query,options});return response(query);},...settings});
+ t.after(()=>reader.dispose());
+ return {...environment,reader,calls,timers};
+}
+function node(document,original){
+ const row=document.createElement('article'),title=document.createElement('h3'),link=document.createElement('a');
+ title.textContent=original.card.title;link.href=original.card.sourceUrl;link.textContent=original.card.publisher;row.append(title,link);document.body.append(row);return row;
+}
+const trigger=row=>row.querySelector('button[data-editorial-translation-open]');
+
+test('public build is disabled and neither DOM flags nor ordinary renderer lifecycles create controls or requests',()=>{
+ assert.equal(EDITORIAL_TRANSLATION_READER_ENABLED,false);
+ const {document}=dom(),original=source(1),row=node(document,original);let calls=0;
+ const reader=createEditorialTranslationReader({host:document.body,locale:'ro',branding,fetcher:async()=>{calls++;throw Error('Disabled');}});
+ reader.register(row,original,'11');reader.setLocale('it');reader.setContext('other-country');reader.retain(row,row);reader.afterRender();reader.reset();reader.dispose();
+ assert.equal(trigger(row),null);assert.equal(document.body.querySelector('dialog'),null);assert.equal(document.body.events.get('click'),undefined);assert.equal(calls,0);
+ const js=readFileSync(new URL('../src/iceo/editorial-translation-reader.ts',import.meta.url),'utf8');
+ assert.doesNotMatch(js,/localStorage|sessionStorage|location\.search|URLSearchParams/u);
+ const browser=readFileSync(new URL('../src/iceo/browser.ts',import.meta.url),'utf8');
+ assert.match(browser,/enabled:EDITORIAL_TRANSLATION_READER_ENABLED/u);
+});
+
+test('missing or unsafe attribution configuration stays inert before any dialog or HTTP request',()=>{
+ for(const value of [null,{...branding,badgeUrl:'https://remote.invalid/badge.png'},{...branding,noticeUrl:'//remote.invalid/notice'}]){
+  const {document}=dom(),original=source(2),row=node(document,original);let calls=0;
+  const reader=createEditorialTranslationReader({host:document.body,locale:'ro',enabled:true,branding:value,fetcher:async()=>{calls++;throw Error('No branding');}});
+  reader.register(row,original,'12');row.fire('click');reader.afterRender();reader.dispose();
+  assert.equal(trigger(row),null);assert.equal(document.body.querySelector('dialog'),null);assert.equal(calls,0);
+ }
+});
+
+test('public context uses exact original fields and receipt, never NF strongest member or a local generated fallback',()=>{
+ const original={...source(3),nf:{sourceId:article(99).id}},before=JSON.stringify(original);
+ const context=editorialTranslationReaderContext(original,'13','ro');
+ assert.deepEqual(context.query,{id:original.card.id,revision:original.card.contentHash,cityId:null,epoch:'13',targetLanguage:'ro'});
+ assert.equal(context.originalFields.title,original.card.title);assert.equal(context.originalFields.summary,undefined);
+ assert.ok(Object.isFrozen(context)&&Object.isFrozen(context.query)&&Object.isFrozen(context.originalFields));
+ const localRecord=local(1),card=newsCard(localRecord.snapshot.articles[0],localRecord.city),localSource={kind:'local',card};
+ const localBefore=JSON.stringify(localSource),localContext=editorialTranslationReaderContext(localSource,'14','en');
+ assert.deepEqual(localContext.query,{id:card.news.id,revision:card.news.documentHash,cityId:card.news.cityId,epoch:'14',targetLanguage:'en'});
+ assert.deepEqual(localContext.originalFields,{title:card.news.title});assert.equal(Object.hasOwn(localContext.originalFields,'summary'),false);
+ assert.equal(JSON.stringify(original),before);assert.equal(JSON.stringify(localSource),localBefore);
+ assert.equal(editorialTranslationReaderContext({...source(4),card:{...source(4).card,kind:'legal-document'}},null,'ro'),null);
+ assert.equal(editorialTranslationReaderContext(original,'invalid','ro'),null);
+});
+
+test('one delegated reader translates the clicked original and keeps every source node and original record untouched',async t=>{
+ const h=mounted(t),a=source(5),b=source(6),before=JSON.stringify([a,b]),first=node(h.document,a),second=node(h.document,b);
+ const title=first.querySelector('h3'),link=first.querySelector('a');
+ h.reader.register(first,a,'15');h.reader.register(second,b,'16');
+ assert.equal(h.calls.length,0);assert.equal(h.document.body.events.get('click').size,1);assert.equal(h.document.body.querySelector('dialog'),null);
+ trigger(first).fire('click');await flush();assert.equal(h.calls.length,1);
+ assert.deepEqual(h.calls[0].query,{id:a.card.id,revision:a.card.contentHash,cityId:null,epoch:'15',targetLanguage:'ro'});
+ const dialog=h.document.body.querySelector('dialog');assert.ok(dialog.open);assert.equal(h.document.body.querySelectorAll('dialog').length,1);
+ assert.equal(dialog.className,'focus-dialog');assert.ok(dialog.querySelector('.dialog-header').contains(dialog.querySelector('h2')));
+ const projection=dialog.querySelector('[data-editorial-translation]');assert.ok(projection);
+ assert.equal(projection.closest('.card-content'),null,'full reading never inherits compact-card headline clamps');
+ assert.ok(projection.closest('.glance-detail-body'),'full reading retains the existing detail paragraph typography');
+ assert.ok(dialog.querySelectorAll('button').every(button=>button.className.split(/\s+/u).includes('text-button')));
+ assert.equal(dialog.querySelector('h2').textContent,a.card.title);assert.equal(first.querySelector('h3'),title);assert.equal(first.querySelector('a'),link);
+ assert.equal(title.textContent,a.card.title);assert.equal(link.href,a.card.sourceUrl);
+ trigger(second).fire('click');await flush();assert.equal(h.calls.length,2);assert.equal(h.calls[1].query.id,b.card.id);assert.equal(h.calls[1].query.epoch,'16');
+ assert.equal(h.document.body.querySelector('dialog'),dialog);assert.equal(dialog.querySelector('h2').textContent,b.card.title);
+ dialog.querySelector('button').fire('click');assert.equal(dialog.open,false);assert.equal(h.document.activeElement,trigger(second));
+ assert.equal(JSON.stringify([a,b]),before);assert.equal(h.document.body.events.get('click').size,1);
+});
+
+test('reconciliation retains the live button and in-flight request instead of mounting discarded candidate controllers',async t=>{
+ let release,signal,calls=0,query;
+ const h=mounted(t,{fetcher:async(url,options)=>{calls++;query=parseEditorialTranslationQuery(url);signal=options.signal;return new Promise(resolve=>{release=resolve;});}});
+ const original=source(7),current=node(h.document,original);h.reader.register(current,original,'17');const button=trigger(current);
+ button.fire('click');assert.equal(calls,1);
+ const incoming=h.document.createElement('article');h.reader.register(incoming,original,'17');
+ assert.equal(incoming.isConnected,false);h.reader.retain(current,incoming);h.reader.afterRender();
+ assert.equal(trigger(current),button);assert.equal(signal.aborted,false);assert.equal(calls,1);
+ button.fire('click');assert.equal(calls,1,'repeated activation of the current open original does not restart its request');
+ release(response(query));await flush();assert.equal(h.document.body.querySelector('dialog').open,true);
+ assert.equal(h.document.body.querySelector('dialog').querySelector('h2').textContent,original.card.title);
+ assert.equal(h.document.body.events.get('click').size,1);
+});
+
+test('changing locale, context or exact receipt cancels old work without an automatic replacement request',async t=>{
+ const held=[];const h=mounted(t,{fetcher:async(url,options)=>new Promise(resolve=>held.push({query:parseEditorialTranslationQuery(url),signal:options.signal,resolve}))});
+ const original=source(8),row=node(h.document,original);h.reader.register(row,original,'18');h.reader.setContext('city-one');
+ trigger(row).fire('click');h.reader.setLocale('it');
+ assert.equal(held[0].signal.aborted,true);assert.equal(held.length,1);assert.equal(h.document.body.querySelector('dialog').open,false);
+ assert.equal(trigger(row).textContent,editorialTranslationMessages('it').translate);
+ held[0].resolve(response(held[0].query));await flush();
+ trigger(row).fire('click');assert.equal(held[1].query.targetLanguage,'it');h.reader.setContext('city-one');assert.equal(held[1].signal.aborted,false);
+ h.reader.setContext('city-two');assert.equal(held[1].signal.aborted,true);assert.equal(held.length,2);
+ held[1].resolve(response(held[1].query));await flush();
+ trigger(row).fire('click');h.reader.register(row,original,'19');assert.equal(held[2].signal.aborted,true);assert.equal(held.length,3);
+ held[2].resolve(response(held[2].query));await flush();assert.equal(h.document.body.querySelector('dialog').open,false);
+ trigger(row).fire('click');assert.equal(held[3].query.epoch,'19');
+ const changed={kind:'global',card:{...original.card,contentHash:'b'.repeat(64),title:'Changed exact original'}};
+ h.reader.register(row,changed,'19');assert.equal(held[3].signal.aborted,true);assert.equal(held.length,4);
+ held[3].resolve(response(held[3].query));await flush();assert.equal(h.document.body.querySelector('dialog').open,false);
+});
+
+test('removing a refreshed original closes its dialog and ignores the late reply; disposal removes only owned controls',async t=>{
+ let release,signal,query,calls=0;
+ const h=mounted(t,{fetcher:async(url,options)=>{calls++;query=parseEditorialTranslationQuery(url);signal=options.signal;return new Promise(resolve=>{release=resolve;});}});
+ const original=source(9),row=node(h.document,original);h.reader.register(row,original,'20');trigger(row).fire('click');
+ row.remove();h.mutate();assert.equal(signal.aborted,true);assert.equal(h.document.body.querySelector('dialog').open,false);
+ release(response(query));await flush();assert.equal(h.document.body.querySelector('[data-editorial-original-copy]').textContent,'');
+ h.document.body.append(row);h.reader.afterRender();trigger(row).fire('click');assert.equal(calls,2);
+ const title=row.querySelector('h3'),link=row.querySelector('a');h.reader.dispose();
+ assert.equal(signal.aborted,true);assert.equal(h.document.body.querySelector('dialog'),null);assert.equal(trigger(row),null);
+ assert.equal(row.querySelector('h3'),title);assert.equal(row.querySelector('a'),link);assert.equal(h.document.body.events.get('click').size,0);
+ release(response(query));await flush();assert.equal(calls,2);
+});
+
+test('the renderer threads exact epochs through global, local, related, retained and updated source presentations',()=>{
+ const browser=readFileSync(new URL('../src/iceo/browser.ts',import.meta.url),'utf8');
+ assert.match(browser,/editorialTranslations\.register\(node,\{kind:'global',card\},editionEpoch\)/u);
+ assert.match(browser,/editorialTranslations\.register\(row,\{kind:'global',card:item\},editionEpoch\)/u);
+ assert.match(browser,/editorialTranslations\.register\(node,\{kind:'local',card:item\.card\},originalPage\?\.epoch\?\?null\)/u);
+ assert.match(browser,/newsSourceScope==='all',originalPage\?\.epoch\?\?null\)/u);
+ assert.match(browser,/presentEditorialSource\(row,source,page\)/u);
+ assert.match(browser,/newsStorySourcesNode\(originalItem,originalPage,language,contextualCity\?\?undefined,presentEditorialSource\)/u);
+ assert.match(browser,/currentSourcesFor\(item\.key\),presentEditorialSource\)/u);
+ assert.match(browser,/syncNewsReadingUpdates\(existing,node\);\s*editorialTranslations\.retain\(existing,node\)/u);
+ assert.match(browser,/reconcileDiscovery\(extras,extrasHost\);pruneInsights\(\);editorialTranslations\.afterRender\(\)/u);
+});

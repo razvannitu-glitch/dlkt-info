@@ -350,3 +350,37 @@ test('a supplied summary correction and its author credit are visible as exact s
  assert.ok(row.textContent.includes(source.card.byline));const license=row.querySelectorAll('a').find(link=>link.href===source.card.licenseUrl);
  assert.ok(license);assert.equal(license.rel,'noopener noreferrer');assert.equal(requests,0);
 });
+
+test('optional original presentation receives exact previews and manually paginated sources with the retained edition',async t=>{
+ const value=fixture(27),seen=[],before=JSON.stringify(value);
+ let requests=0;const document=dom(t,async()=>{requests++;return json(value.response());});
+ const present=(row,source,edition)=>seen.push({row,source,edition});
+ const details=newsStorySourcesNode(value.item,value.page,'en',undefined,present);assert.ok(details);
+ assert.equal(requests,0);assert.equal(seen.length,4);
+ assert.deepEqual(seen.map(entry=>entry.source),value.originals.slice(0,4));assert.ok(seen.every(entry=>entry.edition===value.page));
+ document.body.append(details);details.open=true;details.querySelector('button').dispatchEvent(new Event('click'));await flush();await flush();
+ assert.equal(requests,1);assert.equal(seen.length,24);
+ assert.deepEqual(seen.map(entry=>entry.source.card.id),value.originals.slice(0,24).map(source=>source.card.id));
+ assert.ok(seen.every(entry=>entry.row.isConnected&&entry.edition===value.page));
+ assert.equal(JSON.stringify(value),before);
+});
+
+test('optional presentation keeps historical update receipts distinct from nested current source pages',async t=>{
+ const value=fixture(27),historical={...value.page,expiresAt:iso(TIME-1)},current={...value.page,epoch:'2'},seen=[];
+ let requests=0;const document=dom(t,async()=>{requests++;return json(value.response(4,{epoch:'2'}));});
+ const changes=[{item:value.item,edition:historical,changes:[value.originals[0]],sourceCountIncreased:true}],before=JSON.stringify(changes);
+ const details=newsReadingUpdatesNode(changes,'en',undefined,{item:value.item,edition:current},(row,source,edition)=>seen.push({row,source,edition}));
+ assert.ok(details);assert.equal(seen.length,5);assert.equal(seen[0].edition,historical);assert.ok(seen.slice(1).every(entry=>entry.edition===current));
+ document.body.append(details);details.open=true;
+ const sources=details.children.find(node=>node.dataset?.currentUpdateSources==='true');assert.ok(sources);sources.open=true;
+ sources.querySelector('button').dispatchEvent(new Event('click'));await flush();await flush();
+ assert.equal(requests,1);assert.equal(seen.length,25);
+ assert.equal(seen[0].edition.epoch,'1');assert.ok(seen.slice(1).every(entry=>entry.edition.epoch==='2'&&entry.edition===current));
+ assert.equal(JSON.stringify(changes),before);
+});
+
+test('optional presentation failures cannot remove originals or trigger source acquisition',t=>{
+ let requests=0;dom(t,()=>{requests++;throw Error('Unexpected request');});const value=fixture(4);
+ const details=newsStorySourcesNode(value.item,value.page,'en',undefined,()=>{throw Error('Unavailable optional translation view');});
+ assert.ok(details);assert.deepEqual(details.querySelectorAll('a').map(link=>link.href),value.originals.map(source=>source.card.sourceUrl));assert.equal(requests,0);
+});
