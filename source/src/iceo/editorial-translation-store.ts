@@ -225,6 +225,8 @@ export class EditorialTranslationStore {
    if(now>reservation.dispatchBefore||now>=reservation.expiresAt)throw new EditorialTranslationError('TRANSLATION_SOURCE_UNAVAILABLE');
    entry.state='dispatched';return {write:true,value:undefined};
   });
+  // CAS may finish after the checked timestamp. Retain the debit/intent, but deny late permission.
+  const now=this.#time();if(now>reservation.dispatchBefore||now>=reservation.expiresAt)throw new EditorialTranslationError('TRANSLATION_SOURCE_UNAVAILABLE');
  }
  async complete(reservation:EditorialTranslationReservation,response:unknown):Promise<void>{
   let body:string;try{body=JSON.stringify(response);}catch{return fail();}

@@ -155,7 +155,7 @@ test('responses for both kinds require exact current fields, target and explicit
 
 test('unsafe outputs and normalized no-ops cannot be described as translated',()=>{
  const original=card(),approval=grant(original),request=prepare(original,approval);
- for(const value of [original.title,' '+original.title+' ','<script>bad</script>','text\u202e','text\u0000','\ud800','x'.repeat(4001),'']){
+ for(const value of [original.title,' '+original.title+' ','<script>bad</script>','text\u202e','text\u0000','\ud800','x'.repeat(12001),'']){
   assert.equal(accept(original,approval,reply(request,{title:value})),null,JSON.stringify(value));
  }
  const result=accept(original,approval,reply(request,{title:'Traducere cu apostrof, & si emoji 🌍'}));

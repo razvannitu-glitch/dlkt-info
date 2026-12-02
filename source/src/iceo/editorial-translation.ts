@@ -107,8 +107,8 @@ function reference(source:EditorialTranslationReference):EditorialTranslationRef
 
 /**
  * Normalize only a server-resolved, currently valid public original. This function
- * performs no lookup, source acquisition or rights approval. A future route must
- * resolve ID/revision through NewsCorpusStore.lookup before calling this boundary.
+ * performs no lookup, source acquisition or rights approval. The service resolves
+ * ID/revision through NewsCorpusStore.lookup before calling this boundary.
  * Publisher-edition language is not substituted for item-level language evidence.
  */
 export function normalizeEditorialTranslationSource(input:EditorialTranslationOriginal,now:number):EditorialTranslationSource|null {

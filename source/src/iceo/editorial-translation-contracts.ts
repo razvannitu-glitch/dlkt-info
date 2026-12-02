@@ -54,7 +54,7 @@ export interface EditorialTranslationQuery {
 }
 export function validEditorialTranslationQuery(value:unknown):value is EditorialTranslationQuery {
  if(!editorialObject(value)||!editorialExact(value,['id','revision','cityId','epoch','targetLanguage'])
-  ||typeof value.id!=='string'||!editorialHash(value.revision)||localeFromPreference(value.targetLanguage)!==value.targetLanguage
+  ||typeof value.id!=='string'||!editorialHash(value.revision)||typeof value.targetLanguage!=='string'||localeFromPreference(value.targetLanguage)!==value.targetLanguage
   ||value.epoch!==null&&(typeof value.epoch!=='string'||!/^[1-9]\d{0,15}$/u.test(value.epoch)||!Number.isSafeInteger(Number(value.epoch))))return false;
  if(value.cityId===null)return /^[a-f0-9]{24}$/u.test(value.id);
  return typeof value.cityId==='string'&&/^[1-9]\d{0,11}$/u.test(value.cityId)
@@ -124,7 +124,8 @@ export function validEditorialTranslationReply(value:unknown,query:EditorialTran
   const text=value.fields[field];if(text===undefined)continue;
   const outcome=value.outcomes[field],sourceLanguage=value.sourceLanguages[field];
   if(!editorialPlainText(text,EDITORIAL_TRANSLATION_OUTPUT_LIMITS[field])||!editorialLanguage(sourceLanguage)||!['translated','unchanged','original'].includes(String(outcome)))return false;
-  if(outcome==='original'){if(!editorialSameLanguage(sourceLanguage,query.targetLanguage))return false;}else{transformed=true;if(outcome==='translated')translated=true;}
+  if(outcome==='original'){if(!editorialSameLanguage(sourceLanguage,query.targetLanguage))return false;}
+  else{if(editorialSameLanguage(sourceLanguage,query.targetLanguage))return false;transformed=true;if(outcome==='translated')translated=true;}
  }
  return value.status==='original'?!transformed:value.provider===EDITORIAL_TRANSLATION_PROVIDER&&(value.status==='translated'?translated:transformed&&!translated);
 }
