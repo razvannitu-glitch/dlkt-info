@@ -94,7 +94,13 @@ export async function verifyCardMotion({openIsolated,origin,fixture,evaluate,loa
    const isolated=await openIsolated(),{call}=isolated;let preload=null;
    const read=()=>evaluate(call,'('+cardMotionPageState.toString()+')()');
    const start=label=>evaluate(call,'window.__dlktCardMotionQA.start('+JSON.stringify(label)+')');
-   const finish=()=>evaluate(call,'window.__dlktCardMotionQA.finish()');
+   const finish=async()=>{
+    const report=await evaluate(call,'window.__dlktCardMotionQA.finish()');
+    assert.equal(report.expired,false,'every capture, including a no-motion result, must finish within its RAF deadline');
+    assert.ok(Number.isFinite(report.elapsed)&&report.elapsed>=0&&report.elapsed<=5_500,'the capture elapsed time is finite and bounded');
+    assert.ok(report.frames>=3,'a no-motion result requires multiple observed browser frames');
+    return report;
+   };
    const feedback=key=>evaluate(call,'('+feedbackProbe.toString()+')('+JSON.stringify(key)+')');
    async function waitReader(language='ro'){
     let state=null;
