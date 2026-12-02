@@ -1143,8 +1143,11 @@ async function verifyVisibleSourceLanguage(call,format){
  await emitVisualPreview(call,'filters',format.width);
  const focusTrace=[{step:'opened',active:opened.activeElement,inside:opened.activeInside,focused:opened.documentFocused,visibility:opened.documentVisibility}];
  async function observeTab(step,options){
+  await evaluate(call,'(()=>{window.__dlktFilterTabEvents=[];const record=event=>window.__dlktFilterTabEvents.push({type:event.type,key:event.key,shiftKey:event.shiftKey,altKey:event.altKey,ctrlKey:event.ctrlKey,metaKey:event.metaKey,trusted:event.isTrusted});document.addEventListener("keydown",record,{capture:true,once:true});document.addEventListener("keyup",record,{capture:true,once:true});return true;})()');
   await keyboard(call,'Tab',options);const state=await read();
-  focusTrace.push({step,active:state.activeElement,inside:state.activeInside,focused:state.documentFocused,visibility:state.documentVisibility});
+  const events=await evaluate(call,'(()=>{const events=window.__dlktFilterTabEvents;delete window.__dlktFilterTabEvents;return events;})()');
+  focusTrace.push({step,active:state.activeElement,inside:state.activeInside,focused:state.documentFocused,visibility:state.documentVisibility,events});
+  assert.deepEqual(events,['keydown','keyup'].map(type=>({type,key:'Tab',shiftKey:options?.shift===true,altKey:false,ctrlKey:false,metaKey:false,trusted:true})),'native Tab receives the requested modifiers: '+JSON.stringify({viewport:format.width,trace:focusTrace}));
   assert.equal(state.activeInside,true,'Tab stays within the native modal: '+JSON.stringify({viewport:format.width,trace:focusTrace}));
   return state;
  }
@@ -1345,8 +1348,8 @@ async function settleFixturePhotos(call){
 async function keyboard(call,key,{shift=false}={}){
  const code={Enter:13,Escape:27,Tab:9,Space:32}[key];assert.ok(code,'only the tested keyboard actions are used');
  const actualKey=key==='Space'?' ':key,text=key==='Enter'?'\r':key==='Space'?' ':null;
- await call('Input.dispatchKeyEvent',{type:'keyDown',key:actualKey,code:key,windowsVirtualKeyCode:code,modifiers:shift?1:0,...(text===null?{}:{text,unmodifiedText:text})});
- await call('Input.dispatchKeyEvent',{type:'keyUp',key:actualKey,code:key,windowsVirtualKeyCode:code,modifiers:shift?1:0});
+ await call('Input.dispatchKeyEvent',{type:'keyDown',key:actualKey,code:key,windowsVirtualKeyCode:code,modifiers:shift?8:0,...(text===null?{}:{text,unmodifiedText:text})});
+ await call('Input.dispatchKeyEvent',{type:'keyUp',key:actualKey,code:key,windowsVirtualKeyCode:code,modifiers:shift?8:0});
  await pause(30);
 }
 async function focusSelector(call,selector){

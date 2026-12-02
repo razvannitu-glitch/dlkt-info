@@ -63,3 +63,13 @@ The existing dual weather/FX geometry probe also records a clearly labelled synt
 Candidate e08cf4f977116b1d8e5a897bbb1e5e59b8e1ff8b passed exact-head Release integrity run 46995376179, job 143873200657. Native run 46995376091, job 143873199885, stopped while constructing the isolated corpus with NEWS_CORPUS_INVALID, before new browser measurements. The replacement AP URL was correct, but the fixture's publisher label AP did not equal the registry's required Associated Press identity. The earlier static review missed this exact-label condition; no product validator failure was bypassed.
 
 Root-only helper 3cd90539fce04596f3660cb8e63db3dec4495d09 fixes the synthetic label and checks each of all six synthetic originals against publisherForNewsUrl, sourceLanguage and the actual validArchiveCard predicate after computing its content hash. No observed original or pinned product file changes. The complete native sequence, including the filter focus loop and all responsive widths, remains required on the corrected candidate.
+
+## Third native run and real keyboard-transport correction
+
+Candidate b62dd37aecfaffbcc65d37263eec6075943f5d30 ran native workflow 46996320494, job 143876597316. The full synthetic corpus passed the actual archive checks. Initial 320px layout and the existing dual-utility geometry probe passed, and root independently verified and inspected the exported JPEG frames. The labelled synthetic weather/FX frame has SHA-256 f9ae01a3b3a9746d08afff8db2dbf877656a37ae02f4af58efa8273d4494b713; the actual filter-dialog frame has SHA-256 aea2134561be6b5f40e59f5cb0d6b113af326ec72e5866114ec9c6aba8715f81.
+
+The run reached real dialog interaction: forward Tab wrapped to Close, then the reverse check failed with Close still focused instead of Apply. The QA keyboard helper sent modifier bit 1 for its shift option on both keyDown and keyUp. The official ChromeDevTools/devtools-protocol json/browser_protocol.json definition of Input.dispatchKeyEvent assigns Alt=1, Ctrl=2, Meta/Command=4, Shift=8. Root and the independent reviewer read this primary source directly. The product controller correctly ignores Alt-modified Tab.
+
+The focused root-only correction sends Shift=8 and adds a real browser keydown receipt to the existing focus check, confirming Tab, Shift/Alt/Ctrl/Meta and trusted-event state. Product keyboard behavior, all focus expectations, viewport/geometry thresholds and the pinned source remain unchanged. A fresh exact-head native result is required; this partial run is not acceptance.
+
+Corrected native QA blob: 4b81990c80c488f7eab11f4cd35de11ee19a7206. The event receipt checks both actual keydown and keyup, with trusted=true, the requested Shift state and Alt/Ctrl/Meta=false.
