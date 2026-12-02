@@ -155,7 +155,7 @@ export interface EditorialTranslationViewOptions {
  readonly locale:Locale;
  readonly branding:EditorialTranslationBranding|null;
 }
-function validBranding(value:EditorialTranslationBranding|null):value is EditorialTranslationBranding {
+export function validEditorialTranslationBranding(value:EditorialTranslationBranding|null):value is EditorialTranslationBranding {
  return value!==null&&/^\/[a-z0-9][a-z0-9/_-]*\.(?:png|svg)$/u.test(value.badgeUrl)
   &&/^\/[a-z0-9][a-z0-9/_-]*(?:\.html)?(?:#[a-z0-9-]+)?$/u.test(value.noticeUrl)&&!value.badgeUrl.includes('//')&&!value.noticeUrl.includes('//');
 }
@@ -169,7 +169,7 @@ export function mountEditorialTranslationView(container:HTMLElement,controller:E
  status.setAttribute('role','status');status.setAttribute('aria-live','polite');result.setAttribute('aria-live','polite');
  translate.type='button';translate.textContent=messages.translate;original.type='button';original.textContent=messages.showOriginal;
  actions.append(translate,original);root.append(status,result,actions);container.append(root);
- const brandingReady=validBranding(options.branding);
+ const brandingReady=validEditorialTranslationBranding(options.branding);
  const load=():void=>{if(brandingReady)void controller.load();},restore=():void=>controller.showOriginal();
  translate.addEventListener('click',load);original.addEventListener('click',restore);
  const unsubscribe=controller.subscribe(state=>{
@@ -180,7 +180,7 @@ export function mountEditorialTranslationView(container:HTMLElement,controller:E
   const reply=state.reply;
   if(state.status!=='ready'||reply===null||reply.status==='unavailable'||reply.status==='pending')return;
   if(reply.status==='original'){status.textContent=messages.alreadyOriginal;return;}
-  if(!validBranding(options.branding)){status.textContent=messages.unavailable;return;}
+  if(!validEditorialTranslationBranding(options.branding)){status.textContent=messages.unavailable;return;}
   status.textContent=reply.status==='reviewed'?messages.reviewed:messages.machine;
   for(const field of EDITORIAL_TRANSLATION_FIELDS){
    const text=reply.fields[field],source=reply.sourceLanguages[field];if(text===undefined||source===undefined)continue;
