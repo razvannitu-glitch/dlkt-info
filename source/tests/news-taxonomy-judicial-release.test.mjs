@@ -101,15 +101,17 @@ test('the original custody decision has one shared page, stream, count and categ
  assert.equal(JSON.stringify(value),before);assert.equal(publicSnapshotDigest(value.corpus),value.digest);
 });
 
-test('a validly signed previous projection cursor expires before any corpus read',async()=>{
+test('validly signed previous projection cursors expire before any corpus read',async()=>{
  const value=epoch([original],[],{now:NOW,id:'1206',revision:1}),store=new CorpusMemoryStore([value]),service=new NewsPageService(store,writer,()=>NOW);
  const first=await service.read(pageContext),reads=store.reads.length;
  const key=createHmac('sha256',writer).update('dlkt-info/news-page/cursor-key/v1').digest();
- const token={version:'news-cursor-6',orderVersion:'iptc17-local-national-world-publisher-rounds-20261202-r14',
+ for(const orderVersion of ['iptc17-local-national-world-publisher-rounds-20261202-r14','iptc17-local-national-world-publisher-rounds-20261202-r15']){
+ const token={version:'news-cursor-6',orderVersion,
   epoch:value.epoch,revision:value.revision,digest:value.digest,language:'en',cityId:null,countryCode:null,filter:'all',
   after:20,startedAt:first.startedAt,expiresAt:first.expiresAt,period:'recent',sourceScope:'all',day:null,kind:'page',storyKey:null};
  const encoded=Buffer.from(JSON.stringify(token),'utf8').toString('base64url');
  const cursor=encoded+'.'+createHmac('sha256',key).update('dlkt-info/news-page/cursor/v1:'+encoded).digest('base64url');
  await assert.rejects(service.read({...pageContext,cursor}),error=>error.code==='NEWS_EDITION_EXPIRED');
  assert.equal(store.reads.length,reads);
+ }
 });

@@ -237,7 +237,7 @@ test('validly signed pre-repair r13 cursors expire before corpus reads while cur
  const signingKey=createHmac('sha256',writer).update('dlkt-info/news-page/cursor-key/v1').digest();
  const previous=token=>{
   const payload=JSON.parse(Buffer.from(token.split('.')[0],'base64url').toString('utf8'));
-  assert.equal(payload.orderVersion,'iptc17-local-national-world-publisher-rounds-20261202-r15');
+  assert.equal(payload.orderVersion,'iptc17-local-national-world-publisher-rounds-20261202-r16');
   payload.orderVersion='iptc17-local-national-world-publisher-rounds-20261130-r13';
   const encoded=Buffer.from(JSON.stringify(payload),'utf8').toString('base64url');
   return encoded+'.'+createHmac('sha256',signingKey).update('dlkt-info/news-page/cursor/v1:'+encoded).digest('base64url');
