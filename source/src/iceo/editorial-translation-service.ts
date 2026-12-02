@@ -42,6 +42,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
  const configuration=readEditorialTranslationConfiguration(environment);if(configuration.state!=='ready')return null;
  const clock=dependencies.now??Date.now,corpus=dependencies.corpus??createNewsCorpusStore(environment,fetch,clock);
  if(!corpus||typeof corpus.lookup!=='function')return null;
+ const corpusReader=corpus;
  const storage=dependencies.storage??new VercelBlobOperationalLedgerStorage(configuration.auth);
  if(typeof storage.read!=='function'||typeof storage.create!=='function'||typeof storage.compareAndSwap!=='function')return null;
  const registry=createEditorialTranslationRightsRegistry(storage,configuration),store=new EditorialTranslationStore(storage,configuration,clock);
@@ -61,7 +62,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
  async function lookup(query:EditorialTranslationQuery):Promise<NewsStorySource>{
   try{
    const reference={id:query.id,revision:query.revision,...(query.cityId===null?{}:{cityId:query.cityId})};
-   const item=await corpus.lookup(reference,query.epoch===null?undefined:query.epoch);
+   const item=await corpusReader.lookup(reference,query.epoch===null?undefined:query.epoch);
    if(!item)return sourceUnavailable();
    return item.kind==='global'?{kind:'global',card:item.card}:{kind:'local',card:item.card};
   }catch{return sourceUnavailable();}

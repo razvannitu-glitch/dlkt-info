@@ -69,6 +69,8 @@ async function responseJson(response:Response,signal:AbortSignal):Promise<unknow
   catch{throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');}
  }finally{signal.removeEventListener('abort',abort);reader.releaseLock();}
 }
+const successfulReply=(reply:EditorialTranslationReply):reply is EditorialTranslationSuccess=>
+ reply.status==='translated'||reply.status==='original'||reply.status==='reviewed';
 function matchesOriginal(reply:EditorialTranslationSuccess,context:EditorialTranslationBrowserContext):boolean {
  return EDITORIAL_TRANSLATION_FIELDS.every(field=>{
   const text=reply.fields[field];if(text===undefined)return true;
@@ -115,15 +117,15 @@ export function createEditorialTranslationController(options:EditorialTranslatio
       if(!validEditorialTranslationReply(value,source.query,now)
        ||value.status==='pending'&&response.status!==202
        ||value.status==='unavailable'&&![400,403,429,503].includes(response.status)
-       ||!['pending','unavailable'].includes(value.status)&&(response.status!==200
-        ||editorialInstant((value as EditorialTranslationSuccess).expiresAt)>now+300000))
+       ||successfulReply(value)&&(response.status!==200
+        ||editorialInstant(value.expiresAt)>now+300000))
        throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
-      if(value.status!=='pending'&&value.status!=='unavailable'&&!matchesOriginal(value,source))
+      if(successfulReply(value)&&!matchesOriginal(value,source))
        throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
       return value;
      })();
      const reply=await Promise.race([fetchReply,timeout]);if(!current())return;
-     if(reply.status==='pending'||reply.status==='unavailable')emit({status:reply.status,query:source.query,reply});
+     if(!successfulReply(reply))emit({status:reply.status,query:source.query,reply});
      else{
       const frozen:EditorialTranslationSuccess=Object.freeze({...reply,query:Object.freeze({...reply.query}),fields:Object.freeze({...reply.fields}),
        outcomes:Object.freeze({...reply.outcomes}),sourceLanguages:Object.freeze({...reply.sourceLanguages})});
@@ -182,7 +184,7 @@ export function mountEditorialTranslationView(container:HTMLElement,controller:E
   if(currentBadge.getAttribute('src')!==source)currentBadge.src=source;
  };
  document.addEventListener('dlkt:theme-changed',updateBadge);
- const load=():void=>{if(brandingReady)void controller.load();},restore=():void=>controller.showOriginal();
+ const load=():void=>{if(brandingReady)void controller.load();},restore=():void=>{controller.showOriginal();translate.focus({preventScroll:true});};
  translate.addEventListener('click',load);original.addEventListener('click',restore);
  const unsubscribe=controller.subscribe(state=>{
   currentBadge=null;result.replaceChildren();root.setAttribute('aria-busy',String(state.status==='loading'));
@@ -190,7 +192,7 @@ export function mountEditorialTranslationView(container:HTMLElement,controller:E
   original.hidden=state.status!=='ready';status.textContent=!brandingReady?messages.unavailable:state.status==='loading'?messages.loading
    :state.status==='pending'?messages.pending:state.status==='unavailable'||state.status==='expired'?messages.unavailable:'';
   const reply=state.reply;
-  if(state.status!=='ready'||reply===null||reply.status==='unavailable'||reply.status==='pending')return;
+  if(state.status!=='ready'||reply===null||!successfulReply(reply))return;
   if(reply.status==='original'){status.textContent=messages.alreadyOriginal;return;}
   if(!validEditorialTranslationBranding(options.branding)){status.textContent=messages.unavailable;return;}
   status.textContent=reply.status==='reviewed'?messages.reviewed:messages.machine;
