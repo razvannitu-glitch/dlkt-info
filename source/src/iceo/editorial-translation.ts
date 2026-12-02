@@ -165,12 +165,15 @@ export function acceptEditorialTranslation(original:EditorialTranslationOriginal
  if(!Array.isArray(trustedUnchangedReviews)||trustedUnchangedReviews.length>2)return null;
  const reviews=new Map<TranslationField,EditorialTranslationUnchangedReview>();
  for(const review of trustedUnchangedReviews){
-  if(!record(review)||!exact(review,reviewKeys)||!fields.includes(review.field)||!required.includes(review.field)||reviews.has(review.field)
-   ||review.requestKey!==request.key||!identifier(review.decisionId)||!identifier(review.reviewerId)||!['proper-name','identifier'].includes(review.reason)
+  if(!record(review)||!exact(review,reviewKeys))return null;
+  const field=review.field,reason=review.reason;
+  if((field!=='title'&&field!=='summary')||!required.includes(field)||reviews.has(field)
+   ||review.requestKey!==request.key||!identifier(review.decisionId)||!identifier(review.reviewerId)||(reason!=='proper-name'&&reason!=='identifier')
    ||review.approved!==true||typeof review.outputHash!=='string'||!/^[a-f0-9]{64}$/u.test(review.outputHash))return null;
   const reviewed=instant(review.reviewedAt),expires=instant(review.expiresAt);
   if(!Number.isFinite(reviewed)||!Number.isFinite(expires)||reviewed<instant(grant.reviewedAt)||reviewed>now||expires<=now||expires<=reviewed||expires>Date.parse(request.expiresAt))return null;
-  reviews.set(review.field,review);
+  reviews.set(field,Object.freeze({requestKey:request.key,field,outputHash:review.outputHash,decisionId:review.decisionId,
+   reviewerId:review.reviewerId,reason,reviewedAt:new Date(reviewed).toISOString(),expiresAt:new Date(expires).toISOString(),approved:true}));
  }
  const translated:Partial<Record<TranslationField,string>>={},outcomes:Partial<Record<TranslationField,TranslationFieldOutcome>>={},unchangedReviewIds:Partial<Record<TranslationField,string>>={};
  let expires=Date.parse(request.expiresAt);
