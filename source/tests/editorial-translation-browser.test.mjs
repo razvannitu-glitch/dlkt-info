@@ -147,6 +147,7 @@ test('no branding configuration means no transformed DOM output, while all30 loc
  let calls=0;
  const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async()=>{calls++;return response(success(item.query));}});
  controller.setContext(context(item));const dispose=mountEditorialTranslationView(container,controller,{locale:'ro',branding:null});
+ assert.equal(container.children[0].children[0].textContent,editorialTranslationMessages('ro').unavailable);
  const action=container.children[0].children[2].children[0];assert.equal(action.disabled,true);action.events.get('click')();
  await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,0);
  await controller.load();assert.equal(container.children[0].children[1].children.length,0);

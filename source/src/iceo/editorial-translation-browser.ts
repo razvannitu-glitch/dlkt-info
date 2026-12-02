@@ -175,7 +175,7 @@ export function mountEditorialTranslationView(container:HTMLElement,controller:E
  const unsubscribe=controller.subscribe(state=>{
   result.replaceChildren();root.setAttribute('aria-busy',String(state.status==='loading'));
   translate.disabled=!brandingReady||state.query===null||state.status==='loading'||state.reply?.status==='unavailable'&&state.reply.code==='TRANSLATION_DISABLED';
-  original.hidden=state.status!=='ready';status.textContent=state.status==='loading'?messages.loading
+  original.hidden=state.status!=='ready';status.textContent=!brandingReady?messages.unavailable:state.status==='loading'?messages.loading
    :state.status==='pending'?messages.pending:state.status==='unavailable'||state.status==='expired'?messages.unavailable:'';
   const reply=state.reply;
   if(state.status!=='ready'||reply===null||reply.status==='unavailable'||reply.status==='pending')return;
