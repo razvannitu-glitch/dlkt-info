@@ -55,20 +55,23 @@ test('compiled continuation controls preserve action identities, branch preceden
    {server:{error:'expired'},keys:['homeExpiredContinuation','homeContinueUnseen'],action:'publicMore'},
    {server:{loading:true,canContinue:true},keys:['homeFindingUnseen'],action:'publicMore',disabled:true},
    {server:{error:'network',canContinue:true},keys:['homeContinuationError','homeRetryLoading'],action:'publicMore'},
+   {selection:'nf',server:{error:'unavailable',canContinue:false},keys:['homeContinuationError','homeRetryLoading'],action:'newsRestart'},
+   {selection:'nf',server:{error:'expired',canContinue:true},keys:['homeExpiredContinuation','homeContinueUnseen'],action:'publicMore'},
    {server:{manualContinuation:true,canContinue:true},keys:['homeManualContinuation','homeFindUnseen'],action:'publicMore'},
    {server:{canContinue:true},keys:['showMore'],action:'publicMore'},
    {server:{},keys:['homeReadingExhausted','homeCheckNewStories'],action:'newsRestart'},
   ];
   for(const s of scenarios){
-   const env={...context(code),visible:[{key:'old'}],server:{...base,...s.server}};
+   const env={...context(code),newsSelection:s.selection??'browse',visible:[{key:'old'}],server:{...base,...s.server}};
    runInNewContext(source,env);
    assert.deepEqual(env.controls.childNodes.map(n=>n.textContent),s.keys.map(k=>t(code,k,k==='showMore'?{count:20,remaining:37}:undefined)),code);
    const button=env.controls.childNodes.at(-1);
    assert.equal(button.tag,'button');assert.equal(button.type,'button');
    assert.equal(button.dataset[s.action],'true');assert.equal(button.disabled,s.disabled??false);
+   assert.deepEqual(Object.keys(button.dataset),[s.action],'only the applicable action is exposed');
    if(s.action==='publicMore')assert.equal(button.id,'home-more-button');
   }
-  const env={...context(code),visible:[],server:base};runInNewContext(source,env);assert.equal(env.controls.childNodes.length,0);
+  const env={...context(code),newsSelection:'browse',visible:[],server:base};runInNewContext(source,env);assert.equal(env.controls.childNodes.length,0);
  }
 });
 
