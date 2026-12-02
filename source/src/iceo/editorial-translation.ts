@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {editorialLanguage as language,editorialPlainText as plain} from './editorial-translation-contracts.js';
 import {localeFromPreference,type Locale} from '../i18n/locale.js';
 import {findCity} from '../local/cities.js';
 import {newsFeed,NEWS_WINDOW_MS} from '../local/news-policy.js';
@@ -8,7 +9,7 @@ import {ICEO_SOURCES} from './registry.js';
 import type {EvidenceCard} from './contracts.js';
 
 export type TranslationField='title'|'summary';
-export type TranslationFieldOutcome='translated'|'unchanged';
+export type TranslationFieldOutcome='translated'|'unchanged'|'original';
 export type EditorialTranslationOriginal=EvidenceCard|NewsStorySource;
 
 /** Exact source reference. Local revision is the checked feed's documentHash, not a global-card hash. */
@@ -38,11 +39,21 @@ export interface EditorialTranslationGrant extends EditorialTranslationReference
  readonly transmissionApproved:true;
  readonly publicationApproved:true;
 }
+/** Explicit approval for sending exact fields while the provider detects each field's language. */
+export interface EditorialTranslationDetectionGrant extends Omit<EditorialTranslationGrant,'sourceLanguage'> {
+ readonly sourceMode:'detect';
+ readonly detectionApproved:true;
+}
+export type EditorialTranslationAuthorization=EditorialTranslationGrant|EditorialTranslationDetectionGrant;
 export interface EditorialTranslationRequest {
  readonly key:string;
  readonly reference:EditorialTranslationReference;
  readonly expiresAt:string;
- readonly input:Readonly<{sourceLanguage:string;targetLanguage:Locale;fields:Readonly<Partial<Record<TranslationField,string>>>}>;
+ readonly sourceMode:'known'|'detect';
+ readonly decisionId:string;
+ readonly reviewedAt:string;
+ readonly translatorVersion:string;
+ readonly input:Readonly<{sourceLanguage:string|null;targetLanguage:Locale;fields:Readonly<Partial<Record<TranslationField,string>>>}>;
 }
 /** A provider outcome alone cannot approve unchanged wording. Resolve this review separately on the server. */
 export interface EditorialTranslationUnchangedReview {
@@ -58,7 +69,9 @@ export interface EditorialTranslationUnchangedReview {
 }
 export interface EditorialTranslationProjection extends EditorialTranslationReference {
  readonly key:string;
- readonly sourceLanguage:string;
+ readonly sourceMode:'known'|'detect';
+ readonly sourceLanguage:string|null;
+ readonly sourceLanguages:Readonly<Partial<Record<TranslationField,string>>>;
  readonly targetLanguage:Locale;
  readonly translated:Readonly<Partial<Record<TranslationField,string>>>;
  readonly outcomes:Readonly<Partial<Record<TranslationField,TranslationFieldOutcome>>>;
@@ -70,19 +83,14 @@ export interface EditorialTranslationProjection extends EditorialTranslationRefe
 
 const hash=(value:unknown):string=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const identifier=(value:unknown):value is string=>typeof value==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/u.test(value);
-const plain=(value:unknown,max:number):value is string=>typeof value==='string'&&value.length<=max&&value.trim().length>0&&!/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\p{Surrogate}<>]/u.test(value);
 const record=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const exact=(value:Record<string,unknown>,keys:readonly string[]):boolean=>Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const fields=Object.freeze(['title','summary'] as const);
 const bound=(field:TranslationField):number=>field==='title'?4000:1000;
 const referenceKeys=Object.freeze(['kind','cardId','identity','revision','contentHash','sourceUrl','cityId'] as const);
 const grantKeys=Object.freeze([...referenceKeys,'decisionId','sourceLanguage','targetLanguage','translatorVersion','fields','evidenceUrl','reviewedAt','expiresAt','transmissionApproved','publicationApproved']);
+const detectionGrantKeys=Object.freeze([...grantKeys.filter(key=>key!=='sourceLanguage'),'sourceMode','detectionApproved']);
 const reviewKeys=Object.freeze(['requestKey','field','outputHash','decisionId','reviewerId','reason','reviewedAt','expiresAt','approved']);
-function language(value:unknown):value is string {
- if(typeof value!=='string'||value.length>35||!/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,3}$/u.test(value)
-  ||['und','mul','zxx'].includes(value.split('-')[0]??''))return false;
- try{const parsed=new Intl.Locale(value);return parsed.toString()===value;}catch{return false;}
-}
 function evidence(value:unknown):boolean {
  if(typeof value!=='string'||value.length>3000)return false;
  try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password&&!url.port;}catch{return false;}
@@ -134,22 +142,36 @@ export function normalizeEditorialTranslationSource(input:EditorialTranslationOr
   fields:Object.freeze({title:article.title,...(article.summary===undefined?{}:{summary:article.summary})})});
 }
 
-/** Prepare only exact approved fields; a syntactically valid grant is not evidence that a real approval exists. */
-export function prepareEditorialTranslation(original:EditorialTranslationOriginal,grant:EditorialTranslationGrant|null|undefined,target:unknown,translatorVersion:unknown,now:number):EditorialTranslationRequest|null {
+/** Validate reading authority without inventing a language; same-language originals need no provider call. */
+export function prepareEditorialReading(original:EditorialTranslationOriginal,grant:unknown,target:unknown,translatorVersion:unknown,now:number):EditorialTranslationRequest|null {
  const locale=localeFromPreference(target),source=normalizeEditorialTranslationSource(original,now);
- if(!locale||!source||!identifier(translatorVersion)||!record(grant)||!exact(grant,grantKeys))return null;
+ if(!locale||!source||!identifier(translatorVersion)||!record(grant))return null;
+ const detection=grant.sourceMode==='detect';
+ if(!exact(grant,detection?detectionGrantKeys:grantKeys)||detection&&grant.detectionApproved!==true)return null;
  if(!identifier(grant.decisionId)||referenceKeys.some(key=>grant[key]!==source[key]))return null;
- if(grant.targetLanguage!==locale||grant.translatorVersion!==translatorVersion||!language(grant.sourceLanguage)||grant.sourceLanguage===locale||!evidence(grant.evidenceUrl)||grant.transmissionApproved!==true||grant.publicationApproved!==true)return null;
+ let sourceLanguage:string|null=null;
+ if(!detection){if(!language(grant.sourceLanguage))return null;sourceLanguage=grant.sourceLanguage;}
+ if(grant.targetLanguage!==locale||grant.translatorVersion!==translatorVersion||!evidence(grant.evidenceUrl)||grant.transmissionApproved!==true||grant.publicationApproved!==true)return null;
  const reviewed=instant(grant.reviewedAt),expires=instant(grant.expiresAt);
  if(!Number.isFinite(reviewed)||!Number.isFinite(expires)||reviewed>now||expires<=now||expires<=reviewed)return null;
- if(!Array.isArray(grant.fields)||grant.fields.length===0||grant.fields.length>2||new Set(grant.fields).size!==grant.fields.length||!grant.fields.every(field=>fields.includes(field)))return null;
- const selected=fields.filter(field=>grant.fields.includes(field));
- if(selected.length!==grant.fields.length)return null;
+ const approvedFields=grant.fields;
+ if(!Array.isArray(approvedFields)||approvedFields.length===0||approvedFields.length>2||new Set(approvedFields).size!==approvedFields.length
+  ||!approvedFields.every(field=>field==='title'||field==='summary'))return null;
+ const selected=fields.filter(field=>approvedFields.includes(field));
+ if(selected.length!==approvedFields.length)return null;
  const input:Partial<Record<TranslationField,string>>={};
  for(const field of selected){const value=source.fields[field];if(!plain(value,bound(field)))return null;input[field]=value;}
  const sourceReference=reference(source),expiresAt=new Date(Math.min(expires,Date.parse(source.availableUntil))).toISOString();
- const key=hash(['dlkt-editorial-translation-v2',sourceReference,source.availableUntil,grant.sourceLanguage,locale,translatorVersion,selected,grant.decisionId,grant.evidenceUrl,grant.reviewedAt,grant.expiresAt]);
- return Object.freeze({key,reference:sourceReference,expiresAt,input:Object.freeze({sourceLanguage:grant.sourceLanguage,targetLanguage:locale,fields:Object.freeze(input)})});
+ const sourceMode=detection?'detect':'known';
+ const key=hash(['dlkt-editorial-translation-v3',sourceReference,source.availableUntil,sourceMode,sourceLanguage,locale,translatorVersion,selected,grant.decisionId,grant.evidenceUrl,grant.reviewedAt,grant.expiresAt]);
+ return Object.freeze({key,reference:sourceReference,expiresAt,sourceMode,decisionId:grant.decisionId,reviewedAt:new Date(reviewed).toISOString(),translatorVersion,
+  input:Object.freeze({sourceLanguage,targetLanguage:locale,fields:Object.freeze(input)})});
+}
+
+/** Prepare exact approved fields only when translation/detection is actually required. */
+export function prepareEditorialTranslation(original:EditorialTranslationOriginal,grant:unknown,target:unknown,translatorVersion:unknown,now:number):EditorialTranslationRequest|null {
+ const request=prepareEditorialReading(original,grant,target,translatorVersion,now);
+ return request?.input.sourceLanguage===request?.input.targetLanguage?null:request;
 }
 
 /** Digest used by a trusted per-field review; no review is created or approved here. */
@@ -160,11 +182,13 @@ export const editorialTranslationFieldHash=(field:TranslationField,value:string)
  * are untrusted; unchanged wording requires a separate current human-review record
  * bound to the exact request and exact bytes. This does not certify translated meaning.
  */
-export function acceptEditorialTranslation(original:EditorialTranslationOriginal,grant:EditorialTranslationGrant|null|undefined,target:unknown,translatorVersion:unknown,now:number,response:unknown,trustedUnchangedReviews:readonly EditorialTranslationUnchangedReview[]=[]):EditorialTranslationProjection|null {
+export function acceptEditorialTranslation(original:EditorialTranslationOriginal,grant:unknown,target:unknown,translatorVersion:unknown,now:number,response:unknown,trustedUnchangedReviews:readonly unknown[]=[]):EditorialTranslationProjection|null {
  const request=prepareEditorialTranslation(original,grant,target,translatorVersion,now);
- if(!request||!grant||!record(response)||!exact(response,['key','targetLanguage','fields','outcomes'])||response.key!==request.key||response.targetLanguage!==request.input.targetLanguage||!record(response.fields)||!record(response.outcomes))return null;
+ if(!request||!record(response)||!exact(response,request.sourceMode==='detect'?['key','targetLanguage','fields','outcomes','sourceLanguages']:['key','targetLanguage','fields','outcomes'])
+  ||response.key!==request.key||response.targetLanguage!==request.input.targetLanguage||!record(response.fields)||!record(response.outcomes))return null;
  const required=Object.keys(request.input.fields).sort();
  if(JSON.stringify(required)!==JSON.stringify(Object.keys(response.fields).sort())||JSON.stringify(required)!==JSON.stringify(Object.keys(response.outcomes).sort()))return null;
+ if(request.sourceMode==='detect'&&(!record(response.sourceLanguages)||JSON.stringify(required)!==JSON.stringify(Object.keys(response.sourceLanguages).sort())))return null;
  if(!Array.isArray(trustedUnchangedReviews)||trustedUnchangedReviews.length>2)return null;
  const reviews=new Map<TranslationField,EditorialTranslationUnchangedReview>();
  for(const review of trustedUnchangedReviews){
@@ -174,26 +198,30 @@ export function acceptEditorialTranslation(original:EditorialTranslationOriginal
    ||review.requestKey!==request.key||!identifier(review.decisionId)||!identifier(review.reviewerId)||(reason!=='proper-name'&&reason!=='identifier')
    ||review.approved!==true||typeof review.outputHash!=='string'||!/^[a-f0-9]{64}$/u.test(review.outputHash))return null;
   const reviewed=instant(review.reviewedAt),expires=instant(review.expiresAt);
-  if(!Number.isFinite(reviewed)||!Number.isFinite(expires)||reviewed<instant(grant.reviewedAt)||reviewed>now||expires<=now||expires<=reviewed||expires>Date.parse(request.expiresAt))return null;
+  if(!Number.isFinite(reviewed)||!Number.isFinite(expires)||reviewed<Date.parse(request.reviewedAt)||reviewed>now||expires<=now||expires<=reviewed||expires>Date.parse(request.expiresAt))return null;
   reviews.set(field,Object.freeze({requestKey:request.key,field,outputHash:review.outputHash,decisionId:review.decisionId,
    reviewerId:review.reviewerId,reason,reviewedAt:new Date(reviewed).toISOString(),expiresAt:new Date(expires).toISOString(),approved:true}));
  }
- const translated:Partial<Record<TranslationField,string>>={},outcomes:Partial<Record<TranslationField,TranslationFieldOutcome>>={},unchangedReviewIds:Partial<Record<TranslationField,string>>={};
+ const translated:Partial<Record<TranslationField,string>>={},sourceLanguages:Partial<Record<TranslationField,string>>={},outcomes:Partial<Record<TranslationField,TranslationFieldOutcome>>={},unchangedReviewIds:Partial<Record<TranslationField,string>>={};
  let expires=Date.parse(request.expiresAt);
  for(const field of fields){
   const input=request.input.fields[field];if(input===undefined)continue;
   const value=response.fields[field],outcome=response.outcomes[field],review=reviews.get(field);
-  if(!plain(value,bound(field)))return null;
+  const sourceLanguage=request.sourceMode==='detect'&&record(response.sourceLanguages)?response.sourceLanguages[field]:request.input.sourceLanguage;
+  if(!plain(value,bound(field))||!language(sourceLanguage))return null;
+  sourceLanguages[field]=sourceLanguage;
   const same=value.trim().normalize('NFC')===input.trim().normalize('NFC');
   if(outcome==='translated'){
-   if(same||review)return null;
+   if(same||review||sourceLanguage===request.input.targetLanguage)return null;
+  }else if(outcome==='original'){
+   if(request.sourceMode!=='detect'||sourceLanguage!==request.input.targetLanguage||value!==input||review)return null;
   }else if(outcome==='unchanged'){
-   if(value!==input||!review||review.outputHash!==editorialTranslationFieldHash(field,value))return null;
+   if(value!==input||sourceLanguage===request.input.targetLanguage||!review||review.outputHash!==editorialTranslationFieldHash(field,value))return null;
    unchangedReviewIds[field]=review.decisionId;expires=Math.min(expires,Date.parse(review.expiresAt));
   }else return null;
   translated[field]=value;outcomes[field]=outcome;
  }
- return Object.freeze({...request.reference,key:request.key,sourceLanguage:request.input.sourceLanguage,targetLanguage:request.input.targetLanguage,
+ return Object.freeze({...request.reference,key:request.key,sourceMode:request.sourceMode,sourceLanguage:request.input.sourceLanguage,sourceLanguages:Object.freeze(sourceLanguages),targetLanguage:request.input.targetLanguage,
   translated:Object.freeze(translated),outcomes:Object.freeze(outcomes),unchangedReviewIds:Object.freeze(unchangedReviewIds),
-  expiresAt:new Date(expires).toISOString(),decisionId:grant.decisionId,translatorVersion:grant.translatorVersion});
+  expiresAt:new Date(expires).toISOString(),decisionId:request.decisionId,translatorVersion:request.translatorVersion});
 }
