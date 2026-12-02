@@ -14,6 +14,7 @@ import {storyThreadKey} from '../.build/src/iceo/story-grouping.js';
 import {NEWS_CATEGORIES} from '../.build/src/iceo/news-taxonomy.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
+import {researchKnowledgeVisible} from '../.build/src/iceo/knowledge.js';
 import {selectInlineKnowledge,isInlineKnowledgeCurrent} from '../.build/src/iceo/knowledge-stream.js';
 import {KNOWLEDGE_EXPOSURE_LIMIT} from '../.build/src/iceo/knowledge-exposure.js';
 import {article,epoch,CorpusMemoryStore,hash,syntheticNF} from './fixtures/news-corpus.mjs';
@@ -278,6 +279,7 @@ test('calendar eligibility is revalidated after local midnight for both exposed 
  const draw=(now,seen)=>{
   const shown=[],writes=[],environment={visibleTailCategory:null,entries:[{kind:'knowledge',item:{card,scope:'global'}}],now,inlineKnowledgeSeen:new Set(seen),
    inlinePage:{cityId:null,countryCode:null,day:{timeZone:'UTC'}},Intl,Date,selectInlineKnowledge,isInlineKnowledgeCurrent,
+   knowledgeVisible:record=>researchKnowledgeVisible(record,null,0),
    document:{body:{dataset:{}}},host:{append:value=>shown.push(value)},knowledgeCardNode:record=>record,writeKnowledgeSeen:value=>writes.push([...value])};
   runInNewContext(block,environment);return {shown,writes};
  };
