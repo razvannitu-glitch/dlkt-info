@@ -115,7 +115,14 @@ function candidatePriority(value:NewsCandidate):number {
 }
 /** Categories balance observed subjects; they never decide admission or impose a per-category cap. */
 function fairNewsOrder(values:readonly NewsCandidate[],limit:number,featuredUrls:ReadonlySet<string>=new Set()):NewsCandidate[]{
-  const rank=(row:NewsCandidate):number=>Number(candidatePriority(row)===2)*1000+Number(featuredUrls.has(row.sourceUrl))*100+candidatePriority(row)*20+acquisitionScore(row);
+  // Ranking is pure within this invocation. Compute each headline signal once,
+  // rather than repeating semantic analysis inside nested sort comparators.
+  const ranks=new Map<NewsCandidate,number>();
+  const rank=(row:NewsCandidate):number=>{
+    const cached=ranks.get(row);if(cached!==undefined)return cached;
+    const priority=candidatePriority(row),value=Number(priority===2)*1000+Number(featuredUrls.has(row.sourceUrl))*100+priority*20+acquisitionScore(row);
+    ranks.set(row,value);return value;
+  };
   const compare=(a:NewsCandidate,b:NewsCandidate):number=>rank(b)-rank(a)||b.indexedAt.localeCompare(a.indexedAt)||a.sourceUrl.localeCompare(b.sourceUrl);
   // Give each observed, reviewed edition one acquisition opportunity. Unknown
   // languages remain unknown; a single-language supply keeps its existing order.
@@ -243,11 +250,25 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
  for(const row of values)if(!unique.has(row.sourceUrl)&&!explicitlyPromotional(row.title))unique.set(row.sourceUrl,row);
  const ordered=fairNewsOrder([...unique.values()],unique.size,featuredUrls),retained=eligibleRetainedNewsCards(retainedCards,now);
  const fresh=new Map(retained.filter(card=>now-Date.parse(card.observedAt)<NEWS_VERIFICATION_REUSE_MS).map(card=>[card.sourceUrl,card]));
- const unchanged=(row:NewsCandidate):boolean=>{
-  const prior=fresh.get(row.sourceUrl);return prior!==undefined&&prior.publisher===row.publisher
-   &&(publisherHeadline(prior.title,prior.publisher)===publisherHeadline(row.title,row.publisher)
-    ||verificationCache?.matches(row,prior,now)===true);
+ // Candidate facts are immutable for this call. Never cache queue coverage or
+ // attempted counts: those change as opportunities are assigned below.
+ const candidateFacts=new Map<NewsCandidate,{
+  readonly language:NewsSourceLanguage|null;readonly subject:NewsCategoryId|undefined;
+  readonly priority:number;readonly publisher:ReturnType<typeof publisherForNewsUrl>;
+  readonly headline:string;readonly unchanged:boolean;
+ }>();
+ const facts=(row:NewsCandidate)=>{
+  const cached=candidateFacts.get(row);if(cached!==undefined)return cached;
+  const title=row.title,prior=fresh.get(row.sourceUrl),headline=publisherHeadline(title,row.publisher);
+  const value={
+   language:sourceLanguage(row.sourceUrl),subject:classifyNewsSubject(title,row.sourceUrl)?.category,
+   priority:candidatePriority(row),publisher:publisherForNewsUrl(row.sourceUrl),headline,
+   unchanged:prior!==undefined&&prior.publisher===row.publisher
+    &&(publisherHeadline(prior.title,prior.publisher)===headline||verificationCache?.matches(row,prior,now)===true),
+  };
+  candidateFacts.set(row,value);return value;
  };
+ const unchanged=(row:NewsCandidate):boolean=>facts(row).unchanged;
  const counts=new Map<string,Set<string>>(),coveredHeadlines=new Map<string,Set<string>>(),days=new Map<string,NewsDayWindow>();
  // Explicit acquisition editions: Romanian uses Bucharest's reader day; other
  // languages use UTC until a specific edition time zone has been reviewed.
@@ -276,12 +297,12 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
  }
  const queues=new Map<string,CategoryAcquisitionQueue>(),byLanguage=new Map<NewsSourceLanguage|null,NewsCandidate[]>();
  for(const row of ordered){
-  const language=sourceLanguage(row.sourceUrl),rows=byLanguage.get(language)??[];
+  const language=facts(row).language,rows=byLanguage.get(language)??[];
   rows.push(row);byLanguage.set(language,rows);
-  const category=classifyNewsSubject(row.title,row.sourceUrl)?.category;
+  const category=facts(row).subject;
   if(language===null||category===undefined||unchanged(row))continue;
   const key=language+'|'+category;
-  if(coveredHeadlines.get(key)?.has(publisherHeadline(row.title,row.publisher)))continue;
+  if(coveredHeadlines.get(key)?.has(facts(row).headline))continue;
   const queue:CategoryAcquisitionQueue=queues.get(key)??{language,category,rows:[],covered:counts.get(key)?.size??0,attempted:0,cursor:0};
   queue.rows.push(row);queues.set(key,queue);
  }
@@ -295,9 +316,9 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
  const take=(row:NewsCandidate):boolean=>{
   if(selected.length>=limit||selectedUrls.has(row.sourceUrl))return false;
   selected.push(row);selectedUrls.add(row.sourceUrl);
-  const language=sourceLanguage(row.sourceUrl),category=classifyNewsSubject(row.title,row.sourceUrl)?.category;
+  const language=facts(row).language,category=facts(row).subject;
   if(language!==null&&category!==undefined){
-   plannedSubjects.add(language+'|'+category+'|'+publisherHeadline(row.title,row.publisher));
+   plannedSubjects.add(language+'|'+category+'|'+facts(row).headline);
    const queue=queues.get(language+'|'+category);if(queue&&!unchanged(row))queue.attempted++;
   }
   return true;
@@ -309,19 +330,19 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
   for(const queue of available){
    for(;;){
     const row=queue.rows[queue.cursor++];if(!row)break;
-    if(!selectedUrls.has(row.sourceUrl)&&!plannedSubjects.has(language+'|'+queue.category+'|'+publisherHeadline(row.title,row.publisher)))return row;
+    if(!selectedUrls.has(row.sourceUrl)&&!plannedSubjects.has(language+'|'+queue.category+'|'+facts(row).headline))return row;
    }
   }
   return undefined;
  };
  // At least one bounded discovery opportunity can learn a previously unknown
  // subject from original publisher metadata while classified deficits persist.
- const unknownSubjects=limit<4?[]:ordered.filter(row=>sourceLanguage(row.sourceUrl)!==null
-  &&classifyNewsSubject(row.title,row.sourceUrl)===null&&!unchanged(row));
+ const unknownSubjects=limit<4?[]:ordered.filter(row=>facts(row).language!==null
+  &&facts(row).subject===undefined&&!unchanged(row));
  const unknown=unknownSubjects.length?unknownSubjects[slot%unknownSubjects.length]:undefined;
  // The strongest new development keeps one leading slot even when its
  // publication language is unknown; an unknown language never becomes an edition.
- const leadingDevelopment=ordered.find(row=>!unchanged(row)&&candidatePriority(row)===2);
+ const leadingDevelopment=ordered.find(row=>!unchanged(row)&&facts(row).priority===2);
  if(leadingDevelopment)take(leadingDevelopment);
  // A durable publication needs a real current observation even when all originals
  // are reusable. Reserve one existing request slot, after access/backoff filtering.
@@ -341,7 +362,7 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
   const publisher=publisherForNewsUrl(card.sourceUrl);if(publisher)publisherCoverage.set(publisher.id,(publisherCoverage.get(publisher.id)??0)+1);
  }
  for(const row of ordered){
-  const publisher=publisherForNewsUrl(row.sourceUrl);
+  const publisher=facts(row).publisher;
   if(!publisher||publisher.label!==row.publisher||unchanged(row))continue;
   const rows=byPublisher.get(publisher.id)??[];rows.push(row);byPublisher.set(publisher.id,rows);
  }
@@ -350,21 +371,21 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
   .sort((a,b)=>(publisherCoverage.get(a)??0)-(publisherCoverage.get(b)??0));
  const publisherLimit=Math.min(limit-(unknown?1:0),Math.max(1,Math.floor(limit*3/4)));
  const opportunity=(row:NewsCandidate):number=>{
-  const language=sourceLanguage(row.sourceUrl),subject=classifyNewsSubject(row.title,row.sourceUrl)?.category;
+  const language=facts(row).language,subject=facts(row).subject;
   const queue=language!==null&&subject!==undefined?queues.get(language+'|'+subject):undefined;
   return queue?Math.min(NEWS_CATEGORY_ACQUISITION_POLICY.target+1,queue.covered+queue.attempted):NEWS_CATEGORY_ACQUISITION_POLICY.target+1;
  };
  for(const publisherId of publisherOrder){
   if(selected.length>=publisherLimit)break;
-  if(selected.some(row=>publisherForNewsUrl(row.sourceUrl)?.id===publisherId))continue;
+  if(selected.some(row=>facts(row).publisher?.id===publisherId))continue;
   const rows=byPublisher.get(publisherId)!,offset=slot%rows.length;
   const available=[...rows.slice(offset),...rows.slice(0,offset)].filter(row=>{
    if(selectedUrls.has(row.sourceUrl))return false;
-   const language=sourceLanguage(row.sourceUrl),subject=classifyNewsSubject(row.title,row.sourceUrl)?.category;
+   const language=facts(row).language,subject=facts(row).subject;
    if(language===null||subject===undefined)return true;
-   const key=language+'|'+subject,headline=publisherHeadline(row.title,row.publisher);
+   const key=language+'|'+subject,headline=facts(row).headline;
    return !coveredHeadlines.get(key)?.has(headline)&&!plannedSubjects.has(key+'|'+headline);
-  }).sort((a,b)=>opportunity(a)-opportunity(b)||candidatePriority(b)-candidatePriority(a));
+  }).sort((a,b)=>opportunity(a)-opportunity(b)||facts(b).priority-facts(a).priority);
   const row=available[0];if(row)take(row);
  }
  const languages=[...byLanguage.keys()].filter((language):language is NewsSourceLanguage=>language!==null),start=languages.length?slot%languages.length:0,languageOrder=[...languages.slice(start),...languages.slice(0,start)];
@@ -373,7 +394,7 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
  // unknown-subject opportunity when the batch has room for it.
  for(const language of languageOrder){
   if(selected.length>=limit-(unknown?1:0))break;
-  if(selected.some(row=>sourceLanguage(row.sourceUrl)===language))continue;
+  if(selected.some(row=>facts(row).language===language))continue;
   const rows=byLanguage.get(language)!;
   const row=nextGap(language,NEWS_CATEGORY_ACQUISITION_POLICY.minimum)
    ??nextGap(language,NEWS_CATEGORY_ACQUISITION_POLICY.target)
@@ -385,7 +406,7 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
  let prioritySelections=0;
  for(const row of ordered){
   if(prioritySelections>=4||selected.length>=limit)break;
-  if(!unchanged(row)&&(candidatePriority(row)===2||featuredUrls.has(row.sourceUrl))&&take(row))prioritySelections++;
+  if(!unchanged(row)&&(facts(row).priority===2||featuredUrls.has(row.sourceUrl))&&take(row))prioritySelections++;
  }
  for(const ceiling of [NEWS_CATEGORY_ACQUISITION_POLICY.minimum,NEWS_CATEGORY_ACQUISITION_POLICY.target]){
   for(;;){

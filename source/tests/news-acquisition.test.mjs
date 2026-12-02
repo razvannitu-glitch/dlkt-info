@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createHash} from 'node:crypto';
 import {NEWS_INDEX_URL,NEWS_DISCOVERY_INDEXES,NEWS_SOURCES,sourceLanguage} from '../.build/src/iceo/news-sources.js';
-import {mergeNewsCandidates,newsAcquisitionOrder,NEWS_ACQUISITION_ROTATION_MS,NewsVerificationCache,discoverNews,readPublisherNewsCandidates,readNewsArticleMetadata} from '../.build/src/iceo/news-discovery.js';
+import {mergeNewsCandidates,newsAcquisitionOrder,NEWS_ACQUISITION_ROTATION_MS,NewsVerificationCache,discoverNews,discoverNewsWithDiagnostics,readPublisherNewsCandidates,readNewsArticleMetadata} from '../.build/src/iceo/news-discovery.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
+import {classifyNewsSubject} from '../.build/src/iceo/news-taxonomy.js';
+import {headlineDiscoveryPriority} from '../.build/src/iceo/editorial-categories.js';
 import {reconcile,fitPublicSnapshot} from '../.build/src/iceo/engine.js';
 import {validDailySnapshot} from '../.build/src/iceo/daily-cache.js';
 
@@ -369,4 +371,81 @@ test('reserved renewal cannot bypass a publishers required current feed',async()
  assert.deepEqual(calls,[],'an independent index cannot authorize renewal without the required publisher feed');
  assert.deepEqual(result.flatMap(result=>result.cards),[prior],'only the untouched prior observation survives');
  assert.equal(result.find(result=>result.health.id==='news-technology').health.verifiedAt,new Date(now).toISOString());
+});
+
+
+test('full candidate planning reads each headline a bounded linear number of times',()=>{
+ const size=5000;let titleReads=0;
+ const rows=Array.from({length:size},(_,position)=>{
+  const value=candidate(position*1741%size),title=value.title;
+  Object.defineProperty(value,'title',{enumerable:true,get(){titleReads++;return title;}});
+  return Object.freeze(value);
+ });
+ const scheduled=newsAcquisitionOrder(rows,60,now);
+ const readsDuringPlanning=titleReads;
+ assert.equal(scheduled.length,60);
+ assert.equal(new Set(scheduled.map(row=>row.sourceUrl)).size,60);
+ assert.ok(readsDuringPlanning<=size*8+80,
+  'semantic headline work must stay linear at the existing5000-candidate ceiling: '+readsDuringPlanning);
+ assert.ok(scheduled.every(row=>rows.includes(row)),'planning preserves exact input identities');
+});
+
+test('planning facts are recomputed when inputs change between observations',()=>{
+ const rows=Array.from({length:20},(_,index)=>candidate(index)),featured=new Set();
+ const first=newsAcquisitionOrder(rows,10,now,featured);
+ assert.equal(first.length,10);
+ rows[19].title='Regulator opens investigation into artificial intelligence software';
+ featured.add(rows[19].sourceUrl);
+ const at=now+NEWS_ACQUISITION_ROTATION_MS,retained=[card(0)];
+ const selected=newsAcquisitionOrder(rows,10,at,featured,retained);
+ const independentInputs=rows.map(row=>({...row}));
+ const recomputed=newsAcquisitionOrder(independentInputs,10,at,new Set(featured),retained.map(row=>({...row})));
+ assert.deepEqual(selected.map(row=>row.sourceUrl),recomputed.map(row=>row.sourceUrl));
+ assert.equal(selected[0].sourceUrl,rows[19].sourceUrl,'the newly changed strong development gets its leading opportunity');
+ assert.ok(!selected.some(row=>row.sourceUrl===rows[0].sourceUrl),'fresh unchanged evidence remains reusable');
+ assert.equal(new Set(selected.map(row=>row.sourceUrl)).size,10);
+});
+
+test('the full durable pool reaches original verification inside the unchanged acquisition deadline',async t=>{
+ const rows=Array.from({length:5000},(_,position)=>candidate(position*1741%5000));
+ const byUrl=new Map(rows.map(row=>[row.sourceUrl,row])),requests=[];
+ const began=performance.now();let firstOriginalMs=null;
+ const result=await discoverNewsWithDiagnostics(async input=>{
+  const url=String(input);
+  if(url===NEWS_INDEX_URL)return new Response(gal([],now),{headers:{'content-type':'application/rss+xml'}});
+  if(firstOriginalMs===null)firstOriginalMs=performance.now()-began;
+  requests.push(url);const row=byUrl.get(url);assert.ok(row,'only the unchanged reviewed publisher can be requested');
+  return new Response(html(row),{headers:{'content-type':'text/html'}});
+ },now,rows,undefined,{...options,deadlineMs:27000,maxArticleRequests:60,concurrency:10,verificationCache:new NewsVerificationCache(),revalidateRetained:true});
+ assert.equal(result.diagnostics.totals.pool,5000);
+ assert.equal(result.diagnostics.totals.scheduled,60);
+ assert.equal(result.diagnostics.totals.attempted,60);
+ assert.equal(result.diagnostics.totals.requestAttempts,60);
+ assert.equal(result.diagnostics.totals.verifiedNow,60);
+ assert.equal(result.diagnostics.totals.deferredBeforeAttempt,0);
+ assert.equal(requests.length,60);
+ assert.ok(firstOriginalMs!==null);
+ t.diagnostic(JSON.stringify({kind:'controlled-full-pool-acquisition',pool:5000,requestBudget:60,deadlineMs:27000,firstOriginalMs:Math.round(firstOriginalMs),elapsedMs:Math.round(performance.now()-began),network:'mocked',productionRecovery:false}));
+});
+
+test('each publisher choice uses the category attempts already allocated in this cycle',()=>{
+ const make=(host,publisher,category,district)=>({
+  sourceUrl:'https://www.'+host+'/'+category+'/acquisition-'+district.toLowerCase(),
+  title:category==='technology'?'New artificial intelligence software launches for laptops in district '+district:'Hospitals discuss routine care in district '+district,
+  publisher,indexedAt:new Date(now).toISOString(),category,
+ });
+ const et=make('edweek.org','Education Week','technology','Alpha');
+ const eh=make('edweek.org','Education Week','health','Alpha');
+ const vt=make('theverge.com','The Verge','technology','Beta');
+ const vh=make('theverge.com','The Verge','health','Beta');
+ const rows=[et,eh,vt,vh];
+ assert.equal(Math.floor(now/NEWS_ACQUISITION_ROTATION_MS)%2,0);
+ for(const row of rows){
+  assert.equal(sourceLanguage(row.sourceUrl),'en');
+  assert.equal(classifyNewsSubject(row.title,row.sourceUrl)?.category,row.category==='technology'?'13000000':'07000000');
+  assert.equal(headlineDiscoveryPriority(row.title,row.category),row.category==='technology'?1:0);
+ }
+ const selected=newsAcquisitionOrder(rows,4,now);
+ assert.deepEqual(selected.map(row=>row.sourceUrl),[et.sourceUrl,vh.sourceUrl,eh.sourceUrl,vt.sourceUrl],
+  'the second publisher fills health after the first technology attempt, before the next category gap is chosen');
 });
