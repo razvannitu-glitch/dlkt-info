@@ -124,6 +124,75 @@ export function selectIndependentKnowledge(
  return Object.freeze(selected);
 }
 
+
+/** Controller-owned boundaries; ranges address the immutable visible news prefix. */
+export interface KnowledgeNewsRound {
+ readonly start:number;readonly end:number;readonly categories:readonly string[];readonly complete:boolean;
+}
+interface CategoryReadingItem {readonly key:string;readonly category:string|null}
+/** One mixed reading without moving a published slot when a page or catalogue grows.
+ * News keeps the server's sequence. Knowledge fills categories with no news in
+ * that round; the last news of a category postpones its knowledge to the next.
+ * No extra fetch, ranking estimate, source mutation or persistence is introduced. */
+export class KnowledgeReadingOrder<T extends CategoryReadingItem> {
+ private context='';
+ private entries:KnowledgeStreamItem<T>[]=[];
+ private newsKeys:string[]=[];
+ private closedRounds=0;
+ private assigned=new Set<string>();
+ private waiting:InlineKnowledge[]=[];
+ present(
+  context:string,news:readonly T[],rounds:readonly KnowledgeNewsRound[],knowledge:readonly InlineKnowledge[],
+  newsExhausted:boolean,excludedIds:ReadonlySet<string>=new Set(),
+ ):readonly KnowledgeStreamItem<T>[] {
+  if(typeof context!=='string'||context.length>4096||news.length>5000||knowledge.length>5000)throw Error('INLINE_READING_CONTEXT_INVALID');
+  const keys=new Set<string>(),ids=new Set<string>();let end=0;
+  for(const item of news){
+   if(typeof item.key!=='string'||!item.key||keys.has(item.key))throw Error('INLINE_NEWS_IDENTITY_INVALID');
+   keys.add(item.key);
+  }
+  for(const [index,round]of rounds.entries()){
+   if(!Number.isSafeInteger(round.start)||!Number.isSafeInteger(round.end)||round.start!==end||round.end<round.start||round.end>news.length
+    ||typeof round.complete!=='boolean'||index<rounds.length-1&&!round.complete)throw Error('INLINE_READING_ROUND_INVALID');
+   const categories=news.slice(round.start,round.end).map(item=>item.category??'other');
+   if(new Set(categories).size!==categories.length||categories.length!==round.categories.length||categories.some((category,at)=>category!==round.categories[at]))throw Error('INLINE_READING_ROUND_INVALID');
+   end=round.end;
+  }
+  if(end!==news.length||newsExhausted&&rounds.some(round=>!round.complete))throw Error('INLINE_READING_ROUND_INVALID');
+  for(const item of knowledge){if(ids.has(item.card.id))throw Error('INLINE_KNOWLEDGE_DUPLICATE');ids.add(item.card.id);}
+  if(context!==this.context){
+   this.context=context;this.entries=[];this.newsKeys=[];this.closedRounds=0;this.assigned.clear();this.waiting=[];
+  }
+  if(this.newsKeys.length>news.length||this.newsKeys.some((key,index)=>key!==news[index]?.key)||this.closedRounds>rounds.length)throw Error('INLINE_NEWS_PREFIX_INVALID');
+  // Newly admitted facts can join only the next unclosed round. Previous slots,
+  // including later-expired facts, retain their positions and cannot be refilled.
+  for(const item of knowledge)if(!this.assigned.has(item.card.id)){
+   if(this.assigned.size===5000)break;
+   this.assigned.add(item.card.id);this.waiting.push(item);
+  }
+  const appendFacts=(newsCategories:ReadonlySet<string>):void=>{
+   const used=new Set(newsCategories),remaining:InlineKnowledge[]=[];
+   for(const item of this.waiting){
+    if(used.has(item.card.category)){remaining.push(item);continue;}
+    used.add(item.card.category);this.entries.push({kind:'knowledge',item,afterNews:this.newsKeys.length});
+   }
+   this.waiting=remaining;
+  };
+  for(let index=this.closedRounds;index<rounds.length;index++){
+   const round=rounds[index]!;
+   for(let at=this.newsKeys.length;at<round.end;at++){
+    const item=news[at]!;this.entries.push({kind:'news',item});this.newsKeys.push(item.key);
+   }
+   if(!round.complete)break;
+   appendFacts(new Set(round.categories));this.closedRounds=index+1;
+  }
+  // With the news corpus checked exhausted, the remaining finite catalogue
+  // continues in its own category rounds. It is not dropped or recycled.
+  if(newsExhausted)while(this.waiting.length>0)appendFacts(new Set());
+  return Object.freeze(this.entries.filter(entry=>entry.kind!=='knowledge'||!excludedIds.has(entry.item.card.id)));
+ }
+}
+
 /**
  * Project an append-only news prefix with the same selected knowledge list.
  * Original news objects and their order are preserved. An exhausted catalogue
