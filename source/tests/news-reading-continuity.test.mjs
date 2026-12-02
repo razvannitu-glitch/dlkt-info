@@ -116,7 +116,7 @@ test('three originals becoming one keep the original expired source context and 
   append(...nodes){this.children.push(...nodes);}
   setAttribute(name,value){this.attributes[name]=value;}
  }
- const environment={item:first,page:receipt,language:'ro',Intl,Date:class extends Date{static now(){return NOW+2000;}},safeLink,pressReviewCitation,newsOriginalLanguage,
+ const environment={item:first,page:receipt,language:'ro',Intl,Date:class extends Date{static now(){return NOW+2000;}},safeLink,pressReviewCitation,newsOriginalLanguage,presentEditorialSource(){},
   tr:(key,params)=>t('ro',key,params),document:{createElement:tag=>new Element(tag),createTextNode:text=>({tag:'#text',textContent:text})},
   make:(tag,className,text)=>Object.assign(new Element(tag),{className,textContent:text})};
  runInNewContext(source.slice(start,end)+'\nthis.result=retainedNewsSourcesNode(item,page,language);',environment);
