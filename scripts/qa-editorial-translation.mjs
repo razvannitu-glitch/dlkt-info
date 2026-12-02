@@ -164,7 +164,9 @@ function translationGeometry(){
   const lines=[...range.getClientRects()].filter(rect=>rect.width>0&&rect.height>0),style=getComputedStyle(node),bounds=box(node);
   return {tag:node.tagName,field:node.dataset.editorialField??null,length:node.textContent.length,lines:lines.length,
    left:lines.length?Math.min(...lines.map(rect=>rect.left)):bounds.left,right:lines.length?Math.max(...lines.map(rect=>rect.right)):bounds.right,
-   element:bounds,whiteSpace:style.whiteSpace,clamp:style.webkitLineClamp,ellipsis:style.textOverflow==='ellipsis'};
+   element:bounds,display:style.display,overflowX:style.overflowX,overflowY:style.overflowY,boxOrient:style.webkitBoxOrient,
+   clientHeight:node.clientHeight,scrollHeight:node.scrollHeight,lineHeight:style.lineHeight,
+   whiteSpace:style.whiteSpace,clamp:style.webkitLineClamp,ellipsis:style.textOverflow==='ellipsis'};
  };
  const badge=root.querySelector('img'),style=getComputedStyle(dialog);
  return {width:innerWidth,height:innerHeight,documentWidth:document.documentElement.scrollWidth,
@@ -184,8 +186,8 @@ function assertTranslationGeometry(value,{width,height},label,{stress=false}={})
  assert.equal(dialog.overflowY,'auto',label+' long content retains native vertical scrolling');
  for(const item of value.text){
   assert.ok(item.left>=dialog.left-1&&item.right<=dialog.right+1,label+' keeps all text inside the dialog: '+JSON.stringify(item));
-  assert.equal(item.ellipsis,false,label+' never ellipsizes original or translated text');
-  assert.ok(['none','0','normal',''].includes(item.clamp),label+' never clamps original or translated text');
+  assert.equal(item.ellipsis,false,label+' never ellipsizes original or translated text: '+JSON.stringify(item));
+  assert.ok(['none','0','normal',''].includes(item.clamp),label+' never clamps original or translated text: '+JSON.stringify(item));
  }
  for(const control of value.controls)assert.ok(control.height>=43.5&&control.left>=dialog.left-1&&control.right<=dialog.right+1,label+' keeps readable44px button targets');
  if(value.badge){

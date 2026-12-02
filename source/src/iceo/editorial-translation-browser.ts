@@ -186,30 +186,44 @@ export function mountEditorialTranslationView(container:HTMLElement,controller:E
  document.addEventListener('dlkt:theme-changed',updateBadge);
  const load=():void=>{if(brandingReady)void controller.load();},restore=():void=>{controller.showOriginal();translate.focus({preventScroll:true});};
  translate.addEventListener('click',load);original.addEventListener('click',restore);
+ const focusTranslation=(displaced:boolean):void=>{
+  if(displaced&&!translate.disabled&&!translate.hidden)translate.focus({preventScroll:true});
+ };
  const unsubscribe=controller.subscribe(state=>{
-  currentBadge=null;result.replaceChildren();root.setAttribute('aria-busy',String(state.status==='loading'));
-  translate.disabled=!brandingReady||state.query===null||state.status==='loading'||state.reply?.status==='unavailable'&&state.reply.code==='TRANSLATION_DISABLED';
-  original.hidden=state.status!=='ready';status.textContent=!brandingReady?messages.unavailable:state.status==='loading'?messages.loading
-   :state.status==='pending'?messages.pending:state.status==='unavailable'||state.status==='expired'?messages.unavailable:'';
-  const reply=state.reply;
-  if(state.status!=='ready'||reply===null||!successfulReply(reply))return;
-  if(reply.status==='original'){status.textContent=messages.alreadyOriginal;return;}
-  if(!validEditorialTranslationBranding(options.branding)){status.textContent=messages.unavailable;return;}
-  status.textContent=reply.status==='reviewed'?messages.reviewed:messages.machine;
-  for(const field of EDITORIAL_TRANSLATION_FIELDS){
-   const text=reply.fields[field],source=reply.sourceLanguages[field];if(text===undefined||source===undefined)continue;
-   const element=document.createElement(field==='title'?'h3':'p');
-   element.textContent=text;element.setAttribute('data-editorial-field',field);element.setAttribute('translate','no');
-   element.lang=reply.outcomes[field]==='translated'?reply.query.targetLanguage+'-x-mtfrom-'+source:source;
-   element.dir=reply.outcomes[field]==='translated'?(LOCALES.find(value=>value.code===reply.query.targetLanguage)?.direction??'auto'):'auto';result.append(element);
-  }
-  const attribution=document.createElement('a'),badge=document.createElement('img'),notice=document.createElement('a');
-  attribution.href='https://translate.google.com/';attribution.rel='noopener noreferrer';
-  badge.alt='Google Translate';currentBadge=badge;updateBadge();
-  badge.addEventListener('error',()=>{if(currentBadge===badge&&controller.state.reply===reply){currentBadge=null;result.replaceChildren();status.textContent=messages.unavailable;}},{once:true});
-  attribution.append(badge);
-  notice.href=options.branding.noticeUrl;notice.textContent=messages.details;
-  result.append(attribution,document.createTextNode(' '),notice);
+  const displaced=result.contains(document.activeElement)||(state.status!=='ready'&&original.contains(document.activeElement));
+  try{
+   currentBadge=null;result.replaceChildren();root.setAttribute('aria-busy',String(state.status==='loading'));
+   translate.disabled=!brandingReady||state.query===null||state.status==='loading'||state.reply?.status==='unavailable'&&state.reply.code==='TRANSLATION_DISABLED';
+   original.hidden=state.status!=='ready';status.textContent=!brandingReady?messages.unavailable:state.status==='loading'?messages.loading
+    :state.status==='pending'?messages.pending:state.status==='unavailable'||state.status==='expired'?messages.unavailable:'';
+   const reply=state.reply;
+   if(state.status!=='ready'||reply===null||!successfulReply(reply))return;
+   if(reply.status==='original'){status.textContent=messages.alreadyOriginal;return;}
+   if(!validEditorialTranslationBranding(options.branding)){status.textContent=messages.unavailable;return;}
+   status.textContent=reply.status==='reviewed'?messages.reviewed:messages.machine;
+   for(const field of EDITORIAL_TRANSLATION_FIELDS){
+    const text=reply.fields[field],source=reply.sourceLanguages[field];if(text===undefined||source===undefined)continue;
+    const element=document.createElement(field==='title'?'h2':'p');
+    element.textContent=text;element.setAttribute('data-editorial-field',field);element.setAttribute('translate','no');
+    element.lang=reply.outcomes[field]==='translated'?reply.query.targetLanguage+'-x-mtfrom-'+source:source;
+    element.dir=reply.outcomes[field]==='translated'?(LOCALES.find(value=>value.code===reply.query.targetLanguage)?.direction??'auto'):'auto';
+    if(field==='title'){
+     const header=document.createElement('div'),heading=document.createElement('div');
+     header.className='dialog-header';heading.append(element);header.append(heading);result.append(header);
+    }else result.append(element);
+   }
+   const attribution=document.createElement('a'),badge=document.createElement('img'),notice=document.createElement('a');
+   attribution.href='https://translate.google.com/';attribution.rel='noopener noreferrer';
+   badge.alt='Google Translate';currentBadge=badge;updateBadge();
+   badge.addEventListener('error',()=>{
+    if(currentBadge!==badge||controller.state.reply!==reply)return;
+    const displaced=result.contains(document.activeElement);
+    currentBadge=null;result.replaceChildren();status.textContent=messages.unavailable;focusTranslation(displaced);
+   },{once:true});
+   attribution.append(badge);
+   notice.href=options.branding.noticeUrl;notice.textContent=messages.details;
+   result.append(attribution,document.createTextNode(' '),notice);
+  }finally{focusTranslation(displaced);}
  });
  return ()=>{unsubscribe();document.removeEventListener('dlkt:theme-changed',updateBadge);currentBadge=null;translate.removeEventListener('click',load);original.removeEventListener('click',restore);root.remove();};
 }

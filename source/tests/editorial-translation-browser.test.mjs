@@ -113,11 +113,15 @@ class ElementFixture {
  getAttribute(name){return this.attributes[name]??null;}
  set src(value){this.attributes.src=value;this.srcAssignments=(this.srcAssignments??0)+1;}
  get src(){return this.attributes.src??'';}
- focus(){this.ownerDocument.activeElement=this;}
+ focus(options){this.focusCalls=(this.focusCalls??0)+1;this.focusOptions=options;this.ownerDocument.activeElement=this;}
+ contains(node){return node!==null&&(this===node||this.children.some(child=>child.contains(node)));}
  addEventListener(name,listener){this.events.set(name,listener);}
  removeEventListener(name,listener){if(this.events.get(name)===listener)this.events.delete(name);}
  append(...values){for(const value of values){value.parent=this;this.children.push(value);}}
- replaceChildren(...values){this.text='';this.children=[];this.append(...values);}
+ replaceChildren(...values){
+  for(const child of this.children){if(child.contains(this.ownerDocument.activeElement))this.ownerDocument.activeElement=null;child.parent=null;}
+  this.text='';this.children=[];this.append(...values);
+ }
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(value=>value!==this);}
 }
 const documentFixture=(theme='prism')=>{
@@ -145,7 +149,8 @@ test('localized DOM projection preserves original nodes, sets field-specific mac
  const dispose=mountEditorialTranslationView(container,controller,{locale:'ar',branding});
  const section=container.children[0];assert.equal(section.lang,'ar');assert.equal(section.dir,'rtl');
  await controller.load();
- const result=section.children[1],title=result.children[0],summary=result.children[1];
+ const result=section.children[1],header=result.children[0],title=header.children[0].children[0],summary=result.children[1];
+ assert.equal(header.className,'dialog-header');assert.equal(header.children[0].tagName,'div');assert.equal(title.tagName,'h2');assert.equal(summary.tagName,'p');
  assert.equal(title.textContent,reply.fields.title);assert.equal(title.lang,'ar-x-mtfrom-en');assert.equal(title.dir,'rtl');
  assert.equal(summary.lang,'ar-x-mtfrom-zh-Hant');assert.equal(summary.attributes.translate,'no');
  assert.equal(result.children[2].href,'https://translate.google.com/');assert.equal(result.children[2].children[0].src,branding.badgeUrl);
@@ -229,4 +234,50 @@ test('invalid content type cancels an unread response stream and aborts the requ
  controller.setContext(context(item));await controller.load();
  assert.equal(controller.state.status,'unavailable');assert.equal(controller.state.reply.code,'TRANSLATION_OUTPUT_REJECTED');
  assert.equal(cancelled,true);assert.equal(signal.aborted,true);controller.dispose();
+});
+
+async function focusViewFixture(t){
+ const item=await fixture(),document=documentFixture(),container=document.createElement('div'),clock=timers();let now=NOW,calls=0;
+ const controller=createEditorialTranslationController({enabled:true,now:()=>now,schedule:clock.schedule,fetcher:async()=>{calls++;return response(success(item.query));}});
+ controller.setContext(context(item));const dispose=mountEditorialTranslationView(container,controller,{locale:'ro',branding});
+ t.after(()=>{dispose();controller.dispose();});await controller.load();
+ const section=container.children[0],result=section.children[1],translate=section.children[2].children[0],original=section.children[2].children[1];
+ const attribution=result.children.find(node=>node.tagName==='a'),notice=result.children.filter(node=>node.tagName==='a').at(-1),outside=document.createElement('button');
+ container.append(outside);
+ return {item,document,controller,result,translate,original,notice,outside,badge:attribution.children[0],get calls(){return calls;},
+  expire(){now+=60000;clock.run(60000);}};
+}
+
+test('expiry and context invalidation restore only focus displaced by removed results or a hidden original action',async t=>{
+ for(const transition of ['expiry','invalidation'])for(const focused of ['notice','original','outside']){
+  const view=await focusViewFixture(t);view[focused].focus();
+  if(transition==='expiry')view.expire();
+  else view.controller.setContext({...context(view.item),query:{...view.item.query,epoch:'2'}});
+  assert.equal(view.result.children.length,0);assert.equal(view.original.hidden,true);assert.equal(view.translate.disabled,false);
+  assert.equal(view.document.activeElement,focused==='outside'?view.outside:view.translate,transition+': '+focused);
+  assert.equal(view.translate.focusCalls??0,focused==='outside'?0:1);
+  if(focused!=='outside')assert.deepEqual(view.translate.focusOptions,{preventScroll:true});
+  assert.equal(view.calls,1,'focus recovery must not trigger another request');
+ }
+});
+
+test('clearing the reading context does not move focus into its disabled translation action',async t=>{
+ for(const focused of ['notice','original']){
+  const view=await focusViewFixture(t);view[focused].focus();view.controller.setContext(null);
+  assert.equal(view.result.children.length,0);assert.equal(view.original.hidden,true);assert.equal(view.translate.disabled,true);
+  assert.equal(view.translate.focusCalls??0,0);assert.notEqual(view.document.activeElement,view.translate);assert.equal(view.calls,1);
+ }
+});
+
+test('badge failure recovers removed-link focus while preserving unrelated controls and theme-only behavior',async t=>{
+ for(const focused of ['notice','original','outside']){
+  const view=await focusViewFixture(t);view[focused].focus();const assignments=view.badge.srcAssignments;
+  view.badge.events.get('error')();
+  assert.equal(view.result.children.length,0);assert.equal(view.original.hidden,false);assert.equal(view.translate.disabled,false);
+  assert.equal(view.document.activeElement,focused==='notice'?view.translate:view[focused]);
+  assert.equal(view.translate.focusCalls??0,focused==='notice'?1:0);
+  changeTheme(view.document,'night');
+  assert.equal(view.badge.srcAssignments,assignments);assert.equal(view.result.children.length,0);assert.equal(view.calls,1);
+  assert.equal(view.document.activeElement,focused==='notice'?view.translate:view[focused]);
+ }
 });

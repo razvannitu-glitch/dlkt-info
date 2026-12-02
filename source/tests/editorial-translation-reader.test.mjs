@@ -128,6 +128,9 @@ test('one delegated reader translates the clicked original and keeps every sourc
  assert.deepEqual(h.calls[0].query,{id:a.card.id,revision:a.card.contentHash,cityId:null,epoch:'15',targetLanguage:'ro'});
  const dialog=h.document.body.querySelector('dialog');assert.ok(dialog.open);assert.equal(h.document.body.querySelectorAll('dialog').length,1);
  assert.equal(dialog.className,'focus-dialog');assert.ok(dialog.querySelector('.dialog-header').contains(dialog.querySelector('h2')));
+ const projection=dialog.querySelector('[data-editorial-translation]');assert.ok(projection);
+ assert.equal(projection.closest('.card-content'),null,'full reading never inherits compact-card headline clamps');
+ assert.ok(projection.closest('.glance-detail-body'),'full reading retains the existing detail paragraph typography');
  assert.ok(dialog.querySelectorAll('button').every(button=>button.className.split(/\s+/u).includes('text-button')));
  assert.equal(dialog.querySelector('h2').textContent,a.card.title);assert.equal(first.querySelector('h3'),title);assert.equal(first.querySelector('a'),link);
  assert.equal(title.textContent,a.card.title);assert.equal(link.href,a.card.sourceUrl);
