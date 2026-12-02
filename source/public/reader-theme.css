@@ -552,7 +552,7 @@ html:has(#reader-primary-nav){scroll-padding-block-end:calc(var(--reader-nav-spa
  .site-header #reader-primary-nav{position:fixed;inset-inline:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;gap:0;width:100%;min-height:var(--reader-nav-height);box-sizing:border-box;margin:0;padding:6px max(6px,env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));border-top:1px solid var(--reader-hairline);background:var(--reader-story-paper);box-shadow:0 -4px 24px #142D440C}
  .site-header #reader-primary-nav .text-button{flex-direction:column;gap:4px;width:100%;min-height:56px;padding:7px 8px;border-radius:12px;font-size:11px;line-height:1.25;letter-spacing:0}
  .site-header #reader-primary-nav svg{width:21px;height:21px;flex-basis:21px}
- #today-glance .glance-shell{padding:8px var(--reader-gutter) 12px}
+ #today-glance .glance-shell{padding:4px var(--reader-gutter)}
  #today-glance .glance-heading{grid-template-columns:minmax(0,1fr);grid-template-areas:'city' 'date' 'utilities';align-items:start;gap:0}
  #today-glance .glance-location{width:100%}
  #today-glance #glance-city{width:100%;min-height:44px;justify-content:flex-start;align-items:center;gap:9px;padding:4px 0}
@@ -560,12 +560,12 @@ html:has(#reader-primary-nav){scroll-padding-block-end:calc(var(--reader-nav-spa
  #today-glance #glance-city-label{font-size:15px;line-height:1.35;letter-spacing:-.02em}
  #today-glance .glance-zone{margin:0;font-size:12px;line-height:1.4;color:var(--reader-quiet-ink)}
  #today-glance .glance-calendar time{font-size:12px;line-height:1.5;overflow-wrap:normal}
- #today-glance .glance-utilities{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5em),1fr));align-items:stretch;gap:10px;margin-top:8px}
+ #today-glance .glance-utilities{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5em),1fr));align-items:stretch;gap:10px;margin-top:4px}
  #today-glance .glance-utilities:has(>button[hidden]){grid-template-columns:minmax(0,1fr)}
- #today-glance .glance-utilities .text-button{box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:3px;width:100%;min-height:72px;margin:0;padding:8px;border:1px solid var(--reader-hairline);border-radius:12px;background:var(--reader-surface);text-align:start;font-size:13px;font-weight:600;line-height:1.4}
- #today-glance :is(.glance-weather-label,.glance-forex-label){display:block;font-size:11px;font-weight:500;line-height:1.4;color:var(--reader-quiet-ink)}
- #today-glance .glance-utility-value{display:block;max-width:100%;font-size:13px;font-weight:700;line-height:1.45}
- #today-glance .glance-utility-meta{display:block;max-width:100%;margin-top:auto;padding-top:2px;font-size:10px;font-weight:400;line-height:1.45;color:var(--reader-quiet-ink);overflow-wrap:anywhere}
+ #today-glance .glance-utilities .text-button{box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) fit-content(45%);grid-template-areas:'label meta' 'value value';align-items:start;align-content:center;gap:2px 6px;width:100%;min-height:48px;height:auto;max-height:none;margin:0;padding:4px 6px;border:1px solid var(--reader-hairline);border-radius:12px;background:var(--reader-surface);text-align:start;font-size:13px;font-weight:600;line-height:1.4}
+ #today-glance :is(.glance-weather-label,.glance-forex-label){grid-area:label;display:block;min-width:0;font-size:11px;font-weight:500;line-height:1.4;white-space:normal;overflow-wrap:anywhere;color:var(--reader-quiet-ink)}
+ #today-glance .glance-utility-value{grid-area:value;display:block;min-width:0;max-width:100%;font-size:13px;font-weight:700;line-height:1.45}
+ #today-glance .glance-utility-meta{grid-area:meta;display:block;min-width:0;max-width:100%;margin-top:0;padding-top:0;align-self:start;justify-self:end;text-align:end;font-size:10px;font-weight:400;line-height:1.45;white-space:normal;color:var(--reader-quiet-ink);overflow-wrap:anywhere}
  #today-glance .glance-utilities .text-button:is(:focus-visible,:hover) :is(.glance-weather-label,.glance-forex-label,.glance-utility-meta){color:inherit}
  body[data-entry-view=start] .reader-shell{padding-top:14px}
  #discovery .discovery-heading h1{font-size:27px}

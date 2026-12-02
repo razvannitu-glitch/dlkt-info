@@ -111,3 +111,20 @@ fixtures reject missing cancellation evidence, borrowing another story's progres
 reversed attempt order, replay after playback and more than two attempts. These
 fixtures are not browser evidence. The new source and full native journey require
 fresh canonical verification before release.
+
+## Measured mobile density correction
+
+Generation 46970023092 passed 3,124 tests and reported zero dependency
+vulnerabilities. Native run 46970738736 then passed the full card-motion journey
+at 390 and 1440px, including native touch/focus, locale/theme replacement and
+reduced-motion checks. The main 320px geometry gate subsequently failed:
+first useful card top 399.625px exceeded the unchanged 360px limit; the Glance
+strip measured 165.734375px. City/country/date were complete, every measured
+control met the 44px target and forecast temperature units remained on one line.
+
+The follow-up changes only six mobile Glance rules. Utility captions and source
+metadata share the first row; values retain the entire second row. The minimum
+control height is 48px, with automatic growth and wrapping for longer text.
+Outer vertical padding and the utility gap are reduced. Fonts, city/date rules,
+desktop, the 174/64px strip ceilings and the 360px first-card gate are unchanged.
+Actual geometry must be measured again; the expected improvement is not a pass.
