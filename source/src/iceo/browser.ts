@@ -10,7 +10,8 @@ import {LiveEdition,editionCardSignature,editionStorySignature,editionUpdateLabe
 import {publicEditionState} from './home-edition.js';
 import {observeNewsStream,NEWS_PAGE_SIZE,type NewsStreamFilter} from './news-stream.js';
 import {NewsContinuation,continuationItems,type NewsContinuationItem} from './news-continuation.js';
-import {newsStorySourcesNode,newsReadingUpdatesNode,syncNewsReadingUpdates} from './news-story-browser.js';
+import {newsStorySourcesNode,newsReadingUpdatesNode,syncNewsReadingUpdates,type NewsStorySourcePresentation} from './news-story-browser.js';
+import {createEditorialTranslationReader,EDITORIAL_TRANSLATION_READER_ENABLED} from './editorial-translation-reader.js';
 import {countryEditionProfile} from './country-editions.js';
 import {commercialCardNode} from './commercial-browser.js';
 import {NEWS_CATEGORIES,newsCategoryLabel,isNewsCategoryId} from './news-taxonomy.js';
@@ -102,6 +103,9 @@ let independentKnowledgeSelection:readonly InlineKnowledge[]=[];
 let stopKnowledgeObserver:()=>void=()=>{};
 let lastLocalLanguageRefresh=0;
 const currentCardByNode=new WeakMap<HTMLElement,EvidenceCard>();
+const editorialTranslations=createEditorialTranslationReader({host:document.body,locale:getLocale(),enabled:EDITORIAL_TRANSLATION_READER_ENABLED,
+ branding:{badgeUrl:'/google-translate-attribution.png',nightBadgeUrl:'/google-translate-attribution-night.png',noticeUrl:'/translation-notice.html'}});
+const presentEditorialSource:NewsStorySourcePresentation=(node,source,edition)=>editorialTranslations.register(node,source,edition.epoch);
 function schedulePublicRefresh():void {
   clearTimeout(publicRefreshTimer);
   if(document.visibilityState!=='visible')return;
@@ -392,7 +396,7 @@ async function shareSource(card:EvidenceCard,button:HTMLButtonElement,fallback:H
     announcement.textContent='Copy the original source link from the selected field.';
   }
 }
-function cardNode(view:ReadingCard,index:number,total:number,saved?:SavedCard,automaticInsights=true,followPresentation:FollowPresentation='category',publicationTimeZone='UTC',showOriginalLanguage=false):HTMLElement{
+function cardNode(view:ReadingCard,index:number,total:number,saved?:SavedCard,automaticInsights=true,followPresentation:FollowPresentation='category',publicationTimeZone='UTC',showOriginalLanguage=false,editionEpoch:string|null=null):HTMLElement{
   const fragment=template.content.cloneNode(true) as DocumentFragment;
   const node=fragment.querySelector<HTMLElement>('article');if(!node)throw new Error('READER_TEMPLATE_INVALID');
   node.classList.add('editorial-card');
@@ -475,7 +479,7 @@ function cardNode(view:ReadingCard,index:number,total:number,saved?:SavedCard,au
       const credits=cardCreditsNode(item);if(credits)row.append(credits);
       const saveRelated=make('button','text-button',tr('saveCard'));saveRelated.type='button';saveRelated.dataset.saveCard=item.id;
       saveRelated.addEventListener('click',()=>{const exists=deviceState.cards.some(entry=>entry.id===item.id);void writeDevice(()=>exists?device.remove(item.id):device.save(currentCardByNode.get(row)??item),exists?'Card removed from this browser.':'Card saved in this browser only.');});
-      row.append(saveRelated);list?.append(row);
+      row.append(saveRelated);editorialTranslations.register(row,{kind:'global',card:item},editionEpoch);list?.append(row);
     }
   }
   const button=node.querySelector<HTMLButtonElement>('.share-source'),fallback=node.querySelector<HTMLInputElement>('.share-fallback');
@@ -505,6 +509,7 @@ function cardNode(view:ReadingCard,index:number,total:number,saved?:SavedCard,au
     // Reviewed photograph credits and licence links remain beside their image.
     if(photograph.querySelector('img[data-article-photo]'))photograph.querySelector('.card-photo-caption')?.remove();
   }
+  editorialTranslations.register(node,{kind:'global',card},editionEpoch);
   return node;
 }
 function render():void {
@@ -565,6 +570,7 @@ function reconcileDiscovery(target:HTMLElement,next:HTMLElement):void {
     const same=node.dataset.liveSignature!==undefined?existing.dataset.liveSignature===node.dataset.liveSignature:existing.textContent===node.textContent&&existing.dataset.weatherRevision===node.dataset.weatherRevision;
     if(!same)return node;
     syncNewsReadingUpdates(existing,node);
+    editorialTranslations.retain(existing,node);
     existing.className=node.className;
     if(node.dataset.editionPart)existing.dataset.editionPart=node.dataset.editionPart;else delete existing.dataset.editionPart;
     const freshCard=currentCardByNode.get(node);if(freshCard)currentCardByNode.set(existing,freshCard);
@@ -601,7 +607,7 @@ function retainedNewsSourcesNode(item:NewsPageItem,page:NewsPage,language:string
     link.dir='auto';link.lang=newsOriginalLanguage(source)??'';link.setAttribute('translate','no');
     row.append(meta,link);
     if(citation){const original=make('a','text-button',tr('openSource'));original.href=url;original.target='_blank';original.rel='noopener noreferrer';row.append(original);}
-    list.append(row);
+    presentEditorialSource(row,source,page);list.append(row);
   }
   const note=make('p','news-story-sources-status',tr('homeRetainedLinksExpired'));
   details.append(summary,list,note);return details;
@@ -610,13 +616,14 @@ function renderDiscovery():void {
   clearTimeout(discoveryExpiry);stopNewsObserver();stopKnowledgeObserver();
   worldExplorer?.update();
   const interactionKey=JSON.stringify([getLocale(),newsSourceScope,newsFilter,newsPeriod,contextualCity?.id??null,document.body.dataset.entryView,document.body.dataset.worldExplore??null]);
+  editorialTranslations.setLocale(getLocale());editorialTranslations.setContext(interactionKey);if(restartNewsEdition)editorialTranslations.reset();
   if(interactionKey!==newsInteractionKey||restartNewsEdition){newsInteractionKey=interactionKey;newsInteractionRevision++;}
   renderReturnBrief();
   const section=required<HTMLElement>('#discovery'),target=required<HTMLElement>('#discovery-cards'),host=document.createElement('div'),note=required<HTMLElement>('#discovery-status'),button=required<HTMLButtonElement>('#discovery-refresh');
   const support=required<HTMLElement>('#home-local-cards'),supportHost=document.createElement('div'),extras=required<HTMLElement>('#home-local-extras'),extrasHost=document.createElement('div'),controls=required<HTMLElement>('#home-more-controls'),toolbar=required<HTMLElement>('#home-news-toolbar');
   button.disabled=loading;
   target.setAttribute('aria-busy',String(loading||newsContinuation.view().loading));
-  if(document.body.dataset.entryView!=='start'){section.dataset.loading='hidden';renderDiscoveryLoading(discoveryLoadingElements,'hidden',tr);newsMasonry?.disconnect();newsMasonry=null;target.replaceChildren();support.replaceChildren();extras.replaceChildren();controls.replaceChildren();toolbar.hidden=true;pruneInsights();return;}
+  if(document.body.dataset.entryView!=='start'){section.dataset.loading='hidden';renderDiscoveryLoading(discoveryLoadingElements,'hidden',tr);newsMasonry?.disconnect();newsMasonry=null;target.replaceChildren();support.replaceChildren();extras.replaceChildren();controls.replaceChildren();toolbar.hidden=true;pruneInsights();editorialTranslations.afterRender();return;}
   // At the top, late local data must not move the reader to a previously visible card.
   // Preserve a visible reading anchor only when the viewport is already scrolled.
   const anchors=window.scrollY>1?[...target.querySelectorAll<HTMLElement>('article')].flatMap(node=>{const rect=node.getBoundingClientRect();return rect.top<innerHeight&&rect.bottom>0?[{node,top:rect.top}]:[];}):[];
@@ -758,11 +765,12 @@ function renderDiscovery():void {
     if(server.retainedCount>0&&index===server.retainedCount)host.append(make('p','discovery-section-label',tr('homeUnseenUpdatedStories')));
     let node:HTMLElement;
     if(item.kind==='global'){
-      node=cardNode(item.view,index,readingTotal,undefined,false,'related',originalPage?.day?.timeZone??contextualCity?.timezone??'UTC',newsSourceScope==='all');node.dataset.liveSignature=JSON.stringify([language,newsSourceScope,editionCardSignature(item.view.card),editionStorySignature(item.view)]);
+      node=cardNode(item.view,index,readingTotal,undefined,false,'related',originalPage?.day?.timeZone??contextualCity?.timezone??'UTC',newsSourceScope==='all',originalPage?.epoch??null);node.dataset.liveSignature=JSON.stringify([language,newsSourceScope,editionCardSignature(item.view.card),editionStorySignature(item.view)]);
     }else{
       if(!contextualCity)continue;
       node=localCardNode(item.card,contextualCity,now);node.dataset.homeLocalId=item.card.id;node.dataset.cityId=contextualCity.id;
       node.dataset.liveSignature=JSON.stringify([language,newsSourceScope,item.card]);
+      editorialTranslations.register(node,{kind:'local',card:item.card},originalPage?.epoch??null);
       const originalLanguage=originalItem?newsOriginalLanguage(originalItem):null;
       const title=node.querySelector<HTMLElement>('h3');if(title){title.lang=originalLanguage??'';title.dir='auto';title.setAttribute('translate','no');}
       if(newsSourceScope==='all'){const sourceLanguageNote=make('p','card-date',originalLanguage?languageLabel(originalLanguage):tr('homeUnknownSourceLanguage'));sourceLanguageNote.dataset.originalLanguage=originalLanguage??'unknown';title?.after(sourceLanguageNote);}
@@ -772,10 +780,10 @@ function renderDiscovery():void {
     if(originalItem?.story&&originalPage){
       node.dataset.storyKey=originalItem.story.key;
       node.dataset.liveSignature=JSON.stringify([node.dataset.liveSignature,originalItem.story,originalPage.epoch,originalPage.revision,originalPage.startedAt]);
-      const sources=newsStorySourcesNode(originalItem,originalPage,language,contextualCity??undefined)??retainedNewsSourcesNode(originalItem,originalPage,language);
+      const sources=newsStorySourcesNode(originalItem,originalPage,language,contextualCity??undefined,presentEditorialSource)??retainedNewsSourcesNode(originalItem,originalPage,language);
       if(sources){node.querySelector('.related')?.remove();const evidence=node.querySelector('.evidence');if(evidence)evidence.before(sources);else node.append(sources);}
     }
-    const updates=newsReadingUpdatesNode(newsContinuation.updatesFor(item.key),language,contextualCity??undefined,newsContinuation.currentSourcesFor(item.key));
+    const updates=newsReadingUpdatesNode(newsContinuation.updatesFor(item.key),language,contextualCity??undefined,newsContinuation.currentSourcesFor(item.key),presentEditorialSource);
     if(updates){const evidence=node.querySelector(':scope > .evidence');if(evidence)evidence.before(updates);else node.append(updates);}
     node.dataset.editionPart='stream';node.dataset.newsStreamKey=item.key;node.dataset.newsCategory=item.category??'other';visibleTailCategory=item.category??'other';
     const label=node.querySelector('.card-topic');if(label)label.textContent=item.category?newsCategoryLabel(item.category,language):tr('otherTopics');
@@ -846,7 +854,7 @@ function renderDiscovery():void {
     details.append(make('p','privacy-note','City-level coverage only; your address and neighbourhood are not known. Only connected sources are included.'));
     extrasHost.append(details);
   }
-  reconcileDiscovery(target,host);reconcileDiscovery(support,supportHost);reconcileDiscovery(extras,extrasHost);pruneInsights();
+  reconcileDiscovery(target,host);reconcileDiscovery(support,supportHost);reconcileDiscovery(extras,extrasHost);pruneInsights();editorialTranslations.afterRender();
   if(newsMasonry===null)newsMasonry=new NewsMasonry(target);newsMasonry.update();
   const sentinel=controls.querySelector<HTMLElement>('#home-more-button');
   if(sentinel&&!server.loading&&(server.error===null||server.error==='expired')&&!server.manualContinuation&&!server.limitReached&&server.canContinue&&server.page?.nextCursor)stopNewsObserver=observeNewsStream(sentinel,()=>{void showNewsPage(false);});
@@ -988,9 +996,9 @@ required<HTMLInputElement>('#comparison-saved-only').addEventListener('change',(
 required<HTMLButtonElement>('#discovery-refresh').addEventListener('click',refreshNewsEdition);
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='visible'){renderDiscovery();if(savedView)savedCards();if(Date.now()-lastPublicCheckAttempt>=PUBLIC_REFRESH_MS)void load(true);else schedulePublicRefresh();}
-  else{clearTimeout(discoveryExpiry);clearTimeout(publicRefreshTimer);clearTimeout(savedUpdateExpiry);}
+  else{editorialTranslations.reset();clearTimeout(discoveryExpiry);clearTimeout(publicRefreshTimer);clearTimeout(savedUpdateExpiry);}
 });
-window.addEventListener('pagehide',()=>{stopNewsObserver();stopKnowledgeObserver();newsMasonry?.disconnect();newsMasonry=null;});
+window.addEventListener('pagehide',()=>{editorialTranslations.reset();stopNewsObserver();stopKnowledgeObserver();newsMasonry?.disconnect();newsMasonry=null;});
 window.addEventListener('pageshow',()=>{renderDiscovery();schedulePublicRefresh();});
 document.addEventListener('dlkt:entry-view',event=>{
   if(!(event instanceof CustomEvent)||!object(event.detail))return;
@@ -1060,7 +1068,7 @@ setupLanguage();
 worldExplorer=setupExplore({snapshot:()=>snapshot,loading:()=>loading,failed:()=>lastLoadFailed,
  card:(view,index,total)=>cardNode(view,index,total,undefined,false),reconcile:reconcileDiscovery,
  refresh:()=>{void load();},saved:memoryControls});
-document.addEventListener('dlkt:language-changed',()=>{applyInterfaceLanguage();render();});
+document.addEventListener('dlkt:language-changed',()=>{editorialTranslations.setLocale(getLocale());applyInterfaceLanguage();render();});
 const organizationPreview=openOrganizationFocus();
 window.addEventListener('hashchange',openOrganizationFocus);
 // Public cards do not wait for browser storage, location or a saved-profile restoration.
