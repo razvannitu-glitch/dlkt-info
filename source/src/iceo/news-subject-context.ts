@@ -82,6 +82,8 @@ const LEGAL_EVENT=/\b(?:charged with|convicted|sentenced|class action lawsuit|la
  * instrument; a biography or an insured hazard does not establish a second event. */
 type Relation=Readonly<{category:NewsCategoryId;rule:string;pattern:RegExp}>;
 const RELATIONS:readonly Relation[]=[
+ {category:'02000000',rule:'custody-release-decision',
+  pattern:/\b(?:approv(?:e[sd]?|ing)|grant(?:s|ed|ing)?|deny|denies|denied|denying|refus(?:e[sd]?|ing)|reject(?:s|ed|ing)?)\s+(?:for\s+)?(?:(?:conditional|early|temporary)\s+){0,2}(?:(?:jail|prison)\s+release|release\s+from\s+(?:jail|prison))\b/u},
  {category:'09000000',rule:'employment-announcement-ro',
   pattern:/\b(?:anunta|ofera|publica)\s+(?:(?:noi|noile|mai multe)\s+)?(?:posturi vacante|locuri de munca)\b/u},
  {category:'09000000',rule:'employment-application',
@@ -135,7 +137,10 @@ function scopedPrefix(text:string,index:number):string {
 }
 /** Only representation attached to this predicate can demote its subject. */
 function creativeRepresentation(prefix:string,suffix:string):boolean {
- return FICTION.test(prefix)&&/\b(?:films?|movies?|cinema|novels?|regizor\w*|film\w*|serial\w*)\b/u.test(prefix)
+ // An explicitly fictional actor immediately attached to the predicate is representation.
+ // A real later actor in the same story must still supply its own development.
+ const fictionalActor=/\b(?:fictional (?:character|prisoner|defendant)|personaj(?:ul)? fictiv)\s+(?:(?:is|was|has been|had been|este|a fost)\s+)?$/u.test(prefix);
+ return fictionalActor||FICTION.test(prefix)&&/\b(?:films?|movies?|cinema|novels?|regizor\w*|film\w*|serial\w*)\b/u.test(prefix)
   ||/^\s+(?:simulation|scene|in (?:a|the) (?:film|movie))\b/u.test(suffix)
   ||/^\s+(?:(?:is|was|were|are|has been|had been|being|este|a fost)\s+)?(?:simulated|recreated|depicted|portrayed|simulat\w*|reconstituit\w*)\b/u.test(suffix);
 }
