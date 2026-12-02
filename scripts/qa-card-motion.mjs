@@ -56,7 +56,7 @@ function installMotionProbe(){
 function cardMotionPageState(){
  const nodes=[...document.querySelectorAll('#discovery-cards > article[data-news-stream-key]:not([data-knowledge-id])')];
  return{language:document.documentElement.lang,theme:document.documentElement.dataset.readerTheme,
-  busy:document.querySelector('#discovery-cards')?.getAttribute('aria-busy'),count:nodes.length,scrollY,
+  busy:document.querySelector('#discovery-cards')?.getAttribute('aria-busy'),selection:document.querySelector('#discovery-cards')?.dataset.newsSelection,count:nodes.length,scrollY,
   nodes:nodes.map(card=>{const box=card.getBoundingClientRect();return{key:card.dataset.newsStreamKey,state:card.dataset.readerCardMotion??null,
    top:box.top,bottom:box.bottom,width:box.width,height:box.height,connected:card.isConnected,opacity:getComputedStyle(card).opacity,transform:getComputedStyle(card).transform};})};
 }
@@ -106,7 +106,9 @@ export async function verifyCardMotion({openIsolated,origin,fixture,evaluate,loa
  assert.equal(new URL(origin).hostname,'127.0.0.1');
  const formats=[{width:390,height:844,mobile:true},{width:1440,height:900,mobile:false}],observations=[];
  const selectorFor=key=>'#discovery-cards > article[data-news-stream-key='+JSON.stringify(key)+']';
- await fixture.owned.activate(20);fixture.owned.setMode('negative');fixture.loading.set('ready');
+ await fixture.owned.activate(20,{motion:true});fixture.owned.setMode('negative');fixture.loading.set('ready');
+ const explicitCategory='13000000';
+ const selected=await fixture.owned.browse(explicitCategory);assert.equal(selected.count,20,'the actual service exposes twenty distinct synthetic Science originals for explicit browsing');
  try{
   for(const format of formats){
    const isolated=await openIsolated(),{call}=isolated;let preload=null;
@@ -134,10 +136,22 @@ export async function verifyCardMotion({openIsolated,origin,fixture,evaluate,loa
     let state=null;
     for(let attempt=0;attempt<80;attempt++){
      state=await read();
-     if(state.count===20&&state.busy==='false'&&state.language===language&&state.nodes.every(node=>node.state!==null))return state;
+     if(state.count===20&&state.selection==='browse'&&state.busy==='false'&&state.language===language&&state.nodes.every(node=>node.state!==null))return state;
      await pause(50);
     }
     throw Error('DLKT_CARD_MOTION_READER_TIMEOUT_'+JSON.stringify(state));
+   }
+   async function selectScience(language='ro'){
+    let state=null;
+    for(let attempt=0;attempt<80;attempt++){
+     state=await read();if(state.count===1&&state.selection==='nf'&&state.busy==='false'&&state.language===language)break;
+     if(attempt===79)throw Error('DLKT_CARD_MOTION_INITIAL_NF_TIMEOUT_'+JSON.stringify(state));await pause(50);
+    }
+    await focusSelector(call,'#home-news-category');
+    await evaluate(call,'(()=>{const picker=document.getElementById("home-news-category");picker.value='+JSON.stringify(explicitCategory)+';picker.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
+    // Keep the original bounded preload capture: the initial NF card is a real
+    // first entry and must remain observed when category browsing retains it.
+    await focusSelector(call,'#home-news-apply');await keyboard(call,'Enter');
    }
    async function unseen(){
     const state=await read(),target=state.nodes.find(node=>node.state==='pending'&&node.top>format.height+24);
@@ -173,7 +187,7 @@ export async function verifyCardMotion({openIsolated,origin,fixture,evaluate,loa
     await call('Emulation.setTouchEmulationEnabled',{enabled:format.mobile,maxTouchPoints:1});
     await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
     const script=await call('Page.addScriptToEvaluateOnNewDocument',{source:'('+installMotionProbe.toString()+')()'});preload=script.identifier;
-    await call('Page.navigate',{url:origin+'/?lang=ro'});await loaded(call);await waitReader();await pause(320);
+    await call('Page.navigate',{url:origin+'/?lang=ro'});await loaded(call);await selectScience();await waitReader();await pause(320);
     const initial=await finish(),definition=assertFiniteProgress(initial,format);
     assert.equal(initial.activeEffects,0,'finite initial effects finish without a retained animation loop');
     const original=await read();
@@ -244,7 +258,7 @@ export async function verifyCardMotion({openIsolated,origin,fixture,evaluate,loa
      if(reloaded)break;await pause(50);
     }
     assert.equal(reloaded,true,'reduced-motion acceptance observes the new reload document');
-    await waitReader('en');await pause(320);
+    await selectScience('en');await waitReader('en');await pause(320);
     const reducedInitial=await finish();
     assert.equal(reducedInitial.media.reduced,true);assert.equal(reducedInitial.records.length,0);assert.equal(reducedInitial.activeEffects,0);
     const reducedTarget=await unseen();await start('reduced-motion-entry');
@@ -278,7 +292,7 @@ export async function verifyCardMotion({openIsolated,origin,fixture,evaluate,loa
   }
   assert.deepEqual(observations[0].definition.keyframes,observations[1].definition.keyframes,'mobile and desktop run the same actual keyframes');
   assert.equal(observations[0].definition.duration,observations[1].definition.duration);
-  const result={status:'CARD_MOTION_BROWSER_PASS',scope:'unchanged compiled reader and real rendered articles over the existing controlled loopback news service; native Chromium, not Safari',observations};
+  const result={status:'CARD_MOTION_BROWSER_PASS',scope:'unchanged compiled reader and twenty clearly synthetic Science records admitted by the real corpus service, selected through the actual category dialog; native Chromium, not Safari',observations};
   writeFileSync(join(outputDir,'card-motion-report.json'),JSON.stringify(result,null,2)+'\n',{mode:0o600});
   console.log('DLKT_CARD_MOTION_QA '+JSON.stringify(result));return result;
  }finally{fixture.owned.reset();fixture.loading.set('ready');}

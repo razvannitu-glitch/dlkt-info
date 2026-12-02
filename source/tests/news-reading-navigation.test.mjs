@@ -66,11 +66,14 @@ test('returning to the same News context still invalidates a request begun befor
  const renderStart=reader.indexOf('function renderDiscovery()');
  const begin=reader.indexOf('const interactionKey =',renderStart),finish=reader.indexOf('renderReturnBrief();',begin);
  assert.ok(renderStart>=0&&begin>renderStart&&finish>begin,'execute the actual compiled context revision guard');
- const contextGuard=reader.slice(begin,finish);
+ const selectionStart=reader.indexOf('const newsSelection =',renderStart),selectionEnd=reader.indexOf('\n',selectionStart);
+ assert.ok(selectionStart>renderStart&&selectionEnd<begin,'execute the real local selection declaration with the guard');
+ const contextGuard=reader.slice(selectionStart,selectionEnd)+'\n'+reader.slice(begin,finish);
  for(const [name,leave,returnToNews] of [
   ['Explore',h=>{h.context.document.body.dataset.worldExplore='active';},h=>{delete h.context.document.body.dataset.worldExplore;}],
   ['period',h=>{h.context.newsPeriod='recent';},h=>{h.context.newsPeriod='today';}],
   ['source scope',h=>{h.context.newsSourceScope='edition';},h=>{h.context.newsSourceScope='all';}],
+  ['category and NF selection',h=>{h.context.newsFilter='15000000';},h=>{h.context.newsFilter='all';}],
  ]){
   const h=harness();h.context.language='it';
   const update=vm.runInNewContext('(function(){'+contextGuard+'})',h.context);

@@ -116,12 +116,12 @@ test('the signed cursor binds national context and old cursor versions expire wi
  const london=city('London','GB'),turin=city('Torino','IT'),edition=epoch(Array.from({length:45},(_,i)=>article(i+1)));
  const service=new NewsPageService(new CorpusMemoryStore([edition]),KEY,()=>NOW+1000),page=await service.read(request('en',london.id));
  const [encoded]=page.nextCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));
- assert.equal(payload.orderVersion,'dlkt-nf-v1-global-category-rounds-20261202-r17');
- assert.equal(payload.version,'news-cursor-6');assert.equal(payload.sourceScope,'edition');assert.equal(payload.countryCode,'GB');assert.equal(payload.kind,'page');assert.equal(payload.storyKey,null);
+ assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261202-r18');
+ assert.equal(payload.version,'news-cursor-7');assert.equal(payload.selection,'browse');assert.equal(payload.sourceScope,'edition');assert.equal(payload.countryCode,'GB');assert.equal(payload.kind,'page');assert.equal(payload.storyKey,null);
  const sign=value=>{const body=Buffer.from(JSON.stringify(value)).toString('base64url'),key=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
   return body+'.'+createHmac('sha256',key).update('dlkt-info/news-page/cursor/v1:'+body).digest('base64url');};
  const changed=sign({...payload,countryCode:'IT'});
- await assert.rejects(service.read(request('en',london.id,'all',sign({...payload,orderVersion:'iptc17-source-scope-publisher-rounds-20261124-r6'}))),/NEWS_EDITION_EXPIRED/,'old offsets expire under NF global category rounds');
+ await assert.rejects(service.read(request('en',london.id,'all',sign({...payload,orderVersion:'iptc17-source-scope-publisher-rounds-20261124-r6'}))),/NEWS_EDITION_EXPIRED/,'old offsets expire under selection-bound ordering');
  await assert.rejects(service.read(request('en',london.id,'all',sign({...payload,orderVersion:'iptc17-country-day-local-first-20261123'}))),/NEWS_EDITION_EXPIRED/);
  await assert.rejects(service.read(request('en',london.id,'all',changed)),/NEWS_CONTEXT_MISMATCH/);
  await assert.rejects(service.read(request('en',turin.id,'all',page.nextCursor)),/NEWS_CONTEXT_MISMATCH/);
@@ -131,6 +131,7 @@ test('the signed cursor binds national context and old cursor versions expire wi
  await assert.rejects(service.read(request('en',london.id,'all',sign({...payload,version:'news-cursor-3'}))),/NEWS_EDITION_EXPIRED/,'a pre-calendar cursor cannot reuse its offset under the new ordering policy');
  await assert.rejects(service.read(request('en',london.id,'all',sign({...payload,version:'news-cursor-4'}))),/NEWS_EDITION_EXPIRED/,'an article-offset cursor cannot be reused after whole-edition story grouping');
  await assert.rejects(service.read(request('en',london.id,'all',sign({...payload,version:'news-cursor-5'}))),/NEWS_EDITION_EXPIRED/,'a pre-diversity cursor cannot reuse its offset in publisher rounds');
+ await assert.rejects(service.read(request('en',london.id,'all',sign({...payload,version:'news-cursor-6'}))),/NEWS_EDITION_EXPIRED/,'a cursor without the current selection binding cannot reuse its offset');
  const next=await service.read(request('en',london.id,'all',page.nextCursor));
  assert.deepEqual(next.coverage,page.coverage);assert.equal(next.countryCode,page.countryCode);
  assert.equal(new Set([...page.items,...next.items].map(item=>item.key)).size,40);

@@ -174,7 +174,8 @@ function continuationActions(model,selected){
  const footerStart=reader.indexOf("const streamEnd = document.createElement('div');"),footerEnd=reader.indexOf('controls.replaceChildren(...streamEnd.childNodes);',footerStart);
  assert.ok(actionStart>=0&&clickStart>actionStart&&filtersStart>clickStart&&header);
  assert.ok(start>=0&&end>start&&footerStart>=0&&footerEnd>footerStart);
- const beginEdition=reader.slice(start,end),footer=reader.slice(footerStart,footerEnd+'controls.replaceChildren(...streamEnd.childNodes);'.length);
+ const selection=reader.match(/const newsSelection\s*=\s*newsFilter === 'all' \? 'nf' : 'browse';/u)?.[0];assert.ok(selection,'the compiled reader selects the actual NF or browse context');
+ const beginEdition='(()=>{'+selection+'\n'+reader.slice(start,end)+'})()',footer='(()=>{'+selection+'\n'+reader.slice(footerStart,footerEnd+'controls.replaceChildren(...streamEnd.childNodes);'.length)+'})()';
  const listeners=new Map(),pending=[],accepted=[];let sourceChecks=0,localChecks=0;
  class Element {
   constructor(tag='button'){this.tag=tag;this.dataset={};this.childNodes=[];}
@@ -189,7 +190,7 @@ function continuationActions(model,selected){
   controls,make:(tag,_class,text)=>Object.assign(new Element(tag),{textContent:text}),
   required:selector=>({querySelectorAll:()=>[],addEventListener:(type,callback)=>listeners.set(selector+':'+type,callback),click:()=>{assert.equal(selector,'#refresh-local');localChecks++;}}),
   load:async()=>{sourceChecks++;},
-  newsContinuation:{view:()=>model.view(),start:(...args)=>{const job=model.start(...args);pending.push(job);return job;},next:(...args)=>{const job=model.next(...args);pending.push(job);return job;}},
+  newsContinuation:{view:()=>model.view(),start:(...args)=>{const job=model.start(...args);pending.push(job);return job;},next:(...args)=>{const job=model.next(...args);pending.push(job);return job;},refreshFiniteEdition:(...args)=>{const job=model.refreshFiniteEdition(...args);pending.push(job);return job;}},
  };
  environment.renderDiscovery=()=>{accepted.push(environment.applyPublicUpdate);runInNewContext(beginEdition,environment);};
  runInNewContext(reader.slice(actionStart,filtersStart)+'\n'+header,environment);
@@ -207,13 +208,13 @@ function continuationActions(model,selected){
   checks:()=>({sourceChecks,localChecks,accepted}),
  };
 }
-test('header and footer updates keep the reading prefix while adopting a fresh cursor',async()=>{
+test('explicit category header and footer updates keep the reading prefix while adopting a fresh browse cursor',async()=>{
  const city=findCity('683506');assert.ok(city);
- const selected={...context,cityId:city.id,city,period:'recent'};
+ const selected={...context,sourceScope:'all',selection:'browse',filter:'04000000',cityId:city.id,city,period:'recent'};
  for(const trigger of ['exhausted footer','expired footer','header']){
   let time=now,release;
   const requests=[];
-  const edition=(offset,total,extra={})=>page(offset,total,{cityId:city.id,countryCode:city.countryCode,...extra});
+  const edition=(offset,total,extra={})=>page(offset,total,{sourceScope:selected.sourceScope,filter:selected.filter,cityId:city.id,countryCode:city.countryCode,...extra});
   const model=new NewsContinuation(async(url,init)=>{
    requests.push({url,init});
    if(requests.length<=2)return response(edition(requests.length===1?0:20,31));
@@ -234,11 +235,66 @@ test('header and footer updates keep the reading prefix while adopting a fresh c
   if(trigger!=='expired footer')assert.equal(actions.checks().accepted[0],true);
   const query=new URL(requests[2].url,'https://www.dlkt.info').searchParams;
   assert.equal(query.has('cursor'),false);assert.equal(query.get('lang'),selected.language);
-  assert.equal(query.get('city'),city.id);assert.equal(query.get('category'),'all');assert.equal(query.get('period'),'recent');
+  assert.equal(query.get('city'),city.id);assert.equal(query.get('category'),selected.filter);assert.equal(query.get('period'),'recent');
+  assert.equal(query.get('selection'),null,'browse keeps its legacy-compatible query');assert.equal(query.get('sourceScope'),'all');
   assert.equal(requests[2].init.credentials,'omit');assert.equal(requests[2].init.cache,'no-store');
   release();await actions.finish();
   assert.equal(model.view().page.epoch,'102');assert.equal(model.view().items.length,40);assert.equal(model.view().error,null);
   assert.deepEqual(model.view().items.slice(0,before.length),before);assert.equal(model.view().activeReceivedCount,40);assert.equal(requests.length,4);
+ }
+});
+
+
+test('compiled NF updates and an error-footer retry replace the complete edition only after validation',async()=>{
+ const city=findCity('683506');assert.ok(city);
+ const selected={...context,sourceScope:'all',selection:'nf',cityId:city.id,city,period:'recent'};
+ for(const trigger of ['header','terminal footer'])for(const result of ['valid','unavailable']){
+  let time=now,release;const requests=[];
+  const old=item(0),fresh=item(101);
+  fresh.card.date=new Date(now+1000).toISOString();fresh.card.observedAt=new Date(now+1000).toISOString();
+  fresh.card.contentHash=hash(cardContent(fresh.card));fresh.nf.publishedAt=fresh.card.date;
+  const edition=(original,extra={})=>page(0,1,{selection:'nf',sourceScope:'all',cityId:city.id,countryCode:city.countryCode,items:[original],...extra});
+  const first=edition(old),updated=edition(fresh,{epoch:'102',revision:4,generatedAt:new Date(now+1000).toISOString(),
+   startedAt:new Date(now+1000).toISOString(),expiresAt:new Date(now+901000).toISOString()});
+  const model=new NewsContinuation(async(url,init)=>{
+   requests.push({url,init});
+   if(requests.length===1)return response(first);
+   const attempt=requests.length;assert.ok(attempt<=(result==='valid'?2:3),'each explicit finite refresh makes one bounded edition request');
+   return new Promise(resolve=>{release=()=>resolve(result==='unavailable'&&attempt===2?new Response('',{status:503}):response(updated));});
+  },()=>time);
+  await model.start(selected);const before=model.view(),original=JSON.stringify(before.items[0].card);
+  assert.equal(before.error,null);assert.equal(before.items.length,1);assert.equal(before.page.selection,'nf');
+  const actions=continuationActions(model,selected);await actions.automatic();
+  assert.equal(requests.length,1);assert.deepEqual(actions.checks(),{sourceChecks:0,localChecks:0,accepted:[]});
+  time+=1000;if(trigger==='header')actions.clickHeader();else actions.clickFooter();
+  assert.equal(requests.length,2);assert.equal(model.view().loading,true);
+  assert.equal(model.view().items,before.items,'the exact old edition stays readable during the staged request');
+  assert.equal(model.view().page,before.page);assert.equal(model.view().readingId,before.readingId);
+  assert.equal(actions.checks().sourceChecks,1);assert.equal(actions.checks().localChecks,1);assert.equal(actions.checks().accepted[0],true);
+  const query=new URL(requests[1].url,'https://www.dlkt.info').searchParams;
+  assert.equal(query.get('selection'),'nf');assert.equal(query.get('sourceScope'),'all');assert.equal(query.get('category'),'all');
+  assert.equal(query.get('lang'),selected.language);assert.equal(query.get('city'),city.id);assert.equal(query.get('period'),'recent');assert.equal(query.has('cursor'),false);
+  assert.equal(requests[1].init.method,'GET');assert.equal(requests[1].init.credentials,'omit');assert.equal(requests[1].init.cache,'no-store');
+  release();await actions.finish();let after=model.view();assert.equal(after.loading,false);assert.equal(requests.length,2);
+  assert.equal(JSON.stringify(before.items[0].card),original,'refresh never changes retained original source data');
+  if(result==='unavailable'){
+   assert.equal(after.error,'unavailable');assert.equal(after.items,before.items);assert.equal(after.page,before.page);
+   assert.equal(after.readingId,before.readingId);assert.equal(after.items[0].card.sourceUrl,old.card.sourceUrl);
+   assert.equal(after.canContinue,false,'an old complete NF page has no continuation cursor to retry');
+   actions.clickFooter();
+   assert.equal(requests.length,3,'the actual error footer routes to atomic refresh instead of the unavailable continuation');
+   assert.equal(model.view().loading,true);assert.equal(model.view().items,before.items);assert.equal(model.view().page,before.page);
+   assert.equal(model.view().readingId,before.readingId);assert.equal(actions.checks().sourceChecks,2);
+   const retry=new URL(requests[2].url,'https://www.dlkt.info').searchParams;
+   assert.equal(retry.get('selection'),'nf');assert.equal(retry.get('sourceScope'),'all');assert.equal(retry.get('city'),city.id);assert.equal(retry.has('cursor'),false);
+   assert.equal(requests[2].init.credentials,'omit');assert.equal(requests[2].init.cache,'no-store');
+   release();await actions.finish();after=model.view();assert.equal(after.loading,false);assert.equal(requests.length,3);
+  }
+  assert.equal(after.error,null);assert.equal(after.page.epoch,'102');assert.equal(after.page.selection,'nf');
+  assert.equal(after.items.length,1);assert.deepEqual(after.items[0].card,fresh.card);assert.notEqual(after.items[0].key,before.items[0].key);
+  assert.equal(after.readingId,before.readingId+1);assert.equal(after.retainedCount,0);assert.equal(after.activeReceivedCount,1);
+  assert.equal(after.page.total,1);assert.equal(after.page.counts['04000000'],1);assert.equal(after.page.nextCursor,null);
+  assert.equal(JSON.stringify(before.items[0].card),original,'a successful retry leaves the old source original intact');
  }
 });
 

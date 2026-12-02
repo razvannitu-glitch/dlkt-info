@@ -113,6 +113,86 @@ async function waitForEdition(call){
   }
   return last;
 }
+
+/** One anonymous read of the delivered finite edition; never follows article/source URLs. */
+async function inspectPublicFiniteEdition(){
+  const url=ORIGIN+'/api/news-page?lang=ro&category=all&period=recent&sourceScope=all&selection=nf';
+  const limit=1_572_864,checkedAt=new Date().toISOString();
+  let requests=0,httpStatus=null,responseBytes=0,stage='transport',response=null;
+  const check=(condition,code)=>{if(!condition)throw Error(code);};
+  try{
+    requests++;
+    response=await fetch(url,{
+      method:'GET',credentials:'omit',cache:'no-store',redirect:'error',
+      headers:{Accept:'application/json'},signal:AbortSignal.timeout(12_000),
+    });
+    httpStatus=response.status;
+    if(response.status!==200){
+      await response.body?.cancel();
+      throw Error('LIVE_NF_HTTP_STATUS');
+    }
+    stage='response';
+    check(/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type')??''),'LIVE_NF_CONTENT_TYPE');
+    const declared=response.headers.get('content-length');
+    check(declared===null||/^\d+$/u.test(declared)&&Number(declared)<=limit,'LIVE_NF_RESPONSE_LIMIT');
+    const reader=response.body?.getReader();check(reader!==undefined,'LIVE_NF_RESPONSE_MISSING');
+    const chunks=[];
+    try{
+      for(;;){
+        const part=await reader.read();if(part.done)break;
+        responseBytes+=part.value.byteLength;
+        check(responseBytes<=limit,'LIVE_NF_RESPONSE_LIMIT');chunks.push(part.value);
+      }
+    }catch(error){
+      try{await reader.cancel();}catch{/* Preserve the bounded-read failure. */}
+      throw error;
+    }finally{reader.releaseLock();}
+    const originalBytes=Buffer.concat(chunks,responseBytes);
+    const page=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(originalBytes));
+    stage='contract';
+    // These are the committed generated pure browser contracts from the exact tested checkout.
+    // No browser profile, environment credential, remote module or package install is consulted.
+    const {validNewsPage,newsSelectionIdentity,NEWS_MAX_RESPONSE_BYTES}=await import('../source/public/news-page-contracts.js');
+    check(typeof validNewsPage==='function'&&typeof newsSelectionIdentity==='function'&&NEWS_MAX_RESPONSE_BYTES===limit,'LIVE_NF_CONTRACT_UNAVAILABLE');
+    stage='validation';
+    check(page!==null&&typeof page==='object'&&page.selection==='nf','LIVE_NF_SELECTION_NOT_DEPLOYED');
+    check(page.language==='ro'&&page.sourceScope==='all'&&page.cityId===null&&page.countryCode===null
+      &&page.filter==='all'&&page.period==='recent'&&page.day===null,'LIVE_NF_CONTEXT_MISMATCH');
+    const serialized=JSON.stringify(page);
+    check(validNewsPage(page,Date.now()),'LIVE_NF_PAGE_INVALID');
+    check(page.total>0&&page.items.length===page.total&&page.filteredTotal===page.total&&page.nextCursor===null,'LIVE_NF_INCOMPLETE_EDITION');
+    const used={category:new Set(),topic:new Set(),publisher:new Set(),story:new Set()};
+    const identities=page.items.map(item=>{
+      const identity=newsSelectionIdentity(item,item.story?.key??item.key);
+      check(identity!==null,'LIVE_NF_IDENTITY_MISSING');
+      for(const field of ['category','topic','publisher','story']){
+        check(!used[field].has(identity[field]),'LIVE_NF_REPEATED_'+field.toUpperCase());
+        used[field].add(identity[field]);
+      }
+      // Public provenance stays attached to its original; no title, excerpt or source URL is rewritten.
+      return {id:item.card.id,story:identity.story,category:identity.category,topic:identity.topic,
+        publisher:identity.publisher,originalPublisher:item.card.publisher,originalUrl:item.card.sourceUrl,
+        originalRevision:item.kind==='global'?item.card.contentHash:item.card.news.documentHash,
+        originalPublishedAt:item.kind==='global'?item.card.date:item.card.news.publishedAt,
+        originalSources:item.story?.sourceTotal??1};
+    });
+    check(JSON.stringify(page)===serialized,'LIVE_NF_ORIGINAL_MUTATION');
+    check(Object.values(page.counts).reduce((sum,count)=>sum+count,0)===page.total,'LIVE_NF_COUNT_MISMATCH');
+    return {version:'dlkt-info-live-nf-1',status:'LIVE_NF_PASS',checkedAt,request:{url,method:'GET',credentials:'omit',redirect:'error',requests},
+      httpStatus,responseBytes,selection:page.selection,epoch:page.epoch,revision:page.revision,
+      generatedAt:page.generatedAt,startedAt:page.startedAt,expiresAt:page.expiresAt,
+      selectedStories:page.total,originalSources:page.articleTotal,counts:page.counts,coverage:page.coverage,
+      distinct:{categories:used.category.size,topics:used.topic.size,publishers:used.publisher.size,stories:used.story.size},
+      responseUnchangedByValidation:true,identities};
+  }catch(error){
+    try{await response?.body?.cancel();}catch{/* The body may already be consumed or cancelled. */}
+    const reason=error instanceof Error&&/^LIVE_NF_[A-Z_]+$/u.test(error.message)?error.message
+      :stage==='contract'?'LIVE_NF_CONTRACT_UNAVAILABLE':stage==='transport'?'LIVE_NF_TRANSPORT_FAILED':'LIVE_NF_RESPONSE_INVALID';
+    return {version:'dlkt-info-live-nf-1',status:'LIVE_NF_BLOCKED',checkedAt,
+      request:{url,method:'GET',credentials:'omit',redirect:'error',requests},httpStatus,responseBytes,reason};
+  }
+}
+
 async function main(){
   assert.equal(typeof WebSocket,'function','Node 22 WebSocket required');
   const bin=process.env.DLKT_CHROME_BIN??'/usr/bin/google-chrome';
@@ -123,6 +203,8 @@ async function main(){
   let chrome=null,ws=null;
   const results=[];
   try{
+    const finiteEdition=await inspectPublicFiniteEdition();
+    writeFileSync(join(destination,'finite-edition.json'),JSON.stringify(finiteEdition,null,2)+'\n',{mode:0o600});
     chrome=spawn(bin,[
       '--headless=new','--no-sandbox','--disable-dev-shm-usage',
       '--disable-background-networking','--disable-sync',
@@ -189,13 +271,14 @@ async function main(){
         screenshot:name,failures,
       });
     }
-    const status=results.every(item=>item.failures.length===0)&&mutatingFirstPartyRequests===0
+    const status=results.every(item=>item.failures.length===0)&&mutatingFirstPartyRequests===0&&finiteEdition.status==='LIVE_NF_PASS'
       ?'LIVE_READER_PASS':'LIVE_READER_BLOCKED';
     const report={
       version:'dlkt-info-live-browser-smoke-1',status,origin:ORIGIN,
-      anonymous:true,mutatingFirstPartyRequests,viewports:results,
+      anonymous:true,mutatingFirstPartyRequests,finiteEdition,viewports:results,
       limitations:[
         'Anonymous public homepage only; no OTP, wallet, payments, geo targeting or third-party article accuracy checked.',
+        'The additional NF API probe makes exactly one cookie-free public request. It checks the complete delivered selection and its original provenance; it does not fetch original articles or independently recompute full-corpus ranking or translation accuracy.',
         'Screenshots and browser DOM checks do not replace human visual review.',
       ],
     };

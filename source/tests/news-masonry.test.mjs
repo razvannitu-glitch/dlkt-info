@@ -198,7 +198,7 @@ test('the compiled source restriction applies without changing reader language a
  assert.doesNotMatch(fixture.binding,/home-news-english/u);
 });
 
-test('compiled inline rendering preserves mixed category rounds, page prefixes, filters and original lifecycle boundaries',()=>{
+test('explicit browsing inline rendering preserves mixed category rounds, page prefixes, filters and original lifecycle boundaries',()=>{
  const source=readFileSync('.build/src/iceo/browser.js','utf8'),renderStart=source.indexOf('function renderDiscovery()');
  const start=source.indexOf('const inlinePage = server.page;',renderStart),end=source.indexOf('if (!visible.length && loadingPhase',start);
  assert.ok(renderStart>=0&&start>renderStart&&end>start);
@@ -220,7 +220,7 @@ test('compiled inline rendering preserves mixed category rounds, page prefixes, 
   }
   const context={
    server:{readingId:1,queuedCount:0,rounds:[],newsExhausted:false,retainedCount:0,page:{epoch:17,revision:9,startedAt:new Date(now).toISOString(),language:'en',sourceScope:'all',cityId:'683506',countryCode:'RO',filter:'all',period:'recent',day:null}},
-   now,language:'en',newsSourceScope:'all',topCount:80,readingTotal:80,visible:[],host,document:{body:{dataset:{}}},
+   now,language:'en',newsSourceScope:'all',newsSelection:'browse',topCount:80,readingTotal:80,visible:[],host,document:{body:{dataset:{}}},
    contextualCity:{id:'683506',name:'Bucharest',countryCode:'RO'},inlineKnowledgeSeen:new Set(),inlineKnowledgeContext:'',inlineKnowledgeSelection:[],inlineReadingOrder:new KnowledgeReadingOrder(),independentIds:new Set(),
    pageItemByKey:new Map(originals.map(item=>[item.key,{kind:item.kind,key:item.key,category:item.category,card:originalCard(item)}])),
    newsContinuation:{editionFor:key=>{assert.ok(context.pageItemByKey.has(key));return context.server.page;},updatesFor:key=>{assert.ok(context.pageItemByKey.has(key));return [];},currentSourcesFor:key=>{assert.ok(context.pageItemByKey.has(key));return null;},setVisibleTailCategory:category=>{context.actualTailCategory=category;}},

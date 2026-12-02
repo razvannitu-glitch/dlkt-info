@@ -827,7 +827,9 @@ function renderDiscovery():void {
     const label=server.loading?tr('homeFindingUnseen'):server.error?tr('homeRetryLoading'):server.manualContinuation||server.retainedCount>0||server.queuedCount>0?tr('homeFindUnseen'):tr('showMore',{count:Math.min(NEWS_PAGE_SIZE,remainingCount),remaining:remainingCount});
     if(server.manualContinuation||server.queuedCount>0)streamEnd.append(make('p','privacy-note',tr('homeManualContinuation')));
     if(server.error)streamEnd.append(make('p','privacy-note',tr('homeContinuationError')));
-    const next=make('button','secondary',label);next.type='button';next.disabled=server.loading;next.id='home-more-button';next.dataset.publicMore='true';streamEnd.append(next);
+    const next=make('button','secondary',label);next.type='button';next.disabled=server.loading;next.id='home-more-button';
+    if(newsSelection==='nf'&&server.error)next.dataset.newsRestart='true';else next.dataset.publicMore='true';
+    streamEnd.append(next);
   }else if(visible.length){
     streamEnd.append(make('p','privacy-note',tr('homeReadingExhausted')));
     const update=make('button','secondary',tr('homeCheckNewStories'));update.type='button';update.dataset.newsRestart='true';streamEnd.append(update);

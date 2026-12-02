@@ -279,24 +279,32 @@ test('the compiled discovery wiring preserves each localized loading phase and u
   view.status.classList.add=name=>view.status.classes.add(name);
   const context={language:code,editionState:'pending',visible:[],remainingCount:0,discoveryLoading:loading,
    discoveryLoadingElements:view,renderDiscoveryLoading:renderLocalizedDiscoveryLoading,tr:(key,params)=>t(code,key,params),
-   section:{dataset:{}},note:view.status,toolbar:{hidden:true}};
+   section:{dataset:{}},note:view.status,toolbar:{hidden:true},filterTrigger:{hidden:true}};
   const render=runInNewContext('(function(){'+source.slice(start,end)+'})',context);
   loading.begin();
   for(const [phase,keys] of Object.entries(phases)){
    if(phase==='slow')runtime.advance(DISCOVERY_SLOW_MS);
    if(phase==='error'){loading.finish();context.editionState='unavailable';}
-   render();
+   context.toolbar.hidden=true;context.filterTrigger.hidden=true;render();
+   assert.equal(context.toolbar.hidden,false,code+':'+phase+': filter context remains available');
+   assert.equal(context.filterTrigger.hidden,false,code+':'+phase+': relocated filter trigger remains visible');
    assert.equal(context.section.dataset.loading,phase,code);
    assert.deepEqual([view.title,view.copy,view.status].map(node=>node.textContent),keys.map(key=>t(code,key)),code+':'+phase);
    assert.equal(view.personalise.textContent,t(code,'navPersonalise'),code);
    assert.equal(view.retry.textContent,t(code,'refresh'),code);
   }
-  const button={textContent:'',setAttribute(name,value){this[name]=value;}};
+  loading.finish();context.editionState='ready';context.visible=[{}];context.toolbar.hidden=true;context.filterTrigger.hidden=true;render();
+  assert.equal(context.section.dataset.loading,'hidden',code+': completed acquisition hides the loader');
+  assert.equal(context.toolbar.hidden,false,code+': ready context remains visible');
+  assert.equal(context.filterTrigger.hidden,false,code+': ready filter trigger remains visible');
+  const button={textContent:'',dataset:{},setAttribute(name,value){this[name]=value;}};
   const updateContext={button,language:code,newsUpdates:21,tr:context.tr,Intl};
   const update=runInNewContext('(function(){'+source.slice(updateStart,updateEnd)+'})',updateContext);
   update();assert.equal(button.textContent,t(code,'homeShowUpdates')+' · '+new Intl.NumberFormat(code).format(21),code);
+  assert.equal(button.title,button.textContent,code);assert.equal(button.dataset.updateCount,new Intl.NumberFormat(code).format(21),code);
   assert.equal(button['aria-label'],button.textContent,code);
   updateContext.newsUpdates=0;update();assert.equal(button.textContent,t(code,'refresh'),code);
+  assert.equal(button.title,button.textContent,code);assert.equal(button.dataset.updateCount,undefined,code);
   assert.equal(button['aria-label'],button.textContent,code);
  }
 });
