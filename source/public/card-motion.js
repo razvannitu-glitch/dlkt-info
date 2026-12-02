@@ -14,10 +14,12 @@ export function readerCardMotionKey(card) {
         return null;
     return item[0] + ':' + item[1];
 }
-/** One instance belongs to the page, so replacing an article cannot replay its entry. */
+/** One instance belongs to the page; a replacement cannot replay an entry that started. */
 export class ReaderCardMotion {
     root;
     seen = new Set();
+    // A subset of seen: only an unstarted, detached effect grants one replacement attempt.
+    retries = new Map();
     pending = new Set();
     active = new Map();
     win;
@@ -88,10 +90,11 @@ export class ReaderCardMotion {
         const key = readerCardMotionKey(card);
         if (key === null)
             return;
-        card.dataset.readerCardMotion = this.seen.has(key) ? 'seen' : 'pending';
-        if (this.seen.has(key))
+        const seen = this.seen.has(key), retry = this.retries.get(key) === 'ready';
+        card.dataset.readerCardMotion = seen && !retry ? 'seen' : 'pending';
+        if (seen && !retry)
             return;
-        if (this.pending.size >= CARD_MOTION_IDENTITY_LIMIT || this.seen.size >= CARD_MOTION_IDENTITY_LIMIT) {
+        if (this.pending.size >= CARD_MOTION_IDENTITY_LIMIT || !seen && this.seen.size >= CARD_MOTION_IDENTITY_LIMIT) {
             this.saturated = true;
             this.stopObserving();
             return;
@@ -118,21 +121,28 @@ export class ReaderCardMotion {
         this.pending.delete(card);
         this.intersections?.unobserve(card);
         card.dataset.readerCardMotion = 'seen';
-        if (key === null || this.seen.has(key))
+        if (key === null)
             return;
-        if (this.seen.size >= CARD_MOTION_IDENTITY_LIMIT) {
-            this.saturated = true;
-            this.stopObserving();
-            return;
+        if (this.seen.has(key)) {
+            if (this.retries.get(key) !== 'ready')
+                return;
+            this.retries.set(key, 'consumed');
         }
-        this.seen.add(key);
+        else {
+            if (this.seen.size >= CARD_MOTION_IDENTITY_LIMIT) {
+                this.saturated = true;
+                this.stopObserving();
+                return;
+            }
+            this.seen.add(key);
+        }
         if (this.media?.matches !== false || this.pressed === card || card.contains(this.root.ownerDocument.activeElement) || this.active.size >= CARD_MOTION_CONCURRENCY_LIMIT || typeof card.animate !== 'function')
             return;
         try {
             const animation = card.animate([{ transform: 'translateY(8px)', opacity: .94 }, { transform: 'translateY(0px)', opacity: 1 }], { duration: CARD_REVEAL_DURATION_MS, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'none' });
             animation.id = 'dlkt-card-enter';
-            this.active.set(card, animation);
-            const finished = () => { if (this.active.get(card) === animation)
+            this.active.set(card, { key, animation });
+            const finished = () => { if (this.active.get(card)?.animation === animation)
                 this.active.delete(card); };
             animation.onfinish = finished;
             animation.oncancel = finished;
@@ -141,15 +151,26 @@ export class ReaderCardMotion {
             // No CSS or inline style was hidden, even if the native animation fails.
         }
     }
-    cancel(card) {
-        const animation = this.active.get(card);
-        if (!animation)
+    cancel(card, detached = false) {
+        const active = this.active.get(card), key = active?.key ?? readerCardMotionKey(card);
+        if (!detached && key !== null && this.retries.get(key) === 'ready')
+            this.retries.set(key, 'consumed');
+        if (!active)
             return;
+        const { animation } = active;
+        // Read native state before cancel() resets it. Connected scope changes never grant a retry.
+        if (detached && !card.isConnected && this.seen.has(active.key) && !this.retries.has(active.key) &&
+            animation.pending === true && animation.startTime === null && animation.currentTime === 0)
+            this.retries.set(active.key, 'ready');
         this.active.delete(card);
         animation.cancel();
     }
-    cancelAll() { for (const card of this.active.keys())
-        this.cancel(card); }
+    cancelAll() {
+        for (const key of this.retries.keys())
+            this.retries.set(key, 'consumed');
+        for (const card of this.active.keys())
+            this.cancel(card);
+    }
     prune() {
         for (const card of this.pending)
             if (!this.eligible(card)) {
@@ -158,7 +179,7 @@ export class ReaderCardMotion {
             }
         for (const card of this.active.keys())
             if (!this.eligible(card))
-                this.cancel(card);
+                this.cancel(card, true);
         if (this.pressed && !this.eligible(this.pressed))
             this.clearPress();
     }
@@ -229,6 +250,7 @@ export class ReaderCardMotion {
         this.cancelAll();
         this.clearPress();
         this.seen.clear();
+        this.retries.clear();
         if (this.media) {
             if (typeof this.media.removeEventListener === 'function')
                 this.media.removeEventListener('change', this.preference);
