@@ -284,7 +284,7 @@ export async function verifyEditorialTranslation({fixture,origin,openIsolated,ev
     await focusSelector(call,'[data-editorial-translation] a[href="/translation-notice.html"]');
     current=await until(value=>value.open&&value.status===value.expectedStatus.unavailable&&value.fields.length===0,'REAL_EXPIRY');
     assert.equal(current.originalCopyMatches,true);assert.equal(current.requests.length,4,'actual expiry removes the result without retrying');
-    assert.equal(await evaluate(call,'(()=>{const dialog=document.getElementById("editorial-reading-dialog"),active=document.activeElement;return Boolean(dialog?.contains(active)&&active?.getClientRects().length&&getComputedStyle(active).visibility!=="hidden");})()'),true,'expiry keeps focus on a visible control in the open dialog after the result link is removed');
+    assert.equal(await evaluate(call,'(()=>{const dialog=document.getElementById("editorial-reading-dialog"),active=document.activeElement;return Boolean(dialog&&active!==dialog&&active===dialog.querySelector("[data-editorial-translation] > div:last-child > button:first-child")&&active instanceof HTMLButtonElement&&!active.disabled&&!active.hidden&&active.getClientRects().length&&getComputedStyle(active).visibility!=="hidden");})()'),true,'expiry restores focus to the visible enabled Translate action after the result link is removed');
     await keyboard(call,'Escape');await until(value=>!value.open,'EXPIRY_CLOSE');
 
     await control('mode','hold');await activate(trigger);
