@@ -1,0 +1,152 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createEditorialTranslationController,mountEditorialTranslationView} from '../.build/src/iceo/editorial-translation-browser.js';
+import {editorialTranslationMessages} from '../.build/src/i18n/editorial-translation-messages.js';
+import {LOCALES} from '../.build/src/i18n/locale.js';
+import {editorialTranslationFailure} from '../.build/src/iceo/editorial-translation-contracts.js';
+import {NOW,iso,fixture,success,deferred,until} from './fixtures/editorial-translation.mjs';
+
+const response=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json'}});
+const context=item=>({query:{...item.query},originalFields:{...item.request.input.fields}});
+function timers(){
+ const entries=[];return {entries,schedule(callback,delay){const timer={callback,delay,cancelled:false};entries.push(timer);return ()=>{timer.cancelled=true;};},
+  run(delay){const timer=entries.find(value=>!value.cancelled&&value.delay===delay);assert.ok(timer,'Expected timer '+delay);timer.cancelled=true;timer.callback();}};
+}
+
+test('controller is dormant by default, copies immutable context and sends no text or cookies when explicitly enabled',async()=>{
+ const item=await fixture();let calls=0;
+ const disabled=createEditorialTranslationController({fetcher:async()=>{calls++;assert.fail('Disabled must not fetch');}});
+ disabled.setContext(context(item));await disabled.load();assert.equal(disabled.state.status,'unavailable');
+ assert.equal(disabled.state.reply.code,'TRANSLATION_DISABLED');assert.equal(calls,0);disabled.dispose();
+ const input=context(item),pending=deferred(),seen=[],clock=timers();
+ const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,schedule:clock.schedule,fetcher:async(url,options)=>{
+  seen.push({url,options});return pending.promise;
+ }});
+ controller.setContext(input);input.query.targetLanguage='fr';input.originalFields.title='Mutated externally';
+ assert.equal(controller.state.query.targetLanguage,'ro');assert.equal(Object.isFrozen(controller.state.query),true);
+ assert.equal(seen.length,0);const first=controller.load(),second=controller.load();assert.equal(first,second);
+ assert.equal(controller.state.status,'loading');assert.equal(seen.length,1);
+ const call=seen[0];assert.equal(call.options.method,'POST');assert.equal(call.options.credentials,'omit');
+ assert.equal(call.options.cache,'no-store');assert.equal(call.options.redirect,'error');assert.equal(Object.hasOwn(call.options,'body'),false);
+ assert.equal(call.url.includes(item.source.card.title),false);assert.equal(call.url.includes(item.source.card.sourceUrl),false);
+ pending.resolve(response(success(item.query)));await first;assert.equal(controller.state.status,'ready');
+ assert.equal(Object.isFrozen(controller.state.reply.fields),true);assert.equal(item.source.card.title,'A controlled headline');
+ controller.showOriginal();assert.equal(controller.state.status,'idle');assert.equal(controller.state.reply,null);
+ assert.ok(clock.entries.every(value=>value.cancelled));controller.dispose();
+});
+
+test('locale or story change cancels the previous request and late output cannot replace the new context',async()=>{
+ const item=await fixture(),old=deferred(),next={...item.query,targetLanguage:'fr'},signals=[];
+ const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async(_url,options)=>{
+  signals.push(options.signal);return signals.length===1?old.promise:response(success(next,{title:'Un titre en français'}));
+ }});
+ controller.setContext(context(item));const first=controller.load();await until(()=>signals.length===1);
+ controller.setContext({...context(item),query:next});assert.equal(signals[0].aborted,true);
+ await controller.load();assert.equal(controller.state.reply.query.targetLanguage,'fr');assert.equal(controller.state.reply.fields.title,'Un titre en français');
+ old.resolve(response(success(item.query,{title:'Late old output'})));await first;
+ assert.equal(controller.state.reply.fields.title,'Un titre en français');controller.dispose();
+});
+
+test('expired results are cleared and timeouts do not retry or publish eventual output',async()=>{
+ const item=await fixture(),clock=timers();let now=NOW,calls=0;
+ const controller=createEditorialTranslationController({enabled:true,now:()=>now,schedule:clock.schedule,fetcher:async()=>{
+  calls++;return response(success(item.query));
+ }});
+ controller.setContext(context(item));await controller.load();now+=60000;clock.run(60000);
+ assert.equal(controller.state.status,'expired');assert.equal(controller.state.reply,null);assert.equal(calls,1);controller.dispose();
+ const delayed=deferred(),timeouts=timers(),states=[],other=createEditorialTranslationController({enabled:true,now:()=>NOW,schedule:timeouts.schedule,fetcher:async()=>delayed.promise});
+ other.subscribe(state=>states.push(state.status));other.setContext(context(item));const running=other.load();timeouts.run(45000);await running;
+ assert.equal(other.state.status,'unavailable');assert.equal(other.state.reply.code,'TRANSLATION_TIMEOUT');
+ delayed.resolve(response(success(item.query)));await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(states.includes('ready'),false);other.dispose();
+});
+
+test('wrong revision, fake original, normalized no-op, extra fields and unsafe output preserve the original',async()=>{
+ const item=await fixture(),good=success(item.query);
+ for(const value of [
+  {...good,query:{...item.query,revision:'a'.repeat(64)}},{...good,expiresAt:iso(NOW)},{...good,expiresAt:iso(NOW+300001)},
+  {...good,fields:{title:' '+item.source.card.title+' '}},{...good,fields:{title:'<script>unsafe</script>'}},
+  {...good,fields:{summary:'Invented field'},outcomes:{summary:'translated'},sourceLanguages:{summary:'en'}},
+  {...good,status:'original',provider:null,fields:{title:'Substituted original'},outcomes:{title:'original'},sourceLanguages:{title:'ro'}},
+  {...good,status:'reviewed',fields:{title:'Substituted original'},outcomes:{title:'unchanged'}},
+  {...good,fields:{title:'x'.repeat(12001)}},{...good,extra:'private'},
+ ]){
+  const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async()=>response(value)});
+  controller.setContext(context(item));await controller.load();assert.equal(controller.state.status,'unavailable');
+  assert.equal(controller.state.reply.code,'TRANSLATION_OUTPUT_REJECTED');controller.dispose();
+ }
+ assert.equal(item.source.card.title,'A controlled headline');
+});
+
+test('pending, unavailable, malformed and HTTP mismatch replies are explicit and never auto-retried',async()=>{
+ const item=await fixture();
+ for(const [value,status,expected] of [
+  [editorialTranslationFailure('TRANSLATION_PENDING'),202,'pending'],
+  [editorialTranslationFailure('TRANSLATION_DISABLED'),503,'unavailable'],
+  [editorialTranslationFailure('TRANSLATION_RATE_LIMITED'),429,'unavailable'],
+  [editorialTranslationFailure('TRANSLATION_PENDING'),200,'unavailable'],
+  [success(item.query),503,'unavailable'],
+ ]){
+  let calls=0;const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async()=>{calls++;return response(value,status);}});
+  controller.setContext(context(item));await controller.load();assert.equal(controller.state.status,expected);assert.equal(calls,1);controller.dispose();
+ }
+ for(const body of [new Response('not json'),new Response('x'.repeat(65537),{headers:{'content-type':'application/json'}})]){
+  const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async()=>body});
+  controller.setContext(context(item));await controller.load();assert.equal(controller.state.status,'unavailable');controller.dispose();
+ }
+});
+
+test('disposing a view-scoped request aborts it and prevents observers receiving late results',async()=>{
+ const item=await fixture(),hold=deferred(),states=[];let signal;
+ const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async(_url,options)=>{signal=options.signal;return hold.promise;}});
+ controller.subscribe(state=>states.push(state.status));controller.setContext(context(item));const pending=controller.load();
+ controller.dispose();assert.equal(signal.aborted,true);const count=states.length;
+ hold.resolve(response(success(item.query)));await pending;assert.equal(states.length,count);assert.equal(controller.state.query,null);
+});
+
+class ElementFixture {
+ constructor(tag,document){this.tagName=tag;this.ownerDocument=document;this.children=[];this.attributes={};this.events=new Map();this.text='';this.parent=null;}
+ set innerHTML(_value){assert.fail('The view must never interpret HTML');}
+ set textContent(value){this.text=value;this.children=[];}
+ get textContent(){return this.text+this.children.map(value=>value.textContent).join('');}
+ setAttribute(name,value){this.attributes[name]=value;}
+ addEventListener(name,listener){this.events.set(name,listener);}
+ removeEventListener(name,listener){if(this.events.get(name)===listener)this.events.delete(name);}
+ append(...values){for(const value of values){value.parent=this;this.children.push(value);}}
+ replaceChildren(...values){this.text='';this.children=[];this.append(...values);}
+ remove(){if(this.parent)this.parent.children=this.parent.children.filter(value=>value!==this);}
+}
+const documentFixture=()=>{const document={createElement:tag=>new ElementFixture(tag,document),createTextNode:text=>{const node=new ElementFixture('#text',document);node.text=text;return node;}};return document;};
+
+test('localized DOM projection preserves original nodes, sets field-specific machine language/RTL and requires official attribution slots',async()=>{
+ const item=await fixture({grantPatch:{targetLanguage:'ar',fields:['title','summary']}}),document=documentFixture();
+ const article=document.createElement('article'),original=document.createElement('h2'),container=document.createElement('div');
+ original.textContent=item.source.card.title;article.append(original,container);
+ const reply=success(item.query,{title:'عنوان مترجم',summary:'ملخص مترجم'},{sourceLanguages:{title:'en',summary:'zh-Hant'}});
+ const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async()=>response(reply)});
+ controller.setContext(context(item));
+ const dispose=mountEditorialTranslationView(container,controller,{locale:'ar',branding:{badgeUrl:'/google-translate-gray.png',noticeUrl:'/translation.html'}});
+ const section=container.children[0];assert.equal(section.lang,'ar');assert.equal(section.dir,'rtl');
+ await controller.load();
+ const result=section.children[1],title=result.children[0],summary=result.children[1];
+ assert.equal(title.textContent,reply.fields.title);assert.equal(title.lang,'ar-x-mtfrom-en');assert.equal(title.dir,'rtl');
+ assert.equal(summary.lang,'ar-x-mtfrom-zh-Hant');assert.equal(summary.attributes.translate,'no');
+ assert.equal(result.children[2].href,'https://translate.google.com/');assert.equal(result.children[2].children[0].src,'/google-translate-gray.png');
+ assert.equal(original.textContent,item.source.card.title);assert.equal(article.children[0],original);
+ result.children[2].children[0].events.get('error')();assert.equal(result.children.length,0);
+ controller.showOriginal();assert.equal(original.textContent,item.source.card.title);
+ dispose();controller.dispose();assert.equal(container.children.length,0);assert.equal(article.children[0],original);
+});
+
+test('no branding configuration means no transformed DOM output, while all30 locales have complete UI copy',async()=>{
+ for(const {code} of LOCALES){
+  const copy=editorialTranslationMessages(code);assert.equal(Object.keys(copy).length,9);assert.equal(Object.isFrozen(copy),true);
+  assert.ok(Object.values(copy).every(value=>typeof value==='string'&&value.length>0&&value.length<500&&!/[<>]/u.test(value)));
+ }
+ const item=await fixture(),document=documentFixture(),container=document.createElement('div');
+ const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async()=>response(success(item.query))});
+ controller.setContext(context(item));const dispose=mountEditorialTranslationView(container,controller,{locale:'ro',branding:null});
+ await controller.load();assert.equal(container.children[0].children[1].children.length,0);
+ assert.equal(container.children[0].children[0].textContent,editorialTranslationMessages('ro').unavailable);
+ dispose();controller.dispose();
+});

@@ -9,7 +9,9 @@ import {
 interface Dependencies {readonly environment?:Readonly<Record<string,string|undefined>>;readonly reader?:EditorialTranslationReader|null;readonly now?:()=>number}
 const header=(value:string|string[]|undefined):string|null=>typeof value==='string'&&!/[\u0000-\u001f\u007f,]/u.test(value)?value:null;
 function sameOrigin(request:IncomingMessage,origins:readonly string[]):boolean {
- const headers=request.headers??{},origin=header(headers.origin),host=header(headers['x-forwarded-host'])??header(headers.host);
+ const headers=request.headers??{},origin=header(headers.origin),forwarded=header(headers['x-forwarded-host']);
+ if(headers['x-forwarded-host']!==undefined&&forwarded===null)return false;
+ const host=forwarded??header(headers.host);
  if(!origin||!origins.includes(origin)||!host||new URL(origin).host!==host)return false;
  return header(headers['x-dlkt-info-request'])===EDITORIAL_TRANSLATION_MARKER&&header(headers['sec-fetch-site'])==='same-origin'
   &&['cors','same-origin'].includes(header(headers['sec-fetch-mode'])??'')&&header(headers['sec-fetch-dest'])==='empty';

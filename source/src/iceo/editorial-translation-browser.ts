@@ -187,7 +187,9 @@ export function mountEditorialTranslationView(container:HTMLElement,controller:E
   }
   const attribution=document.createElement('a'),badge=document.createElement('img'),notice=document.createElement('a');
   attribution.href='https://translate.google.com/';attribution.rel='noopener noreferrer';
-  badge.src=options.branding.badgeUrl;badge.alt='Google Translate';attribution.append(badge);
+  badge.src=options.branding.badgeUrl;badge.alt='Google Translate';
+  badge.addEventListener('error',()=>{if(controller.state.reply===reply){result.replaceChildren();status.textContent=messages.unavailable;}},{once:true});
+  attribution.append(badge);
   notice.href=options.branding.noticeUrl;notice.textContent=messages.details;
   result.append(attribution,document.createTextNode(' '),notice);
  });
