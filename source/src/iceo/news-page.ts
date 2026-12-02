@@ -4,10 +4,13 @@ import {findCity} from '../local/cities.js';
 import {newsCard} from '../local/service.js';
 import {newsFeed,NEWS_WINDOW_MS,validLocalNewsArticle} from '../local/news-policy.js';
 import {ICEO_SOURCES} from './registry.js';
-import {selectContextualToday} from './contextual-today.js';
+import {rankEditorialOriginals} from './editorial-ranking.js';
+import {headlineSignalPriority} from './editorial-categories.js';
+import {NEWS_CATEGORIES,newsCategory} from './news-taxonomy.js';
+import {validNewsOrderEvidence,compareNewsOrderPriority,compareNewsOrderStable,type NewsOrderEvidence} from './news-order-evidence.js';
 import {newsLanguageMatches,selectNewsLanguage,sourceEditionCountryCode} from './news-sources.js';
 import {balanceNewsEdition} from './news-edition-order.js';
-import {selectNewsStream,type NewsStreamFilter,type NewsStreamItem} from './news-stream.js';
+import type {NewsStreamFilter} from './news-stream.js';
 import {NEWS_ORDER_VERSION,NEWS_CORPUS_MAX_AGE_MS,type NewsCorpusEpoch} from './news-corpus.js';
 import {createNewsCorpusStore,type NewsCorpusStore} from './news-corpus-store.js';
 import {groupNewsStories,type NewsStoryGroup} from './news-story.js';
@@ -21,7 +24,7 @@ export interface NewsPageReader {read(query:NewsPageRequest):Promise<NewsPage>;r
 export class NewsPageError extends Error {constructor(readonly code:NewsPageErrorCode){super(code);this.name='NewsPageError';}}
 const NEWS_CURSOR_VERSION='news-cursor-6' as const;
 // Grouping or category projection changes invalidate offsets without rewriting the stored corpus.
-const NEWS_COUNTRY_ORDER_VERSION='iptc17-local-national-world-publisher-rounds-20261202-r16' as const;
+const NEWS_COUNTRY_ORDER_VERSION='dlkt-nf-v1-global-category-rounds-20261202-r17' as const;
 const object=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const exact=(value:Record<string,unknown>,keys:readonly string[]):boolean=>Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const TOKEN=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/u;
@@ -70,11 +73,9 @@ function validCursor(value:unknown):value is Cursor {
   &&(value.period==='recent'?value.day===null:object(value.day)&&typeof value.day.timeZone==='string'
    &&validNewsDayWindow(value.day,Date.parse(value.startedAt),value.day.timeZone)&&Date.parse(value.expiresAt)<=Date.parse(value.day.end));
 }
-interface OrderedEdition {readonly epoch:NewsCorpusEpoch;readonly items:readonly NewsStoryGroup[];readonly articleTotal:number;readonly counts:Readonly<Record<string,number>>;readonly coverage:NewsCountryCoverage;readonly expiresAt:string;readonly period:NewsPeriod;readonly day:NewsDayWindow|null}
-function itemRecord(item:NewsStreamItem):NewsPageOriginal {
- return item.kind==='global'?{kind:'global',key:item.key,category:item.category,card:item.view.card}
-  :{kind:'local',key:item.key,category:item.category,card:item.card};
-}
+interface OrderedEdition {readonly epoch:NewsCorpusEpoch;readonly items:readonly NewsStoryGroup[];readonly orderEvidence:ReadonlyMap<string,NewsOrderEvidence>;readonly articleTotal:number;readonly counts:Readonly<Record<string,number>>;readonly coverage:NewsCountryCoverage;readonly expiresAt:string;readonly period:NewsPeriod;readonly day:NewsDayWindow|null}
+const lexical=(a:string,b:string):number=>a<b?-1:a>b?1:0;
+const published=(item:NewsStorySource):string=>item.kind==='global'?item.card.date:item.card.news!.publishedAt;
 function itemExpires(item:NewsStorySource):number {
  if(item.kind==='local'){
   const article=item.card.news!,source=newsFeed(article.sourceId);
@@ -113,41 +114,61 @@ export class NewsPageService implements NewsPageReader {
   if(epoch.corpus.orderVersion!==NEWS_ORDER_VERSION)throw new NewsPageError('NEWS_EDITION_EXPIRED');
   const at=Date.parse(startedAt),day=period==='today'?newsDayWindow(at,timeZone):null;
   const current=epoch.corpus.cards.filter(card=>(day===null||newsPublishedInDay(card.date,day))&&itemExpires({kind:'global',card})>at);
-  const eligible=sourceScope==='all'?current:selectNewsLanguage(current,query.language),context={countryCode:null,preferredTopics:[]};
-  // Rank within each provenance group, then keep national sources ahead inside
-  // every category queue. The full same-language international corpus remains.
-  const national=countryCode===null?[]:eligible.filter(card=>sourceEditionCountryCode(card)===countryCode);
-  const international=countryCode===null?eligible:eligible.filter(card=>sourceEditionCountryCode(card)!==countryCode);
-  const countryToday=selectContextualToday(national,context,at),worldToday=selectContextualToday(international,context,at);
-  const today={first:[...countryToday.first,...countryToday.more],more:[...worldToday.first,...worldToday.more]};
+  const eligible=sourceScope==='all'?current:selectNewsLanguage(current,query.language);
+  // Retain every original's ranking before whole-edition presentation grouping.
+  const ranked=rankEditorialOriginals(eligible,at,{countryCode,preferredTopics:[]},{classifyUnclassifiedHeadlines:true});
+  const byId=new Map(ranked.map(view=>[view.card.id,view]));
   const local=epoch.corpus.local.filter(entry=>entry.city.id===query.cityId).flatMap(entry=>entry.snapshot.articles
    .filter(article=>(day===null||newsPublishedInDay(article.publishedAt,day))&&validLocalNewsArticle(article,entry.city,at)&&(sourceScope==='all'||newsLanguageMatches(newsFeed(article.sourceId)?.language??null,query.language))).map(article=>newsCard(article,entry.city)));
-  const seed=JSON.stringify([NEWS_COUNTRY_ORDER_VERSION,epoch.epoch,query.language,query.cityId,countryCode,period,day?.date??null,sourceScope]);
-  const originals=selectNewsStream(today,local,at,'all',seed),groups=groupNewsStories(originals.items.map(itemRecord));
-  const byPrimary=new Map(groups.map(group=>[group.primary.key,group]));
-  const representatives=originals.items.filter(item=>byPrimary.has(item.key));
-  // Group the full edition before rebuilding the existing category rounds.
-  // Related originals are never expanded back into standalone feed cards.
-  const selection=selectNewsStream({first:representatives.flatMap(item=>item.kind==='global'?[item.view]:[]),more:[]},
-   representatives.flatMap(item=>item.kind==='local'?[item.card]:[]),at,'all',seed);
-  // Keep city, national-publisher and international-publisher bands in this
-  // order, with publisher/category diversity inside each band. Filters and
-  // page boundaries project this immutable edition; all originals stay reachable.
-  const items=Object.freeze(balanceNewsEdition(selection.items,
-   item=>item.category??'other',item=>item.publisher,item=>{
-    const group=byPrimary.get(item.key)!;
-    if(group.primary.kind==='local')return 'local';
-    return countryCode!==null&&sourceEditionCountryCode(group.primary.card)===countryCode?'national':'international';
-   }).map(item=>byPrimary.get(item.key)!)),coverage={national:0,local:0,international:0};
+  const originals:NewsPageOriginal[]=[
+   ...ranked.map(view=>({kind:'global' as const,key:'article:'+view.card.id,category:newsCategory(view.card),card:view.card})),
+   ...local.map(card=>({kind:'local' as const,key:'local:'+card.id,category:newsCategory(card),card})),
+  ];
+  const bySource=new Map<string,NewsOrderEvidence>(),sourceKey=(source:NewsStorySource):string=>source.kind+':'+source.card.id;
+  for(const item of originals){
+   const view=item.kind==='global'?byId.get(item.card.id):undefined;
+   if(item.kind==='global'&&view===undefined)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+   // Admitted local article-place references have no global headline ranking.
+   // Their unknown urgency stays neutral; topic/publisher country is not impact.
+   const evidence={version:'dlkt-nf-1',development:view?.editorial.developmentPriority??1,
+    essential:view?.editorial.globalEssential??false,localReference:item.kind==='local',relevance:view?.editorial.relevance.priority??0,
+    discovered:view!==undefined&&(view.editorial.classification==='category-discovery'||view.card.sourceIds.includes('news-unclassified')),
+    headline:headlineSignalPriority(view?.editorial.headlineSignals??[]),frontpage:view?.editorial.signals.includes('publisher-frontpage')??false,
+    publishedAt:published(item),sourceId:item.card.id};
+   if(!validNewsOrderEvidence(evidence))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+   bySource.set(sourceKey(item),Object.freeze(evidence));
+  }
+  const evidenceFor=(source:NewsStorySource):NewsOrderEvidence=>{
+   const evidence=bySource.get(sourceKey(source));if(evidence===undefined)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');return evidence;
+  };
+  const comparePriority=(a:NewsStorySource,b:NewsStorySource):number=>compareNewsOrderPriority(evidenceFor(a),evidenceFor(b));
+  const compareStable=(a:NewsStorySource,b:NewsStorySource):number=>compareNewsOrderStable(evidenceFor(a),evidenceFor(b));
+  originals.sort((a,b)=>comparePriority(a,b)||compareStable(a,b)||lexical(a.key,b.key));
+  const orderEvidence=new Map<string,NewsOrderEvidence>();
+  const groups=groupNewsStories(originals).map(group=>{
+   let best=group.sources[0];if(best===undefined)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+   for(const source of group.sources.slice(1))if((comparePriority(source,best)||compareStable(source,best))<0)best=source;
+   // One coherent original wins; unrelated maxima are never combined. Keep
+   // that original in the preview so the browser can bind its ranking evidence.
+   orderEvidence.set(group.storyKey,evidenceFor(best));
+   if(best===group.sources[0]||best===group.sources[1])return group;
+   return Object.freeze({...group,sources:Object.freeze([group.sources[0]!,best,...group.sources.slice(1).filter(source=>source!==best)])});
+  });
+  const items=balanceNewsEdition(groups,{
+   category:group=>group.primary.category??'other',publisher:group=>group.primary.card.publisher,
+   comparePriority:(a,b)=>compareNewsOrderPriority(orderEvidence.get(a.storyKey)!,orderEvidence.get(b.storyKey)!),
+   compareStable:(a,b)=>compareNewsOrderStable(orderEvidence.get(a.storyKey)!,orderEvidence.get(b.storyKey)!)||lexical(a.storyKey,b.storyKey),
+  }),coverage={national:0,local:0,international:0},counts:Record<string,number>={other:0};
+  for(const category of NEWS_CATEGORIES)counts[category.id]=0;
   for(const group of items){
-   const item=group.primary;
+   const item=group.primary,category=item.category??'other';counts[category]=(counts[category]??0)+1;
    if(item.kind==='local')coverage.local++;
    else if(countryCode!==null&&sourceEditionCountryCode(item.card)===countryCode)coverage.national++;
    else coverage.international++;
   }
   const sources=items.flatMap(group=>group.sources),articleTotal=sources.length;
   const expires=Math.min(Date.parse(epoch.expiresAt),Date.parse(epoch.generatedAt)+NEWS_CORPUS_MAX_AGE_MS,day===null?Infinity:Date.parse(day.end),...sources.map(itemExpires));
-  const result={epoch,items,articleTotal,counts:selection.counts,coverage:Object.freeze(coverage),expiresAt:new Date(expires).toISOString(),period,day};
+  const result={epoch,items,orderEvidence,articleTotal,counts:Object.freeze(counts),coverage:Object.freeze(coverage),expiresAt:new Date(expires).toISOString(),period,day};
   if(this.orders.size>=16)this.orders.delete(this.orders.keys().next().value??'');
   this.orders.set(key,result);return result;
  }
@@ -158,9 +179,11 @@ export class NewsPageService implements NewsPageReader {
    filter:query.filter,after,startedAt,expiresAt:edition.expiresAt,period:edition.period,sourceScope:query.sourceScope??'edition',day:edition.day});
  }
  private pageItem(group:NewsStoryGroup,edition:OrderedEdition,query:NewsPageRequest,startedAt:string,countryCode:string|null,preview=NEWS_STORY_PREVIEW_SIZE):NewsPageItem {
-  if(group.sources.length===1)return group.primary;
-  const related=Object.freeze(group.sources.slice(1,1+preview)),after=1+related.length;
-  return Object.freeze({...group.primary,story:Object.freeze({key:group.storyKey,basis:group.basis==='single'?'matching-headlines' as const:group.basis,
+  const nf=edition.orderEvidence.get(group.storyKey);if(nf===undefined)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+  if(group.sources.length===1)return Object.freeze({...group.primary,nf});
+  const minimum=nf.sourceId===group.primary.card.id?0:1;
+  const related=Object.freeze(group.sources.slice(1,1+Math.max(preview,minimum))),after=1+related.length;
+  return Object.freeze({...group.primary,nf,story:Object.freeze({key:group.storyKey,basis:group.basis==='single'?'matching-headlines' as const:group.basis,
    related,sourceTotal:group.sources.length,nextSourcesCursor:after<group.sources.length?this.sourceCursor(edition,query,startedAt,countryCode,group.storyKey,after):null})});
  }
  async read(query:NewsPageRequest):Promise<NewsPage> {
@@ -192,9 +215,14 @@ export class NewsPageService implements NewsPageReader {
   let page:NewsPage={version:NEWS_PAGE_VERSION,epoch:epoch.epoch,revision:epoch.revision,generatedAt:epoch.generatedAt,startedAt,expiresAt:edition.expiresAt,
    language:query.language,sourceScope,cityId:query.cityId,countryCode,coverage:edition.coverage,period,day:edition.day,filter:query.filter,items,total:edition.items.length,articleTotal:edition.articleTotal,filteredTotal:filtered.length,counts:edition.counts,nextCursor};
   // Only the preview is reduced to meet the existing transport boundary.
-  // Every remaining original stays reachable through its signed source cursor.
+  // Keep the one original proving NF evidence visible. Other originals remain
+  // reachable through signed source cursors in the same presentation order.
   while(Buffer.byteLength(JSON.stringify(page),'utf8')>NEWS_MAX_RESPONSE_BYTES){
-   let drop=-1;for(let index=page.items.length-1;index>=0;index--)if((page.items[index]?.story?.related.length??0)>0){drop=index;break;}
+   let drop=-1;
+   for(let index=page.items.length-1;index>=0;index--){
+    const item=page.items[index],minimum=item?.nf?.sourceId===item?.card.id?0:1;
+    if((item?.story?.related.length??0)>minimum){drop=index;break;}
+   }
    if(drop<0)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
    const previous=page.items[drop]!.story!;
    page={...page,items:page.items.map((item,index)=>index===drop?this.pageItem(visibleGroups[index]!,edition,query,startedAt,countryCode,previous.related.length-1):item)};

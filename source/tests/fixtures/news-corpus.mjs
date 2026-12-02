@@ -51,3 +51,9 @@ export class CorpusMemoryStore {
  async stage(){throw Error('Public page must not stage or collect');}
  async lookup(){throw Error('Unexpected lookup');}
 }
+
+/** Explicit neutral evidence for controlled transport fixtures, never a production fallback. */
+export function syntheticNF(item){
+ return {...item,nf:{version:'dlkt-nf-1',development:1,essential:false,localReference:item.kind==='local',
+  relevance:0,discovered:false,headline:0,frontpage:false,publishedAt:item.kind==='global'?item.card.date:item.card.news.publishedAt,sourceId:item.card.id}};
+}
