@@ -100,6 +100,7 @@ jobs:
                   require(size == int(declared), "Archive length mismatch")
           require(archive_bytes.startswith(b"PK\x03\x04"), "Not a ZIP archive")
           archive_hash = hashlib.sha256(archive_bytes).hexdigest()
+          require(archive_hash == "1cf5975466881127a227d4c0510518a83542eacff57d0ac5240430263035ee1b", "Official archive changed since reviewed retrieval")
           emit("ARCHIVE", {"source": URL, "finalUrl": final_url, "redirects": redirects.count, "bytes": len(archive_bytes), "sha256": archive_hash})
           
           inventory = []
@@ -108,6 +109,11 @@ jobs:
           with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
               entries = archive.infolist()
               require(0 < len(entries) <= MAX_ENTRIES, "Archive entry count outside bound")
+              emit("RAW_INVENTORY", [{"name": item.filename[:240], "nameLength": len(item.filename),
+                                     "originalNameMatches": item.filename == item.orig_filename,
+                                     "bytes": item.file_size, "compressedBytes": item.compress_size,
+                                     "directory": item.is_dir(), "mode": (item.external_attr >> 16) & 0xFFFF}
+                                    for item in entries])
               for item in entries:
                   name = item.filename
                   require(name == item.orig_filename and len(name) <= 240 and "\\" not in name
