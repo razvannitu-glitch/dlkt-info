@@ -95,10 +95,20 @@ export async function verifyCardMotion({openIsolated,origin,fixture,evaluate,loa
    const read=()=>evaluate(call,'('+cardMotionPageState.toString()+')()');
    const start=label=>evaluate(call,'window.__dlktCardMotionQA.start('+JSON.stringify(label)+')');
    const finish=async()=>{
+    // Browser frame progress, not host sleep duration, determines completion.
+    // Keep the original RAF records and deadline while finite effects settle.
+    for(let attempt=0;attempt<40;attempt++){
+     const state=await evaluate(call,'window.__dlktCardMotionQA.snapshot()');
+     assert.equal(state.expired,false,'settling cannot outlive the original RAF capture');
+     assert.ok(Number.isFinite(state.elapsed)&&state.elapsed>=0&&state.elapsed<=5_500,'settling retains the original bounded capture deadline');
+     if(state.activeEffects===0)break;
+     await pause(25);
+    }
     const report=await evaluate(call,'window.__dlktCardMotionQA.finish()');
     assert.equal(report.expired,false,'every capture, including a no-motion result, must finish within its RAF deadline');
     assert.ok(Number.isFinite(report.elapsed)&&report.elapsed>=0&&report.elapsed<=5_500,'the capture elapsed time is finite and bounded');
     assert.ok(report.frames>=3,'a no-motion result requires multiple observed browser frames');
+    assert.equal(report.activeEffects,0,'finite effects must settle within the bounded native wait: '+JSON.stringify(report));
     return report;
    };
    const feedback=key=>evaluate(call,'('+feedbackProbe.toString()+')('+JSON.stringify(key)+')');
