@@ -974,6 +974,43 @@ const reviewed = [
         },
         "reviewedAt": "2026-11-26T20:33:43.000Z",
         "reviewBy": "2026-12-26T20:33:43.000Z"
+    },
+    // Source: Eurostat, 64% of 16-24-year-olds used AI in 2025, 10 February 2026 (accessed 2 December 2026). © European Union, 2026. Dataset isoc_ai_iaiu. Independent DLKT summary of the statistics and translations of DLKT text, not a translation of the original article. Eurostat is not responsible for this adaptation.
+    // https://creativecommons.org/licenses/by/4.0/ | https://ec.europa.eu/eurostat/help/copyright-notice
+    {
+        "kind": "knowledge",
+        "id": "dlkt-research-eurostat-ai-education",
+        "revision": 2,
+        "category": "13000000",
+        "format": "useful",
+        "topic": {
+            "en": "AI and education",
+            "ro": "AI si educatie",
+            "it": "IA e istruzione"
+        },
+        "source": {
+            "publisher": "Eurostat",
+            "url": "https://ec.europa.eu/eurostat/web/products-eurostat-news/w/edn-20260210-1"
+        },
+        "copy": {
+            "en": {
+                "title": "Young people in the EU report more AI use for education than for work.",
+                "explanation": "Eurostat published 2025 EU survey results on 10 February 2026. Among people aged 16–24, 39.3% reported using generative AI for formal education and 15.8% for work. For ages 16–74, the shares were 9.4% and 15.1%.",
+                "connection": "The age groups overlap and the survey covers the preceding three months. These shares do not show how often generative AI was used or its effects on learning or productivity."
+            },
+            "ro": {
+                "title": "Mai multi tineri din UE declara ca folosesc AI generativ pentru educatie decat pentru munca.",
+                "explanation": "Eurostat a publicat la 10 februarie 2026 rezultatele sondajului UE din 2025. Dintre persoanele de 16–24 de ani, 39,3% au declarat ca folosesc AI generativ pentru educatie formala si 15,8% pentru munca. Pentru varstele de 16–74 de ani, ponderile au fost 9,4% si 15,1%.",
+                "connection": "Grupele de varsta se suprapun, iar sondajul acopera cele trei luni precedente. Aceste ponderi nu arata cat de des a fost folosit AI generativ sau efectele sale asupra invatarii ori productivitatii."
+            },
+            "it": {
+                "title": "Nell’UE, più giovani dichiarano di usare l’IA generativa per lo studio che per il lavoro.",
+                "explanation": "Eurostat ha pubblicato il 10 febbraio 2026 i risultati dell’indagine UE del 2025. Tra le persone di 16–24 anni, il 39,3% ha dichiarato di usare l’IA generativa per l’istruzione formale e il 15,8% per il lavoro. Per la fascia 16–74 anni, le quote erano 9,4% e 15,1%.",
+                "connection": "Le fasce di età si sovrappongono e l’indagine riguarda i tre mesi precedenti. Queste quote non indicano con quale frequenza sia stata usata l’IA generativa né i suoi effetti sull’apprendimento o sulla produttività."
+            }
+        },
+        "reviewedAt": "2026-12-02T00:08:54.000Z",
+        "reviewBy": "2026-12-03T00:08:54.000Z"
     }
 ];
 export const KNOWLEDGE_CARDS = Object.freeze(validateKnowledgeCatalog(reviewed));
