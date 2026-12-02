@@ -20,8 +20,11 @@ const origins = new Set([
  */
 const KNOWLEDGE_CC_BY = 'https://creativecommons.org/licenses/by/4.0/';
 const reviewedKnowledgePages = Object.freeze([
-    Object.freeze({ id: "dlkt-elsewhere-nsw-fuelcheck", url: "https://www.nsw.gov.au/legal-and-justice/consumer-rights-and-protection/advertising-product-packaging-and-pricing-laws/fuel-pricing-discounts-and-signage/check-fuel-prices", publisher: "NSW Government", country: "AU", label: Object.freeze({ "en": "New South Wales, Australia", "ro": "New South Wales, Australia", "it": "Nuovo Galles del Sud, Australia" }), rights: Object.freeze({ credit: "© State of New South Wales. For current information go to www.nsw.gov.au.", licenseUrl: KNOWLEDGE_CC_BY, policyUrl: "https://www.nsw.gov.au/nsw-government/about-website/copyright" }) }),
-    Object.freeze({ id: "dlkt-elsewhere-nz-unit-pricing", url: "https://www.comcom.govt.nz/regulated-industries/grocery/information-for-consumers/", publisher: "Commerce Commission", country: "NZ", label: Object.freeze({ "en": "New Zealand", "ro": "Noua Zeelanda", "it": "Nuova Zelanda" }), rights: Object.freeze({ credit: "Crown Copyright ©, Commerce Commission.", licenseUrl: KNOWLEDGE_CC_BY, policyUrl: "https://www.comcom.govt.nz/using-our-website/copyright/" }) }),
+    Object.freeze({ scope: 'country', id: "dlkt-elsewhere-nsw-fuelcheck", url: "https://www.nsw.gov.au/legal-and-justice/consumer-rights-and-protection/advertising-product-packaging-and-pricing-laws/fuel-pricing-discounts-and-signage/check-fuel-prices", publisher: "NSW Government", country: "AU", label: Object.freeze({ "en": "New South Wales, Australia", "ro": "New South Wales, Australia", "it": "Nuovo Galles del Sud, Australia" }), rights: Object.freeze({ credit: "© State of New South Wales. For current information go to www.nsw.gov.au.", licenseUrl: KNOWLEDGE_CC_BY, policyUrl: "https://www.nsw.gov.au/nsw-government/about-website/copyright" }) }),
+    Object.freeze({ scope: 'country', id: "dlkt-elsewhere-nz-unit-pricing", url: "https://www.comcom.govt.nz/regulated-industries/grocery/information-for-consumers/", publisher: "Commerce Commission", country: "NZ", label: Object.freeze({ "en": "New Zealand", "ro": "Noua Zeelanda", "it": "Nuova Zelanda" }), rights: Object.freeze({ credit: "Crown Copyright ©, Commerce Commission.", licenseUrl: KNOWLEDGE_CC_BY, policyUrl: "https://www.comcom.govt.nz/using-our-website/copyright/" }) }),
+    // Exact publication bindings; admission requires the separate full-payload decision below.
+    Object.freeze({ scope: 'global-research', id: "dlkt-research-oecd-social-connections", url: "https://www.oecd.org/en/publications/social-connections-and-loneliness-in-oecd-countries_6df2d6a0-en.html", publisher: "OECD", category: "14000000", rights: Object.freeze({ credit: "OECD (2025), Social Connections and Loneliness in OECD Countries, OECD Publishing, Paris, DOI: 10.1787/6df2d6a0-en. Data: OECD calculations based on Eurostat EU-SILC. DLKT independently authored summaries and translations; no OECD endorsement. This is an adaptation of an original work by the OECD. The opinions expressed and arguments employed in this adaptation should not be reported as representing the official views of the OECD or of its Member countries. In the event of any discrepancy between the original work and the translation, only the text of the original work should be considered valid.", licenseUrl: KNOWLEDGE_CC_BY, policyUrl: "https://www.oecd.org/content/dam/oecd/en/publications/reports/2025/10/social-connections-and-loneliness-in-oecd-countries_d6404192/6df2d6a0-en.pdf" }) }),
+    Object.freeze({ scope: 'global-research', id: "dlkt-research-eurostat-ai-education", url: "https://ec.europa.eu/eurostat/web/products-eurostat-news/w/edn-20260210-1", publisher: "Eurostat", category: "13000000", rights: Object.freeze({ credit: "Source: Eurostat, 64% of 16-24-year-olds used AI in 2025, 10 February 2026 (accessed 2 December 2026). © European Union, 2026. Dataset isoc_ai_iaiu. Independent DLKT summary of the statistics and translations of DLKT text, not a translation of the original article. Eurostat is not responsible for this adaptation.", licenseUrl: KNOWLEDGE_CC_BY, policyUrl: "https://ec.europa.eu/eurostat/help/copyright-notice" }) }),
 ]);
 function reviewedKnowledgeBinding(id, url) {
     return reviewedKnowledgePages.find(page => page.id === id || page.url === url);
@@ -30,9 +33,15 @@ function matchesReviewedKnowledgeBinding(value, source) {
     const page = reviewedKnowledgeBinding(value.id, source.url);
     if (page === undefined)
         return true;
+    if (value.id !== page.id || source.url !== page.url || source.publisher !== page.publisher)
+        return false;
+    // International research can be useful globally without inventing a country
+    // or declaring local applicability. The same exact-payload admission still applies.
+    if (page.scope === 'global-research')
+        return value.format === 'useful' && value.category === page.category &&
+            value.geography === undefined && value.distribution === undefined;
     const geography = value.geography;
-    if (value.id !== page.id || source.url !== page.url || source.publisher !== page.publisher ||
-        value.format !== 'elsewhere' || value.distribution !== 'cross-border' || value.category !== '04000000' ||
+    if (value.format !== 'elsewhere' || value.distribution !== 'cross-border' || value.category !== '04000000' ||
         !object(geography) || geography.countryCode !== page.country || !Array.isArray(geography.cityIds) || geography.cityIds.length !== 0 ||
         !object(geography.label))
         return false;
@@ -109,7 +118,9 @@ export function knowledgeEditorialPayload(card) {
         rights === null ? null : [rights.credit, rights.licenseUrl, rights.policyUrl]]);
 }
 // Explicit exact-content decisions only. NSW pilot evidence and scope decision:
-// tests/evidence/nsw-fuelcheck-admission-20261126.json. The lab copy and NZ remain denied.
+// tests/evidence/nsw-fuelcheck-admission-20261126.json and eurostat-ai-education-admission-20261130.json.
+// Laboratory copies, OECD and NZ remain denied; Eurostat is withdrawn in this release.
+// Its exact prior decision remains historical test evidence, not a runtime approval.
 // CI verifies SHA-256(payload) and the evidence binding. The browser compares
 // the full canonical payload byte-for-byte; no custom crypto in client.
 export const KNOWLEDGE_EDITORIAL_APPROVALS = Object.freeze([
@@ -140,6 +151,72 @@ export function validateKnowledgeCatalog(input) {
         cards.push(value);
     }
     return cards;
+}
+/** Exact research admission acknowledgement for the existing public poll.
+ * Display eligibility only: this is not a licence, signature or credential.
+ * Legacy knowledge never requires this lease.
+ */
+export const RESEARCH_ADMISSION_HEADER = 'X-DLKT-Research-Admissions';
+export const EMPTY_RESEARCH_ADMISSIONS = 'v1';
+export const RESEARCH_ADMISSION_LEASE_MS = 60_000;
+// Bound the pilot HTTP header, not the general information catalogue.
+const MAX_RESEARCH_ADMISSIONS = 32;
+const RESEARCH_DIGEST = /^[a-f0-9]{64}$/u;
+function needsResearchAdmission(card) {
+    return card.id.startsWith('dlkt-research-') || reviewedKnowledgeBinding(card.id, card.source.url)?.scope === 'global-research';
+}
+function exactResearchDigest(card, approvals) {
+    if (reviewedKnowledgeBinding(card.id, card.source.url)?.scope !== 'global-research')
+        return null;
+    const matches = approvals.filter(approval => approval.id === card.id);
+    return matches.length === 1 && matchesKnowledgeEditorialApproval(card, matches[0]) ? matches[0].digest : null;
+}
+/** Renew only exact, approved, currently eligible research catalogue entries.
+ * No acquisition, personal data or new editorial approval is created here.
+ */
+export function researchAdmissionHeader(cards, now, approvals = KNOWLEDGE_EDITORIAL_APPROVALS) {
+    if (!Number.isSafeInteger(now) || cards.length > 5000 || approvals.length > 5000)
+        return EMPTY_RESEARCH_ADMISSIONS;
+    const digests = new Set(), ids = new Set();
+    for (const card of cards) {
+        if (!needsResearchAdmission(card))
+            continue;
+        const digest = exactResearchDigest(card, approvals);
+        if (digest === null || ids.has(card.id) || digests.has(digest))
+            return EMPTY_RESEARCH_ADMISSIONS;
+        ids.add(card.id);
+        if (Date.parse(card.publishAt ?? card.reviewedAt) > now || Date.parse(card.reviewBy) <= now)
+            continue;
+        digests.add(digest);
+        if (digests.size > MAX_RESEARCH_ADMISSIONS)
+            return EMPTY_RESEARCH_ADMISSIONS;
+    }
+    return [EMPTY_RESEARCH_ADMISSIONS, ...[...digests].sort()].join('.');
+}
+/** Fail closed for missing, stale or malformed acknowledgement. The monotonic
+ * lease starts at request initiation, not late response settlement.
+ */
+export function readResearchAdmissionLease(raw, age, startedAt, now) {
+    if (!Number.isFinite(startedAt) || !Number.isFinite(now) || startedAt < 0 || now < startedAt ||
+        typeof raw !== 'string' || raw.length > 2 + MAX_RESEARCH_ADMISSIONS * 65 ||
+        (age !== null && (!/^\d{1,2}$/u.test(age) || Number(age) > 10)))
+        return null;
+    const [version, ...digests] = raw.split('.');
+    if (version !== EMPTY_RESEARCH_ADMISSIONS || !digests.length || digests.length > MAX_RESEARCH_ADMISSIONS ||
+        digests.some((digest, index) => !RESEARCH_DIGEST.test(digest) || (index > 0 && digest <= digests[index - 1])))
+        return null;
+    const expiresAt = startedAt + RESEARCH_ADMISSION_LEASE_MS - Number(age ?? 0) * 1000;
+    if (!Number.isFinite(expiresAt) || now >= expiresAt)
+        return null;
+    return Object.freeze({ digests: Object.freeze(digests), startedAt, expiresAt });
+}
+export function researchKnowledgeVisible(card, lease, now, approvals = KNOWLEDGE_EDITORIAL_APPROVALS) {
+    if (!needsResearchAdmission(card))
+        return true;
+    if (!lease || !Number.isFinite(now) || now < lease.startedAt || now >= lease.expiresAt)
+        return false;
+    const digest = exactResearchDigest(card, approvals);
+    return digest !== null && lease.digests.includes(digest);
 }
 export function knowledgeLanguage(locale) {
     const root = locale.toLowerCase().split(/[-_]/u)[0];
