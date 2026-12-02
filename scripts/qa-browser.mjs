@@ -2461,11 +2461,13 @@ async function verifyLocalePreference({openIsolated,origin,fixture,personal}) {
   })()`);
  }
  try {
-  await visit(origin+'/','ro',null);
-  await country('FR');await expect('fr',null);
-  await city();await expect('fr',null);
-  await city(true);await expect('fr',null);
-  await country('DE');await expect('de',null);
+  const browserLanguage=await evaluate(call,'navigator.languages[0]');
+  assert.equal(new Intl.Locale(browserLanguage).language,'en','the isolated runner supplies a supported English browser preference');
+  await visit(origin+'/','en',null);
+  await country('FR');await expect('en',null);
+  await city();await expect('en',null);
+  await city(true);await expect('en',null);
+  await country('DE');await expect('en',null);
 
   await choose('en');
   await visit(origin+'/?lang=ro&country=FR#reading','en','en');
@@ -2478,8 +2480,8 @@ async function verifyLocalePreference({openIsolated,origin,fixture,personal}) {
   await country('FR');await city(true);await expect('ro','ro');
   await visit(origin+'/?lang=fr&lang=ar#reading','ro','ro');
 
-  return {status:'LOCALE_PREFERENCE_BROWSER_PASS',automaticCountryDefault:true,
-   manualCityPreservesLanguage:true,restoredCityPreservesLanguage:true,lateAutomaticHintRemainsUsable:true,
+  return {status:'LOCALE_PREFERENCE_BROWSER_PASS',browserLanguage,browserPreferenceBeforeCountry:true,
+   manualCityPreservesLanguage:true,restoredCityPreservesLanguage:true,lateCountryPreservesBrowserPreference:true,
    manualEnglishOverridesConflictingUrl:true,manualRomanianOverridesConflictingUrl:true,
    malformedUrlCannotOverrideManual:true,realReloadPersistence:true,lateCountryCannotOverrideManual:true,
    scope:'Actual compiled locale controller and localStorage in an isolated Chromium context; country events are controlled fixtures. No translation, hosted account or live IP check.'};

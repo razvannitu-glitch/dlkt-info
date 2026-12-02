@@ -65,7 +65,7 @@ export function localeFromUrl(input:string|URL):Locale|null {
   }catch{return null;}
 }
 
-/** Explicit saved/manual preference > entry URL > current country > browser > English. */
+/** Explicit saved/manual preference > entry URL > browser > country fallback > English. */
 export function resolveLocale(explicit:string|URL|null|undefined,navigatorLanguages:readonly string[]=[],context:LocaleContext={}):Locale {
   const manual=localeFromPreference(context.manualLocale);if(manual)return manual;
   if(explicit!==null&&explicit!==undefined){
@@ -74,8 +74,8 @@ export function resolveLocale(explicit:string|URL|null|undefined,navigatorLangua
     try{const url=copyUrl(explicit);if(url.searchParams.has('lang'))return localeFromUrl(url)??'en';}
     catch{return 'en';}
   }
-  const country=localeFromCountry(context.countryCode,navigatorLanguages);if(country)return country;
   for(const language of navigatorLanguages.slice(0,32)){const locale=canonicalLocale(language);if(locale)return locale;}
+  const country=localeFromCountry(context.countryCode,navigatorLanguages);if(country)return country;
   return 'en';
 }
 
