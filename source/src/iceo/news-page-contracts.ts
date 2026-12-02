@@ -16,7 +16,7 @@ export const validNewsSourceScope=(value:unknown):value is NewsSourceScope=>valu
 
 export const NEWS_PAGE_VERSION='dlkt-news-page-5' as const;
 export const NEWS_STORY_SOURCES_VERSION='dlkt-news-sources-1' as const;
-export const NEWS_SERVER_PAGE_SIZE=20,NEWS_SOURCE_PAGE_SIZE=20,NEWS_STORY_PREVIEW_SIZE=3,NEWS_MAX_RESPONSE_BYTES=1_048_576;
+export const NEWS_SERVER_PAGE_SIZE=20,NEWS_SOURCE_PAGE_SIZE=20,NEWS_STORY_PREVIEW_SIZE=3,NEWS_MAX_RESPONSE_BYTES=1_572_864;
 export type NewsPageOriginal=
  |{readonly kind:'global';readonly key:string;readonly category:NewsCategoryId|null;readonly card:EvidenceCard}
  |{readonly kind:'local';readonly key:string;readonly category:NewsCategoryId|null;readonly card:LocalCard};

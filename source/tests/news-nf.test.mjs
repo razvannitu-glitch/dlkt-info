@@ -8,7 +8,9 @@ import {validNewsOrderEvidence,compareNewsOrderPriority,compareNewsOrderStable} 
 import * as browserOrder from '../public/news-order-evidence.js';
 import {sourceEditionCountryCode} from '../.build/src/iceo/news-sources.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
-import {newsCategory} from '../.build/src/iceo/news-taxonomy.js';
+import {newsCategory,NEWS_CATEGORIES} from '../.build/src/iceo/news-taxonomy.js';
+import {newsCard} from '../.build/src/local/service.js';
+import {validArchiveCard} from '../.build/src/share/archive.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {parseLocalNews} from '../.build/src/local/news-service.js';
 import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
@@ -145,7 +147,7 @@ test('r16 page and source cursors expire before a corpus read under NF r17',asyn
  assert.ok(group.story.nextSourcesCursor);const sourcePayload=decoded(group.story.nextSourcesCursor),sourceReads=second.store.reads.length;
  await assert.rejects(second.service.readSources(sign({...sourcePayload,orderVersion:'iptc17-local-national-world-publisher-rounds-20261202-r16'})),/NEWS_EDITION_EXPIRED/);assert.equal(second.store.reads.length,sourceReads);
 });
-test('payload trimming preserves a non-primary strongest original and every signed source continuation',async()=>{
+test('a local strongest original remains bound to its grouped source and every source is preserved',async()=>{
  const city=findCity('683506'),feed=CITY_NEWS_FEEDS[0],titles=Array.from({length:20},(_,i)=>'Bucuresti: Consiliul prezinta raportul pentru scolile din comunitate dupa consultarea publica numarul '+i);
  const entries=titles.map((title,i)=>'<item><title>'+title+'</title><link>https://b365.ro/nf-control-'+(523450+i)+'/</link><pubDate>'+new Date(NOW-10000).toUTCString()+'</pubDate></item>').join('');
  const body='<rss version="2.0"><channel><title>'+feed.title+'</title><link>'+feed.home+'</link>'+entries+'</channel></rss>';
@@ -155,7 +157,7 @@ test('payload trimming preserves a non-primary strongest original and every sign
  const records=titles.flatMap((title,i)=>Array.from({length:3},(_,j)=>report(1000+i*3+j,title,{language:'ro',boundary:'日'.repeat(3900),attribution:'文'.repeat(3900)})));
  const before=JSON.stringify([records,entry]),{service}=reader(records,[entry]),page=await service.read(query({language:'ro',cityId:city.id}));
  assert.equal(page.total,20);assert.equal(page.articleTotal,80);assert.equal(page.items.length,20);assert.equal(validNewsPage(page,time,city),true);
- assert.ok(Buffer.byteLength(JSON.stringify(page))<=NEWS_MAX_RESPONSE_BYTES);assert.ok(page.items.some(item=>item.story.related.length<3),'the fixture crosses the actual response byte limit');
+ assert.ok(Buffer.byteLength(JSON.stringify(page))<=NEWS_MAX_RESPONSE_BYTES);
  const seen=new Set();
  for(const item of page.items){
   assert.equal(item.kind,'global');assert.equal(item.nf.localReference,true);assert.notEqual(item.nf.sourceId,item.card.id);
@@ -165,4 +167,62 @@ test('payload trimming preserves a non-primary strongest original and every sign
   assert.equal(sources.length,4);for(const source of sources){assert.equal(seen.has(source.card.sourceUrl),false);seen.add(source.card.sourceUrl);}
  }
  assert.equal(seen.size,80);assert.equal(JSON.stringify([records,entry]),before);
+});
+
+
+test('the finite 1.5 MiB transport cap accommodates twenty primary and strongest originals plus bounded wrappers',()=>{
+ assert.equal(NEWS_MAX_RESPONSE_BYTES,1_572_864);
+ // This deliberately overestimates each accepted local field. Isolated UTF-16
+ // surrogates cost six JSON bytes per unit, including six full-length anchors
+ // that cannot all occur in a real quote. No widened local contract is introduced.
+ const hostile=size=>'\ud800'.repeat(size),stamp=iso(NOW);
+ for(const feed of CITY_NEWS_FEEDS){
+  const titleLength=Math.min(300,feed.quoteLimit),news={
+   id:'i'.repeat(100),sourceId:feed.id,title:hostile(titleLength),summary:hostile(Math.max(0,feed.quoteLimit-titleLength-1)),
+   publisher:feed.publisher,url:'a'.repeat(2000),publishedAt:stamp,checkedAt:stamp,validUntil:stamp,topic:'environment',cityId:feed.cityId,
+   geographyBasis:'article-place-reference',geoAnchors:Array.from({length:6},()=>hostile(feed.quoteLimit)),
+   documentHash:'f'.repeat(64),documentUrl:feed.endpoint,attribution:feed.attribution,
+   ...(feed.licenseUrl?{byline:hostile(205),licenseUrl:feed.licenseUrl}:{})
+  };
+  const upper=newsCard(news,{...findCity(feed.cityId),name:hostile(200)});
+  assert.ok(Buffer.byteLength(JSON.stringify(upper))+64<=32_768,'local generated original upper bound, including optional fallback text: '+feed.id);
+ }
+ const token='a'.repeat(2004)+'.'+'a'.repeat(43),nf={version:'dlkt-nf-1',development:3,essential:true,localReference:false,relevance:4,
+  discovered:true,headline:2,frontpage:true,publishedAt:stamp,sourceId:'a'.repeat(200)};
+ const itemWrapper={kind:'global',key:'local:'+'i'.repeat(100),category:'17000000',card:{},nf,
+  story:{key:'story:'+'f'.repeat(64),basis:'matching-headlines',related:[{kind:'global',card:{}}],sourceTotal:5000,nextSourcesCursor:token}};
+ assert.ok(Buffer.byteLength(JSON.stringify(itemWrapper))<=4096);
+ const envelope={version:'dlkt-news-page-5',epoch:'9'.repeat(16),revision:Number.MAX_SAFE_INTEGER,generatedAt:stamp,startedAt:stamp,expiresAt:stamp,
+  language:'a'.repeat(100),cityId:'9'.repeat(12),countryCode:'ZZ',coverage:{national:5000,local:5000,international:5000},
+  period:'today',day:{date:'2026-11-22',timeZone:hostile(80),start:stamp,end:stamp},sourceScope:'edition',filter:'17000000',items:[],
+  total:5000,articleTotal:5000,filteredTotal:5000,counts:Object.fromEntries(['other',...NEWS_CATEGORIES.map(c=>c.id)].map(id=>[id,5000])),nextCursor:token};
+ assert.ok(Buffer.byteLength(JSON.stringify(envelope))<=8192);
+ assert.ok(20*(2*32_768+4096)+8192<NEWS_MAX_RESPONSE_BYTES);
+});
+test('twenty large incidents keep their complete primary, stronger partial, real payload trimming and all eighty originals',async()=>{
+ const places=['Bucuresti','Cluj','Brasov','Sibiu','Constanta','Timisoara','Oradea','Arad','Iasi','Braila','Galati','Bacau','Suceava','Deva','Alba','Tulcea','Giurgiu','Ploiesti','Pitesti','Satu Mare'];
+ const records=places.flatMap((place,index)=>Array.from({length:4},(_,part)=>{
+  const partial=part===1,id=2000+index*4+part,url='https://www.theguardian.com/world/2026/nov/22/nf-hotel-fire-'+id;
+  return report(id,'Hotelul '+(partial?'':'Meridian ')+'din '+place+' arde. '+'記'.repeat(1400),{
+   sourceUrl:url,publisher:'The Guardian',sourceIds:partial?['news-unclassified','editorial-frontpage']:['news-unclassified'],
+   date:iso(NOW-(partial?1000:10000+part*1000)),boundary:'日'.repeat(3900),attribution:'文'.repeat(3900)
+  });
+ }));
+ assert.ok(records.every(validArchiveCard),'all eighty large originals pass the existing archive integrity and source policy');
+ assert.ok(records.every(card=>Buffer.byteLength(JSON.stringify(card))<=32_768));
+ assert.ok(Buffer.byteLength(JSON.stringify(records))>NEWS_MAX_RESPONSE_BYTES,'the untrimmed twenty groups exceed the new finite cap');
+ const before=JSON.stringify(records),{service}=reader(records),page=await service.read(query());
+ assert.equal(page.items.length,20);assert.equal(page.total,20);assert.equal(page.articleTotal,80);assert.equal(validNewsPage(page,time),true);
+ assert.ok(Buffer.byteLength(JSON.stringify(page))<=NEWS_MAX_RESPONSE_BYTES);
+ assert.ok(page.items.some(item=>item.story.related.length<3),'real response trimming removes optional preview originals');
+ const seen=new Set();
+ for(const item of page.items){
+  assert.match(item.card.title,/^Hotelul Meridian din /u);assert.equal(item.nf.frontpage,true);assert.notEqual(item.nf.sourceId,item.card.id);
+  const proof=item.story.related.find(source=>source.card.id===item.nf.sourceId);assert.ok(proof);assert.match(proof.card.title,/^Hotelul din /u);
+  assert.equal(item.nf.publishedAt,proof.card.date);assert.equal(proof.card.sourceIds.includes('editorial-frontpage'),true);
+  const sources=[{kind:item.kind,card:item.card},...item.story.related];let cursor=item.story.nextSourcesCursor;
+  while(cursor){const next=await service.readSources(cursor);sources.push(...next.sources);cursor=next.nextCursor;}
+  assert.equal(sources.length,4);for(const source of sources){assert.equal(seen.has(source.card.sourceUrl),false);seen.add(source.card.sourceUrl);}
+ }
+ assert.deepEqual(seen,new Set(records.map(card=>card.sourceUrl)));assert.equal(JSON.stringify(records),before);
 });
