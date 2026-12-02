@@ -144,9 +144,23 @@ test('no branding configuration means no transformed DOM output, while all30 loc
   assert.ok(Object.values(copy).every(value=>typeof value==='string'&&value.length>0&&value.length<500&&!/[<>]/u.test(value)));
  }
  const item=await fixture(),document=documentFixture(),container=document.createElement('div');
- const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async()=>response(success(item.query))});
+ let calls=0;
+ const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async()=>{calls++;return response(success(item.query));}});
  controller.setContext(context(item));const dispose=mountEditorialTranslationView(container,controller,{locale:'ro',branding:null});
+ const action=container.children[0].children[2].children[0];assert.equal(action.disabled,true);action.events.get('click')();
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,0);
  await controller.load();assert.equal(container.children[0].children[1].children.length,0);
  assert.equal(container.children[0].children[0].textContent,editorialTranslationMessages('ro').unavailable);
  dispose();controller.dispose();
+});
+
+test('invalid content type cancels an unread response stream and aborts the request without waiting for more bytes',async()=>{
+ const item=await fixture();let cancelled=false,signal;
+ const stream=new ReadableStream({cancel(){cancelled=true;}});
+ const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async(_url,options)=>{
+  signal=options.signal;return new Response(stream,{headers:{'content-type':'text/html'}});
+ }});
+ controller.setContext(context(item));await controller.load();
+ assert.equal(controller.state.status,'unavailable');assert.equal(controller.state.reply.code,'TRANSLATION_OUTPUT_REJECTED');
+ assert.equal(cancelled,true);assert.equal(signal.aborted,true);controller.dispose();
 });

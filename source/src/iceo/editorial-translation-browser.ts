@@ -46,7 +46,9 @@ function contextCopy(value:EditorialTranslationBrowserContext):EditorialTranslat
  return Object.freeze({query:Object.freeze({...value.query}),originalFields:Object.freeze({...value.originalFields})});
 }
 async function responseJson(response:Response,signal:AbortSignal):Promise<unknown> {
- if(!/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type')??''))throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
+ if(!/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type')??'')){
+  void response.body?.cancel().catch(()=>undefined);throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
+ }
  const length=response.headers.get('content-length');
  if(length!==null&&(!/^\d+$/u.test(length)||Number(length)>EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES)){
   void response.body?.cancel().catch(()=>undefined);throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
@@ -129,6 +131,7 @@ export function createEditorialTranslationController(options:EditorialTranslatio
       if(current())cancelExpiry=schedule(()=>{if(current())emit({status:'expired',query:source.query,reply:null});},Math.max(0,editorialInstant(reply.expiresAt)-clock()));
      }
     }catch(error){
+     requestAbort.abort();
      // Context cancellation is silent; an active timeout or network failure keeps the original readable.
      if(disposed||generation!==token)return;
      const code=error instanceof EditorialTranslationError?error.code:'TRANSLATION_PROVIDER_UNAVAILABLE';
@@ -166,11 +169,12 @@ export function mountEditorialTranslationView(container:HTMLElement,controller:E
  status.setAttribute('role','status');status.setAttribute('aria-live','polite');result.setAttribute('aria-live','polite');
  translate.type='button';translate.textContent=messages.translate;original.type='button';original.textContent=messages.showOriginal;
  actions.append(translate,original);root.append(status,result,actions);container.append(root);
- const load=():void=>{void controller.load();},restore=():void=>controller.showOriginal();
+ const brandingReady=validBranding(options.branding);
+ const load=():void=>{if(brandingReady)void controller.load();},restore=():void=>controller.showOriginal();
  translate.addEventListener('click',load);original.addEventListener('click',restore);
  const unsubscribe=controller.subscribe(state=>{
   result.replaceChildren();root.setAttribute('aria-busy',String(state.status==='loading'));
-  translate.disabled=state.query===null||state.status==='loading'||state.reply?.status==='unavailable'&&state.reply.code==='TRANSLATION_DISABLED';
+  translate.disabled=!brandingReady||state.query===null||state.status==='loading'||state.reply?.status==='unavailable'&&state.reply.code==='TRANSLATION_DISABLED';
   original.hidden=state.status!=='ready';status.textContent=state.status==='loading'?messages.loading
    :state.status==='pending'?messages.pending:state.status==='unavailable'||state.status==='expired'?messages.unavailable:'';
   const reply=state.reply;
