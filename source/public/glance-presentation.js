@@ -9,7 +9,7 @@ export function glanceCalendarDate(now, timeZone, locale) {
     const parts = new Intl.DateTimeFormat(locale, { timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).formatToParts(now);
     return parts.map(part => part.type === 'weekday' ? part.value.replace(/^\p{L}/u, letter => letter.toLocaleUpperCase(locale)) : part.value).join('');
 }
-export { forecastPresentation, forecastRange } from '../local/presentation.js';
+export { forecastPresentation, forecastRange } from './local-presentation.js';
 /** Re-project at expiry without polling sources; the calendar also advances in an open tab. */
 export function nextGlanceDelay(cards, publications, fx, now) {
     const boundaries = [...cards.map(c => Date.parse(c.validTo)), ...cards.flatMap(c => c.context?.startsAt ? [Date.parse(c.context.startsAt)] : []), ...publications.flatMap(c => [Date.parse(c.date) + 7 * 86400000, Date.parse(c.observedAt) + 6 * 3600000]), ...(fx ? [Date.parse(fx.date) + 7 * 86400000, Date.parse(fx.checkedAt) + 6 * 3600000] : [])].filter(t => t > now);
