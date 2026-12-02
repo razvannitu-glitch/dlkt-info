@@ -38,12 +38,12 @@ test('category pages are exact projections of the same native-language city-spec
  const localEntry=local(25),edition=epoch([...records,article(100,{language:'en'})],[localEntry]),service=new NewsPageService(new CorpusMemoryStore([edition]),KEY,()=>NOW+1000);
  const all=[],pages=[];let cursor=null;do{const page=await service.read(request('ro','683506','all',cursor));pages.push(page);all.push(...page.items);cursor=page.nextCursor;}while(cursor);
  assert.equal(all.length,79);assert.equal(all.filter(item=>item.kind==='local').length,25);
- assert.ok(all.slice(0,25).every(item=>item.kind==='local'),'every verified city article precedes the international supply');
- assert.ok(all.slice(25).every(item=>item.kind==='global'),'international originals follow the complete city band');
- assert.deepEqual(pages[0].items.map(item=>item.kind),Array(20).fill('local'));
- assert.deepEqual(pages[1].items.map(item=>item.kind),[...Array(5).fill('local'),...Array(15).fill('global')],'the geographic transition crosses the page boundary without omitting records');
- assert.equal(new Set(all.map(item=>item.key)).size,79);
- cycles(all.slice(0,25));cycles(all.slice(25));
+ assert.equal(all.filter(item=>item.kind==='global').length,54);
+ assert.equal(new Set(all.map(item=>item.key)).size,79);cycles(all);
+ const active=new Set(all.map(item=>item.category??'other'));
+ assert.deepEqual(new Set(all.slice(0,active.size).map(item=>item.category??'other')),active);
+ assert.ok(all.slice(0,active.size).some(item=>item.kind==='global'),'international-only categories participate before the second local story');
+ assert.deepEqual(pages.flatMap(page=>page.items),all);
  const category=all.find(item=>item.kind==='local').category,filtered=[];cursor=null;
  do{const page=await service.read(request('ro','683506',category??'other',cursor));filtered.push(...page.items);cursor=page.nextCursor;}while(cursor);
  assert.deepEqual(filtered,all.filter(item=>item.category===category));

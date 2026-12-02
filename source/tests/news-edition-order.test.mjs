@@ -2,145 +2,88 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {balanceNewsEdition} from '../.build/src/iceo/news-edition-order.js';
 
-const BANDS=['local','national','international'];
-const rank=new Map(BANDS.map((band,index)=>[band,index]));
-const owner=item=>item.publisher.normalize('NFKC').trim().toLowerCase();
-const order=items=>balanceNewsEdition(items,item=>item.category,item=>item.publisher,item=>item.band);
-const row=(id,category,publisher,band='international')=>({id,category,publisher,band,title:'Original headline '+id});
-
+const lexical=(a,b)=>a<b?-1:a>b?1:0;
+const criteria={category:item=>item.category,publisher:item=>item.publisher,
+ comparePriority:(a,b)=>b.priority-a.priority,compareStable:(a,b)=>b.published-a.published||lexical(a.id,b.id)};
+const row=(id,category,publisher,priority=1,band='international',published=1)=>({id,category,publisher,priority,band,published,title:'Original '+id});
+const order=items=>balanceNewsEdition(items,criteria);
 function cycles(items){
- const remaining=new Map();
- for(const item of items)remaining.set(item.category,(remaining.get(item.category)??0)+1);
+ const remaining=new Map();for(const item of items)remaining.set(item.category,(remaining.get(item.category)??0)+1);
  let offset=0;
  while(offset<items.length){
-  const active=[...remaining].filter(([,count])=>count>0).map(([category])=>category),cycle=items.slice(offset,offset+active.length);
-  assert.deepEqual(new Set(cycle.map(item=>item.category)),new Set(active));
-  if(offset&&active.length>1)assert.notEqual(items[offset-1].category,cycle[0].category);
-  for(const item of cycle)remaining.set(item.category,remaining.get(item.category)-1);
-  offset+=active.length;
+  const active=[...remaining].filter(([,n])=>n>0).map(([id])=>id),round=items.slice(offset,offset+active.length);
+  assert.deepEqual(new Set(round.map(item=>item.category)),new Set(active));
+  if(offset&&active.length>1)assert.notEqual(items[offset-1].category,round[0].category);
+  for(const item of round)remaining.set(item.category,remaining.get(item.category)-1);offset+=active.length;
  }
 }
-function geographicOrder(items){
- for(let index=1;index<items.length;index++)assert.ok(rank.get(items[index-1].band)<=rank.get(items[index].band),
-  'a later geographic band never precedes an unfinished earlier band');
-}
-function stableQueues(input,items){
- const key=item=>JSON.stringify([item.band,item.category,owner(item)]);
- for(const identity of new Set(input.map(key)))assert.deepEqual(items.filter(item=>key(item)===identity),input.filter(item=>key(item)===identity),
-  'original order remains intact inside each category/publisher/band queue');
-}
-
-test('complete geographic bands span pages while scarce education and science remain visible in every band',()=>{
- const makeBand=band=>[
-  ...Array.from({length:36},(_,index)=>row(band+'-a-'+index,'economy','Shared A',band)),
-  ...Array.from({length:36},(_,index)=>row(band+'-b-'+index,'economy','Shared B',band)),
-  row(band+'-education','education','Shared A',band),row(band+'-science','science','Shared B',band),
- ];
- // Deliberately place international records ahead of matching local queues.
- const input=Object.freeze(['international','national','local'].flatMap(makeBand).map(item=>Object.freeze(item)));
- const before=JSON.stringify(input),items=order(input);
- assert.equal(items.length,222);assert.ok(items.length>3*20);
- assert.deepEqual(items.map(item=>item.band),BANDS.flatMap(band=>Array(74).fill(band)));geographicOrder(items);
- for(const band of BANDS){
-  const within=items.filter(item=>item.band===band);cycles(within);
-  assert.deepEqual(new Set(within.slice(0,3).map(item=>item.category)),new Set(['economy','education','science']));
-  assert.deepEqual(new Set(within.map(owner)),new Set(['shared a','shared b']));
+function queues(input,output){
+ for(const category of new Set(input.map(item=>item.category))){
+  assert.deepEqual(output.filter(item=>item.category===category),input.filter(item=>item.category===category).sort((a,b)=>criteria.comparePriority(a,b)||criteria.compareStable(a,b)));
  }
- for(let boundary=20;boundary<items.length;boundary+=20)if(items[boundary-1].band===items[boundary].band){
-  assert.notEqual(owner(items[boundary-1]),owner(items[boundary]),'publisher alternation crosses page boundaries within the band');
- }
- stableQueues(input,items);assert.deepEqual(order(input),items);assert.equal(JSON.stringify(input),before);
- assert.ok(Object.isFrozen(items));assert.deepEqual(new Set(items),new Set(input),'original source objects stay intact');
- const economy=items.filter(item=>item.category==='economy');
- assert.equal(economy.length,216);assert.deepEqual(economy.map(item=>item.band),BANDS.flatMap(band=>Array(72).fill(band)));
- stableQueues(input.filter(item=>item.category==='economy'),economy);
- const pages=[];for(let offset=0;offset<economy.length;offset+=20)pages.push(economy.slice(offset,offset+20));
- assert.ok(pages.length>3);assert.deepEqual(pages.flat(),economy);geographicOrder(pages.flat());
+}
+test('global rounds include national-only and international-only categories before any local category repeats',()=>{
+ const input=Object.freeze([
+  ...Array.from({length:72},(_,i)=>row('local-'+i,'economy',i%2?'A':'B',1,'local')),
+  row('national-school','education','A',1,'national'),row('world-science','science','B',1,'international'),
+ ].map(item=>Object.freeze(item))),before=JSON.stringify(input),items=order(input);
+ assert.equal(items.length,74);assert.deepEqual(new Set(items.slice(0,3).map(item=>item.category)),new Set(['economy','education','science']));
+ assert.ok(items.slice(0,3).some(item=>item.band==='international'));cycles(items);queues(input,items);
+ assert.deepEqual(new Set(items),new Set(input));assert.equal(JSON.stringify(input),before);assert.ok(Object.isFrozen(items));
 });
-
-test('all active categories and publishers participate in complete cycles independently within each band',()=>{
- const categories=Array.from({length:18},(_,index)=>'category-'+index);
- const input=['international','national','local'].flatMap(band=>categories.flatMap((category,index)=>
-  Array.from({length:4},(_,position)=>row(band+'-'+index+'-'+position,category,['A','B','C','A'][position],band))));
- const items=order(input);assert.equal(items.length,216);geographicOrder(items);
- for(const band of BANDS){
-  const within=items.filter(item=>item.band===band);assert.equal(within.length,72);cycles(within);
-  assert.equal(new Set(within.slice(0,18).map(item=>item.category)).size,18);
-  assert.deepEqual(new Set(within.slice(0,18).map(item=>item.publisher)),new Set(['A','B','C']));
- }
- assert.equal(new Set(items.map(item=>item.id)).size,input.length);stableQueues(input,items);
- let prefix=[];for(let count=20;count<items.length+20;count+=20){const visible=items.slice(0,count);assert.deepEqual(visible.slice(0,prefix.length),prefix);prefix=visible;}
+test('strongest eligible heads determine every round again after the preceding heads are consumed',()=>{
+ const input=[row('a-major','A','Publisher A',3),row('a-neutral','A','Publisher A',1),
+  row('b-development-1','B','Publisher B',2),row('b-development-2','B','Publisher B',2),
+  row('c-neutral','C','Publisher C',1),row('c-feature','C','Publisher C',0)],items=order(input);
+ assert.deepEqual(items.map(item=>item.id),['a-major','b-development-1','c-neutral','b-development-2','a-neutral','c-feature']);
+ cycles(items);queues(input,items);
+});
+test('publisher diversity cannot promote weaker evidence ahead of a stronger eligible head',()=>{
+ assert.deepEqual(order([row('a-major','A','Same',3),row('b-development','B','Same',2),row('c-neutral','C','Other',1)]).map(item=>item.id),['a-major','b-development','c-neutral']);
+ const equal=[row('a-first','A','Same'),row('b-repeat','B','Same'),row('z-alternative','C','Different')];
+ assert.deepEqual(order(equal).map(item=>item.id),['a-first','z-alternative','b-repeat']);
+});
+test('all 18 categories share complete rounds across geographic origins and the 20-item page boundary',()=>{
+ const input=Array.from({length:18},(_,category)=>Array.from({length:4},(_,i)=>
+  row('record-'+String(category*4+i).padStart(3,'0'),'category-'+category,['A','B','C'][i%3],1,['local','national','international'][category%3]))).flat();
+ const items=order(input);assert.equal(items.length,72);cycles(items);queues(input,items);
+ assert.equal(new Set(items.slice(0,18).map(item=>item.category)).size,18);assert.equal(new Set(items.slice(18,36).map(item=>item.category)).size,18);
+ const pages=[];for(let offset=0;offset<items.length;offset+=20)pages.push(items.slice(offset,offset+20));
+ assert.deepEqual(pages.flat(),items);assert.equal(new Set(items.map(item=>item.id)).size,input.length);
+ let prefix=[];for(const page of pages){const visible=[...prefix,...page];assert.deepEqual(visible.slice(0,prefix.length),prefix);prefix=visible;}
  assert.deepEqual(prefix,items);
 });
-
-test('earlier records in another band cannot hide local entries from the same publisher and category',()=>{
- const input=[
-  row('world-a','science','Shared A','international'),row('world-b','science','Shared B','international'),
-  row('national-a','science','Shared A','national'),row('national-b','science','Shared B','national'),
-  row('local-a','science','Shared A','local'),row('local-b','science','Shared B','local'),
- ];
- const items=order(input);
- assert.deepEqual(items.map(item=>item.id),['local-a','local-b','national-a','national-b','world-a','world-b']);
- stableQueues(input,items);assert.deepEqual(new Set(items),new Set(input));
- assert.equal(order(input.filter(item=>item.band!=='local'))[0].band,'national');
- const worldOnly=input.filter(item=>item.band==='international');assert.deepEqual(order(worldOnly),worldOnly);
+test('round eligibility prevents an immediate category repeat at position20 to21 even when that head is stronger',()=>{
+ const input=[...Array.from({length:11},(_,i)=>row('a-'+String(i).padStart(2,'0'),'A','Publisher A',i<10?3:1)),
+  ...Array.from({length:11},(_,i)=>row('b-'+String(i).padStart(2,'0'),'B','Publisher B',2))],items=order(input);
+ cycles(items);queues(input,items);
+ assert.equal(items[19].category,'B');assert.equal(items[20].category,'A');assert.equal(items[21].category,'B');
+ assert.ok(items[21].priority>items[20].priority,'diversity constrains eligibility; strongest applies among eligible heads');
 });
-
-test('publisher exposure resets for the next band instead of carrying earlier publisher dominance',()=>{
- const national=['A','B','C'].flatMap(publisher=>Array.from({length:12},(_,index)=>row('national-'+publisher+'-'+index,'science',publisher,'national')));
- const local=Array.from({length:40},(_,index)=>row('local-'+index,'science','A','local'));
- const input=[...national,...local],items=order(input);assert.deepEqual(items.slice(0,local.length),local);
- const next=items.slice(local.length);assert.equal(next.length,36);
- assert.deepEqual(new Set(next.slice(0,3).map(item=>item.publisher)),new Set(['A','B','C']));
- for(const publisher of ['A','B','C'])assert.equal(next.slice(0,12).filter(item=>item.publisher===publisher).length,4);
- stableQueues(input,items);
+test('publication time and stable identity give permutation-stable ties without randomization',()=>{
+ const input=Array.from({length:54},(_,i)=>row('stable-'+String(i).padStart(2,'0'),'category-'+i%6,['A','B','C'][i%3],i%4,['local','international'][i%2],i%5)),expected=order(input).map(item=>item.id);
+ for(const variant of [[...input].reverse(),[...input.slice(17),...input.slice(0,17)],input.filter((_,i)=>i%2).concat(input.filter((_,i)=>i%2===0))])assert.deepEqual(order(variant).map(item=>item.id),expected);
+ cycles(order(input));queues(input,order(input));
 });
-
-test('cycle and band edges prefer a different category and publisher when alternatives are compatible',()=>{
- const input=[
-  row('national-repeat','science','A','national'),row('national-alternative','education','B','national'),
-  row('local-science-1','science','A','local'),row('local-science-2','science','A','local'),
-  row('local-education-1','education','B','local'),row('local-education-2','education','B','local'),
-  row('local-culture-1','culture','C','local'),row('local-culture-2','culture','C','local'),
- ];
- const items=order(input),local=items.filter(item=>item.band==='local');cycles(local);
- for(let index=1;index<local.length;index++){assert.notEqual(local[index].category,local[index-1].category);assert.notEqual(owner(local[index]),owner(local[index-1]));}
- const boundary=order([row('national-repeat','science','A','national'),row('national-alternative','education','B','national'),row('local-only','science','A','local')]);
- assert.deepEqual(boundary.map(item=>item.id),['local-only','national-alternative','national-repeat']);
- geographicOrder(items);stableQueues(input,items);
+test('exhausted categories retain every story and an unavoidable single-category tail',()=>{
+ const input=[...Array.from({length:145},(_,i)=>row('science-'+i,'science','A')),
+  ...Array.from({length:4},(_,i)=>row('sport-'+i,'sport','B')),...Array.from({length:2},(_,i)=>row('weather-'+i,'weather','C'))],items=order(input);
+ assert.equal(items.length,151);cycles(items);queues(input,items);assert.ok(items.slice(-120).every(item=>item.category==='science'));
+ assert.equal(new Set(items.map(item=>item.id)).size,input.length);assert.deepEqual(order([]),[]);assert.ok(Object.isFrozen(order([])));
 });
-
-test('scarce categories and single-publisher tails remain complete when alternation is impossible',()=>{
- const input=['international','national','local'].flatMap(band=>[
-  ...Array.from({length:45},(_,index)=>row(band+'-science-'+index,'science','A',band)),
-  ...Array.from({length:4},(_,index)=>row(band+'-sport-'+index,'sport','B',band)),
-  ...Array.from({length:2},(_,index)=>row(band+'-weather-'+index,'weather','C',band)),
- ]);
- const items=order(input);assert.equal(items.length,153);geographicOrder(items);
- for(const band of BANDS){const within=items.filter(item=>item.band===band);cycles(within);assert.equal(within.length,51);assert.equal(within.slice(-20).every(item=>item.category==='science'&&item.publisher==='A'),true);}
- assert.equal(new Set(items.map(item=>item.id)).size,input.length);stableQueues(input,items);
- const empty=order([]);assert.deepEqual(empty,[]);assert.ok(Object.isFrozen(empty));
- const only=input.filter(item=>item.band==='national'&&item.publisher==='B');assert.deepEqual(order(only),only);
+test('publisher normalization is global and original attribution and source objects stay unchanged',()=>{
+ const input=[row('a-first','A','Example News'),row('b-repeat','B',' example NEWS '),row('c-repeat','C','Ｅｘａｍｐｌｅ Ｎｅｗｓ'),row('z-independent','D','Independent')],
+  before=JSON.stringify(input),items=order(input);
+ assert.equal(items[0].publisher,'Example News');assert.equal(items[1].publisher,'Independent');
+ assert.equal(JSON.stringify(input),before);assert.deepEqual(new Set(items),new Set(input));
 });
-
-test('publisher normalization remains band-local and never rewrites original attribution',()=>{
- const labels=['Example News',' example NEWS ','Ｅｘａｍｐｌｅ Ｎｅｗｓ'];
- const input=['international','national','local'].flatMap(band=>[
-  ...Array.from({length:6},(_,index)=>row(band+'-alias-'+index,'science',labels[index%labels.length],band)),
-  ...Array.from({length:6},(_,index)=>row(band+'-independent-'+index,'science','Independent',band)),
- ]);
- const items=order(input);geographicOrder(items);
- for(const band of BANDS){const within=items.filter(item=>item.band===band);for(let index=1;index<within.length;index++)assert.notEqual(owner(within[index]),owner(within[index-1]));}
- stableQueues(input,items);assert.deepEqual(new Set(items),new Set(input));
- for(const label of labels)assert.ok(items.some(item=>item.publisher===label));
-});
-
-test('the ordering boundary preserves the supported maximum and rejects invalid identities and scopes',()=>{
+test('5000 records remain supported and invalid identities, callbacks and nonfinite comparisons are rejected',()=>{
  for(const input of [null,undefined,{},'not-an-array'])assert.throws(()=>order(input),/NEWS_EDITION_ORDER_INPUT_INVALID/);
- const record=row('capacity','science','A','local'),accepted=order(Array(5000).fill(record));
+ const record=row('capacity','science','A'),accepted=order(Array(5000).fill(record));
  assert.equal(accepted.length,5000);assert.ok(accepted.every(item=>item===record));assert.ok(Object.isFrozen(accepted));
  assert.throws(()=>order(Array(5001).fill(record)),/NEWS_EDITION_ORDER_INPUT_INVALID/);
- for(const category of ['', '  ', null, 12])assert.throws(()=>order([row('category',category,'A')]),/NEWS_EDITION_ORDER_IDENTITY_INVALID/);
- for(const publisher of ['', '  ', null, 12])assert.throws(()=>order([row('publisher','science',publisher)]),/NEWS_EDITION_ORDER_IDENTITY_INVALID/);
- for(const band of ['invented','LOCAL','',null,12])assert.throws(()=>order([row('scope','science','A',band)]),/NEWS_EDITION_ORDER_SCOPE_INVALID/);
+ for(const category of ['', '  ',null,12])assert.throws(()=>order([row('category',category,'A')]),/NEWS_EDITION_ORDER_IDENTITY_INVALID/);
+ for(const publisher of ['', '  ',null,12])assert.throws(()=>order([row('publisher','science',publisher)]),/NEWS_EDITION_ORDER_IDENTITY_INVALID/);
+ for(const invalid of [undefined,null,{},'order'])assert.throws(()=>balanceNewsEdition([record],invalid),/NEWS_EDITION_ORDER_CONTEXT_INVALID/);
+ for(const invalid of [NaN,Infinity,-Infinity])for(const field of ['comparePriority','compareStable'])assert.throws(()=>balanceNewsEdition([record,row('second','science','B')],{...criteria,[field]:()=>invalid}),/NEWS_EDITION_ORDER_COMPARISON_INVALID/);
 });

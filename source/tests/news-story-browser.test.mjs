@@ -7,7 +7,7 @@ import {NEWS_CATEGORIES,newsCategory} from '../.build/src/iceo/news-taxonomy.js'
 import {LOCALES,t as translate} from '../.build/src/i18n/locale.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {newsCard} from '../.build/src/local/service.js';
-import {NOW,iso,hash,article,local} from './fixtures/news-corpus.mjs';
+import {NOW,iso,hash,article,local,syntheticNF} from './fixtures/news-corpus.mjs';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {pressReviewCitation} from '../.build/src/iceo/source-links.js';
 
@@ -15,9 +15,9 @@ const TIME=NOW+1000,cursor=id=>'Y3Vyc29y'+id+'.'+'a'.repeat(43);
 function fixture(count=27,{city,language='en',sources,sourceScope}={}){
  const originals=sources??Array.from({length:count},(_,index)=>({kind:'global',card:article(index,{language})}));
  const primary=originals[0];assert.ok(primary);
- const item={...primary,key:(primary.kind==='global'?'article:':'local:')+primary.card.id,category:newsCategory(primary.card),
+ const item=syntheticNF({...primary,key:(primary.kind==='global'?'article:':'local:')+primary.card.id,category:newsCategory(primary.card),
   story:{key:'story:'+hash(originals.map(value=>value.card.id)),basis:'matching-headlines',related:originals.slice(1,4),sourceTotal:originals.length,
-   nextSourcesCursor:originals.length>4?cursor(1):null}};
+   nextSourcesCursor:originals.length>4?cursor(1):null}});
  const counts=Object.fromEntries(['other',...NEWS_CATEGORIES.map(value=>value.id)].map(key=>[key,0]));counts[item.category??'other']=1;
  const page={version:NEWS_PAGE_VERSION,epoch:'1',revision:1,generatedAt:iso(NOW),startedAt:iso(TIME),expiresAt:iso(NOW+120000),
   language,...(sourceScope===undefined?{}:{sourceScope}),cityId:city?.id??null,countryCode:city?.countryCode??null,coverage:{national:0,local:primary.kind==='local'?1:0,international:primary.kind==='global'?1:0},
@@ -48,7 +48,7 @@ test('source pages append every original once, retain the exact prefix and end a
 });
 
 test('source pagination is independent of the main feed batch and its continuation cursor',()=>{
- const value=fixture(),items=Array.from({length:20},(_,index)=>{const card=article(100+index);return {kind:'global',key:'article:'+card.id,category:newsCategory(card),card};});
+ const value=fixture(),items=Array.from({length:20},(_,index)=>{const card=article(100+index);return syntheticNF({kind:'global',key:'article:'+card.id,category:newsCategory(card),card});});
  const page={...value.page,items,total:21,filteredTotal:21,articleTotal:47,coverage:{national:0,local:0,international:21},counts:{...value.page.counts,[value.item.category]:21},nextCursor:cursor(9)};
  assert.equal(validNewsPage(page,TIME),true);
  const state=createNewsStorySourcesState(value.item,page,TIME);assert.ok(state);
