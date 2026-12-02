@@ -13,7 +13,7 @@ test('commercial request preserves city and country for any valid area without c
 });
 test('a commercial enquiry is an encoded reviewable email draft with all offer conditions',()=>{
  const request=prepareCommercialRequest(brief);assert.ok(request);
- assert.ok(request.mailto.startsWith('mailto:office@dlkt.ee?subject='));
+ assert.ok(request.mailto.startsWith('mailto:office@dlkt.info?subject='));
  assert.ok(request.mailto.includes('%20'));assert.ok(!request.mailto.includes('+'));
  const parsed=new URL(request.mailto);assert.equal(parsed.searchParams.get('body'),request.body);
  for(const value of Object.values(brief))assert.ok(request.body.includes(value));

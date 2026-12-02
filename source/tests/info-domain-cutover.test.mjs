@@ -15,9 +15,11 @@ function files(dir){
 }
 
 test('active source, served page templates and OTP template contain no retired INFO link',()=>{
+ const retiredPaths=[];
  for(const path of [...files('src'),...files('api'),...files('templates'),...files('public')]){
-  assert.doesNotMatch(readFileSync(path,'utf8').replaceAll('\\',''),retired,path);
+  if(retired.test(readFileSync(path,'utf8').replaceAll('\\','')))retiredPaths.push(path);
  }
+ assert.deepEqual(retiredPaths,[],'active files must not reference retired INFO origins or mail recipients');
  assert.equal(PUBLIC_ORIGIN,canonical);
  for(const locale of LOCALES)assert.equal(authenticationEmailRedirect(locale.code),canonical+'/account?lang='+encodeURIComponent(locale.code));
 });

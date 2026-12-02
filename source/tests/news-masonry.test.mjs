@@ -115,7 +115,10 @@ test('News has one compact accessible toolbar and separate continuation/supporti
   runInNewContext(browser.slice(progressStart,progressEnd),{server:{retainedCount,activeReceivedCount:3},visible:[{},{}],topCount:5,
    required:selector=>{assert.ok(['#home-news-progress','#home-news-filter-progress'].includes(selector));return selector==='#home-news-progress'?live:inside;},
    tr:(key,params)=>translateMessage('en',key,params)});
-  assert.equal(inside.textContent,translateMessage('en',retainedCount>0?'homeRetainedProgress':'homeShownProgress',{visible:2,received:3,total:5}));
+  const expected=retainedCount>0
+   ?translateMessage('en','homeRetainedProgress',{visible:2,received:3,total:5})
+   :translateMessage('en','homeShownProgress',{visible:2,total:5});
+  assert.equal(inside.textContent,expected);
   assert.equal(inside.textContent,live.textContent,'the category description retains the exact current reading count');
  }
  let parent=picker.parent;while(parent&&parent!==dialog)parent=parent.parent;
