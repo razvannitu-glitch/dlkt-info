@@ -47,3 +47,13 @@ Input 81aeb76d51c268251713c7662237ac67c71ac7c6 completed workflow 46992924984, j
 Independent static review passed the final source repairs and native QA blob 06219a9a1356fa2c9231b411d2428542e2bc409f. The final root QA delta restores the original negative native knowledge-dwell gates in explicit Science browsing: at least 2,200ms offscreen, a brief visible interval below two seconds, then leaving the viewport and waiting 2,200ms without a receipt. Positive trusted-touch, idempotence, reload suppression, unchanged motion assertions, modal focus, geometry and contrast remain mandatory. Root QA changes do not alter the pinned source package.
 
 This receipt records canonical and static verification only. The exact assembled candidate still requires native browser success and public production readback before the mobile/NF change is declared live.
+
+## First exact-candidate browser result and fixture correction
+
+Candidate bc020fe987f89d256dbe54e790f7abf4af323073 passed exact-head Release integrity run 46994094882, job 143868657222: all 3,265 tests, packaging, prelaunch and zero reported dependency vulnerabilities, with the expected source hash in the actual logs.
+
+Native run 46994094927, job 143868657290, passed the real card-motion checks at 390 and 1440px, including 240ms animation, focus behavior and reduced motion. Initial 320px geometry measured the first useful card at 333.28125px, masthead at 61px and context strip at 129.5px. The run then failed its strict original-language set assertion: two newly declared synthetic articles used Reuters/NPR, which are admitted origins but lack a registered publication language scope. The unknown label was correct. Modal interaction and later viewport gates had not yet completed, so this is not a native acceptance.
+
+The root-only fixture correction uses AP /article/ and Al Jazeera /news/ for those two explicitly synthetic records, with their existing reviewed English scopes. It adds a hard sourceLanguage(card) === en precondition. Original observed articles, categories/topics, cardinalities, uniqueness and the native ro/en assertion remain unchanged. Helper blob: 77e6dacc35f2bceeb1f22fcc928923e3f0a68e30.
+
+The existing dual weather/FX geometry probe also records a clearly labelled synthetic screenshot at 320px. It restores the original Refresh state before capture and restores original FX nodes/state in the caller's finally path, including capture errors. Native QA blob: 3fd2de1ac9b1cd1e91559a26eb13947e8d007f3b. Independent review passed both narrow root-only changes. No pinned product source, thresholds, provider state or production configuration changed. A fresh exact-head native execution is required.

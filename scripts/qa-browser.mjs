@@ -714,11 +714,14 @@ function assertGlanceControlGeometry(controls,width,{requireBoth=false,direction
   else assert.ok(after.top>=before.bottom-1,'glance DOM order matches consecutive rows at '+width+'px');
  }
 }
-function glanceDualUtilityProbe(presentationProbe){
+function glanceDualUtilityProbe(presentationProbe,holdForCapture=false){
  // Synthetic forex/pending-label layout only; weather is the actual rendered forecast fixture.
  const weather=document.getElementById('glance-weather-quick'),forex=document.getElementById('glance-forex-quick'),refresh=document.getElementById('discovery-refresh');
  if(!(weather instanceof HTMLButtonElement)||!(forex instanceof HTMLButtonElement)||!(refresh instanceof HTMLButtonElement)||weather.hidden)throw Error('DLKT_GLANCE_FIXTURE_WEATHER_MISSING');
+ if(holdForCapture&&window.__dlktGlanceSyntheticRestore)throw Error('DLKT_GLANCE_CAPTURE_ALREADY_ACTIVE');
  const saved={hidden:forex.hidden,forex:[...forex.childNodes],refresh:[...refresh.childNodes],refreshLabel:refresh.getAttribute('aria-label'),refreshTitle:refresh.title,refreshCount:refresh.dataset.updateCount};
+ let capturedStateReady=false;
+ const restoreForex=()=>{forex.hidden=saved.hidden;forex.replaceChildren(...saved.forex);};
  try{
   const quote=document.createElement('bdi');quote.className='glance-currency';quote.dir='ltr';quote.textContent='5,1234\u00a0RON';
   const label=document.createElement('span');label.className='glance-forex-label';label.textContent=forex.querySelector('.glance-forex-label')?.textContent??'FX';
@@ -732,8 +735,15 @@ function glanceDualUtilityProbe(presentationProbe){
   const utilityTextFits=[weather,forex].every(node=>node.scrollWidth<=node.clientWidth+1&&node.scrollHeight<=node.clientHeight+1);
   const presentation=presentationProbe();let pendingLabel=null;
   if(document.documentElement.lang==='ro'){refresh.textContent='Arată noutățile · 123';refresh.setAttribute('aria-label',refresh.textContent);refresh.title=refresh.textContent;refresh.dataset.updateCount='99+';pendingLabel=presentationProbe();}
+  capturedStateReady=true;
   return {scope:'synthetic forex and pending-label layout only; not a market quote or refresh-state transition',controls,utilityTextFits,documentWidth:document.documentElement.scrollWidth,presentation,pendingLabel};
- }finally{forex.hidden=saved.hidden;forex.replaceChildren(...saved.forex);refresh.replaceChildren(...saved.refresh);if(saved.refreshLabel===null)refresh.removeAttribute('aria-label');else refresh.setAttribute('aria-label',saved.refreshLabel);refresh.title=saved.refreshTitle;if(saved.refreshCount===undefined)delete refresh.dataset.updateCount;else refresh.dataset.updateCount=saved.refreshCount;}
+ }finally{
+  refresh.replaceChildren(...saved.refresh);if(saved.refreshLabel===null)refresh.removeAttribute('aria-label');else refresh.setAttribute('aria-label',saved.refreshLabel);refresh.title=saved.refreshTitle;if(saved.refreshCount===undefined)delete refresh.dataset.updateCount;else refresh.dataset.updateCount=saved.refreshCount;
+  // The caller captures only this already measured synthetic state, then restores
+  // the original nodes in its finally block. No artificial rate reaches later tests.
+  if(holdForCapture&&capturedStateReady)window.__dlktGlanceSyntheticRestore=()=>{try{restoreForex();}finally{delete window.__dlktGlanceSyntheticRestore;}};
+  else restoreForex();
+ }
 }
 function assertReaderGeometry(measured,format,fixture){
  const width=format.width;
@@ -1668,7 +1678,7 @@ async function verifyNight(call,format,fixture,outputDir){
  * Full-resolution PNGs remain in the normal artifact. Only the explicit label/viewport pairs below are exported.
  */
 async function emitVisualPreview(call,label,width){
- const selected=(label==='filters'&&[320,390,1440].includes(width))||(['filters-night','filters-rtl'].includes(label)&&width===390)||(width===390&&['translation-night','translation-rtl'].includes(label))||(label==='top'&&[320,390,1440].includes(width))||(width===390&&['cards','night-top','independent-knowledge'].includes(label))||(['reading-updates','finite-nf','personal-wallet','account-profile','wallet-saved'].includes(label)&&[390,1440].includes(width));
+ const selected=(label==='glance-two-modules-synthetic'&&width===320)||(label==='filters'&&[320,390,1440].includes(width))||(['filters-night','filters-rtl'].includes(label)&&width===390)||(width===390&&['translation-night','translation-rtl'].includes(label))||(label==='top'&&[320,390,1440].includes(width))||(width===390&&['cards','night-top','independent-knowledge'].includes(label))||(['reading-updates','finite-nf','personal-wallet','account-profile','wallet-saved'].includes(label)&&[390,1440].includes(width));
  if(!selected&&!(width===320&&['auth-email-ro','auth-email-ar'].includes(label)))return;
  const data=(await call('Page.captureScreenshot',{format:'jpeg',quality:72,fromSurface:true,captureBeyondViewport:false})).data;
  if(typeof data!=='string'||data.length<1000||data.length>160000){console.log('DLKT_UI_VISUAL_SKIPPED',label,width);return;}
@@ -2770,7 +2780,16 @@ async function run(){
    const news=await measureReader(cdp,fixture);
    assertReaderPresentation(news.presentation,f.width,{balanced:true,romanian:true});
    assertGlanceControlGeometry(news.controls,f.width);
-   const dualGlance=await evaluate(cdp,'('+glanceDualUtilityProbe.toString()+')('+readerPresentationProbe.toString()+')');
+   let dualGlance;
+   try{
+    dualGlance=await evaluate(cdp,'('+glanceDualUtilityProbe.toString()+')('+readerPresentationProbe.toString()+','+JSON.stringify(f.width===320)+')');
+    if(f.width===320){
+     await emitVisualPreview(cdp,'glance-two-modules-synthetic',f.width);
+     const data=(await cdp('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})).data;
+     assert.ok(typeof data==='string'&&data.length>=1000,'the existing dual-utility layout has a reviewable screenshot');
+     const filename='dlkt-glance-two-modules-synthetic-320.png';writeFileSync(join(outputDir,filename),Buffer.from(data,'base64'),{mode:0o600});dualGlance.screenshot=filename;
+    }
+   }finally{if(f.width===320)await evaluate(cdp,'(()=>{window.__dlktGlanceSyntheticRestore?.();return true;})()');}
    assertGlanceControlGeometry(dualGlance.controls,f.width,{requireBoth:true});
    assert.equal(dualGlance.utilityTextFits,true,'both utility labels fit at '+f.width+'px');
    assert.ok(dualGlance.documentWidth<=f.width+2,'dual utilities do not overflow the document at '+f.width+'px');
