@@ -2,6 +2,7 @@ import { validNewsPage, validNewsStorySourcesPage, NEWS_MAX_RESPONSE_BYTES } fro
 import { currentNewsDayWindow } from './news-day.js';
 import { readingCard } from './reader.js';
 import { editorialCategory } from './editorial-categories.js';
+import { compareNewsOrderPriority, compareNewsOrderStable } from './news-order-evidence.js';
 import { storyThreadKey, romanianIncidentRecord, romanianIncidentThreadKey, printedLocalIncidentPlace } from './story-grouping.js';
 const contextKey = (context, day) => JSON.stringify([context.language, context.cityId, context.city?.countryCode ?? null, context.city?.timezone ?? 'UTC', context.filter, context.period ?? 'recent', context.sourceScope ?? 'edition', day?.date ?? null]);
 const MAX_PAGE_BYTES = NEWS_MAX_RESPONSE_BYTES;
@@ -173,6 +174,140 @@ function retainReadingOwner(owners, seen, reading, owner) {
             owners.set(alias, owner);
     }
 }
+/** Commit displayed originals and separately checked updates to reading memory.
+ * A validated buffered original remains edition-local until it is emitted. */
+function acceptReadingEntry(draft, entry) {
+    const { item, edition } = entry, { seen, owners, novelty, updates, currentSources } = draft;
+    let updateUnits = draft.updateUnits;
+    const reading = readingKeys(item), known = knownReadingKeys(seen, reading), owner = known ? readingOwner(owners, seen, reading) : item.key;
+    if (!known)
+        draft.additions.push(entry);
+    let currentInformation = true;
+    if (owner !== null) {
+        const priorNovelty = novelty.get(owner), signatures = new Map(priorNovelty?.signatures), information = new Set([...signatures.values()].map(value => value.signature)), changes = [];
+        const sources = originals(item), sourceTotal = item.story?.sourceTotal ?? 1;
+        const incidents = [...new Set(sources.map(explicitReadingIncident).filter((incident) => incident !== null))];
+        // A stable original URL can be repurposed to a separately printed event.
+        // Preserve legacy prefix suppression, but never attach it to this owner.
+        if (priorNovelty !== undefined && (incidents.length > 1 || priorNovelty.incident !== null && incidents.some(incident => incident !== priorNovelty.incident)))
+            currentInformation = false;
+        for (const source of sources) {
+            if (!currentInformation)
+                break;
+            const identity = originalIdentity(source), signature = originalInformation(source), previous = signatures.get(identity);
+            const checkedAt = Date.parse(source.kind === 'global' ? source.card.observedAt : source.card.checkedAt);
+            // A newer edition can still contain an older source snapshot. It must
+            // not undo a newer checked correction, nor teach aliases from that copy.
+            if (previous !== undefined && previous.signature !== signature && checkedAt <= previous.checkedAt) {
+                currentInformation = false;
+                break;
+            }
+            // Same publisher/content at an alternate URL is learned for future
+            // association, without pretending it is another substantive report.
+            if (priorNovelty !== undefined && previous?.signature !== signature && (previous !== undefined || !information.has(signature)))
+                changes.push(source);
+            if (previous === undefined || checkedAt >= previous.checkedAt)
+                signatures.set(identity, Object.freeze({ signature, checkedAt }));
+            information.add(signature);
+        }
+        if (currentInformation) {
+            const sourceCountIncreased = priorNovelty !== undefined && sourceTotal > priorNovelty.sourceTotal;
+            if (known && (changes.length > 0 || sourceCountIncreased)) {
+                const update = Object.freeze({ item, edition, changes: Object.freeze(changes), sourceCountIncreased });
+                updates.set(owner, Object.freeze([...(updates.get(owner) ?? NO_READING_UPDATES), update]));
+                // Shared reading budget: a change costs one record plus each retained
+                // preview original. No hidden unbounded history sits behind the cards.
+                updateUnits += 1 + sources.length;
+            }
+            novelty.set(owner, Object.freeze({ signatures, sourceTotal: Math.max(priorNovelty?.sourceTotal ?? 0, sourceTotal), incident: priorNovelty?.incident ?? (incidents.length === 1 ? incidents[0] : null) }));
+            const priorSources = currentSources.get(owner);
+            if (priorSources === undefined || Date.parse(edition.generatedAt) >= Date.parse(priorSources.edition.generatedAt)) {
+                currentSources.set(owner, Object.freeze({ item, edition }));
+            }
+        }
+    }
+    if (currentInformation) {
+        retainReadingKeys(seen, reading);
+        retainReadingOwner(owners, seen, reading, owner);
+    }
+    draft.updateUnits = updateUnits;
+    return !known;
+}
+const readingCategory = (item) => item.category ?? 'other';
+function compareReadingHeads(a, b) {
+    const left = a.item.nf, right = b.item.nf;
+    // Page 5 validation requires the shared descriptor; there is no invented runtime score.
+    if (left === undefined || right === undefined)
+        throw Error('NEWS_PAGE_INVALID');
+    const first = a.item.story?.key ?? a.item.key, second = b.item.story?.key ?? b.item.key;
+    return compareNewsOrderPriority(left, right) || compareNewsOrderStable(left, right) || (first < second ? -1 : first > second ? 1 : 0);
+}
+/** Recompose only a not-yet-displayed tail. Unscanned categories are never guessed empty. */
+function emitReadingRounds(draft, queued, rounds, unscanned, baseLength, recompose, visibleTail) {
+    const buckets = new Map(), aliases = new Map();
+    const positions = new Map(), consumed = new Set();
+    for (const [index, entry] of queued.entries()) {
+        const category = readingCategory(entry.item), bucket = buckets.get(category) ?? { entries: [], index: 0 };
+        bucket.entries.push(entry);
+        buckets.set(category, bucket);
+        aliases.set(entry, readingKeys(entry.item));
+        positions.set(entry, index);
+    }
+    // Only category heads are reconsidered. Every queued alias is parsed once,
+    // and a consumed entry advances one queue rather than rescanning the corpus.
+    for (;;) {
+        const heads = new Map();
+        for (const [category, bucket] of buckets) {
+            while (bucket.index < bucket.entries.length) {
+                const entry = bucket.entries[bucket.index], reading = aliases.get(entry);
+                if (!knownReadingKeys(draft.seen, reading)) {
+                    heads.set(category, entry);
+                    break;
+                }
+                bucket.index++;
+                consumed.add(entry);
+                acceptReadingEntry(draft, entry);
+            }
+        }
+        const possible = new Set([...heads.keys(), ...[...unscanned].filter(([, count]) => count > 0).map(([category]) => category)]);
+        let round = rounds.at(-1);
+        if (round && !round.complete) {
+            const used = new Set(round.categories);
+            if ([...possible].every(category => used.has(category)))
+                round.complete = true;
+        }
+        if (heads.size === 0)
+            break;
+        if (!round || round.complete) {
+            const at = baseLength + draft.additions.length;
+            round = { start: at, end: at, categories: [], complete: false };
+            rounds.push(round);
+        }
+        const used = new Set(round.categories), available = [...possible].filter(category => !used.has(category));
+        if (recompose && available.some(category => !heads.has(category)))
+            break;
+        let candidates = available.flatMap(category => { const head = heads.get(category); return head ? [head] : []; });
+        if (recompose && used.size === 0 && candidates.length > 1) {
+            const previous = round.start === baseLength && draft.additions.length === 0 ? visibleTail ?? rounds.at(-2)?.categories.at(-1) : rounds.at(-2)?.categories.at(-1);
+            candidates = candidates.filter(entry => readingCategory(entry.item) !== previous);
+        }
+        const entry = recompose ? candidates.sort(compareReadingHeads)[0]
+            : [...heads.values()].sort((a, b) => positions.get(a) - positions.get(b))[0];
+        if (entry === undefined)
+            break;
+        const category = readingCategory(entry.item);
+        if (used.has(category))
+            throw Error('NEWS_PAGE_INVALID');
+        buckets.get(category).index++;
+        consumed.add(entry);
+        if (acceptReadingEntry(draft, entry)) {
+            round.categories.push(category);
+            round.end = baseLength + draft.additions.length;
+        }
+    }
+    const pending = queued.filter(entry => !consumed.has(entry));
+    queued.splice(0, queued.length, ...pending);
+}
 /** Fresh editions are validated independently; an explicit refresh preserves the reading prefix. */
 export class NewsContinuation {
     fetcher;
@@ -186,6 +321,10 @@ export class NewsContinuation {
     activePage = null;
     activeItems = [];
     items = [];
+    unseen = [];
+    rounds = [];
+    readingId = 0;
+    visibleTailCategory = null;
     seen = new Set();
     owners = new Map();
     novelty = new Map();
@@ -213,13 +352,20 @@ export class NewsContinuation {
     view() {
         // A prior calendar day's reading is never exposed as Today's edition, even before a new fetch starts.
         if (this.dayChanged(this.clock()))
-            return Object.freeze({ page: null, items: Object.freeze([]), loading: false, error: null, initialized: false, activeReceivedCount: 0, retainedCount: 0, manualContinuation: false, limitReached: false, canContinue: false });
+            return Object.freeze({ page: null, items: Object.freeze([]), loading: false, error: null, initialized: false, activeReceivedCount: 0, retainedCount: 0, queuedCount: 0, readingId: this.readingId, rounds: Object.freeze([]), newsExhausted: false, manualContinuation: false, limitReached: false, canContinue: false });
         const expired = this.error === 'expired' || this.activePage !== null && Date.parse(this.activePage.expiresAt) <= this.clock();
         return Object.freeze({ page: this.page, items: this.items, loading: this.loading,
             error: this.error ?? (expired ? 'expired' : null),
-            initialized: this.context !== null, activeReceivedCount: this.activeItems.length, retainedCount: this.retainedCount,
+            initialized: this.context !== null, activeReceivedCount: this.activeItems.length, retainedCount: this.retainedCount, queuedCount: this.unseen.length, readingId: this.readingId, rounds: this.rounds,
+            newsExhausted: !expired && this.error === null && this.activePage !== null && this.activePage.nextCursor === null && this.unseen.length === 0,
             manualContinuation: this.manualContinuation, limitReached: this.limitReached,
-            canContinue: this.context !== null && !this.limitReached && (expired || this.activePage?.nextCursor !== null) });
+            canContinue: this.context !== null && !this.limitReached && (expired || this.unseen.length > 0 || this.activePage?.nextCursor !== null) });
+    }
+    /** The browser reports the actual mixed-feed frontier, including knowledge cards. */
+    setVisibleTailCategory(category) {
+        if (category !== null && (this.page === null || !Object.hasOwn(this.page.counts, category)))
+            throw Error('NEWS_READING_CATEGORY_INVALID');
+        this.visibleTailCategory = category;
     }
     /** The original validated edition context, never the latest edition's source cursor context. */
     editionFor(key) { return this.itemEditions.get(key) ?? null; }
@@ -241,6 +387,9 @@ export class NewsContinuation {
         if (!same) {
             this.page = null;
             this.items = Object.freeze([]);
+            this.rounds = Object.freeze([]);
+            this.readingId++;
+            this.visibleTailCategory = null;
             this.seen.clear();
             this.itemEditions.clear();
             this.owners.clear();
@@ -253,6 +402,7 @@ export class NewsContinuation {
         this.retainedCount = same ? this.items.length : 0;
         this.activePage = null;
         this.activeItems = Object.freeze([]);
+        this.unseen = Object.freeze([]);
         this.usedCursors.clear();
         this.freshStart = restart || rollover;
         this.loading = false;
@@ -299,6 +449,7 @@ export class NewsContinuation {
             this.retainedCount = this.items.length;
             this.activePage = null;
             this.activeItems = Object.freeze([]);
+            this.unseen = Object.freeze([]);
             this.usedCursors.clear();
             this.freshStart = true;
             return true;
@@ -397,83 +548,52 @@ export class NewsContinuation {
                         throw Error('NEWS_PAGE_INVALID');
                     // Stage aliases, ownership and updates together: invalid/late/over-budget
                     // pages cannot partially change the reading or its separately checked changes.
-                    const seen = new Set(this.seen), owners = new Map(this.owners), novelty = new Map(this.novelty), updates = new Map(this.updates), currentSources = new Map(this.currentSources), additions = [];
-                    let updateUnits = this.updateUnits;
+                    const draft = { seen: new Set(this.seen), owners: new Map(this.owners), novelty: new Map(this.novelty),
+                        updates: new Map(this.updates), currentSources: new Map(this.currentSources), additions: [], updateUnits: this.updateUnits };
+                    const queued = [...this.unseen], rounds = this.rounds.map(round => ({ ...round, categories: [...round.categories] }));
                     // Store only the envelope, never an extra copy of every scanned page.
                     const edition = Object.freeze({ ...value, items: Object.freeze([]), nextCursor: null });
                     for (const item of value.items) {
-                        const reading = readingKeys(item), known = knownReadingKeys(seen, reading), owner = known ? readingOwner(owners, seen, reading) : item.key;
-                        if (!known)
-                            additions.push(item);
-                        let currentInformation = true;
-                        if (owner !== null) {
-                            const priorNovelty = novelty.get(owner), signatures = new Map(priorNovelty?.signatures), information = new Set([...signatures.values()].map(value => value.signature)), changes = [];
-                            const sources = originals(item), sourceTotal = item.story?.sourceTotal ?? 1;
-                            const incidents = [...new Set(sources.map(explicitReadingIncident).filter((incident) => incident !== null))];
-                            // A stable original URL can be repurposed to a separately printed event.
-                            // Preserve legacy prefix suppression, but never attach it to this owner.
-                            if (priorNovelty !== undefined && (incidents.length > 1 || priorNovelty.incident !== null && incidents.some(incident => incident !== priorNovelty.incident)))
-                                currentInformation = false;
-                            for (const source of sources) {
-                                if (!currentInformation)
-                                    break;
-                                const identity = originalIdentity(source), signature = originalInformation(source), previous = signatures.get(identity);
-                                const checkedAt = Date.parse(source.kind === 'global' ? source.card.observedAt : source.card.checkedAt);
-                                // A newer edition can still contain an older source snapshot. It must
-                                // not undo a newer checked correction, nor teach aliases from that copy.
-                                if (previous !== undefined && previous.signature !== signature && checkedAt <= previous.checkedAt) {
-                                    currentInformation = false;
-                                    break;
-                                }
-                                // Same publisher/content at an alternate URL is learned for future
-                                // association, without pretending it is another substantive report.
-                                if (priorNovelty !== undefined && previous?.signature !== signature && (previous !== undefined || !information.has(signature)))
-                                    changes.push(source);
-                                if (previous === undefined || checkedAt >= previous.checkedAt)
-                                    signatures.set(identity, Object.freeze({ signature, checkedAt }));
-                                information.add(signature);
-                            }
-                            if (currentInformation) {
-                                const sourceCountIncreased = priorNovelty !== undefined && sourceTotal > priorNovelty.sourceTotal;
-                                if (known && (changes.length > 0 || sourceCountIncreased)) {
-                                    const update = Object.freeze({ item, edition, changes: Object.freeze(changes), sourceCountIncreased });
-                                    updates.set(owner, Object.freeze([...(updates.get(owner) ?? NO_READING_UPDATES), update]));
-                                    // Shared reading budget: a change costs one record plus each retained
-                                    // preview original. No hidden unbounded history sits behind the cards.
-                                    updateUnits += 1 + sources.length;
-                                }
-                                novelty.set(owner, Object.freeze({ signatures, sourceTotal: Math.max(priorNovelty?.sourceTotal ?? 0, sourceTotal), incident: priorNovelty?.incident ?? (incidents.length === 1 ? incidents[0] : null) }));
-                                const priorSources = currentSources.get(owner);
-                                if (priorSources === undefined || Date.parse(value.generatedAt) >= Date.parse(priorSources.edition.generatedAt)) {
-                                    currentSources.set(owner, Object.freeze({ item, edition }));
-                                }
-                            }
-                        }
-                        if (currentInformation) {
-                            retainReadingKeys(seen, reading);
-                            retainReadingOwner(owners, seen, reading, owner);
-                        }
+                        const entry = Object.freeze({ item, edition });
+                        if (knownReadingKeys(draft.seen, readingKeys(item)))
+                            acceptReadingEntry(draft, entry);
+                        else
+                            queued.push(entry);
                     }
-                    if (this.items.length + additions.length + updateUnits > NEWS_READING_MAX_ITEMS || seen.size > NEWS_READING_MAX_KEYS) {
+                    const unscanned = new Map(Object.entries(value.counts).map(([category, count]) => [category, value.filter === 'all' || category === value.filter ? count : 0]));
+                    for (const item of activeItems) {
+                        const category = readingCategory(item);
+                        unscanned.set(category, (unscanned.get(category) ?? 0) - 1);
+                    }
+                    if ([...unscanned.values()].some(count => count < 0))
+                        throw Error('NEWS_PAGE_INVALID');
+                    emitReadingRounds(draft, queued, rounds, unscanned, this.items.length, this.retainedCount > 0, this.visibleTailCategory);
+                    const reserved = new Set(draft.seen);
+                    for (const entry of queued)
+                        retainReadingKeys(reserved, readingKeys(entry.item));
+                    if (this.items.length + draft.additions.length + queued.length + draft.updateUnits > NEWS_READING_MAX_ITEMS || reserved.size > NEWS_READING_MAX_KEYS) {
                         this.limitReached = true;
                         return;
                     }
-                    for (const item of additions)
-                        this.itemEditions.set(item.key, edition);
-                    this.seen = seen;
-                    this.owners = owners;
-                    this.novelty = novelty;
-                    this.updates = updates;
-                    this.currentSources = currentSources;
-                    this.updateUnits = updateUnits;
+                    for (const entry of draft.additions)
+                        this.itemEditions.set(entry.item.key, entry.edition);
+                    this.seen = draft.seen;
+                    this.owners = draft.owners;
+                    this.novelty = draft.novelty;
+                    this.updates = draft.updates;
+                    this.currentSources = draft.currentSources;
+                    this.updateUnits = draft.updateUnits;
+                    const additions = draft.additions.map(entry => entry.item);
                     this.items = Object.freeze([...this.items, ...additions]);
+                    this.unseen = Object.freeze(queued);
+                    this.rounds = Object.freeze(rounds.map(round => Object.freeze({ ...round, categories: Object.freeze(round.categories) })));
                     this.activeItems = activeItems;
                     this.activePage = value;
                     this.page = value;
                     this.freshStart = false;
                     if (cursor !== null)
                         this.usedCursors.add(cursor);
-                    this.limitReached = this.items.length + this.updateUnits >= NEWS_READING_MAX_ITEMS || seen.size >= NEWS_READING_MAX_KEYS;
+                    this.limitReached = this.items.length + this.unseen.length + this.updateUnits >= NEWS_READING_MAX_ITEMS || reserved.size >= NEWS_READING_MAX_KEYS;
                     if (additions.length > 0 || value.nextCursor === null || this.limitReached) {
                         if (recovered && additions.length === 0)
                             this.manualContinuation = true;

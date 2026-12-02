@@ -17,7 +17,7 @@ import { NEWS_CATEGORIES, newsCategoryLabel, isNewsCategoryId } from './news-tax
 import { NewsMasonry } from './news-masonry.js';
 import { knowledgeCardNode, independentKnowledgeHeading } from './knowledge-browser.js';
 import { KNOWLEDGE_CARDS } from './knowledge-catalog.js';
-import { selectInlineKnowledge, isInlineKnowledgeCurrent, appendEligibleKnowledge, selectIndependentKnowledge, interleaveKnowledge, readKnowledgeSeen, writeKnowledgeSeen } from './knowledge-stream.js';
+import { selectInlineKnowledge, isInlineKnowledgeCurrent, appendEligibleKnowledge, selectIndependentKnowledge, KnowledgeReadingOrder, readKnowledgeSeen, writeKnowledgeSeen } from './knowledge-stream.js';
 import { nextKnowledgeBoundary } from './knowledge.js';
 import { observeKnowledgeExposure, KNOWLEDGE_EXPOSURE_LIMIT } from './knowledge-exposure.js';
 import { currentNewsDayWindow, newsPublishedInDay } from './news-day.js';
@@ -97,6 +97,7 @@ let newsInteractionKey = '', newsInteractionRevision = 0;
 const inlineKnowledgeSeen = readKnowledgeSeen();
 let inlineKnowledgeContext = '';
 let inlineKnowledgeSelection = [];
+const inlineReadingOrder = new KnowledgeReadingOrder();
 let independentKnowledgeContext = '';
 let independentKnowledgeSelection = [];
 let stopKnowledgeObserver = () => { };
@@ -1356,7 +1357,7 @@ function renderDiscovery() {
     host.dataset.dailyCoverage = 'connected-sources';
     // A slow, empty or unavailable news edition must not suppress valid
     // non-news discoveries. Never present these as today's publications.
-    // Reserve explicitly dated Today cards for the existing eleven-news cadence.
+    // Reserve explicitly dated Today cards for the mixed category-round reading.
     const independentContext = { cityId: contextualCity?.id ?? null, countryCode: contextualCity?.countryCode ?? null, timeZone: contextualCity?.timezone ?? 'UTC' };
     const independentDay = homeDayWindow ?? currentNewsDayWindow(now, independentContext.timeZone, null);
     const independentKey = JSON.stringify([language, independentContext, newsFilter, newsPeriod, independentDay?.date ?? null]);
@@ -1374,8 +1375,8 @@ function renderDiscovery() {
     const knowledgeDay = inlinePage?.period === 'today' ? inlinePage.day : null;
     const inlineCatalog = (inlinePage?.period === 'today'
         ? (knowledgeDay === null ? [] : KNOWLEDGE_CARDS.filter(card => card.publishAt !== undefined && newsPublishedInDay(card.publishAt, knowledgeDay)))
-        : KNOWLEDGE_CARDS).filter(card => !independentIds.has(card.id));
-    const inlineContext = inlinePage ? JSON.stringify([inlinePage.language, inlinePage.sourceScope ?? 'edition', inlinePage.cityId, inlinePage.countryCode, inlinePage.filter, inlinePage.period, inlinePage.day?.date ?? null, inlinePage.day?.timeZone ?? null]) : '';
+        : KNOWLEDGE_CARDS).filter(card => !independentIds.has(card.id) && (inlinePage?.filter === 'all' || card.category === inlinePage?.filter));
+    const inlineContext = inlinePage ? JSON.stringify([server.readingId, inlinePage.language, inlinePage.sourceScope ?? 'edition', inlinePage.cityId, inlinePage.countryCode, inlinePage.filter, inlinePage.period, inlinePage.day?.date ?? null, inlinePage.day?.timeZone ?? null]) : '';
     if (inlineContext !== inlineKnowledgeContext) {
         inlineKnowledgeContext = inlineContext;
         inlineKnowledgeSelection = inlinePage ? selectInlineKnowledge(inlineCatalog.filter(card => !inlineKnowledgeSeen.has(card.id)), { cityId: inlinePage.cityId, countryCode: inlinePage.countryCode, timeZone: inlinePage.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, now, inlinePage.epoch + ':' + inlinePage.revision) : [];
@@ -1385,12 +1386,13 @@ function renderDiscovery() {
     }
     if (server.retainedCount > 0)
         host.append(make('p', 'discovery-section-label privacy-note', tr('homeRetainedReading', { count: server.retainedCount })));
-    let newsIndex = 0;
-    for (const entry of interleaveKnowledge(visible, inlineKnowledgeSelection, independentIds)) {
+    let newsIndex = 0, visibleTailCategory = null;
+    for (const entry of inlineReadingOrder.present(inlineContext, visible, server.rounds, inlineKnowledgeSelection, server.newsExhausted, independentIds)) {
         if (entry.kind === 'knowledge') {
             if (!isInlineKnowledgeCurrent(entry.item, { cityId: inlinePage?.cityId ?? null, countryCode: inlinePage?.countryCode ?? null, timeZone: inlinePage?.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, now))
                 continue;
             host.append(knowledgeCardNode(entry.item.card, entry.item.scope));
+            visibleTailCategory = entry.item.card.category;
             continue;
         }
         const item = entry.item, index = newsIndex++, originalItem = pageItemByKey.get(item.key), originalPage = newsContinuation.editionFor(item.key);
@@ -1451,11 +1453,13 @@ function renderDiscovery() {
         node.dataset.editionPart = 'stream';
         node.dataset.newsStreamKey = item.key;
         node.dataset.newsCategory = item.category ?? 'other';
+        visibleTailCategory = item.category ?? 'other';
         const label = node.querySelector('.card-topic');
         if (label)
             label.textContent = item.category ? newsCategoryLabel(item.category, language) : tr('otherTopics');
         host.append(node);
     }
+    newsContinuation.setVisibleTailCategory(visibleTailCategory);
     if (!visible.length && loadingPhase === 'hidden') {
         let copy;
         if (editionState === 'unavailable')
@@ -1487,8 +1491,8 @@ function renderDiscovery() {
         streamEnd.append(update);
     }
     else if (server.loading || server.error || server.canContinue) {
-        const label = server.loading ? tr('homeFindingUnseen') : server.error ? tr('homeRetryLoading') : server.manualContinuation ? tr('homeFindUnseen') : tr('showMore', { count: Math.min(NEWS_PAGE_SIZE, remainingCount), remaining: remainingCount });
-        if (server.manualContinuation)
+        const label = server.loading ? tr('homeFindingUnseen') : server.error ? tr('homeRetryLoading') : server.manualContinuation || server.retainedCount > 0 || server.queuedCount > 0 ? tr('homeFindUnseen') : tr('showMore', { count: Math.min(NEWS_PAGE_SIZE, remainingCount), remaining: remainingCount });
+        if (server.manualContinuation || server.queuedCount > 0)
             streamEnd.append(make('p', 'privacy-note', tr('homeManualContinuation')));
         if (server.error)
             streamEnd.append(make('p', 'privacy-note', tr('homeContinuationError')));
