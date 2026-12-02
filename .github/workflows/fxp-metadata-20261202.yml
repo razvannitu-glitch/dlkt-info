@@ -1,0 +1,22 @@
+name: Read exact XML parser release metadata
+
+on:
+  push:
+    branches:
+      - "codex/dependency-metadata-fxp-20261202"
+
+permissions: {}
+
+jobs:
+  metadata:
+    name: Read public npm metadata without credentials
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Set up Node 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Read the exact patched package metadata
+        run: npm view --registry=https://registry.npmjs.org --fetch-retries=0 --fetch-timeout=15000 fast-xml-parser@5.12.1 version dist.tarball dist.integrity dependencies --json
