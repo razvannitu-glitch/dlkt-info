@@ -18,7 +18,7 @@ import {NewsMasonry} from './news-masonry.js';
 import {knowledgeCardNode,independentKnowledgeHeading} from './knowledge-browser.js';
 import {KNOWLEDGE_CARDS} from './knowledge-catalog.js';
 import {selectInlineKnowledge,isInlineKnowledgeCurrent,appendEligibleKnowledge,selectIndependentKnowledge,KnowledgeReadingOrder,readKnowledgeSeen,writeKnowledgeSeen,type InlineKnowledge} from './knowledge-stream.js';
-import {nextKnowledgeBoundary} from './knowledge.js';
+import {nextKnowledgeBoundary,RESEARCH_ADMISSION_HEADER,readResearchAdmissionLease,researchKnowledgeVisible,type ResearchAdmissionLease} from './knowledge.js';
 import {observeKnowledgeExposure,KNOWLEDGE_EXPOSURE_LIMIT} from './knowledge-exposure.js';
 import {currentNewsDayWindow,newsPublishedInDay,type NewsDayWindow,type NewsPeriod} from './news-day.js';
 import {NewsReadingState} from './news-reading-state.js';
@@ -94,6 +94,8 @@ let homeDayWindow:NewsDayWindow|null=null;
 let newsSourceScope:NewsSourceScope='all';
 let newsInteractionKey='',newsInteractionRevision=0;
 const inlineKnowledgeSeen=readKnowledgeSeen();
+let researchAdmission:ResearchAdmissionLease|null=null;
+let researchVisibilityGeneration=0;
 let inlineKnowledgeContext='';
 let inlineKnowledgeSelection:readonly InlineKnowledge[]=[];
 const inlineReadingOrder=new KnowledgeReadingOrder<NewsContinuationItem>();
@@ -531,16 +533,23 @@ function render():void {
 }
 async function load(automatic=false,acceptUpdates=!automatic):Promise<void>{
   if(loading)return;clearTimeout(publicRefreshTimer);lastPublicCheckAttempt=Date.now();initialCheckStarted=true;loading=true;discoveryLoading.begin();automaticPublicLoad=automatic;refresh.disabled=true;briefing.setAttribute('aria-busy','true');if(!automatic)status.textContent='Checking the available source snapshot…';renderDiscovery();if(savedView&&!automatic)savedCards();
+  const researchStarted=performance.now(),researchGeneration=researchVisibilityGeneration;
+  const acceptResearch=(response:Response):void=>{
+    researchAdmission=document.visibilityState==='visible'&&researchGeneration===researchVisibilityGeneration
+      ?readResearchAdmissionLease(response.headers.get(RESEARCH_ADMISSION_HEADER),response.headers.get('Age'),researchStarted,performance.now()):null;
+  };
   try{
     const headers:Record<string,string>={Accept:'application/json'};if(publicEtag&&snapshot)headers['If-None-Match']=publicEtag;
     const response=await fetch('/api/iceo',{credentials:'omit',cache:'no-cache',headers,signal:AbortSignal.timeout(45000)});
-    if(response.status===304&&snapshot){lastLoadFailed=false;lastLoadRegressed=false;publicRefreshFailures=0;if(acceptUpdates)applyPublicUpdate=true;return;}
+    if(response.status===304&&snapshot){acceptResearch(response);lastLoadFailed=false;lastLoadRegressed=false;publicRefreshFailures=0;if(acceptUpdates)applyPublicUpdate=true;return;}
     if(!response.ok)throw new Error('SNAPSHOT_UNAVAILABLE');
     const value:unknown=await response.json();if(!valid(value))throw new Error('SNAPSHOT_INVALID');
     const progress=snapshotProgress.accept(value,Date.now());if(progress!=='accepted')throw new Error(progress==='regressed'?'SNAPSHOT_REGRESSED':'SNAPSHOT_INVALID');
+    acceptResearch(response);
     snapshot=value;const etag=response.headers.get('etag');publicEtag=etag&&/^"[a-f0-9]{64}"$/u.test(etag)?etag:null;lastLoadFailed=false;lastLoadRegressed=false;publicRefreshFailures=0;if(acceptUpdates)applyPublicUpdate=true;
     if(!automatic)render();else renderDiscovery();renderHealth();
   }catch(error){
+    researchAdmission=null;
     publicRefreshFailures=Math.min(2,publicRefreshFailures+1);
     if(error instanceof Error&&error.message==='SNAPSHOT_REGRESSED'&&snapshot){
       lastLoadRegressed=true;if(!automatic)render();else renderDiscovery();status.textContent=`An older source response was ignored. Showing the snapshot previously verified at ${formatted(snapshot.generatedAt)}.`;
@@ -671,9 +680,13 @@ function renderDiscovery():void {
   const discoveryDelay=nextDailyEditionDelay(today,now),returnDelay=checkpoint?nextReturnDelay(snapshot,selectReturnBrief(checkpoint,null,now,false).topics,now):null;
   const localBoundaries=[local.expiresAt,reading.expiresAt,homeDayWindow?Date.parse(homeDayWindow.end):null,server.page?Date.parse(server.page.expiresAt):null].filter((time):time is number=>time!==null&&time>now);
   const localDelay=localBoundaries.length?Math.max(25,Math.min(...localBoundaries)-now+25):null;
-  const knowledgeBoundary=nextKnowledgeBoundary(KNOWLEDGE_CARDS,now,server.page?.day?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const researchClock=performance.now();
+  const knowledgeVisible=(card:(typeof KNOWLEDGE_CARDS)[number]):boolean=>researchKnowledgeVisible(card,researchAdmission,researchClock);
+  const availableKnowledge=KNOWLEDGE_CARDS.filter(knowledgeVisible);
+  const researchDelay=researchAdmission!==null&&researchAdmission.expiresAt>researchClock?Math.max(25,researchAdmission.expiresAt-researchClock+25):null;
+  const knowledgeBoundary=nextKnowledgeBoundary(availableKnowledge,now,server.page?.day?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone);
   const knowledgeDelay=knowledgeBoundary===null?null:Math.max(25,knowledgeBoundary-now+25);
-  const delays=[discoveryDelay,returnDelay,localDelay,knowledgeDelay,following.nextDelay(now)].filter((n):n is number=>n!==null);
+  const delays=[discoveryDelay,returnDelay,localDelay,knowledgeDelay,researchDelay,following.nextDelay(now)].filter((n):n is number=>n!==null);
   if(delays.length&&document.visibilityState==='visible')discoveryExpiry=setTimeout(renderDiscovery,Math.min(...delays));
   host.replaceChildren();
   required<HTMLElement>('#home-news-language-caption').textContent=tr('navSources');
@@ -726,7 +739,7 @@ function renderDiscovery():void {
   const independentDay=homeDayWindow??currentNewsDayWindow(now,independentContext.timeZone,null);
   const independentKey=JSON.stringify([language,independentContext,newsFilter,newsPeriod,independentDay?.date??null]);
   if(independentKey!==independentKnowledgeContext){independentKnowledgeContext=independentKey;independentKnowledgeSelection=[];}
-  const independentCatalog=KNOWLEDGE_CARDS.filter(card=>
+  const independentCatalog=availableKnowledge.filter(card=>
     (newsFilter==='all'||card.category===newsFilter)&&
     (card.publishAt===undefined||!newsPublishedInDay(card.publishAt,independentDay)));
   independentKnowledgeSelection=selectIndependentKnowledge(independentCatalog,independentContext,now,
@@ -737,8 +750,8 @@ function renderDiscovery():void {
   // knowledge from the selected calendar day may join the Today edition.
   const knowledgeDay=inlinePage?.period==='today'?inlinePage.day:null;
   const inlineCatalog=(inlinePage?.period==='today'
-    ?(knowledgeDay===null?[]:KNOWLEDGE_CARDS.filter(card=>card.publishAt!==undefined&&newsPublishedInDay(card.publishAt,knowledgeDay)))
-    :KNOWLEDGE_CARDS).filter(card=>!independentIds.has(card.id)&&(inlinePage?.filter==='all'||card.category===inlinePage?.filter));
+    ?(knowledgeDay===null?[]:availableKnowledge.filter(card=>card.publishAt!==undefined&&newsPublishedInDay(card.publishAt,knowledgeDay)))
+    :availableKnowledge).filter(card=>!independentIds.has(card.id)&&(inlinePage?.filter==='all'||card.category===inlinePage?.filter));
   const inlineContext=inlinePage?JSON.stringify([server.readingId,inlinePage.language,inlinePage.sourceScope??'edition',inlinePage.cityId,inlinePage.countryCode,inlinePage.filter,inlinePage.period,inlinePage.day?.date??null,inlinePage.day?.timeZone??null]):'';
   if(inlineContext!==inlineKnowledgeContext){
     inlineKnowledgeContext=inlineContext;
@@ -750,7 +763,7 @@ function renderDiscovery():void {
   let newsIndex=0,visibleTailCategory:string|null=null;
   for(const entry of inlineReadingOrder.present(inlineContext,visible,server.rounds,inlineKnowledgeSelection,server.newsExhausted,independentIds)){
     if(entry.kind==='knowledge'){
-      if(!isInlineKnowledgeCurrent(entry.item,{cityId:inlinePage?.cityId??null,countryCode:inlinePage?.countryCode??null,timeZone:inlinePage?.day?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone},now))continue;
+      if(!knowledgeVisible(entry.item.card)||!isInlineKnowledgeCurrent(entry.item,{cityId:inlinePage?.cityId??null,countryCode:inlinePage?.countryCode??null,timeZone:inlinePage?.day?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone},now))continue;
       host.append(knowledgeCardNode(entry.item.card,entry.item.scope));visibleTailCategory=entry.item.card.category;
       continue;
     }
@@ -988,9 +1001,9 @@ required<HTMLInputElement>('#comparison-saved-only').addEventListener('change',(
 required<HTMLButtonElement>('#discovery-refresh').addEventListener('click',refreshNewsEdition);
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='visible'){renderDiscovery();if(savedView)savedCards();if(Date.now()-lastPublicCheckAttempt>=PUBLIC_REFRESH_MS)void load(true);else schedulePublicRefresh();}
-  else{clearTimeout(discoveryExpiry);clearTimeout(publicRefreshTimer);clearTimeout(savedUpdateExpiry);}
+  else{researchAdmission=null;researchVisibilityGeneration++;clearTimeout(discoveryExpiry);clearTimeout(publicRefreshTimer);clearTimeout(savedUpdateExpiry);}
 });
-window.addEventListener('pagehide',()=>{stopNewsObserver();stopKnowledgeObserver();newsMasonry?.disconnect();newsMasonry=null;});
+window.addEventListener('pagehide',()=>{researchAdmission=null;researchVisibilityGeneration++;stopNewsObserver();stopKnowledgeObserver();newsMasonry?.disconnect();newsMasonry=null;});
 window.addEventListener('pageshow',()=>{renderDiscovery();schedulePublicRefresh();});
 document.addEventListener('dlkt:entry-view',event=>{
   if(!(event instanceof CustomEvent)||!object(event.detail))return;

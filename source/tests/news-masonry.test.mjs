@@ -5,6 +5,7 @@ import {runInNewContext} from 'node:vm';
 import {parseDocument,DomUtils} from 'htmlparser2';
 import {NewsMasonry,newsMasonryPositions} from '../.build/src/iceo/news-masonry.js';
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
+import {researchKnowledgeVisible} from '../.build/src/iceo/knowledge.js';
 import {newsReadingUpdatesNode} from '../.build/src/iceo/news-story-browser.js';
 import {selectInlineKnowledge,KnowledgeReadingOrder,appendEligibleKnowledge,isInlineKnowledgeCurrent} from '../.build/src/iceo/knowledge-stream.js';
 import {newsPublishedInDay} from '../.build/src/iceo/news-day.js';
@@ -183,6 +184,7 @@ test('compiled inline rendering preserves mixed category rounds, page prefixes, 
  const facts=nodes=>nodes.filter(node=>node.fixtureKind==='knowledge');
  const catalogue=[A,B,C,D,D,D].map((category,index)=>({...structuredClone(KNOWLEDGE_CARDS[0]),id:'nf-renderer-fact-'+index,category}));
  function harness(catalog=catalogue){
+  const knowledgeVisible=card=>researchKnowledgeVisible(card,null,0);
   const host={children:[],append(node){this.children.push(node);}};
   function newsNode(card){
    const heading={setAttribute(){},after(){}},topic={},link={},details={};
@@ -196,7 +198,7 @@ test('compiled inline rendering preserves mixed category rounds, page prefixes, 
    newsContinuation:{editionFor:key=>{assert.ok(context.pageItemByKey.has(key));return context.server.page;},updatesFor:key=>{assert.ok(context.pageItemByKey.has(key));return [];},currentSourcesFor:key=>{assert.ok(context.pageItemByKey.has(key));return null;},setVisibleTailCategory:category=>{context.actualTailCategory=category;}},
    newsReadingUpdatesNode,
    newsStorySourcesNode(){throw Error('Ungrouped originals must not create a source-group disclosure');},
-   KNOWLEDGE_CARDS:catalog,selectInlineKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent,newsPublishedInDay,historyWrites:0,
+   KNOWLEDGE_CARDS:catalog,availableKnowledge:catalog.filter(knowledgeVisible),knowledgeVisible,selectInlineKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent,newsPublishedInDay,historyWrites:0,
    writeKnowledgeSeen:seen=>{assert.ok(seen instanceof Set);context.historyWrites++;return true;},
    knowledgeCardNode:(card,scope)=>({fixtureKind:'knowledge',card,scope,dataset:{newsCategory:card.category}}),
    cardNode:view=>newsNode(view.card),localCardNode:card=>newsNode(card),
@@ -241,6 +243,17 @@ test('compiled inline rendering preserves mixed category rounds, page prefixes, 
  const filteredEnd=h.render(27);assert.equal(facts(filteredEnd).length,1);
  assert.ok(filteredEnd.every(node=>node.dataset.newsCategory===A),'the selected category applies to both news and knowledge');
  assert.equal(h.context.inlineKnowledgeSeen.size,seen.size);assert.equal(h.context.historyWrites,0);
+ const withdrawal=harness();const initiallyShown=withdrawal.render(20),withdrawnId=facts(initiallyShown)[0].card.id;
+ const reservedSlots=withdrawal.context.inlineKnowledgeSelection,normalVisibility=withdrawal.context.knowledgeVisible;
+ // Exercise the real compiled rendering guard on a retained NF slot; exact
+ // research leases and HTTP withdrawal are tested in the admission suite.
+ withdrawal.context.knowledgeVisible=card=>card.id!==withdrawnId&&normalVisibility(card);
+ withdrawal.context.availableKnowledge=catalogue.filter(withdrawal.context.knowledgeVisible);
+ const withdrawnNodes=withdrawal.render(20);
+ assert.strictEqual(withdrawal.context.inlineKnowledgeSelection,reservedSlots,'withdrawal keeps reserved NF reading slots');
+ assert.deepEqual(sequence(withdrawnNodes),sequence(initiallyShown).filter(key=>key!=='knowledge:'+withdrawnId),
+  'withdrawal hides only that fact without moving the retained news or remaining knowledge prefix');
+ assert.equal(withdrawal.context.historyWrites,0);
  const reserved=harness();reserved.context.independentIds.add(firstFacts[0].card.id);
  assert.ok(facts(reserved.render(40)).every(node=>!reserved.context.independentIds.has(node.card.id)),'independent identities do not duplicate inline');
  const firstD=firstFacts[0].card.id,expires=now+1000;
