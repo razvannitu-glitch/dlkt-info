@@ -76,7 +76,7 @@ export function localeFromUrl(input) {
         return null;
     }
 }
-/** Explicit saved/manual preference > entry URL > current country > browser > English. */
+/** Explicit saved/manual preference > entry URL > browser > country fallback > English. */
 export function resolveLocale(explicit, navigatorLanguages = [], context = {}) {
     const manual = localeFromPreference(context.manualLocale);
     if (manual)
@@ -94,14 +94,14 @@ export function resolveLocale(explicit, navigatorLanguages = [], context = {}) {
             return 'en';
         }
     }
-    const country = localeFromCountry(context.countryCode, navigatorLanguages);
-    if (country)
-        return country;
     for (const language of navigatorLanguages.slice(0, 32)) {
         const locale = canonicalLocale(language);
         if (locale)
             return locale;
     }
+    const country = localeFromCountry(context.countryCode, navigatorLanguages);
+    if (country)
+        return country;
     return 'en';
 }
 /** Preserve all other query parameters and the hash; never mutate the caller's URL object. */
