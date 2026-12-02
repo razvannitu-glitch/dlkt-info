@@ -1,6 +1,14 @@
 # DLKT reader language and all-card translation — 2026-11-25
 
-## Authorized outcome
+## Current reading-language priority — 2 December 2026
+
+The current user request is reading in the user's own language regardless of location. A supported browser language now precedes country context when there is no explicit choice. Priority is validated saved/manual preference, validated entry URL, the first supported browser preference, current-country fallback, then English. Country is used only when no supported browser preference exists. This revises the historical country-first A2 default and A3 initialization below; it does not alter source permissions or enable a provider.
+
+The narrow acceptance is that all 30 supported browser preferences survive foreign-country hints, including late hints, estimated/manual/restored city events and country-only hints. Real controller tests must retain the chosen locale event, focus, exact geography URL, original publisher text and unrelated storage. Existing explicit preference, malformed URL, storage denial, country-validation and real reload checks remain required. The native Chromium probe records its English browser preference, then verifies that Romanian, French and German country context cannot override it. Country fallback remains covered with unavailable/unsupported browser-language fixtures.
+
+This increment changes only locale negotiation, related tests, the existing browser probe and this record. It does not claim translated publisher text, automatic translation, complete platform localization, or location-independent continuation cursors. The separate translation candidate remains responsible for source/target projection and actual provider acceptance. Homepage All sources already admits foreign originals; Explore/legacy source-language filtering and the explicit EN edition shortcut remain separate observed paths, not features silently changed by this preference correction.
+
+## Historical authorized outcome — 25 November 2026
 
 Use the current approximate IP-country language when the reader has no prior explicit language choice. A manual choice always wins and survives later location/browser changes and reloads where browser storage is available. Multilingual countries use a supported local browser preference; an unavailable national language falls through to browser preferences and then English. A city chosen for information relevance must not change reading language.
 

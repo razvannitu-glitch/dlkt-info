@@ -167,18 +167,18 @@ test('current country defaults to its supported language while multilingual coun
   for(const invalid of [undefined,null,{},'','romania','ro','__proto__','RO?lang=ar'])assert.equal(localeFromCountry(invalid,['fr']),null);
 });
 
-test('reader locale priority is valid manual preference, entry URL, current country, then browser',()=>{
+test('reader locale priority is valid manual preference, entry URL, browser, then country fallback',()=>{
   const url='https://www.dlkt.ee/?explore=1&country=JP';
   assert.equal(resolveLocale(url+'&lang=fr',['ar'],{manualLocale:'en',countryCode:'RO'}),'en');
   assert.equal(resolveLocale(url+'&lang=fr',['ar'],{countryCode:'RO'}),'fr','an entry URL remains available before a manual choice');
   assert.equal(resolveLocale(url,['ar'],{manualLocale:'en',countryCode:'RO'}),'en');
-  assert.equal(resolveLocale(url,['en'],{countryCode:'RO'}),'ro');
+  assert.equal(resolveLocale(url,['en'],{countryCode:'RO'}),'en');
   assert.equal(resolveLocale(url,['ar'],{countryCode:'EE'}),'ar');
   assert.equal(resolveLocale(url,['ro-RO','en-GB'],{countryCode:'EE'}),'ro');
   assert.equal(resolveLocale(url,['ro-RO'],{countryCode:'ZZ'}),'ro');
   assert.equal(resolveLocale(url,['zz-ZZ'],{countryCode:'EE'}),'en');
   assert.equal(resolveLocale(url,['ar'],{manualLocale:'{"locale":"en"}'}),'ar');
-  assert.equal(resolveLocale(url,['ar'],{manualLocale:'unknown',countryCode:'RO'}),'ro');
+  assert.equal(resolveLocale(url,['ar'],{manualLocale:'unknown',countryCode:'RO'}),'ar');
   assert.equal(resolveLocale(url,['ar']), 'ar');
   for(const invalid of ['lang=unknown','lang=fr&lang=ar','lang=','lang=%3Cscript%3E']){
     assert.equal(resolveLocale(url+'&'+invalid,['fr'],{manualLocale:'ro',countryCode:'RO'}),'ro',invalid);
@@ -259,4 +259,22 @@ test('all-source scope uses concise source terminology without claiming universa
  }
  assert.equal(t('ro','homeOriginalSources'),'Toate sursele');
  assert.equal(t('en','homeOriginalSources'),'All sources');
+});
+
+test('all supported browser reading languages survive a different detected country',()=>{
+  const url='https://www.dlkt.ee/?city=1850147&country=JP#reading';
+  for(const locale of expected)for(const countryCode of ['RO','DE','FR','JP','US','CA']){
+    assert.equal(resolveLocale(url,[locale],{countryCode}),locale,locale+':'+countryCode);
+    assert.equal(resolveLocale(url,['zz-ZZ',locale,'en'],{countryCode}),locale,'supported browser order '+locale+':'+countryCode);
+  }
+  assert.equal(resolveLocale(url,['ro-RO','en-GB'],{countryCode:'DE'}),'ro');
+  assert.equal(resolveLocale(url,['ja-JP','en'],{countryCode:'RO'}),'ja');
+  assert.equal(resolveLocale(url,['zh-Hant-HK','en'],{countryCode:'CN'}),'zh-Hant');
+});
+
+test('country is only a fallback when no supported browser language is available',()=>{
+  assert.equal(resolveLocale(null,[],{countryCode:'RO'}),'ro');
+  assert.equal(resolveLocale(null,['zz-ZZ'],{countryCode:'JP'}),'ja');
+  assert.equal(resolveLocale(null,['zz-ZZ'],{countryCode:'EE'}),'en');
+  assert.equal(resolveLocale(null,['zz-ZZ'],{countryCode:'XX'}),'en');
 });
