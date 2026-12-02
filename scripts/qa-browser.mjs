@@ -503,14 +503,25 @@ function readerPresentationProbe(){
  };
  const atoms=selector=>[...document.querySelectorAll(selector)].filter(visible).map(node=>ink(node,node.closest('button')));
  const refresh=document.getElementById('discovery-refresh'),filter=document.getElementById('home-news-options-toggle'),toolbar=document.getElementById('home-news-toolbar');
+ const heading=document.querySelector('#discovery .discovery-heading'),title=document.getElementById('entry-title'),selection=document.getElementById('home-news-selection'),progress=document.getElementById('home-news-progress');
  const bar=rect(toolbar),style=getComputedStyle(toolbar),topBorder=parseFloat(style.borderTopWidth),bottomBorder=parseFloat(style.borderBottomWidth);
- const controls=[refresh,filter].map(node=>({id:node.id,...ink(node,node),labelFits:ink(node===filter?document.getElementById('home-news-options-label'):node,node).fits,
-  scrollFits:node.scrollWidth<=node.clientWidth+1&&node.scrollHeight<=node.clientHeight+1}));
+ const controls=[refresh,filter].map(node=>{
+  const iconOnly=node===refresh&&getComputedStyle(node).fontSize==='0px',icon=getComputedStyle(node,'::before');
+  const iconPainted=iconOnly&&parseFloat(icon.width)>=18&&parseFloat(icon.height)>=18&&(String(icon.maskImage).includes('url(')||String(icon.webkitMaskImage).includes('url('));
+  const accessibleLabel=node.getAttribute('aria-label')??node.textContent?.trim()??'';
+  return {id:node.id,...ink(node,node),iconOnly,iconPainted,accessibleLabel,badge:node.dataset.updateCount??null,
+   labelFits:iconOnly?iconPainted&&Boolean(accessibleLabel)&&accessibleLabel===node.textContent:ink(node===filter?document.getElementById('home-news-options-label'):node,node).fits,
+   scrollFits:node.scrollWidth<=node.clientWidth+1&&node.scrollHeight<=node.clientHeight+1};
+ });
+ const direction=document.documentElement.dir||'ltr';
  const calendar=document.getElementById('glance-date'),locale=document.documentElement.lang||'ro';
  const weekday=/^\d{4}-\d\d-\d\d$/u.test(calendar.dateTime)?new Intl.DateTimeFormat(locale,{timeZone:'UTC',weekday:'long'}).format(new Date(calendar.dateTime+'T12:00:00Z')).replace(/^\p{L}/u,letter=>letter.toLocaleUpperCase(locale)):null;
- return {scope:'actual rendered header geometry; read-only',language:locale,documentWidth:document.documentElement.scrollWidth,controls,topBorder,bottomBorder,
-  date:{text:calendar.textContent,day:calendar.dateTime,weekday},
-  clearance:{refreshToRule:bar.top-controls[0].bottom,ruleToFilter:controls[1].top-bar.top-topBorder,filterToRule:bar.bottom-bottomBorder-controls[1].bottom},
+ return {scope:'actual rendered header geometry; read-only',language:locale,direction,documentWidth:document.documentElement.scrollWidth,controls,topBorder,bottomBorder,
+  heading:rect(heading),title:ink(title,title),date:{text:calendar.textContent,day:calendar.dateTime,weekday},
+  actionGap:direction==='rtl'?controls[0].left-controls[1].right:controls[1].left-controls[0].right,
+  titleGap:direction==='rtl'?rect(title).left-Math.max(...controls.map(control=>control.right)):Math.min(...controls.map(control=>control.left))-rect(title).right,
+  clearance:{refreshToRule:bar.top-controls[0].bottom,filterToRule:bar.top-controls[1].bottom,
+   ruleToSelection:rect(selection).top-bar.top-topBorder,progressToRule:bar.bottom-bottomBorder-rect(progress).bottom},
   weather:atoms('#glance-weather-quick .glance-temperature'),rangeEnd:atoms('#glance-weather-quick .glance-range-end'),currency:atoms('#glance-forex-quick .glance-currency')};
 }
 function assertReaderPresentation(probe,width,{balanced=false,romanian=false,forex=false}={}){
@@ -523,10 +534,16 @@ function assertReaderPresentation(probe,width,{balanced=false,romanian=false,for
   assert.equal(control.labelFits,true,'complete header label fits: '+control.id);
   assert.equal(control.scrollFits,true,'header control has no clipped content: '+control.id);
  }
+ assert.ok(probe.title.fits&&probe.title.text.trim(),'the complete news heading fits its own text block');
+ assert.ok(probe.actionGap>=7.5&&probe.titleGap>=7.5,'heading actions and title retain separate visible slots');
+ for(const control of probe.controls)assert.ok(control.top>=probe.heading.top-1&&control.bottom<=probe.heading.bottom+1,'both actions belong to the same heading rail');
+ assert.ok(Math.abs((probe.controls[0].top+probe.controls[0].bottom)/2-(probe.controls[1].top+probe.controls[1].bottom)/2)<=1,'header actions share one vertical center');
  if(balanced){
-  assert.ok(Math.abs(probe.controls[0].width-probe.controls[1].width)<=1,'normal RO controls have equal widths');
   assert.ok(Math.abs(probe.controls[0].height-probe.controls[1].height)<=1,'normal RO controls have equal heights');
-  assert.ok(Math.abs(probe.controls[0].right-probe.controls[1].right)<=1,'normal RO controls share a right edge');
+  if(width<=760){
+   assert.ok(Math.abs(probe.controls[0].width-44)<=.5&&probe.controls[0].iconPainted,'mobile refresh is a real compact44px icon action');
+   assert.equal(probe.title.oneLine,true,'the normal Romanian news heading fits one row on mobile');
+  }else assert.ok(Math.abs(probe.controls[0].width-probe.controls[1].width)<=1,'desktop RO controls retain equal widths');
  }
  assert.ok(Math.abs(probe.topBorder-1)<.01&&Math.abs(probe.bottomBorder-1)<.01,'toolbar keeps two 1px rules');
  for(const [name,gap]of Object.entries(probe.clearance))assert.ok(gap>=11.5,'12px clear of toolbar rule: '+name+' = '+gap);
@@ -629,19 +646,22 @@ function glanceDualUtilityProbe(presentationProbe){
  // Synthetic forex/pending-label layout only; weather is the actual rendered forecast fixture.
  const weather=document.getElementById('glance-weather-quick'),forex=document.getElementById('glance-forex-quick'),refresh=document.getElementById('discovery-refresh');
  if(!(weather instanceof HTMLButtonElement)||!(forex instanceof HTMLButtonElement)||!(refresh instanceof HTMLButtonElement)||weather.hidden)throw Error('DLKT_GLANCE_FIXTURE_WEATHER_MISSING');
- const saved={hidden:forex.hidden,forex:[...forex.childNodes],refresh:[...refresh.childNodes]};
+ const saved={hidden:forex.hidden,forex:[...forex.childNodes],refresh:[...refresh.childNodes],refreshLabel:refresh.getAttribute('aria-label'),refreshTitle:refresh.title,refreshCount:refresh.dataset.updateCount};
  try{
   const quote=document.createElement('bdi');quote.className='glance-currency';quote.dir='ltr';quote.textContent='5,1234\u00a0RON';
-  forex.replaceChildren(document.createTextNode('1\u00a0€ = '),quote);forex.hidden=false;
+  const label=document.createElement('span');label.className='glance-forex-label';label.textContent=forex.querySelector('.glance-forex-label')?.textContent??'FX';
+  const value=document.createElement('span');value.className='glance-utility-value';value.append(document.createTextNode('1\u00a0€ = '),quote);
+  const meta=document.createElement('small');meta.className='glance-utility-meta';meta.textContent='ECB · 22 Nov';
+  forex.replaceChildren(label,value,meta);forex.hidden=false;
   const nodes=[...document.querySelectorAll('#glance-city,#glance-weather-quick,#glance-forex-quick')];
   const controls=nodes.filter(node=>!node.hidden&&node.getBoundingClientRect().width>0&&node.getBoundingClientRect().height>0).map(node=>{
    const r=node.getBoundingClientRect();return {id:node.id,left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};
   });
   const utilityTextFits=[weather,forex].every(node=>node.scrollWidth<=node.clientWidth+1&&node.scrollHeight<=node.clientHeight+1);
   const presentation=presentationProbe();let pendingLabel=null;
-  if(document.documentElement.lang==='ro'){refresh.textContent='Arată noutățile · 123';pendingLabel=presentationProbe();}
+  if(document.documentElement.lang==='ro'){refresh.textContent='Arată noutățile · 123';refresh.setAttribute('aria-label',refresh.textContent);refresh.title=refresh.textContent;refresh.dataset.updateCount='99+';pendingLabel=presentationProbe();}
   return {scope:'synthetic forex and pending-label layout only; not a market quote or refresh-state transition',controls,utilityTextFits,documentWidth:document.documentElement.scrollWidth,presentation,pendingLabel};
- }finally{forex.hidden=saved.hidden;forex.replaceChildren(...saved.forex);refresh.replaceChildren(...saved.refresh);}
+ }finally{forex.hidden=saved.hidden;forex.replaceChildren(...saved.forex);refresh.replaceChildren(...saved.refresh);if(saved.refreshLabel===null)refresh.removeAttribute('aria-label');else refresh.setAttribute('aria-label',saved.refreshLabel);refresh.title=saved.refreshTitle;if(saved.refreshCount===undefined)delete refresh.dataset.updateCount;else refresh.dataset.updateCount=saved.refreshCount;}
 }
 function assertReaderGeometry(measured,format,fixture){
  const width=format.width;
@@ -957,13 +977,15 @@ function filterPanelProbe(){
   return {id,...rect,visible:visible(node),uncovered:Boolean(hit&&(hit===node||node.contains(hit))),ratio:contrast(node)};
  });
  return {open:dialog.open,modal:dialog.matches(':modal'),dialog:box(dialog),advanced:advanced.open,sourceVisible:visible(document.getElementById('home-news-source-scope')),
-  controls,documentWidth:document.documentElement.scrollWidth,viewportHeight:innerHeight,locale:document.documentElement.lang,
+  controls,documentWidth:document.documentElement.scrollWidth,viewportHeight:innerHeight,locale:document.documentElement.lang,direction:document.documentElement.dir||'ltr',
   category:document.getElementById('home-news-category').value,period:document.getElementById('home-news-period').value,source:document.getElementById('home-news-source-scope').value,
   scope:document.getElementById('discovery-cards').dataset.sourceScope,summary:document.getElementById('home-news-selection').textContent,
   englishAction:document.getElementById('home-news-english')!==null,
   titleContrast:contrast(document.getElementById('home-news-dialog-title')),
   labels:['home-news-category-label','home-news-period-label'].map(id=>({id,ratio:contrast(document.getElementById(id))})),
-  expanded:document.getElementById('home-news-options-toggle').getAttribute('aria-expanded'),activeInside:dialog.contains(document.activeElement)};
+  expanded:document.getElementById('home-news-options-toggle').getAttribute('aria-expanded'),activeInside:dialog.contains(document.activeElement),
+  documentFocused:document.hasFocus(),documentVisibility:document.visibilityState,
+  activeElement:document.activeElement?{tag:document.activeElement.tagName,id:document.activeElement.id,role:document.activeElement.getAttribute('role'),tabIndex:document.activeElement.tabIndex}:null};
 }
 function assertFilterPanel(state,format,{compact=true}={}){
  assert.equal(state.open,true);assert.equal(state.modal,true,'filters use a real modal top layer and native inert background');
@@ -985,6 +1007,12 @@ function assertFilterPanel(state,format,{compact=true}={}){
   assert.ok(control.ratio!==null&&control.ratio>=4.5,'filter action text contrast: '+JSON.stringify(control));
  }
  assert.ok(state.titleContrast>=4.5);for(const label of state.labels)assert.ok(label.ratio>=4.5);
+ if(compact){
+  const category=state.controls.find(value=>value.id==='home-news-category'),period=state.controls.find(value=>value.id==='home-news-period');
+  const overlap=Math.min(category.bottom,period.bottom)-Math.max(category.top,period.top);
+  if(overlap>1)assert.ok(state.direction==='rtl'?category.left>=period.right-1:category.right<=period.left+1,'category and period follow the writing direction');
+  else assert.ok(category.bottom<=period.top+1,'stacked filters follow their actual Category then Period DOM order');
+ }
 }
 async function verifyVisibleSourceLanguage(call,format){
  const read=()=>evaluate(call,'('+filterPanelProbe.toString()+')()');
@@ -994,7 +1022,18 @@ async function verifyVisibleSourceLanguage(call,format){
  await toggleDetails(call,'#home-news-options',true);
  const opened=await read();assertFilterPanel(opened,format);
  await emitVisualPreview(call,'filters',format.width);
- for(let step=0;step<12;step++){await keyboard(call,'Tab');assert.equal((await read()).activeInside,true,'Tab stays within the native modal');}
+ const focusTrace=[{step:'opened',active:opened.activeElement,inside:opened.activeInside,focused:opened.documentFocused,visibility:opened.documentVisibility}];
+ async function observeTab(step,options){
+  await keyboard(call,'Tab',options);const state=await read();
+  focusTrace.push({step,active:state.activeElement,inside:state.activeInside,focused:state.documentFocused,visibility:state.documentVisibility});
+  assert.equal(state.activeInside,true,'Tab stays within the native modal: '+JSON.stringify({viewport:format.width,trace:focusTrace}));
+  return state;
+ }
+ await focusSelector(call,'#home-news-apply');
+ assert.equal((await observeTab('forward-boundary')).activeElement?.id,'home-news-options-close','Tab wraps from the final action to the first visible control');
+ assert.equal((await observeTab('backward-boundary',{shift:true})).activeElement?.id,'home-news-apply','Shift+Tab wraps from the first control to the final action');
+ for(let step=0;step<12;step++)await observeTab(step);
+ for(const id of ['home-news-options-close','home-news-category','home-news-period','home-news-reset','home-news-apply'])assert.ok(focusTrace.some(item=>item.active?.id===id),'native Tab reaches '+id);
  await evaluate(call,'(()=>{document.getElementById("discovery-refresh").focus();return true;})()');
  assert.equal((await read()).activeInside,true,'background controls are inert while filters are open');
  const otherPeriod=opened.period==='today'?'recent':'today';
@@ -1006,6 +1045,8 @@ async function verifyVisibleSourceLanguage(call,format){
  const cancelled=await read();assert.equal(cancelled.period,opened.period,'Escape discards the draft');
  await focusSelector(call,'#home-news-source-scope');
  const advanced=await read();assert.equal(advanced.advanced,true);assert.equal(advanced.sourceVisible,true);assertFilterPanel(advanced,format,{compact:false});
+ await focusSelector(call,'#home-news-apply');assert.equal((await observeTab('advanced-forward-boundary')).activeElement?.id,'home-news-options-close');
+ assert.equal((await observeTab('advanced-backward-boundary',{shift:true})).activeElement?.id,'home-news-apply');
  const nextScope=opened.scope==='all'?'edition':'all';
  await evaluate(call,'(()=>{const p=document.getElementById("home-news-source-scope");p.value='+JSON.stringify(nextScope)+';p.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
  assert.equal((await read()).scope,opened.scope,'source restriction is also an unapplied draft');
@@ -1028,7 +1069,7 @@ async function verifyVisibleSourceLanguage(call,format){
  await evaluate(call,'(()=>{document.getElementById("home-news-period").value='+JSON.stringify(opened.period)+';document.getElementById("home-news-category").value='+JSON.stringify(opened.category)+';document.getElementById("home-news-source-scope").value='+JSON.stringify(opened.scope)+';return true;})()');
  await focusSelector(call,'#home-news-apply');await keyboard(call,'Enter');await waitForScope(opened.scope);
  const restored=await read();assert.equal(restored.open,false);assert.equal(restored.locale,opened.locale);assert.equal(restored.period,opened.period);assert.equal(restored.category,opened.category);
- return {closed,opened,draft,cancelled,advanced,applied,reset,restored};
+ return {closed,opened,draft,cancelled,advanced,applied,reset,restored,focusTrace};
 }
 async function verifyTitleLinkPresentation(call){
  const selector='#discovery-cards .card-title-link';
@@ -1182,11 +1223,11 @@ async function settleFixturePhotos(call){
  await evaluate(call,'(()=>{window.scrollTo(0,0);return true;})()');
 }
 
-async function keyboard(call,key){
+async function keyboard(call,key,{shift=false}={}){
  const code={Enter:13,Escape:27,Tab:9,Space:32}[key];assert.ok(code,'only the tested keyboard actions are used');
  const actualKey=key==='Space'?' ':key,text=key==='Enter'?'\r':key==='Space'?' ':null;
- await call('Input.dispatchKeyEvent',{type:'keyDown',key:actualKey,code:key,windowsVirtualKeyCode:code,...(text===null?{}:{text,unmodifiedText:text})});
- await call('Input.dispatchKeyEvent',{type:'keyUp',key:actualKey,code:key,windowsVirtualKeyCode:code});
+ await call('Input.dispatchKeyEvent',{type:'keyDown',key:actualKey,code:key,windowsVirtualKeyCode:code,modifiers:shift?1:0,...(text===null?{}:{text,unmodifiedText:text})});
+ await call('Input.dispatchKeyEvent',{type:'keyUp',key:actualKey,code:key,windowsVirtualKeyCode:code,modifiers:shift?1:0});
  await pause(30);
 }
 async function focusSelector(call,selector){

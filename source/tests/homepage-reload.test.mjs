@@ -53,7 +53,13 @@ test('legacy navigation timing supports reload without overriding modern history
 
 test('compact editorial rail keeps the live summary outside a closed labelled modal with secondary source controls',()=>{
  const html=readFileSync(new URL('../public/iceo.html',import.meta.url),'utf8');
- const rail=html.slice(html.indexOf('<div id="home-news-toolbar"'),html.indexOf('<p id="discovery-status"'));
+ const rail=html.slice(html.indexOf('<header class="discovery-heading"'),html.indexOf('<p id="discovery-status"'));
+ const headingEnd=rail.indexOf('</header>'),toolbarStart=rail.indexOf('<div id="home-news-toolbar"');
+ assert.ok(headingEnd>0&&toolbarStart>headingEnd);
+ const heading=rail.slice(0,headingEnd);
+ assert.match(heading,/class="news-heading-actions"/u);
+ for(const id of ['entry-title','discovery-refresh','home-news-options-toggle'])assert.ok(heading.includes('id="'+id+'"'),id+' belongs to the single heading rail');
+ assert.ok(heading.indexOf('id="discovery-refresh"')<heading.indexOf('id="home-news-options-toggle"'),'refresh then filters retain the native focus order');
  for(const id of ['home-news-category','home-news-options','home-news-options-toggle','home-news-language','home-location','home-city','home-news-progress','discovery-details'])assert.equal(rail.split('id="'+id+'"').length,2,id);
  const start=rail.indexOf('<dialog id="home-news-options"'),end=rail.indexOf('</dialog>',start);
  assert.ok(start>=0&&end>start,'Filters is a native dialog, outside the reading flow while closed');

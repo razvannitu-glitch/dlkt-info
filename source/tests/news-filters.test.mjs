@@ -5,10 +5,14 @@ import {LOCALES} from '../.build/src/i18n/locale.js';
 import {NEWS_CATEGORIES} from '../.build/src/iceo/news-taxonomy.js';
 
 class Control extends EventTarget {
- value='';attributes=new Map();focused=0;open=false;
+ value='';attributes=new Map();focused=0;open=false;tabIndex=0;hidden=false;inert=false;disabled=false;painted=true;visibility='visible';parentElement=null;ownerDocument=null;tagName='BUTTON';children=[];
  setAttribute(name,value){this.attributes.set(name,value);}
- focus(){this.focused++;}
+ focus(options){this.focused++;this.focusOptions=options;if(this.ownerDocument)this.ownerDocument.activeElement=this;}
  click(){this.dispatchEvent(new Event('click'));}
+ matches(selector){assert.equal(selector,':disabled,[aria-disabled="true"]');return this.disabled||this.attributes.get('aria-disabled')==='true';}
+ getClientRects(){return this.painted?[{}]:[];}
+ contains(node){return node===this||this.children.some(child=>child.contains(node));}
+ querySelector(selector){assert.equal(selector,':scope > summary');return this.children.find(child=>child.tagName==='SUMMARY')??null;}
 }
 class Dialog extends Control {
  shows=0;
@@ -18,10 +22,18 @@ class Dialog extends Control {
 }
 function fixture(initial={category:'all',period:'today',sourceScope:'all'}){
  const elements={dialog:new Dialog(),trigger:new Control(),form:new Control(),category:new Control(),period:new Control(),source:new Control(),reset:new Control(),close:new Control(),city:new Control(),advanced:new Control()};
+ const document={activeElement:null,defaultView:{getComputedStyle:node=>({display:node.painted?'block':'none',visibility:node.visibility})}};
+ const apply=new Control(),summary=new Control();summary.tagName='SUMMARY';elements.advanced.tagName='DETAILS';
+ const stops=[elements.close,elements.category,elements.period,summary,elements.source,elements.city,elements.reset,apply];
+ elements.advanced.children=[summary,elements.source,elements.city];elements.dialog.children=[elements.close,elements.category,elements.period,elements.advanced,elements.reset,apply];
+ for(const node of [...Object.values(elements),summary,apply])node.ownerDocument=document;
+ for(const node of elements.dialog.children)node.parentElement=elements.dialog;
+ for(const node of elements.advanced.children)node.parentElement=elements.advanced;
+ elements.dialog.querySelectorAll=selector=>{assert.equal(selector,'button,input,select,textarea,a[href],summary,[tabindex]');return stops;};
  const commits=[];let current={...initial};
  bindNewsFilters(elements,()=>current,selection=>{commits.push(selection);current=selection;});
  const submit=()=>elements.form.dispatchEvent(new Event('submit',{cancelable:true}));
- return {elements,commits,submit,read:()=>current};
+ return {elements,commits,submit,read:()=>current,document,apply,summary,stops};
 }
 test('filter inputs are exact supported category, period and origin-scope values',()=>{
  const category=NEWS_CATEGORIES[0].id;
@@ -74,4 +86,47 @@ test('Apply and Reset have explicit copy in every shipped reader locale',()=>{
  for(const {code} of LOCALES){const labels=newsFilterActionLabels(code);assert.ok(labels.apply.trim());assert.ok(labels.reset.trim());}
  assert.deepEqual(newsFilterActionLabels('ro'),{apply:'Aplică',reset:'Resetează'});
  assert.deepEqual(DEFAULT_NEWS_FILTERS,{category:'all',period:'recent',sourceScope:'all'});
+});
+
+function tabEvent(f,target,properties={}){
+ f.document.activeElement=target;
+ const event=Object.assign(new Event('keydown',{cancelable:true}),{key:'Tab',shiftKey:false,altKey:false,ctrlKey:false,metaKey:false,...properties});
+ return {event,uncancelled:f.elements.dialog.dispatchEvent(event)};
+}
+test('ordinary Tab wraps both real modal boundaries without committing a draft',()=>{
+ for(const advanced of [false,true]){
+  const f=fixture(),e=f.elements;e.trigger.click();e.advanced.open=advanced;e.category.value=NEWS_CATEGORIES[0].id;
+  assert.equal(tabEvent(f,f.apply).uncancelled,false);assert.strictEqual(f.document.activeElement,e.close);assert.equal(e.close.focusOptions.preventScroll,true);
+  assert.equal(tabEvent(f,e.close,{shiftKey:true}).uncancelled,false);assert.strictEqual(f.document.activeElement,f.apply);assert.equal(f.apply.focusOptions.preventScroll,true);
+  assert.equal(e.dialog.open,true);assert.deepEqual(f.commits,[]);assert.equal(f.read().category,'all');
+ }
+});
+test('Tab boundaries skip hidden, disabled, negative-tabindex and closed-disclosure controls',()=>{
+ const f=fixture(),e=f.elements;e.trigger.click();f.apply.disabled=true;
+ assert.equal(tabEvent(f,e.reset).uncancelled,false);assert.strictEqual(f.document.activeElement,e.close);
+ f.apply.disabled=false;f.apply.hidden=true;e.reset.inert=true;
+ assert.equal(tabEvent(f,f.summary).uncancelled,false);assert.strictEqual(f.document.activeElement,e.close,'closed advanced children are excluded even when layout boxes survive');
+ e.advanced.open=true;e.city.visibility='hidden';e.source.tabIndex=-1;
+ assert.equal(tabEvent(f,f.summary).uncancelled,false);assert.strictEqual(f.document.activeElement,e.close);
+ e.source.tabIndex=0;e.source.attributes.set('aria-disabled','true');e.city.visibility='visible';e.city.painted=false;
+ assert.equal(tabEvent(f,f.summary).uncancelled,false);assert.strictEqual(f.document.activeElement,e.close);
+});
+test('ordinary interior Tab and browser shortcut modifiers keep their native behavior',()=>{
+ const f=fixture(),e=f.elements;e.trigger.click();
+ for(const target of [e.category,e.period,f.summary]){
+  assert.equal(tabEvent(f,target).uncancelled,true);assert.strictEqual(f.document.activeElement,target);
+ }
+ for(const properties of [{ctrlKey:true},{metaKey:true},{altKey:true},{key:'Escape'},{key:'Enter'}]){
+  assert.equal(tabEvent(f,f.apply,properties).uncancelled,true);assert.strictEqual(f.document.activeElement,f.apply);
+ }
+ const prevented=Object.assign(new Event('keydown',{cancelable:true}),{key:'Tab'});prevented.preventDefault();f.document.activeElement=f.apply;
+ e.dialog.dispatchEvent(prevented);assert.strictEqual(f.document.activeElement,f.apply);
+ e.close.click();assert.equal(tabEvent(f,f.apply).uncancelled,true);assert.strictEqual(f.document.activeElement,f.apply);
+});
+test('positive tabindex order and a dialog focus entry use the current reachable boundaries',()=>{
+ const f=fixture(),e=f.elements;e.trigger.click();e.category.tabIndex=1;
+ assert.equal(tabEvent(f,e.category,{shiftKey:true}).uncancelled,false);assert.strictEqual(f.document.activeElement,f.apply);
+ assert.equal(tabEvent(f,f.apply).uncancelled,false);assert.strictEqual(f.document.activeElement,e.category);
+ assert.equal(tabEvent(f,e.dialog).uncancelled,false);assert.strictEqual(f.document.activeElement,e.category);
+ assert.equal(tabEvent(f,e.dialog,{shiftKey:true}).uncancelled,false);assert.strictEqual(f.document.activeElement,f.apply);
 });

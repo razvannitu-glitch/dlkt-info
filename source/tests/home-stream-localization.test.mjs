@@ -90,3 +90,16 @@ test('compiled geography coverage keeps publisher edition distinct from event lo
   }
  }
 });
+
+
+test('the compiled compact refresh keeps the exact accessible update count while bounding its visual badge',()=>{
+ const source=block('button.textContent = newsUpdates','const globalEditionState =');
+ for(const {code} of LOCALES)for(const newsUpdates of [0,7,99,123]){
+  const attributes=new Map(),button={textContent:'',dataset:{updateCount:'previous'},title:'',setAttribute:(name,value)=>attributes.set(name,value)};
+  runInNewContext(source,{...context(code),button,newsUpdates,Intl});
+  const expected=newsUpdates?t(code,'homeShowUpdates')+' · '+new Intl.NumberFormat(code).format(newsUpdates):t(code,'refresh');
+  assert.equal(button.textContent,expected);assert.equal(attributes.get('aria-label'),expected);assert.equal(button.title,expected);
+  if(newsUpdates)assert.equal(button.dataset.updateCount,new Intl.NumberFormat(code).format(Math.min(newsUpdates,99))+(newsUpdates>99?'+':''));
+  else assert.equal(Object.hasOwn(button.dataset,'updateCount'),false,'a completed refresh removes a previously visible update badge');
+ }
+});

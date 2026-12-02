@@ -1,0 +1,29 @@
+# DLKT INFO mobile header and finite NF selection — 2026-12-03
+
+## Requested outcome and source
+
+Razvan requested replacement of the crowded mobile area shown on www.dlkt.info, and no repeated source, category or topic in the primary news stream. This work continues PR #165 on base 24158f044e09cbf601745a73607fde5eae41f1b4, tree a8a9a243620b7189ce9f01c0e15c60e3d8ccf15c. The user has already authorized the site fixes and publication. The repository and checked public corpus are the primary product sources.
+
+## Concrete acceptance
+
+The mobile top area uses a compact masthead, a clear location/date hierarchy, bounded weather and exchange-rate modules, and one aligned heading/action rail. Refresh and Filters have at least 44 CSS px targets. Filters opens a native modal; Category precedes Period both visually and in DOM order. Keyboard focus stays inside the open modal and Escape closes it. The first news card remains within the existing 360 CSS px top-position budget at the tested narrow widths. Weather numbers remain attached to their Celsius unit; location accuracy, dates, source timestamps, currency values and selected reading language are preserved.
+
+Homepage all-category reading requests selection nf. Eligibility and existing editorial priority are evaluated over the full checked corpus before the finite selection is projected into the response. A chosen primary card reserves its real category, original raw topic, canonical primary publisher and grouped story identity. The selection never clears these reservations to fill another round. Conflicting candidates are omitted. The count describes selected stories; it does not pretend to cover all source acquisition or every available category. Corroborating sources remain attached to their original grouped story.
+
+Explicit category browsing remains available through the complete fixed taxonomy and requests selection browse. It is not labelled as the finite NF selection. Automatic knowledge filler is removed from NF because those cards lack the same stable news-topic identity; the separate knowledge and Explore views remain available.
+
+Continuation and expiry recovery preserve an existing finite reading's reservations. Explicit Refresh stages a new complete finite edition and replaces the old one only after successful validation. Transport or validation failure keeps the old edition readable. A context change or later refresh invalidates an older staged result. The request, server ordering cache, signed page/source cursors, page validation and client continuity bind the selection mode.
+
+## Evidence and bounds
+
+The previous base passed canonical generation with 3,240 tests (136 packaging and 3,104 source) and zero reported dependency vulnerabilities. That result belongs to the base source hash and is not acceptance for the new mobile/NF changes. Its native browser run 46984336247 exposed the filter Tab-focus failure; the source fix and regression remain subject to the next exact-candidate browser gate.
+
+A read-only aggregate of the latest published public corpus was checked before choosing test fixtures. Epoch 7783, revision 7285, generated 2026-12-02 22:44:49.172+00, contained 548 global articles, 1 local snapshot and 20 raw topic values. The observed nine-original QA sample uses raw topic other and legitimately yields one NF choice. Separate explicitly synthetic layout records must pass the real corpus/archive validators with their actual registered source-topic bindings. Neither production articles nor observed fixture topics are relabelled to manufacture coverage.
+
+The new scope authorizes one initial canonical generation and focused correction runs only for concrete compilation, source-integrity, release or browser failures. Each correction and superseded run is recorded. No scheduled task, real translation-provider request, credential transmission, email or paid provider activation is added.
+
+## Publication boundary
+
+Existing mandatory bootstrap production identity, project, OIDC, account configuration and database readiness gates remain unchanged. The fixed-public-domain anonymous QA on run 46984336207 checked old production 2cb456c1a96bb0b2aab1e149b2ae26945f5f0f6a. Its account endpoints reject www.dlkt.info before readiness because that deployed code still hardcodes retired INFO hosts. Candidate source uses www.dlkt.info. Old live failure is not candidate runtime verification; actual readback is required after an accepted fresh production build.
+
+The existing K6 contract in docs/kate-account-email-20261125.md permits completing the reviewed site while reporting hosted email settings as a separate access blocker. Supabase dashboard handoff remains pending; no hosted Site URL, redirect list, SMTP sender or email template is claimed changed. Real editorial translation remains disabled and unverified. Publication requires exact-head integrity/native review, a lease-bound PR merge, merged-tree identity, a READY production build from the accepted Git SHA, canonical alias and asset readback, followed by public anonymous HTTP and reader checks.

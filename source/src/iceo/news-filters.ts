@@ -44,7 +44,22 @@ export function newsFilterActionLabels(locale:Locale):Readonly<{apply:string;res
  const [apply,reset]=actionRows[locale];return {apply,reset};
 }
 
-/** Native modal semantics supply focus containment, inert background and Escape. */
+/** Scope keyboard boundaries to controls that are currently reachable in this modal. */
+function filterTabStops(dialog:HTMLDialogElement):readonly HTMLElement[] {
+ const view=dialog.ownerDocument.defaultView;
+ return [...dialog.querySelectorAll<HTMLElement>('button,input,select,textarea,a[href],summary,[tabindex]')].filter(node=>{
+  if(node.tabIndex<0||node.hidden||node.inert||node.matches(':disabled,[aria-disabled="true"]')||node.getClientRects().length===0)return false;
+  const style=view?.getComputedStyle(node);
+  if(style?.display==='none'||style?.visibility==='hidden'||style?.visibility==='collapse')return false;
+  for(let parent=node.parentElement;parent&&parent!==dialog;parent=parent.parentElement){
+   if(parent.hidden||parent.inert)return false;
+   if(parent.tagName==='DETAILS'&&!(parent as HTMLDetailsElement).open&&!parent.querySelector(':scope > summary')?.contains(node))return false;
+  }
+  return true;
+ }).sort((left,right)=>(left.tabIndex>0?left.tabIndex:Number.MAX_SAFE_INTEGER)-(right.tabIndex>0?right.tabIndex:Number.MAX_SAFE_INTEGER));
+}
+
+/** Native modality keeps the page inert; explicit boundary wrapping keeps ordinary Tab inside. */
 export function bindNewsFilters(elements:NewsFilterElements,read:()=>NewsFilterSelection,apply:(selection:NewsFilterSelection)=>void):void {
  const {dialog,trigger,form,category,period,source,reset,close:closeButton,city,advanced}=elements;
  let returnFocus=true;
@@ -62,6 +77,15 @@ export function bindNewsFilters(elements:NewsFilterElements,read:()=>NewsFilterS
  reset.addEventListener('click',()=>write(DEFAULT_NEWS_FILTERS));
  closeButton.addEventListener('click',()=>close());
  dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
+ dialog.addEventListener('keydown',event=>{
+  if(!dialog.open||event.key!=='Tab'||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey)return;
+  const stops=filterTabStops(dialog),first=stops[0],last=stops[stops.length-1],active=dialog.ownerDocument.activeElement;
+  const destination=event.shiftKey?last:first,boundary=event.shiftKey?first:last;
+  if(!destination){event.preventDefault();closeButton.focus({preventScroll:true});return;}
+  if(active===boundary||active===dialog||!dialog.contains(active)){
+   event.preventDefault();destination.focus({preventScroll:true});
+  }
+ });
  dialog.addEventListener('close',()=>{
   if(dialog.open)return;
   trigger.setAttribute('aria-expanded','false');

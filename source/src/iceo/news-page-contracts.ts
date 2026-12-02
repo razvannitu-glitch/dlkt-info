@@ -1,16 +1,19 @@
 import type {EvidenceCard} from './contracts.js';
-import {validCard} from './card-validation.js';
+import {validCard,safeLink} from './card-validation.js';
+import type {NewsEditionIdentity} from './news-edition-order.js';
 import {validNewsOrderEvidence,type NewsOrderEvidence} from './news-order-evidence.js';
 import {NEWS_CATEGORIES,isNewsCategoryId,newsCategory,type NewsCategoryId} from './news-taxonomy.js';
 import type {NewsStreamFilter} from './news-stream.js';
-import {sourceLanguage,newsLanguageMatches,sourceEditionCountryCode} from './news-sources.js';
+import {sourceLanguage,newsLanguageMatches,sourceEditionCountryCode,publisherForNewsUrl} from './news-sources.js';
 import {localeFromPreference,type Locale} from '../i18n/locale.js';
 import {validCity,type LocalCard,type City} from '../local/contracts.js';
-import {newsFeed,validLocalNewsArticle,NEWS_WINDOW_MS} from '../local/news-policy.js';
+import {newsFeed,newsSourceForUrl,validLocalNewsArticle,NEWS_WINDOW_MS} from '../local/news-policy.js';
 import {newsPublishedInDay,validNewsDayWindow,validNewsPeriod,type NewsPeriod,type NewsDayWindow} from './news-day.js';
 export type {NewsPeriod,NewsDayWindow} from './news-day.js';
 
 /** Source scope is independent of interface language; missing means the legacy language edition. */
+export type NewsSelection='nf'|'browse';
+export const validNewsSelection=(value:unknown):value is NewsSelection=>value==='nf'||value==='browse';
 export type NewsSourceScope='edition'|'all';
 export const validNewsSourceScope=(value:unknown):value is NewsSourceScope=>value==='edition'||value==='all';
 
@@ -23,6 +26,24 @@ export type NewsPageOriginal=
 export type NewsStorySource=
  |{readonly kind:'global';readonly card:EvidenceCard}
  |{readonly kind:'local';readonly card:LocalCard};
+
+/** Raw topic IDs and reviewed primary-publisher identity, independent of reading language. */
+export function newsSelectionIdentity(item:NewsPageOriginal,story:string=item.key):NewsEditionIdentity|null {
+ const topic=item.kind==='global'?item.card.topic:item.card.news?.topic;
+ if(typeof topic!=='string'||!topic.trim()||typeof item.card.publisher!=='string'||!item.card.publisher.trim())return null;
+ let publisher:string;
+ if(item.kind==='local'){
+  const article=item.card.news,feed=newsSourceForUrl(item.card.sourceUrl);
+  if(!article||!feed||article.url!==item.card.sourceUrl||feed.id!==article.sourceId||feed.cityId!==article.cityId
+   ||feed.publisher!==article.publisher||item.card.publisher!==article.publisher)return null;
+  publisher=feed.publisher;
+ }else{
+  if(safeLink(item.card.sourceUrl)===null)return null;
+  const reviewed=publisherForNewsUrl(item.card.sourceUrl);
+  publisher=reviewed?.label??item.card.publisher;
+ }
+ return Object.freeze({category:item.category??'other',topic,publisher:publisher.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu,' '),story});
+}
 export interface NewsStorySummary {
  readonly key:string;readonly basis:'matching-headlines'|'shared-event';
  readonly related:readonly NewsStorySource[];readonly sourceTotal:number;readonly nextSourcesCursor:string|null;
@@ -35,7 +56,7 @@ export interface NewsPage {
  readonly version:typeof NEWS_PAGE_VERSION;readonly epoch:string;readonly revision:number;
  readonly generatedAt:string;readonly startedAt:string;readonly expiresAt:string;readonly language:Locale;readonly cityId:string|null;readonly countryCode:string|null;
  readonly coverage:NewsCountryCoverage;readonly period:NewsPeriod;readonly day:NewsDayWindow|null;
- readonly sourceScope?:NewsSourceScope;
+ readonly sourceScope?:NewsSourceScope;readonly selection?:NewsSelection;
  readonly filter:NewsStreamFilter;readonly items:readonly NewsPageItem[];
  readonly total:number;readonly articleTotal:number;readonly filteredTotal:number;readonly counts:Readonly<Record<string,number>>;
  readonly nextCursor:string|null;
@@ -45,7 +66,7 @@ export interface NewsStorySourcesPage {
  readonly generatedAt:string;readonly startedAt:string;readonly expiresAt:string;
  readonly language:Locale;readonly cityId:string|null;readonly countryCode:string|null;
  readonly period:NewsPeriod;readonly day:NewsDayWindow|null;readonly filter:NewsStreamFilter;
- readonly sourceScope?:NewsSourceScope;
+ readonly sourceScope?:NewsSourceScope;readonly selection?:NewsSelection;
  readonly storyKey:string;readonly sourceTotal:number;readonly offset:number;
  readonly sources:readonly NewsStorySource[];readonly nextCursor:string|null;
 }
@@ -151,8 +172,9 @@ function sourceInContext(source:NewsStorySource,language:Locale,cityId:string|nu
 }
 /** Browser-safe boundary. Context continuity and cross-page duplicates are checked by the reader controller. */
 export function validNewsPage(value:unknown,now=Date.now(),city?:City):value is NewsPage {
- if(!Number.isFinite(now)||!object(value)||!fields(value,['version','epoch','revision','generatedAt','startedAt','expiresAt','language','cityId','countryCode','coverage','period','day','filter','items','total','articleTotal','filteredTotal','counts','nextCursor'],['sourceScope'])
+ if(!Number.isFinite(now)||!object(value)||!fields(value,['version','epoch','revision','generatedAt','startedAt','expiresAt','language','cityId','countryCode','coverage','period','day','filter','items','total','articleTotal','filteredTotal','counts','nextCursor'],['sourceScope','selection'])
   ||value.sourceScope!==undefined&&!validNewsSourceScope(value.sourceScope)
+  ||value.selection!==undefined&&!validNewsSelection(value.selection)||value.selection==='nf'&&value.filter!=='all'
   ||value.version!==NEWS_PAGE_VERSION||!validNewsPeriod(value.period)||!validNewsEpochId(value.epoch)||!integer(value.revision,Number.MAX_SAFE_INTEGER)||value.revision===0
   ||!timestamp(value.generatedAt)||!timestamp(value.startedAt)||!timestamp(value.expiresAt)||Date.parse(value.generatedAt)>now+5000
   ||Date.parse(value.startedAt)>now+5000||Date.parse(value.startedAt)<Date.parse(value.generatedAt)-5000||Date.parse(value.expiresAt)<=Date.parse(value.startedAt)||Date.parse(value.expiresAt)<=now
@@ -176,11 +198,17 @@ export function validNewsPage(value:unknown,now=Date.now(),city?:City):value is 
   ||Date.parse(value.expiresAt)>Date.parse(value.day.end))return false;
  const day=value.period==='today'?value.day as NewsDayWindow:null;
  const language=value.language as Locale,keys=new Set<string>(),stories=new Set<string>(),ids=new Set<string>(),urls=new Set<string>(),identities=new Set<string>();
+ if(value.selection==='nf'&&(value.total>NEWS_CATEGORIES.length+1||Object.values(value.counts).some(count=>Number(count)>1)||value.nextCursor!==null||value.items.length!==value.total))return false;
+ const selected={category:new Set<string>(),topic:new Set<string>(),publisher:new Set<string>(),story:new Set<string>()};
  const observed={national:0,local:0,international:0};let declaredSources=0;
  for(const item of value.items){
   if(!validNewsPageItem(item,now,city)||item.nf===undefined||(value.filter!=='all'&&(item.category??'other')!==value.filter))return false;
   if(keys.has(item.key)||item.story&&stories.has(item.story.key))return false;
   keys.add(item.key);if(item.story)stories.add(item.story.key);
+  if(value.selection==='nf'){
+   const identity=newsSelectionIdentity(item,item.story?.key??item.key);if(identity===null)return false;
+   for(const field of ['category','topic','publisher','story'] as const){if(selected[field].has(identity[field]))return false;selected[field].add(identity[field]);}
+  }
   declaredSources+=item.story?.sourceTotal??1;
   const primary:NewsStorySource=item.kind==='global'?{kind:'global',card:item.card}:{kind:'local',card:item.card};
   for(const source of [primary,...(item.story?.related??[])]){
@@ -195,8 +223,9 @@ export function validNewsPage(value:unknown,now=Date.now(),city?:City):value is 
  return declaredSources<=value.articleTotal&&(value.items.length!==value.total||declaredSources===value.articleTotal)&&observed.national<=Number(value.coverage.national)&&observed.local<=Number(value.coverage.local)&&observed.international<=Number(value.coverage.international);
 }
 export function validNewsStorySourcesPage(value:unknown,now=Date.now(),city?:City):value is NewsStorySourcesPage {
- if(!Number.isFinite(now)||!object(value)||!fields(value,['version','epoch','revision','generatedAt','startedAt','expiresAt','language','cityId','countryCode','period','day','filter','storyKey','sourceTotal','offset','sources','nextCursor'],['sourceScope'])
+ if(!Number.isFinite(now)||!object(value)||!fields(value,['version','epoch','revision','generatedAt','startedAt','expiresAt','language','cityId','countryCode','period','day','filter','storyKey','sourceTotal','offset','sources','nextCursor'],['sourceScope','selection'])
   ||value.sourceScope!==undefined&&!validNewsSourceScope(value.sourceScope)
+  ||value.selection!==undefined&&!validNewsSelection(value.selection)||value.selection==='nf'&&value.filter!=='all'
   ||value.version!==NEWS_STORY_SOURCES_VERSION||!validNewsPeriod(value.period)||!validNewsEpochId(value.epoch)||!integer(value.revision,Number.MAX_SAFE_INTEGER)||value.revision===0
   ||!timestamp(value.generatedAt)||!timestamp(value.startedAt)||!timestamp(value.expiresAt)||Date.parse(value.generatedAt)>now+5000
   ||Date.parse(value.startedAt)>now+5000||Date.parse(value.startedAt)<Date.parse(value.generatedAt)-5000||Date.parse(value.expiresAt)<=Date.parse(value.startedAt)||Date.parse(value.expiresAt)<=now

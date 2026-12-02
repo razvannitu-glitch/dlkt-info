@@ -8,7 +8,7 @@ import {pressReviewCitation} from './source-links.js';
 export type NewsStorySourcePresentation=(row:HTMLLIElement,source:NewsStorySource,edition:NewsPage)=>void;
 
 const CONTEXT_FIELDS=['epoch','revision','generatedAt','startedAt','expiresAt','language','cityId','countryCode','period','filter'] as const;
-type NewsStoryContext=Pick<NewsPage,typeof CONTEXT_FIELDS[number]|'day'|'sourceScope'>;
+type NewsStoryContext=Pick<NewsPage,typeof CONTEXT_FIELDS[number]|'day'|'sourceScope'|'selection'>;
 export interface NewsStorySourcesState {
  readonly context:NewsStoryContext;readonly storyKey:string;readonly sourceTotal:number;
  readonly sources:readonly NewsStorySource[];readonly nextCursor:string|null;readonly usedCursors:readonly string[];
@@ -18,11 +18,11 @@ function original(item:NewsPageItem):NewsStorySource {
 }
 function contextOf(page:NewsPage):NewsStoryContext {
  return Object.freeze({epoch:page.epoch,revision:page.revision,generatedAt:page.generatedAt,startedAt:page.startedAt,expiresAt:page.expiresAt,
-  language:page.language,cityId:page.cityId,countryCode:page.countryCode,period:page.period,filter:page.filter,sourceScope:page.sourceScope??'edition',
+  language:page.language,cityId:page.cityId,countryCode:page.countryCode,period:page.period,filter:page.filter,sourceScope:page.sourceScope??'edition',selection:page.selection??'browse',
   day:page.day===null?null:Object.freeze({...page.day})});
 }
 function sameContext(expected:NewsStoryContext,page:NewsStorySourcesPage):boolean {
- if((expected.sourceScope??'edition')!==(page.sourceScope??'edition')||CONTEXT_FIELDS.some(key=>expected[key]!==page[key]))return false;
+ if((expected.sourceScope??'edition')!==(page.sourceScope??'edition')||(expected.selection??'browse')!==(page.selection??'browse')||CONTEXT_FIELDS.some(key=>expected[key]!==page[key]))return false;
  const a=expected.day,b=page.day;
  return a===null?b===null:b!==null&&a.date===b.date&&a.timeZone===b.timeZone&&a.start===b.start&&a.end===b.end;
 }
@@ -40,7 +40,9 @@ export function createNewsStorySourcesState(item:NewsPageItem,page:NewsPage,now=
  if(!item.story||page.cityId!==null&&city===undefined)return null;
  // The main-feed page may be a later batch. This one-item validation projection keeps
  // every edition count/context guard without revalidating twenty other cards per panel.
- if(!validNewsPage({...page,items:[item],nextCursor:null},now,city))return null;
+ if(page.selection==='nf'){
+  if(!validNewsPage(page,now,city)||!page.items.some(original=>original===item||JSON.stringify(original)===JSON.stringify(item)))return null;
+ }else if(!validNewsPage({...page,items:[item],nextCursor:null},now,city))return null;
  return Object.freeze({context:contextOf(page),storyKey:item.story.key,sourceTotal:item.story.sourceTotal,
   sources:Object.freeze([original(item),...item.story.related]),nextCursor:item.story.nextSourcesCursor,usedCursors:Object.freeze([])});
 }
