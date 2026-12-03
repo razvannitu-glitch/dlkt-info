@@ -198,7 +198,7 @@ test('the compiled source restriction applies without changing reader language a
  assert.doesNotMatch(fixture.binding,/home-news-english/u);
 });
 
-test('explicit browsing inline rendering preserves mixed category rounds, page prefixes, filters and original lifecycle boundaries',()=>{
+test('the isolated mixed renderer preserves rounds and lifecycle boundaries while its all-category gate renders only news',()=>{
  const source=readFileSync('.build/src/iceo/browser.js','utf8'),renderStart=source.indexOf('function renderDiscovery()');
  const start=source.indexOf('const inlinePage = server.page;',renderStart),end=source.indexOf('if (!visible.length && loadingPhase',start);
  assert.ok(renderStart>=0&&start>renderStart&&end>start);
@@ -220,7 +220,7 @@ test('explicit browsing inline rendering preserves mixed category rounds, page p
   }
   const context={
    server:{readingId:1,queuedCount:0,rounds:[],newsExhausted:false,retainedCount:0,page:{epoch:17,revision:9,startedAt:new Date(now).toISOString(),language:'en',sourceScope:'all',cityId:'683506',countryCode:'RO',filter:'all',period:'recent',day:null}},
-   now,language:'en',newsSourceScope:'all',newsSelection:'browse',topCount:80,readingTotal:80,visible:[],host,document:{body:{dataset:{}}},
+   now,language:'en',newsSourceScope:'all',newsSelection:'browse',categoryBrowsing:true,topCount:80,readingTotal:80,visible:[],host,document:{body:{dataset:{}}},
    contextualCity:{id:'683506',name:'Bucharest',countryCode:'RO'},inlineKnowledgeSeen:new Set(),inlineKnowledgeContext:'',inlineKnowledgeSelection:[],inlineReadingOrder:new KnowledgeReadingOrder(),independentIds:new Set(),
    pageItemByKey:new Map(originals.map(item=>[item.key,{kind:item.kind,key:item.key,category:item.category,card:originalCard(item)}])),
    newsContinuation:{editionFor:key=>{assert.ok(context.pageItemByKey.has(key));return context.server.page;},updatesFor:key=>{assert.ok(context.pageItemByKey.has(key));return [];},currentSourcesFor:key=>{assert.ok(context.pageItemByKey.has(key));return null;},setVisibleTailCategory:category=>{context.actualTailCategory=category;}},
@@ -250,6 +250,7 @@ test('explicit browsing inline rendering preserves mixed category rounds, page p
    return nodes;
   }};
  }
+ // This isolated renderer explicitly enables mixing; homepage intent is tested through its compiled selection block elsewhere.
  const h=harness();let previous=h.render(2);const selected=h.context.inlineKnowledgeSelection;
  assert.equal(selected.length,6);assert.equal(facts(previous).length,0,'a partial first round cannot inject a repeated category');
  for(const count of [20,40,60,80]){
@@ -291,5 +292,9 @@ test('explicit browsing inline rendering preserves mixed category rounds, page p
  strict.context.now=Date.parse('2026-11-24T00:00:01.000Z');
  strict.context.server.page={...strict.context.server.page,day:{date:'2026-11-24',timeZone:'UTC',start:'2026-11-24T00:00:00.000Z',end:'2026-11-25T00:00:00.000Z'}};
  assert.equal(facts(strict.render(20)).length,0,'prior-day editorial slots cannot reappear at local midnight');
+ const plain=harness();plain.render(20);assert.ok(plain.context.inlineKnowledgeSelection.length>0);
+ plain.context.categoryBrowsing=false;const newsOnly=plain.render(40);
+ assert.equal(newsOnly.length,40);assert.equal(facts(newsOnly).length,0);assert.equal(plain.context.inlineKnowledgeSelection.length,0);
+ assert.deepEqual(sequence(newsOnly),originals.slice(0,40).map(item=>item.key),'the all-category gate keeps the original news objects and order without stale mixed slots');
  assert.equal(JSON.stringify(originals),originalsBefore);
 });
