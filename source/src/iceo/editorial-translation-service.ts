@@ -8,8 +8,8 @@ import {
 } from './editorial-translation.js';
 import {
  EDITORIAL_TRANSLATION_FIELDS,EDITORIAL_TRANSLATION_PROVIDER,EDITORIAL_TRANSLATION_VERSION,
- EditorialTranslationError,editorialObject,editorialSameLanguage,validEditorialTranslationQuery,validEditorialTranslationReply,
- type EditorialTranslationQuery,type EditorialTranslationSuccess,
+ EditorialTranslationError,editorialErrorCode,editorialObject,editorialSameLanguage,validEditorialTranslationQuery,validEditorialTranslationReply,
+ type EditorialTranslationErrorCode,type EditorialTranslationQuery,type EditorialTranslationSuccess,
 } from './editorial-translation-contracts.js';
 import {readEditorialTranslationConfiguration,EDITORIAL_TRANSLATION_TRANSLATOR_VERSION} from './editorial-translation-configuration.js';
 import {createEditorialTranslationRightsRegistry,type EditorialTranslationRightsSnapshot} from './editorial-translation-registry.js';
@@ -17,6 +17,29 @@ import {createGoogleEditorialTranslationProvider,editorialInputCodepoints,type E
 import {EditorialTranslationStore,type EditorialTranslationReservation} from './editorial-translation-store.js';
 
 const DEADLINE_MS=40000,DISPLAY_MAX_AGE_MS=300000;
+const failurePhases=[
+ 'unknown','endpoint-request','endpoint-configuration','endpoint-body','endpoint-reader-creation','endpoint-read','endpoint-reply',
+ 'service-request','service-registry-read','service-read-limit','service-source-lookup','service-grant-selection','service-claim',
+ 'service-dispatch','service-revalidation','service-context-check','service-dispatch-window','service-provider','service-complete','service-output',
+] as const;
+export type EditorialTranslationFailurePhase=typeof failurePhases[number];
+export interface EditorialTranslationFailureDiagnostic {
+ readonly phase:EditorialTranslationFailurePhase;
+ readonly code:EditorialTranslationErrorCode;
+ /** The provider method was invoked; this does not establish a network request or a charge. */
+ readonly providerInvoked?:boolean;
+}
+export type EditorialTranslationFailureObserver=(failure:EditorialTranslationFailureDiagnostic)=>void;
+/** Only fixed enums and an optional boolean cross the diagnostic boundary. */
+export function reportEditorialTranslationFailure(phase:EditorialTranslationFailurePhase,code:unknown,observe?:EditorialTranslationFailureObserver,providerInvoked?:boolean):void {
+ const failure:EditorialTranslationFailureDiagnostic=Object.freeze({
+  phase:failurePhases.some(value=>value===phase)?phase:'unknown',
+  code:editorialErrorCode(code)?code:'TRANSLATION_STORAGE_UNAVAILABLE',
+  ...(typeof providerInvoked==='boolean'?{providerInvoked}:{}),
+ });
+ try{if(observe)observe(failure);else console.warn('DLKT_INFO_TRANSLATION_FAILURE',failure);}
+ catch{/* Diagnostic delivery cannot change the reader result or cleanup. */}
+}
 export interface EditorialTranslationReader {
  read(query:EditorialTranslationQuery,signal?:AbortSignal):Promise<EditorialTranslationSuccess>;
 }
@@ -25,6 +48,7 @@ export interface EditorialTranslationDependencies {
  readonly storage?:OperationalLedgerStorage;
  readonly provider?:EditorialTranslationProvider;
  readonly now?:()=>number;
+ readonly observeFailure?:EditorialTranslationFailureObserver;
 }
 interface Context {
  readonly original:NewsStorySource;
@@ -67,9 +91,13 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
    return item.kind==='global'?{kind:'global',card:item.card}:{kind:'local',card:item.card};
   }catch{return sourceUnavailable();}
  }
- async function current(query:EditorialTranslationQuery):Promise<Context>{
-  const [original,rights]=await Promise.all([lookup(query),registry.read(clock())]);
-  return context(original,rights,query);
+ async function current(query:EditorialTranslationQuery,failed:(phase:EditorialTranslationFailurePhase)=>void):Promise<Context>{
+  const [original,rights]=await Promise.all([
+   lookup(query).catch(error=>{failed('service-source-lookup');throw error;}),
+   registry.read(clock()).catch(error=>{failed('service-registry-read');throw error;}),
+  ]);
+  try{return context(original,rights,query);}
+  catch(error){failed('service-grant-selection');throw error;}
  }
  function reply(query:EditorialTranslationQuery,state:Context,projection:EditorialTranslationProjection|null):EditorialTranslationSuccess{
   const now=clock(),request=state.request,fields=projection?.translated??request.input.fields;
@@ -101,35 +129,46 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   if(externalSignal?.aborted)throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
   externalSignal?.addEventListener('abort',stop,{once:true});
   const started=clock(),active=():void=>{if(controller.signal.aborted||clock()-started>=DEADLINE_MS)throw new EditorialTranslationError('TRANSLATION_TIMEOUT');};
+  let phase:EditorialTranslationFailurePhase='service-request',failurePhase:EditorialTranslationFailurePhase|null=null,providerInvoked=false,reported=false;
+  const markFailure=(value:EditorialTranslationFailurePhase):void=>{failurePhase??=value;};
+  const report=(code:unknown):void=>{if(reported)return;reported=true;reportEditorialTranslationFailure(failurePhase??phase,code,dependencies.observeFailure,providerInvoked);};
   const work=(async():Promise<EditorialTranslationSuccess>=>{
    let reservation:EditorialTranslationReservation|null=null;
    try{
     // Prove provider/storage authority before budget writes; limit admitted reads before corpus RPCs.
-    const rights=await registry.read(clock());active();await store.permitRead();active();
-    const initial=context(await lookup(query),rights,query);active();
+    phase='service-registry-read';const rights=await registry.read(clock());active();
+    phase='service-read-limit';await store.permitRead();active();
+    phase='service-source-lookup';const original=await lookup(query);
+    phase='service-grant-selection';const initial=context(original,rights,query);active();
     if(initial.request.input.sourceLanguage!==null&&editorialSameLanguage(initial.request.input.sourceLanguage,query.targetLanguage)){
-     const fresh=await current(query);active();sameContext(initial,fresh);return reply(query,fresh,null);
+     phase='service-revalidation';const fresh=await current(query,markFailure);active();
+     phase='service-context-check';sameContext(initial,fresh);phase='service-output';return reply(query,fresh,null);
     }
-    const claim=await store.claim(initial.request.key,editorialInputCodepoints(initial.request),Date.parse(initial.request.expiresAt));active();
+    phase='service-claim';const claim=await store.claim(initial.request.key,editorialInputCodepoints(initial.request),Date.parse(initial.request.expiresAt));active();
     if(claim.state==='pending')throw new EditorialTranslationError('TRANSLATION_PENDING');
     if(claim.state==='cached'){
-     const fresh=await current(query);active();sameContext(initial,fresh);
-     return reply(query,fresh,accept(fresh,claim.response));
+     phase='service-revalidation';const fresh=await current(query,markFailure);active();
+     phase='service-context-check';sameContext(initial,fresh);
+     phase='service-output';return reply(query,fresh,accept(fresh,claim.response));
     }
     reservation=claim.reservation;
     // A durable single-owner dispatch intent precedes the final source/rights reads.
-    await store.dispatch(reservation);active();
-    const before=await current(query);active();sameContext(initial,before);
-    if(clock()>reservation.dispatchBefore)throw new EditorialTranslationError('TRANSLATION_SOURCE_UNAVAILABLE');
-    const response=await provider.translate(before.request,controller.signal);active();
-    const after=await current(query);active();sameContext(initial,after);
+    phase='service-dispatch';await store.dispatch(reservation);active();
+    phase='service-revalidation';const before=await current(query,markFailure);active();
+    phase='service-context-check';sameContext(initial,before);
+    phase='service-dispatch-window';if(clock()>reservation.dispatchBefore)throw new EditorialTranslationError('TRANSLATION_SOURCE_UNAVAILABLE');
+    phase='service-provider';providerInvoked=true;const response=await provider.translate(before.request,controller.signal);active();
+    phase='service-revalidation';const after=await current(query,markFailure);active();
+    phase='service-context-check';sameContext(initial,after);
     // Keep an exact private provider result even if unchanged wording still awaits separate review.
     // Nothing is published until the final acceptance and source/rights revalidation below.
-    await store.complete(reservation,response);active();
-    const final=await current(query);active();sameContext(initial,final);
-    return reply(query,final,accept(final,response));
+    phase='service-complete';await store.complete(reservation,response);active();
+    phase='service-revalidation';const final=await current(query,markFailure);active();
+    phase='service-context-check';sameContext(initial,final);
+    phase='service-output';return reply(query,final,accept(final,response));
    }catch(error){
     const code=error instanceof EditorialTranslationError?error.code:'TRANSLATION_STORAGE_UNAVAILABLE';
+    report(code);
     if(reservation)await store.fail(reservation.key,reservation.owner,code).catch(()=>undefined);
     throw new EditorialTranslationError(code);
    }
@@ -137,6 +176,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   try{
    const deadline=new Promise<never>((_resolve,reject)=>{rejectDeadline=reject;timer=setTimeout(stop,DEADLINE_MS);});
    return await Promise.race([work,deadline]);
-  }finally{clearTimeout(timer);externalSignal?.removeEventListener('abort',stop);controller.abort();}
+  }catch(error){report(error instanceof EditorialTranslationError?error.code:'TRANSLATION_STORAGE_UNAVAILABLE');throw error;}
+  finally{clearTimeout(timer);externalSignal?.removeEventListener('abort',stop);controller.abort();}
  }});
 }

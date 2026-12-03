@@ -17,9 +17,9 @@ function request(query,patch={}){
   'sec-fetch-site':'same-origin','sec-fetch-mode':'cors','sec-fetch-dest':'empty','content-length':'0',...patch};
  return incoming;
 }
-async function run(item,{headers={},method='POST',url,body,env=item.env,reader={async read(query){return success(query);}}}={}){
+async function run(item,{headers={},method='POST',url,body,env=item.env,reader={async read(query){return success(query);}},observeFailure=()=>{}}={}){
  const incoming=request(item.query,headers),response=new ResponseFixture();incoming.method=method;if(url!==undefined)incoming.url=url;
- const pending=handleNewsTranslate(incoming,response,{environment:env,reader,now:()=>NOW});incoming.end(body);await pending;
+ const pending=handleNewsTranslate(incoming,response,{environment:env,reader,now:()=>NOW,observeFailure});incoming.end(body);await pending;
  incoming.destroy();return response;
 }
 test('endpoint accepts only exact same-origin empty POST identities with no-store output',async()=>{
@@ -82,4 +82,39 @@ test('an unfinished POST body times out without entering the reader and releases
  assert.equal(response.statusCode,400);assert.equal(calls,0);
  for(const name of ['data','end','error','aborted'])assert.equal(incoming.listenerCount(name),0,name);
  assert.equal(response.listenerCount('close'),0);
+});
+
+test('503 diagnostics distinguish configuration reader initialization read and reply failures without changing public results',async()=>{
+ const item=await fixture();
+ for(const [patch,phase,code]of [
+  [{env:{}},'endpoint-configuration','TRANSLATION_DISABLED'],
+  [{reader:null},'endpoint-reader-creation','TRANSLATION_DISABLED'],
+  [{reader:{async read(){throw new EditorialTranslationError('TRANSLATION_RIGHTS_UNAVAILABLE');}}},'endpoint-read','TRANSLATION_RIGHTS_UNAVAILABLE'],
+  [{reader:{async read(query){return success({...query,revision:'a'.repeat(64)});}}},'endpoint-reply','TRANSLATION_OUTPUT_REJECTED'],
+ ]){
+  const failures=[],response=await run(item,{...patch,observeFailure:failure=>failures.push(failure)});
+  assert.equal(response.statusCode,503);assert.equal(JSON.parse(response.body).code,code);assert.deepEqual(failures,[{phase,code}]);
+  const withBrokenSink=await run(item,{...patch,observeFailure(){throw Error('sink unavailable');}});
+  assert.equal(withBrokenSink.statusCode,response.statusCode);assert.deepEqual(withBrokenSink.headers,response.headers);assert.equal(withBrokenSink.body,response.body);
+ }
+ const failures=[];assert.equal((await run(item,{observeFailure:failure=>failures.push(failure)})).statusCode,200);assert.deepEqual(failures,[]);
+});
+test('raw exception fields and a forged typed error code cannot enter diagnostic serialization',async()=>{
+ const item=await fixture(),secret='private_api_key=fixture-secret https://private.example/source original text';let serialized=0;
+ const raw=Object.assign(Error(secret),{headers:{authorization:secret},cause:{body:secret},toJSON(){serialized++;throw Error('RAW_ERROR_SERIALIZED');}});
+ const forged=new EditorialTranslationError('TRANSLATION_PROVIDER_UNAVAILABLE');forged.code='UNRECOGNIZED_CODE';forged.message=secret;forged.toJSON=raw.toJSON;
+ for(const error of [raw,forged]){
+  const failures=[],response=await run(item,{reader:{async read(){throw error;}},observeFailure:failure=>failures.push(JSON.stringify(failure))});
+  assert.equal(response.statusCode,503);assert.deepEqual(failures,[JSON.stringify({phase:'endpoint-read',code:'TRANSLATION_STORAGE_UNAVAILABLE'})]);
+  assert.equal(response.body.includes(secret),false);
+ }
+ assert.equal(serialized,0);
+});
+test('the production diagnostic sink emits only a fixed event and normalized structured fields',async t=>{
+ const item=await fixture(),incoming=request(item.query),response=new ResponseFixture(),logged=[];
+ t.mock.method(console,'warn',(...args)=>logged.push(args));
+ const pending=handleNewsTranslate(incoming,response,{environment:item.env,now:()=>NOW,reader:{async read(){throw Error('private_api_key=fixture-secret');}}});
+ incoming.end();await pending;incoming.destroy();
+ assert.equal(response.statusCode,503);
+ assert.deepEqual(logged,[['DLKT_INFO_TRANSLATION_FAILURE',{phase:'endpoint-read',code:'TRANSLATION_STORAGE_UNAVAILABLE'}]]);
 });

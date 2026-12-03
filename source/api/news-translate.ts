@@ -1,12 +1,12 @@
 import type {IncomingMessage,ServerResponse} from 'node:http';
-import {createEditorialTranslationService,type EditorialTranslationReader} from '../src/iceo/editorial-translation-service.js';
+import {createEditorialTranslationService,reportEditorialTranslationFailure,type EditorialTranslationReader,type EditorialTranslationFailureObserver,type EditorialTranslationFailurePhase} from '../src/iceo/editorial-translation-service.js';
 import {readEditorialTranslationConfiguration} from '../src/iceo/editorial-translation-configuration.js';
 import {
  EDITORIAL_TRANSLATION_MARKER,EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES,EditorialTranslationError,
  editorialTranslationFailure,parseEditorialTranslationQuery,validEditorialTranslationReply,
 } from '../src/iceo/editorial-translation-contracts.js';
 
-interface Dependencies {readonly environment?:Readonly<Record<string,string|undefined>>;readonly reader?:EditorialTranslationReader|null;readonly now?:()=>number}
+interface Dependencies {readonly environment?:Readonly<Record<string,string|undefined>>;readonly reader?:EditorialTranslationReader|null;readonly now?:()=>number;readonly observeFailure?:EditorialTranslationFailureObserver}
 const header=(value:string|string[]|undefined):string|null=>typeof value==='string'&&!/[\u0000-\u001f\u007f,]/u.test(value)?value:null;
 function sameOrigin(request:IncomingMessage,origins:readonly string[]):boolean {
  const headers=request.headers??{},origin=header(headers.origin),forwarded=header(headers['x-forwarded-host']);
@@ -39,15 +39,17 @@ export async function handleNewsTranslate(request:IncomingMessage,response:Serve
  const controller=new AbortController(),abort=():void=>{controller.abort();};
  const closed=():void=>{if(!response.writableEnded)controller.abort();};
  request.once('aborted',abort);response.once('close',closed);
+ let phase:EditorialTranslationFailurePhase='endpoint-request';
  try{
   const query=parseEditorialTranslationQuery(request.url??''),environment=dependencies.environment??process.env;
-  const configuration=readEditorialTranslationConfiguration(environment);
-  if(configuration.state!=='ready'){send(503,editorialTranslationFailure('TRANSLATION_DISABLED'));return;}
+  phase='endpoint-configuration';const configuration=readEditorialTranslationConfiguration(environment);
+  if(configuration.state!=='ready'){reportEditorialTranslationFailure(phase,'TRANSLATION_DISABLED',dependencies.observeFailure);send(503,editorialTranslationFailure('TRANSLATION_DISABLED'));return;}
   if(!sameOrigin(request,configuration.origins)){send(403,editorialTranslationFailure('TRANSLATION_ORIGIN_REJECTED'));return;}
-  await emptyBody(request);if(controller.signal.aborted)throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
-  const reader=dependencies.reader===undefined?createEditorialTranslationService(environment):dependencies.reader;
-  if(!reader){send(503,editorialTranslationFailure('TRANSLATION_DISABLED'));return;}
-  const result=await reader.read(query,controller.signal),now=(dependencies.now??Date.now)();
+  phase='endpoint-body';await emptyBody(request);if(controller.signal.aborted)throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
+  phase='endpoint-reader-creation';const reader=dependencies.reader===undefined?createEditorialTranslationService(environment,dependencies.observeFailure?{observeFailure:dependencies.observeFailure}:{}):dependencies.reader;
+  if(!reader){reportEditorialTranslationFailure(phase,'TRANSLATION_DISABLED',dependencies.observeFailure);send(503,editorialTranslationFailure('TRANSLATION_DISABLED'));return;}
+  phase='endpoint-read';const result=await reader.read(query,controller.signal),now=(dependencies.now??Date.now)();
+  phase='endpoint-reply';
   if(controller.signal.aborted||response.destroyed)throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
   if(!validEditorialTranslationReply(result,query,now))throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
   const body=JSON.stringify(result);if(Buffer.byteLength(body,'utf8')>EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES)throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
@@ -57,6 +59,7 @@ export async function handleNewsTranslate(request:IncomingMessage,response:Serve
   const code=error instanceof EditorialTranslationError?error.code:'TRANSLATION_STORAGE_UNAVAILABLE',failure=editorialTranslationFailure(code);
   const status=code==='TRANSLATION_INVALID_REQUEST'?400:code==='TRANSLATION_PENDING'?202
    :code==='TRANSLATION_RATE_LIMITED'||code==='TRANSLATION_BUDGET_EXHAUSTED'?429:503;
+  if(status===503)reportEditorialTranslationFailure(phase,code,dependencies.observeFailure);
   if(failure.retryAfter!==null)response.setHeader('Retry-After',String(failure.retryAfter));send(status,failure);
  }finally{request.removeListener('aborted',abort);response.removeListener('close',closed);controller.abort();}
 }
