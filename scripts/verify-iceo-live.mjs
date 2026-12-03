@@ -1,3 +1,7 @@
+import {createHash} from 'node:crypto';
+import {cardContent} from '../source/public/card-validation.js';
+import {validNewsGlobalCard} from '../source/public/news-page-contracts.js';
+import {editorialPlainText} from '../source/public/editorial-translation-contracts.js';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
@@ -110,11 +114,155 @@ export async function collectLiveIceo(fetcher = fetch) {
     headers, body: Buffer.concat(chunks).toString('utf8')};
 }
 
+
+const GLOBAL_VOICES_LICENSE = 'https://creativecommons.org/licenses/by/3.0/';
+const GLOBAL_VOICES_SOURCE_IDS = new Set(['gv-world', 'gv-culture']);
+const TITLE_OBSERVATION_MAX_BYTES = 16_384;
+const TITLE_OBSERVATION_SCOPE = 'Observation only; no grant, transmission approval or publication authority.';
+const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+/** A strict subset of the existing global-card/archive boundary; never an authorization. */
+function globalVoicesTitleCandidate(card, now) {
+  try {
+    if (!validNewsGlobalCard(card, now) || card.sourceState !== 'verified'
+      || card.publisher !== 'Global Voices' || card.sourceIds.length > 2
+      || !card.sourceIds.every(id => GLOBAL_VOICES_SOURCE_IDS.has(id))
+      || card.identity !== card.sourceUrl || card.deadline !== null || card.version !== null
+      || card.licenseUrl !== GLOBAL_VOICES_LICENSE || !editorialPlainText(card.byline, 600)
+      || !editorialPlainText(card.attribution, 4000) || !editorialPlainText(card.title, 4000)
+      || Date.parse(card.observedAt) > now
+      || Buffer.byteLength(JSON.stringify(card), 'utf8') > 32_768
+      || digest(card.identity).slice(0, 24) !== card.id
+      || digest(cardContent(card)) !== card.contentHash) return null;
+    const url = new URL(card.sourceUrl);
+    if (url.origin !== 'https://globalvoices.org' || url.href !== card.sourceUrl
+      || url.username || url.password || url.port || url.search || url.hash
+      || !url.pathname.startsWith('/20')) return null;
+    const candidate = Object.freeze({
+      reference: Object.freeze({
+        kind: 'global', cardId: card.id, identity: card.identity,
+        revision: card.contentHash, contentHash: card.contentHash,
+        sourceUrl: card.sourceUrl, cityId: null,
+      }),
+      title: card.title, titleCodepoints: [...card.title].length,
+      publisher: card.publisher, byline: card.byline, licenseUrl: card.licenseUrl,
+      attribution: card.attribution, sourceIds: Object.freeze([...card.sourceIds]),
+      sourceState: card.sourceState, publishedAt: card.date, observedAt: card.observedAt,
+      sourceLanguageHint: 'en',
+      sourceLanguageBasis: 'Reviewed English Global Voices feed; no item-language detection.',
+      proposedTargetLanguage: 'ro', proposedFields: Object.freeze(['title']),
+    });
+    return Buffer.byteLength(JSON.stringify(candidate), 'utf8') <= TITLE_OBSERVATION_MAX_BYTES
+      ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
+
+/** A rejected record can expose one canonical public URL, never its identity or text. */
+function publicGlobalVoicesUrl(value) {
+  if (typeof value !== 'string' || value.length > 3000) return null;
+  try {
+    const url = new URL(value);
+    return url.origin === 'https://globalvoices.org' && url.href === value
+      && !url.username && !url.password && !url.port && !url.search && !url.hash
+      && url.pathname.startsWith('/20') ? value : null;
+  } catch { return null; }
+}
+
+/** Diagnostic precedence only. This function cannot admit a candidate. */
+function globalVoicesRejection(card, now) {
+  try {
+    if (card.publisher !== 'Global Voices' || card.sourceIds.length > 2
+      || !card.sourceIds.every(id => GLOBAL_VOICES_SOURCE_IDS.has(id))
+      || card.identity !== card.sourceUrl || publicGlobalVoicesUrl(card.sourceUrl) === null)
+      return 'provenance';
+    if (card.licenseUrl !== GLOBAL_VOICES_LICENSE || !editorialPlainText(card.byline, 600)
+      || !editorialPlainText(card.attribution, 4000)) return 'credits';
+    const published = Date.parse(card.date), observed = Date.parse(card.observedAt);
+    if (!Number.isFinite(published) || !Number.isFinite(observed) || published > now
+      || published <= now - 86_400_000 || observed > now || observed <= now - 3_600_000)
+      return 'time';
+    if (!validNewsGlobalCard(card, now) || card.sourceState !== 'verified'
+      || card.deadline !== null || card.version !== null || !editorialPlainText(card.title, 4000)
+      || Buffer.byteLength(JSON.stringify(card), 'utf8') > 32_768) return 'schema';
+    if (digest(card.identity).slice(0, 24) !== card.id || digest(cardContent(card)) !== card.contentHash)
+      return 'hash';
+    return 'schema'; // Includes the bounded-projection limit or repeated valid identity.
+  } catch { return 'schema'; }
+}
+
+/**
+ * Pure observation from the already collected sample. No additional read, source
+ * acquisition, translation, grant or publication. Invalid/absent candidates do
+ * not change the independent freshness assessment or its exit status.
+ */
+export function observeGlobalVoicesTitle(sample, now = Date.now()) {
+  const result = (reason, candidate = null, diagnostics = null) => Object.freeze({
+    version: 'dlkt-global-voices-title-observation-1',
+    scope: TITLE_OBSERVATION_SCOPE, reason, candidate, diagnostics,
+  });
+  if (!object(sample) || !Number.isFinite(now) || typeof sample.body !== 'string'
+    || Buffer.byteLength(sample.body, 'utf8') > MAX_BYTES) return result('INVALID_SAMPLE');
+  try {
+    if (assessLiveIceo(sample, now).status !== 'ICEO_LIVE_HEALTHY')
+      return result('SNAPSHOT_NOT_HEALTHY');
+    const snapshot = JSON.parse(sample.body), candidates = [], seen = new Set(), repeated = new Set();
+    const diagnostics = {
+      sourceStates: [...GLOBAL_VOICES_SOURCE_IDS].map(id => {
+        const entries = snapshot.sources.filter(source => object(source) && source.id === id);
+        const source = entries.length === 1 ? entries[0] : null;
+        return {
+          id, state: ['verified', 'partial', 'stale', 'unavailable'].includes(source?.state) ? source.state : null,
+          error: typeof source?.error === 'string'
+            ? [...source.error.slice(0, 640)].slice(0, 160).join('').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, ' ') : null,
+        };
+      }),
+      matchedCards: 0, matchedCounts: {'gv-world': 0, 'gv-culture': 0},
+      rejectedCounts: {schema: 0, credits: 0, provenance: 0, time: 0, hash: 0},
+      rejectedExample: null,
+    };
+    const reject = (sourceUrl, reason) => {
+      diagnostics.rejectedCounts[reason]++;
+      const url = publicGlobalVoicesUrl(sourceUrl), previous = diagnostics.rejectedExample;
+      if (url !== null && (previous === null || url < previous.sourceUrl
+        || url === previous.sourceUrl && reason < previous.reason))
+        diagnostics.rejectedExample = {sourceUrl: url, reason};
+    };
+    for (const card of snapshot.cards) {
+      if (!object(card) || !Array.isArray(card.sourceIds)
+        || !card.sourceIds.some(id => GLOBAL_VOICES_SOURCE_IDS.has(id))) continue;
+      diagnostics.matchedCards++;
+      for (const sourceId of GLOBAL_VOICES_SOURCE_IDS)
+        if (card.sourceIds.includes(sourceId)) diagnostics.matchedCounts[sourceId]++;
+      const candidate = globalVoicesTitleCandidate(card, now);
+      if (candidate === null) { reject(card.sourceUrl, globalVoicesRejection(card, now)); continue; }
+      const id = candidate.reference.cardId;
+      if (seen.has(id)) repeated.add(id);
+      seen.add(id); candidates.push(candidate);
+    }
+    // A repeated identity is not silently resolved to an arbitrary revision.
+    const unique = candidates.filter(candidate => !repeated.has(candidate.reference.cardId));
+    for (const candidate of candidates)
+      if (repeated.has(candidate.reference.cardId)) reject(candidate.reference.sourceUrl, 'schema');
+    unique.sort((left, right) => Date.parse(right.publishedAt) - Date.parse(left.publishedAt)
+      || (left.reference.cardId < right.reference.cardId ? -1
+        : left.reference.cardId > right.reference.cardId ? 1 : 0));
+    return unique.length === 0 ? result('NO_CURRENT_VALID_GLOBAL_VOICES_TITLE', null, diagnostics)
+      : result('CANDIDATE_OBSERVED', unique[0], diagnostics);
+  } catch {
+    return result('INVALID_SAMPLE');
+  }
+}
+
 const invoked = process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
 if (invoked) {
   try {
-    const report = assessLiveIceo(await collectLiveIceo());
+    const sample = await collectLiveIceo(), now = Date.now();
+    const report = assessLiveIceo(sample, now);
     console.log('DLKT_ICEO_LIVE_READ_ONLY ' + JSON.stringify(report));
+    console.log('DLKT_ICEO_GLOBAL_VOICES_TITLE_OBSERVATION ' + JSON.stringify(observeGlobalVoicesTitle(sample, now)));
     if (report.failures.length > 0) process.exitCode = 1;
   } catch (error) {
     const code = error instanceof Error
