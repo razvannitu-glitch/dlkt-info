@@ -24,7 +24,7 @@ export interface NewsPageReader {read(query:NewsPageRequest):Promise<NewsPage>;r
 export class NewsPageError extends Error {constructor(readonly code:NewsPageErrorCode){super(code);this.name='NewsPageError';}}
 const NEWS_CURSOR_VERSION='news-cursor-7' as const;
 // Grouping or category projection changes invalidate offsets without rewriting the stored corpus.
-const NEWS_COUNTRY_ORDER_VERSION='dlkt-nf-v2-finite-selection-20261203-r19' as const;
+const NEWS_COUNTRY_ORDER_VERSION='dlkt-nf-v2-finite-selection-20261203-r20' as const;
 const object=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const exact=(value:Record<string,unknown>,keys:readonly string[]):boolean=>Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const TOKEN=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/u;
