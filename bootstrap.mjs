@@ -34,6 +34,14 @@ if (args[0] === '--check') {
       await attestAudienceConnection(process.env, storage);
       console.log('DLKT_AUDIENCE_CONNECTION_VERIFIED read-only operational readiness and snapshot');
     }
+    if (args[0] !== '--local' && process.env.DLKT_INFO_TRANSLATION_BOOTSTRAP_ENABLED !== undefined) {
+      const {initializeEditorialTranslation} = await import(pathToFileURL(join(stage, '.build', 'src', 'iceo', 'editorial-translation-bootstrap.js')).href);
+      const {VercelBlobOperationalLedgerStorage} = await import(pathToFileURL(join(stage, '.build', 'src', 'operational-ledger', 'storage.js')).href);
+      const receipt = await initializeEditorialTranslation(
+        {...process.env}, auth => new VercelBlobOperationalLedgerStorage(auth),
+      );
+      if (receipt !== null) console.log('DLKT_TRANSLATION_INITIALIZATION_VERIFIED', JSON.stringify(receipt));
+    }
     const {preparePublicRelease} = await import(pathToFileURL(join(stage, 'scripts', 'prepare-public-release.mjs')).href);
     const release = preparePublicRelease(stage, {projectId: PROJECT_ID, build: true});
     const handlers = Object.keys(expectedConfig.functions).map(file => `/${file.replace(/\.ts$/u, '')}`).sort();
