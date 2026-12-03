@@ -124,6 +124,84 @@ async function waitForEdition(call){
   return last;
 }
 
+/** Real CDP reader input; observes intent and proximity without calling application pagination. */
+async function scrollDefaultSentinel(call,view,hasRequest){
+ const read=()=>evaluate(call,'window.__dlktDefaultScrollTrace.read()');
+ const before=await evaluate(call,`(()=>{
+  const sentinel=document.querySelector('#home-more-button');if(!sentinel)throw Error('DLKT_DEFAULT_SENTINEL_MISSING');
+  if(window.__dlktDefaultScrollTrace)throw Error('DLKT_DEFAULT_SCROLL_TRACE_ACTIVE');
+  let trusted=0,wheel=0,touch=0,positiveScrolls=0,highest=scrollY,lastTop=scrollY,reset=false,near=false;
+  const observe=event=>{
+   if(event.isTrusted&&event.type==='wheel'){trusted++;wheel++;}
+   if(event.isTrusted&&event.type==='touchmove'){trusted++;touch++;}
+   if(event.type==='scroll'){
+    if(scrollY>lastTop+1)positiveScrolls++;
+    highest=Math.max(highest,scrollY);if(trusted>0&&highest>10&&scrollY<1)reset=true;lastTop=scrollY;
+   }
+  };
+  for(const name of ['wheel','touchmove','scroll'])window.addEventListener(name,observe,{capture:true,passive:true});
+  const observer=new IntersectionObserver(entries=>{
+   if(entries.some(entry=>entry.target===sentinel&&entry.isIntersecting))near=true;
+  },{rootMargin:'600px 0px'});
+  observer.observe(sentinel);
+  const state=()=>({scroll:scrollY,width:innerWidth,height:innerHeight,maxScroll:document.documentElement.scrollHeight-innerHeight,
+   sentinelTop:sentinel.isConnected?sentinel.getBoundingClientRect().top:null,visible:document.visibilityState==='visible',
+   trusted,wheel,touch,positiveScrolls,highest,reset,near});
+  window.__dlktDefaultScrollTrace={read:state,finish(){
+   observer.disconnect();for(const name of ['wheel','touchmove','scroll'])window.removeEventListener(name,observe,true);
+   const result=state();delete window.__dlktDefaultScrollTrace;return result;
+  }};
+  return state();
+ })()`);
+ const strokes=[];let trace=null;
+ try{
+  assert.equal(before.visible,true,'the scrolling reader is actually visible');
+  assert.equal(await hasRequest(),false,'the expected continuation starts only after the observed reader input');
+  assert.ok(before.sentinelTop!==null);
+  const stride=Math.floor(before.height*.45),distance=Math.max(0,before.sentinelTop-before.height-500);
+  const limit=Math.ceil((distance+before.height)/stride)+3,deadline=Date.now()+60_000;
+  assert.ok(stride>32&&limit<=128,'the physical reading journey has a finite gesture budget');
+  await evaluate(call,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  for(let stroke=0;stroke<limit;stroke++){
+   if(await hasRequest())break;
+   assert.ok(Date.now()<deadline,'the physical reading journey stays within its time budget');
+   const start=await read(),x=Math.round(start.width/2),y=Math.round(start.height*.75);
+   assert.equal(start.reset,false,'a page-top reset cannot be compensated by more scrolling');
+   assert.ok(x>=24&&x<start.width-24&&y-stride>=24&&y<start.height-24,'every input path stays inside the viewport');
+   if(view.mobile){
+    let touching=false;
+    try{
+     await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0}]});touching=true;
+     for(let frame=1;frame<=12;frame++){
+      await pause(16);await call('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y-stride*frame/12,id:0}]});
+     }
+     await pause(200);
+    }finally{if(touching)await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}
+   }else{
+    await call('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:stride});
+   }
+   let end=null;
+   for(let attempt=0;attempt<20;attempt++){
+    end=await read();if(end.scroll>start.scroll+1)break;await pause(50);
+   }
+   strokes.push({requested:stride,before:start.scroll,after:end?.scroll});
+   assert.ok(end&&end.scroll>start.scroll+1,'every trusted gesture must advance the document: '+JSON.stringify(strokes.slice(-6)));
+   assert.equal(end.reset,false,'trusted reading must not be reset to the page top');
+   await pause(50);
+  }
+  for(let attempt=0;attempt<40&&!await hasRequest();attempt++)await pause(50);
+  assert.equal(await hasRequest(),true,'trusted scrolling near the sentinel starts the actual continuation request');
+ }finally{
+  trace=await evaluate(call,'window.__dlktDefaultScrollTrace?.finish()??null');
+ }
+ assert.ok(trace&&trace.trusted>0&&trace.positiveScrolls>0&&trace.scroll>before.scroll+1,'actual trusted input produced positive reader scrolling');
+ assert.equal(trace.near,true,'the actual continuation sentinel entered the observer margin');
+ assert.equal(trace.reset,false);
+ if(view.mobile)assert.ok(trace.touch>0);else assert.ok(trace.wheel>0);
+ return {input:view.mobile?'touch':'wheel',gestures:strokes.length,first:strokes[0],last:strokes.at(-1),
+  before:before.scroll,after:trace.scroll,trustedInputs:trace.trusted,positiveScrollEvents:trace.positiveScrolls,sentinelNear:true,reset:false};
+}
+
 /** Observe only requests the normal homepage makes; never request a publisher or add a browse API fetch. */
 function observeBrowseTraffic(ws,call,contract,validCity){
  let batch=0,overBudget=false;const entries=[],byId=new Map(),pending=new Set(),cities=new Map();
@@ -239,7 +317,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   let follows=0;
   while(doScroll&&page.nextCursor!==null&&follows<2){
    const cursor=page.nextCursor,requestStart=traffic.entries(batch).length;
-   check(await evaluate(call,'(()=>{const sentinel=document.querySelector("#home-more-button");if(!sentinel)return false;sentinel.scrollIntoView({block:"end",behavior:"instant"});return true;})()'),'LIVE_DEFAULT_SENTINEL_MISSING');
+   const gesture=await scrollDefaultSentinel(call,view,()=>traffic.entries(batch).slice(requestStart).some(entry=>entry.query.cursor===cursor));
    const deadline=Date.now()+MAX_WAIT_MS;let current=null,next=null;
    while(Date.now()<deadline){
     current=await evaluate(call,PROBE);
@@ -255,7 +333,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    check(JSON.stringify(current.stream.slice(0,prior.stream.length))===JSON.stringify(prior.stream),'LIVE_DEFAULT_PREFIX_CHANGED');
    known.push(...next.page.items);check(current.stream.length===known.length,'LIVE_DEFAULT_CURSOR_ITEMS');
    assertState(current,known);page=next.page;prior=current;follows++;
-   observations.push({stories:current.stream.length,items:page.items.length,responseBytes:page.responseBytes,hasNextCursor:page.nextCursor!==null,scroll:current.scroll});
+   observations.push({stories:current.stream.length,items:page.items.length,responseBytes:page.responseBytes,hasNextCursor:page.nextCursor!==null,scroll:current.scroll,gesture});
   }
   await traffic.settle();
   const requests=traffic.entries(batch);
@@ -445,12 +523,13 @@ async function main(){
     const [browseContract,{validCity}]=await Promise.all([import('../source/public/news-page-contracts.js'),import('../source/public/local-contracts.js')]);
     assert.equal(browseContract.NEWS_MAX_RESPONSE_BYTES,1_572_864);
     traffic=observeBrowseTraffic(ws,cdp,browseContract,validCity);
-    await cdp('Network.enable');
+    await cdp('Network.enable');await cdp('Page.bringToFront');await cdp('Emulation.setFocusEmulationEnabled',{enabled:true});
     for(const view of VIEWPORTS){
       const failures=[];
       await cdp('Emulation.setDeviceMetricsOverride',{
         width:view.width,height:view.height,deviceScaleFactor:1,mobile:view.mobile,scale:1,
       });
+      await cdp('Emulation.setTouchEmulationEnabled',{enabled:view.mobile,maxTouchPoints:1});
       const batch=traffic.next();
       await cdp('Page.navigate',{url:ORIGIN+'/'});
       const state=await waitForEdition(cdp);

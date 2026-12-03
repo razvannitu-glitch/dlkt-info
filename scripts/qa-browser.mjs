@@ -1756,7 +1756,7 @@ async function verifyNight(call,format,fixture,outputDir){
  * Full-resolution PNGs remain in the normal artifact. Only the explicit label/viewport pairs below are exported.
  */
 async function emitVisualPreview(call,label,width){
- const selected=(label==='glance-two-modules-synthetic'&&width===320)||(label==='filters'&&[320,390,1440].includes(width))||(['filters-night','filters-rtl'].includes(label)&&width===390)||(width===390&&['translation-night','translation-rtl'].includes(label))||(label==='top'&&[320,390,1440].includes(width))||(width===390&&['cards','night-top','independent-knowledge'].includes(label))||(['reading-updates','finite-nf','personal-wallet','account-profile','wallet-saved'].includes(label)&&[390,1440].includes(width));
+ const selected=(label==='glance-two-modules-synthetic'&&width===320)||(label==='filters'&&[320,390,1440].includes(width))||(['filters-night','filters-rtl'].includes(label)&&width===390)||(width===390&&['translation-night','translation-rtl'].includes(label))||(label==='top'&&[320,390,1440].includes(width))||(width===390&&['cards','night-top','independent-knowledge'].includes(label))||(['reading-updates','finite-nf','personal-wallet','account-profile','wallet-saved','default-continuation'].includes(label)&&[390,1440].includes(width));
  if(!selected&&!(width===320&&['auth-email-ro','auth-email-ar'].includes(label)))return;
  const data=(await call('Page.captureScreenshot',{format:'jpeg',quality:72,fromSurface:true,captureBeyondViewport:false})).data;
  if(typeof data!=='string'||data.length<1000||data.length>160000){console.log('DLKT_UI_VISUAL_SKIPPED',label,width);return;}
@@ -2121,13 +2121,92 @@ async function diagnosePlainReload(call,prior,viewport,reloadState){
 }
 
 /** Compare real DOM selection with raw identities from the actual service response. */
+/** Real CDP reader input; observes intent and proximity without calling application pagination. */
+async function scrollDefaultSentinel(call,view,hasRequest){
+ const read=()=>evaluate(call,'window.__dlktDefaultScrollTrace.read()');
+ const before=await evaluate(call,`(()=>{
+  const sentinel=document.querySelector('#home-more-button');if(!sentinel)throw Error('DLKT_DEFAULT_SENTINEL_MISSING');
+  if(window.__dlktDefaultScrollTrace)throw Error('DLKT_DEFAULT_SCROLL_TRACE_ACTIVE');
+  let trusted=0,wheel=0,touch=0,positiveScrolls=0,highest=scrollY,lastTop=scrollY,reset=false,near=false;
+  const observe=event=>{
+   if(event.isTrusted&&event.type==='wheel'){trusted++;wheel++;}
+   if(event.isTrusted&&event.type==='touchmove'){trusted++;touch++;}
+   if(event.type==='scroll'){
+    if(scrollY>lastTop+1)positiveScrolls++;
+    highest=Math.max(highest,scrollY);if(trusted>0&&highest>10&&scrollY<1)reset=true;lastTop=scrollY;
+   }
+  };
+  for(const name of ['wheel','touchmove','scroll'])window.addEventListener(name,observe,{capture:true,passive:true});
+  const observer=new IntersectionObserver(entries=>{
+   if(entries.some(entry=>entry.target===sentinel&&entry.isIntersecting))near=true;
+  },{rootMargin:'600px 0px'});
+  observer.observe(sentinel);
+  const state=()=>({scroll:scrollY,width:innerWidth,height:innerHeight,maxScroll:document.documentElement.scrollHeight-innerHeight,
+   sentinelTop:sentinel.isConnected?sentinel.getBoundingClientRect().top:null,visible:document.visibilityState==='visible',
+   trusted,wheel,touch,positiveScrolls,highest,reset,near});
+  window.__dlktDefaultScrollTrace={read:state,finish(){
+   observer.disconnect();for(const name of ['wheel','touchmove','scroll'])window.removeEventListener(name,observe,true);
+   const result=state();delete window.__dlktDefaultScrollTrace;return result;
+  }};
+  return state();
+ })()`);
+ const strokes=[];let trace=null;
+ try{
+  assert.equal(before.visible,true,'the scrolling reader is actually visible');
+  assert.equal(await hasRequest(),false,'the expected continuation starts only after the observed reader input');
+  assert.ok(before.sentinelTop!==null);
+  const stride=Math.floor(before.height*.45),distance=Math.max(0,before.sentinelTop-before.height-500);
+  const limit=Math.ceil((distance+before.height)/stride)+3,deadline=Date.now()+60_000;
+  assert.ok(stride>32&&limit<=128,'the physical reading journey has a finite gesture budget');
+  await evaluate(call,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  for(let stroke=0;stroke<limit;stroke++){
+   if(await hasRequest())break;
+   assert.ok(Date.now()<deadline,'the physical reading journey stays within its time budget');
+   const start=await read(),x=Math.round(start.width/2),y=Math.round(start.height*.75);
+   assert.equal(start.reset,false,'a page-top reset cannot be compensated by more scrolling');
+   assert.ok(x>=24&&x<start.width-24&&y-stride>=24&&y<start.height-24,'every input path stays inside the viewport');
+   if(view.mobile){
+    let touching=false;
+    try{
+     await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0}]});touching=true;
+     for(let frame=1;frame<=12;frame++){
+      await pause(16);await call('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y-stride*frame/12,id:0}]});
+     }
+     await pause(200);
+    }finally{if(touching)await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}
+   }else{
+    await call('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:stride});
+   }
+   let end=null;
+   for(let attempt=0;attempt<20;attempt++){
+    end=await read();if(end.scroll>start.scroll+1)break;await pause(50);
+   }
+   strokes.push({requested:stride,before:start.scroll,after:end?.scroll});
+   assert.ok(end&&end.scroll>start.scroll+1,'every trusted gesture must advance the document: '+JSON.stringify(strokes.slice(-6)));
+   assert.equal(end.reset,false,'trusted reading must not be reset to the page top');
+   await pause(50);
+  }
+  for(let attempt=0;attempt<40&&!await hasRequest();attempt++)await pause(50);
+  assert.equal(await hasRequest(),true,'trusted scrolling near the sentinel starts the actual continuation request');
+ }finally{
+  trace=await evaluate(call,'window.__dlktDefaultScrollTrace?.finish()??null');
+ }
+ assert.ok(trace&&trace.trusted>0&&trace.positiveScrolls>0&&trace.scroll>before.scroll+1,'actual trusted input produced positive reader scrolling');
+ assert.equal(trace.near,true,'the actual continuation sentinel entered the observer margin');
+ assert.equal(trace.reset,false);
+ if(view.mobile)assert.ok(trace.touch>0);else assert.ok(trace.wheel>0);
+ return {input:view.mobile?'touch':'wheel',gestures:strokes.length,first:strokes[0],last:strokes.at(-1),
+  before:before.scroll,after:trace.scroll,trustedInputs:trace.trusted,positiveScrollEvents:trace.positiveScrolls,sentinelNear:true,reset:false};
+}
+
 function continuationProbe(anchorKey=null){
  const root=document.querySelector('#discovery-cards'),nodes=[...root.querySelectorAll('article[data-news-stream-key]:not([data-knowledge-id])')];
- const anchor=nodes.find(node=>node.dataset.newsStreamKey===anchorKey),more=document.querySelector('#home-more-button');
+ const intersects=node=>{const box=node.getBoundingClientRect();return box.width>0&&box.height>0&&box.bottom>0&&box.top<innerHeight&&box.right>0&&box.left<innerWidth;};
+ const anchor=anchorKey===null?nodes.find(intersects):nodes.find(node=>node.dataset.newsStreamKey===anchorKey),more=document.querySelector('#home-more-button');
  return {selection:root.dataset.newsSelection,filter:document.querySelector('#home-news-category')?.value,
   language:document.documentElement.lang,scope:root.dataset.sourceScope,period:document.querySelector('#home-news-period')?.value,
   city:document.querySelector('#glance-city-label')?.textContent,busy:root.getAttribute('aria-busy'),scroll:scrollY,
-  documentWidth:document.documentElement.scrollWidth,anchorTop:anchor?.getBoundingClientRect().top??null,
+  documentWidth:document.documentElement.scrollWidth,anchorKey:anchor?.dataset.newsStreamKey??null,anchorVisible:Boolean(anchor&&intersects(anchor)),anchorTop:anchor?.getBoundingClientRect().top??null,
   more:Boolean(more),publicMore:Boolean(more?.hasAttribute('data-public-more')),restart:Boolean(document.querySelector('[data-news-restart]')),
   owned:document.querySelectorAll('#discovery-cards article[data-knowledge-id],#home-local-extras>article[data-knowledge-id]').length,
   cards:nodes.map(node=>({key:node.dataset.newsStreamKey,id:node.dataset.cardId??node.dataset.homeLocalId??node.dataset.localId,domStory:node.dataset.storyKey??node.dataset.newsStreamKey,
@@ -2202,26 +2281,30 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
    let prior=first;
    const pageSizes=[first.cards.length],anchors=[];
    async function scrollNext(){
-    const anchorKey=prior.cards.at(-1).key,beforeRequests=fixture.loading.requests;
+    const beforeRequests=fixture.loading.requests;
     fixture.loading.set('pending');
     try{
-     assert.equal(await evaluate(call,'(()=>{const sentinel=document.querySelector("#home-more-button");if(!sentinel)return false;sentinel.scrollIntoView({block:"end",behavior:"instant"});return true;})()'),true);
-     for(let attempt=0;attempt<60;attempt++){
-      if(fixture.loading.requests>beforeRequests)break;
-      if(attempt===59)throw Error('DLKT_DEFAULT_OBSERVER_DID_NOT_REQUEST');await pause(50);
-     }
-     const anchored=await read(call,anchorKey);assert.ok(anchored.scroll>100,'continuation starts from actual scrolled content');
+     const gesture=await scrollDefaultSentinel(call,format,()=>fixture.loading.requests>beforeRequests);
+     const anchored=await read(call);assert.ok(anchored.scroll>100,'continuation starts from actual scrolled content');
+     assert.ok(anchored.anchorVisible&&anchored.anchorKey&&prior.cards.some(card=>card.key===anchored.anchorKey),'the retained reading anchor is an existing article actually intersecting the viewport');
+     const anchorKey=anchored.anchorKey;
+     const anchorHandle=await call('Runtime.evaluate',{expression:'[...document.querySelectorAll("#discovery-cards article[data-news-stream-key]")].find(node=>node.dataset.newsStreamKey==='+JSON.stringify(anchorKey)+')',objectGroup,returnByValue:false});
+     assert.equal(anchorHandle.exceptionDetails,undefined);assert.ok(anchorHandle.result?.objectId);
      assert.deepEqual(anchored.cards.slice(0,prior.cards.length),prior.cards,'loading a page cannot rewrite the already read prefix');
      fixture.loading.set('ready');
      await wait(call,state=>state.busy==='false'&&(state.cards.length>prior.cards.length||(!state.more&&state.restart)),'append');
      const settled=await read(call,anchorKey);
      assertArticles(settled);assert.deepEqual(settled.cards.slice(0,prior.cards.length),prior.cards,'later pages retain the complete original prefix');
-     assert.ok(anchored.anchorTop!==null&&settled.anchorTop!==null);
+     assert.ok(anchored.anchorTop!==null&&settled.anchorTop!==null&&settled.anchorVisible);
      assert.ok(Math.abs(settled.anchorTop-anchored.anchorTop)<=1,'the visible reading anchor stays at the same viewport position after append');
+     const retainedAnchor=await call('Runtime.callFunctionOn',{objectId:anchorHandle.result.objectId,
+      functionDeclaration:'function(key){return this.isConnected&&[...document.querySelectorAll("#discovery-cards article[data-news-stream-key]")].find(node=>node.dataset.newsStreamKey===key)===this;}',
+      arguments:[{value:anchorKey}],returnByValue:true});
+     assert.equal(retainedAnchor.exceptionDetails,undefined);assert.equal(retainedAnchor.result?.value,true,'the measured visible anchor is the same original DOM node after append');
      await assertHeld();
      for(const receipt of transport.receipts.filter(receipt=>receipt.status===200&&receipt.query.cursor))
       assert.deepEqual(context(receipt),context(pinned),'signed continuation preserves language, location, scope and day context');
-     pageSizes.push(settled.cards.length-prior.cards.length);anchors.push({before:anchored.anchorTop,after:settled.anchorTop,scroll:settled.scroll});
+     pageSizes.push(settled.cards.length-prior.cards.length);anchors.push({key:anchorKey,before:anchored.anchorTop,after:settled.anchorTop,scroll:settled.scroll,originalDomNode:true,gesture});
      prior=settled;
     }finally{fixture.loading.set('ready');}
    }
@@ -2268,6 +2351,7 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
    const screenshot='dlkt-default-continuation-'+format.width+(expire?'-expired':'')+'.png';
    const picture=(await call('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})).data;
    assert.ok(typeof picture==='string'&&picture.length>=1000);writeFileSync(join(outputDir,screenshot),Buffer.from(picture,'base64'),{mode:0o600});
+   if(!expire)await emitVisualPreview(call,'default-continuation',format.width);
    results.push({mode:expire?'expired-cursor':'pages-refresh-retry',initialStories:initial.total,initialOriginals:initial.originals,
     deliveredStories:advanced.total,deliveredOriginals:advanced.originals,visiblePageDeltas:pageSizes,anchors,requests:transport.receipts.length,
     servicePages:transport.receipts.map(receipt=>({status:receipt.status,error:receipt.error,epoch:receipt.epoch,items:receipt.keys.length,cursor:Boolean(receipt.query.cursor),more:receipt.nextCursor!==null})),
