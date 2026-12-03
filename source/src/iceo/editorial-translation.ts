@@ -163,7 +163,8 @@ export function prepareEditorialReading(original:EditorialTranslationOriginal,gr
  for(const field of selected){const value=source.fields[field];if(!plain(value,bound(field)))return null;input[field]=value;}
  const sourceReference=reference(source),expiresAt=new Date(Math.min(expires,Date.parse(source.availableUntil))).toISOString();
  const sourceMode=detection?'detect':'known';
- const key=hash(['dlkt-editorial-translation-v3',sourceReference,source.availableUntil,sourceMode,sourceLanguage,locale,translatorVersion,selected,grant.decisionId,grant.evidenceUrl,grant.reviewedAt,grant.expiresAt]);
+ // Reobserving unchanged content must not split a grant-limited effective lifetime.
+ const key=hash(['dlkt-editorial-translation-v3',sourceReference,expiresAt,sourceMode,sourceLanguage,locale,translatorVersion,selected,grant.decisionId,grant.evidenceUrl,grant.reviewedAt,grant.expiresAt]);
  return Object.freeze({key,reference:sourceReference,expiresAt,sourceMode,decisionId:grant.decisionId,reviewedAt:new Date(reviewed).toISOString(),translatorVersion,
   input:Object.freeze({sourceLanguage,targetLanguage:locale,fields:Object.freeze(input)})});
 }

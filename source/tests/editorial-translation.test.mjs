@@ -97,6 +97,31 @@ test('keys separate revisions, rights, field sets, source language, target and t
  assert.equal(keys.size,LOCALES.length-1);
 });
 
+test('reobserving unchanged content reuses a translation when the grant bounds both effective lifetimes',()=>{
+ const original=card({observedAt:iso(now-60000)}),reobserved=card({observedAt:iso(now)});
+ const approval=grant(original),first=prepare(original,approval),next=prepare(reobserved,approval);
+ assert.equal(original.contentHash,reobserved.contentHash);
+ assert.notEqual(normalized(original).availableUntil,normalized(reobserved).availableUntil);
+ assert.equal(first.expiresAt,approval.expiresAt);assert.equal(next.expiresAt,first.expiresAt);
+ assert.equal(next.key,first.key);
+ const response=reply(first,{title:'Un titlu tradus pentru verificare.'});
+ const projection=accept(reobserved,approval,response);
+ assert.ok(projection);assert.equal(projection.key,first.key);assert.equal(projection.expiresAt,approval.expiresAt);
+ const stale=card({observedAt:iso(now-3600000)});
+ assert.equal(prepare(stale,approval),null);assert.equal(accept(stale,approval,response),null);
+ assert.equal(accept(reobserved,{...approval,publicationApproved:false},response),null);
+ assert.equal(accept(reobserved,approval,response,'ro',Date.parse(approval.expiresAt)),null);
+});
+
+test('different effective source expiries still isolate responses under a longer grant',()=>{
+ const original=card({observedAt:iso(now-60000)}),reobserved=card({observedAt:iso(now)});
+ const approval=grant(original,{expiresAt:iso(now+7200000)});
+ const first=prepare(original,approval),next=prepare(reobserved,approval);
+ assert.equal(original.contentHash,reobserved.contentHash);
+ assert.notEqual(first.expiresAt,next.expiresAt);assert.notEqual(first.key,next.key);
+ assert.equal(accept(reobserved,approval,reply(first,{title:'Un titlu tradus pentru verificare.'})),null);
+});
+
 test('local originals bind the article and feed revision and never translate the generated missing-excerpt fallback',()=>{
  const original=localSource(),before=JSON.stringify(original),source=normalized(original),approval=grant(original);
  assert.equal(source.kind,'local');assert.equal(source.cityId,localFixture.city.id);
