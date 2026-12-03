@@ -32,6 +32,7 @@ export function setupGlance() {
     get('glance-weather').append(weatherMotion);
     let preferences = readPreferences(() => localStorage), snapshot = null, city = null, local = null, estimatedCity = false, busy = false, localBusy = false, localTicket = 0, attempted = false, timer, opened = null;
     let estimatedCountry = null;
+    let statusMessage = null, saveMessage = null;
     let browserZone = 'UTC';
     try {
         browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -96,6 +97,11 @@ export function setupGlance() {
     }
     function render() {
         const now = Date.now(), cards = currentLocalCards(local, city, now), locale = getLocale(), copy = glanceCopy();
+        const sourceText = statusMessage === null ? '' : copy[statusMessage], saveText = saveMessage === null ? '' : copy[saveMessage], saveStatus = get('glance-save-status');
+        if (status.textContent !== sourceText)
+            status.textContent = sourceText;
+        if (saveStatus.textContent !== saveText)
+            saveStatus.textContent = saveText;
         const calendar = get('glance-date');
         calendar.textContent = glanceCalendarDate(now, zone(), locale);
         calendar.dataset.compactDate = new Intl.DateTimeFormat(locale, { timeZone: zone(), day: 'numeric', month: 'short' }).format(now);
@@ -208,7 +214,7 @@ export function setupGlance() {
         busy = true;
         attempted = true;
         refresh.disabled = true;
-        status.textContent = glanceCopy().checkingSources;
+        statusMessage = 'checkingSources';
         render();
         try {
             const r = await fetch('/api/glance', { method: 'GET', credentials: 'omit', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
@@ -221,11 +227,11 @@ export function setupGlance() {
             if (!validGlance(data, Date.now()))
                 throw Error('GLANCE_INVALID');
             snapshot = data;
-            status.textContent = !data.forex && preferences.forex ? glanceCopy().fxError : '';
+            statusMessage = !data.forex && preferences.forex ? 'fxError' : null;
         }
         catch {
             snapshot = null;
-            status.textContent = glanceCopy().sourceError;
+            statusMessage = 'sourceError';
         }
         finally {
             busy = false;
@@ -261,7 +267,7 @@ export function setupGlance() {
             }
         }
     }
-    function populate() { get('glance-show-weather').checked = preferences.weather; get('glance-show-forex').checked = preferences.forex; get('glance-currency').value = preferences.currency; get('glance-save-status').textContent = ''; }
+    function populate() { get('glance-show-weather').checked = preferences.weather; get('glance-show-forex').checked = preferences.forex; get('glance-currency').value = preferences.currency; saveMessage = null; get('glance-save-status').textContent = ''; }
     function openSignal(kind) { detailReturn = list.open ? get('glance-city') : document.activeElement instanceof HTMLElement ? document.activeElement : get('glance-city'); if (list.open)
         list.close(); if (kind === 'weather' && !city) {
         get('entry-show-city').click();
@@ -280,7 +286,7 @@ export function setupGlance() {
     read.addEventListener('click', () => list.showModal());
     get('glance-list-close').addEventListener('click', () => list.close());
     get('glance-preferences').addEventListener('submit', e => { e.preventDefault(); const next = { version: GLANCE_VERSION, weather: get('glance-show-weather').checked, forex: get('glance-show-forex').checked, keyThing: false, currency: currencies.value }; if (!validPreferences(next))
-        return; preferences = next; get('glance-save-status').textContent = savePreferences(preferences, () => localStorage) ? glanceCopy().saved : glanceCopy().visitOnly; render(); if (!attempted && preferences.forex)
+        return; preferences = next; saveMessage = savePreferences(preferences, () => localStorage) ? 'saved' : 'visitOnly'; render(); if (!attempted && preferences.forex)
         void load(); });
     refresh.addEventListener('click', () => { void refreshCity(); void load(); });
     get('glance-city').addEventListener('click', () => get('choose-place').click());

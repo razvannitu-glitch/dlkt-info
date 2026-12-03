@@ -80,8 +80,18 @@ const LEGAL_EVENT=/\b(?:charged with|convicted|sentenced|class action lawsuit|la
 
 /** Predicate-to-object relationships. The object can be a status or a financial
  * instrument; a biography or an insured hazard does not establish a second event. */
-type Relation=Readonly<{category:NewsCategoryId;rule:string;pattern:RegExp}>;
+type Relation=Readonly<{category:NewsCategoryId;rule:string;pattern:RegExp;incident?:boolean;excludePrefix?:RegExp}>;
 const RELATIONS:readonly Relation[]=[
+ // A police response to recovered bodies is an investigative action. The discovery
+ // token alone does not establish a scientific subject, and staffing/finance is excluded
+ // by requiring this complete actor, response, resource and incident relationship.
+ {category:'02000000',rule:'police-body-discovery-response',incident:true,
+  pattern:/\b(?:police|detectives?|saps|south african police service)\s+(?:(?:has|have)\s+)?(?:mobilis(?:e[sd]?|ing)|mobiliz(?:e[sd]?|ing)|deploy(?:s|ed|ing)?|send(?:s|ing)?|sent)\s+(?:(?:additional|extra|more|national|specialist|specialised|specialized|forensic|investigative)\s+){0,4}(?:resources|investigators|detectives|officers|teams)\s+(?:after|following)\s+(?:the\s+)?discovery\s+(?:of\s+)?(?:(?:more than|at least|over)\s+)?(?:\d{1,4}\s+)?(?:bodies|a body|human remains)\b/u},
+ // A targeted strike with human casualties is the reported development. The location
+ // may be a shopping mall; neither a country name nor that incidental location classifies it.
+ {category:'16000000',rule:'targeted-strike-casualties',incident:true,
+  pattern:/\bstrikes?\s+(?:on|against)\s+(?:(?!(?:and|but|while|after|following|because|that|who|kills?|killed|injures?|injured|wounds?|wounded)\b)[\p{L}\p{N}'-]+\s+){1,12}(?:kills?|killed|injures?|injured|wounds?|wounded)\s+(?:(?:at least|more than|over|another)\s+)?(?:\d{1,4}|one|two|three|four|five|six|seven|eight|nine|ten|dozens|scores|hundreds|people|civilians?|residents?|children|adults?)\b(?:\s+(?:people|civilians?|residents?|children|adults?|soldiers?|troops))?(?=\s*(?:$|[,;.!?]|\b(?:as|after|following|in|during|and|while)\b))/u,
+  excludePrefix:/\b(?:lightning|thunder|meteor|asteroid|bird|bowling|hunger|labor|labour|industrial|workers'?|teachers'?|union)\s+(?:(?:general|nationwide|national|warning|planned|24-hour)\s+){0,2}$/u},
  // The explicit programme object supplies its subject, independently of its announcer.
  {category:'01000000',rule:'cultural-institution-programme-ro',
   pattern:/\b(?:program(?:ul)?|calendar(?:ul)?)\s+(?:(?:complet|cultural|artistic)\s+){0,2}(?:al\s+)?instituti(?:i|ile|ilor)\s+de\s+cultura\b/u},
@@ -167,6 +177,16 @@ function witnessRole(text:string,witness:Witness,category:NewsCategoryId,role:Su
  const anticipated=category==='03000000'&&(PREVENTION.test(prefix)||NEGATION.test(prefix));
  return represented||anticipated?'context':role;
 }
+// These new incident relationships require an asserted occurrence. Denial and
+// hypothetical language must introduce this incident, not merely occur elsewhere
+// in the clause (for example a month name or an unrelated denied delay).
+function unassertedIncident(prefix:string,suffix:string):boolean {
+ return /\b(?:deny|denies|denied|refute|refutes|refuted|debunk|debunks|debunked)\s+(?:(?:the|a|an)\s+)?(?:claims?|reports?|allegations?)\s+(?:that|of)\s+(?:(?:a|an|the)\s+)?(?:(?!(?:as|and|but|while|after|before|because|since|that|when|who|where)\b)[\p{L}-]+\s+)?$/u.test(prefix)
+  ||/\b(?:false|fabricated|untrue)\s+(?:claims?|reports?)\s+(?:claim|claims|claimed|allege|alleges|alleged|say|says|said|that)\s+(?:(?:a|an|the)\s+)?(?:(?!(?:as|and|but|while|after|before|because|since|that|when|who|where)\b)[\p{L}-]+\s+)?$/u.test(prefix)
+  ||/\b(?:hypothetical|imagined|fictional|simulated)\s+(?:(?!(?:as|and|but|while|after|before|because|since|that|when|who|where)\b)[\p{L}-]+\s+)?$/u.test(prefix)
+  ||/\b(?:prevents?|prevented|preventing|predicts?|predicted|predicting|simulates?|simulated|simulating|risk of|what if|could|would|might)\s+(?:(?:a|an|the)\s+)?$/u.test(prefix)
+  ||/^\s+(?:(?:is|was|were|are|has been|had been|being)\s+)?(?:prevented|simulated|recreated|depicted|portrayed)\b|^\s+in\s+(?:(?:a|the)\s+)?(?:simulation|fiction|film|movie)\b/u.test(suffix);
+}
 function frames(text:string,clause:number,role:SubjectEvidence['role']):SubjectEvidence[]{
  const found:SubjectEvidence[]=[];
  for(const frame of FRAMES){
@@ -181,8 +201,9 @@ function frames(text:string,clause:number,role:SubjectEvidence['role']):SubjectE
   found.push({category:'02000000',rule:'explicit-judicial-event',clause,predicate:true,role:fiction?'context':role});
  }
  for(const relation of RELATIONS)for(const match of text.matchAll(new RegExp(relation.pattern.source,'gu'))){
-  const position=match.index??0,prefix=scopedPrefix(text,position);
-  const represented=creativeRepresentation(prefix,text.slice(position+match[0].length));
+  const position=match.index??0,prefix=scopedPrefix(text,position),suffix=text.slice(position+match[0].length);
+  if(relation.excludePrefix?.test(prefix))continue;
+  const represented=creativeRepresentation(prefix,suffix)||relation.incident===true&&unassertedIncident(prefix,suffix);
   found.push({category:relation.category,rule:relation.rule,clause,predicate:true,role:represented?'context':role});
  }
  return found;
