@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PassThrough} from 'node:stream';
 import {EventEmitter} from 'node:events';
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {handleNewsTranslate} from '../.build/api/news-translate.js';
 import {editorialTranslationUrl,EDITORIAL_TRANSLATION_MARKER,EditorialTranslationError} from '../.build/src/iceo/editorial-translation-contracts.js';
 import {NOW,fixture,success,deferred,until} from './fixtures/editorial-translation.mjs';
@@ -17,9 +18,9 @@ function request(query,patch={}){
   'sec-fetch-site':'same-origin','sec-fetch-mode':'cors','sec-fetch-dest':'empty','content-length':'0',...patch};
  return incoming;
 }
-async function run(item,{headers={},method='POST',url,body,env=item.env,reader={async read(query){return success(query);}},observeFailure=()=>{}}={}){
+async function run(item,{headers={},method='POST',url,body,env=item.env,reader={async read(query){return success(query);}},observeFailure=()=>{},resolveOidcToken}={}){
  const incoming=request(item.query,headers),response=new ResponseFixture();incoming.method=method;if(url!==undefined)incoming.url=url;
- const pending=handleNewsTranslate(incoming,response,{environment:env,reader,now:()=>NOW,observeFailure});incoming.end(body);await pending;
+ const pending=handleNewsTranslate(incoming,response,{environment:env,reader,now:()=>NOW,observeFailure,...(resolveOidcToken?{resolveOidcToken}:{})});incoming.end(body);await pending;
  incoming.destroy();return response;
 }
 test('endpoint accepts only exact same-origin empty POST identities with no-store output',async()=>{
@@ -117,4 +118,53 @@ test('the production diagnostic sink emits only a fixed event and normalized str
  incoming.end();await pending;incoming.destroy();
  assert.equal(response.statusCode,503);
  assert.deepEqual(logged,[['DLKT_INFO_TRANSLATION_FAILURE',{phase:'endpoint-read',code:'TRANSLATION_STORAGE_UNAVAILABLE'}]]);
+});
+
+test('runtime OIDC identity enables a request without a build token and never mutates the shared environment',async()=>{
+ const item=await fixture(),env=Object.freeze({...item.env,DLKT_INFO_TRANSLATION_STORE_ID:'store_fixture_runtime',
+  DLKT_INFO_TRANSLATION_BLOB_TOKEN:undefined,VERCEL_OIDC_TOKEN:undefined}),before={...env},globalBefore=process.env.VERCEL_OIDC_TOKEN;
+ let resolutions=0,reads=0;
+ const resolveOidcToken=()=>{resolutions++;return 'runtime_fixture_identity_'+resolutions;};
+ const reader={async read(query){reads++;return success(query);}};
+ const responses=await Promise.all([run(item,{env,reader,resolveOidcToken}),run(item,{env,reader,resolveOidcToken})]);
+ assert.deepEqual(responses.map(response=>response.statusCode),[200,200]);assert.equal(resolutions,2);assert.equal(reads,2);
+ assert.deepEqual(env,before);assert.equal(process.env.VERCEL_OIDC_TOKEN,globalBefore);
+ const stale=Object.freeze({...env,VERCEL_OIDC_TOKEN:'old'});
+ assert.equal((await run(item,{env:stale,reader,resolveOidcToken})).statusCode,200);assert.equal(resolutions,3);
+ assert.equal(stale.VERCEL_OIDC_TOKEN,'old');
+});
+
+test('missing or malformed runtime identity stays disabled and rejected requests never enter storage or provider work',async()=>{
+ const item=await fixture(),env=Object.freeze({...item.env,DLKT_INFO_TRANSLATION_STORE_ID:'store_fixture_runtime',
+  DLKT_INFO_TRANSLATION_BLOB_TOKEN:undefined,VERCEL_OIDC_TOKEN:'old_build_identity_must_not_survive'});
+ const reader={async read(){assert.fail('Unauthenticated request cannot enter reader storage or provider work');}};
+ for(const resolveOidcToken of [()=>undefined,()=>'',()=>'bad identity',()=>{throw Error('private runtime credential must not escape');}]){
+  const failures=[],response=await run(item,{env,reader,resolveOidcToken,observeFailure:failure=>failures.push(failure)});
+  assert.equal(response.statusCode,503);assert.equal(JSON.parse(response.body).code,'TRANSLATION_DISABLED');
+  assert.deepEqual(failures,[{phase:'endpoint-configuration',code:'TRANSLATION_DISABLED'}]);
+ }
+ let resolutions=0;
+ const resolveOidcToken=()=>{resolutions++;return 'runtime_fixture_valid_identity';};
+ assert.equal((await run(item,{env:{...env,DLKT_INFO_TRANSLATION_ENABLED:'0'},reader,resolveOidcToken})).statusCode,503);
+ assert.equal((await run(item,{env,reader,resolveOidcToken,method:'GET'})).statusCode,405);
+ assert.equal(resolutions,0);
+ assert.equal((await run(item,{env,reader,resolveOidcToken,headers:{origin:'https://foreign.example'}})).statusCode,403);
+ assert.equal((await run(item,{env,reader,resolveOidcToken,headers:{'content-length':'4'},body:'text'})).statusCode,400);
+ assert.equal(resolutions,2);
+});
+
+test('the installed Vercel helper uses platform request context and does not reuse a prior identity or an HTTP header',async t=>{
+ const item=await fixture(),env=Object.freeze({...item.env,DLKT_INFO_TRANSLATION_STORE_ID:'store_fixture_runtime',
+  DLKT_INFO_TRANSLATION_BLOB_TOKEN:undefined,VERCEL_OIDC_TOKEN:undefined});
+ const context=new AsyncLocalStorage(),key=Symbol.for('@vercel/request-context'),previous=Object.getOwnPropertyDescriptor(globalThis,key);
+ const globalBefore=process.env.VERCEL_OIDC_TOKEN;
+ Object.defineProperty(globalThis,key,{configurable:true,value:{get:()=>context.getStore()}});
+ t.after(()=>{if(previous)Object.defineProperty(globalThis,key,previous);else delete globalThis[key];});
+ let reads=0;
+ const reader={async read(query){reads++;return success(query);}};
+ const accepted=await context.run({headers:{'x-vercel-oidc-token':'platform_context_fixture_identity'}},()=>run(item,{env,reader}));
+ assert.equal(accepted.statusCode,200);assert.equal(reads,1);
+ const rejected=await context.run({headers:{'x-vercel-oidc-token':''}},()=>run(item,{env,reader,headers:{'x-vercel-oidc-token':'untrusted_http_header_fixture_identity'}}));
+ assert.equal(rejected.statusCode,503);assert.equal(JSON.parse(rejected.body).code,'TRANSLATION_DISABLED');assert.equal(reads,1);
+ assert.equal(env.VERCEL_OIDC_TOKEN,undefined);assert.equal(process.env.VERCEL_OIDC_TOKEN,globalBefore);
 });

@@ -1,4 +1,5 @@
 import type {IncomingMessage,ServerResponse} from 'node:http';
+import {getVercelOidcTokenSync} from '@vercel/functions/oidc';
 import {createEditorialTranslationService,reportEditorialTranslationFailure,type EditorialTranslationReader,type EditorialTranslationFailureObserver,type EditorialTranslationFailurePhase} from '../src/iceo/editorial-translation-service.js';
 import {readEditorialTranslationConfiguration} from '../src/iceo/editorial-translation-configuration.js';
 import {
@@ -6,7 +7,15 @@ import {
  editorialTranslationFailure,parseEditorialTranslationQuery,validEditorialTranslationReply,
 } from '../src/iceo/editorial-translation-contracts.js';
 
-interface Dependencies {readonly environment?:Readonly<Record<string,string|undefined>>;readonly reader?:EditorialTranslationReader|null;readonly now?:()=>number;readonly observeFailure?:EditorialTranslationFailureObserver}
+interface Dependencies {readonly environment?:Readonly<Record<string,string|undefined>>;readonly reader?:EditorialTranslationReader|null;readonly now?:()=>number;readonly observeFailure?:EditorialTranslationFailureObserver;readonly resolveOidcToken?:()=>string|undefined}
+/** Resolve platform request context per invocation without refreshing or caching credentials. */
+function requestEnvironment(dependencies:Dependencies):Readonly<Record<string,string|undefined>> {
+ const environment=dependencies.environment??process.env;
+ if(environment.DLKT_INFO_TRANSLATION_ENABLED!=='1'||!environment.DLKT_INFO_TRANSLATION_STORE_ID)return environment;
+ let token:string|undefined;
+ try{token=(dependencies.resolveOidcToken??getVercelOidcTokenSync)();}catch{/* Missing runtime identity remains blocked by configuration. */}
+ return {...environment,VERCEL_OIDC_TOKEN:token};
+}
 const header=(value:string|string[]|undefined):string|null=>typeof value==='string'&&!/[\u0000-\u001f\u007f,]/u.test(value)?value:null;
 function sameOrigin(request:IncomingMessage,origins:readonly string[]):boolean {
  const headers=request.headers??{},origin=header(headers.origin),forwarded=header(headers['x-forwarded-host']);
@@ -41,8 +50,8 @@ export async function handleNewsTranslate(request:IncomingMessage,response:Serve
  request.once('aborted',abort);response.once('close',closed);
  let phase:EditorialTranslationFailurePhase='endpoint-request';
  try{
-  const query=parseEditorialTranslationQuery(request.url??''),environment=dependencies.environment??process.env;
-  phase='endpoint-configuration';const configuration=readEditorialTranslationConfiguration(environment);
+  const query=parseEditorialTranslationQuery(request.url??'');
+  phase='endpoint-configuration';const environment=requestEnvironment(dependencies),configuration=readEditorialTranslationConfiguration(environment);
   if(configuration.state!=='ready'){reportEditorialTranslationFailure(phase,'TRANSLATION_DISABLED',dependencies.observeFailure);send(503,editorialTranslationFailure('TRANSLATION_DISABLED'));return;}
   if(!sameOrigin(request,configuration.origins)){send(403,editorialTranslationFailure('TRANSLATION_ORIGIN_REJECTED'));return;}
   phase='endpoint-body';await emptyBody(request);if(controller.signal.aborted)throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
