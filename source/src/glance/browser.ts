@@ -58,7 +58,7 @@ export function setupGlance():void {
     body.append(node('p','1 EUR = '+new Intl.NumberFormat(locale,{maximumFractionDigits:4}).format(n)+'\u00a0'+q),node('p',copy.referenceDate+' '+date(fx.date)+'. '+copy.checked+' '+date(fx.checkedAt,true)+'.','privacy-note'));
     if(previous!==undefined&&fx.previousDate)body.append(node('p',copy.change+' '+new Intl.NumberFormat(locale,{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2}).format(n/previous-1)+' '+copy.against+' '+date(fx.previousDate)+', '+copy.calculated+'.'));
     body.append(node('p',copy.fxBoundary,'privacy-note'),link(copy.openEcb,FX_HOME),link(copy.ecbXml,FX_SOURCE));
-   }else body.append(node('p',q===null?(city?copy.fxUnsupported:copy.fxChooseCity):copy.fxUnavailable));
+   }else body.append(node('p',q===null?((city||estimatedCountry)?copy.fxUnsupported:copy.fxChooseCity):copy.fxUnavailable));
   }
   if(opened==='notice'){title.textContent=copy.localHeadsUp;const card=cards.find(c=>c.kind==='transport-notice');if(card)localDetail(card);else body.append(node('p',copy.noticeExpired));}
  }
@@ -80,10 +80,10 @@ export function setupGlance():void {
   const forecastPeriod=forecast?glanceForecastPeriod(forecast.validFrom,forecast.validTo,zone(),locale):'';
   tile('glance-weather',city?range??(localBusy?copy.checkingForecast:copy.unavailable):translate('chooseCity'),forecast?copy.forecast+' · '+city?.name+' · '+forecastPeriod+' · '+copy.cityCentre:city?localBusy?copy.checkingSource:copy.refreshSource:copy.chooseForecast);
   const fx=snapshot?.forex,q=quote();const n=fx&&q!==null&&validFx(fx,now)?fx.rates[q]:undefined;
-  tile('glance-forex',n!==undefined?'1 EUR = '+new Intl.NumberFormat(locale,{maximumFractionDigits:4}).format(n)+'\u00a0'+q:q===null?copy.fxNotCovered:busy?copy.checkingSources:copy.unavailable,n!==undefined&&fx?copy.ecbReference+' · '+date(fx.date):q===null?(city?copy.fxUnsupported:copy.fxChooseCity):copy.notLive);
+  tile('glance-forex',n!==undefined?'1 EUR = '+new Intl.NumberFormat(locale,{maximumFractionDigits:4}).format(n)+'\u00a0'+q:q===null?copy.fxNotCovered:busy?copy.checkingSources:copy.unavailable,n!==undefined&&fx?copy.ecbReference+' · '+date(fx.date):q===null?((city||estimatedCountry)?copy.fxUnsupported:copy.fxChooseCity):copy.notLive);
   const notice=cards.find(c=>c.kind==='transport-notice'),headsup=get<HTMLButtonElement>('glance-headsup');headsup.hidden=!notice;headsup.textContent=notice?copy.localHeadsUp+' · '+notice.title:'';
   const weatherQuick=get<HTMLButtonElement>('glance-weather-quick'),forexQuick=get<HTMLButtonElement>('glance-forex-quick');
-  const weatherHidden=!preferences.weather||!forecast||!range,forexHidden=!preferences.forex||(n===undefined&&!(city&&q===null));
+  const weatherHidden=!preferences.weather||!forecast||!range,forexHidden=!preferences.forex||(n===undefined&&!((city||estimatedCountry)&&q===null));
   // Preserve keyboard position before an expired or unavailable utility leaves the toolbar.
   if(document.activeElement===weatherQuick&&weatherHidden||document.activeElement===forexQuick&&forexHidden)get<HTMLButtonElement>('glance-city').focus({preventScroll:true});
   const weatherLabel=copy.weather;
