@@ -71,7 +71,7 @@ function browserInstrumentation(){
   qa.ignoreNextAbort=false;qa.requests.push(record);
   init.signal?.addEventListener('abort',()=>{record.aborted=true;},{once:true});
   // Only the explicit noncooperative cases suppress abort in test transport, not in product code.
-  const options=record.ignoredAbort?{...init,signal:undefined}:init;
+  const options=record.ignoredAbort?{...init,signal:undefined,cache:'no-store'}:init;
   return nativeFetch(input,options).then(response=>{
    record.status=response.status;
    const read=response.text.bind(response);
