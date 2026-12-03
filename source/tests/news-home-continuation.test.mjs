@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import {NewsContinuation} from '../.build/src/iceo/news-continuation.js';
+import {NewsContinuation as PublicContinuation} from '../public/news-continuation.js';
+import {NewsPageService,parseNewsPageRequest,NewsPageError} from '../.build/src/iceo/news-page.js';
+import {NOW,article,epoch,CorpusMemoryStore,CATEGORIES} from './fixtures/news-corpus.mjs';
+
+const KEY='test-only-home-continuation-writer-123456789012345678901234567890';
+const browser=readFileSync('.build/src/iceo/browser.js','utf8');
+function section(start,end){
+ const first=browser.indexOf(start),last=browser.indexOf(end,first);
+ assert.ok(first>=0&&last>first,'the regression executes the actual compiled browser block');
+ return browser.slice(first,last);
+}
+const selection=section('function renderDiscovery()','clearTimeout(discoveryExpiry)').replace(/^function renderDiscovery\(\)\s*\{/u,'');
+const startReading=section('void newsContinuation.start({','const server = newsContinuation.view()');
+function homeStart(model,{filter='all',language='ro',countryCode='RO',restart=false}={}){
+ let work;
+ const environment={newsFilter:filter,newsSourceScope:'all',language,newsPeriod:'recent',contextualCity:null,
+  context:{countryCode},restartNewsEdition:restart,applyPublicUpdate:restart,
+  newsContinuation:{start(context,renew){work=model.start(context,renew);}}};
+ runInNewContext(selection+startReading,environment);
+ assert.ok(work);return work;
+}
+function reading(cards,Controller=NewsContinuation){
+ let revision=1,fail=false;
+ const stored=epoch(cards),store=new CorpusMemoryStore([stored]),requests=[];
+ const service=new NewsPageService(store,KEY,()=>NOW+1000);
+ const model=new Controller(async(url,init)=>{
+  const query=parseNewsPageRequest(url);requests.push({query,cache:init.cache});
+  if(fail){fail=false;return new Response(JSON.stringify({error:'NEWS_CORPUS_UNAVAILABLE'}),{status:503,headers:{'content-type':'application/json'}});}
+  try{return new Response(JSON.stringify(await service.read(query)),{headers:{'content-type':'application/json'}});}
+  catch(error){return new Response(JSON.stringify({error:error.code}),{status:error instanceof NewsPageError&&error.code==='NEWS_EDITION_EXPIRED'?410:503,headers:{'content-type':'application/json'}});}
+ },()=>NOW+1000);
+ return {model,requests,stored,publish(next){revision++;const value=epoch(next,[],{id:String(revision),revision});store.epochs.set(value.epoch,value);store.latest=value.epoch;},
+  failNext(){fail=true;}};
+}
+async function exhaust(model){
+ for(let count=0;model.view().canContinue&&count<8;count++)await model.next(true);
+ assert.equal(model.view().error,null);assert.equal(model.view().newsExhausted,true);
+ assert.equal(model.view().queuedCount,0);assert.equal(model.view().canContinue,false);
+}
+function refreshHome(model){
+ let work,loads=0;
+ const environment={restartNewsEdition:false,applyPublicUpdate:false,contextualCity:null,contextualLocalState:'loaded',
+  renderDiscovery(){work=homeStart(model,{restart:environment.restartNewsEdition});environment.restartNewsEdition=false;},
+  load(){loads++;}};
+ runInNewContext(section('function refreshNewsEdition()','async function showNewsPage(')+'\nrefreshNewsEdition();',environment);
+ assert.ok(work,'the real Refresh action starts the paginated reader again');
+ assert.equal(loads,1);return work;
+}
+
+test('the compiled default homepage reads all-category international originals through four actual service pages',async()=>{
+ for(const Controller of [NewsContinuation,PublicContinuation]){
+  const categories=Object.keys(CATEGORIES),languages=['en','ro','de','ar'];
+  const cards=Array.from({length:65},(_,index)=>article(20000+index,{category:categories[index%categories.length],language:languages[index%languages.length]}));
+  const before=JSON.stringify(cards),state=reading(cards,Controller);
+  await homeStart(state.model);const first=state.model.view(),prefix=[...first.items],receipt=state.model.editionFor(prefix[0].key);
+  assert.equal(first.error,null);assert.equal(first.page.selection??'browse','browse');assert.equal(first.page.filter,'all');
+  assert.equal(first.page.sourceScope,'all');assert.equal(first.page.countryCode,'RO');
+  assert.equal(first.page.total,65);assert.equal(first.items.length,20);assert.ok(first.page.nextCursor);
+  await state.model.next();assert.equal(state.model.view().items.length,40);
+  assert.deepEqual(state.model.view().items.slice(0,20),prefix);
+  await exhaust(state.model);const final=state.model.view();
+  assert.equal(final.items.length,65);assert.equal(state.requests.length,4);
+  assert.deepEqual(final.items.slice(0,20),prefix);assert.strictEqual(state.model.editionFor(prefix[0].key),receipt);
+  assert.equal(new Set(final.items.map(item=>item.key)).size,65);
+  assert.equal(new Set(final.items.map(item=>item.card.sourceUrl)).size,65);
+  assert.deepEqual(new Map(final.items.map(item=>[item.card.id,item.card])),new Map(cards.map(card=>[card.id,card])));
+  assert.ok(state.requests.every(({query})=>query.selection==='browse'&&query.sourceScope==='all'&&query.filter==='all'&&query.countryCode==='RO'&&query.language==='ro'));
+  assert.ok(state.requests.slice(1).every(({query})=>query.cursor!==null));
+  assert.equal(JSON.stringify(cards),before);
+ }
+});
+
+test('the real homepage Refresh preserves exhausted originals and source receipts while adding unseen stories',async()=>{
+ const cards=Array.from({length:6},(_,index)=>article(21000+index,{category:Object.keys(CATEGORIES)[index]}));
+ const state=reading(cards);await homeStart(state.model);await exhaust(state.model);
+ const prefix=[...state.model.view().items],receipt=state.model.editionFor(prefix[0].key),identity=state.model.view().readingId;
+ const fresh=Array.from({length:3},(_,index)=>article(21100+index,{category:Object.keys(CATEGORIES)[index+6]}));
+ state.publish([...cards,...fresh]);await refreshHome(state.model);await exhaust(state.model);
+ const result=state.model.view();
+ assert.equal(result.items.length,9);assert.deepEqual(result.items.slice(0,6),prefix);
+ assert.equal(result.readingId,identity);assert.equal(result.retainedCount,6);
+ assert.strictEqual(state.model.editionFor(prefix[0].key),receipt);assert.equal(receipt.epoch,'1');
+ assert.ok(result.items.slice(6).every(item=>state.model.editionFor(item.key).epoch==='2'));
+ assert.equal(state.requests.at(-1).query.selection,'browse');assert.equal(state.requests.at(-1).query.cursor,null);
+ assert.equal(state.requests.at(-1).cache,'no-store');
+});
+
+test('a failed homepage Refresh uses the actual public-more retry and retains the visible prefix',async()=>{
+ const cards=[article(22000)],state=reading(cards);await homeStart(state.model);await exhaust(state.model);
+ const prefix=[...state.model.view().items];state.publish([...cards,article(22001)]);state.failNext();await refreshHome(state.model);
+ assert.equal(state.model.view().error,'unavailable');assert.deepEqual(state.model.view().items,prefix);
+ const nodes=[],environment={server:state.model.view(),remainingCount:1,NEWS_PAGE_SIZE:20,
+  tr:key=>key,make:(tag,className,text)=>({tag,className,text,dataset:{}}),
+  document:{createElement:()=>({append:node=>nodes.push(node)})},visible:prefix,controls:{replaceChildren(){}}};
+ const footer=section("const streamEnd = document.createElement('div');",'controls.replaceChildren(');
+ runInNewContext(footer,environment);
+ const retry=nodes.find(node=>node.tag==='button');
+ assert.ok(retry);assert.equal(retry.dataset.publicMore,'true');assert.equal(retry.dataset.newsRestart,undefined);
+ const action={document:{visibilityState:'visible',body:{dataset:{entryView:'start'}}},newsContinuation:state.model,
+  newsSourceScope:'all',newsFilter:'all',newsPeriod:'recent',getLocale:()=> 'ro',contextualCity:null,contextualCountry:'RO',
+  newsInteractionRevision:0,required:()=>({querySelectorAll:()=>[]}),renderDiscovery(){},announcement:{textContent:''},tr:key=>key};
+ runInNewContext(section('async function showNewsPage('),"required('#discovery').addEventListener('click'")+'\nthis.work=showNewsPage(true);',action);
+ await action.work;assert.equal(state.model.view().error,null);assert.equal(state.model.view().items.length,2);
+ assert.deepEqual(state.model.view().items.slice(0,1),prefix);assert.equal(state.requests.at(-1).cache,'no-store');
+});
+
+test('all-category browse clears stale Knowledge selections and renders only the original news objects',()=>{
+ const original={key:'article:controlled-original'},visible=[original];
+ const environment={categoryBrowsing:false,newsSelection:'browse',newsFilter:'all',newsPeriod:'recent',language:'ro',
+  contextualCity:null,contextualCountry:'RO',homeDayWindow:null,now:NOW,currentNewsDayWindow:()=>({date:'2026-11-22'}),
+  independentKnowledgeContext:'previous-category',independentKnowledgeSelection:[{card:{id:'stale-independent'}}],
+  inlineKnowledgeContext:'previous-category',inlineKnowledgeSelection:[{card:{id:'stale-inline'}}],inlineKnowledgeSeen:new Set(),
+  KNOWLEDGE_CARDS:[{id:'controlled-knowledge',category:'13000000'}],server:{page:null,retainedCount:0,rounds:[],newsExhausted:true},visible,
+  selectIndependentKnowledge(){throw Error('All-category reading must not select independent Knowledge');},
+  selectInlineKnowledge(){throw Error('All-category reading must not select inline Knowledge');},
+  appendEligibleKnowledge(){throw Error('All-category reading must not append Knowledge');},
+  inlineReadingOrder:{present(){throw Error('All-category reading must not mix in Knowledge');}}};
+ runInNewContext(section('const independentContext =','for (const entry of readingEntries)')+'\nthis.entries=readingEntries;',environment);
+ assert.equal(environment.independentKnowledgeSelection.length,0);assert.equal(environment.inlineKnowledgeSelection.length,0);
+ assert.equal(environment.entries.length,1);assert.equal(environment.entries[0].kind,'news');assert.strictEqual(environment.entries[0].item,original);
+});
+
+test('all and category switches rebuild picker labels even when the transport and totals stay the same',()=>{
+ const block=section('const countsKey =',"required('#home-news-selection').textContent");
+ const picker={dataset:{},replaceChildren(...options){this.options=options;}};
+ const environment={language:'ro',newsSourceScope:'all',newsSelection:'browse',categoryBrowsing:false,
+  stream:{total:9,counts:{other:0,'13000000':9}},filtersOpen:false,newsFilter:'all',picker,NEWS_CATEGORIES:[{id:'13000000'}],
+  tr:key=>key,newsCategoryLabel:()=> 'Science',make:(tag,className,text)=>({tag,className,text})};
+ runInNewContext('{'+block+'}',environment);const plainKey=picker.dataset.countsKey;
+ assert.equal(picker.options[0].text,'allCategories');assert.equal(picker.options[1].text,'Science');
+ environment.categoryBrowsing=true;environment.newsFilter='13000000';runInNewContext('{'+block+'}',environment);
+ assert.notEqual(picker.dataset.countsKey,plainKey);assert.equal(picker.options[0].text,'allCategories · 9');
+ assert.equal(picker.options[1].text,'Science · 9');
+ environment.categoryBrowsing=false;environment.newsFilter='all';runInNewContext('{'+block+'}',environment);
+ assert.equal(picker.dataset.countsKey,plainKey);assert.equal(picker.options[1].text,'Science');
+});
