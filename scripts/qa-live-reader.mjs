@@ -166,7 +166,7 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
   };
   window.__dlktDefaultScrollTrace={read(){follow();return state();},mark(){
    follow();const node=retained.find(card=>{const rect=card.getBoundingClientRect();return card.isConnected&&rect.top<innerHeight&&rect.bottom>0;});
-   anchor=node?{node,key:node.dataset.newsStreamKey,before:{top:node.getBoundingClientRect().top,scroll:scrollY,documentY:node.getBoundingClientRect().top+scrollY}}:null;
+   if(node)anchor={node,key:node.dataset.newsStreamKey,before:{top:node.getBoundingClientRect().top,scroll:scrollY,documentY:node.getBoundingClientRect().top+scrollY}};
    return state();
   },finish(){
    follow();mutations.disconnect();observer.disconnect();for(const name of ['wheel','touchmove','scroll','click'])window.removeEventListener(name,observe,true);
