@@ -500,10 +500,12 @@ async function newsFixture(){
     page=await service.read({...request,cursor:page.nextCursor});
    }
    assert.equal(pages.at(-1).nextCursor,null,'the controlled corpus fits the explicit four-page service budget');
-   this.expected=pages.flatMap(page=>page.items).map(item=>({key:item.key,id:item.card.id,story:item.story?.key??item.key,
+   this.expected=pages.flatMap(page=>page.items).map(item=>({key:item.key,id:item.card.id,apiStory:item.story?.key??item.key,
+    domStory:item.story?.key??(item.kind==='global'?'article:'+item.card.identity:item.key),
     category:item.category??'other',urls:[...new Set([item.card,...(item.story?.related??[]).map(source=>source.card)].map(card=>card.sourceUrl))]}));
    assert.equal(this.expected.length,this.firstPage.total,'actual signed cursors expose every controlled story');
-   assert.equal(new Set(this.expected.map(item=>item.story)).size,this.expected.length,'the actual grouping engine keeps every controlled event distinct');
+   assert.equal(new Set(this.expected.map(item=>item.apiStory)).size,this.expected.length,'the actual grouping engine keeps every controlled API event distinct');
+   assert.equal(new Set(this.expected.map(item=>item.domStory)).size,this.expected.length,'the actual reader keeps every controlled DOM story distinct');
    return {epoch:value.epoch,total:this.expected.length,originals:this.firstPage.articleTotal,pageSize:this.firstPage.items.length,pageSizes:pages.map(page=>page.items.length)};
   },
   async activate(){
@@ -2128,7 +2130,7 @@ function continuationProbe(anchorKey=null){
   documentWidth:document.documentElement.scrollWidth,anchorTop:anchor?.getBoundingClientRect().top??null,
   more:Boolean(more),publicMore:Boolean(more?.hasAttribute('data-public-more')),restart:Boolean(document.querySelector('[data-news-restart]')),
   owned:document.querySelectorAll('#discovery-cards article[data-knowledge-id],#home-local-extras>article[data-knowledge-id]').length,
-  cards:nodes.map(node=>({key:node.dataset.newsStreamKey,id:node.dataset.cardId??node.dataset.homeLocalId??node.dataset.localId,story:node.dataset.storyKey??node.dataset.newsStreamKey,
+  cards:nodes.map(node=>({key:node.dataset.newsStreamKey,id:node.dataset.cardId??node.dataset.homeLocalId??node.dataset.localId,domStory:node.dataset.storyKey??node.dataset.newsStreamKey,
    category:node.dataset.newsCategory,title:node.querySelector('h3')?.textContent,
    dates:[...node.querySelectorAll('time')].map(time=>time.dateTime),evidence:node.querySelector('.evidence')?.textContent??null,
    urls:[...new Set([...node.querySelectorAll('a.source-link[href],a.news-story-source-link[href]')]
@@ -2151,14 +2153,16 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
   assert.equal(state.language,'ro');assert.equal(state.period,'recent');assert.equal(state.city,fixture.city.name);
   assert.equal(state.owned,0,'eligible editorial catalog entries never fill the all-category article stream');
   assert.ok(state.documentWidth<=format.width+2,'continued reading fits the actual viewport');
-  for(const field of ['key','id','story'])assert.equal(new Set(state.cards.map(card=>card[field])).size,state.cards.length,'continued reading has no repeated '+field);
-  const originals=[];
+  for(const field of ['key','id','domStory'])assert.equal(new Set(state.cards.map(card=>card[field])).size,state.cards.length,'continued reading has no repeated '+field);
+  const originals=[],apiStories=[];
   for(const card of state.cards){
    const source=expected.find(item=>item.key===card.key);assert.ok(source,'every rendered story came from the actual page service');
-   assert.equal(card.id,source.id);assert.equal(card.story,source.story);assert.equal(card.category,source.category);
+   assert.equal(card.id,source.id);assert.equal(card.domStory,source.domStory);assert.equal(card.category,source.category);
+   apiStories.push(source.apiStory);
    assert.deepEqual(new Set(card.urls),new Set(source.urls),'every original source link remains exact, including grouped reports');
    originals.push(...card.urls);
   }
+  assert.equal(new Set(apiStories).size,apiStories.length,'the rendered stream has no repeated canonical API story');
   assert.equal(new Set(originals).size,originals.length,'an original source never appears under two story cards');
  };
  const assertRequests=()=>{

@@ -101,7 +101,7 @@ function browserProbe() {
     sourceScope:root?.dataset.sourceScope,period:get('home-news-period')?.value,scroll:scrollY,
     more:Boolean(more),restart:Boolean(document.querySelector('[data-news-restart]')),
     owned:document.querySelectorAll('#discovery-cards article[data-knowledge-id],#home-local-extras>article[data-knowledge-id]').length,
-    stream:stream.map(node=>({key:node.dataset.newsStreamKey,id:node.dataset.cardId??node.dataset.homeLocalId??node.dataset.localId,story:node.dataset.storyKey??node.dataset.newsStreamKey,
+    stream:stream.map(node=>({key:node.dataset.newsStreamKey,id:node.dataset.cardId??node.dataset.homeLocalId??node.dataset.localId,domStory:node.dataset.storyKey??node.dataset.newsStreamKey,
       category:node.dataset.newsCategory,title:node.querySelector('h3')?.textContent,
       dates:[...node.querySelectorAll('time')].map(time=>time.dateTime),
       urls:[...new Set([...node.querySelectorAll('a.source-link[href],a.news-story-source-link[href]')].filter(link=>!link.closest('[data-news-updates]')).map(link=>link.href))]})),
@@ -177,7 +177,8 @@ function observeBrowseTraffic(ws,call,contract,validCity){
     assert.equal(page.selection??'browse','browse','LIVE_BROWSE_WRONG_SELECTION');
     const items=page.items.map(item=>{
      const identity=contract.newsSelectionIdentity(item,item.story?.key??item.key);assert.ok(identity,'LIVE_BROWSE_IDENTITY_MISSING');
-     return {key:item.key,id:item.card.id,story:identity.story,category:item.category??'other',
+     return {key:item.key,id:item.card.id,apiStory:identity.story,
+      domStory:item.story?.key??(item.kind==='global'?'article:'+item.card.identity:item.key),category:item.category??'other',
       urls:[...new Set([item.card,...(item.story?.related??[]).map(source=>source.card)].map(card=>card.sourceUrl))]};
     });
     assert.equal(JSON.stringify(page),original,'LIVE_BROWSE_ORIGINAL_MUTATION');
@@ -207,14 +208,16 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   check(state.owned===0,'LIVE_DEFAULT_KNOWLEDGE_FILLER');
   check(state.stream.length===state.cards&&state.stream.length>0,'LIVE_DEFAULT_ARTICLE_COUNT');
   check(state.scrollWidth<=view.width+2,'LIVE_DEFAULT_SCROLL_OVERFLOW');
-  const originals=[];
-  for(const field of ['key','id','story'])check(new Set(state.stream.map(item=>item[field])).size===state.stream.length,'LIVE_DEFAULT_REPEATED_'+field.toUpperCase());
+  const originals=[],apiStories=[];
+  for(const field of ['key','id','domStory'])check(new Set(state.stream.map(item=>item[field])).size===state.stream.length,'LIVE_DEFAULT_REPEATED_'+field.toUpperCase());
   for(const card of state.stream){
    const item=known.find(value=>value.key===card.key);check(Boolean(item),'LIVE_DEFAULT_UNKNOWN_STORY');
-   check(item.id===card.id&&item.story===card.story&&item.category===card.category,'LIVE_DEFAULT_IDENTITY');
+   check(item.id===card.id&&item.domStory===card.domStory&&item.category===card.category,'LIVE_DEFAULT_IDENTITY');
+   apiStories.push(item.apiStory);
    check(JSON.stringify([...item.urls].sort())===JSON.stringify([...card.urls].sort()),'LIVE_DEFAULT_ORIGINAL_LINKS');
    originals.push(...card.urls);
   }
+  check(new Set(apiStories).size===apiStories.length,'LIVE_DEFAULT_REPEATED_API_STORY');
   check(new Set(originals).size===originals.length,'LIVE_DEFAULT_REPEATED_ORIGINAL');
  };
  try{
