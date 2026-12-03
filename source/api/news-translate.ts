@@ -1,5 +1,5 @@
 import type {IncomingMessage,ServerResponse} from 'node:http';
-import {getVercelOidcTokenSync} from '@vercel/functions/oidc';
+import {getVercelOidcTokenSync} from '@vercel/oidc';
 import {createEditorialTranslationService,reportEditorialTranslationFailure,type EditorialTranslationReader,type EditorialTranslationFailureObserver,type EditorialTranslationFailurePhase} from '../src/iceo/editorial-translation-service.js';
 import {readEditorialTranslationConfiguration} from '../src/iceo/editorial-translation-configuration.js';
 import {
