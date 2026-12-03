@@ -20,7 +20,7 @@ export class IceoEngine {
   private view(source:SourceDefinition,slot:Slot,now:number):SourceResult {
     const usable=slot.result!==null&&now-slot.verifiedAt<=MAX_STALE;
     const state:SourceHealth['state']=!usable?'unavailable':slot.error?'stale':slot.result?.rejected?'partial':'verified';
-    const cards=usable?(slot.result?.cards??[]).filter(card=>!source.feed||Date.parse(card.date)>=now-source.feed.windowDays*86_400_000).map(card=>Object.freeze({...card,observedAt:new Date(slot.verifiedAt).toISOString(),sourceState:state==='unavailable'?'stale':state})):[];
+    const cards=usable?(slot.result?.cards??[]).filter(card=>!source.feed||Date.parse(card.date)>=now-source.feed.windowDays*86_400_000).map(card=>Object.freeze({...card,observedAt:new Date(slot.verifiedAt).toISOString(),sourceState:slot.error?'stale':card.sourceState})):[];
     return {health:{id:source.id,label:source.label,publisher:source.publisher,topic:source.topic,state,checkedAt:new Date(slot.checkedAt).toISOString(),verifiedAt:usable?new Date(slot.verifiedAt).toISOString():null,count:cards.length,rejected:slot.result?.rejected??0,error:slot.error,retryAt:slot.error?new Date(slot.nextAttempt).toISOString():null,scope:source.scope,termsUrl:source.termsUrl,windowed:true},cards};
   }
   async read(source:SourceDefinition,signal?:AbortSignal):Promise<SourceResult>{
