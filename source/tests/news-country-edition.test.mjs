@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page.js';
-import {validNewsPage} from '../.build/src/iceo/news-page-contracts.js';
+import {validNewsPage,validNewsStorySourcesPage} from '../.build/src/iceo/news-page-contracts.js';
 import {sourceEditionCountryCode,sourceLanguage} from '../.build/src/iceo/news-sources.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {searchCities,findCity} from '../.build/src/local/cities.js';
@@ -110,7 +110,8 @@ test('country metadata and coverage reject forged context and never label a sour
  const unlocated=await service.read(request('en'));assert.equal(unlocated.countryCode,null);assert.deepEqual(unlocated.coverage,{national:0,local:0,international:1});
  assert.equal(validNewsPage({...unlocated,countryCode:'GB'},NOW+1000),false);
  await assert.rejects(service.read(request('en','999999999999')),/NEWS_PAGE_QUERY_INVALID/);
- assert.throws(()=>parseNewsPageRequest('/api/news-page?lang=en&country=IT'),/NEWS_PAGE_QUERY_INVALID/);
+ // Country-only context is now explicit; it does not fabricate a city.
+ assert.deepEqual(parseNewsPageRequest('/api/news-page?lang=en&country=IT'),{...request('en'),countryCode:'IT'});
 });
 test('the signed cursor binds national context and old cursor versions expire without reshuffling',async()=>{
  const london=city('London','GB'),turin=city('Torino','IT'),edition=epoch(Array.from({length:45},(_,i)=>article(i+1)));
@@ -215,5 +216,79 @@ test('publisher rounds preserve one confirmed shared-event group and all mixed-l
  assert.equal(sources.length,8);assert.equal(new Set(sources.map(source=>source.card.sourceUrl)).size,8);
  assert.deepEqual(new Set(sources.map(source=>sourceLanguage(source.card))),new Set(['ro','en']));
  assert.equal(all.pages[0].articleTotal,53);
+ assert.equal(JSON.stringify(stored),before);
+});
+
+test('country-only editions retain national sources independently of reading language and never borrow city articles',async()=>{
+ const national=publication(1201,'HotNews.ro','https://hotnews.ro/national-country-only-20261122','Parlamentul dezbate propunerea legislativa');
+ const foreign=article(1202),entry=local(2),stored=epoch([national,foreign],[entry]),before=JSON.stringify(stored);
+ const service=new NewsPageService(new CorpusMemoryStore([stored]),KEY,()=>NOW+1000);
+ let originalIds;
+ for(const language of ['ro','en','ar']){
+  const page=await service.read({...request(language,null,'all',null,'all'),countryCode:'RO'});
+  assert.equal(page.cityId,null);assert.equal(page.countryCode,'RO');assert.equal(page.language,language);
+  assert.deepEqual(page.coverage,{national:1,local:0,international:1});assert.equal(page.items.length,2);
+  assert.ok(page.items.every(item=>item.kind==='global'));assert.ok(validNewsPage(page,NOW+1000));
+  const ids=page.items.map(item=>item.card.id);if(originalIds)assert.deepEqual(ids,originalIds);else originalIds=ids;
+  assert.equal(page.day,null);
+ }
+ assert.equal(JSON.stringify(stored),before);
+});
+
+test('country query admits only canonical countries and canonical cities reject contradictory countries',async()=>{
+ for(const value of ['','ZZ','AA','UK','ro','RO/EN','null','RO&country=GB']){
+  assert.throws(()=>parseNewsPageRequest('/api/news-page?lang=ro&country='+value),/NEWS_PAGE_QUERY_INVALID/,value);
+ }
+ const store=new CorpusMemoryStore([epoch([article(1301)])]),service=new NewsPageService(store,KEY,()=>NOW+1000),london=findCity('2643743');
+ for(const countryCode of ['AA','ZZ','ro','RO/EN',43,{}])await assert.rejects(service.read({...request('en'),countryCode}),/NEWS_PAGE_QUERY_INVALID/);
+ assert.equal(store.reads.length,0,'invalid geography cannot read or acquire a corpus');
+ await assert.rejects(service.read({...request('en',london.id),countryCode:'RO'}),/NEWS_PAGE_QUERY_INVALID/);
+ assert.equal(store.reads.length,0);
+ const explicit=await service.read({...request('en',london.id),countryCode:'GB'}),legacy=await service.read(request('en',london.id));
+ assert.deepEqual(explicit,legacy,'the optional country does not alter an existing city edition');
+ const unknown=await service.read({...request('en'),countryCode:null});
+ assert.equal(unknown.cityId,null);assert.equal(unknown.countryCode,null);
+ assert.deepEqual(unknown.coverage,{national:0,local:0,international:1});
+});
+
+test('country-only Today uses explicit UTC while a canonical city retains its own timezone',async()=>{
+ const service=new NewsPageService(new CorpusMemoryStore([epoch([article(1401)])]),KEY,()=>NOW+1000);
+ const base={...request('en',null,'all',null,'all'),countryCode:'RO',period:'today'};
+ const country=await service.read(base);assert.equal(country.day.timeZone,'UTC');assert.equal(country.cityId,null);assert.ok(validNewsPage(country,NOW+1000));
+ const bucharest=findCity('683506'),cityPage=await service.read({...base,cityId:bucharest.id});
+ assert.equal(cityPage.day.timeZone,'Europe/Bucharest');assert.ok(validNewsPage(cityPage,NOW+1000,bucharest));
+ assert.equal(validNewsPage({...country,day:cityPage.day},NOW+1000),false,'a country cannot silently borrow a capital timezone');
+ assert.equal(validNewsPage({...country,countryCode:'ZZ'},NOW+1000),false);
+ assert.equal(validNewsPage({...country,coverage:{national:0,local:1,international:0}},NOW+1000),false);
+});
+
+test('country-only page cursors bind the country and preserve legacy unlocated cursor behavior',async()=>{
+ const service=new NewsPageService(new CorpusMemoryStore([epoch(Array.from({length:45},(_,i)=>article(i+1501)))]),KEY,()=>NOW+1000);
+ const query={...request('ro',null,'all',null,'all'),countryCode:'RO'},first=await service.read(query);
+ assert.ok(first.nextCursor);const [encoded]=first.nextCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url'));
+ assert.equal(payload.version,'news-cursor-7');assert.equal(payload.cityId,null);assert.equal(payload.countryCode,'RO');
+ const next=await service.read({...query,cursor:first.nextCursor});assert.equal(next.countryCode,'RO');assert.equal(next.language,'ro');
+ assert.equal(new Set([...first.items,...next.items].map(item=>item.key)).size,40);
+ for(const countryCode of ['GB','DE',null,undefined])await assert.rejects(service.read({...query,countryCode,cursor:first.nextCursor}),/NEWS_CONTEXT_MISMATCH/);
+ const legacyQuery=request('en'),legacy=await service.read(legacyQuery),continued=await service.read({...legacyQuery,cursor:legacy.nextCursor});
+ assert.equal(continued.countryCode,null);assert.equal(continued.cityId,null);
+});
+
+test('country-only signed related sources retain exact country, language and all originals',async()=>{
+ const records=Array.from({length:27},(_,index)=>{
+  const record={...article(index+1601,{language:index%2?'ro':'en'}),title:'Researchers disclose CVE-2026-43111 in a browser security report '+index};
+  record.contentHash=hash(cardContent(record));return record;
+ });
+ const stored=epoch(records),before=JSON.stringify(stored),service=new NewsPageService(new CorpusMemoryStore([stored]),KEY,()=>NOW+1000);
+ const page=await service.read({...request('ar',null,'all',null,'all'),countryCode:'RO'}),item=page.items[0];
+ assert.equal(page.items.length,1);assert.equal(item.story.sourceTotal,27);assert.ok(item.story.nextSourcesCursor);
+ const originals=[{kind:item.kind,card:item.card},...item.story.related];let cursor=item.story.nextSourcesCursor,requests=0;
+ while(cursor){
+  const next=await service.readSources(cursor);assert.ok(++requests<=2);
+  assert.equal(next.cityId,null);assert.equal(next.countryCode,'RO');assert.equal(next.language,'ar');
+  assert.equal(next.sourceScope,'all');assert.equal(next.storyKey,item.story.key);assert.ok(validNewsStorySourcesPage(next,NOW+1000));
+  originals.push(...next.sources);cursor=next.nextCursor;
+ }
+ assert.equal(originals.length,27);assert.equal(new Set(originals.map(value=>value.card.id)).size,27);
  assert.equal(JSON.stringify(stored),before);
 });

@@ -165,7 +165,7 @@ test('a refresh failure after an exhausted edition remains retryable through the
  assert.equal(model.view().error,'unavailable');assert.equal(model.view().page.nextCursor,null);assert.equal(model.view().activeReceivedCount,0);assert.equal(model.view().canContinue,true);
  const source=browserSource(),start=source.indexOf('async function showNewsPage('),end=source.indexOf("required('#discovery').addEventListener('click'",start);assert.ok(start>=0&&end>start);
  const environment={document:{visibilityState:'visible',body:{dataset:{entryView:'start'}}},newsContinuation:model,newsSourceScope:'all',newsFilter:'all',newsPeriod:'recent',
-  getLocale:()=> 'en',tr:(key,params)=>t('en',key,params),contextualCity:null,newsInteractionRevision:0,announcement:{textContent:''},required:()=>({querySelectorAll:()=>[]}),renderDiscovery(){}};
+  getLocale:()=> 'en',tr:(key,params)=>t('en',key,params),contextualCity:null,contextualCountry:null,newsInteractionRevision:0,announcement:{textContent:''},required:()=>({querySelectorAll:()=>[]}),renderDiscovery(){}};
  runInNewContext(source.slice(start,end)+'\nthis.work=showNewsPage(true);',environment);await environment.work;
  assert.equal(model.view().error,null);assert.equal(model.view().items.length,2);assert.deepEqual(model.view().items.slice(0,1),prefix);
  assert.equal(environment.announcement.textContent,t('en','homeMoreReportsAvailable'),'the real focused continuation announces its completed reading in the selected language');
@@ -312,9 +312,13 @@ test('the bounded reading stops at one corpus limit and only an explicit reset d
 
 test('compact context names the country and edition coverage without repeating the separate original-language status',()=>{
  const source=browserSource(),start=source.indexOf("required('#home-location').textContent ="),end=source.indexOf('const discoveryDelay',start);assert.ok(start>=0&&end>start);
- const label={textContent:''},environment={server:{page:{}},coverage:{national:20},editionCountry:'Romania',nationalLabel:'surse nationale',internationalLabel:'surse internationale',
+ const label={textContent:''},environment={server:{page:{}},contextualCity:null,contextualCountry:null,coverage:{national:20},editionCountry:'Romania',nationalLabel:'surse nationale',internationalLabel:'surse internationale',
   newsSourceScope:'all',originalSourcesLabel:'Toate sursele · limbi originale',language:'ro',languageLabel:()=> 'romana',required:()=>label};
  runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania');
+ environment.contextualCountry='RO';environment.tr=key=>{assert.equal(key,'homeApproximate');return 'aproximativ';};
+ runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania · aproximativ');
+ environment.contextualCity={id:'683506',countryCode:'RO'};runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania');
+ environment.contextualCity=null;environment.contextualCountry=null;
  environment.newsSourceScope='edition';runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania · surse nationale');
  environment.coverage.national=0;runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania · surse internationale');
  const sourceStart=source.indexOf("const filtersOpen = required('#home-news-options').open;"),sourceEnd=source.indexOf('const filterActions =',sourceStart);
@@ -335,7 +339,7 @@ test('compact context names the country and edition coverage without repeating t
 });
 
 test('the public continuation mirror matches the compiled controller exactly',()=>{
- const compiled=readFileSync('.build/src/iceo/news-continuation.js','utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'');
+ const compiled=readFileSync('.build/src/iceo/news-continuation.js','utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'').replaceAll("'../local/contracts.js'","'./local-contracts.js'");
  assert.equal(readFileSync('public/news-continuation.js','utf8'),compiled);
 });
 

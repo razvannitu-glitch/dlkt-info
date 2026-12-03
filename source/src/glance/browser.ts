@@ -1,3 +1,4 @@
+import {currentCountryHint} from '../local/startup.js';
 import {DEFAULT_PREFERENCES,CURRENCIES,FX_HOME,FX_SOURCE,GLANCE_VERSION,object,validFx,validGlance,validPreferences,eligiblePublication,type GlancePreferences,type GlanceSnapshot} from './contracts.js';
 import {currentLocalCards,forecastPresentation,glanceCalendarDate,glanceReferenceDate,glanceForecastPeriod,quoteCurrency,nextGlanceDelay,localDay} from './presentation.js';
 import {currentLocalSnapshot,validCity,type City,type LocalSnapshot,type LocalCard} from '../local/contracts.js';
@@ -26,12 +27,13 @@ export function setupGlance():void {
  const ticker=new NewsTicker(root,kind=>{if(kind==='key'){if(!list.open)list.showModal();return;}openSignal(kind);});
  const weatherMotion=weatherMotionNode(null,Date.now(),true);get<HTMLElement>('glance-weather').append(weatherMotion);
  let preferences:GlancePreferences=readPreferences(()=>localStorage),snapshot:GlanceSnapshot|null=null,city:City|null=null,local:LocalSnapshot|null=null,estimatedCity=false,busy=false,localBusy=false,localTicket=0,attempted=false,timer:ReturnType<typeof setTimeout>|undefined,opened:'weather'|'forex'|'notice'|null=null;
+ let estimatedCountry:string|null=null;
  let browserZone='UTC';try{browserZone=Intl.DateTimeFormat().resolvedOptions().timeZone;}catch{/* UTC remains explicit. */}
  const zone=()=>city?.timezone??browserZone;
  const date=(value:string,withTime=false)=>/^\d{4}-\d{2}-\d{2}$/u.test(value)?glanceReferenceDate(value,getLocale()):new Intl.DateTimeFormat(getLocale(),{timeZone:zone(),day:'numeric',month:'short',year:'numeric',...(withTime?{hour:'2-digit',minute:'2-digit',timeZoneName:'short'}:{})}).format(new Date(value));
  function link(text:string,url:string):HTMLAnchorElement {const a=node('a',text,'source-link');a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a;}
  function tile(id:string,title:string,note:string):void{get<HTMLElement>(id+'-value').textContent=title;get<HTMLElement>(id+'-note').textContent=note;}
- const quote=()=>preferences.currency==='auto'?quoteCurrency(city?.countryCode):preferences.currency;
+ const quote=()=>preferences.currency==='auto'?quoteCurrency(city?.countryCode??estimatedCountry??undefined):preferences.currency;
  function localDetail(card:LocalCard):void{
   const locale=getLocale(),copy=glanceCopy(),reading=card.kind==='forecast'&&city?localReading(card,city,Date.now(),locale):null;
   const range=forecastPresentation(card,locale);
@@ -56,7 +58,7 @@ export function setupGlance():void {
     body.append(node('p','1 EUR = '+new Intl.NumberFormat(locale,{maximumFractionDigits:4}).format(n)+'\u00a0'+q),node('p',copy.referenceDate+' '+date(fx.date)+'. '+copy.checked+' '+date(fx.checkedAt,true)+'.','privacy-note'));
     if(previous!==undefined&&fx.previousDate)body.append(node('p',copy.change+' '+new Intl.NumberFormat(locale,{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2}).format(n/previous-1)+' '+copy.against+' '+date(fx.previousDate)+', '+copy.calculated+'.'));
     body.append(node('p',copy.fxBoundary,'privacy-note'),link(copy.openEcb,FX_HOME),link(copy.ecbXml,FX_SOURCE));
-   }else body.append(node('p',q===null?(city?copy.fxUnsupported:copy.fxChooseCity):copy.fxUnavailable));
+   }else body.append(node('p',q===null?((city||estimatedCountry)?copy.fxUnsupported:copy.fxChooseCity):copy.fxUnavailable));
   }
   if(opened==='notice'){title.textContent=copy.localHeadsUp;const card=cards.find(c=>c.kind==='transport-notice');if(card)localDetail(card);else body.append(node('p',copy.noticeExpired));}
  }
@@ -66,8 +68,8 @@ export function setupGlance():void {
   get<HTMLElement>('glance-title').textContent=translate('navToday');
   get<HTMLElement>('glance-city-label').textContent=city?.name??translate('chooseCity');
   get<HTMLButtonElement>('glance-city').setAttribute('aria-label',city?translate('changeCity')+': '+city.name+', '+countryLabel(city.countryCode,city.country):translate('chooseCity'));
-  get<HTMLElement>('glance-zone').textContent=city?countryLabel(city.countryCode,city.country)+(estimatedCity?' · '+copy.approximate:''):'';
-  root.dataset.locationBasis=city?(estimatedCity?'estimated-city':'selected-city'):'unresolved';
+  get<HTMLElement>('glance-zone').textContent=city?countryLabel(city.countryCode,city.country)+(estimatedCity?' · '+copy.approximate:''):estimatedCountry?countryLabel(estimatedCountry)+' · '+copy.approximate:'';
+  root.dataset.locationBasis=city?(estimatedCity?'estimated-city':'selected-city'):estimatedCountry?'estimated-country':'unresolved';
   calendar.dataset.timezone=zone();
   get<HTMLElement>('glance-weather').hidden=!preferences.weather;get<HTMLElement>('glance-forex').hidden=!preferences.forex;
   const weatherTitle=get<HTMLElement>('glance-weather').querySelector<HTMLElement>('.glance-label'),forexTitle=get<HTMLElement>('glance-forex').querySelector<HTMLElement>('.glance-label');
@@ -78,10 +80,10 @@ export function setupGlance():void {
   const forecastPeriod=forecast?glanceForecastPeriod(forecast.validFrom,forecast.validTo,zone(),locale):'';
   tile('glance-weather',city?range??(localBusy?copy.checkingForecast:copy.unavailable):translate('chooseCity'),forecast?copy.forecast+' · '+city?.name+' · '+forecastPeriod+' · '+copy.cityCentre:city?localBusy?copy.checkingSource:copy.refreshSource:copy.chooseForecast);
   const fx=snapshot?.forex,q=quote();const n=fx&&q!==null&&validFx(fx,now)?fx.rates[q]:undefined;
-  tile('glance-forex',n!==undefined?'1 EUR = '+new Intl.NumberFormat(locale,{maximumFractionDigits:4}).format(n)+'\u00a0'+q:q===null?copy.fxNotCovered:busy?copy.checkingSources:copy.unavailable,n!==undefined&&fx?copy.ecbReference+' · '+date(fx.date):q===null?(city?copy.fxUnsupported:copy.fxChooseCity):copy.notLive);
+  tile('glance-forex',n!==undefined?'1 EUR = '+new Intl.NumberFormat(locale,{maximumFractionDigits:4}).format(n)+'\u00a0'+q:q===null?copy.fxNotCovered:busy?copy.checkingSources:copy.unavailable,n!==undefined&&fx?copy.ecbReference+' · '+date(fx.date):q===null?((city||estimatedCountry)?copy.fxUnsupported:copy.fxChooseCity):copy.notLive);
   const notice=cards.find(c=>c.kind==='transport-notice'),headsup=get<HTMLButtonElement>('glance-headsup');headsup.hidden=!notice;headsup.textContent=notice?copy.localHeadsUp+' · '+notice.title:'';
   const weatherQuick=get<HTMLButtonElement>('glance-weather-quick'),forexQuick=get<HTMLButtonElement>('glance-forex-quick');
-  const weatherHidden=!preferences.weather||!forecast||!range,forexHidden=!preferences.forex||(n===undefined&&!(city&&q===null));
+  const weatherHidden=!preferences.weather||!forecast||!range,forexHidden=!preferences.forex||(n===undefined&&!((city||estimatedCountry)&&q===null));
   // Preserve keyboard position before an expired or unavailable utility leaves the toolbar.
   if(document.activeElement===weatherQuick&&weatherHidden||document.activeElement===forexQuick&&forexHidden)get<HTMLButtonElement>('glance-city').focus({preventScroll:true});
   const weatherLabel=copy.weather;
@@ -154,6 +156,12 @@ export function setupGlance():void {
  get<HTMLFormElement>('glance-preferences').addEventListener('submit',e=>{e.preventDefault();const next:unknown={version:GLANCE_VERSION,weather:get<HTMLInputElement>('glance-show-weather').checked,forex:get<HTMLInputElement>('glance-show-forex').checked,keyThing:false,currency:currencies.value};if(!validPreferences(next))return;preferences=next;get<HTMLElement>('glance-save-status').textContent=savePreferences(preferences,()=>localStorage)?glanceCopy().saved:glanceCopy().visitOnly;render();if(!attempted&&preferences.forex)void load();});
  refresh.addEventListener('click',()=>{void refreshCity();void load();});get<HTMLButtonElement>('glance-city').addEventListener('click',()=>get<HTMLButtonElement>('choose-place').click());
  for(const [id,kind] of [['glance-weather','weather'],['glance-forex','forex'],['glance-weather-quick','weather'],['glance-forex-quick','forex'],['glance-headsup','notice']] as const)get<HTMLButtonElement>(id).addEventListener('click',()=>openSignal(kind));
+ document.addEventListener('dlkt:country-detected',event=>{
+  if(!(event instanceof CustomEvent))return;
+  const country=currentCountryHint(event.detail,city);
+  if(country===null||country===estimatedCountry)return;
+  estimatedCountry=country;render();
+ });
  document.addEventListener('dlkt:city-selected',event=>{if(event instanceof CustomEvent&&object(event.detail)&&validCity(event.detail.city)){if(event.detail.restored===true&&document.body.dataset.entryView==='daily'&&city)return;++localTicket;localBusy=true;city=event.detail.city;estimatedCity=event.detail.estimated===true;local=null;render();}});
  document.addEventListener('dlkt:local-snapshot',event=>{
   if(!(event instanceof CustomEvent)||!object(event.detail)||!validCity(event.detail.city))return;

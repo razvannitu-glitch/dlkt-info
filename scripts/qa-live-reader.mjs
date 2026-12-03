@@ -115,8 +115,9 @@ async function waitForEdition(call){
 }
 
 /** One anonymous read of the delivered finite edition; never follows article/source URLs. */
-async function inspectPublicFiniteEdition(){
-  const url=ORIGIN+'/api/news-page?lang=ro&category=all&period=recent&sourceScope=all&selection=nf';
+async function inspectPublicFiniteEdition(countryCode=null){
+  assert.ok(countryCode===null||typeof countryCode==='string'&&/^[A-Z]{2}$/u.test(countryCode));
+  const url=ORIGIN+'/api/news-page?lang=ro&category=all&period=recent&sourceScope=all&selection=nf'+(countryCode===null?'':'&country='+countryCode);
   const limit=1_572_864,checkedAt=new Date().toISOString();
   let requests=0,httpStatus=null,responseBytes=0,stage='transport',response=null;
   const check=(condition,code)=>{if(!condition)throw Error(code);};
@@ -156,7 +157,7 @@ async function inspectPublicFiniteEdition(){
     check(typeof validNewsPage==='function'&&typeof newsSelectionIdentity==='function'&&NEWS_MAX_RESPONSE_BYTES===limit,'LIVE_NF_CONTRACT_UNAVAILABLE');
     stage='validation';
     check(page!==null&&typeof page==='object'&&page.selection==='nf','LIVE_NF_SELECTION_NOT_DEPLOYED');
-    check(page.language==='ro'&&page.sourceScope==='all'&&page.cityId===null&&page.countryCode===null
+    check(page.language==='ro'&&page.sourceScope==='all'&&page.cityId===null&&page.countryCode===countryCode
       &&page.filter==='all'&&page.period==='recent'&&page.day===null,'LIVE_NF_CONTEXT_MISMATCH');
     const serialized=JSON.stringify(page);
     check(validNewsPage(page,Date.now()),'LIVE_NF_PAGE_INVALID');
@@ -193,6 +194,42 @@ async function inspectPublicFiniteEdition(){
   }
 }
 
+
+/** At most one cookie-free IP hint and two finite-edition reads. No raw IP, cookie or private identity is recorded. */
+async function inspectPublicCountryContext(){
+ const checkedAt=new Date().toISOString(),hintUrl=ORIGIN+'/api/places?hint=1';
+ let hint={status:'unavailable',countryCode:null,cityId:null},response=null;
+ try{
+  response=await fetch(hintUrl,{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',
+   headers:{Accept:'application/json'},signal:AbortSignal.timeout(12_000)});
+  assert.equal(response.status,200,'LIVE_COUNTRY_HINT_HTTP_STATUS');
+  assert.match(response.headers.get('content-type')??'',/^application\/json(?:\s*;|$)/iu);
+  const reader=response.body?.getReader();assert.ok(reader,'LIVE_COUNTRY_HINT_BODY_MISSING');
+  const chunks=[];let bytes=0;
+  try{
+   for(;;){const part=await reader.read();if(part.done)break;bytes+=part.value.byteLength;assert.ok(bytes<=16384,'LIVE_COUNTRY_HINT_TOO_LARGE');chunks.push(part.value);}
+  }catch(error){try{await reader.cancel();}catch{}throw error;}finally{reader.releaseLock();}
+  const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,bytes)));
+  const {validCity}=await import('../source/public/local-contracts.js');
+  assert.ok(value!==null&&typeof value==='object'&&value.estimated===true
+   &&(value.countryCode===null||typeof value.countryCode==='string'&&/^[A-Z]{2}$/u.test(value.countryCode))
+   &&(value.city===null||validCity(value.city)),'LIVE_COUNTRY_HINT_INVALID');
+  if(value.city!==null)assert.equal(value.city.countryCode,value.countryCode,'LIVE_COUNTRY_HINT_CONFLICT');
+  hint={status:value.countryCode===null?'unresolved':'observed',countryCode:value.countryCode,cityId:value.city?.id??null,
+   scope:'Approximate connection hint observed for this GitHub runner, not the end user location.'};
+ }catch{
+  try{await response?.body?.cancel();}catch{}
+  return {version:'dlkt-info-live-country-1',status:'LIVE_COUNTRY_CONTEXT_BLOCKED',checkedAt,hint,reason:'LIVE_COUNTRY_HINT_UNAVAILABLE'};
+ }
+ const explicit=await inspectPublicFiniteEdition('RO');
+ const observed=hint.countryCode!==null&&hint.countryCode!=='RO'?await inspectPublicFiniteEdition(hint.countryCode):null;
+ const reports=[explicit,...(observed?[observed]:[])];
+ const passed=reports.every(result=>result.status==='LIVE_NF_PASS'&&result.coverage.local===0);
+ return {version:'dlkt-info-live-country-1',status:passed?'LIVE_COUNTRY_CONTEXT_PASS':'LIVE_COUNTRY_CONTEXT_BLOCKED',
+  checkedAt,hint,explicitCountry:explicit,observedCountry:observed,
+  scope:'Anonymous delivered country-only news contexts, retaining original NF identity. No synthetic city, precise IP accuracy or worldwide local source coverage is claimed.'};
+}
+
 async function main(){
   assert.equal(typeof WebSocket,'function','Node 22 WebSocket required');
   const bin=process.env.DLKT_CHROME_BIN??'/usr/bin/google-chrome';
@@ -204,6 +241,7 @@ async function main(){
   const results=[];
   try{
     const finiteEdition=await inspectPublicFiniteEdition();
+    const countryContext=await inspectPublicCountryContext();
     writeFileSync(join(destination,'finite-edition.json'),JSON.stringify(finiteEdition,null,2)+'\n',{mode:0o600});
     chrome=spawn(bin,[
       '--headless=new','--no-sandbox','--disable-dev-shm-usage',
@@ -271,13 +309,14 @@ async function main(){
         screenshot:name,failures,
       });
     }
-    const status=results.every(item=>item.failures.length===0)&&mutatingFirstPartyRequests===0&&finiteEdition.status==='LIVE_NF_PASS'
+    const status=results.every(item=>item.failures.length===0)&&mutatingFirstPartyRequests===0&&finiteEdition.status==='LIVE_NF_PASS'&&countryContext.status==='LIVE_COUNTRY_CONTEXT_PASS'
       ?'LIVE_READER_PASS':'LIVE_READER_BLOCKED';
     const report={
       version:'dlkt-info-live-browser-smoke-1',status,origin:ORIGIN,
-      anonymous:true,mutatingFirstPartyRequests,finiteEdition,viewports:results,
+      anonymous:true,mutatingFirstPartyRequests,finiteEdition,countryContext,viewports:results,
       limitations:[
-        'Anonymous public homepage only; no OTP, wallet, payments, geo targeting or third-party article accuracy checked.',
+        'Anonymous public homepage only; no OTP, wallet, payments, precise geolocation or third-party article accuracy checked.',
+        'Country probes use one real approximate connection hint for this GitHub runner and at most two cookie-free country-only edition requests. They do not establish the end user location or worldwide local source coverage.',
         'The additional NF API probe makes exactly one cookie-free public request. It checks the complete delivered selection and its original provenance; it does not fetch original articles or independently recompute full-corpus ranking or translation accuracy.',
         'Screenshots and browser DOM checks do not replace human visual review.',
       ],

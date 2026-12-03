@@ -14,6 +14,7 @@ import {knowledgeDistributionFixture,verifyKnowledgeDistribution} from './qa-kno
 import {audienceChoiceFixture,verifyAudienceChoice} from './qa-audience-choice.mjs';
 import {editorialTranslationFixture,verifyEditorialTranslation} from './qa-editorial-translation.mjs';
 import {verifyCardMotion} from './qa-card-motion.mjs';
+import {countryHintFixture,verifyCountryContext} from './qa-country-context.mjs';
 
 const root=resolve(fileURLToPath(new URL('..',import.meta.url)));
 const publicDir=join(root,'.dlkt-local-build','public-launch');
@@ -229,6 +230,7 @@ async function newsFixture(){
  const {newsDayWindow}=await import('../source/.build/src/iceo/news-day.js');
  const {validateKnowledgeCatalog}=await import('../source/.build/src/iceo/knowledge.js');
  const now=Date.now(),city=findCity('683506');assert.ok(city,'controlled Bucharest city is registered');
+ const countryHint=countryHintFixture(city);
  const cmtebUrl='https://www.cmteb.ro/functionare_sistem_termoficare.php';
  const weatherUrl='https://api.met.no/weatherapi/locationforecast/2.0/compact?lat='+city.lat.toFixed(4)+'&lon='+city.lon.toFixed(4);
  const localIds=['bucharest:cmteb:sector-1','weather:'+city.id];
@@ -491,7 +493,7 @@ async function newsFixture(){
  };
  return {city,estimatedCity:true,groupKey:grouped.story.key,urls:reports.map(card=>card.sourceUrl),titles:reports.map(card=>card.title),get storyCount(){return activeStoryCount;},articleTotal:selected.articleTotal,
   get sourceOnly(){return layoutActive?[]:sourceOnly;},get finiteIdentities(){return activeNf?nfIdentities(activeNf):[];},layout,observedBrowse,observedNfStoryCount:observedNf.total,
-  localIds,updates,owned,loading:loadingTransport,get localExpected(){return localExpected();},get localRequests(){return localRequests;},
+  localIds,updates,owned,countryHint,loading:loadingTransport,get localExpected(){return localExpected();},get localRequests(){return localRequests;},
   async activateLocalHeadline(){
    const {parseLocalNews}=await import('../source/.build/src/local/news-service.js');
    const checked=Date.now(),stamp=new Date(checked).toISOString();
@@ -526,9 +528,11 @@ async function newsFixture(){
     &&card.photoRevision===reference.revision&&card.photoRevision!==card.context?.documentHash?localPhotoPixels:null;
   },
   async response(url){
+   const countryAttempt=url.pathname==='/api/news-page'?countryHint.attempt(url):null;
    if(['/api/iceo','/api/news-page'].includes(url.pathname)&&await loadingTransport.gate()==='error')
     return {status:503,value:{error:'DLKT_CONTROLLED_LOADING_FAILURE'}};
-   if(url.pathname==='/api/places'&&url.searchParams.get('hint')==='1')return {status:200,value:{city,countryCode:city.countryCode,estimated:true}};
+   if(url.pathname==='/api/places'&&url.searchParams.get('hint')==='1')return {status:200,value:countryHint.active?await countryHint.hint():{city,countryCode:city.countryCode,estimated:true}};
+   if(url.pathname==='/api/places'){const candidates=countryHint.candidates(url);if(candidates)return {status:200,value:candidates};}
    if(url.pathname==='/api/places'&&url.searchParams.get('id')===city.id)return {status:200,value:{cities:[city],cityAliases:[]}};
    if(url.pathname==='/api/local'){
     if(url.searchParams.get('city')!==city.id)return {status:400,value:{error:'DLKT_QA_LOCAL_CITY_INVALID'}};
@@ -538,7 +542,7 @@ async function newsFixture(){
    if(url.pathname==='/api/news-page'){
     const cursor=parseNewsSourcesRequest(url);
     const value=cursor===null?await service.read(parseNewsPageRequest(url)):await service.readSources(cursor);
-    if(cursor===null){lastNewsEpoch=value.epoch;if(value.selection==='nf'&&value.filter==='all')activeNf=value;}
+    if(cursor===null){lastNewsEpoch=value.epoch;if(value.selection==='nf'&&value.filter==='all')activeNf=value;countryHint.record(url,value,countryAttempt);}
     return {status:200,value};
    }
    return {status:503,value:{error:'DLKT_OFFLINE_UI_QA_ONLY'}};
@@ -2862,8 +2866,9 @@ async function run(){
   const authenticationEmail=await verifyAuthenticationEmailPreview({call:cdp,origin:'http://'+HOST+':'+binding.port,evaluate,loaded,outputDir,emitVisualPreview});
   const localePreference=await verifyLocalePreference({openIsolated:()=>openIsolatedChrome(port),
    origin:'http://'+HOST+':'+binding.port,fixture,personal});
+  const countryContext=await verifyCountryContext({openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,evaluate,loaded,focusSelector,keyboard,pause});
   const result={version:'dlkt-info-offline-browser-smoke-3',status:'OFFLINE_BROWSER_PASS',
-   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',finiteLayout:{selectedStories:7,selectedOriginals:9,observedCorpusNfStories:fixture.observedNfStoryCount},viewports:observations,knowledgeDistribution,audienceChoice,editorialTranslation,localNewsHeadline,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,localizedLoading,cardMotion,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
+   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',finiteLayout:{selectedStories:7,selectedOriginals:9,observedCorpusNfStories:fixture.observedNfStoryCount},viewports:observations,knowledgeDistribution,audienceChoice,editorialTranslation,localNewsHeadline,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,countryContext,localizedLoading,cardMotion,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
    limitations:['News pages use the actual service over controlled corpus fixtures. The additional private phase uses synthetic account identities; no external publisher request, hosted authentication, payment or production runtime availability is tested.',
     'The three grouped publisher headlines and four reviewed-source originals reproduce observed metadata and remain unchanged in an explicit browse scenario. Main NF layout adds six explicitly synthetic stories with valid source/topic bindings; source-check and publication dates are controlled fixtures.',
     'Local weather and CMTEB records are synthetic controlled fixtures validated by the actual city/source contracts, not live operator or forecast checks.',

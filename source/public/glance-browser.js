@@ -1,3 +1,4 @@
+import { currentCountryHint } from './local-startup.js';
 import { DEFAULT_PREFERENCES, CURRENCIES, FX_HOME, FX_SOURCE, GLANCE_VERSION, object, validFx, validGlance, validPreferences, eligiblePublication } from './glance-contracts.js';
 import { currentLocalCards, forecastPresentation, glanceCalendarDate, glanceReferenceDate, glanceForecastPeriod, quoteCurrency, nextGlanceDelay, localDay } from './glance-presentation.js';
 import { currentLocalSnapshot, validCity } from './local-contracts.js';
@@ -30,6 +31,7 @@ export function setupGlance() {
     const weatherMotion = weatherMotionNode(null, Date.now(), true);
     get('glance-weather').append(weatherMotion);
     let preferences = readPreferences(() => localStorage), snapshot = null, city = null, local = null, estimatedCity = false, busy = false, localBusy = false, localTicket = 0, attempted = false, timer, opened = null;
+    let estimatedCountry = null;
     let browserZone = 'UTC';
     try {
         browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -39,7 +41,7 @@ export function setupGlance() {
     const date = (value, withTime = false) => /^\d{4}-\d{2}-\d{2}$/u.test(value) ? glanceReferenceDate(value, getLocale()) : new Intl.DateTimeFormat(getLocale(), { timeZone: zone(), day: 'numeric', month: 'short', year: 'numeric', ...(withTime ? { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' } : {}) }).format(new Date(value));
     function link(text, url) { const a = node('a', text, 'source-link'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; }
     function tile(id, title, note) { get(id + '-value').textContent = title; get(id + '-note').textContent = note; }
-    const quote = () => preferences.currency === 'auto' ? quoteCurrency(city?.countryCode) : preferences.currency;
+    const quote = () => preferences.currency === 'auto' ? quoteCurrency(city?.countryCode ?? estimatedCountry ?? undefined) : preferences.currency;
     function localDetail(card) {
         const locale = getLocale(), copy = glanceCopy(), reading = card.kind === 'forecast' && city ? localReading(card, city, Date.now(), locale) : null;
         const range = forecastPresentation(card, locale);
@@ -81,7 +83,7 @@ export function setupGlance() {
                 body.append(node('p', copy.fxBoundary, 'privacy-note'), link(copy.openEcb, FX_HOME), link(copy.ecbXml, FX_SOURCE));
             }
             else
-                body.append(node('p', q === null ? (city ? copy.fxUnsupported : copy.fxChooseCity) : copy.fxUnavailable));
+                body.append(node('p', q === null ? ((city || estimatedCountry) ? copy.fxUnsupported : copy.fxChooseCity) : copy.fxUnavailable));
         }
         if (opened === 'notice') {
             title.textContent = copy.localHeadsUp;
@@ -102,8 +104,8 @@ export function setupGlance() {
         get('glance-title').textContent = translate('navToday');
         get('glance-city-label').textContent = city?.name ?? translate('chooseCity');
         get('glance-city').setAttribute('aria-label', city ? translate('changeCity') + ': ' + city.name + ', ' + countryLabel(city.countryCode, city.country) : translate('chooseCity'));
-        get('glance-zone').textContent = city ? countryLabel(city.countryCode, city.country) + (estimatedCity ? ' · ' + copy.approximate : '') : '';
-        root.dataset.locationBasis = city ? (estimatedCity ? 'estimated-city' : 'selected-city') : 'unresolved';
+        get('glance-zone').textContent = city ? countryLabel(city.countryCode, city.country) + (estimatedCity ? ' · ' + copy.approximate : '') : estimatedCountry ? countryLabel(estimatedCountry) + ' · ' + copy.approximate : '';
+        root.dataset.locationBasis = city ? (estimatedCity ? 'estimated-city' : 'selected-city') : estimatedCountry ? 'estimated-country' : 'unresolved';
         calendar.dataset.timezone = zone();
         get('glance-weather').hidden = !preferences.weather;
         get('glance-forex').hidden = !preferences.forex;
@@ -121,12 +123,12 @@ export function setupGlance() {
         tile('glance-weather', city ? range ?? (localBusy ? copy.checkingForecast : copy.unavailable) : translate('chooseCity'), forecast ? copy.forecast + ' · ' + city?.name + ' · ' + forecastPeriod + ' · ' + copy.cityCentre : city ? localBusy ? copy.checkingSource : copy.refreshSource : copy.chooseForecast);
         const fx = snapshot?.forex, q = quote();
         const n = fx && q !== null && validFx(fx, now) ? fx.rates[q] : undefined;
-        tile('glance-forex', n !== undefined ? '1 EUR = ' + new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }).format(n) + '\u00a0' + q : q === null ? copy.fxNotCovered : busy ? copy.checkingSources : copy.unavailable, n !== undefined && fx ? copy.ecbReference + ' · ' + date(fx.date) : q === null ? (city ? copy.fxUnsupported : copy.fxChooseCity) : copy.notLive);
+        tile('glance-forex', n !== undefined ? '1 EUR = ' + new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }).format(n) + '\u00a0' + q : q === null ? copy.fxNotCovered : busy ? copy.checkingSources : copy.unavailable, n !== undefined && fx ? copy.ecbReference + ' · ' + date(fx.date) : q === null ? ((city || estimatedCountry) ? copy.fxUnsupported : copy.fxChooseCity) : copy.notLive);
         const notice = cards.find(c => c.kind === 'transport-notice'), headsup = get('glance-headsup');
         headsup.hidden = !notice;
         headsup.textContent = notice ? copy.localHeadsUp + ' · ' + notice.title : '';
         const weatherQuick = get('glance-weather-quick'), forexQuick = get('glance-forex-quick');
-        const weatherHidden = !preferences.weather || !forecast || !range, forexHidden = !preferences.forex || (n === undefined && !(city && q === null));
+        const weatherHidden = !preferences.weather || !forecast || !range, forexHidden = !preferences.forex || (n === undefined && !((city || estimatedCountry) && q === null));
         // Preserve keyboard position before an expired or unavailable utility leaves the toolbar.
         if (document.activeElement === weatherQuick && weatherHidden || document.activeElement === forexQuick && forexHidden)
             get('glance-city').focus({ preventScroll: true });
@@ -284,6 +286,15 @@ export function setupGlance() {
     get('glance-city').addEventListener('click', () => get('choose-place').click());
     for (const [id, kind] of [['glance-weather', 'weather'], ['glance-forex', 'forex'], ['glance-weather-quick', 'weather'], ['glance-forex-quick', 'forex'], ['glance-headsup', 'notice']])
         get(id).addEventListener('click', () => openSignal(kind));
+    document.addEventListener('dlkt:country-detected', event => {
+        if (!(event instanceof CustomEvent))
+            return;
+        const country = currentCountryHint(event.detail, city);
+        if (country === null || country === estimatedCountry)
+            return;
+        estimatedCountry = country;
+        render();
+    });
     document.addEventListener('dlkt:city-selected', event => { if (event instanceof CustomEvent && object(event.detail) && validCity(event.detail.city)) {
         if (event.detail.restored === true && document.body.dataset.entryView === 'daily' && city)
             return;

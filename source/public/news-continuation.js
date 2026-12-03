@@ -1,11 +1,12 @@
-import { validNewsPage, validNewsStorySourcesPage, newsSelectionIdentity, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
+import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsSelectionIdentity, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
+import { validCity } from './local-contracts.js';
 import { currentNewsDayWindow } from './news-day.js';
 import { readingCard } from './reader.js';
 import { editorialCategory } from './editorial-categories.js';
 import { compareNewsOrderPriority, compareNewsOrderStable } from './news-order-evidence.js';
 import { selectFiniteNewsEdition } from './news-edition-order.js';
 import { storyThreadKey, romanianIncidentRecord, romanianIncidentThreadKey, printedLocalIncidentPlace } from './story-grouping.js';
-const contextKey = (context, day) => JSON.stringify([context.language, context.cityId, context.city?.countryCode ?? null, context.city?.timezone ?? 'UTC', context.filter, context.period ?? 'recent', context.sourceScope ?? 'edition', context.selection ?? 'browse', day?.date ?? null]);
+const contextKey = (context, day) => JSON.stringify([context.language, context.cityId, context.city?.countryCode ?? context.countryCode ?? null, context.city?.timezone ?? 'UTC', context.filter, context.period ?? 'recent', context.sourceScope ?? 'edition', context.selection ?? 'browse', day?.date ?? null]);
 const MAX_PAGE_BYTES = NEWS_MAX_RESPONSE_BYTES;
 async function jsonBody(response, signal) {
     if (!(response.headers.get('content-type') ?? '').toLowerCase().includes('application/json'))
@@ -403,6 +404,10 @@ export class NewsContinuation {
     /** Fresh source access is independent of a change's historical receipt and notice. */
     currentSourcesFor(key) { return this.currentSources.get(key) ?? null; }
     start(context, restart = false) {
+        if (context.countryCode !== undefined && context.countryCode !== null && !validNewsCountryCode(context.countryCode)
+            || context.city !== undefined && (!validCity(context.city) || context.city.id !== context.cityId
+                || context.countryCode !== undefined && context.countryCode !== null && context.countryCode !== context.city.countryCode))
+            return Promise.reject(Error('NEWS_CONTEXT_INVALID'));
         const day = context.period === 'today' ? currentNewsDayWindow(this.clock(), context.city?.timezone ?? 'UTC', this.dayWindow) : null;
         const rollover = this.dayWindow !== null && day !== null && this.dayWindow.date !== day.date;
         const key = contextKey(context, day), same = this.key === key && this.context !== null;
@@ -571,6 +576,8 @@ export class NewsContinuation {
                         query.set('selection', 'nf');
                     if (context.cityId !== null)
                         query.set('city', context.cityId);
+                    if (context.countryCode !== undefined && context.countryCode !== null)
+                        query.set('country', context.countryCode);
                     if (cursor !== null)
                         query.set('cursor', cursor);
                     const fetcher = this.fetcher;
@@ -606,7 +613,7 @@ export class NewsContinuation {
                         this.manualContinuation = true;
                         return;
                     }
-                    if (!validNewsPage(value, this.clock(), context.city) || value.language !== context.language || value.cityId !== context.cityId || value.countryCode !== (context.city?.countryCode ?? null) || value.filter !== context.filter || value.period !== (context.period ?? 'recent') || (value.sourceScope ?? 'edition') !== (context.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (context.selection ?? 'browse'))
+                    if (!validNewsPage(value, this.clock(), context.city) || value.language !== context.language || value.cityId !== context.cityId || value.countryCode !== (context.city?.countryCode ?? context.countryCode ?? null) || value.filter !== context.filter || value.period !== (context.period ?? 'recent') || (value.sourceScope ?? 'edition') !== (context.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (context.selection ?? 'browse'))
                         throw Error('NEWS_PAGE_INVALID');
                     if (this.dayWindow !== null && (value.day?.date !== this.dayWindow.date || value.day.timeZone !== this.dayWindow.timeZone || this.dayChanged(this.clock())))
                         throw Error('NEWS_PAGE_INVALID');

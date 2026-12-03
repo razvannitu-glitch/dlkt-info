@@ -1,6 +1,6 @@
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import {localeFromPreference,type Locale} from '../i18n/locale.js';
-import {findCity} from '../local/cities.js';
+import {findCity,listCountries} from '../local/cities.js';
 import {newsCard} from '../local/service.js';
 import {newsFeed,NEWS_WINDOW_MS,validLocalNewsArticle} from '../local/news-policy.js';
 import {ICEO_SOURCES} from './registry.js';
@@ -14,12 +14,12 @@ import type {NewsStreamFilter} from './news-stream.js';
 import {NEWS_ORDER_VERSION,NEWS_CORPUS_MAX_AGE_MS,type NewsCorpusEpoch} from './news-corpus.js';
 import {createNewsCorpusStore,type NewsCorpusStore} from './news-corpus-store.js';
 import {groupNewsStories,type NewsStoryGroup} from './news-story.js';
-import {NEWS_PAGE_VERSION,NEWS_STORY_SOURCES_VERSION,NEWS_SERVER_PAGE_SIZE,NEWS_SOURCE_PAGE_SIZE,NEWS_STORY_PREVIEW_SIZE,NEWS_MAX_RESPONSE_BYTES,validNewsCityId,validNewsEpochId,validNewsStreamFilter,validNewsPage,validNewsStorySourcesPage,validNewsSourceScope,validNewsSelection,newsSelectionIdentity,
+import {NEWS_PAGE_VERSION,NEWS_STORY_SOURCES_VERSION,NEWS_SERVER_PAGE_SIZE,NEWS_SOURCE_PAGE_SIZE,NEWS_STORY_PREVIEW_SIZE,NEWS_MAX_RESPONSE_BYTES,validNewsCityId,validNewsCountryCode,validNewsEpochId,validNewsStreamFilter,validNewsPage,validNewsStorySourcesPage,validNewsSourceScope,validNewsSelection,newsSelectionIdentity,
  type NewsSourceScope,type NewsPage,type NewsPageOriginal,type NewsPageItem,type NewsStorySource,type NewsStorySourcesPage,type NewsCountryCoverage,type NewsPageErrorCode} from './news-page-contracts.js';
 import type {PersistenceFetch} from '../persistence/contracts.js';
 import {newsDayWindow,newsPublishedInDay,validNewsDayWindow,validNewsPeriod,type NewsPeriod,type NewsDayWindow} from './news-day.js';
 
-export interface NewsPageRequest {readonly language:Locale;readonly cityId:string|null;readonly filter:NewsStreamFilter;readonly cursor:string|null;readonly period?:NewsPeriod;readonly sourceScope?:NewsSourceScope;readonly selection?:'nf'|'browse'}
+export interface NewsPageRequest {readonly language:Locale;readonly cityId:string|null;readonly countryCode?:string|null;readonly filter:NewsStreamFilter;readonly cursor:string|null;readonly period?:NewsPeriod;readonly sourceScope?:NewsSourceScope;readonly selection?:'nf'|'browse'}
 export interface NewsPageReader {read(query:NewsPageRequest):Promise<NewsPage>;readSources(cursor:string):Promise<NewsStorySourcesPage>}
 export class NewsPageError extends Error {constructor(readonly code:NewsPageErrorCode){super(code);this.name='NewsPageError';}}
 const NEWS_CURSOR_VERSION='news-cursor-7' as const;
@@ -31,20 +31,27 @@ const TOKEN=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/u;
 const WRITER=/^[A-Za-z0-9_-]{43,128}$/u;
 const HASH=/^[a-f0-9]{64}$/u;
 const stamp=(value:unknown):value is string=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
+// Additive country-only context: existing city and unlocated cursors keep their exact order.
+let countryCodes:ReadonlySet<string>|null=null;
+function knownCountry(value:unknown):value is string {
+ if(!validNewsCountryCode(value))return false;
+ countryCodes??=new Set(listCountries().map(country=>country.code));
+ return countryCodes.has(value);
+}
 function validRequest(value:unknown):value is NewsPageRequest {
  return object(value)&&['language','cityId','filter','cursor'].every(key=>Object.hasOwn(value,key))
-  &&Object.keys(value).every(key=>['language','cityId','filter','cursor','period','sourceScope','selection'].includes(key))&&(value.period===undefined||validNewsPeriod(value.period))&&(value.sourceScope===undefined||validNewsSourceScope(value.sourceScope))&&localeFromPreference(value.language)!==null
-  &&(value.cityId===null||validNewsCityId(value.cityId))&&validNewsStreamFilter(value.filter)
+  &&Object.keys(value).every(key=>['language','cityId','countryCode','filter','cursor','period','sourceScope','selection'].includes(key))&&(value.period===undefined||validNewsPeriod(value.period))&&(value.sourceScope===undefined||validNewsSourceScope(value.sourceScope))&&localeFromPreference(value.language)!==null
+  &&(value.cityId===null||validNewsCityId(value.cityId))&&(value.countryCode===undefined||value.countryCode===null||knownCountry(value.countryCode))&&validNewsStreamFilter(value.filter)
   &&(value.selection===undefined||validNewsSelection(value.selection))&&(value.selection!=='nf'||value.filter==='all')
   &&(value.cursor===null||typeof value.cursor==='string'&&value.cursor.length<=2048&&TOKEN.test(value.cursor));
 }
 export function parseNewsPageRequest(input:string|URL):NewsPageRequest {
  let url:URL;try{url=new URL(input instanceof URL?input.href:input,'https://www.dlkt.info');}catch{throw new NewsPageError('NEWS_PAGE_QUERY_INVALID');}
- const keys=['lang','category','city','cursor','period','sourceScope','selection'],entries=[...url.searchParams];
+ const keys=['lang','category','city','country','cursor','period','sourceScope','selection'],entries=[...url.searchParams];
  if(url.href.length>4096||url.hash||entries.some(([key])=>!keys.includes(key))||keys.some(key=>url.searchParams.getAll(key).length>1)
   ||url.searchParams.getAll('lang').length!==1)throw new NewsPageError('NEWS_PAGE_QUERY_INVALID');
  const value={language:url.searchParams.get('lang'),cityId:url.searchParams.get('city'),filter:url.searchParams.get('category')??'all',cursor:url.searchParams.get('cursor'),
-  ...(url.searchParams.has('period')?{period:url.searchParams.get('period')}: {}),...(url.searchParams.has('sourceScope')?{sourceScope:url.searchParams.get('sourceScope')}: {}),...(url.searchParams.has('selection')?{selection:url.searchParams.get('selection')}: {})};
+  ...(url.searchParams.has('country')?{countryCode:url.searchParams.get('country')}: {}),...(url.searchParams.has('period')?{period:url.searchParams.get('period')}: {}),...(url.searchParams.has('sourceScope')?{sourceScope:url.searchParams.get('sourceScope')}: {}),...(url.searchParams.has('selection')?{selection:url.searchParams.get('selection')}: {})};
  if(!validRequest(value))throw new NewsPageError('NEWS_PAGE_QUERY_INVALID');
  return value;
 }
@@ -66,7 +73,7 @@ function validCursor(value:unknown):value is Cursor {
   &&value.version===NEWS_CURSOR_VERSION&&value.orderVersion===NEWS_COUNTRY_ORDER_VERSION&&validNewsEpochId(value.epoch)
   &&typeof value.revision==='number'&&Number.isSafeInteger(value.revision)&&value.revision>0&&typeof value.digest==='string'&&HASH.test(value.digest)
   &&localeFromPreference(value.language)!==null&&(value.cityId===null||validNewsCityId(value.cityId))&&validNewsStreamFilter(value.filter)
-  &&(value.countryCode===null||typeof value.countryCode==='string'&&/^[A-Z]{2}$/u.test(value.countryCode))&&(value.cityId===null)===(value.countryCode===null)
+  &&(value.countryCode===null||knownCountry(value.countryCode))&&(value.cityId===null||value.countryCode!==null)
   &&typeof value.after==='number'&&Number.isSafeInteger(value.after)&&value.after>=1&&value.after<5000
   &&(value.kind==='page'?value.storyKey===null&&value.after>=NEWS_SERVER_PAGE_SIZE&&value.after%NEWS_SERVER_PAGE_SIZE===0
    :value.kind==='sources'&&typeof value.storyKey==='string'&&/^story:[a-f0-9]{64}$/u.test(value.storyKey))
@@ -194,8 +201,8 @@ export class NewsPageService implements NewsPageReader {
  async read(query:NewsPageRequest):Promise<NewsPage> {
   if(!validRequest(query))throw new NewsPageError('NEWS_PAGE_QUERY_INVALID');
   const city=query.cityId===null?undefined:findCity(query.cityId)??undefined;
-  if(query.cityId!==null&&!city)throw new NewsPageError('NEWS_PAGE_QUERY_INVALID');
-  const countryCode=city?.countryCode??null,timeZone=city?.timezone??'UTC',period=query.period??'recent',sourceScope=query.sourceScope??'edition',selection=query.selection??'browse',cursor=query.cursor===null?null:this.decode(query.cursor,'page'),now=this.clock();
+  if(query.cityId!==null&&!city||city&&query.countryCode!==undefined&&query.countryCode!==null&&query.countryCode!==city.countryCode)throw new NewsPageError('NEWS_PAGE_QUERY_INVALID');
+  const countryCode=city?.countryCode??query.countryCode??null,timeZone=city?.timezone??'UTC',period=query.period??'recent',sourceScope=query.sourceScope??'edition',selection=query.selection??'browse',cursor=query.cursor===null?null:this.decode(query.cursor,'page'),now=this.clock();
   if(cursor&&(cursor.language!==query.language||cursor.cityId!==query.cityId||cursor.countryCode!==countryCode||cursor.filter!==query.filter||cursor.period!==period||cursor.sourceScope!==sourceScope||cursor.selection!==selection
    ||cursor.period==='today'&&!validNewsDayWindow(cursor.day,Date.parse(cursor.startedAt),timeZone)))throw new NewsPageError('NEWS_CONTEXT_MISMATCH');
   if(cursor&&Date.parse(cursor.expiresAt)<=now)throw new NewsPageError('NEWS_EDITION_EXPIRED');
@@ -239,14 +246,14 @@ export class NewsPageService implements NewsPageReader {
  }
  async readSources(token:string):Promise<NewsStorySourcesPage> {
   const cursor=this.decode(token,'sources'),city=cursor.cityId===null?undefined:findCity(cursor.cityId)??undefined;
-  if(cursor.cityId!==null&&!city||cursor.countryCode!==(city?.countryCode??null))throw new NewsPageError('NEWS_CONTEXT_MISMATCH');
+  if(cursor.cityId!==null&&!city||city!==undefined&&cursor.countryCode!==city.countryCode)throw new NewsPageError('NEWS_CONTEXT_MISMATCH');
   if(cursor.period==='today'&&!validNewsDayWindow(cursor.day,Date.parse(cursor.startedAt),city?.timezone??'UTC'))throw new NewsPageError('NEWS_CONTEXT_MISMATCH');
   if(Date.parse(cursor.expiresAt)<=this.clock())throw new NewsPageError('NEWS_EDITION_EXPIRED');
   let epoch:NewsCorpusEpoch|null;
   try{epoch=await this.store.read(cursor.epoch);}catch{throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');}
   if(!epoch||epoch.epoch!==cursor.epoch||epoch.revision!==cursor.revision||epoch.digest!==cursor.digest)throw new NewsPageError('NEWS_EDITION_EXPIRED');
   if(Date.parse(cursor.startedAt)<Date.parse(epoch.generatedAt)-5000||Date.parse(cursor.startedAt)>this.clock()+5000)throw new NewsPageError('NEWS_CURSOR_INVALID');
-  const query:NewsPageRequest={language:cursor.language,cityId:cursor.cityId,filter:cursor.filter,cursor:null,period:cursor.period,sourceScope:cursor.sourceScope,selection:cursor.selection};
+  const query:NewsPageRequest={language:cursor.language,cityId:cursor.cityId,countryCode:cursor.countryCode,filter:cursor.filter,cursor:null,period:cursor.period,sourceScope:cursor.sourceScope,selection:cursor.selection};
   const committed=epoch,edition=this.ordered(committed,query,cursor.startedAt,cursor.countryCode,city?.timezone??'UTC');
   if(cursor.expiresAt!==edition.expiresAt||Date.parse(edition.expiresAt)<=this.clock())throw new NewsPageError('NEWS_EDITION_EXPIRED');
   const group=edition.items.find(item=>item.storyKey===cursor.storyKey);

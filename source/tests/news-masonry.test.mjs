@@ -150,7 +150,7 @@ test('manual continuation awaits its page and focuses after final placement whil
  let nodes=[old],state={loading:false,error:null,canContinue:true,limitReached:false,manualContinuation:false,activeReceivedCount:1,retainedCount:0,page:{nextCursor:'next'},items:[old]};
  let placements=newsMasonryPositions(nodes.map(node=>node.height),2),language='en';
  const announcement={textContent:''};
- const context={document:{visibilityState:'visible',body:{dataset:{entryView:'start'}}},innerHeight:700,newsSourceScope:'all',newsFilter:'all',newsPeriod:'today',newsInteractionRevision:0,contextualCity:{id:'683506'},
+ const context={document:{visibilityState:'visible',body:{dataset:{entryView:'start'}}},innerHeight:700,newsSourceScope:'all',newsFilter:'all',newsPeriod:'today',newsInteractionRevision:0,contextualCity:{id:'683506'},contextualCountry:null,
   newsContinuation:{view:()=>state,next(recoverExpired){
    assert.equal(recoverExpired,true);requests++;state={...state,loading:true};return new Promise(resolve=>{finishNext=items=>{state={...state,loading:false,activeReceivedCount:items.length,items};resolve();};});
   }},

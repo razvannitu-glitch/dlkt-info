@@ -22,14 +22,14 @@ for(const [source,target] of [['account/contracts','account-contracts'],['accoun
  if(source==='account/browser')compiled=compiled.replaceAll("'./contracts.js'","'./account-contracts.js'").replaceAll("'../daily/contracts.js'","'./daily-contracts.js'").replaceAll("'../wallet/contracts.js'","'./wallet-contracts.js'");
  writeFileSync(`public/${target}.js`,compiled);
 }
-const main=readFileSync('public/iceo.js','utf8').replaceAll("'../edition/browser.js'","'./edition-browser.js'").replaceAll("'../local/contracts.js'","'./local-contracts.js'").replaceAll("'../local/card-node.js'","'./local-card-node.js'").replaceAll("'../local/presentation.js'","'./local-presentation.js'").replaceAll("'../explore/browser.js'","'./explore-browser.js'");writeFileSync('public/iceo.js',main);
+const main=readFileSync('public/iceo.js','utf8').replaceAll("'../local/startup.js'","'./local-startup.js'").replaceAll("'../edition/browser.js'","'./edition-browser.js'").replaceAll("'../local/contracts.js'","'./local-contracts.js'").replaceAll("'../local/card-node.js'","'./local-card-node.js'").replaceAll("'../local/presentation.js'","'./local-presentation.js'").replaceAll("'../explore/browser.js'","'./explore-browser.js'");writeFileSync('public/iceo.js',main);
 for(const name of ['state','selection','geography','browser']){
  const compiled=readFileSync(`.build/src/explore/${name}.js`,'utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'')
   .replaceAll('../iceo/','./').replaceAll("'../local/contracts.js'","'./local-contracts.js'")
   .replaceAll("'./state.js'","'./explore-state.js'").replaceAll("'./selection.js'","'./explore-selection.js'").replaceAll("'./geography.js'","'./explore-geography.js'");
  writeFileSync(`public/explore-${name}.js`,compiled);
 }
-for(const name of ['home-local','personal-relevance','news-reading-state','news-page-contracts']){
+for(const name of ['home-local','personal-relevance','news-reading-state','news-page-contracts','news-continuation']){
  const localImports=readFileSync(`public/${name}.js`,'utf8').replaceAll("'../local/contracts.js'","'./local-contracts.js'").replaceAll("'../local/news-policy.js'","'./local-news-policy.js'").replaceAll("'../local/photo-reference.js'","'./local-photo-reference.js'");writeFileSync(`public/${name}.js`,localImports);
 }
 
@@ -63,7 +63,7 @@ for(const name of ['iceo','daily-browser','entry-browser','follow-browser']){
 
 for(const name of ['contracts','presentation','preferences','ticker','weather-motion','browser']){
  let compiled=readFileSync(`.build/src/glance/${name}.js`,'utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'');
- compiled=compiled.replaceAll("'./contracts.js'","'./glance-contracts.js'").replaceAll("'./presentation.js'","'./glance-presentation.js'").replaceAll("'./preferences.js'","'./glance-preferences.js'").replaceAll("'./ticker.js'","'./glance-ticker.js'").replaceAll("'./weather-motion.js'","'./glance-weather-motion.js'").replaceAll("'../local/contracts.js'","'./local-contracts.js'").replaceAll("'../local/presentation.js'","'./local-presentation.js'").replaceAll("'../local/reading-paragraph.js'","'./local-reading-paragraph.js'").replaceAll("'../i18n/browser.js'","'./i18n-browser.js'").replaceAll('../iceo/','./');
+ compiled=compiled.replaceAll("'../local/startup.js'","'./local-startup.js'").replaceAll("'./contracts.js'","'./glance-contracts.js'").replaceAll("'./presentation.js'","'./glance-presentation.js'").replaceAll("'./preferences.js'","'./glance-preferences.js'").replaceAll("'./ticker.js'","'./glance-ticker.js'").replaceAll("'./weather-motion.js'","'./glance-weather-motion.js'").replaceAll("'../local/contracts.js'","'./local-contracts.js'").replaceAll("'../local/presentation.js'","'./local-presentation.js'").replaceAll("'../local/reading-paragraph.js'","'./local-reading-paragraph.js'").replaceAll("'../i18n/browser.js'","'./i18n-browser.js'").replaceAll('../iceo/','./');
  writeFileSync(`public/glance-${name}.js`,compiled);
 }
 
