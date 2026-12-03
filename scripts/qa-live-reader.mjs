@@ -74,7 +74,9 @@ function browserProbe() {
   const get=id=>document.getElementById(id);
   const visible=n=>Boolean(n)&&!n.hidden&&getComputedStyle(n).display!=='none'
     &&n.getBoundingClientRect().width>0;
-  const cards=[...document.querySelectorAll('#discovery-cards article')];
+  const cards=[...document.querySelectorAll('#discovery-cards article')],root=get('discovery-cards');
+  const stream=cards.filter(node=>node.hasAttribute('data-news-stream-key')&&!node.hasAttribute('data-knowledge-id'));
+  const more=get('home-more-button');
   const anchors=cards.flatMap(node=>[...node.querySelectorAll('a.source-link[href]')]);
   const sourceLinks=anchors.filter(anchor=>{
     try {
@@ -95,6 +97,14 @@ function browserProbe() {
     innerWidth,
     cards:cards.length,
     sourceLinks:sourceLinks.length,
+    locale:document.documentElement.lang,selection:root?.dataset.newsSelection,filter:get('home-news-category')?.value,
+    sourceScope:root?.dataset.sourceScope,period:get('home-news-period')?.value,scroll:scrollY,
+    more:Boolean(more),restart:Boolean(document.querySelector('[data-news-restart]')),
+    owned:document.querySelectorAll('#discovery-cards article[data-knowledge-id],#home-local-extras>article[data-knowledge-id]').length,
+    stream:stream.map(node=>({key:node.dataset.newsStreamKey,id:node.dataset.cardId??node.dataset.homeLocalId??node.dataset.localId,domStory:node.dataset.storyKey??node.dataset.newsStreamKey,
+      category:node.dataset.newsCategory,title:node.querySelector('h3')?.textContent,
+      dates:[...node.querySelectorAll('time')].map(time=>time.dateTime),
+      urls:[...new Set([...node.querySelectorAll('a.source-link[href],a.news-story-source-link[href]')].filter(link=>!link.closest('[data-news-updates]')).map(link=>link.href))]})),
     editionState:get('discovery-cards')?.dataset.editionState??null,
     busy:get('discovery-cards')?.getAttribute('aria-busy')??null,
     loadingState:get('discovery')?.dataset.loading??null,
@@ -114,7 +124,254 @@ async function waitForEdition(call){
   return last;
 }
 
-/** One anonymous read of the delivered finite edition; never follows article/source URLs. */
+/** Real CDP reader input; observes intent and proximity without calling application pagination. */
+async function scrollDefaultSentinel(call,view,hasRequest){
+ const read=()=>evaluate(call,'window.__dlktDefaultScrollTrace.read()');
+ const before=await evaluate(call,`(()=>{
+  const sentinel=document.querySelector('#home-more-button');if(!sentinel)throw Error('DLKT_DEFAULT_SENTINEL_MISSING');
+  if(window.__dlktDefaultScrollTrace)throw Error('DLKT_DEFAULT_SCROLL_TRACE_ACTIVE');
+  let trusted=0,wheel=0,touch=0,positiveScrolls=0,highest=scrollY,lastTop=scrollY,reset=false,near=false;
+  const observe=event=>{
+   if(event.isTrusted&&event.type==='wheel'){trusted++;wheel++;}
+   if(event.isTrusted&&event.type==='touchmove'){trusted++;touch++;}
+   if(event.type==='scroll'){
+    if(scrollY>lastTop+1)positiveScrolls++;
+    highest=Math.max(highest,scrollY);if(trusted>0&&highest>10&&scrollY<1)reset=true;lastTop=scrollY;
+   }
+  };
+  for(const name of ['wheel','touchmove','scroll'])window.addEventListener(name,observe,{capture:true,passive:true});
+  const observer=new IntersectionObserver(entries=>{
+   if(entries.some(entry=>entry.target===sentinel&&entry.isIntersecting))near=true;
+  },{rootMargin:'600px 0px'});
+  observer.observe(sentinel);
+  const state=()=>({scroll:scrollY,width:innerWidth,height:innerHeight,maxScroll:document.documentElement.scrollHeight-innerHeight,
+   sentinelTop:sentinel.isConnected?sentinel.getBoundingClientRect().top:null,visible:document.visibilityState==='visible',
+   trusted,wheel,touch,positiveScrolls,highest,reset,near});
+  window.__dlktDefaultScrollTrace={read:state,finish(){
+   observer.disconnect();for(const name of ['wheel','touchmove','scroll'])window.removeEventListener(name,observe,true);
+   const result=state();delete window.__dlktDefaultScrollTrace;return result;
+  }};
+  return state();
+ })()`);
+ const strokes=[];let trace=null;
+ try{
+  assert.equal(before.visible,true,'the scrolling reader is actually visible');
+  assert.equal(await hasRequest(),false,'the expected continuation starts only after the observed reader input');
+  assert.ok(before.sentinelTop!==null);
+  const stride=Math.floor(before.height*.45),distance=Math.max(0,before.sentinelTop-before.height-500);
+  const limit=Math.ceil((distance+before.height)/stride)+3,deadline=Date.now()+60_000;
+  assert.ok(stride>32&&limit<=128,'the physical reading journey has a finite gesture budget');
+  await evaluate(call,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  for(let stroke=0;stroke<limit;stroke++){
+   if(await hasRequest())break;
+   assert.ok(Date.now()<deadline,'the physical reading journey stays within its time budget');
+   const start=await read(),x=Math.round(start.width/2),y=Math.round(start.height*.75);
+   assert.equal(start.reset,false,'a page-top reset cannot be compensated by more scrolling');
+   assert.ok(x>=24&&x<start.width-24&&y-stride>=24&&y<start.height-24,'every input path stays inside the viewport');
+   if(view.mobile){
+    let touching=false;
+    try{
+     await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0}]});touching=true;
+     for(let frame=1;frame<=12;frame++){
+      await pause(16);await call('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y-stride*frame/12,id:0}]});
+     }
+     await pause(200);
+    }finally{if(touching)await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}
+   }else{
+    await call('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:stride});
+   }
+   let end=null;
+   for(let attempt=0;attempt<20;attempt++){
+    end=await read();if(end.scroll>start.scroll+1)break;await pause(50);
+   }
+   strokes.push({requested:stride,before:start.scroll,after:end?.scroll});
+   assert.ok(end&&end.scroll>start.scroll+1,'every trusted gesture must advance the document: '+JSON.stringify(strokes.slice(-6)));
+   assert.equal(end.reset,false,'trusted reading must not be reset to the page top');
+   await pause(50);
+  }
+  for(let attempt=0;attempt<40&&!await hasRequest();attempt++)await pause(50);
+  assert.equal(await hasRequest(),true,'trusted scrolling near the sentinel starts the actual continuation request');
+  let settledTop=null,stable=0;
+  for(let attempt=0;attempt<40;attempt++){
+   const current=await read();assert.equal(current.reset,false,'natural scroll settling cannot conceal a page-top reset');
+   if(current.scroll===settledTop)stable++;else{settledTop=current.scroll;stable=1;}
+   if(stable===3)break;await pause(50);
+  }
+  assert.equal(stable,3,'native scrolling settles naturally before the visible reading anchor is measured');
+ }finally{
+  trace=await evaluate(call,'window.__dlktDefaultScrollTrace?.finish()??null');
+ }
+ assert.ok(trace&&trace.trusted>0&&trace.positiveScrolls>0&&trace.scroll>before.scroll+1,'actual trusted input produced positive reader scrolling');
+ assert.equal(trace.near,true,'the actual continuation sentinel entered the observer margin');
+ assert.equal(trace.reset,false);
+ if(view.mobile)assert.ok(trace.touch>0);else assert.ok(trace.wheel>0);
+ return {input:view.mobile?'touch':'wheel',gestures:strokes.length,first:strokes[0],last:strokes.at(-1),
+  before:before.scroll,after:trace.scroll,trustedInputs:trace.trusted,positiveScrollEvents:trace.positiveScrolls,sentinelNear:true,reset:false};
+}
+
+/** Observe only requests the normal homepage makes; never request a publisher or add a browse API fetch. */
+function observeBrowseTraffic(ws,call,contract,validCity){
+ let batch=0,overBudget=false;const entries=[],byId=new Map(),pending=new Set(),cities=new Map();
+ const listener=event=>{
+  let payload;try{payload=JSON.parse(String(event.data));}catch{return;}
+  const params=payload.params??{};
+  if(payload.method==='Network.requestWillBeSent'){
+   let url;try{url=new URL(params.request?.url);}catch{return;}
+   if(url.origin!==ORIGIN||!['/api/news-page','/api/places'].includes(url.pathname))return;
+   const kind=url.pathname==='/api/news-page'?'news':'places';
+   if(entries.filter(entry=>entry.kind===kind).length>=(kind==='news'?48:16)){overBudget=true;return;}
+   const entry={batch,id:params.requestId,kind,query:Object.fromEntries(url.searchParams),status:null,canceled:false,page:null,error:null};
+   entries.push(entry);byId.set(params.requestId,entry);return;
+  }
+  const entry=byId.get(params.requestId);if(!entry)return;
+  if(payload.method==='Network.responseReceived'){entry.status=params.response?.status??null;entry.mime=params.response?.mimeType??null;}
+  if(payload.method==='Network.loadingFailed'){entry.canceled=Boolean(params.canceled);entry.error=entry.canceled?'canceled':'LIVE_BROWSE_TRANSPORT_FAILED';}
+  if(payload.method!=='Network.loadingFinished'||entry.status!==200)return;
+  const job=(async()=>{
+   try{
+    assert.equal(entry.mime,'application/json','LIVE_BROWSE_CONTENT_TYPE');
+    const limit=entry.kind==='places'?16_384:contract.NEWS_MAX_RESPONSE_BYTES;
+    assert.ok(params.encodedDataLength<=limit+65_536,'LIVE_BROWSE_TRANSFER_LIMIT');
+    const body=await call('Network.getResponseBody',{requestId:entry.id});
+    assert.equal(typeof body.body,'string','LIVE_BROWSE_RESPONSE_MISSING');
+    const bytes=Buffer.from(body.body,body.base64Encoded?'base64':'utf8');
+    assert.ok(bytes.byteLength<=limit,'LIVE_BROWSE_RESPONSE_LIMIT');
+    const page=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    if(entry.kind==='places'){
+     assert.ok(page!==null&&typeof page==='object','LIVE_BROWSE_PLACES_INVALID');
+     const observed=Array.isArray(page.cities)?page.cities:page.city===null?[]:[page.city];
+     assert.ok(observed.length<=16,'LIVE_BROWSE_CITY_BUDGET');
+     for(const city of observed){
+      assert.ok(validCity(city),'LIVE_BROWSE_CITY_INVALID');
+      if(Object.hasOwn(page,'city'))assert.equal(city.countryCode,page.countryCode,'LIVE_BROWSE_CITY_COUNTRY');
+      assert.ok(cities.has(city.id)||cities.size<16,'LIVE_BROWSE_CITY_BUDGET');
+      const existing=cities.get(city.id);if(existing)assert.equal(existing.countryCode,city.countryCode,'LIVE_BROWSE_CITY_CHANGED');
+      cities.set(city.id,city);
+     }
+     entry.observedCities=observed.map(city=>city.id);return;
+    }
+    let city;
+    if(page.cityId!==null){
+     const deadline=Date.now()+4000;
+     while(!cities.has(page.cityId)&&Date.now()<deadline)await pause(25);
+     city=cities.get(page.cityId);
+     assert.ok(city&&city.id===page.cityId&&city.countryCode===page.countryCode,'LIVE_BROWSE_CITY_NOT_OBSERVED');
+    }
+    const original=JSON.stringify(page);
+    assert.ok(contract.validNewsPage(page,Date.now(),city),'LIVE_BROWSE_PAGE_INVALID');
+    assert.equal(page.selection??'browse','browse','LIVE_BROWSE_WRONG_SELECTION');
+    const items=page.items.map(item=>{
+     const identity=contract.newsSelectionIdentity(item,item.story?.key??item.key);assert.ok(identity,'LIVE_BROWSE_IDENTITY_MISSING');
+     return {key:item.key,id:item.card.id,apiStory:identity.story,
+      domStory:item.story?.key??(item.kind==='global'?'article:'+item.card.identity:item.key),category:item.category??'other',
+      urls:[...new Set([item.card,...(item.story?.related??[]).map(source=>source.card)].map(card=>card.sourceUrl))]};
+    });
+    assert.equal(JSON.stringify(page),original,'LIVE_BROWSE_ORIGINAL_MUTATION');
+    entry.page={selection:page.selection??'browse',epoch:page.epoch,revision:page.revision,startedAt:page.startedAt,expiresAt:page.expiresAt,
+     context:{language:page.language,cityId:page.cityId,countryCode:page.countryCode,filter:page.filter,sourceScope:page.sourceScope,period:page.period,day:page.day},
+     total:page.filteredTotal,articleTotal:page.articleTotal,nextCursor:page.nextCursor,items,responseBytes:bytes.byteLength};
+   }catch(error){entry.error=String(error?.message??'LIVE_BROWSE_RESPONSE_INVALID').split('\n')[0].slice(0,200);}
+  })();
+  pending.add(job);void job.finally(()=>pending.delete(job));
+ };
+ ws.addEventListener('message',listener);
+ return {
+  next(){return ++batch;},
+  entries(value){return entries.filter(entry=>entry.batch===value&&entry.kind==='news');},
+  cityEvidence(value){return entries.filter(entry=>entry.batch===value&&entry.kind==='places').map(entry=>({status:entry.status,canceled:entry.canceled,cityIds:entry.observedCities??[],error:entry.error}));},
+  exceeded(){return overBudget;},
+  async settle(){const deadline=Date.now()+4000;while(pending.size>0&&Date.now()<deadline)await pause(50);},
+  close(){ws.removeEventListener('message',listener);},
+ };
+}
+
+async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destination){
+ const observations=[],doScroll=[390,1440].includes(view.width);
+ const check=(condition,code)=>{if(!condition)throw Error(code);};
+ const assertState=(state,known)=>{
+  check(state.selection==='browse'&&state.filter==='all'&&state.sourceScope==='all'&&state.period==='recent','LIVE_DEFAULT_CONTEXT');
+  check(state.owned===0,'LIVE_DEFAULT_KNOWLEDGE_FILLER');
+  check(state.stream.length===state.cards&&state.stream.length>0,'LIVE_DEFAULT_ARTICLE_COUNT');
+  check(state.scrollWidth<=view.width+2,'LIVE_DEFAULT_SCROLL_OVERFLOW');
+  const originals=[],apiStories=[];
+  for(const field of ['key','id','domStory'])check(new Set(state.stream.map(item=>item[field])).size===state.stream.length,'LIVE_DEFAULT_REPEATED_'+field.toUpperCase());
+  for(const card of state.stream){
+   const item=known.find(value=>value.key===card.key);check(Boolean(item),'LIVE_DEFAULT_UNKNOWN_STORY');
+   check(item.id===card.id&&item.domStory===card.domStory&&item.category===card.category,'LIVE_DEFAULT_IDENTITY');
+   apiStories.push(item.apiStory);
+   check(JSON.stringify([...item.urls].sort())===JSON.stringify([...card.urls].sort()),'LIVE_DEFAULT_ORIGINAL_LINKS');
+   originals.push(...card.urls);
+  }
+  check(new Set(apiStories).size===apiStories.length,'LIVE_DEFAULT_REPEATED_API_STORY');
+  check(new Set(originals).size===originals.length,'LIVE_DEFAULT_REPEATED_ORIGINAL');
+ };
+ try{
+  const initialDeadline=Date.now()+MAX_WAIT_MS;let first=null,stable=0,previous=null;
+  while(Date.now()<initialDeadline){
+   await traffic.settle();initial=await evaluate(call,PROBE);
+   const latest=traffic.entries(batch).filter(entry=>!entry.canceled).at(-1);
+   first=latest?.page&&JSON.stringify(latest.page.items.map(item=>item.key))===JSON.stringify(initial.stream.map(item=>item.key))?latest:null;
+   const fingerprint=first?JSON.stringify({context:first.page.context,keys:initial.stream.map(item=>item.key)}):null;
+   if(first&&initial.busy==='false'&&fingerprint===previous){if(++stable===2)break;}else stable=0;
+   previous=fingerprint;await pause(100);
+  }
+  check(Boolean(first)&&stable===2,'LIVE_DEFAULT_FIRST_PAGE_NOT_OBSERVED');
+  let page=first.page,prior=initial,known=[...page.items];
+  const initialContext={...page.context},initialEdition={epoch:page.epoch,revision:page.revision,startedAt:page.startedAt,expiresAt:page.expiresAt};
+  check(page.context.language===initial.locale,'LIVE_DEFAULT_LANGUAGE');
+  assertState(initial,known);
+  observations.push({stories:initial.stream.length,items:page.items.length,responseBytes:page.responseBytes,hasNextCursor:page.nextCursor!==null,scroll:initial.scroll});
+  let follows=0;
+  while(doScroll&&page.nextCursor!==null&&follows<2){
+   const cursor=page.nextCursor,requestStart=traffic.entries(batch).length;
+   const gesture=await scrollDefaultSentinel(call,view,()=>traffic.entries(batch).slice(requestStart).some(entry=>entry.query.cursor===cursor));
+   const deadline=Date.now()+MAX_WAIT_MS;let current=null,next=null;
+   while(Date.now()<deadline){
+    current=await evaluate(call,PROBE);
+    await traffic.settle();
+    next=traffic.entries(batch).slice(requestStart).findLast(entry=>entry.query.cursor===cursor&&entry.page);
+    if(next&&current.busy==='false'&&current.stream.length>prior.stream.length)break;
+    await pause(150);
+   }
+   check(Boolean(next)&&Boolean(current)&&current.stream.length>prior.stream.length,'LIVE_DEFAULT_PAGINATION_NOT_OBSERVED');
+   check(current.scroll>100,'LIVE_DEFAULT_SCROLL_NOT_OBSERVED');
+   check(JSON.stringify(next.page.context)===JSON.stringify(initialContext),'LIVE_DEFAULT_CONTINUATION_CONTEXT');
+   check(JSON.stringify({epoch:next.page.epoch,revision:next.page.revision,startedAt:next.page.startedAt,expiresAt:next.page.expiresAt})===JSON.stringify(initialEdition),'LIVE_DEFAULT_CONTINUATION_EDITION');
+   check(JSON.stringify(current.stream.slice(0,prior.stream.length))===JSON.stringify(prior.stream),'LIVE_DEFAULT_PREFIX_CHANGED');
+   known.push(...next.page.items);check(current.stream.length===known.length,'LIVE_DEFAULT_CURSOR_ITEMS');
+   assertState(current,known);page=next.page;prior=current;follows++;
+   observations.push({stories:current.stream.length,items:page.items.length,responseBytes:page.responseBytes,hasNextCursor:page.nextCursor!==null,scroll:current.scroll,gesture});
+  }
+  await traffic.settle();
+  const requests=traffic.entries(batch);
+  check(!traffic.exceeded()&&requests.length>0&&requests.length<=12,'LIVE_DEFAULT_REQUEST_BUDGET');
+  for(const entry of requests){
+   check((entry.query.selection??'browse')==='browse'&&entry.query.category==='all'&&entry.query.period==='recent'&&entry.query.sourceScope==='all','LIVE_DEFAULT_REQUEST_CONTEXT');
+   if(!entry.canceled&&entry.error)throw Error(entry.error);
+   check(entry.canceled||entry.status===200,'LIVE_DEFAULT_HTTP_STATUS');
+  }
+  const exhausted=page.nextCursor===null;
+  if(exhausted)check(!prior.more&&prior.restart,'LIVE_DEFAULT_FALSE_TERMINAL_STATE');
+  let screenshot=null;
+  if(doScroll&&follows>0){
+   screenshot='live-continuation-'+view.width+'.png';
+   const picture=await call('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false});
+   check(typeof picture.data==='string'&&picture.data.length>=1000,'LIVE_DEFAULT_SCREENSHOT');
+   writeFileSync(join(destination,screenshot),Buffer.from(picture.data,'base64'),{mode:0o600});
+  }
+  return {status:'LIVE_DEFAULT_BROWSE_PASS',selection:'browse',filter:'all',sourceScope:'all',context:initialContext,
+   pageBudget:doScroll?3:1,pagesObserved:observations.length,requests:requests.length,observedCityResponses:traffic.cityEvidence(batch),storiesObserved:prior.stream.length,
+   paginationEvidence:follows>0?'OBSERVED_DEFAULT_SCROLL':doScroll?'NOT_OBSERVED_NO_NEXT_CURSOR':'NOT_REQUESTED_VIEWPORT_SMOKE',
+   serverExhausted:exhausted,boundedStop:doScroll&&!exhausted&&follows===2,
+   observations,originalPrefixRetained:true,originalLinksRetained:true,noKnowledge:true,screenshot,
+   limitation:exhausted?'Only the eligible delivered corpus was exhausted; this does not establish worldwide completeness.':doScroll?'Stopped after two continuations; unvisited pages and worldwide source coverage are not verified.':'This viewport checks the first default page; continuation is observed separately at390px and1440px.'};
+ }catch(error){
+  return {status:'LIVE_DEFAULT_BROWSE_BLOCKED',selection:'browse',filter:'all',observations,
+   reason:String(error?.message??'LIVE_DEFAULT_UNEXPECTED_FAILURE').split('\n')[0].slice(0,200)};
+ }
+}
+
+/** Legacy explicit NF service contract, separate from the default browse reader; never follows article/source URLs. */
 async function inspectPublicFiniteEdition(countryCode=null){
   assert.ok(countryCode===null||typeof countryCode==='string'&&/^[A-Z]{2}$/u.test(countryCode));
   const url=ORIGIN+'/api/news-page?lang=ro&category=all&period=recent&sourceScope=all&selection=nf'+(countryCode===null?'':'&country='+countryCode);
@@ -237,7 +494,7 @@ async function main(){
   const profile=mkdtempSync(join(process.env.RUNNER_TEMP??tmpdir(),'dlkt-live-browser-'));
   const destination=join(process.env.RUNNER_TEMP??profile,'dlkt-live-reader');
   mkdirSync(destination,{recursive:true});
-  let chrome=null,ws=null;
+  let chrome=null,ws=null,traffic=null;
   const results=[];
   try{
     const finiteEdition=await inspectPublicFiniteEdition();
@@ -270,12 +527,17 @@ async function main(){
       if(request&&typeof request.url==='string'&&request.url.startsWith(ORIGIN+'/api/')
         &&['POST','PUT','PATCH','DELETE'].includes(request.method))mutatingFirstPartyRequests++;
     });
-    await cdp('Network.enable');
+    const [browseContract,{validCity}]=await Promise.all([import('../source/public/news-page-contracts.js'),import('../source/public/local-contracts.js')]);
+    assert.equal(browseContract.NEWS_MAX_RESPONSE_BYTES,1_572_864);
+    traffic=observeBrowseTraffic(ws,cdp,browseContract,validCity);
+    await cdp('Network.enable');await cdp('Page.bringToFront');await cdp('Emulation.setFocusEmulationEnabled',{enabled:true});
     for(const view of VIEWPORTS){
       const failures=[];
       await cdp('Emulation.setDeviceMetricsOverride',{
         width:view.width,height:view.height,deviceScaleFactor:1,mobile:view.mobile,scale:1,
       });
+      await cdp('Emulation.setTouchEmulationEnabled',{enabled:view.mobile,maxTouchPoints:1});
+      const batch=traffic.next();
       await cdp('Page.navigate',{url:ORIGIN+'/'});
       const state=await waitForEdition(cdp);
       if(state.main!==1)failures.push('missing-main');
@@ -302,22 +564,26 @@ async function main(){
       const name='live-'+view.label+'-'+view.width+'.png';
       if(typeof image.data!=='string'||image.data.length<1000)failures.push('screenshot-missing');
       else writeFileSync(join(destination,name),Buffer.from(image.data,'base64'),{mode:0o600});
+      const defaultBrowse=await inspectDefaultBrowseReader(cdp,traffic,batch,state,view,destination);
+      if(defaultBrowse.status!=='LIVE_DEFAULT_BROWSE_PASS')failures.push('default-browse:'+defaultBrowse.reason);
       results.push({
         viewport:view.width,documentWidth:state.scrollWidth,cards:state.cards,
         sourceLinks:state.sourceLinks,editionState:state.editionState,
         loadingState:state.loadingState,menuTested:view.mobile,
-        screenshot:name,failures,
+        screenshot:name,defaultBrowse,failures,
       });
     }
     const status=results.every(item=>item.failures.length===0)&&mutatingFirstPartyRequests===0&&finiteEdition.status==='LIVE_NF_PASS'&&countryContext.status==='LIVE_COUNTRY_CONTEXT_PASS'
       ?'LIVE_READER_PASS':'LIVE_READER_BLOCKED';
     const report={
       version:'dlkt-info-live-browser-smoke-1',status,origin:ORIGIN,
-      anonymous:true,mutatingFirstPartyRequests,finiteEdition,countryContext,viewports:results,
+      anonymous:true,mutatingFirstPartyRequests,defaultReader:{selection:'browse',filter:'all',sourceScope:'all',continuationViewports:[390,1440],maxContinuationActionsPerViewport:2},
+      finiteEditionScope:'legacy-explicit-nf-service-contract',finiteEdition,countryContext,viewports:results,
       limitations:[
         'Anonymous public homepage only; no OTP, wallet, payments, precise geolocation or third-party article accuracy checked.',
         'Country probes use one real approximate connection hint for this GitHub runner and at most two cookie-free country-only edition requests. They do not establish the end user location or worldwide local source coverage.',
-        'The additional NF API probe makes exactly one cookie-free public request. It checks the complete delivered selection and its original provenance; it does not fetch original articles or independently recompute full-corpus ranking or translation accuracy.',
+        'The separate legacy NF API probe makes exactly one cookie-free public request. It checks the finite NF service and provenance; it is not evidence for the default browse reader and does not fetch original articles or recompute corpus ranking or translation accuracy.',
+        'Default browse evidence comes only from actual homepage traffic and DOM. At390px and1440px at most two scroll continuations are requested; absent cursors are reported as eligible corpus exhaustion, never as proof of unlimited or worldwide coverage.',
         'Screenshots and browser DOM checks do not replace human visual review.',
       ],
     };
@@ -325,6 +591,7 @@ async function main(){
     console.log('DLKT_LIVE_BROWSER_QA '+JSON.stringify(report));
     if(status!=='LIVE_READER_PASS')process.exitCode=1;
   }finally{
+    traffic?.close();
     try{ws?.close();}catch{}
     if(chrome&&chrome.exitCode===null){
       try{chrome.kill('SIGTERM');await pause(400);if(chrome.exitCode===null)chrome.kill('SIGKILL');}catch{}

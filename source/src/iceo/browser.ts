@@ -624,7 +624,7 @@ function retainedNewsSourcesNode(item:NewsPageItem,page:NewsPage,language:string
   details.append(summary,list,note);return details;
 }
 function renderDiscovery():void {
-  const newsSelection=newsFilter==='all'?'nf':'browse';
+  const newsSelection='browse',categoryBrowsing=newsFilter!=='all';
   clearTimeout(discoveryExpiry);stopNewsObserver();stopKnowledgeObserver();
   worldExplorer?.update();
   const interactionKey=JSON.stringify([getLocale(),newsSourceScope,newsSelection,newsFilter,newsPeriod,contextualCity?.id??null,contextualCity?.countryCode??contextualCountry,document.body.dataset.entryView,document.body.dataset.worldExplore??null]);
@@ -725,10 +725,10 @@ function renderDiscovery():void {
     :newsPeriod==='recent'?(tr('homeRecentReports')):'';
   const filterLabel=required<HTMLLabelElement>('#home-news-category-label');filterLabel.textContent=tr('category');
   const picker=required<HTMLSelectElement>('#home-news-category');
-  const countsKey=JSON.stringify([language,newsSourceScope,newsSelection,stream.total,stream.counts]);
+  const countsKey=JSON.stringify([language,newsSourceScope,newsSelection,categoryBrowsing,stream.total,stream.counts]);
   if(!filtersOpen&&picker.dataset.countsKey!==countsKey){
     const options:HTMLOptionElement[]=[];
-    const addOption=(value:string,label:string,count:number):void=>{const option=make('option','',newsSelection==='nf'?label:label+' · '+new Intl.NumberFormat(language).format(count));option.value=value;options.push(option);};
+    const addOption=(value:string,label:string,count:number):void=>{const option=make('option','',!categoryBrowsing?label:label+' · '+new Intl.NumberFormat(language).format(count));option.value=value;options.push(option);};
     addOption('all',tr('allCategories'),stream.total);
     for(const category of NEWS_CATEGORIES)addOption(category.id,newsCategoryLabel(category.id,language),stream.counts[category.id]??0);
     addOption('other',tr('otherTopics'),stream.counts.other??0);picker.replaceChildren(...options);picker.dataset.countsKey=countsKey;
@@ -745,27 +745,27 @@ function renderDiscovery():void {
   progress.title=tr(newsSourceScope==='all'?'homeArticleCountAll':'homeArticleCountEdition',{stories:stream.total,articles:server.page?.articleTotal??0});
   host.dataset.editionState=editionState;host.dataset.dailyCoverage='connected-sources';
   // Explicit category browsing can include independent knowledge without
-  // presenting its review dates as today's publication dates. Finite NF
-  // contains only the news originals with verified stable topic identities.
+  // presenting its review dates as today's publication dates. The all-category
+  // stream continues through news originals only, using the same paginated context.
   const independentContext={cityId:contextualCity?.id??null,countryCode:contextualCity?.countryCode??contextualCountry,timeZone:contextualCity?.timezone??'UTC'};
   const independentDay=homeDayWindow??currentNewsDayWindow(now,independentContext.timeZone,null);
   const independentKey=JSON.stringify([language,independentContext,newsSelection,newsFilter,newsPeriod,independentDay?.date??null]);
   if(independentKey!==independentKnowledgeContext){independentKnowledgeContext=independentKey;independentKnowledgeSelection=[];}
-  const independentCatalog=newsSelection==='nf'?[]:KNOWLEDGE_CARDS.filter(card=>
+  const independentCatalog=!categoryBrowsing?[]:KNOWLEDGE_CARDS.filter(card=>
     (newsFilter==='all'||card.category===newsFilter)&&
     (card.publishAt===undefined||!newsPublishedInDay(card.publishAt,independentDay)));
-  independentKnowledgeSelection=newsSelection==='nf'?[]:selectIndependentKnowledge(independentCatalog,independentContext,now,
+  independentKnowledgeSelection=!categoryBrowsing?[]:selectIndependentKnowledge(independentCatalog,independentContext,now,
     'discovery:'+String(independentDay?.date??''),inlineKnowledgeSeen,independentKnowledgeSelection);
   const independentIds=new Set(independentKnowledgeSelection.map(item=>item.card.id));
   const inlinePage=server.page;
   // An editorial review date is not a publication date. Only explicitly published
   // knowledge from the selected calendar day may join the Today edition.
   const knowledgeDay=inlinePage?.period==='today'?inlinePage.day:null;
-  const inlineCatalog=newsSelection==='nf'?[]:(inlinePage?.period==='today'
+  const inlineCatalog=!categoryBrowsing?[]:(inlinePage?.period==='today'
     ?(knowledgeDay===null?[]:KNOWLEDGE_CARDS.filter(card=>card.publishAt!==undefined&&newsPublishedInDay(card.publishAt,knowledgeDay)))
     :KNOWLEDGE_CARDS).filter(card=>!independentIds.has(card.id)&&(inlinePage?.filter==='all'||card.category===inlinePage?.filter));
   const inlineContext=inlinePage?JSON.stringify([server.readingId,inlinePage.language,inlinePage.sourceScope??'edition',inlinePage.selection??'browse',inlinePage.cityId,inlinePage.countryCode,inlinePage.filter,inlinePage.period,inlinePage.day?.date??null,inlinePage.day?.timeZone??null]):'';
-  if(newsSelection==='nf'){inlineKnowledgeContext=inlineContext;inlineKnowledgeSelection=[];}
+  if(!categoryBrowsing){inlineKnowledgeContext=inlineContext;inlineKnowledgeSelection=[];}
   else if(inlineContext!==inlineKnowledgeContext){
     inlineKnowledgeContext=inlineContext;
     inlineKnowledgeSelection=inlinePage?selectInlineKnowledge(inlineCatalog.filter(card=>!inlineKnowledgeSeen.has(card.id)),{cityId:inlinePage.cityId,countryCode:inlinePage.countryCode,timeZone:inlinePage.day?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone},now,inlinePage.epoch+':'+inlinePage.revision):[];
@@ -774,7 +774,7 @@ function renderDiscovery():void {
   }
   if(server.retainedCount>0)host.append(make('p','discovery-section-label privacy-note',tr('homeRetainedReading',{count:server.retainedCount})));
   let newsIndex=0,visibleTailCategory:string|null=null;
-  const readingEntries=newsSelection==='nf'?visible.map(item=>({kind:'news' as const,item})):inlineReadingOrder.present(inlineContext,visible,server.rounds,inlineKnowledgeSelection,server.newsExhausted,independentIds);
+  const readingEntries=!categoryBrowsing?visible.map(item=>({kind:'news' as const,item})):inlineReadingOrder.present(inlineContext,visible,server.rounds,inlineKnowledgeSelection,server.newsExhausted,independentIds);
   for(const entry of readingEntries){
     if(entry.kind==='knowledge'){
       if(!isInlineKnowledgeCurrent(entry.item,{cityId:inlinePage?.cityId??null,countryCode:inlinePage?.countryCode??null,timeZone:inlinePage?.day?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone},now))continue;
@@ -831,7 +831,7 @@ function renderDiscovery():void {
     if(server.manualContinuation||server.queuedCount>0)streamEnd.append(make('p','privacy-note',tr('homeManualContinuation')));
     if(server.error)streamEnd.append(make('p','privacy-note',tr('homeContinuationError')));
     const next=make('button','secondary',label);next.type='button';next.disabled=server.loading;next.id='home-more-button';
-    if(newsSelection==='nf'&&server.error)next.dataset.newsRestart='true';else next.dataset.publicMore='true';
+    next.dataset.publicMore='true';
     streamEnd.append(next);
   }else if(visible.length){
     streamEnd.append(make('p','privacy-note',tr('homeReadingExhausted')));
@@ -942,11 +942,9 @@ function renderDiscovery():void {
   },{isActive:()=>document.body.dataset.entryView==='start'&&!document.body.dataset.worldExplore&&!document.querySelector('dialog[open]')});
   memoryControls();
 }
-/** Explicit NF updates replace a validated finite edition; category browsing retains its reading prefix. */
+/** Refresh the paginated edition while preserving every already visible original. */
 function refreshNewsEdition():void {
-  const finite=newsFilter==='all';
-  restartNewsEdition=!finite;applyPublicUpdate=true;renderDiscovery();
-  if(finite){newsInteractionRevision++;void newsContinuation.refreshFiniteEdition();}
+  restartNewsEdition=true;applyPublicUpdate=true;renderDiscovery();
   void load();
   if(contextualCity&&contextualLocalState!=='loading'){
     contextualLocalState='loading';required<HTMLButtonElement>('#refresh-local').click();renderDiscovery();
