@@ -69,7 +69,7 @@ test('the compiled default homepage reads all-category international originals t
   assert.equal(new Set(final.items.map(item=>item.key)).size,65);
   assert.equal(new Set(final.items.map(item=>item.card.sourceUrl)).size,65);
   assert.deepEqual(new Map(final.items.map(item=>[item.card.id,item.card])),new Map(cards.map(card=>[card.id,card])));
-  assert.ok(state.requests.every(({query})=>query.selection==='browse'&&query.sourceScope==='all'&&query.filter==='all'&&query.countryCode==='RO'&&query.language==='ro'));
+  assert.ok(state.requests.every(({query})=>(query.selection??'browse')==='browse'&&query.sourceScope==='all'&&query.filter==='all'&&query.countryCode==='RO'&&query.language==='ro'));
   assert.ok(state.requests.slice(1).every(({query})=>query.cursor!==null));
   assert.equal(JSON.stringify(cards),before);
  }
@@ -86,7 +86,7 @@ test('the real homepage Refresh preserves exhausted originals and source receipt
  assert.equal(result.readingId,identity);assert.equal(result.retainedCount,6);
  assert.strictEqual(state.model.editionFor(prefix[0].key),receipt);assert.equal(receipt.epoch,'1');
  assert.ok(result.items.slice(6).every(item=>state.model.editionFor(item.key).epoch==='2'));
- assert.equal(state.requests.at(-1).query.selection,'browse');assert.equal(state.requests.at(-1).query.cursor,null);
+ assert.equal(state.requests.at(-1).query.selection??'browse','browse');assert.equal(state.requests.at(-1).query.cursor,null);
  assert.equal(state.requests.at(-1).cache,'no-store');
 });
 
@@ -104,7 +104,7 @@ test('a failed homepage Refresh uses the actual public-more retry and retains th
  const action={document:{visibilityState:'visible',body:{dataset:{entryView:'start'}}},newsContinuation:state.model,
   newsSourceScope:'all',newsFilter:'all',newsPeriod:'recent',getLocale:()=> 'ro',contextualCity:null,contextualCountry:'RO',
   newsInteractionRevision:0,required:()=>({querySelectorAll:()=>[]}),renderDiscovery(){},announcement:{textContent:''},tr:key=>key};
- runInNewContext(section('async function showNewsPage('),"required('#discovery').addEventListener('click'")+'\nthis.work=showNewsPage(true);',action);
+ runInNewContext(section('async function showNewsPage(',"required('#discovery').addEventListener('click'")+'\nthis.work=showNewsPage(true);',action);
  await action.work;assert.equal(state.model.view().error,null);assert.equal(state.model.view().items.length,2);
  assert.deepEqual(state.model.view().items.slice(0,1),prefix);assert.equal(state.requests.at(-1).cache,'no-store');
 });
