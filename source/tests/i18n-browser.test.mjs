@@ -16,9 +16,9 @@ test('existing photo badges update across all30 locales and retain only the revi
  const invalid={dataset:{i18n:'photoArchiveLabel',i18nYear:'<script>'},textContent:'Retained label'};
  const root={documentElement:{dataset:{}},getElementById:()=>null,querySelectorAll:selector=>selector==='[data-i18n]'?[archive,editorial,invalid]:[]};
  Object.defineProperty(globalThis,'document',{configurable:true,value:root});
- const location={href:'https://www.dlkt.ee/?lang=en'};Object.defineProperty(globalThis,'window',{configurable:true,value:{location}});
+ const location={href:'https://www.dlkt.info/?lang=en'};Object.defineProperty(globalThis,'window',{configurable:true,value:{location}});
  for(const locale of Object.keys(MESSAGES)){
-  location.href='https://www.dlkt.ee/?lang='+locale;applyInterfaceLanguage(root);
+  location.href='https://www.dlkt.info/?lang='+locale;applyInterfaceLanguage(root);
   assert.equal(archive.textContent,localize(locale,'photoArchiveLabel',{year:'2018'}),locale);
   assert.equal(editorial.textContent,localize(locale,'photoEditorialLabel'),locale);
   assert.equal(invalid.textContent,'Retained label');assert.equal(archive.dataset.i18nYear,'2018');
@@ -70,7 +70,7 @@ function replaceGlobals(t,values){
  for(const [key,value]of Object.entries(values))Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});
  t.after(()=>{for(const [key,descriptor]of previous){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];}});
 }
-function languageHarness(t,{href='https://www.dlkt.ee/account?returnTo=wallet',saved=null,languages=['en-US'],blockedStorage=false}={}){
+function languageHarness(t,{href='https://www.dlkt.info/account?returnTo=wallet',saved=null,languages=['en-US'],blockedStorage=false}={}){
  const picker=new LanguagePicker(),events=[],reads=[],writes=[],historyCalls=[],stored=new Map();
  if(saved!==null)stored.set('dlkt-reader-language-v1',saved);
  const document=Object.assign(new LanguageTarget(),{documentElement:{dataset:{},lang:'',dir:''},
@@ -112,31 +112,31 @@ function assertCountryTimerFinished(clock){
  assert.equal(clock.pending.size,0);assert.ok(clock.scheduled.every(timer=>clock.cleared.includes(timer.id)));
 }
 test('real language controller keeps saved manual preference ahead of URL, country and browser',t=>{
- const ui=languageHarness(t,{href:'https://www.dlkt.ee/?lang=fr',saved:'ro',languages:['de-DE']});
+ const ui=languageHarness(t,{href:'https://www.dlkt.info/?lang=fr',saved:'ro',languages:['de-DE']});
  setupLanguage({updateUrl:false});assert.equal(getLocale(),'ro');assert.equal(ui.picker.value,'ro');
  ui.country('JP');assert.equal(getLocale(),'ro');assert.deepEqual(ui.reads,['dlkt-reader-language-v1']);assert.deepEqual(ui.writes,[]);assert.deepEqual(ui.historyCalls,[]);
  ui.choose('ar');assert.equal(getLocale(),'ar');assert.equal(ui.document.documentElement.dir,'rtl');ui.country('RO');assert.equal(getLocale(),'ar');
  assert.deepEqual(ui.writes,[['dlkt-reader-language-v1','ar']]);
 });
 test('real language controller retains an explicit URL language ahead of automatic country context',t=>{
- const ui=languageHarness(t,{href:'https://www.dlkt.ee/?lang=fr',languages:['en-US']});
+ const ui=languageHarness(t,{href:'https://www.dlkt.info/?lang=fr',languages:['en-US']});
  setupLanguage({updateUrl:false});ui.country('RO');assert.equal(getLocale(),'fr');assert.deepEqual(ui.writes,[]);assert.deepEqual(ui.historyCalls,[]);
 });
 test('account language changes retain the exact Wallet return URL without any history call',t=>{
- const href='https://www.dlkt.ee/account?returnTo=wallet',ui=languageHarness(t,{href});
+ const href='https://www.dlkt.info/account?returnTo=wallet',ui=languageHarness(t,{href});
  setupLanguage({updateUrl:false});assert.equal(getLocale(),'en');ui.country('RO');assert.equal(getLocale(),'en');assert.deepEqual(ui.writes,[]);
  ui.choose('ja');assert.equal(getLocale(),'ja');ui.country('FR');assert.equal(getLocale(),'ja');
  assert.equal(ui.window.location.href,href);assert.deepEqual(ui.historyCalls,[]);assert.equal(ui.stored.get('dlkt-reader-language-v1'),'ja');
 });
 test('default language setup still writes the chosen language to the URL and preserves other context',t=>{
- const ui=languageHarness(t,{href:'https://www.dlkt.ee/?view=saved#reading'});setupLanguage();
+ const ui=languageHarness(t,{href:'https://www.dlkt.info/?view=saved#reading'});setupLanguage();
  ui.choose('fr');assert.equal(ui.historyCalls.length,1);assert.equal(getLocale(),'fr');
  let url=new URL(ui.window.location.href);assert.equal(url.searchParams.get('view'),'saved');assert.equal(url.hash,'#reading');assert.deepEqual(url.searchParams.getAll('lang'),['fr']);
  ui.choose('ro');assert.equal(ui.historyCalls.length,2);url=new URL(ui.window.location.href);
  assert.deepEqual(url.searchParams.getAll('lang'),['ro']);assert.equal(url.searchParams.get('view'),'saved');assert.equal(url.hash,'#reading');
 });
 test('account manual language remains usable without storage and without changing its URL',t=>{
- const href='https://www.dlkt.ee/account?returnTo=wallet',ui=languageHarness(t,{href,blockedStorage:true});
+ const href='https://www.dlkt.info/account?returnTo=wallet',ui=languageHarness(t,{href,blockedStorage:true});
  setupLanguage({updateUrl:false});ui.choose('ro');ui.country('US');
  assert.equal(getLocale(),'ro');assert.equal(ui.window.location.href,href);assert.deepEqual(ui.historyCalls,[]);
 });

@@ -54,8 +54,8 @@ function request({ method = 'GET', body, cookie } = {}) {
   stream.method = method;
   stream.url = '/api/account-session';
   stream.headers = {
-    host: 'www.dlkt.ee',
-    origin: 'https://www.dlkt.ee',
+    host: 'www.dlkt.info',
+    origin: 'https://www.dlkt.info',
     'x-forwarded-proto': 'https',
     'x-dlkt-info-request': 'identity-v1',
     'content-type': 'application/json',

@@ -31,7 +31,7 @@ export class ForexService {
   this.pending=this.refresh(now);try{return await this.pending;}finally{this.pending=null;}
  }
  private async refresh(now:number):Promise<FxReference|null>{
-  try{const r=await this.fetcher(FX_SOURCE,{method:'GET',headers:{Accept:'application/xml,text/xml','User-Agent':'DLKT-Info/0.9.19 (+https://www.dlkt.ee)'},credentials:'omit',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(8000)});
+  try{const r=await this.fetcher(FX_SOURCE,{method:'GET',headers:{Accept:'application/xml,text/xml','User-Agent':'DLKT-Info/0.9.19 (+https://www.dlkt.info)'},credentials:'omit',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(8000)});
    if(!r.ok||!['application/xml','text/xml'].includes((r.headers.get('content-type')??'').split(';')[0]?.trim().toLowerCase()??'')){await r.body?.cancel();throw Error('FX_RESPONSE_INVALID');}
    this.cached=parseFx(await readBounded(r,1048576),now);this.next=now+3600000;return this.cached;
   }catch{this.cached=null;this.next=now+60000;return null;}

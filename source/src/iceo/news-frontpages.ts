@@ -59,7 +59,7 @@ async function inspectPage(fetcher: typeof fetch, homepage: string, candidates: 
     for (let redirects=0; redirects<=2; redirects++) {
       if (controller.signal.aborted) throw Error('FRONTPAGE_TIMEOUT');
       const response = await fetcher(current,{method:'GET',credentials:'omit',redirect:'manual',cache:'no-store',signal:controller.signal,
-        headers:{Accept:'text/html, application/xhtml+xml','User-Agent':'DLKT-Info-ICEO/1.0 (+https://www.dlkt.ee)'}});
+        headers:{Accept:'text/html, application/xhtml+xml','User-Agent':'DLKT-Info-ICEO/1.0 (+https://www.dlkt.info)'}});
       if (response.redirected) { await response.body?.cancel(); throw Error('FRONTPAGE_UNEXPECTED_REDIRECT'); }
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location'); await response.body?.cancel();

@@ -237,7 +237,7 @@ export function selectKnowledgeCards(cards, filter, now, seed, timeZone = 'UTC')
 export function knowledgeShareUrl(card, language) {
     if (!validKnowledgeCard(card) || !languages.includes(language))
         throw Error('KNOWLEDGE_SHARE_INVALID');
-    const url = new URL('https://www.dlkt.ee/');
+    const url = new URL('https://www.dlkt.info/');
     url.searchParams.set('lang', language);
     url.hash = 'know/' + card.id;
     return url.href;

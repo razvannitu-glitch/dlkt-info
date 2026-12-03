@@ -38,7 +38,7 @@ test('distinct exact references round-trip through direct and rewritten routes',
   assert.ok(knowledgeShareEligible(card));
   for(const language of ['en','ro','it']){
    const ref=refFor(card,language),url=new URL(knowledgeCardLink({...card,privateQuery:'secret'},language,ref.digest));
-   assert.equal(url.origin,'https://www.dlkt.ee');assert.equal(url.hash,'');
+   assert.equal(url.origin,'https://www.dlkt.info');assert.equal(url.hash,'');
    assert.deepEqual([...url.searchParams.keys()],['v','lang','h']);assert.ok(!url.href.includes('secret'));
    assert.deepEqual(parseKnowledgeCardReference(url.pathname+url.search),ref);
    assert.deepEqual(parseKnowledgeCardReference('/api/card?lang='+language+'&id='+card.id+'&v='+card.revision+'&h='+ref.digest),ref);
@@ -54,7 +54,7 @@ test('distinct exact references round-trip through direct and rewritten routes',
 
 test('malformed references are rejected without source requests or private data',async()=>{
  for(const url of [
-  'https://www.dlkt.ee'+path,'//evil.example'+path,path+'#private',path+'&q=private',path+'&lang=ro',path+'&id='+reference.id,
+  'https://www.dlkt.info'+path,'//evil.example'+path,path+'#private',path+'&q=private',path+'&lang=ro',path+'&id='+reference.id,
   path.replace('lang=en','lang=de'),path.replace('v=2','v=02'),path.replace('v=2','v=0'),path.replace('v=2','v=9007199254740992'),
   path.replace('v=2','v=2.0'),path.replace('&h='+reference.digest,''),path.replace(reference.digest,'f'),path+'&h='+reference.digest,path.replace('lang=en','lang=%65n'),path.replace('/card/','/card/../card/'),path+'&',
   '/api/card?lang=en&v=2','/api/card?id='+reference.id+'&id='+reference.id+'&v=2&lang=en','/card/'+reference.id,

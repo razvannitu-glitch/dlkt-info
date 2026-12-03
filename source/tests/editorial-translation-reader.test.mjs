@@ -1,0 +1,407 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createEditorialTranslationReader,editorialTranslationReaderContext,EDITORIAL_TRANSLATION_READER_ENABLED,EDITORIAL_TRANSLATION_AUTO_LIMITS} from '../.build/src/iceo/editorial-translation-reader.js';
+import {parseEditorialTranslationQuery,EDITORIAL_TRANSLATION_PROVIDER,EDITORIAL_TRANSLATION_VERSION} from '../.build/src/iceo/editorial-translation-contracts.js';
+import {editorialTranslationMessages} from '../.build/src/i18n/editorial-translation-messages.js';
+import {newsCard} from '../.build/src/local/service.js';
+import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
+import {NOW,article,local} from './fixtures/news-corpus.mjs';
+
+const TIME=NOW+1000;
+const branding={badgeUrl:'/google-translate-attribution.png',nightBadgeUrl:'/google-translate-attribution-night.png',noticeUrl:'/translation-notice.html'};
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+const source=id=>({kind:'global',card:article(id)});
+function response(query){
+ const value={version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query,key:'a'.repeat(64),expiresAt:new Date(TIME+60000).toISOString(),
+  provider:EDITORIAL_TRANSLATION_PROVIDER,fields:{title:'Controlled translated wording '+query.id},outcomes:{title:'translated'},sourceLanguages:{title:query.targetLanguage==='en'?'ro':'en'}};
+ return new Response(JSON.stringify(value),{status:200,headers:{'content-type':'application/json'}});
+}
+class TextFixture {
+ constructor(text,document){this.textContent=text;this.ownerDocument=document;this.parentElement=null;}
+ remove(){if(this.parentElement){const parent=this.parentElement;parent.children=parent.children.filter(child=>child!==this);this.parentElement=null;}}
+}
+const dataKey=name=>name.slice(5).replace(/-([a-z])/gu,(_match,value)=>value.toUpperCase());
+class ElementFixture {
+ constructor(tag,document){this.tagName=tag.toUpperCase();this.ownerDocument=document;this.children=[];this.parentElement=null;this.dataset={};this.attributes={};this.events=new Map();this.className='';this.open=false;this.hidden=false;this.disabled=false;}
+ set innerHTML(_value){assert.fail('Originals and translation projections must use text nodes');}
+ get classList(){return {add:(name)=>{this.className=[...new Set([...this.className.split(/\s+/u).filter(Boolean),name])].join(' ');}};}
+ get textContent(){return this.children.map(node=>node.textContent).join('');}
+ set textContent(value){this.replaceChildren();if(value)this.append(new TextFixture(String(value),this.ownerDocument));}
+ get isConnected(){return this===this.ownerDocument.body||Boolean(this.parentElement?.isConnected);}
+ get childElementCount(){return this.children.filter(child=>child instanceof ElementFixture).length;}
+ getClientRects(){return this.isConnected&&!this.hidden?[{width:100,height:100}]:[];}
+ append(...nodes){for(const node of nodes){node.remove();node.parentElement=this;this.children.push(node);}}
+ replaceChildren(...nodes){for(const node of [...this.children])node.remove();this.append(...nodes);}
+ remove(){if(this.parentElement){const parent=this.parentElement;parent.children=parent.children.filter(child=>child!==this);this.parentElement=null;}}
+ contains(node){for(let current=node;current;current=current.parentElement)if(current===this)return true;return false;}
+ setAttribute(name,value){if(name.startsWith('data-'))this.dataset[dataKey(name)]=String(value);else this.attributes[name]=String(value);}
+ getAttribute(name){return name==='src'?this.src??null:name.startsWith('data-')?this.dataset[dataKey(name)]??null:this.attributes[name]??null;}
+ removeAttribute(name){if(name.startsWith('data-'))delete this.dataset[dataKey(name)];else delete this.attributes[name];}
+ matches(selector){
+  if(selector.startsWith('.'))return this.className.split(/\s+/u).includes(selector.slice(1));
+  const attr=/^([a-z0-9-]+)?\[([a-z0-9-]+)\]$/u.exec(selector);
+  return attr?(!attr[1]||this.tagName.toLowerCase()===attr[1])&&this.getAttribute(attr[2])!==null:this.tagName.toLowerCase()===selector;
+ }
+ querySelectorAll(selector){const result=[];for(const child of this.children){if(!(child instanceof ElementFixture))continue;if(child.matches(selector))result.push(child);result.push(...child.querySelectorAll(selector));}return result;}
+ querySelector(selector){return this.querySelectorAll(selector)[0]??null;}
+ closest(selector){for(let node=this;node;node=node.parentElement)if(node instanceof ElementFixture&&node.matches(selector))return node;return null;}
+ addEventListener(type,listener){const callbacks=this.events.get(type)??new Set();callbacks.add(listener);this.events.set(type,callbacks);}
+ removeEventListener(type,listener){this.events.get(type)?.delete(listener);}
+ fire(type){
+  const event={type,target:this,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;}};
+  for(let node=this;node;node=node.parentElement)for(const listener of [...(node.events?.get(type)??[])])listener(event);
+  return event;
+ }
+ focus(){this.ownerDocument.activeElement=this;}
+ showModal(){this.open=true;this.querySelector('button')?.focus();}
+ close(){this.open=false;this.fire('close');}
+}
+function dom(){
+ const observers=[],intersections=[];
+ class IntersectionFixture{
+  constructor(callback){this.callback=callback;this.nodes=new Set();intersections.push(this);}
+  observe(node){this.nodes.add(node);}unobserve(node){this.nodes.delete(node);}disconnect(){this.nodes.clear();}
+ }
+ class MutationFixture{
+  constructor(callback){this.callback=callback;this.active=false;observers.push(this);}
+  observe(){this.active=true;}disconnect(){this.active=false;}
+ }
+ const events=new Map();
+ const document={activeElement:null,visibilityState:'visible',defaultView:{Element:ElementFixture,MutationObserver:MutationFixture,IntersectionObserver:IntersectionFixture},
+  addEventListener(type,listener){const callbacks=events.get(type)??new Set();callbacks.add(listener);events.set(type,callbacks);},
+  removeEventListener(type,listener){events.get(type)?.delete(listener);},
+  createElement(tag){return new ElementFixture(tag,this);},createTextNode(text){return new TextFixture(text,this);}};
+ document.documentElement=document.createElement('html');document.documentElement.dataset.readerTheme='prism';
+ document.body=document.createElement('body');document.body.dataset.translationEnabled='true';
+ return {document,mutate(records=[]){for(const observer of observers)if(observer.active)observer.callback(records);},
+  intersect(node,visible=true){for(const observer of intersections)if(observer.nodes.has(node))observer.callback([{target:node,isIntersecting:visible}]);},
+  documentEvent(type){for(const callback of [...(events.get(type)??[])])callback();}};
+}
+function mounted(t,settings={}){
+ const environment=dom(),calls=[],timers=[];
+ const reader=createEditorialTranslationReader({host:environment.document.body,locale:'ro',branding,enabled:true,
+  now:()=>TIME,schedule(callback,delay){const timer={callback,delay,cancelled:false};timers.push(timer);return ()=>{timer.cancelled=true;};},
+  fetcher:async(url,options)=>{const query=parseEditorialTranslationQuery(url);calls.push({query,options});return response(query);},...settings});
+ t.after(()=>reader.dispose());
+ return {...environment,reader,calls,timers};
+}
+function node(document,original){
+ const row=document.createElement('article'),title=document.createElement('h3'),link=document.createElement('a');
+ title.textContent=original.card.title;title.dataset.editorialOriginalField='title';title.lang='en';title.dir='auto';title.setAttribute('translate','no');link.href=original.card.sourceUrl;link.textContent=original.card.publisher;row.append(title);
+ const summary=original.kind==='global'?original.card.summary:original.card.news?.summary;
+ if(summary!==undefined){const excerpt=document.createElement('p');excerpt.textContent=summary;excerpt.dataset.editorialOriginalField='summary';row.append(excerpt);}
+ row.append(link);document.body.append(row);return row;
+}
+const trigger=row=>row.querySelector('button[data-editorial-translation-open]');
+
+test('public build is disabled and neither DOM flags nor ordinary renderer lifecycles create controls or requests',()=>{
+ assert.equal(EDITORIAL_TRANSLATION_READER_ENABLED,false);
+ const {document}=dom(),original=source(1),row=node(document,original);let calls=0;
+ const reader=createEditorialTranslationReader({host:document.body,locale:'ro',branding,fetcher:async()=>{calls++;throw Error('Disabled');}});
+ reader.register(row,original,'11');reader.setLocale('it');reader.setContext('other-country');reader.retain(row,row);reader.afterRender();reader.reset();reader.dispose();
+ assert.equal(trigger(row),null);assert.equal(document.body.querySelector('dialog'),null);assert.equal(document.body.events.get('click'),undefined);assert.equal(calls,0);
+ const js=readFileSync(new URL('../src/iceo/editorial-translation-reader.ts',import.meta.url),'utf8');
+ assert.doesNotMatch(js,/localStorage|sessionStorage|location\.search|URLSearchParams/u);
+ const browser=readFileSync(new URL('../src/iceo/browser.ts',import.meta.url),'utf8');
+ assert.match(browser,/enabled:EDITORIAL_TRANSLATION_READER_ENABLED/u);
+});
+
+test('missing or unsafe attribution configuration stays inert before any dialog or HTTP request',()=>{
+ for(const value of [null,{...branding,badgeUrl:'https://remote.invalid/badge.png'},{...branding,noticeUrl:'//remote.invalid/notice'}]){
+  const {document}=dom(),original=source(2),row=node(document,original);let calls=0;
+  const reader=createEditorialTranslationReader({host:document.body,locale:'ro',enabled:true,branding:value,fetcher:async()=>{calls++;throw Error('No branding');}});
+  reader.register(row,original,'12');row.fire('click');reader.afterRender();reader.dispose();
+  assert.equal(trigger(row),null);assert.equal(document.body.querySelector('dialog'),null);assert.equal(calls,0);
+ }
+});
+
+test('public context uses exact original fields and receipt, never NF strongest member or a local generated fallback',()=>{
+ const original={...source(3),nf:{sourceId:article(99).id}},before=JSON.stringify(original);
+ const context=editorialTranslationReaderContext(original,'13','ro');
+ assert.deepEqual(context.query,{id:original.card.id,revision:original.card.contentHash,cityId:null,epoch:'13',targetLanguage:'ro'});
+ assert.equal(context.originalFields.title,original.card.title);assert.equal(context.originalFields.summary,undefined);
+ assert.ok(Object.isFrozen(context)&&Object.isFrozen(context.query)&&Object.isFrozen(context.originalFields));
+ const localRecord=local(1),card=newsCard(localRecord.snapshot.articles[0],localRecord.city),localSource={kind:'local',card};
+ const localBefore=JSON.stringify(localSource),localContext=editorialTranslationReaderContext(localSource,'14','en');
+ assert.deepEqual(localContext.query,{id:card.news.id,revision:card.news.documentHash,cityId:card.news.cityId,epoch:'14',targetLanguage:'en'});
+ assert.deepEqual(localContext.originalFields,{title:card.news.title});assert.equal(Object.hasOwn(localContext.originalFields,'summary'),false);
+ assert.equal(JSON.stringify(original),before);assert.equal(JSON.stringify(localSource),localBefore);
+ assert.equal(editorialTranslationReaderContext({...source(4),card:{...source(4).card,kind:'legal-document'}},null,'ro'),null);
+ assert.equal(editorialTranslationReaderContext(original,'invalid','ro'),null);
+});
+
+test('one delegated reader translates the clicked original and keeps every source node and original record untouched',async t=>{
+ const h=mounted(t),a=source(5),b=source(6),before=JSON.stringify([a,b]),first=node(h.document,a),second=node(h.document,b);
+ const title=first.querySelector('h3'),link=first.querySelector('a');
+ h.reader.register(first,a,'15');h.reader.register(second,b,'16');
+ assert.equal(h.calls.length,0);assert.equal(h.document.body.events.get('click').size,1);assert.equal(h.document.body.querySelector('dialog'),null);
+ trigger(first).fire('click');await flush();assert.equal(h.calls.length,1);
+ assert.deepEqual(h.calls[0].query,{id:a.card.id,revision:a.card.contentHash,cityId:null,epoch:'15',targetLanguage:'ro'});
+ const dialog=h.document.body.querySelector('dialog');assert.ok(dialog.open);assert.equal(h.document.body.querySelectorAll('dialog').length,1);
+ assert.equal(dialog.className,'focus-dialog');assert.ok(dialog.querySelector('.dialog-header').contains(dialog.querySelector('h2')));
+ const projection=dialog.querySelector('[data-editorial-translation]');assert.ok(projection);
+ assert.equal(projection.closest('.card-content'),null,'full reading never inherits compact-card headline clamps');
+ assert.ok(projection.closest('.glance-detail-body'),'full reading retains the existing detail paragraph typography');
+ assert.ok(dialog.querySelectorAll('button').every(button=>button.className.split(/\s+/u).includes('text-button')));
+ assert.equal(dialog.querySelector('h2').textContent,a.card.title);assert.equal(first.querySelector('h3'),title);assert.equal(first.querySelector('a'),link);
+ assert.equal(title.textContent,a.card.title);assert.equal(link.href,a.card.sourceUrl);
+ trigger(second).fire('click');await flush();assert.equal(h.calls.length,2);assert.equal(h.calls[1].query.id,b.card.id);assert.equal(h.calls[1].query.epoch,'16');
+ assert.equal(h.document.body.querySelector('dialog'),dialog);assert.equal(dialog.querySelector('h2').textContent,b.card.title);
+ dialog.querySelector('button').fire('click');assert.equal(dialog.open,false);assert.equal(h.document.activeElement,trigger(second));
+ assert.equal(JSON.stringify([a,b]),before);assert.equal(h.document.body.events.get('click').size,1);
+});
+
+test('reconciliation retains the live button and in-flight request instead of mounting discarded candidate controllers',async t=>{
+ let release,signal,calls=0,query;
+ const h=mounted(t,{fetcher:async(url,options)=>{calls++;query=parseEditorialTranslationQuery(url);signal=options.signal;return new Promise(resolve=>{release=resolve;});}});
+ const original=source(7),current=node(h.document,original);h.reader.register(current,original,'17');const button=trigger(current);
+ button.fire('click');assert.equal(calls,1);
+ const incoming=h.document.createElement('article');h.reader.register(incoming,original,'17');
+ assert.equal(incoming.isConnected,false);h.reader.retain(current,incoming);h.reader.afterRender();
+ assert.equal(trigger(current),button);assert.equal(signal.aborted,false);assert.equal(calls,1);
+ button.fire('click');assert.equal(calls,1,'repeated activation of the current open original does not restart its request');
+ release(response(query));await flush();assert.equal(h.document.body.querySelector('dialog').open,true);
+ assert.equal(h.document.body.querySelector('dialog').querySelector('h2').textContent,original.card.title);
+ assert.equal(h.document.body.events.get('click').size,1);
+});
+
+test('changing locale, context or exact receipt cancels old work without an automatic replacement request',async t=>{
+ const held=[];const h=mounted(t,{fetcher:async(url,options)=>new Promise(resolve=>held.push({query:parseEditorialTranslationQuery(url),signal:options.signal,resolve}))});
+ const original=source(8),row=node(h.document,original);h.reader.register(row,original,'18');h.reader.setContext('city-one');
+ trigger(row).fire('click');h.reader.setLocale('it');
+ assert.equal(held[0].signal.aborted,true);assert.equal(held.length,1);assert.equal(h.document.body.querySelector('dialog').open,false);
+ assert.equal(trigger(row).textContent,editorialTranslationMessages('it').translate);
+ held[0].resolve(response(held[0].query));await flush();
+ trigger(row).fire('click');assert.equal(held[1].query.targetLanguage,'it');h.reader.setContext('city-one');assert.equal(held[1].signal.aborted,false);
+ h.reader.setContext('city-two');assert.equal(held[1].signal.aborted,true);assert.equal(held.length,2);
+ held[1].resolve(response(held[1].query));await flush();
+ trigger(row).fire('click');h.reader.register(row,original,'19');assert.equal(held[2].signal.aborted,true);assert.equal(held.length,3);
+ held[2].resolve(response(held[2].query));await flush();assert.equal(h.document.body.querySelector('dialog').open,false);
+ trigger(row).fire('click');assert.equal(held[3].query.epoch,'19');
+ const changed={kind:'global',card:{...original.card,contentHash:'b'.repeat(64),title:'Changed exact original'}};
+ h.reader.register(row,changed,'19');assert.equal(held[3].signal.aborted,true);assert.equal(held.length,4);
+ held[3].resolve(response(held[3].query));await flush();assert.equal(h.document.body.querySelector('dialog').open,false);
+});
+
+test('removing a refreshed original closes its dialog and ignores the late reply; disposal removes only owned controls',async t=>{
+ let release,signal,query,calls=0;
+ const h=mounted(t,{fetcher:async(url,options)=>{calls++;query=parseEditorialTranslationQuery(url);signal=options.signal;return new Promise(resolve=>{release=resolve;});}});
+ const original=source(9),row=node(h.document,original);h.reader.register(row,original,'20');trigger(row).fire('click');
+ row.remove();h.mutate();assert.equal(signal.aborted,true);assert.equal(h.document.body.querySelector('dialog').open,false);
+ release(response(query));await flush();assert.equal(h.document.body.querySelector('[data-editorial-original-copy]').textContent,'');
+ h.document.body.append(row);h.reader.afterRender();trigger(row).fire('click');assert.equal(calls,2);
+ const title=row.querySelector('h3'),link=row.querySelector('a');h.reader.dispose();
+ assert.equal(signal.aborted,true);assert.equal(h.document.body.querySelector('dialog'),null);assert.equal(trigger(row),null);
+ assert.equal(row.querySelector('h3'),title);assert.equal(row.querySelector('a'),link);assert.equal(h.document.body.events.get('click').size,0);
+ release(response(query));await flush();assert.equal(calls,2);
+});
+
+test('the renderer threads exact epochs through global, local, related, retained and updated source presentations',()=>{
+ const browser=readFileSync(new URL('../src/iceo/browser.ts',import.meta.url),'utf8');
+ assert.match(browser,/editorialTranslations\.register\(node,\{kind:'global',card\},editionEpoch\)/u);
+ assert.match(browser,/editorialTranslations\.register\(row,\{kind:'global',card:item\},editionEpoch\)/u);
+ assert.match(browser,/editorialTranslations\.register\(node,\{kind:'local',card:item\.card\},originalPage\?\.epoch\?\?null\)/u);
+ assert.match(browser,/newsSourceScope==='all',originalPage\?\.epoch\?\?null\)/u);
+ assert.match(browser,/presentEditorialSource\(row,source,page\)/u);
+ assert.match(browser,/newsStorySourcesNode\(originalItem,originalPage,language,contextualCity\?\?undefined,presentEditorialSource\)/u);
+ assert.match(browser,/currentSourcesFor\(item\.key\),presentEditorialSource\)/u);
+ assert.match(browser,/syncNewsReadingUpdates\(existing,node\);\s*editorialTranslations\.retain\(existing,node\)/u);
+ assert.match(browser,/reconcileDiscovery\(extras,extrasHost\);pruneInsights\(\);editorialTranslations\.afterRender\(\)/u);
+});
+
+
+test('automatic reading is opt-in and an unavailable visibility API leaves manual reading functional',async t=>{
+ const h=mounted(t),original=source(30),row=node(h.document,original);h.reader.register(row,original,'30');h.reader.afterRender();h.intersect(row);
+ await flush();assert.equal(h.calls.length,0);assert.equal(row.querySelector('[data-editorial-reading-status-text]'),null);
+ const environment=dom();delete environment.document.defaultView.IntersectionObserver;let calls=0;
+ const reader=createEditorialTranslationReader({host:environment.document.body,locale:'ro',branding,enabled:true,automatic:true,now:()=>TIME,
+  fetcher:async url=>{calls++;return response(parseEditorialTranslationQuery(url));}});
+ t.after(()=>reader.dispose());const other=node(environment.document,original);reader.register(other,original,'30');reader.afterRender();assert.equal(calls,0);
+ trigger(other).fire('click');await flush();assert.equal(calls,1);
+});
+
+test('visible exact title and excerpt leaves translate automatically while canonical records and attribution stay intact',async t=>{
+ const original={kind:'global',card:{...article(31),title:'NASA published 42 results on 2 December 2026',summary:'The publisher reports 42 results.'}};
+ const canonical=JSON.stringify(original),translatedTitle='NASA a publicat 42 de rezultate pe 2 decembrie 2026',translatedSummary='Publicatia prezinta 42 de rezultate.';
+ const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  const reply=await response(query).json();return new Response(JSON.stringify({...reply,fields:{title:translatedTitle,summary:translatedSummary},
+   outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:'en',summary:'en'}}),{status:200,headers:{'content-type':'application/json'}});
+ }});
+ const row=node(h.document,original),title=row.querySelector('h3'),excerpt=row.querySelector('p'),link=row.querySelector('a');
+ h.reader.register(row,original,'31');h.reader.afterRender();assert.equal(h.calls.length,0);
+ h.intersect(row);await flush();
+ assert.equal(h.calls.length,1);assert.equal(title.textContent,translatedTitle);assert.equal(excerpt.textContent,translatedSummary);
+ assert.equal(title.lang,'ro-x-mtfrom-en');assert.equal(title.dir,'ltr');assert.equal(title.getAttribute('translate'),'no');
+ assert.equal(link.href,original.card.sourceUrl);assert.equal(link.textContent,original.card.publisher);assert.equal(JSON.stringify(original),canonical);
+ assert.equal(trigger(row).textContent,editorialTranslationMessages('ro').showOriginal);
+ assert.equal(row.querySelector('[data-editorial-reading-attribution]').hidden,false);
+ assert.equal(h.document.body.querySelector('dialog'),null);
+ h.reader.dispose();assert.equal(title.textContent,original.card.title);assert.equal(excerpt.textContent,original.card.summary);
+ assert.equal(title.lang,'en');assert.equal(title.dir,'auto');assert.equal(row.querySelector('[data-editorial-reading-attribution]'),null);
+});
+
+test('automatic reading refuses unmarked, nonexact and nonleaf originals before any request',async t=>{
+ const h=mounted(t,{automatic:true});
+ for(const variant of ['unmarked','mismatch','nested']){
+  const original=source(32),row=node(h.document,original),title=row.querySelector('h3');
+  if(variant==='unmarked')delete title.dataset.editorialOriginalField;
+  if(variant==='mismatch')title.textContent='Other content';
+  if(variant==='nested'){const child=h.document.createElement('span');child.textContent=title.textContent;title.replaceChildren(child);}
+  h.reader.register(row,original,'32');h.reader.afterRender();h.intersect(row);
+ }
+ await flush();assert.equal(h.calls.length,0);
+});
+
+test('automatic translation scopes nested originals to their own source receipt',async t=>{
+ const h=mounted(t,{automatic:true}),first=source(33),second=source(34),parent=node(h.document,first),child=node(h.document,second);
+ const firstTitle=parent.querySelector('h3'),secondTitle=child.querySelector('h3');parent.append(child);
+ h.reader.register(parent,first,'33');h.reader.register(child,second,'34');h.reader.afterRender();h.intersect(parent);await flush();
+ assert.equal(h.calls.length,1);assert.equal(firstTitle.textContent,'Controlled translated wording '+first.card.id);
+ assert.equal(secondTitle.textContent,second.card.title);
+ h.intersect(child);await flush();assert.equal(h.calls.length,2);assert.equal(secondTitle.textContent,'Controlled translated wording '+second.card.id);
+});
+
+test('duplicate visible projections share one request for the exact revision language city and epoch',async t=>{
+ const h=mounted(t,{automatic:true}),original=source(35),a=node(h.document,original),b=node(h.document,original);
+ h.reader.register(a,original,'35');h.reader.register(b,original,'35');h.reader.afterRender();h.intersect(a);h.intersect(b);await flush();
+ assert.equal(h.calls.length,1);assert.equal(a.querySelector('h3').textContent,b.querySelector('h3').textContent);
+ h.reader.afterRender();h.intersect(a);h.intersect(b);await flush();assert.equal(h.calls.length,1);
+});
+
+test('automatic queue has two active requests and at most twenty four waiting jobs',async t=>{
+ const held=[];const h=mounted(t,{automatic:true,fetcher:async(url,options)=>new Promise(resolve=>held.push({query:parseEditorialTranslationQuery(url),options,resolve,done:false}))});
+ const rows=[];for(let i=40;i<80;i++){const original=source(i),row=node(h.document,original);h.reader.register(row,original,'40');rows.push(row);}
+ h.reader.afterRender();for(const row of rows)h.intersect(row);assert.equal(held.length,EDITORIAL_TRANSLATION_AUTO_LIMITS.concurrent);
+ for(let pass=0;pass<20;pass++){const pending=held.filter(item=>!item.done);if(!pending.length)break;for(const item of pending){item.done=true;item.resolve(response(item.query));}await flush();}
+ assert.equal(held.length,EDITORIAL_TRANSLATION_AUTO_LIMITS.concurrent+EDITORIAL_TRANSLATION_AUTO_LIMITS.queued);
+});
+
+test('automatic reader limits observed projections and lifetime attempts without resetting quota on locale changes',async t=>{
+ const h=mounted(t,{automatic:true}),rows=[];
+ for(let i=100;i<240;i++){const original=source(i),row=node(h.document,original);h.reader.register(row,original,'100');rows.push(row);}
+ h.reader.afterRender();assert.equal(h.document.body.querySelectorAll('[data-editorial-reading-status-text]').length,EDITORIAL_TRANSLATION_AUTO_LIMITS.nodes);
+ for(let pass=0;pass<5;pass++){for(const row of rows)h.intersect(row);await flush();}
+ assert.equal(h.calls.length,EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts);
+ h.reader.setLocale('it');for(const row of rows)h.intersect(row);await flush();assert.equal(h.calls.length,EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts);
+ assert.deepEqual(rows.map(row=>row.querySelector('h3').textContent),rows.map((_row,index)=>source(100+index).card.title));
+});
+
+test('locale and geography changes abort automatic requests and ignore delayed prior-language output',async t=>{
+ const held=[];const h=mounted(t,{automatic:true,fetcher:async(url,options)=>new Promise(resolve=>held.push({query:parseEditorialTranslationQuery(url),options,resolve}))});
+ const original=source(250),row=node(h.document,original),title=row.querySelector('h3');h.reader.register(row,original,'250');h.reader.afterRender();h.intersect(row);
+ assert.equal(held.length,1);h.reader.setLocale('it');assert.equal(held[0].options.signal.aborted,true);
+ held[0].resolve(response(held[0].query));await flush();assert.equal(title.textContent,original.card.title);
+ h.intersect(row);assert.equal(held.length,2);assert.equal(held[1].query.targetLanguage,'it');
+ h.reader.setContext('another-city');assert.equal(held[1].options.signal.aborted,true);
+ held[1].resolve(response(held[1].query));await flush();assert.equal(title.textContent,original.card.title);assert.equal(row.querySelector('[data-editorial-reading-attribution]'),null);
+});
+
+test('an original revision replacement cannot receive an older automatic translation',async t=>{
+ const held=[];const h=mounted(t,{automatic:true,fetcher:async(url,options)=>new Promise(resolve=>held.push({query:parseEditorialTranslationQuery(url),options,resolve}))});
+ const original=source(251),row=node(h.document,original),title=row.querySelector('h3');h.reader.register(row,original,'251');h.reader.afterRender();h.intersect(row);
+ const changed={kind:'global',card:{...original.card,contentHash:'b'.repeat(64),title:'New original content'}};
+ title.textContent=changed.card.title;h.reader.register(row,changed,'252');assert.equal(held[0].options.signal.aborted,true);
+ h.reader.afterRender();h.intersect(row);assert.equal(held[1].query.revision,changed.card.contentHash);assert.equal(held[1].query.epoch,'252');
+ held[0].resolve(response(held[0].query));await flush();assert.equal(title.textContent,changed.card.title);
+ held[1].resolve(response(held[1].query));await flush();assert.equal(title.textContent,'Controlled translated wording '+changed.card.id);
+});
+
+test('detached automatic work is cancelled and uncertain attempts are never retried automatically',async t=>{
+ const held=[];const h=mounted(t,{automatic:true,fetcher:async(url,options)=>new Promise(resolve=>held.push({query:parseEditorialTranslationQuery(url),options,resolve}))});
+ const original=source(253),row=node(h.document,original);h.reader.register(row,original,'253');h.reader.afterRender();h.intersect(row);
+ row.remove();h.reader.afterRender();assert.equal(held[0].options.signal.aborted,true);
+ held[0].resolve(response(held[0].query));await flush();
+ h.document.body.append(row);h.reader.afterRender();h.intersect(row);await flush();assert.equal(held.length,1);
+ assert.equal(row.querySelector('h3').textContent,original.card.title);assert.equal(row.dataset.editorialReadingStatus,'unavailable');
+});
+
+test('expiry and missing provider attribution restore the original without another automatic call',async t=>{
+ const h=mounted(t,{automatic:true}),original=source(254),row=node(h.document,original),title=row.querySelector('h3');
+ h.reader.register(row,original,'254');h.reader.afterRender();h.intersect(row);await flush();
+ assert.notEqual(title.textContent,original.card.title);
+ const expiry=h.timers.find(timer=>!timer.cancelled&&timer.delay===60000);assert.ok(expiry);expiry.callback();
+ assert.equal(title.textContent,original.card.title);assert.equal(title.lang,'en');h.intersect(row);await flush();assert.equal(h.calls.length,1);
+ const other=source(255),next=node(h.document,other);h.reader.register(next,other,'255');h.reader.afterRender();h.intersect(next);await flush();
+ next.querySelector('img').fire('error');assert.equal(next.querySelector('h3').textContent,other.card.title);
+ h.reader.afterRender();h.intersect(next);await flush();assert.equal(h.calls.length,2);assert.equal(next.dataset.editorialReadingStatus,'unavailable');
+});
+
+test('automatic translation applies local originals with exact city identity and target direction',async t=>{
+ const h=mounted(t,{automatic:true,locale:'ar'}),localRecord=local(2),card=newsCard(localRecord.snapshot.articles[0],localRecord.city),original={kind:'local',card};
+ const row=node(h.document,original);h.reader.register(row,original,'256');h.reader.afterRender();h.intersect(row);await flush();
+ assert.equal(h.calls.length,1);assert.equal(h.calls[0].query.cityId,card.news.cityId);assert.equal(h.calls[0].query.revision,card.news.documentHash);
+ assert.equal(h.calls[0].query.targetLanguage,'ar');assert.equal(row.querySelector('h3').dir,'rtl');
+ h.document.documentElement.dataset.readerTheme='night';h.documentEvent('dlkt:theme-changed');
+ assert.equal(row.querySelector('img').src,branding.nightBadgeUrl);
+});
+
+test('a hidden document or nonintersecting source never starts automatic work',async t=>{
+ const h=mounted(t,{automatic:true}),original=source(257),row=node(h.document,original);
+ h.reader.register(row,original,'257');h.reader.afterRender();h.intersect(row,false);await flush();assert.equal(h.calls.length,0);
+ h.document.visibilityState='hidden';h.intersect(row);await flush();assert.equal(h.calls.length,0);
+ h.document.visibilityState='visible';row.hidden=true;h.intersect(row);await flush();assert.equal(h.calls.length,0);
+ row.hidden=false;h.intersect(row);await flush();assert.equal(h.calls.length,1);
+});
+
+
+test('registered Explore or saved originals mounted after the main render are observed without a manual refresh',async t=>{
+ const h=mounted(t,{automatic:true}),original=source(258),row=node(h.document,original);
+ h.reader.register(row,original,null);h.mutate([{addedNodes:[row],removedNodes:[]}]);h.intersect(row);await flush();
+ assert.equal(h.calls.length,1);assert.equal(h.calls[0].query.epoch,null);assert.notEqual(row.querySelector('h3').textContent,original.card.title);
+ // Text changes caused by projection do not initiate another scan/request.
+ h.mutate([{addedNodes:[new TextFixture('projection',h.document)],removedNodes:[]}]);await flush();assert.equal(h.calls.length,1);
+});
+
+test('queued automatic work waits for fresh visible-page evidence after active work finishes in a hidden tab',async t=>{
+ const held=[];const h=mounted(t,{automatic:true,fetcher:async(url,options)=>new Promise(resolve=>held.push({query:parseEditorialTranslationQuery(url),options,resolve}))});
+ const rows=[];for(let i=260;i<263;i++){const original=source(i),row=node(h.document,original);h.reader.register(row,original,null);rows.push(row);}
+ h.reader.afterRender();for(const row of rows)h.intersect(row);assert.equal(held.length,2);
+ h.document.visibilityState='hidden';h.documentEvent('visibilitychange');
+ for(const item of [...held])item.resolve(response(item.query));await flush();assert.equal(held.length,2);
+ h.document.visibilityState='visible';h.documentEvent('visibilitychange');await flush();assert.equal(held.length,2);
+ rows[2].hidden=true;h.intersect(rows[2]);await flush();assert.equal(held.length,2);
+ rows[2].hidden=false;h.intersect(rows[2]);assert.equal(held.length,3);
+ held[2].resolve(response(held[2].query));await flush();
+ assert.equal(rows[2].querySelector('h3').textContent,'Controlled translated wording '+held[2].query.id);
+ h.reader.dispose();h.documentEvent('visibilitychange');h.intersect(rows[2]);await flush();assert.equal(held.length,3);
+});
+
+test('local automatic reading rejects URLs or receipts that do not match the reviewed local publisher and city',async t=>{
+ const h=mounted(t,{automatic:true,locale:'ar'}),localRecord=local(1),article=localRecord.snapshot.articles[0];
+ const valid=newsCard(article,localRecord.city);
+ const invalid=[
+  {...valid,sourceUrl:'https://outside.invalid/story'},
+  {...valid,sourceUrl:article.url+'?redirect=elsewhere'},
+  {...valid,news:{...article,url:'https://outside.invalid/story'}},
+  {...valid,news:{...article,sourceId:'unreviewed-publisher'}},
+  {...valid,publisher:'Unrelated publisher'},
+  {...valid,id:article.id.replace('683506','2643743'),news:{...article,id:article.id.replace('683506','2643743'),cityId:'2643743'}},
+ ];
+ for(const card of invalid){
+  const row=node(h.document,{kind:'local',card});h.reader.register(row,{kind:'local',card},'260');h.reader.afterRender();h.intersect(row);
+  assert.equal(trigger(row),null);
+ }
+ const globalOriginal={kind:'global',card:{...source(270).card,sourceUrl:article.url}},globalRow=node(h.document,globalOriginal);
+ h.reader.register(globalRow,globalOriginal,'260');h.reader.afterRender();h.intersect(globalRow);
+ assert.equal(trigger(globalRow),null,'the global source allowlist does not gain local publisher URLs');
+ await flush();assert.equal(h.calls.length,0);
+});
+
+test('local original dialog retains the exact reviewed licence while automatic projection preserves source credits',async t=>{
+ const h=mounted(t,{automatic:true,locale:'ar'}),localRecord=local(1),base=localRecord.snapshot.articles[0];
+ const feed=CITY_NEWS_FEEDS.find(value=>value.id==='bucharest-buletin');assert.ok(feed?.licenseUrl);
+ const article={...base,id:'local-news:'+feed.cityId+':'+feed.id+':'+ 'e'.repeat(24),sourceId:feed.id,cityId:feed.cityId,
+  title:'Bucuresti: programul unei expozitii',publisher:feed.publisher,url:'https://buletin.de/bucuresti/programul-unei-expozitii/',
+  documentUrl:feed.endpoint,attribution:feed.attribution,licenseUrl:feed.licenseUrl,byline:'By Controlled Author'};
+ const card=newsCard(article,localRecord.city),original={kind:'local',card},before=JSON.stringify(original),row=node(h.document,original);
+ h.reader.register(row,original,null);h.reader.afterRender();h.intersect(row);await flush();
+ assert.equal(h.calls.length,1);assert.notEqual(row.querySelector('h3').textContent,article.title);
+ trigger(row).fire('click');await flush();
+ const copy=h.document.body.querySelector('[data-editorial-original-copy]');assert.ok(copy);
+ const links=copy.querySelectorAll('a');assert.ok(links.some(link=>link.href===article.url));assert.ok(links.some(link=>link.href===feed.licenseUrl));
+ assert.ok(copy.querySelectorAll('p').some(node=>node.textContent===article.byline));
+ assert.ok(copy.querySelectorAll('p').some(node=>node.textContent===feed.attribution));
+ assert.equal(JSON.stringify(original),before);assert.equal(h.calls.length,2);
+});

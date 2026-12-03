@@ -34,7 +34,7 @@ function page(offset=0,total=60,extra={}){
   ...context,countryCode:null,day:null,coverage:{national:0,local:0,international:total},items:Array.from({length:Math.min(20,total-offset)},(_,index)=>entry(index+offset)),
   total,articleTotal:total,filteredTotal:total,counts,nextCursor:offset+20<total?token(offset+20):null,...extra};
 }
-const offsetOf=url=>Number(new URL(url,'https://www.dlkt.ee').searchParams.get('cursor')?.match(/^controlled(\d+)\./u)?.[1]??0);
+const offsetOf=url=>Number(new URL(url,'https://www.dlkt.info').searchParams.get('cursor')?.match(/^controlled(\d+)\./u)?.[1]??0);
 const browserSource=()=>readFileSync('.build/src/iceo/browser.js','utf8');
 
 // Only observed headline/canonical metadata is reused; source checks and fixture clocks are controlled.
@@ -56,7 +56,7 @@ function actualReader(cards,{now=NOW,Controller=NewsContinuation}={}){
  const store=new CorpusMemoryStore([epoch(cards,[],{now,id:'1',revision})]),service=new NewsPageService(store,KEY,()=>clock),requests=[];
  const model=new Controller(async(url,init)=>{
   requests.push({url,init});
-  try{return reply(await service.read(parseNewsPageRequest(new URL(url,'https://www.dlkt.ee'))));}
+  try{return reply(await service.read(parseNewsPageRequest(new URL(url,'https://www.dlkt.info'))));}
   catch(error){return new Response('',{status:/NEWS_EDITION_EXPIRED/u.test(error.message)?410:503});}
  },()=>clock);
  return {model,requests,store,setTime:value=>{clock=value;},publish(next,at=clock){
@@ -82,7 +82,7 @@ test('refresh retains the exact prefix, uses no-store and validates changed tota
   assert.equal(model.editionFor(model.view().items[20].key).epoch,'2');
   assert.equal(model.view().items[0].card.observedAt,iso(NOW),'old source checks are never restamped by a changed report');
   assert.equal(model.view().items[0].card.title,prefix[0].card.title,'material wording is retained as the earlier reading, not silently rewritten');
-  assert.equal(requests[1].init.cache,'no-store');assert.equal(new URL(requests[1].url,'https://www.dlkt.ee').searchParams.has('cursor'),false);
+  assert.equal(requests[1].init.cache,'no-store');assert.equal(new URL(requests[1].url,'https://www.dlkt.info').searchParams.has('cursor'),false);
  }
 });
 
@@ -116,7 +116,7 @@ test('three originals becoming one keep the original expired source context and 
   append(...nodes){this.children.push(...nodes);}
   setAttribute(name,value){this.attributes[name]=value;}
  }
- const environment={item:first,page:receipt,language:'ro',Intl,Date:class extends Date{static now(){return NOW+2000;}},safeLink,pressReviewCitation,newsOriginalLanguage,
+ const environment={item:first,page:receipt,language:'ro',Intl,Date:class extends Date{static now(){return NOW+2000;}},safeLink,pressReviewCitation,newsOriginalLanguage,presentEditorialSource(){},
   tr:(key,params)=>t('ro',key,params),document:{createElement:tag=>new Element(tag),createTextNode:text=>({tag:'#text',textContent:text})},
   make:(tag,className,text)=>Object.assign(new Element(tag),{className,textContent:text})};
  runInNewContext(source.slice(start,end)+'\nthis.result=retainedNewsSourcesNode(item,page,language);',environment);
@@ -181,7 +181,7 @@ test('a locally expired cursor recovers once in the same action without requesti
  await model.start(context);const prefix=[...model.view().items];time+=2000;edition=2;assert.equal(model.view().error,'expired');
  const before=requests.length;await model.next(true);
  assert.equal(requests.length-before,2);assert.deepEqual(requests.slice(before).map(request=>offsetOf(request.url)),[0,20]);
- assert.equal(new URL(requests[before].url,'https://www.dlkt.ee').searchParams.has('cursor'),false);
+ assert.equal(new URL(requests[before].url,'https://www.dlkt.info').searchParams.has('cursor'),false);
  assert.equal(model.view().error,null);assert.equal(model.view().items.length,40);assert.deepEqual(model.view().items.slice(0,20),prefix);
  assert.ok(requests.slice(before).every(request=>request.init.cache==='no-store'));
 });
@@ -230,7 +230,7 @@ test('Today automatically changes calendar context at local midnight and never r
   assert.equal(reading.model.view().retainedCount,0);assert.equal(reading.model.view().activeReceivedCount,1);
   assert.equal(reading.model.view().page.day.date,'2026-11-24');assert.equal(reading.model.editionFor(old.key),null);
   assert.equal(reading.requests.at(-1).init.cache,'no-store');
-  assert.equal(new URL(reading.requests.at(-1).url,'https://www.dlkt.ee').searchParams.has('cursor'),false);
+  assert.equal(new URL(reading.requests.at(-1).url,'https://www.dlkt.info').searchParams.has('cursor'),false);
   await reading.model.start({...selected,period:'recent'});
   assert.equal(reading.model.view().error,null);
   assert.deepEqual(new Set(reading.model.view().items.map(item=>item.card.id)),new Set([old.card.id,newCard.id]));
@@ -247,7 +247,7 @@ test('an explicit next action after midnight cannot renew a previous-day cursor 
  assert.equal(reading.model.view().error,null);assert.equal(reading.model.view().page.day.date,'2026-11-24');
  assert.deepEqual(reading.model.view().items.map(item=>item.card.id),[fresh.id]);
  assert.equal(reading.model.view().retainedCount,0);
- assert.equal(new URL(reading.requests.at(-1).url,'https://www.dlkt.ee').searchParams.has('cursor'),false);
+ assert.equal(new URL(reading.requests.at(-1).url,'https://www.dlkt.info').searchParams.has('cursor'),false);
 });
 
 test('same-day refresh retains the original reading and localizes the retained counts and disclosure',async()=>{
@@ -289,7 +289,7 @@ test('calendar eligibility is revalidated after local midnight for both exposed 
 
 test('context changes reset seen identities and original source receipts normally',async()=>{
  const model=new NewsContinuation(async url=>{
-  const query=new URL(url,'https://www.dlkt.ee').searchParams;
+  const query=new URL(url,'https://www.dlkt.info').searchParams;
   return reply(page(0,1,{language:query.get('lang'),sourceScope:query.get('sourceScope'),filter:query.get('category')}));
  },()=>NOW);
  await model.start(context);const first=model.view().items[0];await model.start(context,true);assert.equal(model.view().items.length,1);assert.equal(model.view().retainedCount,1);
@@ -317,8 +317,21 @@ test('compact context names the country and edition coverage without repeating t
  runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania');
  environment.newsSourceScope='edition';runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania · surse nationale');
  environment.coverage.national=0;runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania · surse internationale');
- const labelStart=source.indexOf("required('#home-news-language-label').textContent"),labelEnd=source.indexOf('const sourceScopeButton',labelStart);assert.ok(labelStart>=0&&labelEnd>labelStart);
- environment.newsSourceScope='all';runInNewContext(source.slice(labelStart,labelEnd),environment);assert.equal(label.textContent,'Toate sursele · limbi originale');
+ const sourceStart=source.indexOf("const filtersOpen = required('#home-news-options').open;"),sourceEnd=source.indexOf('const filterActions =',sourceStart);
+ assert.ok(sourceStart>=0&&sourceEnd>sourceStart,'the original-language options are rendered inside the new source selector');
+ const all={textContent:''},edition={textContent:''},dialog={open:false};
+ const picker={value:'edition',dataset:{},querySelector:selector=>selector==='option[value="all"]'?all:selector==='option[value="edition"]'?edition:null};
+ const nodes={'#home-news-options':dialog,'#home-news-language-caption':label,'#home-news-source-scope':picker};
+ environment.required=selector=>{assert.ok(Object.hasOwn(nodes,selector),selector);return nodes[selector];};
+ environment.tr=key=>{const values={homeNewsSourceLanguage:'Limba sursei',sourceLanguage:'Limba sursei: romana',homeAllSourceLanguages:'Toate sursele · limbi originale'};assert.ok(Object.hasOwn(values,key),key);return values[key];};
+ const renderOptions=()=>runInNewContext('(()=>{'+source.slice(sourceStart,sourceEnd)+'})()',environment);
+ environment.newsSourceScope='all';renderOptions();
+ assert.equal(label.textContent,'Limba sursei');assert.equal(all.textContent,'Toate sursele · limbi originale');assert.equal(edition.textContent,'romana');
+ assert.equal(picker.value,'all');assert.equal(picker.dataset.sourceScope,'all');
+ dialog.open=true;picker.value='edition';renderOptions();
+ assert.equal(picker.value,'edition','an open draft is not overwritten by an asynchronous source render');assert.equal(picker.dataset.sourceScope,'all');
+ dialog.open=false;environment.newsSourceScope='edition';renderOptions();
+ assert.equal(picker.value,'edition');assert.equal(picker.dataset.sourceScope,'edition');assert.equal(environment.language,'ro');
 });
 
 test('the public continuation mirror matches the compiled controller exactly',()=>{

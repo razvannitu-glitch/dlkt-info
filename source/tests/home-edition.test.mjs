@@ -6,6 +6,7 @@ import {appendPublicEdition,appendPublicContinuation,dailyEditionSummary,publicE
 import {selectContextualToday} from '../.build/src/iceo/contextual-today.js';
 import {PUBLIC_TOPICS} from '../.build/src/iceo/topics.js';
 import {PUBLIC_EDITORIAL_CATEGORIES,EDITORIAL_CATEGORY_TOPICS} from '../.build/src/iceo/editorial-categories.js';
+import {readNewsFilterSelection} from '../.build/src/iceo/news-filters.js';
 
 // Deterministic DOM and publication fixtures. These are not live articles or a visual test.
 class ElementFixture {
@@ -124,10 +125,10 @@ test('a selection between minimum and target states its target shortfall honestl
   const selection=selectContextualToday(Array.from({length:22},(_,index)=>fixture(index+1)),{countryCode:null,preferredTopics:[]},now);
   const copy=dailyEditionSummary(selection);assert.match(copy,/22 selected publications/);assert.match(copy,/Fewer than 30/);assert.doesNotMatch(copy,/Fewer than 20/);
 });
-test('homepage renders all server-ordered native pages and keeps operational records separate',()=>{
+test('homepage renders finite NF or explicit-category server pages and keeps operational records separate',()=>{
   const source=readFileSync('src/iceo/browser.ts','utf8');
   const body=source.slice(source.indexOf('function renderDiscovery():void'),source.indexOf('// Automatic location and saved choices'));
-  assert.match(body,/newsContinuation\.start\(\{language,sourceScope:newsSourceScope,cityId:contextualCity\?\.id\?\?null,filter:newsFilter,/u);
+  assert.match(body,/newsContinuation\.start\(\{language,sourceScope:newsSourceScope,selection:newsSelection,cityId:contextualCity\?\.id\?\?null,filter:newsFilter,/u);
   assert.match(body,/\.\.\.\(contextualCity\?\{city:contextualCity\}:\{\}\)\},restartNewsEdition\)/u);
   assert.match(body,/const server=newsContinuation\.view\(\),visible=continuationItems\(server.items,now\)/u);
   assert.match(body,/total:server.page\?\.total\?\?0,counts:server.page\?\.counts/u);
@@ -142,10 +143,11 @@ test('homepage renders all server-ordered native pages and keeps operational rec
   assert.match(body,/publicEditionState\(today,\{snapshotState:snapshot\?\.state\?\?null,loading:loading\|\|!initialCheckStarted,failed:lastLoadFailed\}\)/u);
   assert.match(body,/if\(lastLoadFailed&&snapshot\)detailParts\.push\(tr\('homeRefreshRetained'\)\)/u,'failed refresh must disclose retained source-check provenance');
   assert.match(t('en','homeRefreshRetained'),/earlier source checks have not been renewed/u);
-  const newsLoop=body.indexOf('for(const entry of inlineReadingOrder.present(inlineContext,visible,server.rounds,inlineKnowledgeSelection,server.newsExhausted,independentIds))');
+  const newsLoop=body.indexOf('for(const entry of readingEntries)');
+  assert.match(body,/newsSelection==='nf'\?visible\.map\(item=>\(\{kind:'news' as const,item\}\)\):inlineReadingOrder\.present/u,'NF reads only its validated news selection while explicit category browsing retains mixed reading');
   const localLoop=body.indexOf('local.supporting.forEach(');
   assert.ok(newsLoop>=0&&localLoop>newsLoop,'both rendering paths exist and operational records stay separate from server-ordered news');
-  assert.match(body,/selectHomeLanguage\(contextualLocal,contextualCity,now,language,homeDayWindow\)/u);
+  assert.match(body,/selectHomeLanguage\(contextualLocal,contextualCity,now,language,homeDayWindow,newsSourceScope\)/u);
   assert.match(body,/selectNewsLanguage\(snapshot.cards,language\)/u);
   assert.match(body,/home-local-heading/u);assert.match(body,/node\.dataset\.homeLocalId=item\.card\.id/u);
   assert.match(body,/aria-busy',String\(loading\|\|newsContinuation.view\(\).loading\)/u);
@@ -172,15 +174,18 @@ test('homepage exposes rolling 24-hour and exact Today choices without a histori
  const html=readFileSync('public/iceo.html','utf8'),source=readFileSync('src/iceo/browser.ts','utf8');
  const selector=html.match(/<select id="home-news-period"[^>]*>([^]*?)<\/select>/u);
  assert.ok(selector);assert.deepEqual([...selector[1].matchAll(/<option value="([^"]+)"/gu)].map(match=>match[1]),['recent','today']);
- assert.match(source,/const value=event.target.value;if\(value!=='today'&&value!=='recent'\)return;/u);
+ for(const period of ['recent','today'])assert.deepEqual(readNewsFilterSelection('all',period,'all'),{category:'all',period,sourceScope:'all'});
+ for(const period of ['yesterday','week','archive',''])assert.equal(readNewsFilterSelection('all',period,'all'),null);
+ assert.match(source,/newsPeriod=selection\.period/u,'the validated Apply selection controls the actual edition period');
  assert.match(source,/const day=homeDayWindow\?\?server.page\?\.day/u);
 });
 
-test('independent discoveries are outside Today, retain calendar and category eligibility and work without a news page',()=>{
+test('explicit category browsing keeps independent discoveries outside Today and preserves calendar eligibility',()=>{
  const source=readFileSync('src/iceo/browser.ts','utf8');
  const block=source.slice(source.indexOf('const independentContext='),source.indexOf('const independentIds='));
  const render=source.slice(source.indexOf('if(independentKnowledgeSelection.length){'),source.indexOf('if(contextualCity&&!suppressLocalPending)extrasHost.append(commercialCardNode'));
  assert.ok(block.length>0);
+ assert.match(block,/independentKnowledgeSelection=newsSelection==='nf'\?\[\]:selectIndependentKnowledge/u,'finite NF cannot acquire an independent knowledge tail');
  assert.match(block,/card\.publishAt===undefined\|\|!newsPublishedInDay\(card\.publishAt,independentDay\)/u);
  assert.match(block,/newsFilter==='all'\|\|card\.category===newsFilter/u);
  assert.match(block,/selectIndependentKnowledge\(independentCatalog,independentContext,now/u);

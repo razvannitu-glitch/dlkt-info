@@ -69,12 +69,12 @@ test('canonical regional and script tags negotiate to the explicitly shipped loc
 test('only an absent explicit choice negotiates browser preferences; unknown or invalid explicit choices use English',()=>{
   assert.equal(resolveLocale(null,['zz-ZZ','uk-UA','fr']),'uk');
   assert.equal(resolveLocale(undefined,['zz-ZZ','zh-HK']),'zh-Hant');
-  assert.equal(resolveLocale('https://www.dlkt.ee/?city=1850147',['ja-JP','fr']),'ja');
+  assert.equal(resolveLocale('https://www.dlkt.info/?city=1850147',['ja-JP','fr']),'ja');
   assert.equal(resolveLocale('/?explore=1',['ar']),'ar');
-  assert.equal(resolveLocale('https://www.dlkt.ee/?lang=unknown',['fr']),'en');
+  assert.equal(resolveLocale('https://www.dlkt.info/?lang=unknown',['fr']),'en');
   assert.equal(resolveLocale('xx',['fr']),'en');
   assert.equal(resolveLocale('',['fr']),'en');
-  assert.equal(resolveLocale('https://www.dlkt.ee/?lang=fr',['ja']),'fr');
+  assert.equal(resolveLocale('https://www.dlkt.info/?lang=fr',['ja']),'fr');
   assert.equal(resolveLocale(null,[]),'en');
   assert.equal(resolveLocale(null,['zz-ZZ']),'en');
 });
@@ -83,18 +83,18 @@ test('duplicate and malicious language parameters fail closed without using an a
   for(const query of ['lang=fr&lang=ar','lang=fr&lang=fr','lang=fr&l%61ng=ar','lang=',
     'lang=..%2F..%2Far','lang=%3Cscript%3E','lang=%D0%B0r','lang=__proto__',
     'lang=constructor','lang=fr%00','lang=en_US','lang=en-u','lang=en-x','lang=de-DE-u-u-co-phonebk','lang='+('en-'.repeat(50)+'US')]){
-    const url='https://www.dlkt.ee/?'+query;
+    const url='https://www.dlkt.info/?'+query;
     assert.equal(localeFromUrl(url),null,query);
     assert.equal(resolveLocale(url,['fr','ar']),'en',query);
   }
-  assert.equal(localeFromUrl('https://www.dlkt.ee/?lang=%66%72'),'fr');
-  assert.equal(localeFromUrl('https://www.dlkt.ee/#lang=ar'),null);
+  assert.equal(localeFromUrl('https://www.dlkt.info/?lang=%66%72'),'fr');
+  assert.equal(localeFromUrl('https://www.dlkt.info/#lang=ar'),null);
   assert.equal(localeFromUrl('javascript:alert(1)?lang=fr'),null);
   assert.equal(resolveLocale('javascript:alert(1)?lang=fr',['fr']),'en');
 });
 
 test('language URLs preserve city, country, category, repeated unrelated parameters and the exact hash',()=>{
-  const input=new URL('https://www.dlkt.ee/?explore=1&city=1850147&country=JP&category=culture&ref=one&ref=two&lang=en#card=original-123');
+  const input=new URL('https://www.dlkt.info/?explore=1&city=1850147&country=JP&category=culture&ref=one&ref=two&lang=en#card=original-123');
   const before=input.href,explore=parseExploreState(input),next=localeUrl(input,'ar'),url=new URL(next);
   assert.equal(input.href,before);
   assert.deepEqual(url.searchParams.getAll('ref'),['one','two']);
@@ -102,14 +102,14 @@ test('language URLs preserve city, country, category, repeated unrelated paramet
   assert.deepEqual(parseExploreState(next),explore);
   assert.equal(localeFromUrl(exploreUrl(next,{...explore,cityId:'2988507',countryCode:'FR'})),'ar');
   assert.equal(localeFromUrl(localeUrl(next,'fr')),'fr');
-  assert.equal(new URL(localeUrl('https://www.dlkt.ee/?lang=en&lang=de','ro')).searchParams.getAll('lang').length,1);
+  assert.equal(new URL(localeUrl('https://www.dlkt.info/?lang=en&lang=de','ro')).searchParams.getAll('lang').length,1);
   assert.equal(localeUrl('/?city=1850147#cards','ja'),'/?city=1850147&lang=ja#cards');
 });
 
 test('an Explore country URL is not evidence of the reader current country',()=>{
   for(const country of ['JP','FR','ZA','US','RO','SA','IL']){
-    assert.equal(resolveLocale('https://www.dlkt.ee/?country='+country,['pl-PL']),'pl');
-    assert.equal(resolveLocale('https://www.dlkt.ee/?country='+country+'&lang=hi',['en']),'hi');
+    assert.equal(resolveLocale('https://www.dlkt.info/?country='+country,['pl-PL']),'pl');
+    assert.equal(resolveLocale('https://www.dlkt.info/?country='+country+'&lang=hi',['en']),'hi');
   }
 });
 
@@ -137,7 +137,7 @@ test('missing messages, categories or placeholders fail loudly rather than falli
   assert.throws(()=>t('fr','matchingStories',{count:NaN}),/I18N_PARAMETER_VALUE_INVALID/);
   assert.throws(()=>categoryLabel('fr','unsupported'),/I18N_CATEGORY_INVALID/);
   assert.throws(()=>categoryLabel('xx','world'),/I18N_LOCALE_INVALID/);
-  assert.throws(()=>localeUrl('https://www.dlkt.ee/','xx'),/I18N_LOCALE_INVALID/);
+  assert.throws(()=>localeUrl('https://www.dlkt.info/','xx'),/I18N_LOCALE_INVALID/);
   assert.throws(()=>localeUrl('javascript:alert(1)','fr'),/I18N_URL_INVALID/);
 });
 
@@ -168,7 +168,7 @@ test('current country defaults to its supported language while multilingual coun
 });
 
 test('reader locale priority is valid manual preference, entry URL, browser, then country fallback',()=>{
-  const url='https://www.dlkt.ee/?explore=1&country=JP';
+  const url='https://www.dlkt.info/?explore=1&country=JP';
   assert.equal(resolveLocale(url+'&lang=fr',['ar'],{manualLocale:'en',countryCode:'RO'}),'en');
   assert.equal(resolveLocale(url+'&lang=fr',['ar'],{countryCode:'RO'}),'fr','an entry URL remains available before a manual choice');
   assert.equal(resolveLocale(url,['ar'],{manualLocale:'en',countryCode:'RO'}),'en');
@@ -262,7 +262,7 @@ test('all-source scope uses concise source terminology without claiming universa
 });
 
 test('all supported browser reading languages survive a different detected country',()=>{
-  const url='https://www.dlkt.ee/?city=1850147&country=JP#reading';
+  const url='https://www.dlkt.info/?city=1850147&country=JP#reading';
   for(const locale of expected)for(const countryCode of ['RO','DE','FR','JP','US','CA']){
     assert.equal(resolveLocale(url,[locale],{countryCode}),locale,locale+':'+countryCode);
     assert.equal(resolveLocale(url,['zz-ZZ',locale,'en'],{countryCode}),locale,'supported browser order '+locale+':'+countryCode);

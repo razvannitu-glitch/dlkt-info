@@ -17,13 +17,17 @@ export function localCardNode(card:LocalCard,c:City,now=Date.now(),options:{read
   const compact=options.compact===true&&card.kind!=='local-news';
   if(compact){a.classList.add('local-utility');a.dataset.localKind=card.kind;}
   const head=node('header');head.append(node('span',ro?romanianKinds[card.kind]:localCardLabel(card),'card-topic'),node('span',c.name,'card-index'));
-  const body=node('div','','card-content');body.append(node('h3',reading.title));
+  const body=node('div','','card-content'),title=node('h3',reading.title);
+  if(card.kind==='local-news'&&card.news?.title===reading.title)title.dataset.editorialOriginalField='title';body.append(title);
   const expanded=compact?node('div','','local-reading-content'):body;
   if(card.kind==='forecast')body.append(weatherMotionNode(card,now));
   const temperatureRange=forecastPresentation(card,locale);
   const preview=compact?(localReadingPreview(card,c,locale)??reading.paragraphs[0]??null):null;
   if(preview)body.append(localReadingParagraph(preview,'card-context local-summary',temperatureRange));
-  for(const p of reading.paragraphs)if(!compact||p!==preview)expanded.append(localReadingParagraph(p,'card-context',temperatureRange));
+  for(const p of reading.paragraphs)if(!compact||p!==preview){
+    const paragraph=localReadingParagraph(p,'card-context',temperatureRange);
+    if(card.kind==='local-news'&&card.news?.summary===p)paragraph.dataset.editorialOriginalField='summary';expanded.append(paragraph);
+  }
   if(reading.period)body.append(node('p',reading.period,'card-date'));
   if(reading.nextStep)body.append(node('p',reading.nextStep,'card-context'));
   const credit=node('p',(card.news?.byline?card.news.byline+' · ':'')+card.publisher,'card-boundary');

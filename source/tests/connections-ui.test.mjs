@@ -8,7 +8,7 @@ import {isWalletInstant, validatePersonalEvent} from '../.build/src/wallet/event
 import {CONNECTIONS_VERSION, connectionCallbackPath} from '../.build/src/connections/types.js';
 import {parseConnectionsSnapshot, validateAuthorizationUrl, parseConnectionSync} from '../.build/src/connections/browser.js';
 
-const origin = 'https://info.dlkt.ee';
+const origin = 'https://www.dlkt.info';
 const now = () => new Date().toISOString();
 const id = '11111111-1111-4111-8111-111111111111';
 const owner = '22222222-2222-4222-8222-222222222222';

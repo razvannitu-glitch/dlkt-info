@@ -50,7 +50,7 @@ test('admin reads first-party metrics without blending Vercel estimates or emitt
 });
 const gateEnv={DLKT_INFO_AUDIENCE_COLLECT_ENABLED:'1',DLKT_INFO_AUDIENCE_RETENTION_READY:'1',DLKT_INFO_AUDIENCE_CONSENT_READY:'1'};
 function req(body,headers={},method='POST',url='/api/audience'){
- const r=Readable.from([Buffer.from(JSON.stringify(body))]);r.method=method;r.url=url;r.headers={host:'www.dlkt.ee',origin:'https://www.dlkt.ee','x-forwarded-proto':'https','x-dlkt-info-request':'audience-v1','content-type':'application/json',...headers};return r;
+ const r=Readable.from([Buffer.from(JSON.stringify(body))]);r.method=method;r.url=url;r.headers={host:'www.dlkt.info',origin:'https://www.dlkt.info','x-forwarded-proto':'https','x-dlkt-info-request':'audience-v1','content-type':'application/json',...headers};return r;
 }
 function res(){return{statusCode:0,headers:new Map(),body:'',setHeader(k,v){this.headers.set(k,v);},end(v){this.body=v;}};}
 test('consent gateway issues no cookie or event before explicit opt-in and blocks cross-origin and GPC',async()=>{

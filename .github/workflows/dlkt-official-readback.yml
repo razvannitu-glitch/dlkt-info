@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   official:
-    name: Compare current main with www.dlkt.ee
+    name: Compare current main with www.dlkt.info
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

@@ -1,15 +1,37 @@
-import { validCard } from './card-validation.js';
+import { validCard, safeLink } from './card-validation.js';
 import { validNewsOrderEvidence } from './news-order-evidence.js';
 import { NEWS_CATEGORIES, isNewsCategoryId, newsCategory } from './news-taxonomy.js';
-import { sourceLanguage, newsLanguageMatches, sourceEditionCountryCode } from './news-sources.js';
+import { sourceLanguage, newsLanguageMatches, sourceEditionCountryCode, publisherForNewsUrl } from './news-sources.js';
 import { localeFromPreference } from './i18n-locale.js';
 import { validCity } from './local-contracts.js';
-import { newsFeed, validLocalNewsArticle, NEWS_WINDOW_MS } from './local-news-policy.js';
+import { newsFeed, newsSourceForUrl, validLocalNewsArticle, NEWS_WINDOW_MS } from './local-news-policy.js';
 import { newsPublishedInDay, validNewsDayWindow, validNewsPeriod } from './news-day.js';
+export const validNewsSelection = (value) => value === 'nf' || value === 'browse';
 export const validNewsSourceScope = (value) => value === 'edition' || value === 'all';
 export const NEWS_PAGE_VERSION = 'dlkt-news-page-5';
 export const NEWS_STORY_SOURCES_VERSION = 'dlkt-news-sources-1';
 export const NEWS_SERVER_PAGE_SIZE = 20, NEWS_SOURCE_PAGE_SIZE = 20, NEWS_STORY_PREVIEW_SIZE = 3, NEWS_MAX_RESPONSE_BYTES = 1_572_864;
+/** Raw topic IDs and reviewed primary-publisher identity, independent of reading language. */
+export function newsSelectionIdentity(item, story = item.key) {
+    const topic = item.kind === 'global' ? item.card.topic : item.card.news?.topic;
+    if (typeof topic !== 'string' || !topic.trim() || typeof item.card.publisher !== 'string' || !item.card.publisher.trim())
+        return null;
+    let publisher;
+    if (item.kind === 'local') {
+        const article = item.card.news, feed = newsSourceForUrl(item.card.sourceUrl);
+        if (!article || !feed || article.url !== item.card.sourceUrl || feed.id !== article.sourceId || feed.cityId !== article.cityId
+            || feed.publisher !== article.publisher || item.card.publisher !== article.publisher)
+            return null;
+        publisher = feed.publisher;
+    }
+    else {
+        if (safeLink(item.card.sourceUrl) === null)
+            return null;
+        const reviewed = publisherForNewsUrl(item.card.sourceUrl);
+        publisher = reviewed?.label ?? item.card.publisher;
+    }
+    return Object.freeze({ category: item.category ?? 'other', topic, publisher: publisher.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu, ' '), story });
+}
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const exact = (value, keys) => Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const fields = (value, required, optional = []) => required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
@@ -128,8 +150,9 @@ function sourceInContext(source, language, cityId, expiresAt, day, sourceScope =
 }
 /** Browser-safe boundary. Context continuity and cross-page duplicates are checked by the reader controller. */
 export function validNewsPage(value, now = Date.now(), city) {
-    if (!Number.isFinite(now) || !object(value) || !fields(value, ['version', 'epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'coverage', 'period', 'day', 'filter', 'items', 'total', 'articleTotal', 'filteredTotal', 'counts', 'nextCursor'], ['sourceScope'])
+    if (!Number.isFinite(now) || !object(value) || !fields(value, ['version', 'epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'coverage', 'period', 'day', 'filter', 'items', 'total', 'articleTotal', 'filteredTotal', 'counts', 'nextCursor'], ['sourceScope', 'selection'])
         || value.sourceScope !== undefined && !validNewsSourceScope(value.sourceScope)
+        || value.selection !== undefined && !validNewsSelection(value.selection) || value.selection === 'nf' && value.filter !== 'all'
         || value.version !== NEWS_PAGE_VERSION || !validNewsPeriod(value.period) || !validNewsEpochId(value.epoch) || !integer(value.revision, Number.MAX_SAFE_INTEGER) || value.revision === 0
         || !timestamp(value.generatedAt) || !timestamp(value.startedAt) || !timestamp(value.expiresAt) || Date.parse(value.generatedAt) > now + 5000
         || Date.parse(value.startedAt) > now + 5000 || Date.parse(value.startedAt) < Date.parse(value.generatedAt) - 5000 || Date.parse(value.expiresAt) <= Date.parse(value.startedAt) || Date.parse(value.expiresAt) <= now
@@ -158,6 +181,9 @@ export function validNewsPage(value, now = Date.now(), city) {
         return false;
     const day = value.period === 'today' ? value.day : null;
     const language = value.language, keys = new Set(), stories = new Set(), ids = new Set(), urls = new Set(), identities = new Set();
+    if (value.selection === 'nf' && (value.total > NEWS_CATEGORIES.length + 1 || Object.values(value.counts).some(count => Number(count) > 1) || value.nextCursor !== null || value.items.length !== value.total))
+        return false;
+    const selected = { category: new Set(), topic: new Set(), publisher: new Set(), story: new Set() };
     const observed = { national: 0, local: 0, international: 0 };
     let declaredSources = 0;
     for (const item of value.items) {
@@ -168,6 +194,16 @@ export function validNewsPage(value, now = Date.now(), city) {
         keys.add(item.key);
         if (item.story)
             stories.add(item.story.key);
+        if (value.selection === 'nf') {
+            const identity = newsSelectionIdentity(item, item.story?.key ?? item.key);
+            if (identity === null)
+                return false;
+            for (const field of ['category', 'topic', 'publisher', 'story']) {
+                if (selected[field].has(identity[field]))
+                    return false;
+                selected[field].add(identity[field]);
+            }
+        }
         declaredSources += item.story?.sourceTotal ?? 1;
         const primary = item.kind === 'global' ? { kind: 'global', card: item.card } : { kind: 'local', card: item.card };
         for (const source of [primary, ...(item.story?.related ?? [])]) {
@@ -189,8 +225,9 @@ export function validNewsPage(value, now = Date.now(), city) {
     return declaredSources <= value.articleTotal && (value.items.length !== value.total || declaredSources === value.articleTotal) && observed.national <= Number(value.coverage.national) && observed.local <= Number(value.coverage.local) && observed.international <= Number(value.coverage.international);
 }
 export function validNewsStorySourcesPage(value, now = Date.now(), city) {
-    if (!Number.isFinite(now) || !object(value) || !fields(value, ['version', 'epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'period', 'day', 'filter', 'storyKey', 'sourceTotal', 'offset', 'sources', 'nextCursor'], ['sourceScope'])
+    if (!Number.isFinite(now) || !object(value) || !fields(value, ['version', 'epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'period', 'day', 'filter', 'storyKey', 'sourceTotal', 'offset', 'sources', 'nextCursor'], ['sourceScope', 'selection'])
         || value.sourceScope !== undefined && !validNewsSourceScope(value.sourceScope)
+        || value.selection !== undefined && !validNewsSelection(value.selection) || value.selection === 'nf' && value.filter !== 'all'
         || value.version !== NEWS_STORY_SOURCES_VERSION || !validNewsPeriod(value.period) || !validNewsEpochId(value.epoch) || !integer(value.revision, Number.MAX_SAFE_INTEGER) || value.revision === 0
         || !timestamp(value.generatedAt) || !timestamp(value.startedAt) || !timestamp(value.expiresAt) || Date.parse(value.generatedAt) > now + 5000
         || Date.parse(value.startedAt) > now + 5000 || Date.parse(value.startedAt) < Date.parse(value.generatedAt) - 5000 || Date.parse(value.expiresAt) <= Date.parse(value.startedAt) || Date.parse(value.expiresAt) <= now

@@ -23,7 +23,7 @@ export function buildEmailEnvelope(artifact:EditionArtifact,input:{ownerId:strin
   for(const address of[input.from,input.to])if(address.length>254||!EMAIL.test(address)||/[\r\n]/u.test(address))throw Error('DISPATCH_ADDRESS_INVALID');
   if(!/@(?:[a-z0-9-]+\.)*dlkt\.ee$/iu.test(input.from))throw Error('DISPATCH_SENDER_INVALID');
   const u=new URL(input.unsubscribeUrl);
-  if(u.origin!=='https://www.dlkt.ee'||u.username||u.password||u.port||u.search||u.hash||!/^\/unsubscribe\/[A-Za-z0-9_-]{32,200}$/u.test(u.pathname))throw Error('DISPATCH_UNSUBSCRIBE_INVALID');
+  if(u.origin!=='https://www.dlkt.info'||u.username||u.password||u.port||u.search||u.hash||!/^\/unsubscribe\/[A-Za-z0-9_-]{32,200}$/u.test(u.pathname))throw Error('DISPATCH_UNSUBSCRIBE_INVALID');
   if(artifact.edition.state==='unavailable'||!artifact.edition.cards.length)throw Error('DISPATCH_EDITION_UNAVAILABLE');
   if(artifact.edition.state==='partial'&&!input.allowPartial)throw Error('DISPATCH_PARTIAL_NOT_ALLOWED');
   const message:EmailMessage={from:input.from,to:[input.to],subject:`DLKT · ${input.localDate}`,

@@ -8,7 +8,7 @@ import {localCardPhotoReference} from '../source/.build/src/local/photo-referenc
 import {articlePhotoPath} from '../source/.build/src/media/article-photo-reference.js';
 import {inspectPhotoRaster} from '../source/.build/src/media/article-photo-raster.js';
 
-const origin='https://www.dlkt.ee',started=Date.now(),deadline=started+75000,expected=process.env.GITHUB_SHA;
+const origin='https://www.dlkt.info',started=Date.now(),deadline=started+75000,expected=process.env.GITHUB_SHA;
 assert.match(expected??'',/^[a-f0-9]{40}$/u);
 const evidence=JSON.parse(readFileSync(new URL('../docs/local-source-photos-20261126-primary-evidence.json',import.meta.url),'utf8'));
 const required=evidence.verified.pages;assert.equal(required.length,2);
@@ -21,7 +21,7 @@ async function get(path,kind){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),Math.min(20000,deadline-Date.now()));
  try{
   const response=await fetch(url,{redirect:'manual',credentials:'omit',cache:'no-store',signal:controller.signal,
-   headers:{Accept:kind==='image'?'image/jpeg,image/png,image/webp':'application/json','User-Agent':'DLKT-Info-Source-Photo-Verification/1.0 (+https://www.dlkt.ee)'}});
+   headers:{Accept:kind==='image'?'image/jpeg,image/png,image/webp':'application/json','User-Agent':'DLKT-Info-Source-Photo-Verification/1.0 (+https://www.dlkt.info)'}});
   report.http.push({path:url.pathname+url.search,status:response.status,cacheControl:response.headers.get('cache-control'),type:response.headers.get('content-type')});
   assert.equal(response.status,200,'public request succeeds: '+url.pathname);
   const type=(response.headers.get('content-type')??'').split(';')[0].trim().toLowerCase();

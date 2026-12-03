@@ -4,7 +4,7 @@ import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {DomUtils,parseDocument} from 'htmlparser2';
 
-const OFFICIAL='https://www.dlkt.ee';
+const OFFICIAL='https://www.dlkt.info';
 const SELECTED_ROUTES=['/','/about','/sources','/organizations','/contact','/company','/accessibility','/terms','/privacy','/cookies','/disclaimer','/wallet','/account'];
 const NON_AUTOMATABLE=Object.freeze([
  'Measured mobile/desktop layout at 320, 390, 768 and 1440 px',

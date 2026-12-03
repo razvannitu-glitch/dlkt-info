@@ -14,7 +14,7 @@ export class LocalSourceCache{
   const task=this.fetchDocument(url,prior,minimumMs);this.inflight.set(url,task);try{const value=await task;this.failures.delete(url);return value;}catch(error){if(this.failures.size>=256)this.failures.delete(this.failures.keys().next().value??'');this.failures.set(url,this.clock()+60000);throw error;}finally{this.inflight.delete(url);}
  }
  private async fetchDocument(url:string,prior:Entry|undefined,minimumMs:number):Promise<Entry>{
-  const now=this.clock();const headers:Record<string,string>={Accept:'application/json','User-Agent':'DLKT/0.9.36 (+https://www.dlkt.ee; office@dlkt.ee)'};if(prior?.lastModified)headers['If-Modified-Since']=prior.lastModified;
+  const now=this.clock();const headers:Record<string,string>={Accept:'application/json','User-Agent':'DLKT/0.9.36 (+https://www.dlkt.info; office@dlkt.info)'};if(prior?.lastModified)headers['If-Modified-Since']=prior.lastModified;
   const r=await this.fetcher(url,{headers,redirect:'error',signal:AbortSignal.timeout(8000)});const expiry=Date.parse(r.headers.get('expires')??'');const expiresAt=Math.max(now+minimumMs,Number.isFinite(expiry)?expiry:0);
   if(r.status===429||r.status===503){const retry=r.headers.get('retry-after');const delay=retry&&/^\d+$/u.test(retry)?Number(retry)*1000:Date.parse(retry??'')-now;this.blockedUntil=now+Math.min(86400000,Math.max(60000,Number.isFinite(delay)?delay:0));await r.body?.cancel();throw Error('LOCAL_SOURCE_BACKOFF');}
   if(r.status===304&&prior){const entry={...prior,checkedAt:new Date(now).toISOString(),expiresAt};this.entries.set(url,entry);return entry;}

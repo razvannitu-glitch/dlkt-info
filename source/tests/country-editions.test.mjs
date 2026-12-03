@@ -32,7 +32,7 @@ test('every actual GeoNames country remains selectable regardless of configured 
  assert.equal(JSON.stringify(countries),before);
  t.diagnostic('DLKT_COUNTRY_COVERAGE '+JSON.stringify({
   selectableCountries:profiles.length,configuredCountryProvenance:configuredCountries.length,
-  configuredForDefaultLanguage:profiles.filter(profile=>profile.configuredPublisherIds.length>0).length,
+  configuredCountryEditions:profiles.filter(profile=>profile.configuredPublisherIds.length>0).length,
   unsupportedLikelyDefaults:profiles.filter(profile=>!profile.defaultLanguageSupported).map(profile=>({country:profile.countryCode,language:profile.likelyLanguage})),
   limitation:'Configured provenance is not live availability; CLDR likely language is not an official or exclusive national language.',
  }));
@@ -76,7 +76,7 @@ test('configuration, current empty coverage and actual local or national article
  assert.deepEqual(awaiting.configuredPublisherIds,['repubblica']);assert.deepEqual(awaiting.configuredIndexIds,['repubblica-it-news']);
  assert.deepEqual(awaiting.countryEditionLanguages,['en','it']);
  const empty=countryEditionProfile(country('IT'),'it',zero);
- assert.equal(empty.state,'currentNoArticles');assert.equal(empty.englishRecommended,true);
+ assert.equal(empty.state,'currentNoArticles');assert.equal(empty.englishRecommended,false);
  const international=countryEditionProfile(country('IT'),'it',{national:0,local:0,international:3});
  assert.equal(international.state,'currentNoArticles');assert.equal(international.englishRecommended,false);
  const national=countryEditionProfile(country('IT'),'it',{national:2,local:0,international:3});
@@ -85,26 +85,47 @@ test('configuration, current empty coverage and actual local or national article
  assert.equal(local.state,'available');assert.equal(local.coverage.local,8);
  const readingEnglish=countryEditionProfile(country('IT'),'en',zero);
  assert.deepEqual(readingEnglish.configuredPublisherIds,['repubblica']);
- assert.deepEqual(readingEnglish.configuredIndexIds,[],'the Italian RSS is not asserted to be an English index');
+ assert.deepEqual(readingEnglish.configuredIndexIds,['repubblica-it-news'],'source inventory includes the reviewed Italian RSS without claiming it is in English');
  assert.equal(readingEnglish.englishRecommended,false,'an English reading option is not proof of English articles');
 });
 
 test('a foreign edition in the same language never creates national or city coverage',()=>{
  const brazil=countryEditionProfile(country('BR'),'pt',zero);
  assert.equal(brazil.defaultLanguage,'pt');assert.equal(brazil.state,'unconnected');assert.deepEqual(brazil.configuredPublisherIds,[]);
- assert.deepEqual(brazil.countryEditionLanguages,[]);assert.equal(brazil.englishRecommended,true);
+ assert.deepEqual(brazil.countryEditionLanguages,[]);assert.equal(brazil.englishRecommended,false);
  assert.equal(sourceLanguage('https://www.dw.com/pt-br/'),'pt-BR');
  assert.equal(sourceEditionCountryCode('https://www.dw.com/pt-br/'),'DE');
  const foreignOnly=countryEditionProfile(country('BR'),'pt',{national:0,local:0,international:2});
  assert.equal(foreignOnly.state,'unconnected');assert.equal(foreignOnly.coverage.international,2);assert.equal(foreignOnly.englishRecommended,false);
  for(const [code,native]of [['JP','ja'],['QA','ar'],['HK','zh-Hant']]){
   const profile=countryEditionProfile(country(code),native,zero);
-  assert.equal(profile.state,'unconnected');assert.deepEqual(profile.configuredPublisherIds,[]);
-  assert.ok(profile.countryEditionLanguages.includes('en'));assert.equal(profile.englishRecommended,true);
+  assert.equal(profile.state,'currentNoArticles');assert.ok(profile.configuredPublisherIds.length);
+  assert.ok(profile.countryEditionLanguages.includes('en'));assert.equal(profile.englishRecommended,false);
   const english=countryEditionProfile(country(code),'en',{national:1,local:0,international:0});
   assert.equal(english.state,'available');assert.ok(english.configuredPublisherIds.length);
   assert.equal(english.coverage.local,0);
  }
+});
+
+test('reading language never removes reviewed country publishers or indexes from the inventory',()=>{
+ for(const code of ['RO','IT','DE','FR','JP','QA','HK','ZA']){
+  const reference=countryEditionProfile(country(code),'en',zero);
+  assert.ok(reference.configuredPublisherIds.length,code+' has reviewed source provenance');
+  for(const language of ['ro','ja','ar','zh-Hant']){
+   const profile=countryEditionProfile(country(code),language,zero);
+   assert.equal(profile.language,language);
+   assert.deepEqual(profile.configuredPublisherIds,reference.configuredPublisherIds,code+' publisher inventory');
+   assert.deepEqual(profile.configuredIndexIds,reference.configuredIndexIds,code+' reviewed index inventory');
+   assert.deepEqual(profile.countryEditionLanguages,reference.countryEditionLanguages,code+' original language evidence');
+   assert.equal(profile.state,'currentNoArticles');assert.equal(profile.englishRecommended,false);
+  }
+ }
+ const japan=countryEditionProfile(country('JP'),'ro',zero);
+ assert.ok(japan.countryEditionLanguages.includes('en'));
+ assert.equal(japan.countryEditionLanguages.includes('ro'),false,'Romanian reading preference does not relabel an English publisher edition');
+ const unavailable=countryEditionProfile(country('EE'),'ro');
+ assert.equal(unavailable.state,'unconnected');assert.deepEqual(unavailable.configuredPublisherIds,[]);
+ assert.equal(unavailable.coverage,null,'missing source evidence remains unknown rather than invented coverage');
 });
 
 test('SAnews retains its existing reviewed-feed provenance without enabling a new discovery origin',()=>{

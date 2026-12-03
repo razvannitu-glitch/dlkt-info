@@ -67,7 +67,7 @@ export class PublicationCache{
  private async acquire(url:string,age:number,robots:boolean,unavailablePolicy=false):Promise<PublicationDocument>{
   const now=this.clock(),hit=this.cache.get(url);if(hit&&hit.until>now)return hit;const running=this.pending.get(url);if(running)return running;
   if(this.pending.size>=10||now<(this.backoff.get(new URL(url).origin)??0))throw Error('PUBLICATION_BACKOFF');
-  const job=(async()=>{const r=await this.fetcher(url,{method:'GET',credentials:'omit',redirect:'manual',headers:{Accept:robots?'text/plain':'text/html','Accept-Encoding':'identity','User-Agent':'DLKT-Info/0.9.14 (+https://www.dlkt.ee)'},signal:AbortSignal.timeout(5000)});
+  const job=(async()=>{const r=await this.fetcher(url,{method:'GET',credentials:'omit',redirect:'manual',headers:{Accept:robots?'text/plain':'text/html','Accept-Encoding':'identity','User-Agent':'DLKT-Info/0.9.14 (+https://www.dlkt.info)'},signal:AbortSignal.timeout(5000)});
    // RFC 9309 2.3.1.3: a missing robots resource is distinct from a denied content request.
    // This reviewed exception applies only to CMTEB robots; content, 401, 429, network and 5xx still fail closed.
    if(robots&&unavailablePolicy&&[403,404,410].includes(r.status)){await r.body?.cancel();const value={body:'',checkedAt:stamp(this.clock()),until:this.clock()+age};this.cache.set(url,value);return value;}

@@ -55,20 +55,23 @@ test('compiled continuation controls preserve action identities, branch preceden
    {server:{error:'expired'},keys:['homeExpiredContinuation','homeContinueUnseen'],action:'publicMore'},
    {server:{loading:true,canContinue:true},keys:['homeFindingUnseen'],action:'publicMore',disabled:true},
    {server:{error:'network',canContinue:true},keys:['homeContinuationError','homeRetryLoading'],action:'publicMore'},
+   {selection:'nf',server:{error:'unavailable',canContinue:false},keys:['homeContinuationError','homeRetryLoading'],action:'newsRestart'},
+   {selection:'nf',server:{error:'expired',canContinue:true},keys:['homeExpiredContinuation','homeContinueUnseen'],action:'publicMore'},
    {server:{manualContinuation:true,canContinue:true},keys:['homeManualContinuation','homeFindUnseen'],action:'publicMore'},
    {server:{canContinue:true},keys:['showMore'],action:'publicMore'},
    {server:{},keys:['homeReadingExhausted','homeCheckNewStories'],action:'newsRestart'},
   ];
   for(const s of scenarios){
-   const env={...context(code),visible:[{key:'old'}],server:{...base,...s.server}};
+   const env={...context(code),newsSelection:s.selection??'browse',visible:[{key:'old'}],server:{...base,...s.server}};
    runInNewContext(source,env);
    assert.deepEqual(env.controls.childNodes.map(n=>n.textContent),s.keys.map(k=>t(code,k,k==='showMore'?{count:20,remaining:37}:undefined)),code);
    const button=env.controls.childNodes.at(-1);
    assert.equal(button.tag,'button');assert.equal(button.type,'button');
    assert.equal(button.dataset[s.action],'true');assert.equal(button.disabled,s.disabled??false);
+   assert.deepEqual(Object.keys(button.dataset),[s.action],'only the applicable action is exposed');
    if(s.action==='publicMore')assert.equal(button.id,'home-more-button');
   }
-  const env={...context(code),visible:[],server:base};runInNewContext(source,env);assert.equal(env.controls.childNodes.length,0);
+  const env={...context(code),newsSelection:'browse',visible:[],server:base};runInNewContext(source,env);assert.equal(env.controls.childNodes.length,0);
  }
 });
 
@@ -88,5 +91,18 @@ test('compiled geography coverage keeps publisher edition distinct from event lo
    runInNewContext(source,env);
    assert.deepEqual(env.languages.childNodes.map(n=>n.textContent),[t(code,'homeCoverageBreakdown',s.coverage),...s.notes.map(k=>t(code,k,k==='homeNationalNotConnected'?{country:'日本'}:undefined))],code);
   }
+ }
+});
+
+
+test('the compiled compact refresh keeps the exact accessible update count while bounding its visual badge',()=>{
+ const source=block('button.textContent = newsUpdates','const globalEditionState =');
+ for(const {code} of LOCALES)for(const newsUpdates of [0,7,99,123]){
+  const attributes=new Map(),button={textContent:'',dataset:{updateCount:'previous'},title:'',setAttribute:(name,value)=>attributes.set(name,value)};
+  runInNewContext(source,{...context(code),button,newsUpdates,Intl});
+  const expected=newsUpdates?t(code,'homeShowUpdates')+' · '+new Intl.NumberFormat(code).format(newsUpdates):t(code,'refresh');
+  assert.equal(button.textContent,expected);assert.equal(attributes.get('aria-label'),expected);assert.equal(button.title,expected);
+  if(newsUpdates)assert.equal(button.dataset.updateCount,new Intl.NumberFormat(code).format(Math.min(newsUpdates,99))+(newsUpdates>99?'+':''));
+  else assert.equal(Object.hasOwn(button.dataset,'updateCount'),false,'a completed refresh removes a previously visible update badge');
  }
 });

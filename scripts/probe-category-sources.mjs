@@ -58,7 +58,7 @@ const PROBE_GROUPS=Object.freeze({
 const probeGroup=process.env.DLKT_SOURCE_PROBE_GROUP??'protv-compatibility';
 if(!Object.hasOwn(PROBE_GROUPS,probeGroup))throw new Error('PROBE_GROUP_NOT_ALLOWLISTED');
 const configuration=PROBE_GROUPS[probeGroup],SOURCES=configuration.sources;
-const USER_AGENT='DLKT-Info-ICEO/1.0 (+https://www.dlkt.ee)';
+const USER_AGENT='DLKT-Info-ICEO/1.0 (+https://www.dlkt.info)';
 const BYTE_LIMIT=1_048_576,DAY=86_400_000;
 const startedAt=Date.now(),deadline=startedAt+configuration.duration;
 const attempts={robots:0,feed:0,article:0},limits=configuration.limits;

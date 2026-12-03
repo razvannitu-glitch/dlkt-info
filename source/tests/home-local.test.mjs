@@ -133,3 +133,37 @@ test('fresh source checks do not turn yesterday or two days ago into Today local
   assert.equal(current.supporting.length,base.cards.length);
  }
 });
+
+test('local source eligibility is independent of reading language unless an edition filter is explicit',()=>{
+ const local=localNewsFixture(3,{now,published:now-10000}),base=bucharestSnapshot();
+ const originals=local.snapshot.articles.map(article=>newsCard(article,bucharest));
+ const value={...base,cards:[...base.cards,...originals],newsSources:local.snapshot.sources},before=JSON.stringify(value);
+ assert.equal(currentLocalSnapshot(value,bucharest,now),true);
+ const expected=new Set(originals.map(card=>card.id));
+ for(const language of ['ro','en','ja','ar']){
+  const selected=selectHomeLanguage(value,bucharest,now,language);
+  assert.deepEqual(new Set(selected.topNews.map(card=>card.id)),expected,language+' reading retains Romanian local originals');
+  assert.ok(selected.topNews.every(card=>originals.includes(card)),'original identities and source wording are not rewritten');
+  assert.equal(selected.supporting.length,base.cards.length);
+  assert.deepEqual(selectHomeLanguage(value,bucharest,now,language,null,'all'),selected);
+  const edition=selectHomeLanguage(value,bucharest,now,language,null,'edition');
+  assert.equal(edition.topNews.length,language==='ro'?originals.length:0,'only an explicit source-language filter limits the edition');
+  assert.deepEqual(edition.supporting,selected.supporting,'operational information is independent of the news source filter');
+ }
+ assert.equal(JSON.stringify(value),before);
+});
+
+test('all-source local selection preserves city authority, publication day and source validity gates',()=>{
+ const local=localNewsFixture(1,{now,published:now-86400000}),base=bucharestSnapshot();
+ const originals=local.snapshot.articles.map(article=>newsCard(article,bucharest));
+ const value={...base,cards:[...base.cards,...originals],newsSources:local.snapshot.sources};
+ assert.equal(currentLocalSnapshot(value,bucharest,now),true);
+ assert.equal(selectHomeLanguage(value,bucharest,now,'en').cards.filter(card=>card.kind==='local-news').length,1);
+ const today=selectHomeLanguage(value,bucharest,now,'en',newsDayWindow(now,bucharest.timezone),'all');
+ assert.equal(today.cards.some(card=>card.kind==='local-news'),false,'a fresh source check cannot move yesterday into Today');
+ assert.equal(today.supporting.length,base.cards.length);
+ assert.equal(selectHomeLanguage(value,london,now,'en',null,'all').cards.length,0);
+ assert.equal(selectHomeLanguage(value,bucharest,now+300001,'en',null,'all').cards.length,0);
+ const poisoned={...value,cards:[...base.cards,{...originals[0],sourceUrl:'https://attacker.invalid/local-news'}]};
+ assert.equal(selectHomeLanguage(poisoned,bucharest,now,'en',null,'all').cards.length,0);
+});

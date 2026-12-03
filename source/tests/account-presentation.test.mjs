@@ -25,13 +25,13 @@ test('existing dynamic account text follows language changes without re-renderin
  const document={querySelector:selector=>selector==='main.account-page'?root:null,
   querySelectorAll:selector=>selector==='[data-account-copy]'?nodes:[],
   getElementById:id=>id==='account-value'?value:id==='account-profile-name'?profileName:null};
- const location={href:'https://www.dlkt.ee/account?lang=ro'};
+ const location={href:'https://www.dlkt.info/account?lang=ro'};
  for(const [key,value]of Object.entries({document,window:{location},navigator:{languages:['en']},Node:{TEXT_NODE:3}}))Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});
  applyAccountPresentation();assert.equal(root.lang,'ro');assert.ok(nodes.every(node=>node.lang==='ro'));
  assert.equal(nodes[1].textContent,'Profil actualizat: '+stamp+'.');assert.match(nodes[2].textContent,/carduri salvate/u);
- location.href='https://www.dlkt.ee/account?lang=en';applyAccountPresentation();
+ location.href='https://www.dlkt.info/account?lang=en';applyAccountPresentation();
  assert.equal(root.lang,'en');for(const node of nodes)assert.equal(node.textContent,node.dataset.accountCopy);
- location.href='https://www.dlkt.ee/account?lang=ar';applyAccountPresentation();
+ location.href='https://www.dlkt.info/account?lang=ar';applyAccountPresentation();
  assert.equal(root.lang,'en');assert.equal(root.dir,'ltr');assert.equal(value.lang,'ar');assert.equal(value.dir,'rtl');
  assert.equal(profileName.value,'Unsaved local edit');assert.equal(sourceTitle.textContent,'Science');
 });

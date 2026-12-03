@@ -41,29 +41,46 @@ function officialPublications(){
  })));
 }
 
-test('legacy publication selection keeps original Romanian news language-bound without renewing evidence',()=>{
+test('legacy local publication selection retains original news across reading languages without renewing evidence',()=>{
  const local=localFixture(),before=JSON.stringify(local),original=local.cards.find(card=>card.kind==='local-news');
- const ro=keyThing([],local,city,[],now,city.timezone,'ro');
- assert.equal(ro.kind,'local-news');assert.strictEqual(ro.news,original);assert.equal(ro.title,originalTitle);
- assert.strictEqual(keyThing([],local,city,[],now,city.timezone,'ro-RO').news,original);
- assert.equal(keyThing([],local,city,[],now,city.timezone,'en'),null);
- assert.equal(keyThing([],local,city,[],now,city.timezone,'fr'),null);
- assert.equal(keyThing([],local,city,[],now+300000,city.timezone,'ro'),null);
+ assert.equal(CITY_NEWS_FEEDS.find(feed=>feed.id===original.news.sourceId).language,'ro');
+ for(const language of ['ro','ro-RO','en','fr','ja','ar']){
+  const selected=keyThing([],local,city,[],now,city.timezone,language);
+  assert.equal(selected.kind,'local-news');assert.strictEqual(selected.news,original);assert.equal(selected.title,originalTitle);
+  assert.equal(selected.news.sourceUrl,original.news.url);assert.equal(selected.news.news.publishedAt,original.news.publishedAt);
+  assert.equal(keyThing([],local,city,[],now+300000,city.timezone,language),null,'reading language cannot renew source validity');
+ }
  const forecast=currentLocalCards(local,city,now).find(card=>card.kind==='forecast');assert.ok(forecastRange(forecast));
  assert.equal(original.checkedAt,checkedAt);assert.equal(original.news.checkedAt,checkedAt);assert.equal(JSON.stringify(local),before);
 });
 
-test('eligible glance publishers with unknown language are not silently treated as English fallback',()=>{
+test('eligible global originals remain available across reading languages without inventing language provenance',()=>{
  const records=officialPublications(),before=JSON.stringify(records);
  for(const record of records){
   assert.equal(eligiblePublication(record,now),true,record.publisher);
   assert.equal(sourceLanguage(record),null,record.publisher);
-  assert.strictEqual(keyThing([record],null,null,[record.topic],now,'UTC').publication,record,'legacy eligibility remains independently exercised');
-  for(const language of ['en','ro'])assert.equal(keyThing([record],null,null,[record.topic],now,'UTC',language),null,record.publisher+' / '+language);
+  assert.strictEqual(keyThing([record],null,null,[record.topic],now,'UTC').publication,record);
+  for(const language of ['en','ro','ja','ar']){
+   const selected=keyThing([record],null,null,[record.topic],now,'UTC',language);
+   assert.strictEqual(selected.publication,record,record.publisher+' / '+language);
+   assert.equal(selected.title,record.title);assert.equal(selected.publication.sourceUrl,record.sourceUrl);
+   assert.equal(sourceLanguage(selected.publication),null,'selection never assumes English or a translated edition');
+   for(const changed of [
+    {...record,date:new Date(now-7*86400000-1).toISOString()},
+    {...record,observedAt:new Date(now-6*3600000-1).toISOString()},
+    {...record,date:new Date(now+300001).toISOString()},
+    {...record,sourceState:'stale'},
+    {...record,publisher:'Unverified publisher'},
+   ])assert.equal(keyThing([changed],null,null,[record.topic],now,'UTC',language),null,'source validity remains mandatory');
+  }
+  assert.equal(keyThing([record],null,city,[],now,city.timezone,'ro'),null,'known city still needs explicit global interests');
+  const unrelated=record.topic==='science'?'environment':'science';
+  assert.equal(keyThing([record],null,city,[unrelated],now,city.timezone,'ro'),null,'language cannot bypass selected topic relevance');
+  if(['health','public-affairs'].includes(record.topic))assert.equal(keyThing([record],null,null,[],now,'UTC','ro'),null,'country-sensitive topics keep their geography or explicit-interest gate');
  }
- assert.equal(keyThing(records,null,city,['science','environment','health','public-affairs'],now,city.timezone,'en'),null);
+ assert.strictEqual(keyThing(records,null,city,['science','environment','health','public-affairs'],now,city.timezone,'ro').publication,records[0]);
  const malformed={...records[0],sourceUrl:undefined};assert.equal(eligiblePublication(malformed,now),false);
- assert.equal(keyThing([malformed],null,null,['science'],now,'UTC','en'),null,'invalid evidence is rejected before reading its language provenance');
+ assert.equal(keyThing([malformed],null,null,['science'],now,'UTC','en'),null,'invalid evidence is rejected in every reading language');
  assert.equal(JSON.stringify(records),before);
 });
 
@@ -108,7 +125,7 @@ async function harness(t){
  const dialogs=new Set(['glance-customize','glance-detail','glance-list']),ids=new Map(names.map(id=>{const node=new ElementFixture(dialogs.has(id)?'dialog':'div');node.id=id;doc.body.append(node);return[id,node];}));
  doc.getElementById=id=>ids.get(id)??null;doc.createTextNode=value=>new TextFixture(value);doc.createElement=tag=>new ElementFixture(tag);doc.createElementNS=(_namespace,tag)=>new ElementFixture(tag);
  doc.querySelectorAll=selector=>doc.body.querySelectorAll(selector);doc.querySelector=selector=>doc.querySelectorAll(selector)[0]??null;
- const win=new EventTarget();win.location=new URL('https://www.dlkt.ee/?lang=ro');
+ const win=new EventTarget();win.location=new URL('https://www.dlkt.info/?lang=ro');
  const requests=[],writes=[];
  const fx=freeze({checkedAt,date:'2026-11-20',previousDate:'2026-11-19',rates:{USD:1.1,RON:5.2},previousRates:{USD:1.09,RON:5.19}});
  const publicSnapshot=freeze({version:GLANCE_VERSION,generatedAt:checkedAt,forex:fx,publications:officialPublications()});
@@ -128,12 +145,21 @@ async function harness(t){
   language(locale){win.location.searchParams.set('lang',locale);doc.dispatchEvent(new CustomEventFixture('dlkt:language-changed',{detail:{locale}}));}};
 }
 
-test('static context retains language-bound source links without repeating news in a moving ribbon',async t=>{
+test('static context retains original source links across reading languages without repeating news in a moving ribbon',async t=>{
  const h=await harness(t),local=localFixture(),before=JSON.stringify(local);
  assert.equal(h.requests.length,1);assert.equal(h.requests[0].options.credentials,'omit');
  assert.equal(h.ids.get('glance-weather-quick').hidden,true,'no unchecked forecast appears on the main surface');
  h.selectLocal(local);
  const value=id=>h.ids.get(id).textContent;
+ const assertGlobalOriginals=()=>{
+  for(const original of officialPublications()){
+   const links=h.ids.get('glance-news-sources').children.filter(anchor=>anchor.href===original.sourceUrl);
+   assert.equal(links.length,1);assert.equal(links[0].textContent,original.title);
+   assert.equal(links[0].getAttribute('aria-label'),original.publisher+': '+original.title);
+   assert.equal(sourceLanguage(original),null,'available originals keep unknown language provenance');
+  }
+ };
+ assertGlobalOriginals();
  assert.equal(h.ids.get('glance-weather-quick').hidden,false);assert.equal(h.ids.get('glance-forex-quick').hidden,false);
  assert.equal(value('glance-city-label'),city.name);assert.equal(h.ids.get('glance-date').dateTime,'2026-11-22');
  assert.ok(value('glance-news-sources').includes(originalTitle));
@@ -148,11 +174,16 @@ test('static context retains language-bound source links without repeating news 
  assert.equal(h.ids.get('glance-detail').open,true);assert.equal(value('glance-detail-title'),'Vremea in Bucuresti');assert.ok(!value('glance-detail-body').includes(originalTitle));
  h.language('en');await tick();
  assert.equal(value('glance-detail-title'),'Weather in Bucharest');
- assert.equal(h.ids.get('glance-detail').open,true);assert.equal(value('glance-weather-value'),weather);assert.equal(value('glance-forex-value'),currency);
- assert.ok(!value('glance-detail-body').includes(originalTitle));assert.ok(!value('glance-news-sources').includes(originalTitle),'English does not expose Romanian news in its context links');
+ assert.equal(h.ids.get('glance-detail').open,true);assert.equal(value('glance-weather-value'),weather);assert.equal(value('glance-forex-value'),'1 EUR = 5.2\u00a0RON','only the number presentation changes with locale');assert.equal(currency,'1 EUR = 5,2\u00a0RON');
+ assert.ok(!value('glance-detail-body').includes(originalTitle));
+ const original=local.cards.find(card=>card.kind==='local-news'),links=h.ids.get('glance-news-sources').children.filter(anchor=>anchor.href===original.sourceUrl);
+ assert.equal(h.ids.get('glance-news-sources').hidden,false);assert.equal(links.length,1,'language changes retain one link to the same original');
+ assert.equal(links[0].textContent,originalTitle,'an original source link is not relabelled as a translation');
+ assert.equal(links[0].getAttribute('aria-label'),original.publisher+': '+originalTitle);
+ assert.equal(original.checkedAt,checkedAt);assert.equal(original.news.checkedAt,checkedAt);assertGlobalOriginals();
  assert.equal(h.ids.get('glance-ribbon').hidden,true);assert.equal(h.ids.get('glance-ticker-track').children.length,0);
  h.language('ro');await tick();
- assert.equal(value('glance-weather-value'),weather);assert.equal(value('glance-forex-value'),currency);
+ assert.equal(value('glance-weather-value'),weather);assert.equal(value('glance-forex-value'),currency);assertGlobalOriginals();
  h.ids.get('glance-detail').close();assert.strictEqual(h.doc.activeElement,h.ids.get('glance-weather-quick'),'closing a static signal restores its invoking control');
  h.selectLocal(null);assert.equal(h.ids.get('glance-weather-quick').hidden,true,'failed local verification removes the main forecast command');assert.equal(h.ids.get('glance-forex-quick').hidden,false);
  assert.strictEqual(h.doc.activeElement,h.ids.get('glance-city'),'unavailable evidence returns focus to visible city control');
@@ -194,7 +225,7 @@ test('negative forecast and currency stay grouped while language changes only th
  assert.equal(h.ids.get('glance-weather-value').textContent,'−4,8\u00a0°C … −3,8\u00a0°C');
  assert.equal(weather.querySelector('.glance-range-end').textContent,' … −3,8\u00a0°C');
  assert.equal(forex.querySelector('.glance-currency').textContent,'5,2\u00a0RON');
- assert.match(weather.getAttribute('aria-label'),/^Vreme −4,8\u00a0°C … −3,8\u00a0°C · Forecast/u);
+ assert.match(weather.getAttribute('aria-label'),/^Vreme −4,8\u00a0°C … −3,8\u00a0°C · Prognoza/u);
  assert.equal(h.ids.get('glance-date').textContent,'Duminică, 22 noiembrie 2026');
  weather.focus();weather.click();
  assert.equal(h.ids.get('glance-detail').open,true);
@@ -212,4 +243,90 @@ test('negative forecast and currency stay grouped while language changes only th
  assert.equal(h.ids.get('glance-date').dateTime,'2026-11-22');
  assert.equal(h.requests.length,1,'locale changes never renew weather or forex evidence');
  assert.deepEqual(h.writes,[]);assert.equal(JSON.stringify(local),before);
+});
+
+test('city context keeps dated ECB provenance, actual timezone and explicit location precision',async t=>{
+ const h=await harness(t);h.selectLocal(localFixture());
+ const root=h.ids.get('today-glance'),calendar=h.ids.get('glance-date'),forex=h.ids.get('glance-forex-quick');
+ assert.equal(root.dataset.locationBasis,'estimated-city');assert.match(h.ids.get('glance-zone').textContent,/aproximativ/u);
+ const ny={id:'5128581',name:'New York',countryCode:'US',country:'United States',region:'New York',lat:40.71427,lon:-74.00597,timezone:'America/New_York'};
+ h.doc.body.dataset.entryView='daily';
+ h.doc.dispatchEvent(new CustomEventFixture('dlkt:local-snapshot',{detail:{city:ny,snapshot:null,origin:'daily'}}));
+ assert.equal(root.dataset.locationBasis,'selected-city','a new saved briefing city does not inherit the previous approximate-IP marker');
+ assert.equal(calendar.dataset.timezone,'America/New_York');assert.doesNotMatch(h.ids.get('glance-zone').textContent,/aproximativ/u);
+ assert.equal(h.ids.get('glance-city-label').textContent,'New York');
+ assert.equal(forex.querySelector('.glance-currency').textContent,'1,1\u00a0USD');
+ h.language('en');await tick();
+ assert.match(h.ids.get('glance-forex-note').textContent,/Nov 20, 2026/u,'ECB calendar date does not shift to Nov 19 in New York');
+ forex.click();
+ assert.match(h.ids.get('glance-detail-body').textContent,/Reference date Nov 20, 2026/u);
+ assert.equal(calendar.dataset.timezone,'America/New_York','changing reading language does not choose another timezone');
+ assert.equal(forex.querySelector('.glance-currency').textContent,'1.1\u00a0USD');
+ assert.equal(h.requests.length,1);assert.deepEqual(h.writes,[]);
+});
+
+test('unsupported and unresolved cities never masquerade as an automatic USD preference',async t=>{
+ const h=await harness(t),forex=h.ids.get('glance-forex-quick');
+ assert.equal(forex.hidden,true,'no city means no inferred local quote');
+ assert.equal(h.ids.get('today-glance').dataset.locationBasis,'unresolved');
+ const unsupported={id:'3369157',name:'Cape Town',countryCode:'ZA',country:'South Africa',region:'Western Cape',lat:-33.92584,lon:18.42322,timezone:'Africa/Johannesburg'};
+ h.doc.dispatchEvent(new CustomEventFixture('dlkt:city-selected',{detail:{city:unsupported,restored:false,estimated:false}}));
+ h.doc.dispatchEvent(new CustomEventFixture('dlkt:local-snapshot',{detail:{city:unsupported,snapshot:null}}));
+ assert.equal(forex.hidden,false,'a selected unsupported local currency has an explicit explanation');
+ assert.match(forex.textContent,/Curs local indisponibil/u);assert.equal(forex.querySelector('.glance-currency'),null);
+ forex.click();assert.match(h.ids.get('glance-detail-body').textContent,/Nu exista un curs conectat pentru moneda locala/u);
+ h.ids.get('glance-detail').close();h.ids.get('glance-customize-open').click();
+ h.ids.get('glance-currency').value='USD';h.ids.get('glance-preferences').dispatchEvent(new Event('submit',{cancelable:true}));
+ assert.equal(forex.querySelector('.glance-currency').textContent,'1,1\u00a0USD','an explicit currency preference remains available in any location');
+ assert.equal(h.writes.length,1);assert.equal(h.requests.length,1);
+});
+
+test('ordinary snapshots cannot change the selected geography or clear its verified weather',async t=>{
+ const h=await harness(t),local=localFixture();h.selectLocal(local);
+ const readContext=()=>({
+  city:h.ids.get('glance-city-label').textContent,zone:h.ids.get('glance-zone').textContent,
+  timezone:h.ids.get('glance-date').dataset.timezone,day:h.ids.get('glance-date').dateTime,date:h.ids.get('glance-date').textContent,
+  weather:h.ids.get('glance-weather-quick').textContent,weatherHidden:h.ids.get('glance-weather-quick').hidden,
+  weatherNote:h.ids.get('glance-weather-note').textContent,forex:h.ids.get('glance-forex-quick').textContent,
+  locationBasis:h.ids.get('today-glance').dataset.locationBasis,
+ });
+ const before=readContext();assert.equal(before.weatherHidden,false);
+ const mismatches=[
+  ['id',{...city,id:'5128581'}],
+  ['latitude',{...city,lat:city.lat+0.1}],
+  ['longitude',{...city,lon:city.lon+0.1}],
+  ['country',{...city,countryCode:'US',country:'United States'}],
+  ['timezone',{...city,timezone:'America/New_York'}],
+ ];
+ for(const [view,origin] of [['start',undefined],['start','daily'],['daily',undefined]]){
+  h.doc.body.dataset.entryView=view;
+  for(const [field,changed] of mismatches){
+   h.doc.dispatchEvent(new CustomEventFixture('dlkt:local-snapshot',{detail:{city:{...changed,name:'Unexpected replacement'},snapshot:null,origin}}));
+   assert.deepEqual(readContext(),before,field+' cannot replace the city in '+view+' with origin '+String(origin));
+  }
+ }
+ assert.equal(h.requests.length,1);assert.deepEqual(h.writes,[]);
+});
+
+test('explicit city selection replaces geography before accepting its own verified snapshot',async t=>{
+ const h=await harness(t);h.selectLocal(localFixture());
+ const next={id:'5128581',name:'New York',countryCode:'US',country:'United States',region:'New York',lat:40.71427,lon:-74.00597,timezone:'America/New_York'};
+ const weather=h.ids.get('glance-weather-quick'),previousWeather=weather.textContent,calendar=h.ids.get('glance-date');
+ h.doc.dispatchEvent(new CustomEventFixture('dlkt:city-selected',{detail:{city:next,restored:false,estimated:false}}));
+ assert.equal(h.ids.get('glance-city-label').textContent,'New York');
+ assert.equal(calendar.dataset.timezone,'America/New_York');
+ assert.equal(h.ids.get('today-glance').dataset.locationBasis,'selected-city');
+ assert.equal(weather.hidden,true,'the preceding city forecast disappears while the selected city loads');
+ const start=Math.ceil(now/3600000)*3600000;
+ const payload={type:'Feature',geometry:{coordinates:[next.lon,next.lat]},properties:{meta:{updated_at:checkedAt,units:{air_temperature:'celsius',wind_speed:'m/s',precipitation_amount:'mm'}},timeseries:Array.from({length:7},(_,index)=>({time:new Date(start+index*3600000).toISOString(),data:{instant:{details:{air_temperature:11+index,wind_speed:1}},next_1_hours:{details:{precipitation_amount:0}}}}))}};
+ const forecast=weatherCard(payload,next,checkedAt,now);
+ const snapshot=freeze({version:'dlkt-local-1',city:next,checkedAt,state:'ready',weatherState:'ready',transportState:'not-covered',cards:[forecast]});
+ assert.equal(currentLocalSnapshot(snapshot,next,now),true);
+ h.doc.dispatchEvent(new CustomEventFixture('dlkt:local-snapshot',{detail:{city:next,snapshot}}));
+ assert.equal(weather.hidden,false);assert.notEqual(weather.textContent,previousWeather);
+ assert.equal(h.ids.get('glance-weather-value').textContent,forecastRange(forecast,'ro'));
+ assert.match(h.ids.get('glance-weather-note').textContent,/New York/u);
+ assert.equal(calendar.dataset.timezone,'America/New_York');
+ assert.equal(h.ids.get('glance-forex-quick').querySelector('.glance-currency').textContent,'1,1\u00a0USD');
+ assert.equal(h.requests.length,1);assert.deepEqual(h.writes,[]);
 });

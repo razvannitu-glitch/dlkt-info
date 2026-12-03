@@ -20,13 +20,15 @@ test('editorial stream precedes verified local utility cards in one scroll',()=>
  assert.match(reader,/local\.supporting\.length > 0 \|\| localNewsCount > 0/);
  assert.doesNotMatch(reader,/home-local-more|remainingLocal|local\.supporting\.slice\(2\)/,'all selected local cards stay directly in the continuous grid');
 });
-test('backend groups and balances the complete edition before projecting category pages',()=>{
- const grouping=backend.indexOf('groups=groupNewsStories(originals)'),balancing=backend.indexOf('balanceNewsEdition(groups,');
+test('backend groups the complete corpus before finite NF selection or browsing rounds and page projection',()=>{
+ const grouping=backend.indexOf('groups=groupNewsStories(originals)'),selection=backend.indexOf("selection==='nf'?selectFiniteNewsEdition(groups,"),balancing=backend.indexOf('balanceNewsEdition(groups,');
  const projection=backend.indexOf('filtered=edition.items.filter('),pagination=backend.indexOf('visibleGroups=filtered.slice(');
- assert.ok(grouping>0&&balancing>grouping,'source groups are complete before their representatives are balanced');
- assert.ok(projection>balancing&&pagination>projection,'the complete grouped order is projected by category before taking the page');
- assert.match(backend,/dlkt-nf-v1-global-category-rounds-20261202-r17/);
- assert.doesNotMatch(backend,/sort\(\(a,b\)=>scopePriority\(a\)-scopePriority\(b\)\)/,'global category rounds are not replaced with per-page geography sorting');
+ assert.ok(grouping>0&&selection>grouping&&balancing>selection,'both finite NF and browsing rounds receive complete source groups');
+ assert.ok(projection>balancing&&pagination>projection,'the complete selected order is projected by category before taking the page');
+ assert.match(backend,/selection=query.selection\?\?'browse'/,'omitted selection retains the browsing contract');
+ assert.match(backend,/identity:group=>newsSelectionIdentity\(group.primary,group.storyKey\)/,'NF reserves the actual primary and grouped story identities');
+ assert.match(backend,/dlkt-nf-v2-finite-selection-20261202-r18/);
+ assert.doesNotMatch(backend,/sort\(\(a,b\)=>scopePriority\(a\)-scopePriority\(b\)\)/,'complete selection is not replaced with per-page geography sorting');
  assert.match(backend,/this\.orders\.set\(key,result\)/,'the complete order remains immutable between pages');
 });
 test('redundant Use my location button is absent in all supported languages',()=>{
@@ -41,7 +43,7 @@ test('redundant Use my location button is absent in all supported languages',()=
  assert.match(html,/id="glance-city"/);
 });
 test('mobile utility controls use explicit rows and display one date with complete city and values',()=>{
- assert.match(theme,/@media\(max-width:760px\)[\s\S]*grid-template-areas:'date city' 'utilities utilities'/);
+ assert.match(theme,/@media\(max-width:760px\)[\s\S]*grid-template-areas:'city' 'date' 'utilities'/);
  assert.match(theme,/#today-glance \.glance-utilities:has\(>button\[hidden\]\)\{grid-template-columns:minmax\(0,1fr\)\}/);
  assert.doesNotMatch(theme,/grid-template-areas:[^;]*actions/,'settings moved out of the context rail');
  assert.match(theme,/#today-glance \.glance-utilities:not\(:has\(>button:not\(\[hidden\]\)\)\)\{display:none\}/);

@@ -48,7 +48,7 @@ function response(){
   get body(){return body;},get text(){return body===undefined?'':Buffer.isBuffer(body)?body.toString('utf8'):String(body);},get json(){return JSON.parse(this.text);}};
 }
 const ref=subject=>({id:subject.id,revision:subject.contentHash});
-const originHeaders={'host':'www.dlkt.ee','origin':'https://www.dlkt.ee','content-type':'application/json','x-dlkt-info-request':'share-archive'};
+const originHeaders={'host':'www.dlkt.info','origin':'https://www.dlkt.info','content-type':'application/json','x-dlkt-info-request':'share-archive'};
 function postRequest(value=ref(original),options={}){
  const raw=options.raw??JSON.stringify(value),request=Readable.from([Buffer.from(raw)]);
  request.method=options.method??'POST';request.url=options.url??'/api/share-archive';request.headers={...originHeaders,...options.headers};return request;

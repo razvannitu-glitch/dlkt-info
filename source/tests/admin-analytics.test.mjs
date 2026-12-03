@@ -22,7 +22,7 @@ test('range and provider contracts do not confuse missing with zero',()=>{
 test('disabled admin does not contact providers or reveal counts',async()=>{
  const headers=new Map();let body='';
  const res={setHeader:(k,v)=>headers.set(k,v),end:v=>{body=v;}};
- await handleAdmin({method:'GET',headers:{host:'www.dlkt.ee'},url:'/admin'},res,{environment:{},fetch:async()=>{throw Error('unexpected network');}});
+ await handleAdmin({method:'GET',headers:{host:'www.dlkt.info'},url:'/admin'},res,{environment:{},fetch:async()=>{throw Error('unexpected network');}});
  assert.equal(res.statusCode,404);assert.equal(headers.get('Cache-Control'),'private, no-store, max-age=0');assert.doesNotMatch(body,/Unique visitors/);
 });
 test('profile counts are aggregate only and missing audience remains unknown',async()=>{
@@ -50,7 +50,7 @@ const adminEnvironment={
 };
 const provision={configured:true,schemaVerified:true,capabilities:{auth:true,persistence:true}};
 function makeRequest(extras={},url='/admin'){
- return {method:'GET',url,headers:{host:'www.dlkt.ee','sec-fetch-site':'same-origin',cookie:'__Host-dlkt_info_at='+token,...extras}};
+ return {method:'GET',url,headers:{host:'www.dlkt.info','sec-fetch-site':'same-origin',cookie:'__Host-dlkt_info_at='+token,...extras}};
 }
 function makeResponse(){
  return {statusCode:0,headers:new Map(),body:'',setHeader(k,v){this.headers.set(k,v);},end(v){this.body=v;}};

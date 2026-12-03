@@ -68,7 +68,7 @@ function harness({saved=null,readyState='loading',denyRead=false,denyWrite=false
   doc.getElementById=id=>{assert.equal(id,'reader-theme-toggle');return available&&!missingButton?button:null;};
   doc.querySelectorAll=selector=>{assert.equal(selector,surfaceRoots.map(id=>'#'+id).join(','));surfaceQueries.push(selector);return available?[...hosts.values()]:[];};doc.createElement=denied('createElement');
   Object.defineProperty(doc,'cookie',{get:denied('cookie.read'),set:denied('cookie.write')});
-  const win=new EventTarget(),url=new URL('https://www.dlkt.ee/?explore=1&city=1850147&country=JP&category=culture&lang=ar#reading');
+  const win=new EventTarget(),url=new URL('https://www.dlkt.info/?explore=1&city=1850147&country=JP&category=culture&lang=ar#reading');
   Object.defineProperty(win,'location',{get:()=>url,set:denied('location.write')});
   Object.defineProperty(win,'localStorage',{get:()=>{if(denyAccess)throw Error('STORAGE_ACCESS_DENIED');return storage;}});
   win.scrollY=482;win.scrollTo=denied('scrollTo');win.fetch=denied('fetch');win.matchMedia=denied('matchMedia');
@@ -104,7 +104,7 @@ test('actual reader HTML keeps the synchronous theme bootstrap before CSS and an
   const scripts=elements.filter(node=>node.name==='script'&&/reader-theme\.js(?:[?#]|$)/u.test(node.attribs.src??''));
   assert.equal(scripts.length,1);const bootstrap=scripts[0];
   assert.equal(bootstrap.parent.name,'head');assert.equal(bootstrap.attribs.src,'/reader-theme.js');
-  assert.equal(new URL(bootstrap.attribs.src,'https://www.dlkt.ee/').origin,'https://www.dlkt.ee');
+  assert.equal(new URL(bootstrap.attribs.src,'https://www.dlkt.info/').origin,'https://www.dlkt.info');
   for(const attribute of ['type','defer','async'])assert.equal(Object.hasOwn(bootstrap.attribs,attribute),false,attribute);
   assert.ok(bootstrap.children.every(node=>node.type==='text'&&node.data.trim()===''),'external bootstrap has no inline script');
   const stylesheets=elements.filter(node=>node.name==='link'&&(node.attribs.rel??'').split(/\s+/u).includes('stylesheet'));

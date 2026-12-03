@@ -208,7 +208,7 @@ export function selectKnowledgeCards(cards:readonly KnowledgeCard[],filter:Knowl
 }
 export function knowledgeShareUrl(card:KnowledgeCard,language:KnowledgeLanguage):string {
  if(!validKnowledgeCard(card)||!languages.includes(language))throw Error('KNOWLEDGE_SHARE_INVALID');
- const url=new URL('https://www.dlkt.ee/');url.searchParams.set('lang',language);url.hash='know/'+card.id;return url.href;
+ const url=new URL('https://www.dlkt.info/');url.searchParams.set('lang',language);url.hash='know/'+card.id;return url.href;
 }
 export function knowledgeTargetFromHash(hash:string):string|null{
  const match=/^#know\/([a-z][a-z0-9-]{2,79})$/u.exec(hash);return match?.[1]??null;

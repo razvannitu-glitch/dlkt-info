@@ -8,7 +8,7 @@ export async function handleInsight(req:IncomingMessage,res:ServerResponse,load:
   res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-store');
   const send=(status:number,body:unknown):void=>{res.statusCode=status;res.end(req.method==='HEAD'?'':JSON.stringify(body));};
   if(!['GET','HEAD'].includes(req.method??'')){res.setHeader('Allow','GET, HEAD');send(405,{error:'METHOD_NOT_ALLOWED'});return;}
-  const url=new URL(req.url??'','https://www.dlkt.ee');const entries=[...url.searchParams];
+  const url=new URL(req.url??'','https://www.dlkt.info');const entries=[...url.searchParams];
   const id=url.searchParams.get('id'),hash=url.searchParams.get('hash');
   if(entries.length!==2||url.searchParams.getAll('id').length!==1||url.searchParams.getAll('hash').length!==1||!id||!hash||!/^[a-f0-9]{24}$/u.test(id)||!/^[a-f0-9]{64}$/u.test(hash)){send(400,{error:'INSIGHT_REQUEST_INVALID'});return;}
   try{

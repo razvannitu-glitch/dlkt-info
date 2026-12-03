@@ -37,7 +37,7 @@ function model(Controller,cards,locals=[]){
  let now=NOW;
  const first=epoch(cards,locals,{now,id:'1',revision:1}),store=new CorpusMemoryStore([first]);
  const service=new NewsPageService(store,KEY,()=>now);
- const controller=new Controller(async url=>new Response(JSON.stringify(await service.read(parseNewsPageRequest(new URL(url,'https://www.dlkt.ee')))),
+ const controller=new Controller(async url=>new Response(JSON.stringify(await service.read(parseNewsPageRequest(new URL(url,'https://www.dlkt.info')))),
   {headers:{'content-type':'application/json'}}),()=>now);
  let revision=1;
  return {controller,service,first,async replace(cards,nextLocals=[]){

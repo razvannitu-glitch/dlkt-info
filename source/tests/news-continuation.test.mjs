@@ -45,7 +45,7 @@ test('receiver-sensitive browser fetch is called without binding the news contro
  assert.equal(model.view().error,null);assert.equal(model.view().items.length,40);
  assert.deepEqual(model.view().items.slice(0,20),prefix);
  assert.equal(requests.length,2);assert.deepEqual(receivers,[undefined,undefined]);
- assert.equal(new URL(requests[1].url,'https://www.dlkt.ee').searchParams.get('cursor'),cursor(20));
+ assert.equal(new URL(requests[1].url,'https://www.dlkt.info').searchParams.get('cursor'),cursor(20));
  assert.equal(requests.every(request=>request.init.method==='GET'&&request.init.credentials==='omit'),true);
  assert.deepEqual(requests.map(request=>request.init.cache),['default','no-store']);
 });
@@ -57,8 +57,8 @@ test('three server pages preserve the exact prefix and fetch continuation only o
  await model.next();assert.deepEqual(model.view().items.slice(0,20),first);
  await model.next();assert.equal(model.view().items.length,60);assert.equal(model.view().error,null);
  assert.deepEqual(continuationItems(model.view().items,now).map(v=>v.key),model.view().items.map(v=>v.key));
- assert.equal(new URL(requests[1].url,'https://www.dlkt.ee').searchParams.get('cursor'),cursor(20));
- assert.equal(new URL(requests[1].url,'https://www.dlkt.ee').searchParams.get('lang'),'en');
+ assert.equal(new URL(requests[1].url,'https://www.dlkt.info').searchParams.get('cursor'),cursor(20));
+ assert.equal(new URL(requests[1].url,'https://www.dlkt.info').searchParams.get('lang'),'en');
  assert.equal(requests.every(r=>r.init.credentials==='omit'),true);
  await model.next();assert.equal(requests.length,3);
 });
@@ -115,7 +115,7 @@ test('oversized and private-field responses are rejected before any card is rend
 test('a country change starts a new edition and cannot reuse country coverage or a previous cursor',async()=>{
  const london=findCity('2643743'),torino=findCity('3165524');assert.ok(london);assert.ok(torino);
  const requests=[];const model=new NewsContinuation(async url=>{
-  requests.push(new URL(url,'https://www.dlkt.ee'));
+  requests.push(new URL(url,'https://www.dlkt.info'));
   const city=requests.at(-1).searchParams.get('city');
   return response(page(0,20,{cityId:city,countryCode:city===london.id?'GB':'IT',coverage:{national:city===london.id?20:0,local:0,international:city===london.id?0:20}}));
  },()=>now);
@@ -145,15 +145,15 @@ test('country and full-edition coverage are immutable across continuation pages'
 test('Today and Recent are separate contexts; changing period cancels the old request and resets the cursor',async()=>{
  const jobs=[];const model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url,signal:init.signal,resolve})),()=>now);
  const today={...context,period:'today'},day=newsDayWindow(now);
- const pending=model.start(today);assert.equal(new URL(jobs[0].url,'https://www.dlkt.ee').searchParams.get('period'),'today');
+ const pending=model.start(today);assert.equal(new URL(jobs[0].url,'https://www.dlkt.info').searchParams.get('period'),'today');
  const changed=model.start({...context,period:'recent'});assert.equal(jobs[0].signal.aborted,true);
- assert.equal(new URL(jobs[1].url,'https://www.dlkt.ee').searchParams.has('cursor'),false);
+ assert.equal(new URL(jobs[1].url,'https://www.dlkt.info').searchParams.has('cursor'),false);
  jobs[1].resolve(response(page(0,40)));await changed;
  jobs[0].resolve(response(page(0,20,{period:'today',day})));await pending;
  assert.equal(model.view().page.period,'recent');assert.equal(model.view().items.length,20);
- const next=model.next();assert.equal(new URL(jobs[2].url,'https://www.dlkt.ee').searchParams.get('cursor'),cursor(20));
+ const next=model.next();assert.equal(new URL(jobs[2].url,'https://www.dlkt.info').searchParams.get('cursor'),cursor(20));
  jobs[2].resolve(response(page(20,40)));await next;assert.equal(model.view().items.length,40);
- const reset=model.start(today);assert.equal(new URL(jobs[3].url,'https://www.dlkt.ee').searchParams.has('cursor'),false);
+ const reset=model.start(today);assert.equal(new URL(jobs[3].url,'https://www.dlkt.info').searchParams.has('cursor'),false);
  jobs[3].resolve(response(page(0,20,{period:'today',day})));await reset;
  assert.equal(model.view().error,null);assert.equal(model.view().page.period,'today');assert.equal(model.view().items.length,20);
 });
@@ -168,13 +168,14 @@ test('a mismatched period response cannot replace or append to the selected Toda
 function continuationActions(model,selected){
  const reader=readFileSync('.build/src/iceo/browser.js','utf8');
  const actionStart=reader.indexOf('function refreshNewsEdition()'),clickStart=reader.indexOf("required('#discovery').addEventListener('click'",actionStart);
- const changeStart=reader.indexOf("required('#discovery').addEventListener('change'",clickStart);
+ const filtersStart=reader.indexOf('bindNewsFilters({',clickStart);
  const header=reader.match(/required\('#discovery-refresh'\)\.addEventListener\('click', refreshNewsEdition\);/u)?.[0];
  const start=reader.indexOf('void newsContinuation.start('),end=reader.indexOf('const server =',start);
  const footerStart=reader.indexOf("const streamEnd = document.createElement('div');"),footerEnd=reader.indexOf('controls.replaceChildren(...streamEnd.childNodes);',footerStart);
- assert.ok(actionStart>=0&&clickStart>actionStart&&changeStart>clickStart&&header);
+ assert.ok(actionStart>=0&&clickStart>actionStart&&filtersStart>clickStart&&header);
  assert.ok(start>=0&&end>start&&footerStart>=0&&footerEnd>footerStart);
- const beginEdition=reader.slice(start,end),footer=reader.slice(footerStart,footerEnd+'controls.replaceChildren(...streamEnd.childNodes);'.length);
+ const selection=reader.match(/const newsSelection\s*=\s*newsFilter === 'all' \? 'nf' : 'browse';/u)?.[0];assert.ok(selection,'the compiled reader selects the actual NF or browse context');
+ const beginEdition='(()=>{'+selection+'\n'+reader.slice(start,end)+'})()',footer='(()=>{'+selection+'\n'+reader.slice(footerStart,footerEnd+'controls.replaceChildren(...streamEnd.childNodes);'.length)+'})()';
  const listeners=new Map(),pending=[],accepted=[];let sourceChecks=0,localChecks=0;
  class Element {
   constructor(tag='button'){this.tag=tag;this.dataset={};this.childNodes=[];}
@@ -189,10 +190,10 @@ function continuationActions(model,selected){
   controls,make:(tag,_class,text)=>Object.assign(new Element(tag),{textContent:text}),
   required:selector=>({querySelectorAll:()=>[],addEventListener:(type,callback)=>listeners.set(selector+':'+type,callback),click:()=>{assert.equal(selector,'#refresh-local');localChecks++;}}),
   load:async()=>{sourceChecks++;},
-  newsContinuation:{view:()=>model.view(),start:(...args)=>{const job=model.start(...args);pending.push(job);return job;},next:(...args)=>{const job=model.next(...args);pending.push(job);return job;}},
+  newsContinuation:{view:()=>model.view(),start:(...args)=>{const job=model.start(...args);pending.push(job);return job;},next:(...args)=>{const job=model.next(...args);pending.push(job);return job;},refreshFiniteEdition:(...args)=>{const job=model.refreshFiniteEdition(...args);pending.push(job);return job;}},
  };
  environment.renderDiscovery=()=>{accepted.push(environment.applyPublicUpdate);runInNewContext(beginEdition,environment);};
- runInNewContext(reader.slice(actionStart,changeStart)+'\n'+header,environment);
+ runInNewContext(reader.slice(actionStart,filtersStart)+'\n'+header,environment);
  return {
   clickFooter(){
    environment.server=model.view();environment.visible=model.view().items;environment.remainingCount=Math.max(0,(model.view().page?.filteredTotal??0)-model.view().activeReceivedCount);
@@ -207,13 +208,13 @@ function continuationActions(model,selected){
   checks:()=>({sourceChecks,localChecks,accepted}),
  };
 }
-test('header and footer updates keep the reading prefix while adopting a fresh cursor',async()=>{
+test('explicit category header and footer updates keep the reading prefix while adopting a fresh browse cursor',async()=>{
  const city=findCity('683506');assert.ok(city);
- const selected={...context,cityId:city.id,city,period:'recent'};
+ const selected={...context,sourceScope:'all',selection:'browse',filter:'04000000',cityId:city.id,city,period:'recent'};
  for(const trigger of ['exhausted footer','expired footer','header']){
   let time=now,release;
   const requests=[];
-  const edition=(offset,total,extra={})=>page(offset,total,{cityId:city.id,countryCode:city.countryCode,...extra});
+  const edition=(offset,total,extra={})=>page(offset,total,{sourceScope:selected.sourceScope,filter:selected.filter,cityId:city.id,countryCode:city.countryCode,...extra});
   const model=new NewsContinuation(async(url,init)=>{
    requests.push({url,init});
    if(requests.length<=2)return response(edition(requests.length===1?0:20,31));
@@ -232,9 +233,10 @@ test('header and footer updates keep the reading prefix while adopting a fresh c
   assert.equal(requests.length,3,trigger);assert.equal(model.view().loading,true);assert.deepEqual(model.view().items,before);
   assert.equal(actions.checks().sourceChecks,trigger==='expired footer'?0:1);assert.equal(actions.checks().localChecks,trigger==='expired footer'?0:1);
   if(trigger!=='expired footer')assert.equal(actions.checks().accepted[0],true);
-  const query=new URL(requests[2].url,'https://www.dlkt.ee').searchParams;
+  const query=new URL(requests[2].url,'https://www.dlkt.info').searchParams;
   assert.equal(query.has('cursor'),false);assert.equal(query.get('lang'),selected.language);
-  assert.equal(query.get('city'),city.id);assert.equal(query.get('category'),'all');assert.equal(query.get('period'),'recent');
+  assert.equal(query.get('city'),city.id);assert.equal(query.get('category'),selected.filter);assert.equal(query.get('period'),'recent');
+  assert.equal(query.get('selection'),null,'browse keeps its legacy-compatible query');assert.equal(query.get('sourceScope'),'all');
   assert.equal(requests[2].init.credentials,'omit');assert.equal(requests[2].init.cache,'no-store');
   release();await actions.finish();
   assert.equal(model.view().page.epoch,'102');assert.equal(model.view().items.length,40);assert.equal(model.view().error,null);
@@ -242,8 +244,62 @@ test('header and footer updates keep the reading prefix while adopting a fresh c
  }
 });
 
+
+test('compiled NF updates and an error-footer retry replace the complete edition only after validation',async()=>{
+ const city=findCity('683506');assert.ok(city);
+ const selected={...context,sourceScope:'all',selection:'nf',cityId:city.id,city,period:'recent'};
+ for(const trigger of ['header','terminal footer'])for(const result of ['valid','unavailable']){
+  let time=now,release;const requests=[];
+  const old=item(0),fresh=item(101);
+  fresh.card.date=new Date(now+1000).toISOString();fresh.card.observedAt=new Date(now+1000).toISOString();
+  fresh.card.contentHash=hash(cardContent(fresh.card));fresh.nf.publishedAt=fresh.card.date;
+  const edition=(original,extra={})=>page(0,1,{selection:'nf',sourceScope:'all',cityId:city.id,countryCode:city.countryCode,items:[original],...extra});
+  const first=edition(old),updated=edition(fresh,{epoch:'102',revision:4,generatedAt:new Date(now+1000).toISOString(),
+   startedAt:new Date(now+1000).toISOString(),expiresAt:new Date(now+901000).toISOString()});
+  const model=new NewsContinuation(async(url,init)=>{
+   requests.push({url,init});
+   if(requests.length===1)return response(first);
+   const attempt=requests.length;assert.ok(attempt<=(result==='valid'?2:3),'each explicit finite refresh makes one bounded edition request');
+   return new Promise(resolve=>{release=()=>resolve(result==='unavailable'&&attempt===2?new Response('',{status:503}):response(updated));});
+  },()=>time);
+  await model.start(selected);const before=model.view(),original=JSON.stringify(before.items[0].card);
+  assert.equal(before.error,null);assert.equal(before.items.length,1);assert.equal(before.page.selection,'nf');
+  const actions=continuationActions(model,selected);await actions.automatic();
+  assert.equal(requests.length,1);assert.deepEqual(actions.checks(),{sourceChecks:0,localChecks:0,accepted:[]});
+  time+=1000;if(trigger==='header')actions.clickHeader();else actions.clickFooter();
+  assert.equal(requests.length,2);assert.equal(model.view().loading,true);
+  assert.equal(model.view().items,before.items,'the exact old edition stays readable during the staged request');
+  assert.equal(model.view().page,before.page);assert.equal(model.view().readingId,before.readingId);
+  assert.equal(actions.checks().sourceChecks,1);assert.equal(actions.checks().localChecks,1);assert.equal(actions.checks().accepted[0],true);
+  const query=new URL(requests[1].url,'https://www.dlkt.info').searchParams;
+  assert.equal(query.get('selection'),'nf');assert.equal(query.get('sourceScope'),'all');assert.equal(query.get('category'),'all');
+  assert.equal(query.get('lang'),selected.language);assert.equal(query.get('city'),city.id);assert.equal(query.get('period'),'recent');assert.equal(query.has('cursor'),false);
+  assert.equal(requests[1].init.method,'GET');assert.equal(requests[1].init.credentials,'omit');assert.equal(requests[1].init.cache,'no-store');
+  release();await actions.finish();let after=model.view();assert.equal(after.loading,false);assert.equal(requests.length,2);
+  assert.equal(JSON.stringify(before.items[0].card),original,'refresh never changes retained original source data');
+  if(result==='unavailable'){
+   assert.equal(after.error,'unavailable');assert.equal(after.items,before.items);assert.equal(after.page,before.page);
+   assert.equal(after.readingId,before.readingId);assert.equal(after.items[0].card.sourceUrl,old.card.sourceUrl);
+   assert.equal(after.canContinue,false,'an old complete NF page has no continuation cursor to retry');
+   actions.clickFooter();
+   assert.equal(requests.length,3,'the actual error footer routes to atomic refresh instead of the unavailable continuation');
+   assert.equal(model.view().loading,true);assert.equal(model.view().items,before.items);assert.equal(model.view().page,before.page);
+   assert.equal(model.view().readingId,before.readingId);assert.equal(actions.checks().sourceChecks,2);
+   const retry=new URL(requests[2].url,'https://www.dlkt.info').searchParams;
+   assert.equal(retry.get('selection'),'nf');assert.equal(retry.get('sourceScope'),'all');assert.equal(retry.get('city'),city.id);assert.equal(retry.has('cursor'),false);
+   assert.equal(requests[2].init.credentials,'omit');assert.equal(requests[2].init.cache,'no-store');
+   release();await actions.finish();after=model.view();assert.equal(after.loading,false);assert.equal(requests.length,3);
+  }
+  assert.equal(after.error,null);assert.equal(after.page.epoch,'102');assert.equal(after.page.selection,'nf');
+  assert.equal(after.items.length,1);assert.deepEqual(after.items[0].card,fresh.card);assert.notEqual(after.items[0].key,before.items[0].key);
+  assert.equal(after.readingId,before.readingId+1);assert.equal(after.retainedCount,0);assert.equal(after.activeReceivedCount,1);
+  assert.equal(after.page.total,1);assert.equal(after.page.counts['04000000'],1);assert.equal(after.page.nextCursor,null);
+  assert.equal(JSON.stringify(before.items[0].card),original,'a successful retry leaves the old source original intact');
+ }
+});
+
 test('source scope changes cancel pending requests and cannot reuse a previous cursor or late page',async()=>{
- const jobs=[],model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url:new URL(url,'https://www.dlkt.ee'),signal:init.signal,resolve})),()=>now);
+ const jobs=[],model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url:new URL(url,'https://www.dlkt.info'),signal:init.signal,resolve})),()=>now);
  const first=model.start({...context,sourceScope:'all'});
  assert.equal(jobs[0].url.searchParams.get('sourceScope'),'all');
  const selected=model.start({...context,sourceScope:'edition'});
@@ -270,14 +326,14 @@ test('scope defaults are edition-compatible and explicit all never accepts an ed
   await append.start({...context,sourceScope});const prefix=[...append.view().items];assert.equal(append.view().error,null);
   await append.next();assert.equal(append.view().error,'invalid');assert.deepEqual(append.view().items,prefix);
  }
- const queries=[],legacy=new NewsContinuation(async url=>{queries.push(new URL(url,'https://www.dlkt.ee'));return response(page(0,20));},()=>now);
+ const queries=[],legacy=new NewsContinuation(async url=>{queries.push(new URL(url,'https://www.dlkt.info'));return response(page(0,20));},()=>now);
  await legacy.start(context);assert.equal(legacy.view().error,null);assert.equal(queries[0].searchParams.get('sourceScope'),'edition');
  await legacy.start({...context,sourceScope:'edition'});assert.equal(queries.length,1,'missing scope and explicit edition share the compatible context');
 });
 
 test('category changes and explicit refresh preserve all scope while resetting their page identity',async()=>{
  const queries=[],model=new NewsContinuation(async url=>{
-  const query=new URL(url,'https://www.dlkt.ee').searchParams;queries.push(query);
+  const query=new URL(url,'https://www.dlkt.info').searchParams;queries.push(query);
   return response(page(0,20,{sourceScope:query.get('sourceScope'),filter:query.get('category'),epoch:String(100+queries.length)}));
  },()=>now);
  const selected={...context,sourceScope:'all'};

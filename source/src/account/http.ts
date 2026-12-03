@@ -5,7 +5,7 @@ function header(req:IncomingMessage,name:string):string{const v=req.headers[name
 export function sameOrigin(req:IncomingMessage,marker:string,env:Environment=process.env):boolean{
   if(header(req,'x-dlkt-info-request')!==marker)return false;
   const host=header(req,'host').toLowerCase();
-  const hosts=new Set(['www.dlkt.ee','info.dlkt.ee']);
+  const hosts=new Set(['www.dlkt.info']);
   if(env.VERCEL_URL&&/^[a-z0-9.-]+\.vercel\.app$/u.test(env.VERCEL_URL))hosts.add(env.VERCEL_URL);
   const local=env.NODE_ENV!=='production'&&/^127\.0\.0\.1:\d+$/u.test(host);
   const proto=header(req,'x-forwarded-proto')||(local?'http':'https');
@@ -16,7 +16,7 @@ export function sameOrigin(req:IncomingMessage,marker:string,env:Environment=pro
   if(origin){try{return new URL(origin).origin===`${proto}://${host}`&&new URL(origin).href===`${proto}://${host}/`;}catch{return false;}}
   return site==='same-origin'&&['cors','same-origin'].includes(header(req,'sec-fetch-mode'))&&header(req,'sec-fetch-dest')==='empty';
 }
-export function noQuery(req:IncomingMessage):boolean{try{const u=new URL(req.url??'/', 'https://www.dlkt.ee');return !u.search&&!u.hash;}catch{return false;}}
+export function noQuery(req:IncomingMessage):boolean{try{const u=new URL(req.url??'/', 'https://www.dlkt.info');return !u.search&&!u.hash;}catch{return false;}}
 export function respond(res:ServerResponse,status:number,data:unknown):void{
  res.statusCode=status;res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Vary','Cookie, Origin');res.end(JSON.stringify(data));
 }

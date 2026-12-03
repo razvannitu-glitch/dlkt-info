@@ -51,18 +51,33 @@ test('legacy navigation timing supports reload without overriding modern history
  const linked=harness({legacyOnly:true,legacyType:1,hash:'#know/example'});assert.equal(linked.calls,0);
 });
 
-test('compact editorial rail exposes one summary and retains category, period, scope and edition receipt in Filters',()=>{
+test('compact editorial rail keeps the live summary outside a closed labelled modal with secondary source controls',()=>{
  const html=readFileSync(new URL('../public/iceo.html',import.meta.url),'utf8');
- const rail=html.slice(html.indexOf('<div id="home-news-toolbar"'),html.indexOf('<p id="discovery-status"'));
- for(const id of ['home-news-category','home-news-options','home-news-language','home-location','home-city','home-news-progress','discovery-details'])assert.equal(rail.split('id="'+id+'"').length,2,id);
- const filters=rail.slice(rail.indexOf('<details id="home-news-options"'),rail.lastIndexOf('</details>'));
- assert.ok(rail.indexOf('id="home-news-selection"')<rail.indexOf('<details id="home-news-options"'));
- assert.ok(rail.indexOf('id="home-news-progress"')<rail.indexOf('<details id="home-news-options"'));
- for(const id of ['home-news-category','home-news-period','home-news-language','home-location','home-city','discovery-details'])assert.ok(filters.includes('id="'+id+'"'),id);
+ const rail=html.slice(html.indexOf('<header class="discovery-heading"'),html.indexOf('<p id="discovery-status"'));
+ const headingEnd=rail.indexOf('</header>'),toolbarStart=rail.indexOf('<div id="home-news-toolbar"');
+ assert.ok(headingEnd>0&&toolbarStart>headingEnd);
+ const heading=rail.slice(0,headingEnd);
+ assert.match(heading,/class="news-heading-actions"/u);
+ for(const id of ['entry-title','discovery-refresh','home-news-options-toggle'])assert.ok(heading.includes('id="'+id+'"'),id+' belongs to the single heading rail');
+ assert.ok(heading.indexOf('id="discovery-refresh"')<heading.indexOf('id="home-news-options-toggle"'),'refresh then filters retain the native focus order');
+ for(const id of ['home-news-category','home-news-options','home-news-options-toggle','home-news-language','home-location','home-city','home-news-progress','discovery-details'])assert.equal(rail.split('id="'+id+'"').length,2,id);
+ const start=rail.indexOf('<dialog id="home-news-options"'),end=rail.indexOf('</dialog>',start);
+ assert.ok(start>=0&&end>start,'Filters is a native dialog, outside the reading flow while closed');
+ const filters=rail.slice(start,end),opening=filters.slice(0,filters.indexOf('>')+1);
+ assert.match(opening,/aria-labelledby="home-news-dialog-title"/u);assert.doesNotMatch(opening,/\sopen(?:[=>\s]|$)/u);
+ for(const id of ['home-news-selection','home-news-progress','home-news-options-toggle'])assert.ok(rail.indexOf('id="'+id+'"')<start,id);
+ assert.match(rail,/<button id="home-news-options-toggle"[^>]+aria-haspopup="dialog"[^>]+aria-controls="home-news-options"[^>]+aria-expanded="false"/u);
+ for(const id of ['home-news-category','home-news-period','home-news-language','home-location','home-city','discovery-details','home-news-reset','home-news-apply'])assert.ok(filters.includes('id="'+id+'"'),id);
+ const advanced=filters.indexOf('<details id="home-news-advanced"');assert.ok(advanced>0);
+ for(const id of ['home-news-category','home-news-period'])assert.ok(filters.indexOf('id="'+id+'"')<advanced,id+' stays primary');
+ for(const id of ['home-news-language','home-location','home-city','discovery-details'])assert.ok(filters.indexOf('id="'+id+'"')>advanced,id+' stays secondary');
+ assert.doesNotMatch(filters.slice(advanced,filters.indexOf('>',advanced)+1),/\sopen(?:[=>\s]|$)/u);
  assert.ok(filters.indexOf('class="news-context-line"')>filters.indexOf('id="home-news-language"'));
  assert.match(filters,/id="home-news-category-label" class="news-control-label" for="home-news-category"/u);
- assert.match(filters,/id="home-news-language-caption" class="news-control-label"/u);
+ assert.match(filters,/id="home-news-language-caption" class="news-control-label" for="home-news-source-scope"/u);
+ assert.match(filters,/id="home-news-reset"[^>]+type="button"/u);assert.match(filters,/id="home-news-apply"[^>]+type="submit"/u);
  assert.match(rail,/id="home-city"[^>]+aria-controls="place-dialog"/u);
+ assert.doesNotMatch(rail,/home-news-english/u);
 });
 
 test('homepage context is compact; settings remain in one logical menu',()=>{

@@ -43,7 +43,7 @@ function redirect(response: ServerResponse, outcome: 'connected' | 'cancelled' |
 }
 function parseCallback(req: IncomingMessage): {providerId: WalletProviderId; state: string; code: string | null; denied: boolean} {
   if ((req.url?.length ?? 0) > 8192 || req.method !== 'GET') throw new Error('CONNECTION_INPUT_INVALID');
-  const url = new URL(req.url ?? '', 'https://www.dlkt.ee');
+  const url = new URL(req.url ?? '', 'https://www.dlkt.info');
   const allowed = new Set(['provider', 'state', 'code', 'error', 'error_description', 'error_uri', 'scope', 'authuser', 'prompt', 'iss', 'session_state']);
   const keys = [...url.searchParams.keys()];
   if (url.pathname !== '/api/connections' || url.hash || keys.some(key => !allowed.has(key)) || new Set(keys).size !== keys.length) throw new Error('CONNECTION_INPUT_INVALID');

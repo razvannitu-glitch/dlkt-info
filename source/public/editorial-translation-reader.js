@@ -1,0 +1,584 @@
+import { LOCALES, localeFromPreference, t } from './i18n-locale.js';
+import { editorialTranslationMessages } from './i18n-editorial-translation-messages.js';
+import { safeLink } from './card-validation.js';
+import { newsSourceForUrl } from './local-news-policy.js';
+import { newsOriginalLanguage } from './news-page-contracts.js';
+import { editorialPlainText, validEditorialTranslationQuery } from './editorial-translation-contracts.js';
+import { createEditorialTranslationController, mountEditorialTranslationView, validEditorialTranslationBranding, } from './editorial-translation-browser.js';
+/** Reviewed build choice. URL parameters, browser storage and DOM data cannot enable this feature. */
+export const EDITORIAL_TRANSLATION_READER_ENABLED = false;
+/** Build a public reference only. The server independently resolves the original and its current rights. */
+export function editorialTranslationReaderContext(source, epoch, targetLanguage) {
+    let query, title, summary;
+    if (source.kind === 'global') {
+        const card = source.card;
+        if (card.kind !== 'publication' || card.dateLabel !== 'Published')
+            return null;
+        query = { id: card.id, revision: card.contentHash, cityId: null, epoch, targetLanguage };
+        title = card.title;
+        summary = card.summary;
+    }
+    else {
+        const article = source.card.news;
+        if (!article || source.card.kind !== 'local-news' || source.card.id !== article.id)
+            return null;
+        query = { id: article.id, revision: article.documentHash, cityId: article.cityId, epoch, targetLanguage };
+        title = article.title;
+        summary = article.summary;
+    }
+    if (!validEditorialTranslationQuery(query) || !editorialPlainText(title, 4000) || summary !== undefined && !editorialPlainText(summary, 1000))
+        return null;
+    return Object.freeze({ query: Object.freeze(query), originalFields: Object.freeze({ title, ...(summary === undefined ? {} : { summary }) }) });
+}
+export const EDITORIAL_TRANSLATION_AUTO_LIMITS = Object.freeze({ concurrent: 2, queued: 24, nodes: 128, attempts: 80 });
+/** Bounded, visible-original projection. Canonical cards, source identity and provenance are never rewritten. */
+function createAutomaticReader(host, originals, options, branding, currentLocale) {
+    const document = host.ownerDocument, win = document.defaultView;
+    if (options.automatic !== true || !win || typeof win.IntersectionObserver !== 'function')
+        return { afterRender() { }, refresh() { }, invalidate() { }, dispose() { } };
+    const nodes = new Map(), jobs = new Map(), queue = [];
+    let active = 0, attempts = 0, generation = 0, disposed = false;
+    let mutations = null;
+    const connected = (node) => node.isConnected && host.contains(node);
+    const valid = (entry) => connected(entry.node) && originals.get(entry.node)?.fingerprint === entry.fingerprint;
+    const owns = (entry, field) => entry.node.contains(field.element)
+        && field.element.closest('[data-editorial-reference]') === entry.node
+        && field.element.dataset.editorialOriginalField === field.field && field.element.childElementCount === 0;
+    const restore = (entry) => {
+        for (const field of entry.fields) {
+            if (field.projected !== null && owns(entry, field) && field.element.textContent === field.projected) {
+                field.element.textContent = field.original;
+                field.element.lang = field.language;
+                field.element.dir = field.direction;
+                if (field.translate === null)
+                    field.element.removeAttribute('translate');
+                else
+                    field.element.setAttribute('translate', field.translate);
+            }
+            field.projected = null;
+        }
+        entry.attribution.hidden = true;
+        const record = originals.get(entry.node);
+        if (record?.fingerprint === entry.fingerprint)
+            record.button.textContent = editorialTranslationMessages(currentLocale()).translate;
+    };
+    const show = (entry, state) => {
+        restore(entry);
+        if (!valid(entry))
+            return;
+        const messages = editorialTranslationMessages(currentLocale());
+        entry.node.dataset.editorialReadingStatus = entry.badgeFailed ? 'unavailable' : state?.status ?? 'idle';
+        entry.status.textContent = entry.badgeFailed ? messages.unavailable : state?.status === 'loading' ? messages.loading
+            : state?.status === 'pending' ? messages.pending : state?.status === 'unavailable' || state?.status === 'expired' ? messages.unavailable : '';
+        const reply = state?.reply;
+        if (entry.badgeFailed || state?.status !== 'ready' || reply === null || reply === undefined
+            || !('fields' in reply) || reply.query.targetLanguage !== currentLocale())
+            return;
+        if (reply.status === 'original') {
+            entry.node.dataset.editorialReadingStatus = 'original';
+            entry.status.textContent = '';
+            return;
+        }
+        let projected = false;
+        for (const field of entry.fields) {
+            const text = reply.fields[field.field], source = reply.sourceLanguages[field.field];
+            if (text === undefined || source === undefined || reply.outcomes[field.field] !== 'translated'
+                || !owns(entry, field) || field.element.textContent !== field.original)
+                continue;
+            field.element.textContent = text;
+            field.element.lang = reply.query.targetLanguage + '-x-mtfrom-' + source;
+            field.element.dir = LOCALES.find(value => value.code === reply.query.targetLanguage)?.direction ?? 'auto';
+            field.element.setAttribute('translate', 'no');
+            field.projected = text;
+            projected = true;
+        }
+        if (projected || reply.status === 'reviewed') {
+            entry.status.textContent = reply.status === 'reviewed' ? messages.reviewed : messages.machine;
+            entry.attribution.hidden = false;
+            entry.badge.src = document.documentElement.dataset.readerTheme === 'night' ? branding.nightBadgeUrl : branding.badgeUrl;
+            const record = originals.get(entry.node);
+            if (record)
+                record.button.textContent = messages.showOriginal;
+        }
+    };
+    const update = (job) => { for (const node of job.nodes) {
+        const entry = nodes.get(node);
+        if (entry?.job === job.key)
+            show(entry, job.state);
+    } };
+    const remove = (entry) => {
+        restore(entry);
+        entry.status.remove();
+        entry.attribution.remove();
+        observer.unobserve(entry.node);
+        delete entry.node.dataset.editorialReadingStatus;
+        nodes.delete(entry.node);
+        if (entry.job !== null) {
+            const job = jobs.get(entry.job);
+            job?.nodes.delete(entry.node);
+            if (job && job.nodes.size === 0) {
+                // A detached original consumes its attempt; uncertainty never starts an automatic retry.
+                job.unsubscribe?.();
+                job.unsubscribe = null;
+                job.controller?.dispose();
+                job.controller = null;
+                job.settled = true;
+                job.state = Object.freeze({ status: 'unavailable', query: job.context.query, reply: null });
+                if (!job.started)
+                    jobs.delete(job.key);
+                const queued = queue.indexOf(job);
+                if (queued >= 0)
+                    queue.splice(queued, 1);
+            }
+        }
+    };
+    const prune = () => { for (const entry of [...nodes.values()])
+        if (!valid(entry))
+            remove(entry); };
+    const pump = () => {
+        if (disposed || document.visibilityState === 'hidden')
+            return;
+        prune();
+        while (active < EDITORIAL_TRANSLATION_AUTO_LIMITS.concurrent && queue.length && attempts < EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts) {
+            const job = queue.shift();
+            if (job.started || job.settled || ![...job.nodes].some(node => { const entry = nodes.get(node); return entry?.visible === true && valid(entry) && entry.node.getClientRects().length > 0; }))
+                continue;
+            job.started = true;
+            attempts++;
+            active++;
+            const token = generation;
+            const controller = createEditorialTranslationController({ enabled: true,
+                ...(options.fetcher === undefined ? {} : { fetcher: options.fetcher }),
+                ...(options.now === undefined ? {} : { now: options.now }),
+                ...(options.schedule === undefined ? {} : { schedule: options.schedule }) });
+            job.controller = controller;
+            controller.setContext(job.context);
+            job.unsubscribe = controller.subscribe(state => { if (!disposed && token === generation) {
+                job.state = state;
+                update(job);
+            } });
+            void controller.load().finally(() => {
+                if (disposed || token !== generation)
+                    return;
+                job.settled = true;
+                active--;
+                update(job);
+                pump();
+            });
+        }
+    };
+    const enqueue = (entry) => {
+        if (!valid(entry) || !entry.visible || entry.badgeFailed)
+            return;
+        const record = originals.get(entry.node);
+        if (!record)
+            return;
+        const query = Object.freeze({ ...record.context.query, targetLanguage: currentLocale() });
+        const context = Object.freeze({ query, originalFields: record.context.originalFields });
+        const key = JSON.stringify([query, record.fingerprint]);
+        let job = jobs.get(key);
+        if (!job) {
+            if (attempts >= EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts || queue.length >= EDITORIAL_TRANSLATION_AUTO_LIMITS.queued)
+                return;
+            job = { key, context, nodes: new Set(), controller: null, state: null, unsubscribe: null, started: false, settled: false };
+            jobs.set(key, job);
+            queue.push(job);
+        }
+        job.nodes.add(entry.node);
+        entry.job = key;
+        show(entry, job.state);
+        if (!job.started && !job.settled && !queue.includes(job) && queue.length < EDITORIAL_TRANSLATION_AUTO_LIMITS.queued)
+            queue.push(job);
+        pump();
+    };
+    const observer = new win.IntersectionObserver(entries => {
+        if (disposed)
+            return;
+        for (const observed of entries) {
+            const entry = nodes.get(observed.target);
+            if (!entry || !valid(entry))
+                continue;
+            entry.visible = observed.isIntersecting && entry.node.getClientRects().length > 0 && document.visibilityState !== 'hidden';
+            if (entry.visible)
+                enqueue(entry);
+        }
+    }, { root: null, rootMargin: '0px', threshold: 0 });
+    const badgeTheme = () => {
+        for (const entry of nodes.values())
+            if (!entry.attribution.hidden)
+                entry.badge.src = document.documentElement.dataset.readerTheme === 'night' ? branding.nightBadgeUrl : branding.badgeUrl;
+    };
+    const visibilityChanged = () => {
+        if (disposed)
+            return;
+        for (const entry of nodes.values()) {
+            entry.visible = false;
+            // Resuming requires fresh intersection evidence; hidden-tab flags cannot dispatch work.
+            if (document.visibilityState !== 'hidden') {
+                observer.unobserve(entry.node);
+                observer.observe(entry.node);
+            }
+        }
+    };
+    document.addEventListener('dlkt:theme-changed', badgeTheme);
+    document.addEventListener('visibilitychange', visibilityChanged);
+    const api = {
+        refresh() { if (!disposed)
+            prune(); },
+        afterRender() {
+            if (disposed)
+                return;
+            prune();
+            for (const node of host.querySelectorAll('[data-editorial-reference]')) {
+                if (nodes.size >= EDITORIAL_TRANSLATION_AUTO_LIMITS.nodes)
+                    break;
+                if (nodes.has(node) || !connected(node))
+                    continue;
+                const record = originals.get(node);
+                if (!record)
+                    continue;
+                const fields = [];
+                for (const element of node.querySelectorAll('[data-editorial-original-field]')) {
+                    const field = element.dataset.editorialOriginalField;
+                    if ((field !== 'title' && field !== 'summary') || element.closest('[data-editorial-reference]') !== node || element.childElementCount !== 0)
+                        continue;
+                    const original = record.context.originalFields[field];
+                    if (original === undefined || element.textContent !== original)
+                        continue;
+                    fields.push({ element, field, original, language: element.lang, direction: element.dir, translate: element.getAttribute('translate'), projected: null });
+                    if (fields.length === 4)
+                        break;
+                }
+                if (!fields.some(field => field.field === 'title'))
+                    continue;
+                const status = document.createElement('span'), attribution = document.createElement('span'), provider = document.createElement('a'), badge = document.createElement('img'), notice = document.createElement('a');
+                status.className = 'privacy-note';
+                status.dataset.editorialReadingStatusText = 'true';
+                status.setAttribute('role', 'status');
+                status.setAttribute('aria-live', 'polite');
+                attribution.className = 'card-source-context';
+                attribution.dataset.editorialReadingAttribution = 'true';
+                attribution.hidden = true;
+                provider.href = 'https://translate.google.com/';
+                provider.rel = 'noopener noreferrer';
+                badge.alt = 'Google Translate';
+                provider.append(badge);
+                notice.href = branding.noticeUrl;
+                notice.textContent = editorialTranslationMessages(currentLocale()).details;
+                attribution.append(provider, document.createTextNode(' '), notice);
+                node.append(status, attribution);
+                const entry = { node, fingerprint: record.fingerprint, fields: Object.freeze(fields), status, attribution, badge, job: null, visible: false, badgeFailed: false };
+                badge.addEventListener('error', () => { if (!disposed && nodes.get(node) === entry) {
+                    entry.badgeFailed = true;
+                    show(entry, null);
+                } }, { once: true });
+                nodes.set(node, entry);
+                observer.observe(node);
+            }
+            for (const entry of nodes.values())
+                if (entry.job !== null) {
+                    const job = jobs.get(entry.job);
+                    if (job)
+                        show(entry, job.state);
+                }
+            pump();
+        },
+        invalidate() {
+            if (disposed)
+                return;
+            generation++;
+            for (const job of jobs.values()) {
+                job.unsubscribe?.();
+                job.controller?.dispose();
+            }
+            for (const entry of [...nodes.values()])
+                remove(entry);
+            observer.disconnect();
+            jobs.clear();
+            queue.splice(0);
+            active = 0;
+            // The lifetime attempt allowance never resets when language or geography is toggled.
+        },
+        dispose() { if (disposed)
+            return; api.invalidate(); disposed = true; document.removeEventListener('dlkt:theme-changed', badgeTheme); document.removeEventListener('visibilitychange', visibilityChanged); observer.disconnect(); mutations?.disconnect(); mutations = null; },
+    };
+    if (typeof win.MutationObserver === 'function') {
+        mutations = new win.MutationObserver(records => {
+            if (disposed)
+                return;
+            // Cover Explore, saved cards and source-page mounts without observing our own text projections.
+            const registered = (node) => node instanceof win.Element
+                && (node.matches('[data-editorial-reference]') || node.querySelector('[data-editorial-reference]') !== null);
+            if (records.some(record => [...record.addedNodes, ...record.removedNodes].some(registered)))
+                api.afterRender();
+        });
+        mutations.observe(host, { childList: true, subtree: true });
+    }
+    return api;
+}
+const inert = Object.freeze({
+    register() { }, retain() { }, setLocale() { }, setContext() { }, afterRender() { }, reset() { }, dispose() { },
+});
+/** One manual dialog plus a bounded shared automatic queue; original records remain immutable. */
+export function createEditorialTranslationReader(options) {
+    const branding = options.branding;
+    if (options.enabled !== true || !validEditorialTranslationBranding(branding))
+        return inert;
+    if (localeFromPreference(options.locale) !== options.locale)
+        throw Error('I18N_LOCALE_INVALID');
+    const host = options.host, document = host.ownerDocument, view = document.defaultView;
+    if (!view)
+        return inert;
+    const win = view;
+    let locale = options.locale, contextKey = '', disposed = false;
+    const controller = createEditorialTranslationController({ enabled: true,
+        ...(options.fetcher === undefined ? {} : { fetcher: options.fetcher }),
+        ...(options.now === undefined ? {} : { now: options.now }),
+        ...(options.schedule === undefined ? {} : { schedule: options.schedule }) });
+    const originals = new WeakMap(), owners = new WeakMap();
+    const automatic = createAutomaticReader(host, originals, options, branding, () => locale);
+    let dialog = null, originalHost = null, translationHost = null, closeButton = null;
+    let unmount = null, observer = null;
+    let selected = null;
+    const close = (restoreFocus = true) => {
+        const previous = selected;
+        selected = null;
+        observer?.disconnect();
+        observer = null;
+        controller.setContext(null);
+        if (dialog?.open)
+            dialog.close();
+        originalHost?.replaceChildren();
+        if (restoreFocus && previous?.button.isConnected)
+            previous.button.focus({ preventScroll: true });
+    };
+    const refresh = () => {
+        if (!selected)
+            return;
+        const current = originals.get(selected.node);
+        if (!selected.node.isConnected || !host.contains(selected.node) || !current || current.fingerprint !== selected.fingerprint
+            || !current.button.isConnected || !host.contains(current.button))
+            close(false);
+    };
+    const remount = () => {
+        if (!dialog || !translationHost || !closeButton)
+            return;
+        const direction = LOCALES.find(value => value.code === locale)?.direction ?? 'auto';
+        dialog.lang = locale;
+        dialog.dir = direction;
+        closeButton.textContent = t(locale, 'close');
+        unmount?.();
+        unmount = mountEditorialTranslationView(translationHost, controller, { locale, branding });
+    };
+    const ensureDialog = () => {
+        if (dialog)
+            return;
+        dialog = document.createElement('dialog');
+        dialog.id = 'editorial-reading-dialog';
+        dialog.className = 'focus-dialog';
+        dialog.setAttribute('aria-labelledby', 'editorial-reading-original-title');
+        closeButton = document.createElement('button');
+        closeButton.type = 'button';
+        closeButton.className = 'text-button';
+        closeButton.addEventListener('click', () => close());
+        originalHost = document.createElement('section');
+        originalHost.className = 'glance-detail-body';
+        translationHost = document.createElement('div');
+        translationHost.className = 'glance-detail-body';
+        originalHost.setAttribute('data-editorial-original-copy', '');
+        dialog.append(closeButton, originalHost, translationHost);
+        dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+        dialog.addEventListener('close', () => { if (selected)
+            close(false); });
+        host.append(dialog);
+        remount();
+    };
+    const originalCopy = (record) => {
+        if (!originalHost)
+            return;
+        originalHost.replaceChildren();
+        const originalText = (tag, text) => {
+            const element = document.createElement(tag);
+            element.textContent = text;
+            element.lang = record.provenance.language;
+            element.dir = 'auto';
+            element.setAttribute('translate', 'no');
+            return element;
+        };
+        const title = originalText('h2', record.context.originalFields.title ?? '');
+        title.id = 'editorial-reading-original-title';
+        const heading = document.createElement('div'), headingBody = document.createElement('div');
+        heading.className = 'dialog-header';
+        headingBody.append(title);
+        heading.append(headingBody);
+        originalHost.append(heading);
+        if (record.context.originalFields.summary !== undefined)
+            originalHost.append(originalText('p', record.context.originalFields.summary));
+        const publisher = originalText('p', record.provenance.publisher), date = document.createElement('time');
+        date.dateTime = record.provenance.publishedAt;
+        date.textContent = record.provenance.publishedAt;
+        publisher.append(document.createTextNode(' · '), date);
+        const link = document.createElement('a');
+        link.href = record.provenance.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = t(locale, 'openSource');
+        link.className = 'text-button';
+        originalHost.append(publisher, link);
+        if (record.provenance.byline)
+            originalHost.append(originalText('p', record.provenance.byline));
+        if (record.provenance.attribution)
+            originalHost.append(originalText('p', record.provenance.attribution));
+        if (record.provenance.licenseUrl) {
+            const license = document.createElement('a');
+            license.href = record.provenance.licenseUrl;
+            license.target = '_blank';
+            license.rel = 'noopener noreferrer';
+            license.textContent = record.provenance.licenseUrl;
+            license.className = 'insight-hash';
+            originalHost.append(license);
+        }
+    };
+    const open = (node) => {
+        const record = originals.get(node);
+        if (disposed || !record || !node.isConnected || !host.contains(node) || !record.button.isConnected)
+            return;
+        if (selected?.node === node && selected.fingerprint === record.fingerprint && dialog?.open)
+            return;
+        close(false);
+        ensureDialog();
+        originalCopy(record);
+        const query = Object.freeze({ ...record.context.query, targetLanguage: locale });
+        controller.setContext({ query, originalFields: record.context.originalFields });
+        selected = Object.freeze({ node, fingerprint: record.fingerprint, button: record.button });
+        if (typeof win.MutationObserver === 'function') {
+            observer = new win.MutationObserver(refresh);
+            observer.observe(host, { childList: true, subtree: true });
+        }
+        dialog?.showModal();
+        // This is reached only from the user's delegated button click.
+        void controller.load();
+    };
+    const click = (event) => {
+        if (disposed || !(event.target instanceof win.Element))
+            return;
+        const button = event.target.closest('button[data-editorial-translation-open]');
+        if (!button || !host.contains(button))
+            return;
+        const owner = owners.get(button);
+        if (!owner)
+            return;
+        event.preventDefault();
+        open(owner);
+    };
+    host.addEventListener('click', click);
+    const reader = {
+        register(node, source, epoch) {
+            if (disposed)
+                return;
+            const context = editorialTranslationReaderContext(source, epoch, locale), article = source.kind === 'local' ? source.card.news : undefined;
+            const localFeed = article ? newsSourceForUrl(source.card.sourceUrl) : undefined;
+            // Local reports have their own reviewed publisher registry; do not broaden global source links.
+            const url = source.kind === 'global' ? safeLink(source.card.sourceUrl)
+                : article && localFeed && source.card.sourceUrl === article.url && localFeed.id === article.sourceId
+                    && localFeed.cityId === article.cityId && localFeed.publisher === article.publisher && source.card.publisher === article.publisher ? article.url : null;
+            if (!context || !url) {
+                const previous = originals.get(node);
+                previous?.button.remove();
+                originals.delete(node);
+                delete node.dataset.editorialReference;
+                automatic.refresh();
+                refresh();
+                return;
+            }
+            const publishedAt = source.kind === 'global' ? source.card.date : article.publishedAt;
+            const byline = source.kind === 'global' ? source.card.byline : article?.byline, license = source.kind === 'global' ? source.card.licenseUrl : article?.licenseUrl;
+            const provenance = Object.freeze({ publisher: source.card.publisher, url, publishedAt,
+                attribution: source.kind === 'global' ? source.card.attribution : article.attribution, byline: byline ?? null,
+                licenseUrl: license === undefined ? null : source.kind === 'local' ? (localFeed?.licenseUrl === license ? license : null) : safeLink(license), language: newsOriginalLanguage(source) ?? '' });
+            const reference = JSON.stringify([source.kind, context.query.id, context.query.revision, context.query.cityId, epoch]);
+            const fingerprint = JSON.stringify([reference, context.originalFields, provenance]);
+            const previous = originals.get(node), button = previous?.button ?? document.createElement('button');
+            button.type = 'button';
+            button.className = 'text-button';
+            button.dataset.editorialTranslationOpen = 'true';
+            button.textContent = editorialTranslationMessages(locale).translate;
+            if (!previous)
+                node.append(button);
+            originals.set(node, Object.freeze({ source, epoch, context, provenance, reference, fingerprint, button }));
+            owners.set(button, node);
+            node.dataset.editorialReference = reference;
+            automatic.refresh();
+            refresh();
+        },
+        retain(current, incoming) {
+            if (disposed)
+                return;
+            const root = originals.get(incoming);
+            if (root)
+                reader.register(current, root.source, root.epoch);
+            const fresh = new Map();
+            for (const node of incoming.querySelectorAll('[data-editorial-reference]')) {
+                const value = originals.get(node);
+                if (value)
+                    fresh.set(value.reference, value);
+            }
+            // Extra source pages already open in the retained DOM keep their own exact receipt.
+            for (const node of current.querySelectorAll('[data-editorial-reference]')) {
+                const value = fresh.get(node.dataset.editorialReference ?? '');
+                if (value)
+                    reader.register(node, value.source, value.epoch);
+            }
+            refresh();
+        },
+        setLocale(next) {
+            if (disposed || next === locale)
+                return;
+            if (localeFromPreference(next) !== next)
+                throw Error('I18N_LOCALE_INVALID');
+            automatic.invalidate();
+            close(false);
+            locale = next;
+            remount();
+            reader.afterRender();
+        },
+        setContext(key) { if (disposed || key === contextKey)
+            return; contextKey = key; automatic.invalidate(); close(false); },
+        afterRender() {
+            if (disposed)
+                return;
+            for (const button of host.querySelectorAll('button[data-editorial-translation-open]')) {
+                if (owners.has(button))
+                    button.textContent = editorialTranslationMessages(locale).translate;
+            }
+            refresh();
+            automatic.afterRender();
+        },
+        reset() { if (!disposed) {
+            automatic.invalidate();
+            close(false);
+        } },
+        dispose() {
+            if (disposed)
+                return;
+            automatic.dispose();
+            close(false);
+            disposed = true;
+            host.removeEventListener('click', click);
+            unmount?.();
+            unmount = null;
+            controller.dispose();
+            dialog?.remove();
+            dialog = null;
+            for (const node of host.querySelectorAll('[data-editorial-reference]')) {
+                const record = originals.get(node);
+                if (record) {
+                    record.button.remove();
+                    originals.delete(node);
+                    delete node.dataset.editorialReference;
+                }
+            }
+        },
+    };
+    return Object.freeze(reader);
+}

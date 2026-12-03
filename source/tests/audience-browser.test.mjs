@@ -46,7 +46,7 @@ test('expired token does not silently re-enable or generate retries',async()=>{
  const f=fixture('allow');f.handler(async()=>({status:401,value:null}));await f.client.pageview();assert.equal(f.choice(),'deny');await f.client.pageview();assert.equal(f.calls.length,1);
 });
 test('referrer classification returns only a coarse source class, never the URL',()=>{
- const origin='https://www.dlkt.ee';assert.equal(classifySource('',origin),'direct');assert.equal(classifySource(origin+'/private',origin),'direct');
+ const origin='https://www.dlkt.info';assert.equal(classifySource('',origin),'direct');assert.equal(classifySource(origin+'/private',origin),'direct');
  assert.equal(classifySource('https://www.google.ro/search?q=private',origin),'search');assert.equal(classifySource('https://evil-google.com/',origin),'referral');
  assert.equal(classifySource('https://m.facebook.com/private',origin),'social');assert.equal(classifySource('https://example.test/secret?email=private',origin),'referral');
  assert.equal(classifySource('invalid',origin),'unknown');

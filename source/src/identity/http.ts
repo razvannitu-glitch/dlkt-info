@@ -12,12 +12,11 @@ import {
   writeIdentityCookies,
   type IdentityFetch,
 } from './index.js';
+import {sameOrigin} from '../account/http.js';
 import { readPersistenceConfiguration } from '../persistence/index.js';
 import { projectProvisioningControl, type ProvisioningProjection } from '../provisioning/index.js';
 
 const MAX_BODY_BYTES = 4096;
-const HOST = /^[a-z0-9.-]+(?::\d+)?$/iu;
-const PROTOCOL = /^(?:https|http)$/u;
 const REQUEST_KEYS = new Set(['action', 'email', 'timezone', 'locale']);
 const VERIFY_KEYS = new Set(['action', 'email', 'code']);
 
@@ -29,26 +28,6 @@ type Dependencies = {
 
 const firstHeader = (value: string | string[] | undefined): string =>
   Array.isArray(value) ? (value[0] ?? '') : (value ?? '').split(',')[0]?.trim() ?? '';
-
-function trustedFetchMetadata(request: IncomingMessage): boolean {
-  return firstHeader(request.headers['sec-fetch-site']).toLowerCase() === 'same-origin'
-    && ['cors', 'same-origin'].includes(firstHeader(request.headers['sec-fetch-mode']).toLowerCase())
-    && firstHeader(request.headers['sec-fetch-dest']).toLowerCase() === 'empty';
-}
-
-function isSameOrigin(request: IncomingMessage): boolean {
-  const marker = firstHeader(request.headers['x-dlkt-info-request']);
-  const host = firstHeader(request.headers.host).toLowerCase();
-  const protocol = (firstHeader(request.headers['x-forwarded-proto']) || 'https').toLowerCase();
-  if (marker !== IDENTITY_REQUEST_MARKER || !HOST.test(host) || !PROTOCOL.test(protocol)) return false;
-  const origin = firstHeader(request.headers.origin);
-  if (!origin) return trustedFetchMetadata(request);
-  try {
-    const parsed = new URL(origin);
-    const expected = `${protocol}://${host}`;
-    return parsed.origin === expected && parsed.href === `${expected}/`;
-  } catch { return false; }
-}
 
 async function readJson(request: IncomingMessage): Promise<unknown> {
   let size = 0;
@@ -100,12 +79,12 @@ export async function handleIdentityRequest(
     respond(response, 405, { error: 'METHOD_NOT_ALLOWED' });
     return;
   }
-  if (!isSameOrigin(request)) {
+  const environment = dependencies.environment ?? process.env;
+  if (!sameOrigin(request, IDENTITY_REQUEST_MARKER, environment)) {
     respond(response, 403, { error: 'INVALID_REQUEST_ORIGIN' });
     return;
   }
 
-  const environment = dependencies.environment ?? process.env;
   const configuration = readPersistenceConfiguration(environment);
   const provisioning = dependencies.provisioning ?? await projectProvisioningControl({
     environment,

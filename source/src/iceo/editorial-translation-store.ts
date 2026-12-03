@@ -1,0 +1,251 @@
+import {createHash,randomUUID} from 'node:crypto';
+import type {OperationalLedgerRecord,OperationalLedgerStorage} from '../operational-ledger/contracts.js';
+import {OperationalLedgerConflictError} from '../operational-ledger/storage.js';
+import {editorialTranslationBudgetRoot,type EditorialTranslationLimits,type EditorialTranslationReadyConfiguration} from './editorial-translation-configuration.js';
+import {
+ EditorialTranslationError,editorialErrorCode,editorialExact,editorialHash,editorialObject,
+ EDITORIAL_TRANSLATION_MAX_INPUT_CODEPOINTS,EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES,EDITORIAL_TRANSLATION_REQUEST_TIMEOUT_MS,
+ type EditorialTranslationErrorCode,
+} from './editorial-translation-contracts.js';
+
+const BOOK_VERSION='dlkt-editorial-budget-1',BUCKET_VERSION='dlkt-editorial-cache-1';
+const MAX_BOOK_BYTES=262144,MAX_BUCKET_BYTES=900000,BUCKET_COUNT=32,BUCKET_ENTRIES=8,CAS_ATTEMPTS=4;
+const hash=(body:string):string=>createHash('sha256').update(body,'utf8').digest('hex');
+const ownerId=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(value);
+const integer=(value:unknown,max=Number.MAX_SAFE_INTEGER):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0&&value<=max;
+const fail=():never=>{throw new EditorialTranslationError('TRANSLATION_STORAGE_UNAVAILABLE');};
+interface Counter {key:string;codepoints:number;providers:number;reads:number}
+interface Charge {key:string;owner:string;codepoints:number;expiresAt:number;dispatchBefore:number;buckets:string[]}
+interface Book {version:string;projectId:string;budgetId:string;updatedAt:number;limits:EditorialTranslationLimits;counters:Counter[];charges:Charge[]}
+type EntryState='reserved'|'dispatched'|'complete'|'failed';
+interface Entry {
+ key:string;owner:string;codepoints:number;createdAt:number;expiresAt:number;dispatchBefore:number|null;state:EntryState;
+ failure:EditorialTranslationErrorCode|null;response:string|null;responseHash:string|null;
+}
+interface Bucket {version:string;projectId:string;budgetId:string;entries:Entry[]}
+export interface EditorialTranslationReservation {
+ readonly key:string;readonly owner:string;readonly codepoints:number;readonly expiresAt:number;readonly dispatchBefore:number;
+}
+export type EditorialTranslationClaim=
+ |Readonly<{state:'owned';reservation:EditorialTranslationReservation}>
+ |Readonly<{state:'cached';response:unknown}>
+ |Readonly<{state:'pending'}>;
+
+function counterEnd(key:string):number {
+ if(/^M:\d{4}-\d\d$/u.test(key)){
+  const value=Date.parse(key.slice(2)+'-01T00:00:00.000Z');if(!Number.isFinite(value)||new Date(value).toISOString().slice(0,7)!==key.slice(2))return NaN;
+  const date=new Date(value);date.setUTCMonth(date.getUTCMonth()+1);return date.getTime();
+ }
+ if(/^D:\d{4}-\d\d-\d\d$/u.test(key)){
+  const value=Date.parse(key.slice(2)+'T00:00:00.000Z');return Number.isFinite(value)&&new Date(value).toISOString().slice(0,10)===key.slice(2)?value+86400000:NaN;
+ }
+ if(/^T:(?:0|[1-9]\d{0,11})$/u.test(key)){const value=Number(key.slice(2));return Number.isSafeInteger(value)?(value+1)*60000:NaN;}
+ return NaN;
+}
+function buckets(now:number,end:number):string[] {
+ const first=new Date(now).toISOString(),last=new Date(end).toISOString();
+ const values=['M:'+first.slice(0,7),'M:'+last.slice(0,7),'D:'+first.slice(0,10),'D:'+last.slice(0,10)];
+ for(let minute=Math.floor(now/60000);minute<=Math.floor(end/60000);minute++)values.push('T:'+minute);
+ return [...new Set(values)].sort();
+}
+function sameLimits(raw:unknown,expected:EditorialTranslationLimits):raw is EditorialTranslationLimits {
+ if(!editorialObject(raw)||!editorialExact(raw,['dailyCodepoints','monthlyCodepoints','minuteCodepoints','minuteProviderRequests','minuteReads','monthlyReads']))return false;
+ return Object.entries(expected).every(([key,value])=>raw[key]===value);
+}
+function decode(stored:OperationalLedgerRecord,path:string,max:number):unknown {
+ if(stored.pathname!==path||typeof stored.body!=='string'||Buffer.byteLength(stored.body,'utf8')>max
+  ||typeof stored.etag!=='string'||stored.etag.length===0||stored.etag.length>512||/[\u0000-\u001f\u007f]/u.test(stored.etag))return fail();
+ try{return JSON.parse(stored.body) as unknown;}catch{return fail();}
+}
+function readBook(stored:OperationalLedgerRecord,path:string,configuration:EditorialTranslationReadyConfiguration,now:number):Book {
+ const value=decode(stored,path,MAX_BOOK_BYTES);
+ if(!editorialObject(value)||!editorialExact(value,['version','projectId','budgetId','updatedAt','limits','counters','charges'])
+  ||value.version!==BOOK_VERSION||value.projectId!==configuration.projectId||value.budgetId!==configuration.budgetId
+  ||!integer(value.updatedAt)||value.updatedAt>now+5000||!sameLimits(value.limits,configuration.limits)
+  ||!Array.isArray(value.counters)||value.counters.length>512||!Array.isArray(value.charges)||value.charges.length>512)return fail();
+ const counters:Counter[]=[],charges:Charge[]=[];
+ for(const raw of value.counters){
+  if(!editorialObject(raw)||!editorialExact(raw,['key','codepoints','providers','reads'])||typeof raw.key!=='string'||!Number.isFinite(counterEnd(raw.key))
+   ||!integer(raw.codepoints)||!integer(raw.providers)||!integer(raw.reads)||counters.some(item=>item.key===raw.key))return fail();
+  if(counterEnd(raw.key)>now-60000)counters.push({key:raw.key,codepoints:raw.codepoints,providers:raw.providers,reads:raw.reads});
+ }
+ for(const raw of value.charges){
+  if(!editorialObject(raw)||!editorialExact(raw,['key','owner','codepoints','expiresAt','dispatchBefore','buckets'])||!editorialHash(raw.key)||!ownerId(raw.owner)
+   ||!integer(raw.codepoints,EDITORIAL_TRANSLATION_MAX_INPUT_CODEPOINTS)||raw.codepoints===0||!integer(raw.expiresAt)||!integer(raw.dispatchBefore)
+   ||raw.dispatchBefore>raw.expiresAt||!Array.isArray(raw.buckets)||raw.buckets.length<3||raw.buckets.length>6
+   ||!raw.buckets.every(key=>typeof key==='string'&&Number.isFinite(counterEnd(key)))||new Set(raw.buckets).size!==raw.buckets.length
+   ||charges.some(item=>item.key===raw.key))return fail();
+  const keys:string[]=[];for(const key of raw.buckets){if(typeof key!=='string')return fail();keys.push(key);}
+  if(raw.expiresAt>now)charges.push({key:raw.key,owner:raw.owner,codepoints:raw.codepoints,expiresAt:raw.expiresAt,dispatchBefore:raw.dispatchBefore,buckets:keys});
+ }
+ return {version:BOOK_VERSION,projectId:configuration.projectId,budgetId:configuration.budgetId,updatedAt:Math.max(now,value.updatedAt),
+  limits:configuration.limits,counters,charges};
+}
+function readBucket(stored:OperationalLedgerRecord|null,path:string,configuration:EditorialTranslationReadyConfiguration,now:number):Bucket {
+ if(stored===null)return {version:BUCKET_VERSION,projectId:configuration.projectId,budgetId:configuration.budgetId,entries:[]};
+ const value=decode(stored,path,MAX_BUCKET_BYTES);
+ if(!editorialObject(value)||!editorialExact(value,['version','projectId','budgetId','entries'])||value.version!==BUCKET_VERSION
+  ||value.projectId!==configuration.projectId||value.budgetId!==configuration.budgetId||!Array.isArray(value.entries)||value.entries.length>BUCKET_ENTRIES)return fail();
+ const entries:Entry[]=[];
+ for(const raw of value.entries){
+  if(!editorialObject(raw)||!editorialExact(raw,['key','owner','codepoints','createdAt','expiresAt','dispatchBefore','state','failure','response','responseHash'])
+   ||!editorialHash(raw.key)||!ownerId(raw.owner)||!integer(raw.codepoints,EDITORIAL_TRANSLATION_MAX_INPUT_CODEPOINTS)||raw.codepoints===0
+   ||!integer(raw.createdAt)||!integer(raw.expiresAt)||raw.expiresAt<=raw.createdAt||raw.createdAt>now+5000
+   ||raw.dispatchBefore!==null&&(!integer(raw.dispatchBefore)||raw.dispatchBefore>raw.expiresAt)
+   ||!['reserved','dispatched','complete','failed'].includes(String(raw.state))||entries.some(entry=>entry.key===raw.key))return fail();
+  const state=raw.state;if(state!=='reserved'&&state!=='dispatched'&&state!=='complete'&&state!=='failed')return fail();
+  if(state==='complete'){
+   if(typeof raw.response!=='string'||Buffer.byteLength(raw.response,'utf8')>EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES
+    ||!editorialHash(raw.responseHash)||hash(raw.response)!==raw.responseHash||raw.failure!==null)return fail();
+  }else if(raw.response!==null||raw.responseHash!==null)return fail();
+  if(state==='failed'){if(!editorialErrorCode(raw.failure))return fail();}else if(raw.failure!==null)return fail();
+  if((state==='dispatched'||state==='complete')&&raw.dispatchBefore===null)return fail();
+  if(raw.expiresAt>now)entries.push({key:raw.key,owner:raw.owner,codepoints:raw.codepoints,createdAt:raw.createdAt,expiresAt:raw.expiresAt,
+   dispatchBefore:raw.dispatchBefore===null?null:raw.dispatchBefore,state,failure:editorialErrorCode(raw.failure)?raw.failure:null,
+   response:typeof raw.response==='string'?raw.response:null,responseHash:typeof raw.responseHash==='string'?raw.responseHash:null});
+ }
+ return {version:BUCKET_VERSION,projectId:configuration.projectId,budgetId:configuration.budgetId,entries};
+}
+/** Offline provisioning document only. No account, object or permission is created by calling this function. */
+export function editorialTranslationInitialBudget(configuration:EditorialTranslationReadyConfiguration,now:number):string {
+ if(!Number.isFinite(now)||!Number.isSafeInteger(now))return fail();
+ return JSON.stringify({version:BOOK_VERSION,projectId:configuration.projectId,budgetId:configuration.budgetId,updatedAt:now,
+  limits:configuration.limits,counters:[],charges:[]});
+}
+export class EditorialTranslationStore {
+ readonly #storage:OperationalLedgerStorage;
+ readonly #configuration:EditorialTranslationReadyConfiguration;
+ readonly #clock:()=>number;
+ readonly #root:string;
+ constructor(storage:OperationalLedgerStorage,configuration:EditorialTranslationReadyConfiguration,clock:()=>number=Date.now){
+  if(typeof storage.read!=='function'||typeof storage.create!=='function'||typeof storage.compareAndSwap!=='function')
+   throw new EditorialTranslationError('TRANSLATION_DISABLED');
+  this.#storage=storage;this.#configuration=configuration;this.#clock=clock;this.#root=editorialTranslationBudgetRoot(configuration.projectId);
+ }
+ get budgetPath():string{return this.#root+'/ledger.json';}
+ #time():number{const now=this.#clock();if(!Number.isSafeInteger(now)||now<0)return fail();return now;}
+ #path(key:string):string {if(!editorialHash(key))return fail();return this.#root+'/bucket-'+(parseInt(key.slice(0,2),16)%BUCKET_COUNT).toString(16).padStart(2,'0')+'.json';}
+ async #read(path:string):Promise<OperationalLedgerRecord|null>{try{return await this.#storage.read(path);}catch{return fail();}}
+ async #write(path:string,body:string,previous:OperationalLedgerRecord|null,max:number):Promise<void>{
+  if(Buffer.byteLength(body,'utf8')>max)return fail();
+  const written=previous===null?await this.#storage.create(path,body):await this.#storage.compareAndSwap(path,body,previous.etag);
+  if(written.pathname!==path||written.body!==body||typeof written.etag!=='string'||written.etag.length===0)return fail();
+ }
+ async #book<T>(change:(book:Book,now:number)=>T):Promise<T>{
+  for(let attempt=0;attempt<CAS_ATTEMPTS;attempt++){
+   const now=this.#time(),stored=await this.#read(this.budgetPath);
+   // Missing durable budget is a configuration failure, never permission to reset paid usage.
+   if(stored===null)throw new EditorialTranslationError('TRANSLATION_DISABLED');
+   const book=readBook(stored,this.budgetPath,this.#configuration,now),result=change(book,now);
+   book.counters.sort((a,b)=>a.key.localeCompare(b.key));book.charges.sort((a,b)=>a.key.localeCompare(b.key));
+   try{await this.#write(this.budgetPath,JSON.stringify(book),stored,MAX_BOOK_BYTES);return result;}
+   catch(error){if(error instanceof OperationalLedgerConflictError)continue;return fail();}
+  }
+  return fail();
+ }
+ async #bucket<T>(key:string,change:(bucket:Bucket,now:number)=>{write:boolean;value:T}):Promise<T>{
+  const path=this.#path(key);
+  for(let attempt=0;attempt<CAS_ATTEMPTS;attempt++){
+   const now=this.#time(),stored=await this.#read(path),bucket=readBucket(stored,path,this.#configuration,now);
+   const result=change(bucket,now);if(!result.write)return result.value;
+   bucket.entries.sort((a,b)=>a.key.localeCompare(b.key));
+   try{await this.#write(path,JSON.stringify(bucket),stored,MAX_BUCKET_BYTES);return result.value;}
+   catch(error){if(error instanceof OperationalLedgerConflictError)continue;return fail();}
+  }
+  return fail();
+ }
+ async permitRead():Promise<void>{
+  await this.#book((book,now)=>{
+   for(const key of ['M:'+new Date(now).toISOString().slice(0,7),'T:'+Math.floor(now/60000)]){
+    let counter=book.counters.find(value=>value.key===key);
+    if(!counter){counter={key,codepoints:0,providers:0,reads:0};book.counters.push(counter);}
+    const max=key.startsWith('M:')?book.limits.monthlyReads:book.limits.minuteReads;
+    if(counter.reads>=max)throw new EditorialTranslationError(key.startsWith('M:')?'TRANSLATION_BUDGET_EXHAUSTED':'TRANSLATION_RATE_LIMITED');
+    counter.reads++;
+   }
+  });
+ }
+ async claim(key:string,codepoints:number,expiresAt:number):Promise<EditorialTranslationClaim>{
+  const now=this.#time(),owner=randomUUID();
+  if(!editorialHash(key)||!integer(codepoints,EDITORIAL_TRANSLATION_MAX_INPUT_CODEPOINTS)||codepoints===0
+   ||!Number.isSafeInteger(expiresAt)||expiresAt<=now+EDITORIAL_TRANSLATION_REQUEST_TIMEOUT_MS||expiresAt>now+7200000)
+   throw new EditorialTranslationError('TRANSLATION_SOURCE_UNAVAILABLE');
+  const initial=await this.#bucket<{state:'new'}|EditorialTranslationClaim>(key,(bucket,time)=>{
+   const existing=bucket.entries.find(entry=>entry.key===key);
+   if(existing){
+    if(existing.codepoints!==codepoints||existing.expiresAt!==expiresAt)return fail();
+    if(existing.state==='complete'){
+     if(existing.response===null)return fail();let response:unknown;try{response=JSON.parse(existing.response) as unknown;}catch{return fail();}
+     return {write:false,value:{state:'cached',response}};
+    }
+    if(existing.state==='failed')throw new EditorialTranslationError(existing.failure??'TRANSLATION_PREVIOUS_ATTEMPT');
+    if(time>existing.createdAt+45000)throw new EditorialTranslationError('TRANSLATION_PREVIOUS_ATTEMPT');
+    return {write:false,value:{state:'pending'}};
+   }
+   if(bucket.entries.length>=BUCKET_ENTRIES)throw new EditorialTranslationError('TRANSLATION_RATE_LIMITED');
+   bucket.entries.push({key,owner,codepoints,createdAt:time,expiresAt,dispatchBefore:null,state:'reserved',failure:null,response:null,responseHash:null});
+   return {write:true,value:{state:'new'}};
+  });
+  if(initial.state!=='new')return initial;
+  try{
+   const dispatchBefore=await this.#book((book,time)=>{
+    const previous=book.charges.find(value=>value.key===key);
+    if(previous){if(previous.owner!==owner||previous.codepoints!==codepoints||previous.expiresAt!==expiresAt)return fail();return previous.dispatchBefore;}
+    if(book.charges.length>=512)throw new EditorialTranslationError('TRANSLATION_RATE_LIMITED');
+    const before=Math.min(time+15000,expiresAt-EDITORIAL_TRANSLATION_REQUEST_TIMEOUT_MS);
+    if(before<=time)throw new EditorialTranslationError('TRANSLATION_SOURCE_UNAVAILABLE');
+    // Charge both windows if a bounded dispatch/response can cross a UTC boundary.
+    const windows=buckets(time,before+EDITORIAL_TRANSLATION_REQUEST_TIMEOUT_MS);
+    for(const period of windows){
+     let counter=book.counters.find(value=>value.key===period);
+     if(!counter){counter={key:period,codepoints:0,providers:0,reads:0};book.counters.push(counter);}
+     const max=period.startsWith('M:')?book.limits.monthlyCodepoints:period.startsWith('D:')?book.limits.dailyCodepoints:book.limits.minuteCodepoints;
+     if(counter.codepoints+codepoints>max)throw new EditorialTranslationError(period.startsWith('T:')?'TRANSLATION_RATE_LIMITED':'TRANSLATION_BUDGET_EXHAUSTED');
+     if(period.startsWith('T:')&&counter.providers>=book.limits.minuteProviderRequests)throw new EditorialTranslationError('TRANSLATION_RATE_LIMITED');
+     counter.codepoints+=codepoints;counter.providers++;
+    }
+    book.charges.push({key,owner,codepoints,expiresAt,dispatchBefore:before,buckets:windows});return before;
+   });
+   await this.#bucket(key,bucket=>{
+    const entry=bucket.entries.find(value=>value.key===key);
+    if(!entry||entry.owner!==owner||entry.state!=='reserved')return fail();
+    entry.dispatchBefore=dispatchBefore;return {write:true,value:undefined};
+   });
+   return Object.freeze({state:'owned',reservation:Object.freeze({key,owner,codepoints,expiresAt,dispatchBefore})});
+  }catch(error){
+   const code=error instanceof EditorialTranslationError?error.code:'TRANSLATION_STORAGE_UNAVAILABLE';
+   await this.fail(key,owner,code).catch(()=>undefined);throw new EditorialTranslationError(code);
+  }
+ }
+ async dispatch(reservation:EditorialTranslationReservation):Promise<void>{
+  await this.#bucket(reservation.key,(bucket,now)=>{
+   const entry=bucket.entries.find(value=>value.key===reservation.key);
+   if(!entry||entry.owner!==reservation.owner||entry.state!=='reserved'||entry.dispatchBefore!==reservation.dispatchBefore
+    ||entry.expiresAt!==reservation.expiresAt||entry.codepoints!==reservation.codepoints)return fail();
+   if(now>reservation.dispatchBefore||now>=reservation.expiresAt)throw new EditorialTranslationError('TRANSLATION_SOURCE_UNAVAILABLE');
+   entry.state='dispatched';return {write:true,value:undefined};
+  });
+  // CAS may finish after the checked timestamp. Retain the debit/intent, but deny late permission.
+  const now=this.#time();if(now>reservation.dispatchBefore||now>=reservation.expiresAt)throw new EditorialTranslationError('TRANSLATION_SOURCE_UNAVAILABLE');
+ }
+ async complete(reservation:EditorialTranslationReservation,response:unknown):Promise<void>{
+  let body:string;try{body=JSON.stringify(response);}catch{return fail();}
+  if(typeof body!=='string'||Buffer.byteLength(body,'utf8')>EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES)return fail();
+  const digest=hash(body);
+  await this.#bucket(reservation.key,(bucket,now)=>{
+   const entry=bucket.entries.find(value=>value.key===reservation.key);
+   if(!entry||entry.owner!==reservation.owner||entry.expiresAt<=now)return fail();
+   if(entry.state==='complete'&&entry.responseHash===digest)return {write:false,value:undefined};
+   if(entry.state!=='dispatched')return fail();
+   entry.state='complete';entry.response=body;entry.responseHash=digest;return {write:true,value:undefined};
+  });
+ }
+ async fail(key:string,owner:string,code:EditorialTranslationErrorCode):Promise<void>{
+  if(!editorialErrorCode(code))return fail();
+  await this.#bucket(key,bucket=>{
+   const entry=bucket.entries.find(value=>value.key===key);
+   if(!entry||entry.owner!==owner||entry.state==='complete')return {write:false,value:undefined};
+   entry.state='failed';entry.failure=code;return {write:true,value:undefined};
+  });
+ }
+}

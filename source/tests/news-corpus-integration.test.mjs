@@ -99,7 +99,7 @@ function archive(){
 }
 function shareRequest(value){
  const req=Readable.from([Buffer.from(JSON.stringify(value))]);req.method='POST';req.url='/api/share-archive';
- req.headers={host:'www.dlkt.ee',origin:'https://www.dlkt.ee','content-type':'application/json','x-dlkt-info-request':'share-archive'};return req;
+ req.headers={host:'www.dlkt.info',origin:'https://www.dlkt.info','content-type':'application/json','x-dlkt-info-request':'share-archive'};return req;
 }
 
 test('continuous publication stages full corpus and private diagnostics before snapshot publish, then confirms the same epoch',async()=>{

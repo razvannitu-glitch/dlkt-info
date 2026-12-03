@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setupExplore} from '../.build/src/explore/browser.js';
+import {t as translate} from '../.build/src/i18n/locale.js';
 
 // This event/DOM fixture exercises the actual controller and deferred responses.
 // It does not claim CSS layout, browser rendering or live provider coverage.
@@ -30,7 +31,7 @@ const cities={
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const response=data=>({ok:true,text:async()=>JSON.stringify(data)});
 
-function harness(t,url='https://www.dlkt.ee/?explore=1',{snapshot=null}={}){
+function harness(t,url='https://www.dlkt.info/?explore=1',{snapshot=null}={}){
  const originals=new Map(),restore=()=>{for(const[key,descriptor]of originals)descriptor?Object.defineProperty(globalThis,key,descriptor):delete globalThis[key];};
  const install=(key,value)=>{originals.set(key,Object.getOwnPropertyDescriptor(globalThis,key));Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});};
  const doc=new EventTarget();doc.body=new ElementFixture('body');doc.visibilityState='hidden';doc.activeElement=doc.body;doc.createElement=tag=>new ElementFixture(tag);
@@ -74,7 +75,7 @@ test('restored profiles do not close an explicitly opened Explore URL; explicit 
 });
 
 test('rapid Tokyo to Paris selection retains category and ignores a late Tokyo response',async t=>{
- const h=harness(t,'https://www.dlkt.ee/?explore=1&city=1850147&category=culture');
+ const h=harness(t,'https://www.dlkt.info/?explore=1&city=1850147&category=culture');
  const tokyoRequest=h.pending('id',cities.tokyo.id);assert.ok(tokyoRequest);h.click(cities.paris.id);assert.equal(tokyoRequest.signal.aborted,true);
  await h.resolveCity(cities.paris);tokyoRequest.resolve({cities:[cities.tokyo],cityAliases:['Tokyo','東京']});await tick();
  assert.equal(h.ids.get('world-place-title').textContent,'Paris, France');assert.equal(h.ids.get('world-city-query').value,'Paris');
@@ -84,15 +85,15 @@ test('rapid Tokyo to Paris selection retains category and ignores a late Tokyo r
 test('history navigation invalidates a previous search even when the aborted response arrives late',async t=>{
  const h=harness(t);await tick();h.ids.get('world-city-query').value='Paris';h.ids.get('world-search').dispatchEvent(new Event('submit',{cancelable:true}));
  const old=h.pending('q','Paris');assert.ok(old);
- h.pop('https://www.dlkt.ee/?explore=1&country=JP');assert.equal(old.signal.aborted,true);old.resolve({cities:[cities.paris]});await tick();
+ h.pop('https://www.dlkt.info/?explore=1&country=JP');assert.equal(old.signal.aborted,true);old.resolve({cities:[cities.paris]});await tick();
  assert.equal(h.ids.get('world-city-results').hidden,true);assert.equal(h.ids.get('world-city-results').children.length,0);assert.equal(h.ids.get('world-search-status').textContent,'');
  assert.equal(h.ids.get('world-place-title').textContent,'Japan');assert.equal(h.win.location.searchParams.get('country'),'JP');
 });
 
 test('public place/category navigation and history leave private preferences untouched',async t=>{
- const h=harness(t,'https://www.dlkt.ee/?explore=1&category=science');await tick();h.click(cities.tokyo.id);await h.resolveCity(cities.tokyo);
+ const h=harness(t,'https://www.dlkt.info/?explore=1&category=science');await tick();h.click(cities.tokyo.id);await h.resolveCity(cities.tokyo);
  h.ids.get('world-category').value='culture';h.ids.get('world-category').dispatchEvent(new Event('change'));
- h.click('world-everywhere');h.pop('https://www.dlkt.ee/?explore=1&country=FR&category=culture');await tick();h.click('world-back');
+ h.click('world-everywhere');h.pop('https://www.dlkt.info/?explore=1&country=FR&category=culture');await tick();h.click('world-back');
  assert.deepEqual(h.writes,[]);assert.deepEqual(h.events,[],'Explore does not publish home/profile selection events');
  assert.equal(h.win.location.searchParams.has('explore'),false);assert.equal(h.ids.get('world-explore').hidden,true);
 });
@@ -100,7 +101,7 @@ test('public place/category navigation and history leave private preferences unt
 test('same publication changes reconciliation identity when geographical evidence changes',async t=>{
  const now=new Date().toISOString();const card=Object.freeze({id:'a'.repeat(24),identity:'explore-controller-fixture',title:'Tokyo opens a new public museum',kind:'publication',topic:'culture',publisher:'BBC',sourceUrl:'https://www.bbc.com/news/articles/controller-geography-fixture',sourceIds:Object.freeze(['news-culture']),date:now,dateLabel:'Published',observedAt:now,contentHash:'b'.repeat(64),boundary:'Controlled fixture.',deadline:null,version:null,attribution:'BBC',sourceState:'verified'});
  const before=JSON.stringify(card),snapshot={cards:[card],generatedAt:now,state:'ready'};
- const h=harness(t,'https://www.dlkt.ee/?explore=1&lang=en',{snapshot});await tick();
+ const h=harness(t,'https://www.dlkt.info/?explore=1&lang=en',{snapshot});await tick();
  const world=h.renderings.at(-1)[0];assert.ok(world);assert.equal(world.scope,'world');
  h.click(cities.tokyo.id);await h.resolveCity(cities.tokyo);const local=h.renderings.at(-1)[0];
  assert.equal(local.id,world.id);assert.equal(local.scope,'city');assert.notEqual(local.signature,world.signature);assert.match(local.text,/Mentioning Tokyo/);assert.match(local.text,/not independently verified/);
@@ -109,7 +110,7 @@ test('same publication changes reconciliation identity when geographical evidenc
 });
 
 test('Romanian presentation changes country/category labels without changing the selected geography',async t=>{
- const h=harness(t,'https://www.dlkt.ee/?explore=1&country=JP&category=culture&lang=ro');await tick();
+ const h=harness(t,'https://www.dlkt.info/?explore=1&country=JP&category=culture&lang=ro');await tick();
  assert.equal(h.ids.get('world-place-title').textContent,'Japonia');
  assert.equal(h.ids.get('world-country').value,'JP');assert.equal(h.ids.get('world-category').value,'culture');
  assert.match(h.ids.get('world-category').textContent,/Cultură/);
@@ -126,32 +127,40 @@ test('changing language cancels an in-flight search and late city results cannot
  assert.match(h.ids.get('world-place-title').textContent,/[\u0600-\u06ff]/u);assert.deepEqual(h.writes,[]);
 });
 
-test('locale changes select native articles and switching back restores the exact original source record',async t=>{
+test('reading language preserves every eligible source while explicit geography still filters originals',async t=>{
  const now=new Date().toISOString();
  const english=Object.freeze({id:'c'.repeat(24),identity:'english-source-fixture',title:'Tokyo opens a new public museum',kind:'publication',topic:'culture',publisher:'BBC',sourceUrl:'https://www.bbc.com/news/articles/controller-language-fixture',sourceIds:Object.freeze(['news-culture']),date:now,dateLabel:'Published',observedAt:now,contentHash:'d'.repeat(64),boundary:'Controlled fixture.',deadline:null,version:null,attribution:'BBC',sourceState:'verified'});
- const japanese=Object.freeze({...english,id:'e'.repeat(24),identity:'japanese-source-fixture',title:'東京で新しい美術館が開館',sourceUrl:'https://www.bbc.com/japanese/articles/controller-language-fixture',contentHash:'f'.repeat(64)});
+ const japanese=Object.freeze({...english,id:'e'.repeat(24),identity:'japanese-source-fixture',title:'東京の病院が新しい診療棟を開設',topic:'health',sourceIds:Object.freeze(['news-health']),sourceUrl:'https://www.bbc.com/japanese/articles/controller-language-fixture',contentHash:'f'.repeat(64)});
  const unknown=Object.freeze({...english,id:'1'.repeat(24),identity:'unknown-language-fixture',title:'An original publication with unreviewed language',publisher:'Global Voices',sourceUrl:'https://globalvoices.org/2026/11/21/controller-language-fixture/',sourceIds:Object.freeze(['gv-world']),contentHash:'2'.repeat(64),attribution:'Global Voices'});
- const records=Object.freeze([english,japanese,unknown]),before=JSON.stringify(records);
- const h=harness(t,'https://www.dlkt.ee/?explore=1&lang=en',{snapshot:{cards:records,generatedAt:now,state:'ready'}});await tick();
- assert.equal(h.renderings.at(-1).length,1);const firstEnglish=h.renderings.at(-1)[0];assert.equal(firstEnglish.id,english.id);assert.ok(firstEnglish.text.includes(english.title));
- h.win.location.searchParams.set('lang','ja');h.doc.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:'ja'}}));
- assert.equal(h.renderings.at(-1).length,1);const shownJapanese=h.renderings.at(-1)[0];
- assert.equal(shownJapanese.id,japanese.id);assert.notEqual(shownJapanese.signature,firstEnglish.signature);assert.ok(shownJapanese.text.includes(japanese.title));assert.ok(!shownJapanese.text.includes(english.title));
+ const records=Object.freeze([english,japanese,unknown]),before=JSON.stringify(records),expected=records.map(record=>record.id).sort();
+ const h=harness(t,'https://www.dlkt.info/?explore=1&lang=en',{snapshot:{cards:records,generatedAt:now,state:'ready'}});await tick();
+ const first=h.renderings.at(-1),firstEnglish=first.find(item=>item.id===english.id);
+ assert.deepEqual(first.map(item=>item.id).sort(),expected);
+ assert.ok(h.ids.get('world-coverage-copy').textContent.startsWith(translate('en','homeOriginalSources')+' · '));
+ for(const language of ['ro','ja','ar']){
+  h.win.location.searchParams.set('lang',language);h.doc.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:language}}));
+  const shown=h.renderings.at(-1);
+  assert.deepEqual(shown.map(item=>item.id).sort(),expected,'reading '+language+' does not remove a source with another or unknown original language');
+  for(const record of records)assert.ok(shown.find(item=>item.id===record.id).text.includes(record.title),'the source wording remains the exact original');
+  assert.notEqual(shown.find(item=>item.id===english.id).signature,firstEnglish.signature,'localized interface labels reconcile');
+  assert.ok(h.ids.get('world-coverage-copy').textContent.startsWith(translate(language,'homeOriginalSources')+' · '));
+ }
  h.win.location.searchParams.set('lang','en');h.doc.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:'en'}}));
- assert.equal(h.renderings.at(-1).length,1);const returnedEnglish=h.renderings.at(-1)[0];
- assert.equal(returnedEnglish.id,english.id);assert.equal(returnedEnglish.signature,firstEnglish.signature);
- assert.ok(h.renderedCards.includes(english));assert.ok(h.renderedCards.includes(japanese));assert.ok(!h.renderedCards.includes(unknown));
- assert.ok(h.renderedCards.every(record=>record===english||record===japanese));assert.equal(JSON.stringify(records),before);assert.deepEqual(h.writes,[]);
- h.pop('https://www.dlkt.ee/?explore=1&country=FR&lang=ro');await tick();assert.equal(h.ids.get('world-place-title').textContent,'Franța');
- assert.equal(h.renderings.at(-1).length,0,'an uncovered edition does not silently keep English or Japanese headlines');
- assert.equal(JSON.stringify(records),before);
+ assert.deepEqual(h.renderings.at(-1),first,'returning to English restores the same original cards and presentation identity');
+ for(const record of records)assert.ok(h.renderedCards.includes(record));
+ assert.ok(h.renderedCards.every(record=>records.includes(record)));assert.equal(JSON.stringify(records),before);assert.deepEqual(h.writes,[]);
+ h.pop('https://www.dlkt.info/?explore=1&country=FR&lang=ro');await tick();assert.equal(h.ids.get('world-place-title').textContent,'Franța');
+ assert.equal(h.renderings.at(-1).length,0,'explicit country selection still requires evidence in the original article');
+ h.pop('https://www.dlkt.info/?explore=1&lang=ro');await tick();
+ assert.deepEqual(h.renderings.at(-1).map(item=>item.id).sort(),expected,'removing only the country filter restores foreign originals in Romanian');
+ assert.equal(JSON.stringify(records),before);assert.deepEqual(h.writes,[]);
 });
 
 test('shared Explore URLs retain the chosen language and exclude unrelated private query values',async t=>{
  const original=Object.getOwnPropertyDescriptor(globalThis,'navigator'),copied=[];
  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{languages:['de-DE'],clipboard:{writeText:async value=>{copied.push(value);}}}});
  t.after(()=>original?Object.defineProperty(globalThis,'navigator',original):delete globalThis.navigator);
- const h=harness(t,'https://www.dlkt.ee/?explore=1&country=JP&category=culture&lang=ro&private=excluded#private-anchor');await tick();
+ const h=harness(t,'https://www.dlkt.info/?explore=1&country=JP&category=culture&lang=ro&private=excluded#private-anchor');await tick();
  h.click('world-copy');await tick();assert.equal(copied.length,1);const url=new URL(copied[0]);
  assert.equal(url.searchParams.get('lang'),'ro');assert.equal(url.searchParams.get('country'),'JP');assert.equal(url.searchParams.get('category'),'culture');
  assert.equal(url.searchParams.has('private'),false);assert.equal(url.hash,'');assert.deepEqual(h.writes,[]);

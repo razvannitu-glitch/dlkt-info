@@ -7,7 +7,7 @@ const card={id:'a'.repeat(24),identity:'nodejs',title:'Node.js v22.1.0',topic:'t
 const snapshot={version:'iceo-primary-mesh-1',product:'dlkt-info',mode:'current-official-records',generatedAt:stamp,sources:[{id:'nodejs',topic:'technology',state:'verified',verifiedAt:stamp,rejected:0,error:null}],cards:[card]};
 const e=composeEdition(snapshot,{topics:['technology'],query:'',budget:6,mode:'briefing'},NOW);
 const a=await prepareArtifact(e,{read:async c=>emptyInsight(c,NOW,'unavailable','TEST_OFFLINE')});
-const args={ownerId:U,scheduleId:S,localDate:'2026-11-14',consentRevision:C,endpointRevision:E,from:'briefing@dlkt.ee',to:'test@example.com',unsubscribeUrl:'https://www.dlkt.ee/unsubscribe/'+'a'.repeat(48),allowPartial:true};
+const args={ownerId:U,scheduleId:S,localDate:'2026-11-14',consentRevision:C,endpointRevision:E,from:'briefing@dlkt.ee',to:'test@example.com',unsubscribeUrl:'https://www.dlkt.info/unsubscribe/'+'a'.repeat(48),allowPartial:true};
 const envelope=()=>buildEmailEnvelope(a,args);
 const auth={active:true,ownerId:U,consentRevision:C,endpointRevision:E};
 const gate={enabled:true,dedicatedDatabaseVerified:true,durableLeaseVerified:true,senderVerified:true,unsubscribeVerified:true};

@@ -71,7 +71,7 @@ test('knowledge filtering and sharing preserve category, language and the canoni
  assert.equal(knowledgeLanguage('ro-RO'),'ro');assert.equal(knowledgeLanguage('it-IT'),'it');assert.equal(knowledgeLanguage('ja'),'en');
  for(const language of ['en','ro','it']){
   const card=KNOWLEDGE_CARDS[0],url=new URL(knowledgeShareUrl(card,language));
-  assert.equal(url.origin,'https://www.dlkt.ee');assert.equal(url.searchParams.get('lang'),language);
+  assert.equal(url.origin,'https://www.dlkt.info');assert.equal(url.searchParams.get('lang'),language);
   assert.equal(knowledgeTargetFromHash(url.hash),card.id);assert.equal([...url.searchParams].length,1);
  }
  for(const hash of ['#know/../../account','#know/%3Cscript%3E','#know/valid?id=1','#knowledge-plan'])assert.equal(knowledgeTargetFromHash(hash),null);

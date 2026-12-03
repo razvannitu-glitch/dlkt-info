@@ -119,7 +119,7 @@ test('integrated consent, gateway, SQL storage, admin snapshot and withdrawal us
  const deps={environment:env,store,secret,permit:async()=>true,trustedMetadata:true};
  async function send(body,cookie){
   const req=Readable.from([Buffer.from(JSON.stringify(body))]);req.method='POST';req.url='/api/audience';
-  req.headers={host:'www.dlkt.ee',origin:'https://www.dlkt.ee','x-forwarded-proto':'https','x-dlkt-info-request':'audience-v1','content-type':'application/json','x-vercel-ip-country':'RO','x-vercel-ip-city':'Bucharest',...(cookie?{cookie}:{})};
+  req.headers={host:'www.dlkt.info',origin:'https://www.dlkt.info','x-forwarded-proto':'https','x-dlkt-info-request':'audience-v1','content-type':'application/json','x-vercel-ip-country':'RO','x-vercel-ip-city':'Bucharest',...(cookie?{cookie}:{})};
   const res={statusCode:0,headers:new Map(),body:'',setHeader(k,v){this.headers.set(k,v);},end(v){this.body=v;}};
   await handleAudienceGateway(req,res,deps);return res;
  }

@@ -25,7 +25,7 @@ function request(method = 'GET', body, headers = {}, raw) {
   const req = Readable.from(raw !== undefined ? [Buffer.from(raw)] : body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
   req.method = method;
   req.url = '/api/wallet';
-  req.headers = {host: 'www.dlkt.ee', origin: 'https://www.dlkt.ee', 'x-forwarded-proto': 'https', 'x-dlkt-info-request': 'wallet-v1', 'content-type': 'application/json', cookie: `__Host-dlkt_info_at=${TOKEN}`, ...headers};
+  req.headers = {host: 'www.dlkt.info', origin: 'https://www.dlkt.info', 'x-forwarded-proto': 'https', 'x-dlkt-info-request': 'wallet-v1', 'content-type': 'application/json', cookie: `__Host-dlkt_info_at=${TOKEN}`, ...headers};
   return req;
 }
 
@@ -140,7 +140,7 @@ test('same-origin marker, allowed host, fetch metadata and no-query guard run be
   const dependencies = {environment: env, provisioning, fetch: async () => {calls++; throw new Error('forbidden network');}};
   const requests = [
     request('GET', undefined, {origin: 'https://evil.example'}),
-    request('GET', undefined, {origin: 'https://www.dlkt.ee/path'}),
+    request('GET', undefined, {origin: 'https://www.dlkt.info/path'}),
     request('GET', undefined, {host: 'evil.example', origin: 'https://evil.example'}),
     request('GET', undefined, {'x-dlkt-info-request': 'account-v1'}),
     request('GET', undefined, {'sec-fetch-site': 'cross-site'}),

@@ -11,7 +11,7 @@ export interface ArticlePhotoResult extends PhotoRaster {
 }
 interface PhotoEntry {readonly result:ArticlePhotoResult|null;readonly until:number}
 interface RobotsEntry {readonly body:string;readonly until:number}
-const headers=(accept:string):Record<string,string>=>({Accept:accept,'Accept-Encoding':'identity','User-Agent':'DLKT-Info/0.9.46 (+https://www.dlkt.ee)'});
+const headers=(accept:string):Record<string,string>=>({Accept:accept,'Accept-Encoding':'identity','User-Agent':'DLKT-Info/0.9.46 (+https://www.dlkt.info)'});
 /** Public preview only: bounded, coalesced and never allowed to fetch a caller-supplied source URL. */
 export class ArticlePhotoService {
  private readonly cache=new Map<string,PhotoEntry>();

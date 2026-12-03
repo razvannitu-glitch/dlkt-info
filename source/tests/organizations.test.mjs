@@ -35,7 +35,7 @@ test('corrupt, oversized, blocked and silently rejected storage never reports a 
 });
 test('pilot request has fixed recipient, encoded content and explicit non-purchase terms',()=>{
  const s={...initial,query:'<img src=x> & test@example.com?x=1'};const name='A&B <Organization> #1';const draft=organizationPilotRequest(s,name);
- assert.ok(draft.mailto.startsWith('mailto:office@dlkt.ee?'));
+ assert.ok(draft.mailto.startsWith('mailto:office@dlkt.info?'));
  const params=new URLSearchParams(draft.mailto.split('?')[1]);assert.deepEqual([...params.keys()],['subject','body']);assert.equal(params.get('body'),draft.body);assert.ok(draft.body.includes(name));assert.match(draft.body,/Final scope, taxes and terms to be agreed before payment/);assert.match(draft.body,/does not create an account/);
  assert.throws(()=>organizationPilotRequest(initial,'A\r\nBcc: victim@example.com'),/INVALID/);assert.throws(()=>organizationPilotRequest(initial,'x'.repeat(101)),/INVALID/);assert.throws(()=>organizationPilotRequest(initial,'\udfff'),/INVALID/);
  assert.equal(organizationPilotRequest(initial,'').body.includes('Organization:'),false);

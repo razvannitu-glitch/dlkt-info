@@ -64,7 +64,7 @@ function actualReader(Controller,cards,{now=NOW,selected=context}={}){
  let clock=now,revision=1;
  const store=new CorpusMemoryStore([epoch(cards,[],{now,id:'1',revision})]);
  const service=new NewsPageService(store,'same-card-updates-regression-key-'.repeat(3),()=>clock);
- const model=new Controller(async url=>reply(await service.read(parseNewsPageRequest(new URL(url,'https://www.dlkt.ee')))),()=>clock);
+ const model=new Controller(async url=>reply(await service.read(parseNewsPageRequest(new URL(url,'https://www.dlkt.info')))),()=>clock);
  return {model,async refresh(next){
   clock+=1000;revision++;const id=String(revision);
   store.epochs.set(id,epoch(next.map(card=>changed(card,{observedAt:iso(clock)})),[],{now:clock,id,revision}));store.latest=id;
@@ -240,7 +240,7 @@ test('a late aborted generation cannot add changes or owners to the replacement 
   const a=original(71),foreign=original(72);let resolveOld,requests=0;
   const model=new Controller(async url=>{
    requests++;if(requests===2)return new Promise(resolve=>{resolveOld=resolve;});
-   const query=new URL(url,'https://www.dlkt.ee').searchParams;
+   const query=new URL(url,'https://www.dlkt.info').searchParams;
    return reply(page([item(a)],requests,NOW,{language:query.get('lang')}));
   },()=>NOW);
   await model.start(context);const owner=model.view().items[0].key;
@@ -275,7 +275,7 @@ test('a context change and an explicit reset clear updates together with their o
  for(const Controller of Controllers){
   const a=original(91);let corrected=false,checked=NOW;
   const model=new Controller(async url=>{
-   const query=new URL(url,'https://www.dlkt.ee').searchParams;
+   const query=new URL(url,'https://www.dlkt.info').searchParams;
    return reply(page([item(changed(a,{...(corrected?{summary:'Context-specific correction.'}:{}),observedAt:iso(++checked)}))],corrected?2:1,NOW,{language:query.get('lang')}));
   },()=>NOW);
   await model.start(context);const owner=model.view().items[0].key;corrected=true;await model.start(context,true);

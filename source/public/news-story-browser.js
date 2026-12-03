@@ -8,11 +8,11 @@ function original(item) {
 }
 function contextOf(page) {
     return Object.freeze({ epoch: page.epoch, revision: page.revision, generatedAt: page.generatedAt, startedAt: page.startedAt, expiresAt: page.expiresAt,
-        language: page.language, cityId: page.cityId, countryCode: page.countryCode, period: page.period, filter: page.filter, sourceScope: page.sourceScope ?? 'edition',
+        language: page.language, cityId: page.cityId, countryCode: page.countryCode, period: page.period, filter: page.filter, sourceScope: page.sourceScope ?? 'edition', selection: page.selection ?? 'browse',
         day: page.day === null ? null : Object.freeze({ ...page.day }) });
 }
 function sameContext(expected, page) {
-    if ((expected.sourceScope ?? 'edition') !== (page.sourceScope ?? 'edition') || CONTEXT_FIELDS.some(key => expected[key] !== page[key]))
+    if ((expected.sourceScope ?? 'edition') !== (page.sourceScope ?? 'edition') || (expected.selection ?? 'browse') !== (page.selection ?? 'browse') || CONTEXT_FIELDS.some(key => expected[key] !== page[key]))
         return false;
     const a = expected.day, b = page.day;
     return a === null ? b === null : b !== null && a.date === b.date && a.timeZone === b.timeZone && a.start === b.start && a.end === b.end;
@@ -35,7 +35,11 @@ export function createNewsStorySourcesState(item, page, now = Date.now(), city) 
         return null;
     // The main-feed page may be a later batch. This one-item validation projection keeps
     // every edition count/context guard without revalidating twenty other cards per panel.
-    if (!validNewsPage({ ...page, items: [item], nextCursor: null }, now, city))
+    if (page.selection === 'nf') {
+        if (!validNewsPage(page, now, city) || !page.items.some(original => original === item || JSON.stringify(original) === JSON.stringify(item)))
+            return null;
+    }
+    else if (!validNewsPage({ ...page, items: [item], nextCursor: null }, now, city))
         return null;
     return Object.freeze({ context: contextOf(page), storyKey: item.story.key, sourceTotal: item.story.sourceTotal,
         sources: Object.freeze([original(item), ...item.story.related]), nextCursor: item.story.nextSourcesCursor, usedCursors: Object.freeze([]) });
@@ -54,7 +58,7 @@ export function appendNewsStorySources(state, value, now = Date.now(), city) {
 function publishedAt(source) {
     return source.kind === 'global' ? source.card.date : source.card.news.publishedAt;
 }
-function sourceNode(source, locale, timeZone) {
+function sourceNode(source, locale, timeZone, edition, presentSource) {
     const row = document.createElement('li'), meta = document.createElement('p'), publisher = document.createElement('strong'), date = document.createElement('time'), link = document.createElement('a');
     meta.className = 'news-story-source-meta';
     publisher.textContent = source.card.publisher;
@@ -79,6 +83,7 @@ function sourceNode(source, locale, timeZone) {
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.textContent = source.card.title;
+    link.dataset.editorialOriginalField = 'title';
     link.title = source.card.sourceUrl;
     link.dir = 'auto';
     const originalLanguage = newsOriginalLanguage(source), language = document.createElement('span');
@@ -97,10 +102,14 @@ function sourceNode(source, locale, timeZone) {
         original.rel = 'noopener noreferrer';
         row.append(original);
     }
+    try {
+        presentSource?.(row, source, edition);
+    }
+    catch { /* Optional reading controls cannot suppress the original source. */ }
     return row;
 }
 /** Inert until the reader explicitly requests more originals from a connected, open disclosure. */
-export function newsStorySourcesNode(item, page, language, city) {
+export function newsStorySourcesNode(item, page, language, city, presentSource) {
     const initial = createNewsStorySourcesState(item, page, Date.now(), city);
     if (!initial)
         return null;
@@ -159,7 +168,7 @@ export function newsStorySourcesNode(item, page, language, city) {
                     throw new NewsStorySourcesError('expired');
                 throw new NewsStorySourcesError('unavailable');
             }
-            const additions = next.sources.slice(state.sources.length).map(source => sourceNode(source, locale, timeZone)), focusMore = document.activeElement === more;
+            const additions = next.sources.slice(state.sources.length).map(source => sourceNode(source, locale, timeZone, page, presentSource)), focusMore = document.activeElement === more;
             list.append(...additions);
             state = next;
             request = null;
@@ -196,13 +205,13 @@ export function newsStorySourcesNode(item, page, language, city) {
         }
     });
     for (const source of state.sources)
-        list.append(sourceNode(source, locale, timeZone));
+        list.append(sourceNode(source, locale, timeZone, page, presentSource));
     details.append(summary, note, list, progress, more, status);
     update();
     return details;
 }
 /** Separate verified changes never rewrite the original card or its source receipt. */
-export function newsReadingUpdatesNode(updates, language, city, currentSources) {
+export function newsReadingUpdatesNode(updates, language, city, currentSources, presentSource) {
     if (updates.length === 0)
         return null;
     const locale = resolveLocale(language), now = Date.now(), latest = updates[updates.length - 1], current = currentSources ?? latest;
@@ -232,7 +241,7 @@ export function newsReadingUpdatesNode(updates, language, city, currentSources) 
     let displayed = 0;
     const appendRows = () => {
         const additions = rows.slice(displayed, displayed + NEWS_SOURCE_PAGE_SIZE).map(({ source, edition }) => {
-            const row = sourceNode(source, locale, edition.day?.timeZone ?? city?.timezone ?? 'UTC');
+            const row = sourceNode(source, locale, edition.day?.timeZone ?? city?.timezone ?? 'UTC', edition, presentSource);
             row.dataset.updateSourceId = source.card.id;
             row.dataset.updateEpoch = edition.epoch;
             const suppliedSummary = source.kind === 'global' ? source.card.summary : source.card.news?.summary ?? source.card.text;
@@ -240,6 +249,9 @@ export function newsReadingUpdatesNode(updates, language, city, currentSources) 
                 const text = document.createElement('p');
                 text.className = 'news-story-sources-note';
                 text.dataset.updateSummary = 'true';
+                const exactSummary = source.kind === 'global' ? source.card.summary : source.card.news?.summary;
+                if (exactSummary !== undefined && suppliedSummary === exactSummary)
+                    text.dataset.editorialOriginalField = 'summary';
                 text.textContent = suppliedSummary;
                 text.dir = 'auto';
                 text.lang = newsOriginalLanguage(source) ?? '';
@@ -292,7 +304,7 @@ export function newsReadingUpdatesNode(updates, language, city, currentSources) 
         details.append(more);
     }
     if (current.item.story && (current.item.story.nextSourcesCursor !== null || latest.sourceCountIncreased && latest.changes.length === 0)) {
-        const sources = newsStorySourcesNode(current.item, current.edition, language, city);
+        const sources = newsStorySourcesNode(current.item, current.edition, language, city, presentSource);
         if (sources) {
             sources.dataset.currentUpdateSources = 'true';
             const currentSummary = sources.querySelector('summary');

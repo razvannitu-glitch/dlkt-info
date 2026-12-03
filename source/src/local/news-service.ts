@@ -89,7 +89,7 @@ export class LocalNewsService{
     const job=(async():Promise<NewsDocument>=>{
       const response=await this.fetcher(url,{method:'GET',credentials:'omit',redirect:'manual',headers:{
         Accept:robots?'text/plain':'application/rss+xml, application/xml, text/xml',
-        'Accept-Encoding':'identity','User-Agent':'DLKT-Info/0.9.42 (+https://www.dlkt.ee)'},signal:AbortSignal.timeout(5000)});
+        'Accept-Encoding':'identity','User-Agent':'DLKT-Info/0.9.42 (+https://www.dlkt.info)'},signal:AbortSignal.timeout(5000)});
       // Reviewed feeds only: a missing robots resource is not an authenticated/content access denial.
       if(robots&&response.status===404){await response.body?.cancel();const checked=this.clock(),value={body:'',checkedAt:iso(checked),until:checked+ROBOTS_CACHE_MS};this.documents.set(url,value);return value;}
       if(response.status!==200){const delay=sourceRetryDelay(response.headers,this.clock());await response.body?.cancel();if(delay!==null)this.backoff.set(origin,this.clock()+Math.max(60000,delay*1000));throw Error('NEWS_HTTP_'+response.status);}

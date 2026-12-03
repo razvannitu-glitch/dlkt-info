@@ -196,7 +196,7 @@ export async function fetchEuOfficialFeed(input: Readonly<{
   const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
   const headers: Record<string, string> = {
     Accept: 'application/rss+xml',
-    'User-Agent': 'DLKT-Info/0.9.19 (+https://www.dlkt.ee)',
+    'User-Agent': 'DLKT-Info/0.9.19 (+https://www.dlkt.info)',
   };
   if (input.previousEtag) headers['If-None-Match'] = input.previousEtag;
   if (input.previousLastModified) headers['If-Modified-Since'] = input.previousLastModified;

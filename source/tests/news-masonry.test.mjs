@@ -10,6 +10,7 @@ import {selectInlineKnowledge,KnowledgeReadingOrder,appendEligibleKnowledge,isIn
 import {newsPublishedInDay} from '../.build/src/iceo/news-day.js';
 import {newsOriginalLanguage} from '../.build/src/iceo/news-page-contracts.js';
 import {t as translateMessage} from '../.build/src/i18n/locale.js';
+import {newsFilterControls} from './news-filter-controls-fixture.mjs';
 
 test('two hundred variable-height articles retain DOM order and exact gaps beyond grid track limits',()=>{
  const heights=Array.from({length:200},(_,index)=>260.25+(index%7)*67.5),positions=newsMasonryPositions(heights,2);
@@ -98,7 +99,31 @@ test('News has one compact accessible toolbar and separate continuation/supporti
  const news=byId('discovery'),cards=byId('discovery-cards'),toolbar=byId('home-news-toolbar');
  for(const id of ['home-more-controls','home-local-cards'])assert.equal(byId(id).parent,news);
  assert.equal(cards.parent,news);assert.equal(toolbar.parent,news);
- const picker=byId('home-news-category');assert.equal(picker.name,'select');assert.equal(picker.attribs['aria-describedby'],'home-news-progress');
+ const picker=byId('home-news-category'),dialog=byId('home-news-options');
+ assert.equal(picker.name,'select');assert.equal(dialog.name,'dialog');assert.equal(dialog.attribs['aria-labelledby'],'home-news-dialog-title');
+ assert.equal(byId('home-news-dialog-title').name,'h2');
+ assert.equal(picker.attribs['aria-describedby'],'home-news-filter-progress');
+ const description=byId('home-news-filter-progress');
+ assert.equal(description.attribs.class,'sr-only');assert.equal(description.attribs['aria-live'],'off');
+ let descriptionParent=description.parent;while(descriptionParent&&descriptionParent!==dialog)descriptionParent=descriptionParent.parent;
+ assert.strictEqual(descriptionParent,dialog,'the actual reading progress description is inside the native modal');
+ const browser=readFileSync('.build/src/iceo/browser.js','utf8');
+ const progressStart=browser.indexOf("const progress = required('#home-news-progress');"),progressEnd=browser.indexOf('progress.title =',progressStart);
+ assert.ok(progressStart>=0&&progressEnd>progressStart);
+ for(const retainedCount of [0,2]){
+  const live={textContent:''},inside={textContent:''};
+  runInNewContext(browser.slice(progressStart,progressEnd),{server:{retainedCount,activeReceivedCount:3},visible:[{},{}],topCount:5,
+   required:selector=>{assert.ok(['#home-news-progress','#home-news-filter-progress'].includes(selector));return selector==='#home-news-progress'?live:inside;},
+   tr:(key,params)=>translateMessage('en',key,params)});
+  const expected=retainedCount>0
+   ?translateMessage('en','homeRetainedProgress',{visible:2,received:3,total:5})
+   :translateMessage('en','homeShownProgress',{visible:2,total:5});
+  assert.equal(inside.textContent,expected);
+  assert.equal(inside.textContent,live.textContent,'the category description retains the exact current reading count');
+ }
+ let parent=picker.parent;while(parent&&parent!==dialog)parent=parent.parent;
+ assert.strictEqual(parent,dialog,'the labelled category control belongs to the modal form');
+ assert.equal(byId('home-news-options-toggle').attribs['aria-controls'],'home-news-options');
  assert.equal(byId('home-news-category-label').attribs.for,'home-news-category');
  assert.equal(byId('discovery-status').attribs['aria-live'],'polite');assert.equal(byId('home-news-progress').attribs['aria-live'],'off');
  const css=readFileSync('public/editorial-cards.css','utf8'),module=readFileSync('src/iceo/news-masonry.ts','utf8');
@@ -158,17 +183,22 @@ test('manual continuation awaits its page and focuses after final placement whil
  assert.ok(render.indexOf('newsMasonry.update()')<render.indexOf('const anchor = anchors.find'));
 });
 
-test('the English shortcut leaves keyboard focus in the visible toolbar after selecting the language',()=>{
- const source=readFileSync('.build/src/iceo/browser.js','utf8'),start=source.indexOf("required('#home-news-english').addEventListener"),end=source.indexOf('// Automatic location and saved choices',start);
- assert.ok(start>=0&&end>start);let action,focuses=0,changes=0,renders=0;
- const picker={value:'ro',dispatchEvent(event){assert.equal(this.value,'en');assert.equal(event.type,'change');assert.equal(event.bubbles,true);changes++;}};
- const category={focus(){focuses++;}};
- const context={newsSourceScope:'all',renderDiscovery(){renders++;},Event:class{constructor(type,options){this.type=type;this.bubbles=options.bubbles;}},
-  required:selector=>selector==='#home-news-english'?{addEventListener(type,callback){assert.equal(type,'click');action=callback;}}:selector==='#reader-language'?picker:selector==='#home-news-category'?category:null};
- runInNewContext(source.slice(start,end),context);action();assert.equal(changes,1);assert.equal(focuses,1);assert.equal(renders,1);assert.equal(context.newsSourceScope,'edition');
+test('the compiled source restriction applies without changing reader language and returns focus to the visible filter action',()=>{
+ const fixture=newsFilterControls({category:'all',period:'today',sourceScope:'all'}),{elements,document,language}=fixture;
+ elements.trigger.click();elements.source.focus();elements.source.value='edition';elements.source.dispatchEvent(new Event('change'));
+ assert.deepEqual(fixture.read(),{category:'all',period:'today',sourceScope:'all'});assert.equal(fixture.commits.length,0);
+ assert.equal(language.value,'ro');assert.equal(language.changes,0);
+ assert.equal(fixture.submit(),false);assert.equal(elements.dialog.open,false);
+ assert.deepEqual(fixture.read(),{category:'all',period:'today',sourceScope:'edition'});assert.equal(fixture.commits.length,1);
+ assert.strictEqual(document.activeElement,elements.trigger);assert.equal(elements.trigger.focusOptions.preventScroll,true);
+ assert.equal(language.value,'ro');assert.equal(language.changes,0);
+ elements.trigger.click();elements.source.value='all';elements.close.click();
+ assert.equal(fixture.read().sourceScope,'edition','closing the draft cannot change the active source restriction');
+ assert.equal(fixture.commits.length,1);assert.strictEqual(document.activeElement,elements.trigger);
+ assert.doesNotMatch(fixture.binding,/home-news-english/u);
 });
 
-test('compiled inline rendering preserves mixed category rounds, page prefixes, filters and original lifecycle boundaries',()=>{
+test('explicit browsing inline rendering preserves mixed category rounds, page prefixes, filters and original lifecycle boundaries',()=>{
  const source=readFileSync('.build/src/iceo/browser.js','utf8'),renderStart=source.indexOf('function renderDiscovery()');
  const start=source.indexOf('const inlinePage = server.page;',renderStart),end=source.indexOf('if (!visible.length && loadingPhase',start);
  assert.ok(renderStart>=0&&start>renderStart&&end>start);
@@ -190,11 +220,11 @@ test('compiled inline rendering preserves mixed category rounds, page prefixes, 
   }
   const context={
    server:{readingId:1,queuedCount:0,rounds:[],newsExhausted:false,retainedCount:0,page:{epoch:17,revision:9,startedAt:new Date(now).toISOString(),language:'en',sourceScope:'all',cityId:'683506',countryCode:'RO',filter:'all',period:'recent',day:null}},
-   now,language:'en',newsSourceScope:'all',topCount:80,readingTotal:80,visible:[],host,document:{body:{dataset:{}}},
+   now,language:'en',newsSourceScope:'all',newsSelection:'browse',topCount:80,readingTotal:80,visible:[],host,document:{body:{dataset:{}}},
    contextualCity:{id:'683506',name:'Bucharest',countryCode:'RO'},inlineKnowledgeSeen:new Set(),inlineKnowledgeContext:'',inlineKnowledgeSelection:[],inlineReadingOrder:new KnowledgeReadingOrder(),independentIds:new Set(),
    pageItemByKey:new Map(originals.map(item=>[item.key,{kind:item.kind,key:item.key,category:item.category,card:originalCard(item)}])),
    newsContinuation:{editionFor:key=>{assert.ok(context.pageItemByKey.has(key));return context.server.page;},updatesFor:key=>{assert.ok(context.pageItemByKey.has(key));return [];},currentSourcesFor:key=>{assert.ok(context.pageItemByKey.has(key));return null;},setVisibleTailCategory:category=>{context.actualTailCategory=category;}},
-   newsReadingUpdatesNode,
+   newsReadingUpdatesNode,editorialTranslations:{register(){}},presentEditorialSource(){},
    newsStorySourcesNode(){throw Error('Ungrouped originals must not create a source-group disclosure');},
    KNOWLEDGE_CARDS:catalog,selectInlineKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent,newsPublishedInDay,historyWrites:0,
    writeKnowledgeSeen:seen=>{assert.ok(seen instanceof Set);context.historyWrites++;return true;},

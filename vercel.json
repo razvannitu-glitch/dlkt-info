@@ -54,6 +54,9 @@
     "api/news-page.ts": {
       "maxDuration": 15
     },
+    "api/news-translate.ts": {
+      "maxDuration": 60
+    },
     "api/admin.ts": {
       "maxDuration": 45
     },
@@ -139,6 +142,28 @@
     }
   ],
   "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "dlkt\\.info"
+        }
+      ],
+      "destination": "https://www.dlkt.info/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "dlkt-info\\.vercel\\.app"
+        }
+      ],
+      "destination": "https://www.dlkt.info/:path*",
+      "permanent": true
+    },
     {
       "source": "/mat/:path*",
       "destination": "https://world.dlkt.ee/mat/:path*",
@@ -228,5 +253,19 @@
       "requestMethod": "GET",
       "jitter": 1
     }
-  }
+  },
+  "routes": [
+    {
+      "src": "^/.*$",
+      "has": [
+        {
+          "type": "host",
+          "value": "^(?:www\\.dlkt\\.ee|info\\.dlkt\\.ee|dlkt\\.ee)$"
+        }
+      ],
+      "mitigate": {
+        "action": "deny"
+      }
+    }
+  ]
 }

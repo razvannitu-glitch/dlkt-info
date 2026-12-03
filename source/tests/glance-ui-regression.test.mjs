@@ -40,7 +40,7 @@ test('date, city, checked weather and ECB reference share the same toolbar',()=>
  for(const id of ['reader-language','reader-theme-toggle','glance-read']){assert.ok(settings.includes('id="'+id+'"'),id+' in Settings');assert.ok(!heading.includes('id="'+id+'"'),id+' does not consume a context row');}
  const theme=readFileSync(new URL('../public/reader-theme.css',import.meta.url),'utf8');
  assert.match(theme,/grid-template-areas:'date city utilities'/);
- assert.match(theme,/grid-template-areas:'date city' 'utilities utilities'/);
+ assert.match(theme,/grid-template-areas:'city' 'date' 'utilities'/);
  assert.doesNotMatch(header,/\.glance-utilities\{[^}]*border-top:1px/s);
  assert.match(browser,/calendar\.dataset\.compactDate/);
  assert.match(browser,/forexQuick\.setAttribute\('aria-label'/);

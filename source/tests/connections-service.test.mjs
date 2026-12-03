@@ -10,7 +10,7 @@ const OTHER = '22222222-2222-4222-8222-222222222222';
 const SESSION = '33333333-3333-4333-8333-333333333333';
 const NOW = '2026-11-20T12:00:00.000Z';
 const KEY = Buffer.alloc(32, 17).toString('base64url');
-const ORIGIN = 'https://info.dlkt.ee';
+const ORIGIN = 'https://www.dlkt.info';
 const environment = {DLKT_INFO_CONNECTIONS_TOKEN_KEY: KEY, DLKT_INFO_CONNECTIONS_ORIGIN: ORIGIN,
   DLKT_INFO_GMAIL_CLIENT_ID: 'test-client', DLKT_INFO_GMAIL_CLIENT_SECRET: 'test-secret', DLKT_INFO_GMAIL_ENABLED: '1', DLKT_INFO_GMAIL_PUBLIC_READY: '1'};
 const grant = (changes = {}) => ({accountId: 'provider-account', accountLabel: 'qa@example.test', accessToken: 'fixture-access', refreshToken: 'fixture-refresh', expiresAt: '2026-11-20T13:00:00.000Z', scopes: ['openid', 'email'], resources: [], ...changes});
@@ -76,8 +76,8 @@ test('Verified session binding is stable through access-token rotation and rejec
 test('Configuration requires canonical key, exact served origin and explicit public readiness or owner pilot', () => {
   assert.equal(tokenKey(environment), KEY);
   assert.equal(tokenKey({...environment, DLKT_INFO_CONNECTIONS_TOKEN_KEY: `${KEY}=`}), null);
-  assert.equal(connectionOrigin(environment, 'info.dlkt.ee'), ORIGIN);
-  for (const bad of ['https://attacker.invalid', `${ORIGIN}/`, 'http://info.dlkt.ee', 'https://info.dlkt.ee:444']) assert.equal(connectionOrigin({...environment, DLKT_INFO_CONNECTIONS_ORIGIN: bad}, 'info.dlkt.ee'), null);
+  assert.equal(connectionOrigin(environment, 'www.dlkt.info'), ORIGIN);
+  for (const bad of ['https://attacker.invalid', `${ORIGIN}/`, 'http://www.dlkt.info', 'https://www.dlkt.info:444']) assert.equal(connectionOrigin({...environment, DLKT_INFO_CONNECTIONS_ORIGIN: bad}, 'www.dlkt.info'), null);
   assert.equal(connectionOrigin(environment, 'www.dlkt.ee'), null);
   const pilot = {...environment, DLKT_INFO_GMAIL_PUBLIC_READY: '0', DLKT_INFO_CONNECTION_TEST_OWNER_IDS: OWNER};
   assert.equal(providerEnabled(pilot, 'gmail', OWNER), true);
