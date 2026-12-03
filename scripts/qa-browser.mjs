@@ -632,7 +632,7 @@ async function selectControlledEdition(call,fixture,category='all',language='ro'
  await focusSelector(call,'#home-news-apply');await keyboard(call,'Enter');
  for(let attempt=0;attempt<80;attempt++){
   const current=await evaluate(call,'(()=>{const root=document.querySelector("#discovery-cards");return {period:document.querySelector("#home-news-period")?.value,category:document.querySelector("#home-news-category")?.value,scope:root?.dataset.sourceScope,busy:root?.getAttribute("aria-busy"),count:root?.querySelectorAll("article[data-news-stream-key]:not([data-knowledge-id])").length,city:document.querySelector("#glance-city-label")?.textContent,localIds:[...document.querySelectorAll("#home-local-cards article[data-local-id]")].map(card=>card.dataset.localId)};})()');
-  if(current.period===period&&current.category===category&&current.scope==='all'&&current.busy==='false'&&current.count===fixture.storyCount&&current.city===fixture.city.name&&JSON.stringify(current.localIds)===JSON.stringify(fixture.localIds))return;
+  if(current.period===period&&current.category===category&&current.scope==='all'&&current.busy==='false'&&current.count===fixture.storyCount&&current.city===(language==='ro'?'Bucuresti':fixture.city.name)&&JSON.stringify(current.localIds)===JSON.stringify(fixture.localIds))return;
   if(attempt===79)throw Error('DLKT_UI_NEWS_FIXTURE_TIMEOUT_'+JSON.stringify(current));await pause(100);
  }
 }
@@ -760,7 +760,7 @@ function readerProbe(expected){
   reading:cards.map(card=>({key:card.dataset.newsStreamKey,category:card.dataset.newsCategory,kind:card.dataset.knowledgeId?'knowledge':'news'})),documentWidth:document.documentElement.scrollWidth,
   date:calendar?.textContent??'',dateValue:calendar?.dateTime??'',dateAfter:calendar?getComputedStyle(calendar,'::after').content:null,dateVisible:visible(calendar),
   city:city?.textContent??'',country:country?.textContent??'',expectedCountry,
-  cityComplete:city?.textContent===expected.city.name&&textFits(city,cityButton),
+  cityComplete:city?.textContent===expected.cityLabel&&textFits(city,cityButton),
   countryComplete:normalized(country?.textContent??'')===normalized(expectedCountry??'')&&textFits(country,cityButton),
   cityButton:cityButton?rect(cityButton):null,storyCount:cards.length,groupCount:groups.length,
   groupUrls:originals.map(node=>node.href),groupTitles:originals.map(node=>node.textContent),languageLabels,sourceOnly,
@@ -938,7 +938,7 @@ function assertReadingLayout(measured,format,fixture,{compact=true}={}){
  }
 }
 function expectedReader(fixture){
- return {city:fixture.city,estimatedCity:fixture.estimatedCity,groupKey:fixture.groupKey,urls:fixture.urls,titles:fixture.titles,sourceOnly:fixture.sourceOnly,localExpected:fixture.localExpected};
+ return {city:fixture.city,cityLabel:'Bucuresti',estimatedCity:fixture.estimatedCity,groupKey:fixture.groupKey,urls:fixture.urls,titles:fixture.titles,sourceOnly:fixture.sourceOnly,localExpected:fixture.localExpected};
 }
 async function measureReader(call,fixture){
  const measured=await evaluate(call,'('+readerProbe.toString()+')('+JSON.stringify(expectedReader(fixture))+')');
@@ -1310,16 +1310,52 @@ async function verifyActionStates(call,format){
 }
 async function verifyActionLocales(call,format){
  const original=await evaluate(call,"document.querySelector('#reader-language').value"),observations=[];
+ const originalDraft=await evaluate(call,"document.querySelector('#entry-query').value"),draft='Controlled unsent city query';
+ const readHeader=()=>evaluate(call,'('+function headerLocaleProbe(){
+  const menu=document.querySelector('#header-menu'),nav=document.querySelector('#header-navigation'),root=document.querySelector('#discovery-cards');
+  return {locale:document.documentElement.lang,expanded:menu?.getAttribute('aria-expanded'),hidden:nav?.hidden,
+   label:menu?.querySelector('[data-menu-label]')?.textContent,action:menu?.getAttribute('aria-label'),
+   account:nav?.querySelector('a[href="/account"]')?.textContent,accountHref:nav?.querySelector('a[href="/account"]')?.getAttribute('href'),
+   city:document.querySelector('#glance-city-label')?.textContent,headerCity:document.querySelector('#entry-show-city')?.textContent,
+   active:document.activeElement?.id,draft:document.querySelector('#entry-query')?.value,busy:root?.getAttribute('aria-busy'),
+   originals:[...root?.querySelectorAll('article[data-news-stream-key]:not([data-knowledge-id])')??[]].map(node=>({
+    key:node.dataset.newsStreamKey,title:node.querySelector('h3')?.textContent,url:node.querySelector('h3 a[href]')?.href??null,
+   })).sort((a,b)=>a.key.localeCompare(b.key))};
+ }.toString()+')()');
+ const copy={
+  en:{open:'Open menu',close:'Close menu',opened:'Close',closed:'Menu',account:'My account',city:'Bucharest'},
+  ro:{open:'Deschide meniul',close:'Închide meniul',opened:'Închide',closed:'Meniu',account:'Contul meu',city:'Bucuresti'},
+ };
+ let restoredHeader=null;
+ await evaluate(call,'(()=>{document.querySelector("#entry-query").value='+JSON.stringify(draft)+';return true;})()');
  async function choose(locale){
   await focusSelector(call,'#reader-language');
+  const before=await readHeader();assert.equal(before.expanded,'true');assert.equal(before.hidden,false);
+  assert.equal(before.active,'reader-language');assert.equal(before.draft,draft);assert.ok(before.originals.length>0);
   await evaluate(call,'(()=>{const picker=document.querySelector("#reader-language");picker.value='+JSON.stringify(locale)+';picker.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
+  let opened=null;
+  for(let i=0;i<40;i++){
+   const current=await readHeader();
+   if(current.locale===locale&&current.busy==='false'&&current.originals.length===before.originals.length){opened=current;break;}
+   await pause(50);
+  }
+  if(opened===null)throw Error('DLKT_ACTION_LOCALE_TIMEOUT');
+  assert.equal(opened.expanded,'true');assert.equal(opened.hidden,false);assert.equal(opened.active,'reader-language','changing language keeps focus in the open menu');
+  assert.equal(opened.draft,draft,'language presentation preserves the unsubmitted entry query');
+  assert.deepEqual(opened.originals,before.originals,'language changes preserve the exact original headlines and source destinations');
+  assert.equal(opened.accountHref,'/account');assert.equal(opened.city,locale==='ro'?'Bucuresti':'Bucharest');assert.equal(opened.headerCity,opened.city);
+  const expected=copy[locale];
+  if(expected){assert.equal(opened.label,expected.opened);assert.equal(opened.action,expected.close);assert.equal(opened.account,expected.account);assert.equal(opened.city,expected.city);}
   await keyboard(call,'Escape');
-  for(let i=0;i<40;i++){if(await evaluate(call,'document.documentElement.lang')===locale)return;await pause(50);}
-  throw Error('DLKT_ACTION_LOCALE_TIMEOUT');
+  const closed=await readHeader();assert.equal(closed.expanded,'false');assert.equal(closed.hidden,true);assert.equal(closed.active,'header-menu');
+  assert.equal(closed.draft,draft);assert.deepEqual(closed.originals,opened.originals);
+  if(expected){assert.equal(closed.label,expected.closed);assert.equal(closed.action,expected.open);assert.equal(closed.account,expected.account);}
+  return {locale,opened:{label:opened.label,action:opened.action,account:opened.account,city:opened.city,active:opened.active},
+   closed:{label:closed.label,action:closed.action,active:closed.active},draftPreserved:true,originalHeadlinesPreserved:opened.originals.length};
  }
  try{
   for(const locale of ['en','de','ar']){
-   await choose(locale);
+   const header=await choose(locale);
    const measured=await evaluate(call,'('+actionSpacingProbe.toString()+')()');assertActionSpacing(measured,format);
    assert.equal(measured.locale,locale);if(locale==='ar')assert.equal(measured.direction,'rtl');
    let primaryNavigation=null,dualUtility=null;
@@ -1335,10 +1371,13 @@ async function verifyActionLocales(call,format){
    const filters=await evaluate(call,'('+filterPanelProbe.toString()+')()');assertFilterPanel(filters,format);
    if(locale==='ar')await emitVisualPreview(call,'filters-rtl',format.width);
    await toggleDetails(call,'#home-news-options',false);
-   observations.push({...measured,primaryNavigation,dualUtility,filters});
+   observations.push({...measured,header,primaryNavigation,dualUtility,filters});
   }
- }finally{await choose(original);}
- return {status:'ACTION_LOCALES_PASS',observations};
+ }finally{
+  try{restoredHeader=await choose(original);}
+  finally{await evaluate(call,'(()=>{document.querySelector("#entry-query").value='+JSON.stringify(originalDraft)+';return true;})()');}
+ }
+ return {status:'ACTION_LOCALES_PASS',observations,restoredHeader};
 }
 
 /** CSS-pixel geometry: DPR changes raster density, not this padding contract. */
@@ -2236,7 +2275,7 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
  };
  const assertArticles=(state,expected=transport.expected)=>{
   assert.equal(state.selection,'browse');assert.equal(state.filter,'all');assert.equal(state.scope,'all');
-  assert.equal(state.language,'ro');assert.equal(state.period,'recent');assert.equal(state.city,fixture.city.name);
+  assert.equal(state.language,'ro');assert.equal(state.period,'recent');assert.equal(state.city,'Bucuresti');
   assert.equal(state.owned,0,'eligible editorial catalog entries never fill the all-category article stream');
   assert.ok(state.documentWidth<=format.width+2,'continued reading fits the actual viewport');
   for(const field of ['key','id','domStory'])assert.equal(new Set(state.cards.map(card=>card[field])).size,state.cards.length,'continued reading has no repeated '+field);
@@ -2272,7 +2311,7 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
    await call('Emulation.setDeviceMetricsOverride',{width:format.width,height:format.height,deviceScaleFactor:1,mobile:format.mobile,scale:1});
    await call('Emulation.setTouchEmulationEnabled',{enabled:format.mobile,maxTouchPoints:1});
    await call('Page.navigate',{url:origin+'/?lang=ro'});await loaded(call);
-   const first=await wait(call,state=>state.busy==='false'&&state.cards.length===initial.pageSize&&state.city===fixture.city.name&&transport.receipts.at(-1)?.cityId===fixture.city.id,'first');
+   const first=await wait(call,state=>state.busy==='false'&&state.cards.length===initial.pageSize&&state.city==='Bucuresti'&&transport.receipts.at(-1)?.cityId===fixture.city.id,'first');
    assertArticles(first);assert.equal(first.more,true);assert.equal(first.publicMore,true);assert.equal(first.restart,false);
    assert.deepEqual(first.cards.map(card=>card.key),transport.expected.slice(0,initial.pageSize).map(item=>item.key));
    const pinned=transport.receipts.filter(receipt=>receipt.status===200&&receipt.cityId===fixture.city.id).at(-1);assert.ok(pinned);
@@ -2463,7 +2502,7 @@ async function verifyAllCategoryKnowledgeBoundary(call,format,fixture,origin,out
    if(observed&&observed.timeOrigin!==priorReload.timeOrigin&&observed.ready==='complete'){
     assert.equal(observed.navigation,'reload');assert.equal(observed.href,priorReload.href);assert.equal(observed.guardPresent,true);
     if(observed.locale==='ro'&&observed.scope==='all'&&observed.busy==='false'&&observed.news===fixture.storyCount&&observed.owned===0&&
-       observed.city===fixture.city.name&&JSON.stringify(observed.localIds)===JSON.stringify(fixture.localIds)){reloaded=await read();break;}
+       observed.city==='Bucuresti'&&JSON.stringify(observed.localIds)===JSON.stringify(fixture.localIds)){reloaded=await read();break;}
    }
    if(attempt===119)throw Error('DLKT_UI_ALL_CATEGORY_RELOAD_TIMEOUT_'+JSON.stringify(observed));await pause(100);
   }

@@ -107,6 +107,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    assert.equal(initial.state.localCount,0);assert.equal(initial.state.weatherVisible,false);
    assert.equal(initial.state.sourceScope,'all');assert.equal(initial.state.selection,'browse');
    assert.notEqual(initial.state.city,fixture.city.name,'unknown IP city is not replaced with the fixture city');
+    assert.notEqual(initial.state.city,'Bucuresti','a country-only hint cannot invent the localized city either');
    assert.ok(initial.state.zone.includes('aproximativ'));
    const beforeEnglish=transport.attempts.at(-1)?.sequence??0;
    await chooseLanguage(call,'en');
@@ -141,7 +142,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    const selected=await wait(call,{countryCode:'RO',cityId:fixture.city.id,basis:'selected-city'});
    transport.release();await settleHint(call);
    const settled=await wait(call,{countryCode:'RO',cityId:fixture.city.id,basis:'selected-city'});
-   assert.equal(settled.state.city,fixture.city.name);assert.equal(settled.state.stored,'ro');
+   assert.equal(settled.state.city,'Bucuresti');assert.equal(settled.state.stored,'ro');
    assert.deepEqual(settled.state.countryEvents,['FR'],'the delayed actual hint reached the browser listeners');
    assert.equal(settled.state.locationSettled,1);
    assert.equal(transport.attempts.some(attempt=>attempt.query.country==='FR'),false,'late IP country cannot issue even a rejected conflicting request');
