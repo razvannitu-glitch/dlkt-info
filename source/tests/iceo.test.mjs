@@ -69,6 +69,59 @@ test('ICEO refreshes provenance on valid upstream 304',async()=>{
  let clock=now,calls=0;const engine=new IceoEngine(async(_url,init)=>{calls++;if(calls===1)return http();assert.equal(init.headers['If-None-Match'],'"one"');return new Response(null,{status:304});},()=>clock);
  const a=await engine.read(source);clock+=900001;const b=await engine.read(source);assert.equal(b.health.state,'verified');assert.notEqual(a.health.verifiedAt,b.health.verifiedAt);assert.equal(a.cards[0].contentHash,b.cards[0].contentHash);
 });
+test('ICEO retains individual validation while a mixed feed remains partial through 304 and failure',async()=>{
+ const valid=rss().replace('Fri, 13 Nov 2026 08:00:00 +0100',new Date(now-3600000).toUTCString());
+ const invalid='<item><title>Rejected record</title><link>https://attacker.invalid/record</link><pubDate>'+new Date(now-3600000).toUTCString()+'</pubDate></item>';
+ const mixed=valid.replace('</channel>',invalid+'</channel>');
+ const expected=extract(valid,source,now).cards[0];
+ let clock=now,calls=0;
+ const engine=new IceoEngine(async(_url,init)=>{
+  calls++;
+  if(calls===1)return http(mixed);
+  if(calls===2){assert.equal(init.headers['If-None-Match'],'"one"');return new Response(null,{status:304});}
+  throw new Error('network');
+ },()=>clock);
+ const first=await engine.read(source);
+ assert.deepEqual(first.cards,[expected]);
+ assert.equal(first.health.state,'partial');assert.equal(first.health.rejected,1);assert.equal(first.health.count,1);
+ assert.equal(first.health.error,null);assert.equal(first.health.retryAt,null);
+ const snapshot=reconcile([first]);
+ assert.equal(snapshot.state,'partial');assert.equal(snapshot.sources[0].state,'partial');
+ assert.equal(snapshot.sources[0].rejected,1);assert.equal(snapshot.sources[0].count,1);
+ assert.deepEqual(snapshot.cards,[expected]);
+ await engine.read(source);assert.equal(calls,1);
+ clock+=900001;
+ const refreshed=await engine.read(source);
+ assert.equal(calls,2);assert.equal(refreshed.health.state,'partial');
+ assert.equal(refreshed.health.rejected,1);assert.equal(refreshed.health.count,1);assert.equal(refreshed.health.error,null);
+ assert.equal(refreshed.health.verifiedAt,new Date(clock).toISOString());
+ assert.deepEqual(refreshed.cards,[{...expected,observedAt:new Date(clock).toISOString()}]);
+ assert.equal(reconcile([refreshed]).state,'partial');
+ clock+=900001;
+ const stale=await engine.read(source);
+ assert.equal(calls,3);assert.equal(stale.health.state,'stale');assert.equal(stale.health.error,'SOURCE_UNAVAILABLE');
+ assert.equal(stale.health.rejected,1);assert.equal(stale.health.count,1);
+ assert.equal(stale.health.verifiedAt,refreshed.health.verifiedAt);
+ assert.deepEqual(stale.cards,[{...refreshed.cards[0],sourceState:'stale'}]);
+ await engine.read(source);assert.equal(calls,3);
+ clock=Date.parse(refreshed.health.verifiedAt)+86400001;
+ const expired=await engine.read(source);
+ assert.equal(calls,4);assert.equal(expired.health.state,'unavailable');
+ assert.equal(expired.health.verifiedAt,null);assert.equal(expired.health.count,0);assert.deepEqual(expired.cards,[]);
+});
+test('ICEO expired rights review hides cached individually verified cards without acquisition',async()=>{
+ let clock=Date.parse(source.rightsReviewBy+'T23:59:30Z'),calls=0;
+ const publication=new Date(clock-3600000).toUTCString();
+ const valid=rss().replace('Fri, 13 Nov 2026 08:00:00 +0100',publication);
+ const invalid='<item><title>Rejected record</title><link>https://attacker.invalid/record</link><pubDate>'+publication+'</pubDate></item>';
+ const engine=new IceoEngine(async()=>{calls++;return http(valid.replace('</channel>',invalid+'</channel>'));},()=>clock);
+ const first=await engine.read(source);
+ assert.equal(first.health.state,'partial');assert.equal(first.cards[0].sourceState,'verified');
+ clock+=30000;
+ const expired=await engine.read(source);
+ assert.equal(calls,1);assert.equal(expired.health.state,'unavailable');assert.equal(expired.health.error,'RIGHTS_REVIEW_EXPIRED');
+ assert.equal(expired.health.verifiedAt,null);assert.equal(expired.health.count,0);assert.deepEqual(expired.cards,[]);
+});
 test('ICEO isolates duplicates from conflicting metadata and does not invent corroboration',async()=>{
  const engine=new IceoEngine(async()=>http(),()=>now);const a=await engine.read(source);
  const dup=reconcile([a,a]);assert.equal(dup.cards.length,1);assert.equal(dup.duplicateCount,1);
