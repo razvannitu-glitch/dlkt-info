@@ -125,7 +125,7 @@ async function waitForEdition(call){
 }
 
 /** Real CDP reader input; observes intent and proximity without calling application pagination. */
-async function scrollDefaultSentinel(call,view,hasRequest){
+async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
  const read=()=>evaluate(call,'window.__dlktDefaultScrollTrace.read()');
  const before=await evaluate(call,`(()=>{
   const sentinel=document.querySelector('#home-more-button');if(!sentinel)throw Error('DLKT_DEFAULT_SENTINEL_MISSING');
@@ -144,9 +144,14 @@ async function scrollDefaultSentinel(call,view,hasRequest){
    if(entries.some(entry=>entry.target===sentinel&&entry.isIntersecting))near=true;
   },{rootMargin:'600px 0px'});
   observer.observe(sentinel);
-  const state=()=>({scroll:scrollY,width:innerWidth,height:innerHeight,maxScroll:document.documentElement.scrollHeight-innerHeight,
-   sentinelTop:sentinel.isConnected?sentinel.getBoundingClientRect().top:null,visible:document.visibilityState==='visible',
-   trusted,wheel,touch,positiveScrolls,highest,reset,near});
+  const state=()=>{
+   const current=document.querySelector('#home-more-button');
+   return {scroll:scrollY,width:innerWidth,height:innerHeight,maxScroll:document.documentElement.scrollHeight-innerHeight,
+    sentinelTop:sentinel.isConnected?sentinel.getBoundingClientRect().top:null,sentinelConnected:sentinel.isConnected,sentinelIsCurrent:sentinel===current,
+    currentSentinel:current?{top:current.getBoundingClientRect().top,bottom:current.getBoundingClientRect().bottom,
+     disabled:current instanceof HTMLButtonElement?current.disabled:null,text:current.textContent?.trim().slice(0,160)??''}:null,
+    visible:document.visibilityState==='visible',trusted,wheel,touch,positiveScrolls,highest,reset,near};
+  };
   window.__dlktDefaultScrollTrace={read:state,finish(){
    observer.disconnect();for(const name of ['wheel','touchmove','scroll'])window.removeEventListener(name,observe,true);
    const result=state();delete window.__dlktDefaultScrollTrace;return result;
@@ -154,12 +159,14 @@ async function scrollDefaultSentinel(call,view,hasRequest){
   return state();
  })()`);
  const strokes=[];let trace=null;
+ diagnostics.before=before;
  try{
   assert.equal(before.visible,true,'the scrolling reader is actually visible');
   assert.equal(await hasRequest(),false,'the expected continuation starts only after the observed reader input');
   assert.ok(before.sentinelTop!==null);
   const stride=Math.floor(before.height*.45),distance=Math.max(0,before.sentinelTop-before.height-500);
   const limit=Math.ceil((distance+before.height)/stride)+3,deadline=Date.now()+60_000;
+  diagnostics.stride=stride;diagnostics.gestureLimit=limit;
   assert.ok(stride>32&&limit<=128,'the physical reading journey has a finite gesture budget');
   await evaluate(call,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
   for(let stroke=0;stroke<limit;stroke++){
@@ -199,7 +206,8 @@ async function scrollDefaultSentinel(call,view,hasRequest){
   }
   assert.equal(stable,3,'native scrolling settles naturally before the visible reading anchor is measured');
  }finally{
-  trace=await evaluate(call,'window.__dlktDefaultScrollTrace?.finish()??null');
+  try{trace=await evaluate(call,'window.__dlktDefaultScrollTrace?.finish()??null');}
+  finally{Object.assign(diagnostics,{gestures:strokes.length,first:strokes[0]??null,last:strokes.at(-1)??null,lastStrokes:strokes.slice(-6),final:trace});}
  }
  assert.ok(trace&&trace.trusted>0&&trace.positiveScrolls>0&&trace.scroll>before.scroll+1,'actual trusted input produced positive reader scrolling');
  assert.equal(trace.near,true,'the actual continuation sentinel entered the observer margin');
@@ -287,6 +295,7 @@ function observeBrowseTraffic(ws,call,contract,validCity){
 
 async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destination){
  const observations=[],doScroll=[390,1440].includes(view.width);
+ let continuationAttempt=null;
  const check=(condition,code)=>{if(!condition)throw Error(code);};
  const assertState=(state,known)=>{
   check(state.selection==='browse'&&state.filter==='all'&&state.sourceScope==='all'&&state.period==='recent','LIVE_DEFAULT_CONTEXT');
@@ -324,7 +333,9 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   let follows=0;
   while(doScroll&&page.nextCursor!==null&&follows<2){
    const cursor=page.nextCursor,requestStart=traffic.entries(batch).length;
-   const gesture=await scrollDefaultSentinel(call,view,()=>traffic.entries(batch).slice(requestStart).some(entry=>entry.query.cursor===cursor));
+   continuationAttempt={action:follows+1,phase:'scroll',cursor,requestStart,priorStories:prior.stream.length,scroll:{}};
+   const gesture=await scrollDefaultSentinel(call,view,()=>traffic.entries(batch).slice(requestStart).some(entry=>entry.query.cursor===cursor),continuationAttempt.scroll);
+   continuationAttempt.phase='response';
    const deadline=Date.now()+MAX_WAIT_MS;let current=null,next=null;
    while(Date.now()<deadline){
     current=await evaluate(call,PROBE);
@@ -333,6 +344,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
     if(next&&current.busy==='false'&&current.stream.length>prior.stream.length)break;
     await pause(150);
    }
+   continuationAttempt.phase='validation';
    check(Boolean(next)&&Boolean(current)&&current.stream.length>prior.stream.length,'LIVE_DEFAULT_PAGINATION_NOT_OBSERVED');
    check(current.scroll>100,'LIVE_DEFAULT_SCROLL_NOT_OBSERVED');
    check(JSON.stringify(next.page.context)===JSON.stringify(initialContext),'LIVE_DEFAULT_CONTINUATION_CONTEXT');
@@ -341,6 +353,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    known.push(...next.page.items);check(current.stream.length===known.length,'LIVE_DEFAULT_CURSOR_ITEMS');
    assertState(current,known);page=next.page;prior=current;follows++;
    observations.push({stories:current.stream.length,items:page.items.length,responseBytes:page.responseBytes,hasNextCursor:page.nextCursor!==null,scroll:current.scroll,gesture});
+   continuationAttempt=null;
   }
   await traffic.settle();
   const requests=traffic.entries(batch);
@@ -366,7 +379,24 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    observations,originalPrefixRetained:true,originalLinksRetained:true,noKnowledge:true,screenshot,
    limitation:exhausted?'Only the eligible delivered corpus was exhausted; this does not establish worldwide completeness.':doScroll?'Stopped after two continuations; unvisited pages and worldwide source coverage are not verified.':'This viewport checks the first default page; continuation is observed separately at390px and1440px.'};
  }catch(error){
-  return {status:'LIVE_DEFAULT_BROWSE_BLOCKED',selection:'browse',filter:'all',observations,
+  let state=null,stateError=null;
+  try{
+   const current=await evaluate(call,PROBE);
+   state={ready:current.ready,cards:current.cards,scroll:current.scroll,scrollWidth:current.scrollWidth,innerWidth:current.innerWidth,
+    busy:current.busy,more:current.more,restart:current.restart,editionState:current.editionState,loadingState:current.loadingState,
+    locale:current.locale,selection:current.selection,filter:current.filter,sourceScope:current.sourceScope,period:current.period};
+  }catch(probeError){stateError=String(probeError?.message??'LIVE_DEFAULT_DIAGNOSTIC_FAILED').split('\n')[0].slice(0,200);}
+  const requests=traffic.entries(batch),attempt=continuationAttempt,offset=Math.max(0,requests.length-12);
+  const diagnostics={state,stateError,continuation:attempt?{action:attempt.action,phase:attempt.phase,priorStories:attempt.priorStories,
+   requestStart:attempt.requestStart,expectedCursorObservedBefore:requests.slice(0,attempt.requestStart).some(entry=>entry.query.cursor===attempt.cursor),
+   expectedCursorObservedAfter:requests.slice(attempt.requestStart).some(entry=>entry.query.cursor===attempt.cursor),scroll:attempt.scroll}:null,
+   requestCount:requests.length,omittedRequests:offset,requests:requests.slice(offset).map((entry,index)=>({index:offset+index,
+    beforeAttempt:attempt?offset+index<attempt.requestStart:null,hasCursor:Object.hasOwn(entry.query,'cursor'),
+    expectedCursor:attempt?entry.query.cursor===attempt.cursor:null,status:entry.status,canceled:entry.canceled,error:entry.error,
+    context:{language:entry.query.lang??null,selection:entry.query.selection??'browse',filter:entry.query.category??null,
+     sourceScope:entry.query.sourceScope??null,period:entry.query.period??null,cityId:entry.query.city??null,countryCode:entry.query.country??null},
+    page:entry.page?{items:entry.page.items.length,hasNextCursor:entry.page.nextCursor!==null,epoch:entry.page.epoch,revision:entry.page.revision,context:entry.page.context}:null}))};
+  return {status:'LIVE_DEFAULT_BROWSE_BLOCKED',selection:'browse',filter:'all',observations,diagnostics,
    reason:String(error?.message??'LIVE_DEFAULT_UNEXPECTED_FAILURE').split('\n')[0].slice(0,200)};
  }
 }
