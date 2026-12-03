@@ -158,15 +158,50 @@ function witnessRole(text, witness, category, role) {
     const anticipated = category === '03000000' && (PREVENTION.test(prefix) || NEGATION.test(prefix));
     return represented || anticipated ? 'context' : role;
 }
-// These new incident relationships require an asserted occurrence. Denial and
-// hypothetical language must introduce this incident, not merely occur elsewhere
-// in the clause (for example a month name or an unrelated denied delay).
+// An incident can have a compound actor or several modifiers. A clause boundary
+// or a new reporting predicate cannot be swallowed as an adjective of that incident.
+const INCIDENT_MODIFIER_BOUNDARY = /\b(?:as|but|while|after|following|before|because|since|that|when|who|where|if|whether|is|are|was|were|be|been|being|has|have|had|says?|said|say|reports?|reported|claims?|claimed|alleges?|alleged|announces?|announced|confirms?|confirmed|denies|deny|denied|refutes?|refuted|debunks?|debunked|kills?|killed|injures?|injured|wounds?|wounded|deploys?|deployed|mobilises?|mobilised|mobilizes?|mobilized)\b/u;
+function incidentModifierPhrase(value) {
+    return /^[\p{L}\p{N}' -]*$/u.test(value) && !INCIDENT_MODIFIER_BOUNDARY.test(value);
+}
+function incidentModifierAfterCue(value, cue) {
+    let end = -1;
+    for (const match of value.matchAll(new RegExp(cue.source, 'gu')))
+        end = (match.index ?? 0) + match[0].length;
+    return end >= 0 && incidentModifierPhrase(value.slice(end));
+}
+// Return only a complement governed by an explicit denial or false-report cue.
+// This is attachment evidence, not a judgement of whether a source is truthful.
+function unassertedClaimTail(value) {
+    let tail = null;
+    const complements = /\b(?:claims?|reports?|allegations?)\s+(?:(?:[\p{L}-]+ly)\s+)*(?:(?:alleging|claiming|stating|saying)\s+)?(?:that|of|claims?|claimed|alleges?|alleged|says?|said)\s+(?:that\s+)?/gu;
+    for (const match of value.matchAll(complements)) {
+        const before = value.slice(0, match.index);
+        if (incidentModifierAfterCue(before, /\b(?:deny|denies|denied|refute|refutes|refuted|debunk|debunks|debunked)\b/u)
+            || incidentModifierAfterCue(before, /\b(?:false|fabricated|untrue)\b/u)) {
+            tail = value.slice((match.index ?? 0) + match[0].length);
+        }
+    }
+    return tail;
+}
+// These incident relationships require an asserted occurrence. Keep the intact
+// prefix so "air and missile" or "police and detectives" retains its governor.
 function unassertedIncident(prefix, suffix) {
-    return /\b(?:deny|denies|denied|refute|refutes|refuted|debunk|debunks|debunked)\s+(?:(?:the|a|an)\s+)?(?:claims?|reports?|allegations?)\s+(?:that|of)\s+(?:(?:a|an|the)\s+)?(?:(?!(?:as|and|but|while|after|before|because|since|that|when|who|where)\b)[\p{L}-]+\s+)?$/u.test(prefix)
-        || /\b(?:false|fabricated|untrue)\s+(?:claims?|reports?)\s+(?:claim|claims|claimed|allege|alleges|alleged|say|says|said|that)\s+(?:(?:a|an|the)\s+)?(?:(?!(?:as|and|but|while|after|before|because|since|that|when|who|where)\b)[\p{L}-]+\s+)?$/u.test(prefix)
-        || /\b(?:hypothetical|imagined|fictional|simulated)\s+(?:(?!(?:as|and|but|while|after|before|because|since|that|when|who|where)\b)[\p{L}-]+\s+)?$/u.test(prefix)
-        || /\b(?:prevents?|prevented|preventing|predicts?|predicted|predicting|simulates?|simulated|simulating|risk of|what if|could|would|might)\s+(?:(?:a|an|the)\s+)?$/u.test(prefix)
-        || /^\s+(?:(?:is|was|were|are|has been|had been|being)\s+)?(?:prevented|simulated|recreated|depicted|portrayed)\b|^\s+in\s+(?:(?:a|the)\s+)?(?:simulation|fiction|film|movie)\b/u.test(suffix);
+    const claimTail = unassertedClaimTail(prefix);
+    // "and that" repeats the same explicit complement. Ordinary independent "and"
+    // clauses remain separated by independentClauses and never inherit this scope.
+    if (claimTail !== null && incidentModifierPhrase(claimTail.split(/\band\s+that\s+/u).at(-1) ?? ''))
+        return true;
+    if (incidentModifierAfterCue(prefix, /\b(?:hypothetical|imagined|fictional|simulated)\b/u)
+        || incidentModifierAfterCue(prefix, /\b(?:prevents?|prevented|preventing|predicts?|predicted|predicting|simulates?|simulated|simulating|risk of|what if|could|would|might)\b/u))
+        return true;
+    if (/^\s+(?:(?:is|was|were|are|has been|had been|being)\s+)?(?:(?:[\p{L}-]+ly)\s+)*(?:prevented|simulated|recreated|depicted|portrayed)\b/u.test(suffix))
+        return true;
+    if (/^\s+(?:simulation|scene)\b(?=\s*(?:$|[,;.!?]|\b(?:and|but|while|of|about|where|depicting)\b))/u.test(suffix))
+        return true;
+    // Only reviewed representation modifiers can precede this complement's head.
+    // A later film festival or a city hosting a simulation is an asserted location.
+    return /^\s+in\s+(?:(?:a|an|the)\s+)?(?:(?:realistic|fictional|hypothetical|imagined|simulated|staged|virtual|digital|computer-generated|computer-based|military|training|historical)\s+)*(?:simulation|fiction|film|movie)\b(?=\s*(?:$|[,;.!?]|\b(?:and|but|while|of|about|where|depicting)\b))/u.test(suffix);
 }
 function frames(text, clause, role) {
     const found = [];
@@ -187,7 +222,9 @@ function frames(text, clause, role) {
             const position = match.index ?? 0, prefix = scopedPrefix(text, position), suffix = text.slice(position + match[0].length);
             if (relation.excludePrefix?.test(prefix))
                 continue;
-            const represented = creativeRepresentation(prefix, suffix) || relation.incident === true && unassertedIncident(prefix, suffix);
+            const represented = relation.incident === true
+                ? creativeRepresentation(prefix, '') || unassertedIncident(text.slice(0, position), suffix)
+                : creativeRepresentation(prefix, suffix);
             found.push({ category: relation.category, rule: relation.rule, clause, predicate: true, role: represented ? 'context' : role });
         }
     return found;
@@ -196,7 +233,10 @@ function frames(text, clause, role) {
 function independentClauses(clause) {
     for (const match of clause.matchAll(/\b(?:and|but|while|iar|dar|si)\b/gu)) {
         const left = clause.slice(0, match.index).trim(), right = clause.slice(match.index + match[0].length).trim();
-        if (frames(right, 0, 'development').some(item => item.role === 'development' && item.predicate)
+        const complement = unassertedClaimTail(left);
+        if (complement !== null && (/^that\s+/u.test(right) || incidentModifierPhrase(complement.split(/\band\s+that\s+/u).at(-1) ?? '')))
+            continue;
+        if (frames(right, 0, 'development').some(item => item.predicate)
             && frames(left, 0, 'development').length) {
             return [left, ...independentClauses(right)];
         }
