@@ -6,7 +6,7 @@ import { newsOriginalLanguage } from './news-page-contracts.js';
 import { editorialPlainText, validEditorialTranslationQuery } from './editorial-translation-contracts.js';
 import { createEditorialTranslationController, mountEditorialTranslationView, validEditorialTranslationBranding, } from './editorial-translation-browser.js';
 /** Reviewed build choice. URL parameters, browser storage and DOM data cannot enable this feature. */
-export const EDITORIAL_TRANSLATION_READER_ENABLED = false;
+export const EDITORIAL_TRANSLATION_READER_ENABLED = true;
 /** Build a public reference only. The server independently resolves the original and its current rights. */
 export function editorialTranslationReaderContext(source, epoch, targetLanguage) {
     let query, title, summary;

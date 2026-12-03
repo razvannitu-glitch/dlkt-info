@@ -259,7 +259,7 @@ async function verifyAutomaticEditorialReading({fixture,origin,openIsolated,eval
    await call('Page.bringToFront');await call('Page.navigate',{url:origin+AUTOMATIC_PAGE});await loaded(call);
    await until(()=>true,'HARNESS');await evaluate(call,'document.fonts.ready.then(()=>true)');
    let current=await ready('normal','ro');
-   assert.equal(current.defaultEnabled,false,'the public build gate remains disabled even in this explicitly enabled isolated fixture');
+   assert.equal(current.defaultEnabled,true,'the public build enables the reviewed reader while this fixture keeps synthetic-only transport');
    assert.equal(current.dialogCount,0,'the visible card translates before any user dialog action');
    assert.equal(current.requests.length,1);
    assert.deepEqual(current.requests[0].query,{id:fixture.expected.normal.card.id,revision:fixture.expected.normal.card.contentHash,cityId:null,epoch:fixture.expected.epoch,targetLanguage:'ro'});
@@ -368,7 +368,7 @@ export async function verifyEditorialTranslation({fixture,origin,openIsolated,ev
     await call('Page.addScriptToEvaluateOnNewDocument',{source:"localStorage.setItem('dlkt-reader-theme-v1','night');"});
     await call('Page.bringToFront');await call('Page.navigate',{url:origin+PAGE});await loaded(call);
     await until(()=>true,'HARNESS');await evaluate(call,'document.fonts.ready.then(()=>true)');
-    const initial=await state();assert.equal(initial.defaultEnabled,false,'the public build flag stays disabled');
+    const initial=await state();assert.equal(initial.defaultEnabled,true,'the public build enables the reviewed reader');
     assert.equal(initial.requests.length,0);assert.equal(initial.theme,'night');assert.equal(initial.dialogCount,0);
     const themeListenersBefore=await themeListenerCount();
     await activate(trigger);const first=await ready();
@@ -462,8 +462,8 @@ export async function verifyEditorialTranslation({fixture,origin,openIsolated,ev
    }finally{await browser.close();}
   }
   const automaticViewports=await verifyAutomaticEditorialReading({fixture,origin,openIsolated,evaluate,loaded,focusSelector,keyboard,pause,outputDir,emitVisualPreview});
-  return {status:'EDITORIAL_TRANSLATION_BROWSER_PASS',publicBuildDisabled:true,providerCalls:0,httpTranslationRequests:fixture.unexpectedRequests,viewports:observations,automaticViewports,
-   scope:'Isolated loopback Chromium page imports the unchanged compiled reader/controller/view and the built reader CSS. Only the fixture reader constructors receive enabled:true and a synthetic bounded fetcher; the separate automatic page additionally opts into automatic:true. The real leaf title links, dialog, theme script, timers, MutationObserver and IntersectionObserver run in Chromium.',
+  return {status:'EDITORIAL_TRANSLATION_BROWSER_PASS',publicBuildDisabled:false,providerCalls:0,httpTranslationRequests:fixture.unexpectedRequests,viewports:observations,automaticViewports,
+   scope:'Isolated loopback Chromium page imports the unchanged compiled reader/controller/view and the built reader CSS. The fixture reader constructors receive a synthetic bounded fetcher; public build enablement is asserted separately. The automatic page opts into automatic:true. The real leaf title links, dialog, theme script, timers, MutationObserver and IntersectionObserver run in Chromium.',
    limitations:'Synthetic response strings test rendering and lifecycle only. No provider, translation accuracy, source rights, hosted API, private storage, credentials or public feature activation is tested.'};
  }finally{fixture.deactivate();}
 }

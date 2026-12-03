@@ -186,7 +186,8 @@ test('source and record watermarks survive an empty partial category and reject 
  assert.equal(progress.accept(empty,now+1000),'accepted');
  const old=new Date(now-1000).toISOString(),fresh=new Date(now+2000).toISOString();
  const recovered=(observedAt,verifiedAt)=>({...snapshot([{...card,observedAt}],[{...source,verifiedAt,checkedAt:fresh}]),generatedAt:fresh});
- assert.equal(progress.accept(recovered(old,old),now+2000),'regressed','a source watermark is retained while the category is empty');
+ const sourceOnly={...snapshot([],[{...source,count:0,verifiedAt:old,checkedAt:fresh}]),generatedAt:fresh};
+ assert.equal(progress.accept(sourceOnly,now+2000),'regressed','a source watermark is retained while the category is empty even without any record observations');
  assert.equal(progress.accept(recovered(old,fresh),now+2000),'regressed','a record watermark is retained while the category is empty');
  assert.equal(progress.accept(recovered(fresh,fresh),now+2000),'accepted');
 });
