@@ -627,7 +627,7 @@ function renderDiscovery():void {
   const newsSelection='browse',categoryBrowsing=newsFilter!=='all';
   clearTimeout(discoveryExpiry);stopNewsObserver();stopKnowledgeObserver();
   worldExplorer?.update();
-  const interactionKey=JSON.stringify([getLocale(),newsSourceScope,newsSelection,newsFilter,newsPeriod,contextualCity?.id??null,contextualCity?.countryCode??contextualCountry,document.body.dataset.entryView,document.body.dataset.worldExplore??null]);
+  const interactionKey=JSON.stringify([getLocale(),newsSourceScope,newsSelection,newsFilter,newsPeriod,contextualCity?.id??null,contextualLocation==='selected'||contextualLocation==='saved',contextualCity?.countryCode??contextualCountry,document.body.dataset.entryView,document.body.dataset.worldExplore??null]);
   editorialTranslations.setLocale(getLocale());editorialTranslations.setContext(interactionKey);if(restartNewsEdition)editorialTranslations.reset();
   if(interactionKey!==newsInteractionKey||restartNewsEdition){newsInteractionKey=interactionKey;newsInteractionRevision++;}
   renderReturnBrief();
@@ -644,7 +644,7 @@ function renderDiscovery():void {
   if(contextualCity&&contextualLocalState!=='loading'&&localNeedsCheck&&document.visibilityState==='visible'&&now-lastLocalLanguageRefresh>=120_000){
     lastLocalLanguageRefresh=now;contextualLocalState='loading';required<HTMLButtonElement>('#refresh-local').click();
   }
-  const city=contextualCity&&contextualLocation!=='estimated'?{id:contextualCity.id,name:contextualCity.name,countryCode:contextualCity.countryCode,confirmed:true as const}:undefined;
+  const city=contextualCity&&(contextualLocation==='selected'||contextualLocation==='saved')?{id:contextualCity.id,name:contextualCity.name,countryCode:contextualCity.countryCode,confirmed:true as const}:undefined;
   const interests=visitInterests??savedInterests;
   const context={countryCode:contextualCity?.countryCode??contextualCountry,preferredTopics:interests,...(city?{city}:{})};
   const language=getLocale(),globalContext={countryCode:null,preferredTopics:[]};
@@ -652,10 +652,10 @@ function renderDiscovery():void {
   const local=selectHomeLanguage(contextualLocal,contextualCity,now,language,homeDayWindow,newsSourceScope);
   const awaitingLocal=contextualLocationPending||contextualCity!==null&&contextualLocalState==='loading';
   const candidate=snapshot?selectContextualToday((newsSourceScope==='all'?consistentCards(snapshot.cards):selectNewsLanguage(snapshot.cards,language)).filter(card=>homeDayWindow===null||newsPublishedInDay(card.date,homeDayWindow)),globalContext,now):{first:[],more:[]};
-  const contextKey=JSON.stringify([language,newsSourceScope,context.countryCode,city?.id??null,newsPeriod,homeDayWindow?.date??null,[...interests].sort()]);
+  const contextKey=JSON.stringify([language,newsSourceScope,context.countryCode,city?.id??null,contextualLocation==='selected'||contextualLocation==='saved',newsPeriod,homeDayWindow?.date??null,[...interests].sort()]);
   const live=liveEdition.present(candidate,contextKey,now,applyPublicUpdate,newsReading.hasVisibleLocal(now));
   const today=live.selection,reading=newsReading.present(today,local.cards,contextKey,language,now,applyPublicUpdate);
-  void newsContinuation.start({language,sourceScope:newsSourceScope,selection:newsSelection,cityId:contextualCity?.id??null,countryCode:context.countryCode,filter:newsFilter,period:newsPeriod,...(contextualCity?{city:contextualCity}:{})},restartNewsEdition);restartNewsEdition=false;applyPublicUpdate=false;
+  void newsContinuation.start({language,sourceScope:newsSourceScope,selection:newsSelection,cityId:contextualCity?.id??null,cityConfirmed:contextualCity!==null&&(contextualLocation==='selected'||contextualLocation==='saved'),countryCode:context.countryCode,filter:newsFilter,period:newsPeriod,...(contextualCity?{city:contextualCity}:{})},restartNewsEdition);restartNewsEdition=false;applyPublicUpdate=false;
   const server=newsContinuation.view(),visible=continuationItems(server.items,now);
   const pageItemByKey=new Map(server.items.map(item=>[item.key,item]));
   const stream={total:server.page?.total??0,counts:server.page?.counts??Object.fromEntries(['other',...NEWS_CATEGORIES.map(category=>category.id)].map(id=>[id,0]))};
