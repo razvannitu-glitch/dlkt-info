@@ -152,7 +152,8 @@ function sourceInContext(source, language, cityId, expiresAt, day, sourceScope =
 }
 /** Browser-safe boundary. Context continuity and cross-page duplicates are checked by the reader controller. */
 export function validNewsPage(value, now = Date.now(), city) {
-    if (!Number.isFinite(now) || !object(value) || !fields(value, ['version', 'epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'coverage', 'period', 'day', 'filter', 'items', 'total', 'articleTotal', 'filteredTotal', 'counts', 'nextCursor'], ['sourceScope', 'selection'])
+    if (!Number.isFinite(now) || !object(value) || !fields(value, ['version', 'epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'coverage', 'period', 'day', 'filter', 'items', 'total', 'articleTotal', 'filteredTotal', 'counts', 'nextCursor'], ['sourceScope', 'selection', 'cityConfirmed'])
+        || value.cityConfirmed !== undefined && typeof value.cityConfirmed !== 'boolean' || value.cityConfirmed === true && (value.cityId === null || city === undefined)
         || value.sourceScope !== undefined && !validNewsSourceScope(value.sourceScope)
         || value.selection !== undefined && !validNewsSelection(value.selection) || value.selection === 'nf' && value.filter !== 'all'
         || value.version !== NEWS_PAGE_VERSION || !validNewsPeriod(value.period) || !validNewsEpochId(value.epoch) || !integer(value.revision, Number.MAX_SAFE_INTEGER) || value.revision === 0
@@ -189,7 +190,7 @@ export function validNewsPage(value, now = Date.now(), city) {
     const observed = { national: 0, local: 0, international: 0 };
     let declaredSources = 0;
     for (const item of value.items) {
-        if (!validNewsPageItem(item, now, city) || item.nf === undefined || (value.filter !== 'all' && (item.category ?? 'other') !== value.filter))
+        if (!validNewsPageItem(item, now, city) || item.nf === undefined || item.nf.relevance >= 8 && value.cityConfirmed !== true || (value.filter !== 'all' && (item.category ?? 'other') !== value.filter))
             return false;
         if (keys.has(item.key) || item.story && stories.has(item.story.key))
             return false;
@@ -227,7 +228,8 @@ export function validNewsPage(value, now = Date.now(), city) {
     return declaredSources <= value.articleTotal && (value.items.length !== value.total || declaredSources === value.articleTotal) && observed.national <= Number(value.coverage.national) && observed.local <= Number(value.coverage.local) && observed.international <= Number(value.coverage.international);
 }
 export function validNewsStorySourcesPage(value, now = Date.now(), city) {
-    if (!Number.isFinite(now) || !object(value) || !fields(value, ['version', 'epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'period', 'day', 'filter', 'storyKey', 'sourceTotal', 'offset', 'sources', 'nextCursor'], ['sourceScope', 'selection'])
+    if (!Number.isFinite(now) || !object(value) || !fields(value, ['version', 'epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'period', 'day', 'filter', 'storyKey', 'sourceTotal', 'offset', 'sources', 'nextCursor'], ['sourceScope', 'selection', 'cityConfirmed'])
+        || value.cityConfirmed !== undefined && typeof value.cityConfirmed !== 'boolean' || value.cityConfirmed === true && (value.cityId === null || city === undefined)
         || value.sourceScope !== undefined && !validNewsSourceScope(value.sourceScope)
         || value.selection !== undefined && !validNewsSelection(value.selection) || value.selection === 'nf' && value.filter !== 'all'
         || value.version !== NEWS_STORY_SOURCES_VERSION || !validNewsPeriod(value.period) || !validNewsEpochId(value.epoch) || !integer(value.revision, Number.MAX_SAFE_INTEGER) || value.revision === 0

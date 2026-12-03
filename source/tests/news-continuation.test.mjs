@@ -185,7 +185,7 @@ function continuationActions(model,selected){
  }
  const controls=new Element('div');
  const environment={Element,language:selected.language,getLocale:()=>selected.language,tr:(key,params)=>t(selected.language,key,params),newsInteractionRevision:0,announcement:{textContent:''},newsSourceScope:selected.sourceScope??'edition',newsFilter:selected.filter,newsPeriod:selected.period??'recent',
-  contextualCity:selected.city??null,contextualCountry:selected.countryCode??null,context:{countryCode:selected.city?.countryCode??selected.countryCode??null},contextualLocalState:'loaded',restartNewsEdition:false,applyPublicUpdate:false,
+  contextualCity:selected.city??null,contextualLocation:Object.hasOwn(selected,'locationOrigin')?selected.locationOrigin:'estimated',contextualCountry:selected.countryCode??null,context:{countryCode:selected.city?.countryCode??selected.countryCode??null},contextualLocalState:'loaded',restartNewsEdition:false,applyPublicUpdate:false,
   document:{visibilityState:'visible',body:{dataset:{entryView:'start'}},createElement:tag=>new Element(tag)},
   controls,make:(tag,_class,text)=>Object.assign(new Element(tag),{textContent:text}),
   required:selector=>({querySelectorAll:()=>[],addEventListener:(type,callback)=>listeners.set(selector+':'+type,callback),click:()=>{assert.equal(selector,'#refresh-local');localChecks++;}}),
@@ -382,5 +382,54 @@ test('invalid country and contradictory city context cannot issue requests or di
  for(const bad of [{...context,countryCode:'ZZ'},{...context,countryCode:'ro'},{...context,countryCode:'RO/EN'},
   {...context,countryCode:'RO',cityId:london.id,city:london},{...context,cityId:'683506',city:london}]){
   await assert.rejects(model.start(bad),/NEWS_CONTEXT_INVALID/);assert.equal(requests,1);assert.equal(model.view().items,before);
+ }
+});
+
+test('changing only city confirmation aborts the old request and rejects late or mismatched responses',async()=>{
+ const city=findCity('683506'),selected={...context,language:'ro',sourceScope:'all',cityId:city.id,city,countryCode:'RO'},jobs=[];
+ const model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url,signal:init.signal,resolve})),()=>now);
+ const estimated=model.start(selected),confirmed=model.start({...selected,cityConfirmed:true});
+ assert.equal(jobs[0].signal.aborted,true);assert.equal(jobs.length,2);
+ assert.equal(new URL(jobs[0].url,'https://www.dlkt.info').searchParams.has('cityConfirmed'),false);
+ const query=new URL(jobs[1].url,'https://www.dlkt.info').searchParams;assert.equal(query.get('cityConfirmed'),'1');assert.equal(query.has('cursor'),false);
+ const accepted=page(0,40,{language:'ro',sourceScope:'all',cityId:city.id,countryCode:'RO',cityConfirmed:true});
+ jobs[1].resolve(response(accepted));await confirmed;
+ jobs[0].resolve(response({...accepted,cityConfirmed:false}));await estimated;
+ assert.equal(model.view().error,null);assert.equal(model.view().page.cityConfirmed,true);assert.equal(model.view().items.length,20);
+ await model.start({...selected,cityConfirmed:true});assert.equal(jobs.length,2,'unchanged confirmation does not refetch');
+ const prefix=model.view().items,pending=model.next();
+ jobs[2].resolve(response(page(20,40,{language:'ro',sourceScope:'all',cityId:city.id,countryCode:'RO'})));await pending;
+ assert.equal(model.view().error,'invalid');assert.equal(model.view().items,prefix,'a changed response flag cannot append to an accepted edition');
+ const reset=model.start({...selected,cityConfirmed:false});assert.equal(model.view().items.length,0);
+ jobs[3].resolve(response(page(0,20,{language:'ro',sourceScope:'all',cityId:city.id,countryCode:'RO'})));await reset;
+ await model.start(selected);assert.equal(jobs.length,4,'omission and false are the same estimated context');
+ assert.equal(model.view().error,null);assert.equal(model.view().page.cityConfirmed,undefined);
+ const wrong=new NewsContinuation(async()=>response(accepted),()=>now);
+ await wrong.start(selected);assert.equal(wrong.view().error,'invalid');assert.equal(wrong.view().items.length,0,'a confirmed page cannot enter an estimated reading');
+});
+
+test('invalid city confirmation cannot fetch or discard an accepted reading',async()=>{
+ let requests=0;const model=new NewsContinuation(async()=>{requests++;return response(page(0,20));},()=>now),city=findCity('683506');
+ await model.start(context);const before=model.view().items;
+ for(const invalid of [
+  {...context,cityConfirmed:true},{...context,cityId:city.id,cityConfirmed:true},
+  {...context,cityId:city.id,city,cityConfirmed:'1'},{...context,cityId:city.id,city,cityConfirmed:null},
+  {...context,cityId:city.id,city,countryCode:'GB',cityConfirmed:true},
+ ]){
+  await assert.rejects(model.start(invalid),/NEWS_CONTEXT_INVALID/);assert.equal(requests,1);assert.equal(model.view().items,before);
+ }
+});
+
+test('compiled homepage sends city confirmation only for an explicitly selected or saved city',async()=>{
+ const city=findCity('683506');
+ for(const locationOrigin of ['selected','saved','estimated',null]){
+  const selected={...context,language:'ro',sourceScope:'all',cityId:city.id,city,locationOrigin},requests=[],confirmed=locationOrigin==='selected'||locationOrigin==='saved';
+  const model=new NewsContinuation(async url=>{
+   requests.push(new URL(url,'https://www.dlkt.info'));
+   return response(page(0,0,{language:'ro',sourceScope:'all',cityId:city.id,countryCode:'RO',...(confirmed?{cityConfirmed:true}:{})}));
+  },()=>now);
+  const actions=continuationActions(model,selected);actions.clickHeader();await actions.finish();
+  assert.equal(requests.length,1);assert.equal(requests[0].searchParams.get('cityConfirmed'),confirmed?'1':null,locationOrigin);
+  assert.equal(model.view().error,null);assert.equal(model.view().page.cityConfirmed===true,confirmed);
  }
 });

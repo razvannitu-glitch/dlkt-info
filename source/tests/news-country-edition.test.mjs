@@ -5,6 +5,9 @@ import {NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page
 import {validNewsPage,validNewsStorySourcesPage} from '../.build/src/iceo/news-page-contracts.js';
 import {sourceEditionCountryCode,sourceLanguage} from '../.build/src/iceo/news-sources.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
+import {editorialRelevance} from '../.build/src/iceo/editorial-relevance.js';
+import {contextFromPublisherCategories} from '../.build/src/iceo/context.js';
+import {validNewsOrderEvidence} from '../.build/src/iceo/news-order-evidence.js';
 import {searchCities,findCity} from '../.build/src/local/cities.js';
 import {NOW,iso,hash,article,local,epoch,CorpusMemoryStore,CATEGORIES} from './fixtures/news-corpus.mjs';
 
@@ -117,7 +120,7 @@ test('the signed cursor binds national context and old cursor versions expire wi
  const london=city('London','GB'),turin=city('Torino','IT'),edition=epoch(Array.from({length:45},(_,i)=>article(i+1)));
  const service=new NewsPageService(new CorpusMemoryStore([edition]),KEY,()=>NOW+1000),page=await service.read(request('en',london.id));
  const [encoded]=page.nextCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));
- assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261203-r20');
+ assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261203-r21');
  assert.equal(payload.version,'news-cursor-7');assert.equal(payload.selection,'browse');assert.equal(payload.sourceScope,'edition');assert.equal(payload.countryCode,'GB');assert.equal(payload.kind,'page');assert.equal(payload.storyKey,null);
  const sign=value=>{const body=Buffer.from(JSON.stringify(value)).toString('base64url'),key=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
   return body+'.'+createHmac('sha256',key).update('dlkt-info/news-page/cursor/v1:'+body).digest('base64url');};
@@ -285,7 +288,7 @@ test('country-only signed related sources retain exact country, language and all
  const page=await service.read({...request('ar',null,'all',null,'all'),countryCode:'RO'}),item=page.items[0];
  assert.equal(page.items.length,1);assert.equal(item.story.sourceTotal,27);assert.ok(item.story.nextSourcesCursor);
  const [encoded]=item.story.nextSourcesCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));
- assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261203-r20');
+ assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261203-r21');
  const staleBody=Buffer.from(JSON.stringify({...payload,orderVersion:'dlkt-nf-v2-finite-selection-20261202-r18'})).toString('base64url');
  const signingKey=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
  const staleCursor=staleBody+'.'+createHmac('sha256',signingKey).update('dlkt-info/news-page/cursor/v1:'+staleBody).digest('base64url');
@@ -299,4 +302,104 @@ test('country-only signed related sources retain exact country, language and all
  }
  assert.equal(originals.length,27);assert.equal(new Set(originals.map(value=>value.card.id)).size,27);
  assert.equal(JSON.stringify(stored),before);
+});
+
+test('selected Bucharest and Cluj rank their own city mentions without losing any international original or category round',async()=>{
+ const bucharest=city('Bucharest','RO'),cluj=city('Cluj','RO');
+ const named=(id,title)=>{const card={...article(id),title};card.contentHash=hash(cardContent(card));return card;};
+ const inBucharest=named(1801,'Quantum computing research in '+bucharest.name+', Romania examines photon emissions');
+ const inCluj=named(1802,'Researchers in '+cluj.name+', Romania publish a compiler performance study');
+ const foreignPlace=named(1803,'Public archives in '+bucharest.name+', Canada contain handwritten records');
+ const nameOnly=named(1804,bucharest.name+' and Romania are names in a dictionary');
+ const cards=[inCluj,...Array.from({length:45},(_,index)=>article(index+1901,{category:Object.keys(CATEGORIES)[index%18]})),foreignPlace,nameOnly,inBucharest];
+ const stored=epoch(cards),before=JSON.stringify(stored),service=new NewsPageService(new CorpusMemoryStore([stored]),KEY,()=>NOW+1000);
+ const collect=async query=>{
+  const items=[],pages=[];let cursor=null;
+  do{const page=await service.read({...query,cursor});items.push(...page.items);pages.push(page);cursor=page.nextCursor;assert.ok(pages.length<6);assert.ok(validNewsPage(page,NOW+1000,findCity(query.cityId)));}while(cursor);
+  assertCategoryCycles(items);return {items,pages};
+ };
+ const ids=items=>items.map(item=>item.card.id),expected=cards.map(card=>card.id).sort();
+ const base={...request('ro',bucharest.id,'all',null,'all'),countryCode:'RO'};
+ const oldBucharest=await collect(base),oldCluj=await collect({...base,cityId:cluj.id}),explicitFalse=await collect({...base,cityConfirmed:false});
+ assert.deepEqual(ids(oldBucharest.items),ids(oldCluj.items),'a city alone keeps the previous country-only ranking');
+ assert.deepEqual(ids(explicitFalse.items),ids(oldBucharest.items),'false and omission keep the same ranking');
+ assert.ok(oldBucharest.pages.every(page=>!Object.hasOwn(page,'cityConfirmed')),'legacy response shape is unchanged');
+ for(const language of ['ro','it']){
+  const chosenBucharest=await collect({...base,language,cityConfirmed:true}),chosenCluj=await collect({...base,language,cityId:cluj.id,cityConfirmed:true});
+  for(const result of [chosenBucharest,chosenCluj]){
+   assert.deepEqual(ids(result.items).sort(),expected,'every checked international original remains reachable across pages');
+   assert.ok(result.pages.every(page=>page.cityConfirmed===true&&page.language===language));
+   assert.ok(result.pages.every(page=>page.coverage.international===cards.length&&page.coverage.local===0),'a headline match never becomes verified local coverage');
+  }
+  assert.ok(ids(chosenBucharest.items).indexOf(inBucharest.id)<ids(chosenBucharest.items).indexOf(inCluj.id));
+  assert.ok(ids(chosenCluj.items).indexOf(inCluj.id)<ids(chosenCluj.items).indexOf(inBucharest.id));
+  for(const [result,own,other] of [[chosenBucharest,inBucharest,inCluj],[chosenCluj,inCluj,inBucharest]]){
+   assert.equal(result.items.find(item=>item.card.id===own.id).nf.relevance,10);
+   assert.equal(result.items.find(item=>item.card.id===other.id).nf.relevance,2);
+   assert.equal(result.items.find(item=>item.card.id===foreignPlace.id).nf.relevance,0,'a different country cannot corroborate a same-name city');
+   assert.equal(result.items.find(item=>item.card.id===nameOnly.id).nf.relevance,2,'a bare city name cannot establish the existing location wording signal');
+   const page=result.pages.find(value=>value.items.some(item=>item.nf.relevance===10));
+   assert.equal(validNewsPage({...page,cityConfirmed:false},NOW+1000,findCity(page.cityId)),false,'city evidence cannot pass an unconfirmed page contract');
+   assert.equal(validNewsPage(page,NOW+1000),false,'a confirmed response also requires the canonical city');
+  }
+ }
+ assert.deepEqual(ids(oldBucharest.items).sort(),expected);
+ assert.equal(JSON.stringify(stored),before,'no original, hash, source metadata or geographic evidence is rewritten');
+});
+
+test('ordering evidence admits exactly the existing no-interest country/city relevance outcomes',()=>{
+ const selected=city('Bucharest','RO'),context={countryCode:'RO',preferredTopics:[],city:{id:selected.id,name:selected.name,countryCode:'RO',confirmed:true}};
+ const ordinary=article(2001),named={...ordinary,title:'Researchers in '+selected.name+', Romania discuss computer models'};
+ const country={...ordinary,title:'Romania researchers discuss computer models'},category={...ordinary,sourceIds:['gv-world'],context:contextFromPublisherCategories('gv-world',['Romania'])};
+ assert.ok(category.context);
+ const cases=[ordinary,country,category,named,{...category,title:'Researchers in '+selected.name+' discuss computer models'}];
+ assert.deepEqual(cases.map(card=>editorialRelevance(card,context).priority),[0,2,4,10,12]);
+ const evidence={version:'dlkt-nf-1',development:1,essential:false,localReference:false,discovered:false,headline:0,frontpage:false,publishedAt:ordinary.date,sourceId:ordinary.id};
+ for(const relevance of [0,2,4,10,12])assert.equal(validNewsOrderEvidence({...evidence,relevance}),true);
+ for(const relevance of [1,3,5,8,9,11,13])assert.equal(validNewsOrderEvidence({...evidence,relevance}),false,'no uncorroborated city or implicit personal-interest weight');
+});
+
+test('city confirmation is an optional strict query signal and cannot acquire a corpus with invalid geography',async()=>{
+ const selected=city('Bucharest','RO'),base='/api/news-page?lang=ro&city='+selected.id;
+ assert.deepEqual(parseNewsPageRequest(base+'&cityConfirmed=1'),{...request('ro',selected.id),cityConfirmed:true});
+ assert.deepEqual(parseNewsPageRequest(base),request('ro',selected.id));
+ for(const value of ['','0','false','true','2','01','1&cityConfirmed=1']){
+  assert.throws(()=>parseNewsPageRequest(base+'&cityConfirmed='+value),/NEWS_PAGE_QUERY_INVALID/,value);
+ }
+ assert.throws(()=>parseNewsPageRequest('/api/news-page?lang=ro&cityConfirmed=1&country=RO'),/NEWS_PAGE_QUERY_INVALID/);
+ const store=new CorpusMemoryStore([epoch([article(2101)])]),service=new NewsPageService(store,KEY,()=>NOW+1000);
+ for(const invalid of [
+  {...request('ro'),cityConfirmed:true},{...request('ro',selected.id),cityConfirmed:'1'},
+  {...request('ro',selected.id),cityConfirmed:null},{...request('ro','999999999999'),cityConfirmed:true},
+  {...request('ro',selected.id),cityConfirmed:true,countryCode:'GB'},
+ ])await assert.rejects(service.read(invalid),/NEWS_PAGE_QUERY_INVALID/);
+ assert.equal(store.reads.length,0);
+});
+
+test('page and related-source cursors bind selected-city preference and explicitly expire pre-city offsets',async()=>{
+ const selected=city('Bucharest','RO'),cards=Array.from({length:45},(_,index)=>article(index+2201));
+ const service=new NewsPageService(new CorpusMemoryStore([epoch(cards)]),KEY,()=>NOW+1000),query={...request('ro',selected.id,'all',null,'all'),cityConfirmed:true};
+ const first=await service.read(query),ordinary=await service.read({...query,cityConfirmed:false});
+ assert.ok(first.nextCursor);assert.ok(ordinary.nextCursor);
+ const payload=JSON.parse(Buffer.from(first.nextCursor.split('.')[0],'base64url'));
+ assert.equal(payload.cityConfirmed,true);assert.equal(JSON.parse(Buffer.from(ordinary.nextCursor.split('.')[0],'base64url')).cityConfirmed,false);
+ const next=await service.read({...query,cursor:first.nextCursor});assert.equal(next.cityConfirmed,true);
+ assert.equal(new Set([...first.items,...next.items].map(item=>item.key)).size,40);
+ for(const cityConfirmed of [false,undefined])await assert.rejects(service.read({...query,cityConfirmed,cursor:first.nextCursor}),/NEWS_CONTEXT_MISMATCH/);
+ await assert.rejects(service.read({...query,cursor:ordinary.nextCursor}),/NEWS_CONTEXT_MISMATCH/);
+ const {cityConfirmed,...old}=payload,body=Buffer.from(JSON.stringify({...old,orderVersion:'dlkt-nf-v2-finite-selection-20261203-r20'})).toString('base64url');
+ const key=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
+ await assert.rejects(service.read({...query,cursor:body+'.'+createHmac('sha256',key).update('dlkt-info/news-page/cursor/v1:'+body).digest('base64url')}),/NEWS_EDITION_EXPIRED/);
+ const related=Array.from({length:27},(_,index)=>{
+  const card={...article(index+2301),title:'Researchers disclose CVE-2026-43111 in a browser security report '+index};card.contentHash=hash(cardContent(card));return card;
+ });
+ const sourceService=new NewsPageService(new CorpusMemoryStore([epoch(related)]),KEY,()=>NOW+1000),page=await sourceService.read(query),item=page.items[0];
+ assert.equal(item.story.sourceTotal,27);const sources=[{kind:item.kind,card:item.card},...item.story.related];let cursor=item.story.nextSourcesCursor,requests=0;
+ while(cursor){
+  const payload=JSON.parse(Buffer.from(cursor.split('.')[0],'base64url'));assert.equal(payload.cityConfirmed,true);
+  const result=await sourceService.readSources(cursor);assert.ok(++requests<=2);assert.equal(result.cityConfirmed,true);
+  assert.equal(result.cityId,selected.id);assert.equal(result.countryCode,'RO');assert.ok(validNewsStorySourcesPage(result,NOW+1000,selected));
+  sources.push(...result.sources);cursor=result.nextCursor;
+ }
+ assert.equal(sources.length,27);assert.equal(new Set(sources.map(source=>source.card.id)).size,27);
 });

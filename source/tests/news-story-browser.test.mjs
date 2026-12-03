@@ -396,3 +396,16 @@ test('country-only source drawers reject another country while keeping all retai
  assert.equal(accepted.context.countryCode,'RO');assert.equal(accepted.context.language,'ro');
  assert.deepEqual(accepted.sources.slice(0,state.sources.length),state.sources);
 });
+
+test('source continuations retain selected-city preference and normalize omission to false',()=>{
+ const city=findCity('683506'),value=fixture(27,{city,sourceScope:'all'}),ordinary=stateOf(value);
+ assert.equal(ordinary.context.cityConfirmed,false);
+ const confirmedResponse=value.response(4,{cityConfirmed:true});assert.ok(validNewsStorySourcesPage(confirmedResponse,TIME,city));
+ assert.equal(appendNewsStorySources(ordinary,confirmedResponse,TIME,city),null,'another confirmation state cannot enter the retained source group');
+ assert.ok(appendNewsStorySources(ordinary,value.response(4,{cityConfirmed:false}),TIME,city));
+ const chosen={...value,page:{...value.page,cityConfirmed:true}},confirmed=stateOf(chosen);
+ assert.equal(confirmed.context.cityConfirmed,true);assert.ok(appendNewsStorySources(confirmed,confirmedResponse,TIME,city));
+ for(const cityConfirmed of [false,undefined])assert.equal(appendNewsStorySources(confirmed,value.response(4,{cityConfirmed}),TIME,city),null);
+ assert.equal(validNewsStorySourcesPage({...confirmedResponse,cityId:null,countryCode:null},TIME),false);
+ assert.equal(validNewsStorySourcesPage({...confirmedResponse,cityConfirmed:'1'},TIME,city),false);
+});
