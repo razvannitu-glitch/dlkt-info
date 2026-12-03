@@ -27,7 +27,7 @@ test('backend groups the complete corpus before finite NF selection or browsing 
  assert.ok(projection>balancing&&pagination>projection,'the complete selected order is projected by category before taking the page');
  assert.match(backend,/selection=query.selection\?\?'browse'/,'omitted selection retains the browsing contract');
  assert.match(backend,/identity:group=>newsSelectionIdentity\(group.primary,group.storyKey\)/,'NF reserves the actual primary and grouped story identities');
- assert.match(backend,/dlkt-nf-v2-finite-selection-20261203-r20/);
+ assert.match(backend,/dlkt-nf-v2-finite-selection-20261203-r21/);
  assert.doesNotMatch(backend,/sort\(\(a,b\)=>scopePriority\(a\)-scopePriority\(b\)\)/,'complete selection is not replaced with per-page geography sorting');
  assert.match(backend,/this\.orders\.set\(key,result\)/,'the complete order remains immutable between pages');
 });

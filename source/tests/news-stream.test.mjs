@@ -184,7 +184,7 @@ test('home global selection uses explicit source scope and calendar day without 
   assert.deepEqual(Array.from(calls[0].cards),expected);assert.equal(calls[0].time,now);
   assert.equal(calls[0].rankContext.countryCode,null);assert.equal(calls[0].rankContext.preferredTopics.length,0);assert.equal('city' in calls[0].rankContext,false);
  }
- assert.match(source,/const contextKey = JSON.stringify\(\[language, newsSourceScope, context.countryCode, city\?\.id \?\? null, newsPeriod, homeDayWindow\?\.date \?\? null, \[\.\.\.interests\]\.sort\(\)\]\);/u);
+ assert.match(source,/const contextKey = JSON.stringify\(\[language, newsSourceScope, context.countryCode, city\?\.id \?\? null, contextualLocation === 'selected' \|\| contextualLocation === 'saved', newsPeriod, homeDayWindow\?\.date \?\? null, \[\.\.\.interests\]\.sort\(\)\]\);/u);
  assert.doesNotMatch(source,/Selectia globala/u);assert.doesNotMatch(source,/Global selection/u);
 });
 

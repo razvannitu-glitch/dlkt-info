@@ -139,16 +139,16 @@ test('browser and server use identical priority and stable tie semantics',()=>{
  for(const a of values)for(const b of values){assert.equal(browserOrder.compareNewsOrderPriority(a,b),compareNewsOrderPriority(a,b));assert.equal(browserOrder.compareNewsOrderStable(a,b),compareNewsOrderStable(a,b));}
  assert.deepEqual([...values].reverse().sort((a,b)=>compareNewsOrderPriority(a,b)||compareNewsOrderStable(a,b)),values);
 });
-test('r16 through r19 page and source cursors expire before a corpus read under assertion-bound r20',async()=>{
+test('r16 through r20 page and source cursors expire before a corpus read under city-bound r21',async()=>{
  const first=reader(Array.from({length:25},(_,i)=>article(500+i))),page=await first.service.read(query()),payload=decoded(page.nextCursor),reads=first.store.reads.length;
- assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261203-r20');assert.equal(payload.version,'news-cursor-7');assert.equal(payload.selection,'browse');
- const previousOrders=['iptc17-local-national-world-publisher-rounds-20261202-r16','dlkt-nf-v1-global-category-rounds-20261202-r17','dlkt-nf-v2-finite-selection-20261202-r18','dlkt-nf-v2-finite-selection-20261203-r19'];
+ assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261203-r21');assert.equal(payload.version,'news-cursor-7');assert.equal(payload.selection,'browse');
+ const previousOrders=['iptc17-local-national-world-publisher-rounds-20261202-r16','dlkt-nf-v1-global-category-rounds-20261202-r17','dlkt-nf-v2-finite-selection-20261202-r18','dlkt-nf-v2-finite-selection-20261203-r19','dlkt-nf-v2-finite-selection-20261203-r20'];
  for(const orderVersion of previousOrders){
   await assert.rejects(first.service.read(query({cursor:sign({...payload,orderVersion})})),/NEWS_EDITION_EXPIRED/);assert.equal(first.store.reads.length,reads);
  }
  const second=reader(Array.from({length:6},(_,i)=>report(600+i,'CVE-2026-789012 cybersecurity report from publication '+i))),groupPage=await second.service.read(query()),group=groupPage.items[0];
  assert.ok(group.story.nextSourcesCursor);const sourcePayload=decoded(group.story.nextSourcesCursor),sourceReads=second.store.reads.length;
- assert.equal(sourcePayload.orderVersion,'dlkt-nf-v2-finite-selection-20261203-r20');assert.equal(sourcePayload.version,'news-cursor-7');assert.equal(sourcePayload.selection,'browse');
+ assert.equal(sourcePayload.orderVersion,'dlkt-nf-v2-finite-selection-20261203-r21');assert.equal(sourcePayload.version,'news-cursor-7');assert.equal(sourcePayload.selection,'browse');
  for(const orderVersion of previousOrders){
   await assert.rejects(second.service.readSources(sign({...sourcePayload,orderVersion})),/NEWS_EDITION_EXPIRED/);assert.equal(second.store.reads.length,sourceReads);
  }
