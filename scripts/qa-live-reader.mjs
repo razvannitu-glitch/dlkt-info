@@ -170,8 +170,8 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
    return state();
   },finish(){
    follow();mutations.disconnect();observer.disconnect();for(const name of ['wheel','touchmove','scroll','click'])window.removeEventListener(name,observe,true);
-   const result=state();delete window.__dlktDefaultScrollTrace;return result;
-  }};
+   return state();
+  },release(){try{return state().anchor;}finally{delete window.__dlktDefaultScrollTrace;}}};
   return state();
  })()`);
  const strokes=[];let trace=null;
@@ -410,7 +410,10 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    check(JSON.stringify(current.stream.slice(0,prior.stream.length))===JSON.stringify(prior.stream),'LIVE_DEFAULT_PREFIX_CHANGED');
    known.push(...actionEntries.flatMap(entry=>entry.page.items));
    check(recoveries>0?current.stream.length<=known.length:current.stream.length===known.length,'LIVE_DEFAULT_CURSOR_ITEMS');
-   assertState(current,known,recoveries>0);page=chain.page;prior=current;follows++;
+   assertState(current,known,recoveries>0);
+   const anchorAfterResponse=await evaluate(call,'window.__dlktDefaultScrollTrace?.release()??null');
+   check(anchorAfterResponse?.sameNode===true,'LIVE_DEFAULT_ANCHOR_REPLACED_AFTER_RESPONSE');
+   gesture.anchorAfterResponse=anchorAfterResponse;page=chain.page;prior=current;follows++;
    observations.push({stories:current.stream.length,pages:actionEntries.length,items:actionEntries.reduce((sum,entry)=>sum+entry.page.items.length,0),
     responseBytes:actionEntries.reduce((sum,entry)=>sum+entry.page.responseBytes,0),hasNextCursor:page.nextCursor!==null,scroll:current.scroll,gesture,recovery:chain.recovery,
     chain:actionEntries.map(entry=>({hasCursor:Object.hasOwn(entry.query,'cursor'),dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,
@@ -463,6 +466,8 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
      startedAt:entry.page.startedAt,expiresAt:entry.page.expiresAt,context:entry.page.context}:null}))};
   return {status:'LIVE_DEFAULT_BROWSE_BLOCKED',selection:'browse',filter:'all',observations,diagnostics,
    reason:String(error?.message??'LIVE_DEFAULT_UNEXPECTED_FAILURE').split('\n')[0].slice(0,200)};
+ }finally{
+  if(continuationAttempt!==null)try{await evaluate(call,'window.__dlktDefaultScrollTrace?.release()??null');}catch{/* A failed CDP connection must not conceal the original failure. */}
  }
 }
 
