@@ -70,7 +70,7 @@ export function renderLocalPlace(place, c, placeCheck = null, now = Date.now()) 
 export function setupLocal() {
     const chooser = get('place-dialog'), input = get('place-query'), results = get('place-results'), message = get('place-message'), location = get('choose-place'), section = get('local-briefing'), cards = get('local-cards'), status = get('local-status'), follow = get('follow-place'), forget = get('forget-place'), refresh = get('refresh-local'), difference = get('local-changes');
     let expiryTimer, manualSelection = false, autoSuppressed = document.body.dataset.entryView !== 'start';
-    let city = null, snapshot = null, memory = null, sequence = 0, searchSequence = 0, lookup = null, timer, busy = false, storageFailed = false, storageLoaded = false, estimatedCity = false;
+    let city = null, snapshot = null, memory = null, sequence = 0, searchSequence = 0, lookup = null, localLoad = null, timer, busy = false, storageFailed = false, storageLoaded = false, estimatedCity = false;
     let interest = 'all';
     document.addEventListener('input', event => { if (event.target instanceof Element && event.target.closest('#entry-search,#place-dialog'))
         autoSuppressed = true; }, { capture: true });
@@ -214,8 +214,8 @@ export function setupLocal() {
         manualSelection = true; estimatedCity = estimated; interest = 'all'; for (const button of interests.querySelectorAll('button'))
         button.setAttribute('aria-pressed', String(button.dataset.localInterest === 'all')); clearTimeout(expiryTimer); city = c; document.dispatchEvent(new CustomEvent('dlkt:city-selected', { detail: { city: c, restored: restoring, estimated } })); snapshot = null; cards.replaceChildren(); difference.hidden = true; section.hidden = document.body.dataset.entryView !== 'local'; get('local-title').textContent = `For ${c.name}`; location.textContent = `${c.name}, ${c.countryCode} · Change`; feedback(estimated ? 'Approximate city from your connection. Change it if needed; it has not been saved.' : 'This city is selected for this visit. Remember it only on your own browser.'); renderExplore(c); get('local-city-context').textContent = estimated ? `Near ${c.name}? Approximate location from your connection. Nothing is saved automatically.` : `Your local view for ${c.name}.`; await load(); }
     async function load() { if (!city)
-        return; const requested = city, ticket = ++sequence; refresh.disabled = true; follow.disabled = true; status.textContent = 'Checking local sources…'; try {
-        const value = await json('/api/local?city=' + encodeURIComponent(requested.id));
+        return; const requested = city, ticket = ++sequence; localLoad?.abort(); const controller = localLoad = new AbortController(); refresh.disabled = true; follow.disabled = true; status.textContent = 'Checking local sources…'; try {
+        const value = await json('/api/local?city=' + encodeURIComponent(requested.id), { signal: controller.signal });
         if (ticket !== sequence)
             return;
         if (!currentLocalSnapshot(value, requested, Date.now()))
@@ -236,8 +236,10 @@ export function setupLocal() {
         follow.disabled = true;
     }
     finally {
-        if (ticket === sequence)
+        if (ticket === sequence) {
+            localLoad = null;
             refresh.disabled = false;
+        }
     } }
     refresh.addEventListener('click', () => { void load(); });
     follow.addEventListener('click', () => { if (!snapshot || busy || !storageLoaded || storageFailed)
