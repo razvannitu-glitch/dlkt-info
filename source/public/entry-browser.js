@@ -252,7 +252,6 @@ document.addEventListener('dlkt:city-selected', event => {
         required('entry-title').focus();
         required('discovery').scrollIntoView({ block: 'start' });
     }
-    required('entry-show-city').textContent = selectedCity.name;
     if (state.view === 'local') {
         cancelSearch();
         present();

@@ -172,7 +172,6 @@ document.addEventListener('dlkt:city-selected', event => {
     required<HTMLElement>('entry-title').focus();
     required<HTMLElement>('discovery').scrollIntoView({block:'start'});
   }
-  required<HTMLButtonElement>('entry-show-city').textContent = selectedCity.name;
   if (state.view === 'local') { cancelSearch(); present(); if (searchMode !== 'city') chooseMode('city'); query.value = selectedCity.name; }
 });
 // Keep a failed optional module from leaving a dead search field with no explanation.

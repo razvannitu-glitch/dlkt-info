@@ -15,8 +15,8 @@ test('the shipped catalog identifies all30 locales and four RTL interfaces witho
   for(const value of LOCALES){assert.ok(Object.isFrozen(value));assert.ok(value.nativeName.trim());assert.equal(Intl.getCanonicalLocales(value.code)[0],value.code);}
 });
 
-test('all30 dictionaries contain exactly200 messages and20 categories with identical placeholder contracts',()=>{
-  assert.equal(MESSAGE_KEYS.length,200);assert.equal(new Set(MESSAGE_KEYS).size,200);
+test('all30 dictionaries contain exactly205 messages and20 categories with identical placeholder contracts',()=>{
+  assert.equal(MESSAGE_KEYS.length,205);assert.equal(new Set(MESSAGE_KEYS).size,205);
   assert.equal(PUBLIC_EDITORIAL_CATEGORIES.length,20);
   assert.deepEqual(Object.keys(MESSAGES),expected);assert.deepEqual(Object.keys(CATEGORY_LABELS),expected);
   for(const locale of expected){

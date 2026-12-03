@@ -33,6 +33,7 @@ export const MESSAGE_KEYS = [
     'homeRetainedLinksExpired', 'homeRetainedReading', 'homeEmptyTodayEdition', 'homeEmptyRecentEdition', 'homeEmptyTodayAll', 'homeEmptyRecentAll', 'homeNationalNotConnectedHint', 'homeReadingLimit', 'homeNewReading', 'homeExpiredContinuation', 'homeContinueUnseen', 'homeFindingUnseen', 'homeRetryLoading', 'homeFindUnseen', 'homeManualContinuation', 'homeContinuationError', 'homeReadingExhausted', 'homeCheckNewStories', 'homeCoverageBreakdown', 'homeNoVerifiedLocal', 'homeNationalNotConnected', 'homeNationalNoEligible',
     'homeEditionGenerated', 'homeEditionGrouping', 'homeEditionEmptyAll', 'homeEditionEmptyLanguage', 'homeRefreshRetained', 'homeLocalReadingCount', 'homeLocalChecking', 'homeLocalSupporting', 'homeLocalCoverageBelow', 'homeUpdateCount', 'homeUpdateAdded', 'homeUpdateChanged', 'homeUpdateRemoved', 'homeUpdateLocal', 'homeUpdateApplyHint', 'homeLocationCity', 'homeLocationEstimated', 'homeLocationSaved', 'homeLocationSelected',
     'navHome', 'navProfile',
+    'menu', 'openMenu', 'closeMenu', 'myAccount', 'settingsAndAccount',
 ];
 // Three explicit groups of25 messages per locale. No inherited English entries or silent fallback.
 const rows = {
@@ -539,13 +540,225 @@ const primaryNavigationRows = {
         "Profile"
     ]
 };
+const headerNavigationRows = {
+    "en": [
+        "Menu",
+        "Open menu",
+        "Close menu",
+        "My account",
+        "Settings and account"
+    ],
+    "ro": [
+        "Meniu",
+        "Deschide meniul",
+        "Închide meniul",
+        "Contul meu",
+        "Setări și cont"
+    ],
+    "fr": [
+        "Menu",
+        "Ouvrir le menu",
+        "Fermer le menu",
+        "Mon compte",
+        "Paramètres et compte"
+    ],
+    "es": [
+        "Menú",
+        "Abrir menú",
+        "Cerrar menú",
+        "Mi cuenta",
+        "Ajustes y cuenta"
+    ],
+    "pt": [
+        "Menu",
+        "Abrir menu",
+        "Fechar menu",
+        "A minha conta",
+        "Definições e conta"
+    ],
+    "de": [
+        "Menü",
+        "Menü öffnen",
+        "Menü schließen",
+        "Mein Konto",
+        "Einstellungen und Konto"
+    ],
+    "it": [
+        "Menu",
+        "Apri menu",
+        "Chiudi menu",
+        "Il mio account",
+        "Impostazioni e account"
+    ],
+    "nl": [
+        "Menu",
+        "Menu openen",
+        "Menu sluiten",
+        "Mijn account",
+        "Instellingen en account"
+    ],
+    "pl": [
+        "Menu",
+        "Otwórz menu",
+        "Zamknij menu",
+        "Moje konto",
+        "Ustawienia i konto"
+    ],
+    "tr": [
+        "Menü",
+        "Menüyü aç",
+        "Menüyü kapat",
+        "Hesabım",
+        "Ayarlar ve hesap"
+    ],
+    "ru": [
+        "Меню",
+        "Открыть меню",
+        "Закрыть меню",
+        "Моя учётная запись",
+        "Настройки и учётная запись"
+    ],
+    "uk": [
+        "Меню",
+        "Відкрити меню",
+        "Закрити меню",
+        "Мій обліковий запис",
+        "Налаштування й обліковий запис"
+    ],
+    "ar": [
+        "القائمة",
+        "فتح القائمة",
+        "إغلاق القائمة",
+        "حسابي",
+        "الإعدادات والحساب"
+    ],
+    "he": [
+        "תפריט",
+        "פתיחת התפריט",
+        "סגירת התפריט",
+        "החשבון שלי",
+        "הגדרות וחשבון"
+    ],
+    "fa": [
+        "منو",
+        "باز کردن منو",
+        "بستن منو",
+        "حساب من",
+        "تنظیمات و حساب"
+    ],
+    "ur": [
+        "مینو",
+        "مینو کھولیں",
+        "مینو بند کریں",
+        "میرا اکاؤنٹ",
+        "ترتیبات اور اکاؤنٹ"
+    ],
+    "hi": [
+        "मेन्यू",
+        "मेन्यू खोलें",
+        "मेन्यू बंद करें",
+        "मेरा खाता",
+        "सेटिंग और खाता"
+    ],
+    "bn": [
+        "মেনু",
+        "মেনু খুলুন",
+        "মেনু বন্ধ করুন",
+        "আমার অ্যাকাউন্ট",
+        "সেটিংস ও অ্যাকাউন্ট"
+    ],
+    "zh-Hans": [
+        "菜单",
+        "打开菜单",
+        "关闭菜单",
+        "我的账户",
+        "设置与账户"
+    ],
+    "zh-Hant": [
+        "選單",
+        "開啟選單",
+        "關閉選單",
+        "我的帳戶",
+        "設定與帳戶"
+    ],
+    "ja": [
+        "メニュー",
+        "メニューを開く",
+        "メニューを閉じる",
+        "マイアカウント",
+        "設定とアカウント"
+    ],
+    "ko": [
+        "메뉴",
+        "메뉴 열기",
+        "메뉴 닫기",
+        "내 계정",
+        "설정 및 계정"
+    ],
+    "id": [
+        "Menu",
+        "Buka menu",
+        "Tutup menu",
+        "Akun saya",
+        "Pengaturan dan akun"
+    ],
+    "ms": [
+        "Menu",
+        "Buka menu",
+        "Tutup menu",
+        "Akaun saya",
+        "Tetapan dan akaun"
+    ],
+    "vi": [
+        "Trình đơn",
+        "Mở trình đơn",
+        "Đóng trình đơn",
+        "Tài khoản của tôi",
+        "Cài đặt và tài khoản"
+    ],
+    "th": [
+        "เมนู",
+        "เปิดเมนู",
+        "ปิดเมนู",
+        "บัญชีของฉัน",
+        "การตั้งค่าและบัญชี"
+    ],
+    "sw": [
+        "Menyu",
+        "Fungua menyu",
+        "Funga menyu",
+        "Akaunti yangu",
+        "Mipangilio na akaunti"
+    ],
+    "ta": [
+        "பட்டி",
+        "பட்டியைத் திற",
+        "பட்டியை மூடு",
+        "எனது கணக்கு",
+        "அமைப்புகளும் கணக்கும்"
+    ],
+    "te": [
+        "మెను",
+        "మెను తెరవండి",
+        "మెను మూసివేయండి",
+        "నా ఖాతా",
+        "సెట్టింగ్‌లు మరియు ఖాతా"
+    ],
+    "fil": [
+        "Menu",
+        "Buksan ang menu",
+        "Isara ang menu",
+        "Aking account",
+        "Mga setting at account"
+    ]
+};
 export function messageParameters(value) {
     return Object.freeze([...value.matchAll(/\{([a-z][a-zA-Z]*)\}/gu)].map(match => match[1] ?? '').sort());
 }
 function buildMessages() {
-    const result = {}, reference = [...rows.en.split('|'), ...extraRows.en.split('|'), ...appearanceRows.en, ...READING_ROWS.en.split('|'), ...MEDIA_ROWS.en.split('|'), ...homeRows.en.split('|'), ...homeLoadingRows.en.split('|'), ...homeStreamRows.en.split('|'), ...homeDetailRows.en.split('|'), ...primaryNavigationRows.en];
+    const result = {}, reference = [...rows.en.split('|'), ...extraRows.en.split('|'), ...appearanceRows.en, ...READING_ROWS.en.split('|'), ...MEDIA_ROWS.en.split('|'), ...homeRows.en.split('|'), ...homeLoadingRows.en.split('|'), ...homeStreamRows.en.split('|'), ...homeDetailRows.en.split('|'), ...primaryNavigationRows.en, ...headerNavigationRows.en];
     for (const { code } of LOCALES) {
-        const values = [...rows[code].split('|'), ...extraRows[code].split('|'), ...appearanceRows[code], ...READING_ROWS[code].split('|'), ...MEDIA_ROWS[code].split('|'), ...homeRows[code].split('|'), ...homeLoadingRows[code].split('|'), ...homeStreamRows[code].split('|'), ...homeDetailRows[code].split('|'), ...primaryNavigationRows[code]];
+        const values = [...rows[code].split('|'), ...extraRows[code].split('|'), ...appearanceRows[code], ...READING_ROWS[code].split('|'), ...MEDIA_ROWS[code].split('|'), ...homeRows[code].split('|'), ...homeLoadingRows[code].split('|'), ...homeStreamRows[code].split('|'), ...homeDetailRows[code].split('|'), ...primaryNavigationRows[code], ...headerNavigationRows[code]];
         if (values.length !== MESSAGE_KEYS.length || values.some(value => !value.trim()))
             throw Error('I18N_MESSAGE_COUNT:' + code);
         for (const [index, value] of values.entries()) {

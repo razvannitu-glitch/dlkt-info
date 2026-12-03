@@ -1,3 +1,6 @@
+import {translate,cityLabel} from '../i18n/browser.js';
+import {object,validCity,type City} from '../local/contracts.js';
+
 /** Permanent primary navigation and a separate settings disclosure on every viewport. */
 export function setupHeader(): void {
  const toggle=document.getElementById('header-menu');
@@ -6,11 +9,17 @@ export function setupHeader(): void {
  const header=nav?.closest<HTMLElement>('.site-header');
  if(!(toggle instanceof HTMLButtonElement)||!nav||!header)return;
  const label=toggle.querySelector<HTMLElement>('[data-menu-label]');
+ const cityControl=document.getElementById('entry-show-city');
+ let selectedCity:City|null=null;
+ const renderCity=():void=>{
+  const text=selectedCity?cityLabel(selectedCity):translate('navMyCity');
+  if(cityControl&&cityControl.textContent!==text)cityControl.textContent=text;
+ };
  const first=():HTMLElement|null=>nav.querySelector<HTMLElement>('button:not([hidden]),a[href],select');
  const expanded=(open:boolean):void=>{
   toggle.setAttribute('aria-expanded',String(open));
-  toggle.setAttribute('aria-label',open?'Close menu':'Open menu');
-  if(label)label.textContent=open?'Close':'Menu';
+  toggle.setAttribute('aria-label',translate(open?'closeMenu':'openMenu'));
+  const text=translate(open?'close':'menu');if(label&&label.textContent!==text)label.textContent=text;
  };
  const close=(restore=nav.contains(document.activeElement)):void=>{
   expanded(false);nav.hidden=true;
@@ -49,6 +58,13 @@ export function setupHeader(): void {
   const next=event.relatedTarget;if(next instanceof Node&&!nav.contains(next)&&next!==toggle)close(false);
  });
  primary?.addEventListener('click',()=>queueMicrotask(current));
+ document.addEventListener('dlkt:language-changed',()=>{
+  expanded(toggle.getAttribute('aria-expanded')==='true');renderCity();
+ });
+ document.addEventListener('dlkt:city-selected',event=>{
+  if(!(event instanceof CustomEvent)||!object(event.detail)||!validCity(event.detail.city))return;
+  selectedCity=event.detail.city;renderCity();
+ });
  document.addEventListener('dlkt:entry-view',current);
  document.addEventListener('dlkt:explore-view',current);
  document.addEventListener('dlkt:reader-selected',()=>queueMicrotask(current));
@@ -60,5 +76,5 @@ export function setupHeader(): void {
   const observer=new ResizeObserver(reservePrimary);observer.observe(primary);
  }
  window.addEventListener('resize',reservePrimary);
- toggle.hidden=false;nav.hidden=true;expanded(false);current();header.dataset.navigationReady='true';reservePrimary();
+ toggle.hidden=false;nav.hidden=true;expanded(false);renderCity();current();header.dataset.navigationReady='true';reservePrimary();
 }

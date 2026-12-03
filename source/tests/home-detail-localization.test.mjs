@@ -22,6 +22,7 @@ function draw(code,patch={}){
  const env={server:{page,loading:false,error:null,activeReceivedCount:4,retainedCount:2},stream:{total:12},newsSourceScope:'all',visible:Array(6),topCount:9,
   editionState:'ready',loading:false,automaticPublicLoad:false,lastLoadFailed:true,snapshot:{state:'partial',generatedAt:'2026-01-01T00:00:00Z'},localNewsCount:3,awaitingLocal:false,local:{supporting:[{}]},
   contextualCity:city,contextualLocation:'estimated',newsUpdates:9,live:{changes:{added:2,updated:3,removed:1,total:6}},reading:{pending:3},loadingPhase:'hidden',
+  cityLabel:value=>{assert.strictEqual(value,city,'the renderer uses the selected city');return value.name;},
   getLocale:()=>code,formatted:value=>{assert.equal(value,date,'never use independent snapshot timestamp');return '29/11/2026 12:34';},countryLabel:(id,name)=>{assert.equal(id,'JP');assert.equal(name,'Japan');return '日本';},
   tr,required:element,note,compactEditionStatus,editionUpdateLabel,Intl,Date,...patch};
  runInNewContext(source,env);

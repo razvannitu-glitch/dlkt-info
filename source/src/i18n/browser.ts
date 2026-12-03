@@ -28,6 +28,10 @@ function detectedCountryHint(event:Event):string|null {
 }
 export function translate(key:MessageKey,params?:Readonly<Record<string,string|number>>):string {return t(getLocale(),key,params);}
 export function translatedCategory(category:PublicEditorialCategory):string {return categoryLabel(getLocale(),category);}
+/** Presentation alias already used by the local reader; canonical city identity remains unchanged. */
+export function cityLabel(city:Readonly<{id:string;name:string;countryCode:string}>):string {
+  return getLocale()==='ro'&&city.id==='683506'&&city.countryCode==='RO'?'Bucuresti':city.name;
+}
 export function countryLabel(code:string,fallback=code):string {
   if(!/^[A-Z]{2}$/u.test(code))return fallback;
   try{return new Intl.DisplayNames([getLocale()],{type:'region',fallback:'none'}).of(code)??fallback;}catch{return fallback;}

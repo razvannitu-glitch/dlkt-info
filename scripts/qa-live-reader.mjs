@@ -97,7 +97,7 @@ function browserProbe() {
     innerWidth,
     cards:cards.length,
     sourceLinks:sourceLinks.length,
-    locale:document.documentElement.lang,selection:root?.dataset.newsSelection,filter:get('home-news-category')?.value,
+    locale:document.documentElement?.lang??null,selection:root?.dataset.newsSelection,filter:get('home-news-category')?.value,
     sourceScope:root?.dataset.sourceScope,period:get('home-news-period')?.value,scroll:scrollY,
     more:Boolean(more),restart:Boolean(document.querySelector('[data-news-restart]')),
     owned:document.querySelectorAll('#discovery-cards article[data-knowledge-id],#home-local-extras>article[data-knowledge-id]').length,
@@ -125,13 +125,19 @@ async function waitForEdition(call){
 }
 
 /** Real CDP reader input; observes intent and proximity without calling application pagination. */
-async function scrollDefaultSentinel(call,view,hasRequest){
+async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
  const read=()=>evaluate(call,'window.__dlktDefaultScrollTrace.read()');
  const before=await evaluate(call,`(()=>{
   const sentinel=document.querySelector('#home-more-button');if(!sentinel)throw Error('DLKT_DEFAULT_SENTINEL_MISSING');
   if(window.__dlktDefaultScrollTrace)throw Error('DLKT_DEFAULT_SCROLL_TRACE_ACTIVE');
-  let trusted=0,wheel=0,touch=0,positiveScrolls=0,highest=scrollY,lastTop=scrollY,reset=false,near=false;
+  let trusted=0,wheel=0,touch=0,positiveScrolls=0,highest=scrollY,lastTop=scrollY,reset=false,near=false,manualRefreshes=0,replacements=0,watched=sentinel,anchor=null;
+  const retained=[...document.querySelectorAll('#discovery-cards [data-news-stream-key]')];
   const observe=event=>{
+   if(event.type==='click'&&event.target instanceof Element&&event.target.closest('#discovery-refresh,[data-news-restart],[data-news-reset]'))manualRefreshes++;
+   if(event.isTrusted&&(event.type==='wheel'||event.type==='touchmove')){
+    const current=document.querySelector('#home-more-button'),rect=current?.getBoundingClientRect();
+    if(rect&&rect.top<=innerHeight+600&&rect.bottom>=-600&&rect.right>0&&rect.left<innerWidth)near=true;
+   }
    if(event.isTrusted&&event.type==='wheel'){trusted++;wheel++;}
    if(event.isTrusted&&event.type==='touchmove'){trusted++;touch++;}
    if(event.type==='scroll'){
@@ -139,33 +145,50 @@ async function scrollDefaultSentinel(call,view,hasRequest){
     highest=Math.max(highest,scrollY);if(trusted>0&&highest>10&&scrollY<1)reset=true;lastTop=scrollY;
    }
   };
-  for(const name of ['wheel','touchmove','scroll'])window.addEventListener(name,observe,{capture:true,passive:true});
+  for(const name of ['wheel','touchmove','scroll','click'])window.addEventListener(name,observe,{capture:true,passive:true});
   const observer=new IntersectionObserver(entries=>{
-   if(entries.some(entry=>entry.target===sentinel&&entry.isIntersecting))near=true;
+   if(entries.some(entry=>entry.target===watched&&entry.target===document.querySelector('#home-more-button')&&entry.target.isConnected&&entry.isIntersecting))near=true;
   },{rootMargin:'600px 0px'});
-  observer.observe(sentinel);
-  const state=()=>({scroll:scrollY,width:innerWidth,height:innerHeight,maxScroll:document.documentElement.scrollHeight-innerHeight,
-   sentinelTop:sentinel.isConnected?sentinel.getBoundingClientRect().top:null,visible:document.visibilityState==='visible',
-   trusted,wheel,touch,positiveScrolls,highest,reset,near});
-  window.__dlktDefaultScrollTrace={read:state,finish(){
-   observer.disconnect();for(const name of ['wheel','touchmove','scroll'])window.removeEventListener(name,observe,true);
-   const result=state();delete window.__dlktDefaultScrollTrace;return result;
-  }};
+  observer.observe(watched);
+  const follow=()=>{const current=document.querySelector('#home-more-button');if(current===watched)return;
+   if(watched)observer.unobserve(watched);watched=current;replacements++;if(watched)observer.observe(watched);};
+  const mutations=new MutationObserver(follow);mutations.observe(document.querySelector('#home-more-controls'),{childList:true,subtree:true});
+  const state=()=>{
+   const current=document.querySelector('#home-more-button');
+   const anchorRect=anchor?.node.getBoundingClientRect();
+   return {at:Date.now(),scroll:scrollY,width:innerWidth,height:innerHeight,maxScroll:document.documentElement.scrollHeight-innerHeight,
+    sentinelTop:sentinel.isConnected?sentinel.getBoundingClientRect().top:null,sentinelConnected:sentinel.isConnected,sentinelIsCurrent:sentinel===current,
+    currentSentinel:current?{top:current.getBoundingClientRect().top,bottom:current.getBoundingClientRect().bottom,
+     disabled:current instanceof HTMLButtonElement?current.disabled:null,text:current.textContent?.trim().slice(0,160)??''}:null,
+    visible:document.visibilityState==='visible',trusted,wheel,touch,positiveScrolls,highest,reset,near,manualRefreshes,replacements,
+    anchor:anchor?{key:anchor.key,before:anchor.before,sameNode:anchor.node.isConnected&&anchor.node.dataset.newsStreamKey===anchor.key&&document.getElementById('discovery-cards').contains(anchor.node),
+     after:{top:anchorRect.top,scroll:scrollY,documentY:anchorRect.top+scrollY}}:null};
+  };
+  window.__dlktDefaultScrollTrace={read(){follow();return state();},mark(){
+   follow();const node=retained.find(card=>{const rect=card.getBoundingClientRect();return card.isConnected&&rect.top<innerHeight&&rect.bottom>0;});
+   if(node)anchor={node,key:node.dataset.newsStreamKey,before:{top:node.getBoundingClientRect().top,scroll:scrollY,documentY:node.getBoundingClientRect().top+scrollY}};
+   return state();
+  },finish(){
+   follow();mutations.disconnect();observer.disconnect();for(const name of ['wheel','touchmove','scroll','click'])window.removeEventListener(name,observe,true);
+   return state();
+  },release(){try{return state().anchor;}finally{delete window.__dlktDefaultScrollTrace;}}};
   return state();
  })()`);
  const strokes=[];let trace=null;
+ diagnostics.before=before;
  try{
   assert.equal(before.visible,true,'the scrolling reader is actually visible');
   assert.equal(await hasRequest(),false,'the expected continuation starts only after the observed reader input');
   assert.ok(before.sentinelTop!==null);
   const stride=Math.floor(before.height*.45),distance=Math.max(0,before.sentinelTop-before.height-500);
   const limit=Math.ceil((distance+before.height)/stride)+3,deadline=Date.now()+60_000;
+  diagnostics.stride=stride;diagnostics.gestureLimit=limit;
   assert.ok(stride>32&&limit<=128,'the physical reading journey has a finite gesture budget');
   await evaluate(call,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
   for(let stroke=0;stroke<limit;stroke++){
    if(await hasRequest())break;
    assert.ok(Date.now()<deadline,'the physical reading journey stays within its time budget');
-   const start=await read(),x=Math.round(start.width/2),y=Math.round(start.height*.75);
+   const start=await evaluate(call,'window.__dlktDefaultScrollTrace.mark()'),x=Math.round(start.width/2),y=Math.round(start.height*.75);
    assert.equal(start.reset,false,'a page-top reset cannot be compensated by more scrolling');
    assert.ok(x>=24&&x<start.width-24&&y-stride>=24&&y<start.height-24,'every input path stays inside the viewport');
    if(view.mobile){
@@ -199,14 +222,18 @@ async function scrollDefaultSentinel(call,view,hasRequest){
   }
   assert.equal(stable,3,'native scrolling settles naturally before the visible reading anchor is measured');
  }finally{
-  trace=await evaluate(call,'window.__dlktDefaultScrollTrace?.finish()??null');
+  try{trace=await evaluate(call,'window.__dlktDefaultScrollTrace?.finish()??null');}
+  finally{Object.assign(diagnostics,{gestures:strokes.length,first:strokes[0]??null,last:strokes.at(-1)??null,lastStrokes:strokes.slice(-6),final:trace});}
  }
  assert.ok(trace&&trace.trusted>0&&trace.positiveScrolls>0&&trace.scroll>before.scroll+1,'actual trusted input produced positive reader scrolling');
  assert.equal(trace.near,true,'the actual continuation sentinel entered the observer margin');
  assert.equal(trace.reset,false);
+ assert.equal(trace.manualRefreshes,0,'scroll continuation must not be initiated by refresh or reset clicks');
+ assert.ok(trace.anchor?.sameNode,'the visible original anchor keeps its actual DOM node and identity');
  if(view.mobile)assert.ok(trace.touch>0);else assert.ok(trace.wheel>0);
  return {input:view.mobile?'touch':'wheel',gestures:strokes.length,first:strokes[0],last:strokes.at(-1),
-  before:before.scroll,after:trace.scroll,trustedInputs:trace.trusted,positiveScrollEvents:trace.positiveScrolls,sentinelNear:true,reset:false};
+  before:before.scroll,after:trace.scroll,trustedInputs:trace.trusted,positiveScrollEvents:trace.positiveScrolls,sentinelNear:true,reset:false,
+  sentinelReplacements:trace.replacements,anchor:trace.anchor,anchorGeometry:'DIAGNOSTIC_ONLY_DURING_NATIVE_SCROLL'};
 }
 
 /** Observe only requests the normal homepage makes; never request a publisher or add a browse API fetch. */
@@ -220,7 +247,8 @@ function observeBrowseTraffic(ws,call,contract,validCity){
    if(url.origin!==ORIGIN||!['/api/news-page','/api/places'].includes(url.pathname))return;
    const kind=url.pathname==='/api/news-page'?'news':'places';
    if(entries.filter(entry=>entry.kind===kind).length>=(kind==='news'?48:16)){overBudget=true;return;}
-   const entry={batch,id:params.requestId,kind,query:Object.fromEntries(url.searchParams),status:null,canceled:false,page:null,error:null};
+   const entry={batch,id:params.requestId,kind,query:Object.fromEntries(url.searchParams),observedAt:Date.now(),
+    dispatchedAt:Number.isFinite(params.wallTime)?Math.floor(params.wallTime*1000):null,status:null,canceled:false,page:null,error:null};
    entries.push(entry);byId.set(params.requestId,entry);return;
   }
   const entry=byId.get(params.requestId);if(!entry)return;
@@ -285,10 +313,43 @@ function observeBrowseTraffic(ws,call,contract,validCity){
  };
 }
 
+/** A changed edition is accepted only when the old page was already expired at actual browser dispatch. */
+function sameDefaultRequestContext(entry,context){
+ const q=entry.query;
+ return (q.selection??'browse')==='browse'&&q.lang===context.language&&(q.city??null)===context.cityId
+  &&(q.country??null)===context.countryCode&&q.category===context.filter&&q.sourceScope===context.sourceScope&&q.period===context.period;
+}
+function observedExpiredRestart(entry,page){
+ const expires=Date.parse(page.expiresAt);
+ return !Object.hasOwn(entry.query,'cursor')&&Number.isFinite(expires)&&Number.isFinite(entry.dispatchedAt)
+  &&Number.isFinite(entry.observedAt)&&entry.observedAt>=entry.dispatchedAt&&entry.dispatchedAt>=expires;
+}
+const defaultEdition=page=>JSON.stringify({epoch:page.epoch,revision:page.revision,startedAt:page.startedAt,expiresAt:page.expiresAt});
+function defaultContinuationChain(entries,previous,context){
+ assert.ok(entries.length>0&&entries.length<=3,'LIVE_DEFAULT_ACTION_REQUEST_BUDGET');
+ let active=previous,recovery=null;
+ for(const [index,entry]of entries.entries()){
+  assert.ok(!entry.canceled&&entry.status===200&&entry.error===null&&entry.page,'LIVE_DEFAULT_ACTION_RESPONSE');
+  assert.ok(sameDefaultRequestContext(entry,context)&&JSON.stringify(entry.page.context)===JSON.stringify(context),'LIVE_DEFAULT_CONTINUATION_CONTEXT');
+  if(!Object.hasOwn(entry.query,'cursor')){
+   assert.ok(index===0&&observedExpiredRestart(entry,active),'LIVE_DEFAULT_UNPROVED_RESTART');
+   assert.notEqual(entry.page.epoch,active.epoch,'LIVE_DEFAULT_RECOVERY_REUSED_EPOCH');
+   recovery={status:'RECOVERY_OBSERVED',priorEpoch:active.epoch,priorRevision:active.revision,expiredAt:active.expiresAt,
+    dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,epoch:entry.page.epoch,revision:entry.page.revision};
+  }else{
+   assert.equal(entry.query.cursor,active.nextCursor,'LIVE_DEFAULT_CURSOR_CHAIN');
+   assert.equal(defaultEdition(entry.page),defaultEdition(active),'LIVE_DEFAULT_CONTINUATION_EDITION');
+  }
+  active=entry.page;
+ }
+ return {page:active,recovery};
+}
+
 async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destination){
  const observations=[],doScroll=[390,1440].includes(view.width);
+ let continuationAttempt=null;
  const check=(condition,code)=>{if(!condition)throw Error(code);};
- const assertState=(state,known)=>{
+ const assertState=(state,known,retained=false)=>{
   check(state.selection==='browse'&&state.filter==='all'&&state.sourceScope==='all'&&state.period==='recent','LIVE_DEFAULT_CONTEXT');
   check(state.owned===0,'LIVE_DEFAULT_KNOWLEDGE_FILLER');
   check(state.stream.length===state.cards&&state.stream.length>0,'LIVE_DEFAULT_ARTICLE_COUNT');
@@ -296,7 +357,8 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   const originals=[],apiStories=[];
   for(const field of ['key','id','domStory'])check(new Set(state.stream.map(item=>item[field])).size===state.stream.length,'LIVE_DEFAULT_REPEATED_'+field.toUpperCase());
   for(const card of state.stream){
-   const item=known.find(value=>value.key===card.key);check(Boolean(item),'LIVE_DEFAULT_UNKNOWN_STORY');
+   const item=known.find(value=>value.key===card.key&&(!retained||value.id===card.id&&value.domStory===card.domStory&&value.category===card.category
+    &&JSON.stringify([...value.urls].sort())===JSON.stringify([...card.urls].sort())));check(Boolean(item),'LIVE_DEFAULT_UNKNOWN_STORY');
    check(item.id===card.id&&item.domStory===card.domStory&&item.category===card.category,'LIVE_DEFAULT_IDENTITY');
    apiStories.push(item.apiStory);
    check(JSON.stringify([...item.urls].sort())===JSON.stringify([...card.urls].sort()),'LIVE_DEFAULT_ORIGINAL_LINKS');
@@ -317,30 +379,46 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   }
   check(Boolean(first)&&stable===2,'LIVE_DEFAULT_FIRST_PAGE_NOT_OBSERVED');
   let page=first.page,prior=initial,known=[...page.items];
-  const initialContext={...page.context},initialEdition={epoch:page.epoch,revision:page.revision,startedAt:page.startedAt,expiresAt:page.expiresAt};
+  const initialContext={...page.context};
   check(page.context.language===initial.locale,'LIVE_DEFAULT_LANGUAGE');
   assertState(initial,known);
   observations.push({stories:initial.stream.length,items:page.items.length,responseBytes:page.responseBytes,hasNextCursor:page.nextCursor!==null,scroll:initial.scroll});
-  let follows=0;
+  let follows=0,recoveries=0;
   while(doScroll&&page.nextCursor!==null&&follows<2){
    const cursor=page.nextCursor,requestStart=traffic.entries(batch).length;
-   const gesture=await scrollDefaultSentinel(call,view,()=>traffic.entries(batch).slice(requestStart).some(entry=>entry.query.cursor===cursor));
-   const deadline=Date.now()+MAX_WAIT_MS;let current=null,next=null;
+   continuationAttempt={action:follows+1,phase:'scroll',cursor,requestStart,priorStories:prior.stream.length,scroll:{}};
+   const hasRequest=()=>{const entry=traffic.entries(batch)[requestStart];if(!entry)return false;
+    check(sameDefaultRequestContext(entry,initialContext),'LIVE_DEFAULT_REQUEST_CONTEXT');
+    check(entry.query.cursor===cursor||observedExpiredRestart(entry,page),'LIVE_DEFAULT_UNPROVED_RESTART');return true;};
+   const gesture=await scrollDefaultSentinel(call,view,hasRequest,continuationAttempt.scroll);
+   continuationAttempt.phase='response';
+   const deadline=Date.now()+MAX_WAIT_MS;let current=null,next=null,actionEntries=[];
    while(Date.now()<deadline){
     current=await evaluate(call,PROBE);
     await traffic.settle();
-    next=traffic.entries(batch).slice(requestStart).findLast(entry=>entry.query.cursor===cursor&&entry.page);
+    actionEntries=traffic.entries(batch).slice(requestStart);
+    check(actionEntries.length<=3,'LIVE_DEFAULT_ACTION_REQUEST_BUDGET');
+    next=actionEntries.length>0&&actionEntries.every(entry=>entry.page)?actionEntries.at(-1):null;
     if(next&&current.busy==='false'&&current.stream.length>prior.stream.length)break;
     await pause(150);
    }
+   continuationAttempt.phase='validation';
    check(Boolean(next)&&Boolean(current)&&current.stream.length>prior.stream.length,'LIVE_DEFAULT_PAGINATION_NOT_OBSERVED');
    check(current.scroll>100,'LIVE_DEFAULT_SCROLL_NOT_OBSERVED');
-   check(JSON.stringify(next.page.context)===JSON.stringify(initialContext),'LIVE_DEFAULT_CONTINUATION_CONTEXT');
-   check(JSON.stringify({epoch:next.page.epoch,revision:next.page.revision,startedAt:next.page.startedAt,expiresAt:next.page.expiresAt})===JSON.stringify(initialEdition),'LIVE_DEFAULT_CONTINUATION_EDITION');
+   const chain=defaultContinuationChain(actionEntries,page,initialContext);if(chain.recovery)recoveries++;
+   check(current.more===(chain.page.nextCursor!==null)&&current.restart===(chain.page.nextCursor===null),'LIVE_DEFAULT_CONTINUATION_CONTROL');
    check(JSON.stringify(current.stream.slice(0,prior.stream.length))===JSON.stringify(prior.stream),'LIVE_DEFAULT_PREFIX_CHANGED');
-   known.push(...next.page.items);check(current.stream.length===known.length,'LIVE_DEFAULT_CURSOR_ITEMS');
-   assertState(current,known);page=next.page;prior=current;follows++;
-   observations.push({stories:current.stream.length,items:page.items.length,responseBytes:page.responseBytes,hasNextCursor:page.nextCursor!==null,scroll:current.scroll,gesture});
+   known.push(...actionEntries.flatMap(entry=>entry.page.items));
+   check(recoveries>0?current.stream.length<=known.length:current.stream.length===known.length,'LIVE_DEFAULT_CURSOR_ITEMS');
+   assertState(current,known,recoveries>0);
+   const anchorAfterResponse=await evaluate(call,'window.__dlktDefaultScrollTrace?.release()??null');
+   check(anchorAfterResponse?.sameNode===true,'LIVE_DEFAULT_ANCHOR_REPLACED_AFTER_RESPONSE');
+   gesture.anchorAfterResponse=anchorAfterResponse;page=chain.page;prior=current;follows++;
+   observations.push({stories:current.stream.length,pages:actionEntries.length,items:actionEntries.reduce((sum,entry)=>sum+entry.page.items.length,0),
+    responseBytes:actionEntries.reduce((sum,entry)=>sum+entry.page.responseBytes,0),hasNextCursor:page.nextCursor!==null,scroll:current.scroll,gesture,recovery:chain.recovery,
+    chain:actionEntries.map(entry=>({hasCursor:Object.hasOwn(entry.query,'cursor'),dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,
+     epoch:entry.page.epoch,revision:entry.page.revision,startedAt:entry.page.startedAt,expiresAt:entry.page.expiresAt,items:entry.page.items.length}))});
+   continuationAttempt=null;
   }
   await traffic.settle();
   const requests=traffic.entries(batch);
@@ -360,14 +438,36 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    writeFileSync(join(destination,screenshot),Buffer.from(picture.data,'base64'),{mode:0o600});
   }
   return {status:'LIVE_DEFAULT_BROWSE_PASS',selection:'browse',filter:'all',sourceScope:'all',context:initialContext,
-   pageBudget:doScroll?3:1,pagesObserved:observations.length,requests:requests.length,observedCityResponses:traffic.cityEvidence(batch),storiesObserved:prior.stream.length,
-   paginationEvidence:follows>0?'OBSERVED_DEFAULT_SCROLL':doScroll?'NOT_OBSERVED_NO_NEXT_CURSOR':'NOT_REQUESTED_VIEWPORT_SMOKE',
+   pageBudget:doScroll?7:1,maxContinuationActions:doScroll?2:0,maxRequestsPerAction:3,actionsObserved:follows,
+   pagesObserved:observations.reduce((sum,item)=>sum+(item.pages??1),0),requests:requests.length,observedCityResponses:traffic.cityEvidence(batch),storiesObserved:prior.stream.length,recoveries,
+   paginationEvidence:recoveries>0?'OBSERVED_DEFAULT_SCROLL_WITH_EXPIRY_RECOVERY':follows>0?'OBSERVED_DEFAULT_SCROLL':doScroll?'NOT_OBSERVED_NO_NEXT_CURSOR':'NOT_REQUESTED_VIEWPORT_SMOKE',
    serverExhausted:exhausted,boundedStop:doScroll&&!exhausted&&follows===2,
    observations,originalPrefixRetained:true,originalLinksRetained:true,noKnowledge:true,screenshot,
+   anchorScope:'Live checks actual anchor DOM identity, original prefix, native progress and no reset; exact pixel anchoring is checked offline with controlled transport.',
    limitation:exhausted?'Only the eligible delivered corpus was exhausted; this does not establish worldwide completeness.':doScroll?'Stopped after two continuations; unvisited pages and worldwide source coverage are not verified.':'This viewport checks the first default page; continuation is observed separately at390px and1440px.'};
  }catch(error){
-  return {status:'LIVE_DEFAULT_BROWSE_BLOCKED',selection:'browse',filter:'all',observations,
+  let state=null,stateError=null;
+  try{
+   const current=await evaluate(call,PROBE);
+   state={ready:current.ready,cards:current.cards,scroll:current.scroll,scrollWidth:current.scrollWidth,innerWidth:current.innerWidth,
+    busy:current.busy,more:current.more,restart:current.restart,editionState:current.editionState,loadingState:current.loadingState,
+    locale:current.locale,selection:current.selection,filter:current.filter,sourceScope:current.sourceScope,period:current.period};
+  }catch(probeError){stateError=String(probeError?.message??'LIVE_DEFAULT_DIAGNOSTIC_FAILED').split('\n')[0].slice(0,200);}
+  const requests=traffic.entries(batch),attempt=continuationAttempt,offset=Math.max(0,requests.length-12);
+  const diagnostics={state,stateError,continuation:attempt?{action:attempt.action,phase:attempt.phase,priorStories:attempt.priorStories,
+   requestStart:attempt.requestStart,expectedCursorObservedBefore:requests.slice(0,attempt.requestStart).some(entry=>entry.query.cursor===attempt.cursor),
+   expectedCursorObservedAfter:requests.slice(attempt.requestStart).some(entry=>entry.query.cursor===attempt.cursor),scroll:attempt.scroll}:null,
+   requestCount:requests.length,omittedRequests:offset,requests:requests.slice(offset).map((entry,index)=>({index:offset+index,
+    beforeAttempt:attempt?offset+index<attempt.requestStart:null,hasCursor:Object.hasOwn(entry.query,'cursor'),
+    expectedCursor:attempt?entry.query.cursor===attempt.cursor:null,dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,status:entry.status,canceled:entry.canceled,error:entry.error,
+    context:{language:entry.query.lang??null,selection:entry.query.selection??'browse',filter:entry.query.category??null,
+     sourceScope:entry.query.sourceScope??null,period:entry.query.period??null,cityId:entry.query.city??null,countryCode:entry.query.country??null},
+    page:entry.page?{items:entry.page.items.length,hasNextCursor:entry.page.nextCursor!==null,epoch:entry.page.epoch,revision:entry.page.revision,
+     startedAt:entry.page.startedAt,expiresAt:entry.page.expiresAt,context:entry.page.context}:null}))};
+  return {status:'LIVE_DEFAULT_BROWSE_BLOCKED',selection:'browse',filter:'all',observations,diagnostics,
    reason:String(error?.message??'LIVE_DEFAULT_UNEXPECTED_FAILURE').split('\n')[0].slice(0,200)};
+ }finally{
+  if(continuationAttempt!==null)try{await evaluate(call,'window.__dlktDefaultScrollTrace?.release()??null');}catch{/* A failed CDP connection must not conceal the original failure. */}
  }
 }
 

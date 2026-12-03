@@ -1,5 +1,5 @@
 import { currentCountryHint } from './local-startup.js';
-import { getLocale, translate as tr, translatedCategory, countryLabel, languageLabel, setupLanguage, applyInterfaceLanguage } from './i18n-browser.js';
+import { getLocale, translate as tr, translatedCategory, countryLabel, cityLabel, languageLabel, setupLanguage, applyInterfaceLanguage } from './i18n-browser.js';
 import { sourceLanguage, selectNewsLanguage } from './news-sources.js';
 import { consistentCards } from './evidence-consistency.js';
 import { newsOriginalLanguage } from './news-page-contracts.js';
@@ -1338,7 +1338,7 @@ function renderDiscovery() {
     const originalSourcesLabel = tr('homeOriginalSources');
     required('#home-location').textContent = server.page && coverage
         ? [editionCountry, ...(contextualCity === null && contextualCountry ? [tr('homeApproximate')] : []), ...(newsSourceScope === 'all' ? [] : [coverage.national > 0 ? nationalLabel : internationalLabel])].filter(Boolean).join(' · ')
-        : contextualCity ? `${contextualCity.name} · ${countryLabel(contextualCity.countryCode, contextualCity.country)}${contextualLocation === 'estimated' ? ' · ' + tr('homeApproximate') : ''}`
+        : contextualCity ? `${cityLabel(contextualCity)} · ${countryLabel(contextualCity.countryCode, contextualCity.country)}${contextualLocation === 'estimated' ? ' · ' + tr('homeApproximate') : ''}`
             : contextualCountry ? countryLabel(contextualCountry) + ' · ' + tr('homeApproximate')
                 : contextualLocationPending ? tr('lookupLoading') : tr('chooseCity');
     const discoveryDelay = nextDailyEditionDelay(today, now), returnDelay = checkpoint ? nextReturnDelay(snapshot, selectReturnBrief(checkpoint, null, now, false).topics, now) : null;
@@ -1685,7 +1685,7 @@ function renderDiscovery() {
         editionSummary.textContent = tr('homeAboutEdition');
     const detailCopy = required('#discovery-details-copy');
     if (contextualCity) {
-        detailParts.push(tr('homeLocationCity', { city: contextualCity.name, country: countryLabel(contextualCity.countryCode, contextualCity.country) }));
+        detailParts.push(tr('homeLocationCity', { city: cityLabel(contextualCity), country: countryLabel(contextualCity.countryCode, contextualCity.country) }));
         if (contextualLocation === 'estimated')
             detailParts.push(tr('homeLocationEstimated'));
         else if (contextualLocation === 'saved')

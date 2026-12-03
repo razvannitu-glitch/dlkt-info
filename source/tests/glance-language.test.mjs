@@ -161,7 +161,8 @@ test('static context retains original source links across reading languages with
  };
  assertGlobalOriginals();
  assert.equal(h.ids.get('glance-weather-quick').hidden,false);assert.equal(h.ids.get('glance-forex-quick').hidden,false);
- assert.equal(value('glance-city-label'),city.name);assert.equal(h.ids.get('glance-date').dateTime,'2026-11-22');
+ assert.equal(value('glance-city-label'),'Bucuresti');assert.equal(h.ids.get('glance-date').dateTime,'2026-11-22');
+  assert.match(h.ids.get('glance-city').getAttribute('aria-label'),/Bucuresti/u);assert.match(value('glance-weather-note'),/Bucuresti/u);
  assert.ok(value('glance-news-sources').includes(originalTitle));
  assert.equal(h.ids.get('glance-news-sources').hidden,false);
  assert.ok(h.ids.get('glance-news-sources').children.some(anchor=>anchor.href===local.cards.find(card=>card.kind==='local-news').sourceUrl));
@@ -174,6 +175,7 @@ test('static context retains original source links across reading languages with
  assert.equal(h.ids.get('glance-detail').open,true);assert.equal(value('glance-detail-title'),'Vremea in Bucuresti');assert.ok(!value('glance-detail-body').includes(originalTitle));
  h.language('en');await tick();
  assert.equal(value('glance-detail-title'),'Weather in Bucharest');
+  assert.equal(value('glance-city-label'),'Bucharest');assert.match(h.ids.get('glance-city').getAttribute('aria-label'),/Bucharest/u);
  assert.equal(h.ids.get('glance-detail').open,true);assert.equal(value('glance-weather-value'),weather);assert.equal(value('glance-forex-value'),'1 EUR = 5.2\u00a0RON','only the number presentation changes with locale');assert.equal(currency,'1 EUR = 5,2\u00a0RON');
  assert.ok(!value('glance-detail-body').includes(originalTitle));
  const original=local.cards.find(card=>card.kind==='local-news'),links=h.ids.get('glance-news-sources').children.filter(anchor=>anchor.href===original.sourceUrl);
@@ -366,7 +368,6 @@ test('Glance request status follows language changes before and after the curren
   const currency=h.ids.get('glance-currency'),weather=h.ids.get('glance-show-weather'),forex=h.ids.get('glance-show-forex');
   currency.value='USD';weather.checked=false;currency.focus();
   const geography={
-   city:h.ids.get('glance-city-label').textContent,
    timezone:h.ids.get('glance-date').dataset.timezone,
    day:h.ids.get('glance-date').dateTime,
    basis:h.ids.get('today-glance').dataset.locationBasis,
@@ -374,7 +375,7 @@ test('Glance request status follows language changes before and after the curren
   const unchanged=()=>{
    assert.strictEqual(h.doc.activeElement,currency);assert.equal(h.ids.get('glance-customize').open,true);
    assert.equal(currency.value,'USD');assert.equal(weather.checked,false);assert.equal(forex.checked,true);
-   assert.equal(h.ids.get('glance-city-label').textContent,geography.city);
+   assert.equal(h.ids.get('glance-city-label').textContent,h.win.location.searchParams.get('lang')==='ro'?'Bucuresti':'Bucharest');
    assert.equal(h.ids.get('glance-date').dataset.timezone,geography.timezone);
    assert.equal(h.ids.get('glance-date').dateTime,geography.day);
    assert.equal(h.ids.get('today-glance').dataset.locationBasis,geography.basis);
@@ -417,7 +418,7 @@ test('Glance preference confirmations reproject without saving again or replacin
   h.ids.get('glance-preferences').dispatchEvent(new Event('submit',{cancelable:true}));
   assert.equal(status.textContent,expected.ro[storageState]);
   assert.equal(h.writes.length,storageState==='saved'?1:0);assert.equal(failedWrites,storageState==='visitOnly'?1:0);
-  const writes=JSON.stringify(h.writes),requestCount=h.requests.length,cityLabel=h.ids.get('glance-city-label').textContent;
+  const writes=JSON.stringify(h.writes),requestCount=h.requests.length;
   // Keep a new, unsaved draft while the displayed reference still uses the saved USD choice.
   currency.value='RON';weather.checked=true;
   for(const locale of ['en','it','ro']){
@@ -427,7 +428,7 @@ test('Glance preference confirmations reproject without saving again or replacin
    const expectedRate=new Intl.NumberFormat(locale,{maximumFractionDigits:4}).format(h.forex.rates.USD);
    assert.equal(h.ids.get('glance-forex-value').textContent,'1 EUR = '+expectedRate+'\u00a0USD');
    assert.equal(h.ids.get('glance-weather-quick').hidden,true,'unsaved form edits remain unapplied');
-   assert.equal(h.ids.get('glance-city-label').textContent,cityLabel);
+   assert.equal(h.ids.get('glance-city-label').textContent,locale==='ro'?'Bucuresti':'Bucharest');
    assert.equal(h.ids.get('glance-date').dataset.timezone,city.timezone);
    assert.equal(h.requests.length,requestCount);assert.equal(JSON.stringify(h.writes),writes);
    assert.equal(failedWrites,storageState==='visitOnly'?1:0);assert.equal(JSON.stringify(local),before);
