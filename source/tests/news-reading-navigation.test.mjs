@@ -16,7 +16,7 @@ function harness(){
  const title={tabIndex:0,focus(){focus++;},getBoundingClientRect(){return {top:100,bottom:140};},scrollIntoView(){}};
  const old={dataset:{newsStreamKey:'old'}},added={dataset:{newsStreamKey:'new'},querySelector(){return title;}};
  const root={querySelectorAll(){return state.items.length>1?[old,added]:[old];}};
- const context={language:'en',newsFilter:'all',newsPeriod:'today',newsSourceScope:'all',contextualCity:{id:'city'},newsInteractionRevision:1,newsInteractionKey:'',restartNewsEdition:false,
+ const context={language:'en',newsFilter:'all',newsPeriod:'today',newsSourceScope:'all',contextualCity:{id:'city'},contextualCountry:null,newsInteractionRevision:1,newsInteractionKey:'',restartNewsEdition:false,
   document:{visibilityState:'visible',body:{dataset:{entryView:'start'}}},innerHeight:800,
   announcement:{textContent:''},required(){return root;},getLocale(){return context.language;},tr:(key,params)=>t(context.language,key,params),
   renderDiscovery(){renders++;},
@@ -74,8 +74,10 @@ test('returning to the same News context still invalidates a request begun befor
   ['period',h=>{h.context.newsPeriod='recent';},h=>{h.context.newsPeriod='today';}],
   ['source scope',h=>{h.context.newsSourceScope='edition';},h=>{h.context.newsSourceScope='all';}],
   ['category and NF selection',h=>{h.context.newsFilter='15000000';},h=>{h.context.newsFilter='all';}],
+  ['country-only',h=>{h.context.contextualCountry='DE';},h=>{h.context.contextualCountry='RO';}],
  ]){
   const h=harness();h.context.language='it';
+  if(name==='country-only'){h.context.contextualCity=null;h.context.contextualCountry='RO';}
   const update=vm.runInNewContext('(function(){'+contextGuard+'})',h.context);
   update();const before=h.context.newsInteractionRevision,originalKey=h.context.newsInteractionKey;
   const pending=h.run(true);assert.equal(h.result().calls,1,name);
@@ -85,5 +87,15 @@ test('returning to the same News context still invalidates a request begun befor
   h.release();await pending;
   assert.deepEqual(h.result(),{renders:0,focus:0,calls:1,announcement:''},name);
   assert.equal(h.context.language,'it','navigation does not alter the chosen reading language');
+ }
+});
+
+test('a country-only change prevents focus and announcements from an earlier pending continuation',async()=>{
+ for(const nextCountry of ['DE',null]){
+  const h=harness();h.context.contextualCity=null;h.context.contextualCountry='RO';h.context.language='ro';
+  const pending=h.run(true);assert.equal(h.result().calls,1);
+  h.context.contextualCountry=nextCountry;h.release();await pending;
+  assert.deepEqual(h.result(),{renders:0,focus:0,calls:1,announcement:''});
+  assert.equal(h.context.language,'ro');
  }
 });

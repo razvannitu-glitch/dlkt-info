@@ -627,7 +627,7 @@ function renderDiscovery():void {
   const newsSelection=newsFilter==='all'?'nf':'browse';
   clearTimeout(discoveryExpiry);stopNewsObserver();stopKnowledgeObserver();
   worldExplorer?.update();
-  const interactionKey=JSON.stringify([getLocale(),newsSourceScope,newsSelection,newsFilter,newsPeriod,contextualCity?.id??null,document.body.dataset.entryView,document.body.dataset.worldExplore??null]);
+  const interactionKey=JSON.stringify([getLocale(),newsSourceScope,newsSelection,newsFilter,newsPeriod,contextualCity?.id??null,contextualCity?.countryCode??contextualCountry,document.body.dataset.entryView,document.body.dataset.worldExplore??null]);
   editorialTranslations.setLocale(getLocale());editorialTranslations.setContext(interactionKey);if(restartNewsEdition)editorialTranslations.reset();
   if(interactionKey!==newsInteractionKey||restartNewsEdition){newsInteractionKey=interactionKey;newsInteractionRevision++;}
   renderReturnBrief();
@@ -956,9 +956,9 @@ async function showNewsPage(focus:boolean):Promise<void> {
   const state=newsContinuation.view();
   if(document.visibilityState!=='visible'||document.body.dataset.entryView!=='start'||document.body.dataset.worldExplore||state.loading||state.limitReached||!focus&&(state.manualContinuation||state.page?.nextCursor===null)||!state.canContinue)return;
   const target=required<HTMLElement>('#discovery-cards'),before=new Set([...target.querySelectorAll<HTMLElement>('[data-news-stream-key]')].map(node=>node.dataset.newsStreamKey));
-  const language=getLocale(),sourceScope=newsSourceScope,filter=newsFilter,period=newsPeriod,cityId=contextualCity?.id??null,revision=newsInteractionRevision,previousCount=state.items.length;
+  const language=getLocale(),sourceScope=newsSourceScope,filter=newsFilter,period=newsPeriod,cityId=contextualCity?.id??null,countryCode=contextualCity?.countryCode??contextualCountry,revision=newsInteractionRevision,previousCount=state.items.length;
   await newsContinuation.next(true);
-  if(revision!==newsInteractionRevision||sourceScope!==newsSourceScope||period!==newsPeriod||language!==getLocale()||filter!==newsFilter||cityId!==(contextualCity?.id??null)||document.body.dataset.entryView!=='start'||document.body.dataset.worldExplore)return;
+  if(revision!==newsInteractionRevision||sourceScope!==newsSourceScope||period!==newsPeriod||language!==getLocale()||filter!==newsFilter||cityId!==(contextualCity?.id??null)||countryCode!==(contextualCity?.countryCode??contextualCountry)||document.body.dataset.entryView!=='start'||document.body.dataset.worldExplore)return;
   renderDiscovery();
   if(focus&&newsContinuation.view().items.length>previousCount){
     const added=[...target.querySelectorAll<HTMLElement>('[data-news-stream-key]')].find(node=>!before.has(node.dataset.newsStreamKey));
