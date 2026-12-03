@@ -75,7 +75,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
   for(let attempt=0;attempt<80;attempt++){
    if((await inspect(call)).locationSettled===1){
     // Observe after the actual startup promise and every synchronous country/location listener finished.
-    await evaluate(call,'new Promise(resolve=>setTimeout(resolve,0))');return;
+    assert.equal(await evaluate(call,'new Promise(resolve=>setTimeout(()=>resolve(true),0))'),true);return;
    }
    await pause(50);
   }
