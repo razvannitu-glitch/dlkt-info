@@ -54,8 +54,11 @@ function installMotionProbe(){
 }
 
 function cardMotionPageState(){
+ const picker=document.querySelector('#home-news-category'),selectedLabel=picker?.selectedOptions[0]?.textContent?.split(' · ')[0]??'';
+ const appliedLabel=document.querySelector('#home-news-selection')?.textContent?.split(' · ')[0]??'';
  const nodes=[...document.querySelectorAll('#discovery-cards > article[data-news-stream-key]:not([data-knowledge-id])')];
  return{language:document.documentElement.lang,theme:document.documentElement.dataset.readerTheme,
+   filter:picker?.value,filterApplied:!document.querySelector('#home-news-options')?.open&&selectedLabel!==''&&selectedLabel===appliedLabel,
   busy:document.querySelector('#discovery-cards')?.getAttribute('aria-busy'),selection:document.querySelector('#discovery-cards')?.dataset.newsSelection,count:nodes.length,scrollY,
   nodes:nodes.map(card=>{const box=card.getBoundingClientRect();return{key:card.dataset.newsStreamKey,state:card.dataset.readerCardMotion??null,
    top:box.top,bottom:box.bottom,width:box.width,height:box.height,connected:card.isConnected,opacity:getComputedStyle(card).opacity,transform:getComputedStyle(card).transform};})};
@@ -136,7 +139,7 @@ export async function verifyCardMotion({openIsolated,origin,fixture,evaluate,loa
     let state=null;
     for(let attempt=0;attempt<80;attempt++){
      state=await read();
-     if(state.count===20&&state.selection==='browse'&&state.busy==='false'&&state.language===language&&state.nodes.every(node=>node.state!==null))return state;
+     if(state.count===20&&state.selection==='browse'&&state.filter===explicitCategory&&state.filterApplied&&state.busy==='false'&&state.language===language&&state.nodes.every(node=>node.state!==null))return state;
      await pause(50);
     }
     throw Error('DLKT_CARD_MOTION_READER_TIMEOUT_'+JSON.stringify(state));
@@ -144,13 +147,13 @@ export async function verifyCardMotion({openIsolated,origin,fixture,evaluate,loa
    async function selectScience(language='ro'){
     let state=null;
     for(let attempt=0;attempt<80;attempt++){
-     state=await read();if(state.count===1&&state.selection==='nf'&&state.busy==='false'&&state.language===language)break;
-     if(attempt===79)throw Error('DLKT_CARD_MOTION_INITIAL_NF_TIMEOUT_'+JSON.stringify(state));await pause(50);
+     state=await read();if(state.count===20&&state.selection==='browse'&&state.filter==='all'&&state.filterApplied&&state.busy==='false'&&state.language===language)break;
+     if(attempt===79)throw Error('DLKT_CARD_MOTION_INITIAL_BROWSE_TIMEOUT_'+JSON.stringify(state));await pause(50);
     }
     await focusSelector(call,'#home-news-category');
     await evaluate(call,'(()=>{const picker=document.getElementById("home-news-category");picker.value='+JSON.stringify(explicitCategory)+';picker.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
-    // Keep the original bounded preload capture: the initial NF card is a real
-    // first entry and must remain observed when category browsing retains it.
+    // Keep the original bounded preload capture: initial all-category articles are real
+    // first entries and must remain observed when category browsing retains them.
     await focusSelector(call,'#home-news-apply');await keyboard(call,'Enter');
    }
    async function unseen(){

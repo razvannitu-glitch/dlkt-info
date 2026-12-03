@@ -3240,7 +3240,7 @@ async function run(){
     'Palette checks use actual computed card paints and visible text at 390 and 1440px. Existing body copy is measured where rendered; source-only articles are not given fabricated excerpts.',
     'One exact local-event reference serves a real synthetic PNG in the loopback fixture; other photo requests fail. Loaded and failed local-photo layouts are measured separately from live publisher image verification.',
     'Same-card update scenarios use controlled edition publication through the real page service and real refresh handler; no external publisher change is attested.',
-    'Finite NF runs at390 and1440px over20 controlled originals sharing a raw topic and publisher; it must select one story and append no editorial filler. Separate independent knowledge tests retain real foreground dwell and local history, without claiming actual reading.',
+    'All-category browsing runs at390 and1440px over20 controlled originals sharing a raw topic and publisher; it retains all20 stories without editorial filler. The separate explicit NF service still selects one story. Independent knowledge tests retain real foreground dwell and local history, without claiming actual reading.',
     'The translation phase is an isolated page importing unchanged compiled public modules with enabled:true only in its test constructor and synthetic responses. Public activation, provider access, linguistic accuracy, private storage and hosted translation availability are not claimed.',
     'Programmatic layout metrics and screenshots do not replace manual visual review.']};
   writeFileSync(join(outputDir,'report.json'),JSON.stringify(result,null,2)+'\n',{mode:0o600});
