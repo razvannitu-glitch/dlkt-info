@@ -110,6 +110,10 @@ export class SnapshotProgress {
         for (const source of candidate.sources) {
             if ((source.state !== 'verified' && source.state !== 'partial') || source.error !== null)
                 continue;
+            // An empty partial category has no observation to advance. Counts and references
+            // were validated above; retain any earlier watermark for later recovery.
+            if (source.state === 'partial' && source.count === 0 && source.verifiedAt === null)
+                continue;
             const observed = Date.parse(source.verifiedAt ?? '');
             if (!Number.isFinite(observed) || observed > now + SKEW)
                 return 'invalid';

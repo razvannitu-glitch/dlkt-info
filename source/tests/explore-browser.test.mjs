@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setupExplore} from '../.build/src/explore/browser.js';
+import {SnapshotProgress} from '../public/saved-updates.js';
+import {NEWS_CATEGORY_SOURCES} from '../.build/src/iceo/news-sources.js';
 import {t as translate} from '../.build/src/i18n/locale.js';
 
 // This event/DOM fixture exercises the actual controller and deferred responses.
@@ -25,6 +27,7 @@ class ElementFixture extends EventTarget {
  getBoundingClientRect(){return{top:0,bottom:100,width:300,height:100};}
 }
 const cities={
+ bucharest:{id:'683506',name:'Bucharest',countryCode:'RO',country:'Romania',region:'București',lat:44.43,lon:26.1,timezone:'Europe/Bucharest'},
  tokyo:{id:'1850147',name:'Tokyo',countryCode:'JP',country:'Japan',region:'Tokyo',lat:35.68,lon:139.69,timezone:'Asia/Tokyo'},
  paris:{id:'2988507',name:'Paris',countryCode:'FR',country:'France',region:'Île-de-France',lat:48.85,lon:2.35,timezone:'Europe/Paris'},
 };
@@ -47,7 +50,7 @@ function harness(t,url='https://www.dlkt.info/?explore=1',{snapshot=null}={}){
  for(const type of ['dlkt:city-selected','dlkt:reader-selected','dlkt:daily-selected'])doc.addEventListener(type,event=>events.push({type,detail:event.detail}));
  const fetch=(target,options)=>{
   const parsed=new URL(target,win.location);assert.equal(parsed.origin,win.location.origin,'only local public lookup endpoints are used');assert.equal(parsed.pathname,'/api/places');assert.equal(options.credentials,'omit');
-  if(parsed.searchParams.get('countries')==='1')return Promise.resolve(response({countries:[{code:'FR',name:'France'},{code:'JP',name:'Japan'}]}));
+  if(parsed.searchParams.get('countries')==='1')return Promise.resolve(response({countries:[{code:'FR',name:'France'},{code:'JP',name:'Japan'},{code:'RO',name:'Romania'}]}));
   return new Promise(resolve=>requests.push({url:parsed,signal:options.signal,resolve:data=>resolve(response(data))}));
  };
  for(const[key,value]of Object.entries({document:doc,window:win,history,HTMLElement:ElementFixture,innerHeight:800,fetch,
@@ -164,4 +167,34 @@ test('shared Explore URLs retain the chosen language and exclude unrelated priva
  h.click('world-copy');await tick();assert.equal(copied.length,1);const url=new URL(copied[0]);
  assert.equal(url.searchParams.get('lang'),'ro');assert.equal(url.searchParams.get('country'),'JP');assert.equal(url.searchParams.get('category'),'culture');
  assert.equal(url.searchParams.has('private'),false);assert.equal(url.hash,'');assert.deepEqual(h.writes,[]);
+});
+
+test('an admitted snapshot with the observed empty housing category keeps worldwide country and city Explore readable',async t=>{
+ // Reduced controlled records reproduce the public 2026-12-03 failure metadata.
+ // The actual controller consumes the same SnapshotProgress admission as the reader.
+ const generatedAt='2026-12-03T21:54:51.653Z',checkedAt='2026-12-03T21:54:33.177Z',now=Date.parse(generatedAt)+60000;
+ t.mock.method(Date,'now',()=>now);
+ const definitions=['news-culture','news-housing'].map(id=>NEWS_CATEGORY_SOURCES.find(source=>source.id===id));
+ assert.ok(definitions.every(Boolean));
+ const [culture,housing]=definitions;
+ const health=(definition,count)=>({id:definition.id,label:definition.label,publisher:definition.publisher,topic:definition.topic,state:'partial',checkedAt,verifiedAt:count?checkedAt:null,count,rejected:0,error:null,retryAt:null,scope:definition.scope,termsUrl:definition.termsUrl,windowed:true});
+ const titles=['Bucharest opens a new public museum in Romania','Romania announces a national scholarship programme for young artists','Tokyo launches a new festival of contemporary theatre in Japan'];
+ const cards=Object.freeze(titles.map((title,index)=>Object.freeze({id:(index+1).toString(16).repeat(24),identity:'explore-empty-category-fixture:'+index,title,kind:'publication',topic:'culture',publisher:'BBC',sourceUrl:'https://www.bbc.com/news/articles/explore-empty-category-fixture-'+index,sourceIds:Object.freeze(['news-culture']),date:'2026-12-03T21:00:00.000Z',dateLabel:'Published',observedAt:checkedAt,contentHash:(index+1).toString(16).repeat(64),boundary:'Controlled publication fixture.',deadline:null,version:null,attribution:'BBC',sourceState:'verified'})));
+ const candidate={version:'iceo-primary-mesh-1',product:'dlkt-info',productVersion:'0.9.46',mode:'current-source-records',generatedAt,state:'partial',cards,sources:[health(culture,3),health(housing,0)],conflictCount:0,duplicateCount:0,deltaAvailable:false,scheduledDelivery:false,accountPersistence:false,coverage:['culture']};
+ const before=JSON.stringify(candidate),admission=new SnapshotProgress().accept(candidate,now);
+ assert.equal(admission,'accepted');
+ const h=harness(t,'https://www.dlkt.info/?explore=1&lang=ro',{snapshot:admission==='accepted'?candidate:null});await tick();
+ const ids=()=>h.renderings.at(-1).map(item=>item.id).sort(),all=cards.map(card=>card.id).sort(),romanian=cards.slice(0,2).map(card=>card.id).sort();
+ assert.equal(h.ids.get('world-empty').hidden,true);assert.deepEqual(ids(),all);
+ assert.ok(h.renderings.at(-1).every(item=>item.scope==='world'));
+ h.ids.get('world-country').value='RO';h.ids.get('world-country').dispatchEvent(new Event('change'));await tick();
+ assert.equal(h.win.location.searchParams.get('country'),'RO');assert.equal(h.ids.get('world-empty').hidden,true);assert.deepEqual(ids(),romanian);
+ assert.ok(h.renderings.at(-1).every(item=>item.scope==='country'));
+ h.click(cities.bucharest.id);await h.resolveCity(cities.bucharest);
+ assert.equal(h.win.location.searchParams.get('city'),cities.bucharest.id);assert.equal(h.ids.get('world-empty').hidden,true);assert.deepEqual(ids(),romanian);
+ assert.equal(h.renderings.at(-1).find(item=>item.id===cards[0].id).scope,'city');
+ assert.equal(h.renderings.at(-1).find(item=>item.id===cards[1].id).scope,'country');
+ h.click('world-everywhere');assert.deepEqual(ids(),all);
+ assert.equal(candidate.state,'partial');assert.equal(candidate.sources[1].verifiedAt,null);assert.equal(candidate.sources[1].count,0);
+ assert.equal(JSON.stringify(candidate),before);assert.deepEqual(h.writes,[]);assert.deepEqual(h.events,[]);
 });

@@ -159,3 +159,35 @@ test('reconciled duplicates use their freshest contributing source without requi
  const partialResult=selectSavedUpdates([before],partial,now,true);assert.equal(partialResult.materialCount,1);assert.equal(partialResult.state,'partial');
  const unsupported=snapshot([{...current,observedAt:new Date(now+1).toISOString()}],[source,other]);assert.equal(new SnapshotProgress().accept(unsupported,now),'invalid');
 });
+
+test('an empty partial category does not block independently verified records or invent an observation',()=>{
+ const empty={...source,id:'news-housing',label:'Housing news',topic:'housing',state:'partial',count:0,verifiedAt:null};
+ const value={...snapshot([card],[source,empty]),mode:'current-source-records',state:'partial'},before=JSON.stringify(value);
+ assert.equal(new SnapshotProgress().accept(value,now),'accepted');
+ assert.equal(value.state,'partial');assert.equal(empty.verifiedAt,null);assert.equal(empty.count,0);
+ assert.equal(JSON.stringify(value),before,'acceptance does not rewrite source evidence');
+ assert.equal(selectSavedUpdates([saved()],value,now,true).checkedCount,1);
+});
+test('the empty-category exception does not admit missing or invalid verification for a source with records',()=>{
+ for(const patch of [{state:'partial',verifiedAt:null},{verifiedAt:null},{state:'partial',verifiedAt:'invalid'},{state:'partial',verifiedAt:new Date(now+300001).toISOString()}]){
+  assert.equal(new SnapshotProgress().accept({...snapshot([card],[{...source,...patch}]),state:'partial'},now),'invalid',JSON.stringify(patch));
+ }
+ for(const patch of [{state:'verified',verifiedAt:null},{state:'partial',verifiedAt:'invalid'},{state:'partial',verifiedAt:new Date(now+300001).toISOString()}]){
+  const empty={...source,id:'news-housing',topic:'housing',count:0,...patch};
+  assert.equal(new SnapshotProgress().accept({...snapshot([card],[source,empty]),state:'partial'},now),'invalid',JSON.stringify(patch));
+ }
+ const incoherent={...source,id:'news-housing',topic:'housing',count:1,state:'partial',verifiedAt:null};
+ assert.equal(new SnapshotProgress().accept({...snapshot([card],[source,incoherent]),state:'partial'},now),'invalid','an empty-source claim must match its actual references');
+});
+test('source and record watermarks survive an empty partial category and reject regressed recovery',()=>{
+ const progress=new SnapshotProgress();assert.equal(progress.accept(snapshot(),now),'accepted');
+ const later=new Date(now+1000).toISOString();
+ const empty={...snapshot([],[{...source,state:'partial',count:0,verifiedAt:null,checkedAt:later}]),state:'partial',generatedAt:later};
+ assert.equal(progress.accept(empty,now+1000),'accepted');
+ const old=new Date(now-1000).toISOString(),fresh=new Date(now+2000).toISOString();
+ const recovered=(observedAt,verifiedAt)=>({...snapshot([{...card,observedAt}],[{...source,verifiedAt,checkedAt:fresh}]),generatedAt:fresh});
+ const sourceOnly={...snapshot([],[{...source,count:0,verifiedAt:old,checkedAt:fresh}]),generatedAt:fresh};
+ assert.equal(progress.accept(sourceOnly,now+2000),'regressed','a source watermark is retained while the category is empty even without any record observations');
+ assert.equal(progress.accept(recovered(old,fresh),now+2000),'regressed','a record watermark is retained while the category is empty');
+ assert.equal(progress.accept(recovered(fresh,fresh),now+2000),'accepted');
+});
