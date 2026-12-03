@@ -97,7 +97,7 @@ function browserProbe() {
     innerWidth,
     cards:cards.length,
     sourceLinks:sourceLinks.length,
-    locale:document.documentElement.lang,selection:root?.dataset.newsSelection,filter:get('home-news-category')?.value,
+    locale:document.documentElement?.lang??null,selection:root?.dataset.newsSelection,filter:get('home-news-category')?.value,
     sourceScope:root?.dataset.sourceScope,period:get('home-news-period')?.value,scroll:scrollY,
     more:Boolean(more),restart:Boolean(document.querySelector('[data-news-restart]')),
     owned:document.querySelectorAll('#discovery-cards article[data-knowledge-id],#home-local-extras>article[data-knowledge-id]').length,
