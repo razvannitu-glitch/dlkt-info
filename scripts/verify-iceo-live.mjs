@@ -1,3 +1,7 @@
+import {createHash} from 'node:crypto';
+import {cardContent} from '../source/public/card-validation.js';
+import {validNewsGlobalCard} from '../source/public/news-page-contracts.js';
+import {editorialPlainText} from '../source/public/editorial-translation-contracts.js';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
@@ -110,11 +114,93 @@ export async function collectLiveIceo(fetcher = fetch) {
     headers, body: Buffer.concat(chunks).toString('utf8')};
 }
 
+
+const GLOBAL_VOICES_LICENSE = 'https://creativecommons.org/licenses/by/3.0/';
+const GLOBAL_VOICES_SOURCE_IDS = new Set(['gv-world', 'gv-culture']);
+const TITLE_OBSERVATION_MAX_BYTES = 16_384;
+const TITLE_OBSERVATION_SCOPE = 'Observation only; no grant, transmission approval or publication authority.';
+const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+/** A strict subset of the existing global-card/archive boundary; never an authorization. */
+function globalVoicesTitleCandidate(card, now) {
+  try {
+    if (!validNewsGlobalCard(card, now) || card.sourceState !== 'verified'
+      || card.publisher !== 'Global Voices' || card.sourceIds.length > 2
+      || !card.sourceIds.every(id => GLOBAL_VOICES_SOURCE_IDS.has(id))
+      || card.identity !== card.sourceUrl || card.deadline !== null || card.version !== null
+      || card.licenseUrl !== GLOBAL_VOICES_LICENSE || !editorialPlainText(card.byline, 600)
+      || !editorialPlainText(card.attribution, 4000) || !editorialPlainText(card.title, 4000)
+      || Date.parse(card.observedAt) > now
+      || Buffer.byteLength(JSON.stringify(card), 'utf8') > 32_768
+      || digest(card.identity).slice(0, 24) !== card.id
+      || digest(cardContent(card)) !== card.contentHash) return null;
+    const url = new URL(card.sourceUrl);
+    if (url.origin !== 'https://globalvoices.org' || url.href !== card.sourceUrl
+      || url.username || url.password || url.port || url.search || url.hash
+      || !url.pathname.startsWith('/20')) return null;
+    const candidate = Object.freeze({
+      reference: Object.freeze({
+        kind: 'global', cardId: card.id, identity: card.identity,
+        revision: card.contentHash, contentHash: card.contentHash,
+        sourceUrl: card.sourceUrl, cityId: null,
+      }),
+      title: card.title, titleCodepoints: [...card.title].length,
+      publisher: card.publisher, byline: card.byline, licenseUrl: card.licenseUrl,
+      attribution: card.attribution, sourceIds: Object.freeze([...card.sourceIds]),
+      sourceState: card.sourceState, publishedAt: card.date, observedAt: card.observedAt,
+      sourceLanguageHint: 'en',
+      sourceLanguageBasis: 'Reviewed English Global Voices feed; no item-language detection.',
+      proposedTargetLanguage: 'ro', proposedFields: Object.freeze(['title']),
+    });
+    return Buffer.byteLength(JSON.stringify(candidate), 'utf8') <= TITLE_OBSERVATION_MAX_BYTES
+      ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Pure observation from the already collected sample. No additional read, source
+ * acquisition, translation, grant or publication. Invalid/absent candidates do
+ * not change the independent freshness assessment or its exit status.
+ */
+export function observeGlobalVoicesTitle(sample, now = Date.now()) {
+  const result = (reason, candidate = null) => Object.freeze({
+    version: 'dlkt-global-voices-title-observation-1',
+    scope: TITLE_OBSERVATION_SCOPE, reason, candidate,
+  });
+  if (!object(sample) || !Number.isFinite(now) || typeof sample.body !== 'string'
+    || Buffer.byteLength(sample.body, 'utf8') > MAX_BYTES) return result('INVALID_SAMPLE');
+  try {
+    if (assessLiveIceo(sample, now).status !== 'ICEO_LIVE_HEALTHY')
+      return result('SNAPSHOT_NOT_HEALTHY');
+    const snapshot = JSON.parse(sample.body), candidates = [], seen = new Set(), repeated = new Set();
+    for (const card of snapshot.cards) {
+      const candidate = globalVoicesTitleCandidate(card, now);
+      if (candidate === null) continue;
+      const id = candidate.reference.cardId;
+      if (seen.has(id)) repeated.add(id);
+      seen.add(id); candidates.push(candidate);
+    }
+    // A repeated identity is not silently resolved to an arbitrary revision.
+    const unique = candidates.filter(candidate => !repeated.has(candidate.reference.cardId));
+    unique.sort((left, right) => Date.parse(right.publishedAt) - Date.parse(left.publishedAt)
+      || (left.reference.cardId < right.reference.cardId ? -1
+        : left.reference.cardId > right.reference.cardId ? 1 : 0));
+    return unique.length === 0 ? result('NO_CURRENT_VALID_GLOBAL_VOICES_TITLE')
+      : result('CANDIDATE_OBSERVED', unique[0]);
+  } catch {
+    return result('INVALID_SAMPLE');
+  }
+}
+
 const invoked = process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
 if (invoked) {
   try {
-    const report = assessLiveIceo(await collectLiveIceo());
+    const sample = await collectLiveIceo(), now = Date.now();
+    const report = assessLiveIceo(sample, now);
     console.log('DLKT_ICEO_LIVE_READ_ONLY ' + JSON.stringify(report));
+    console.log('DLKT_ICEO_GLOBAL_VOICES_TITLE_OBSERVATION ' + JSON.stringify(observeGlobalVoicesTitle(sample, now)));
     if (report.failures.length > 0) process.exitCode = 1;
   } catch (error) {
     const code = error instanceof Error
