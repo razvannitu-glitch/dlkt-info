@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createEditorialTranslationService} from '../.build/src/iceo/editorial-translation-service.js';
+import {createEditorialTranslationService,reportEditorialTranslationFailure} from '../.build/src/iceo/editorial-translation-service.js';
+import {EditorialTranslationError} from '../.build/src/iceo/editorial-translation-contracts.js';
 import {editorialTranslationFieldHash} from '../.build/src/iceo/editorial-translation.js';
 import {NOW,iso,sha,fixture,original,grant,providerReply,deferred,until} from './fixtures/editorial-translation.mjs';
 
-const service=(item,provider,patch={})=>createEditorialTranslationService(item.env,{corpus:item.corpus,storage:item.storage,now:item.clock,provider,...patch});
+const service=(item,provider,patch={})=>createEditorialTranslationService(item.env,{corpus:item.corpus,storage:item.storage,now:item.clock,provider,observeFailure:()=>{},...patch});
 const callsProvider=()=>{const calls=[];return {calls,async translate(request,signal){calls.push({request,signal});return providerReply(request);}};};
 
 test('disabled and incomplete configuration touches no resolver, storage or provider',()=>{
@@ -153,17 +154,18 @@ test('client cancellation rejects immediately and ignored abort cannot publish o
 });
 
 test('an ambiguous committed cache write is unavailable first and can be verified on a later read without another provider attempt',async()=>{
- const item=await fixture(),provider=callsProvider();let uncertain=true;
+ const item=await fixture(),provider=callsProvider(),failures=[];let uncertain=true;
  const storage={read:(...args)=>item.storage.read(...args),create:(...args)=>item.storage.create(...args),
   async compareAndSwap(path,body,etag){
    const result=await item.storage.compareAndSwap(path,body,etag);
    if(uncertain&&path.includes('/bucket-')&&JSON.parse(body).entries.some(entry=>entry.state==='complete')){
-    uncertain=false;throw Error('Connection lost after cache commit');
+    uncertain=false;throw Error('private_api_key=fixture-secret https://private.example/source original text after cache commit');
    }
    return result;
   }};
- const reader=service(item,provider,{storage});
+ const reader=service(item,provider,{storage,observeFailure:failure=>failures.push(failure)});
  await assert.rejects(reader.read(item.query),{code:'TRANSLATION_STORAGE_UNAVAILABLE'});
+ assert.deepEqual(failures,[{phase:'service-complete',code:'TRANSLATION_STORAGE_UNAVAILABLE',providerInvoked:true}]);
  assert.equal(provider.calls.length,1);
  assert.equal((await reader.read(item.query)).status,'translated');assert.equal(provider.calls.length,1);
  assert.equal((await item.budget()).charges.length,1);
@@ -183,10 +185,51 @@ test('membership lost or grant expired while provider work runs cannot publish e
 
 test('overall service deadline rejects a provider ignoring cancellation without requiring caller abort',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});
- const item=await fixture(),hold=deferred();let signal,calls=0;
+ const item=await fixture(),hold=deferred(),failures=[];let signal,calls=0;
  const provider={async translate(request,received){signal=received;calls++;await hold.promise;return providerReply(request);}};
- const pending=service(item,provider).read(item.query),rejection=assert.rejects(pending,{code:'TRANSLATION_TIMEOUT'});
+ const pending=service(item,provider,{observeFailure:failure=>failures.push(failure)}).read(item.query),rejection=assert.rejects(pending,{code:'TRANSLATION_TIMEOUT'});
  await until(()=>calls===1);t.mock.timers.tick(40000);await rejection;assert.equal(signal.aborted,true);
+ assert.deepEqual(failures,[{phase:'service-provider',code:'TRANSLATION_TIMEOUT',providerInvoked:true}]);
  hold.resolve();await until(()=>item.storage.list().some(value=>value.pathname.includes('/bucket-')&&JSON.parse(value.body).entries[0].state==='failed'));
- assert.equal((await item.budget()).charges.length,1);assert.equal(calls,1);
+ assert.equal((await item.budget()).charges.length,1);assert.equal(calls,1);assert.equal(failures.length,1,'late cleanup does not emit a second service failure');
+});
+
+test('pre-provider failures distinguish registry source lookup and grant selection without serializing exception details',async()=>{
+ const secret='private_api_key=fixture-secret https://private.example/source original text';let serialized=0;
+ const raw=()=>Object.assign(Error(secret),{headers:{authorization:secret},cause:{body:secret},toJSON(){serialized++;throw Error('RAW_ERROR_SERIALIZED');}});
+ for(const kind of ['registry','source','grant']){
+  const item=await fixture(kind==='grant'?{registryPatch:{grants:[]}}:{}),provider=callsProvider(),failures=[];
+  const patch={observeFailure:failure=>failures.push(failure)};
+  if(kind==='registry')patch.storage={read:async()=>{throw raw();},create:(...args)=>item.storage.create(...args),compareAndSwap:(...args)=>item.storage.compareAndSwap(...args)};
+  if(kind==='source')patch.corpus={lookup:async()=>{throw raw();}};
+  const expected=kind==='source'?'TRANSLATION_SOURCE_UNAVAILABLE':'TRANSLATION_RIGHTS_UNAVAILABLE';
+  await assert.rejects(service(item,provider,patch).read(item.query),{code:expected});
+  assert.deepEqual(failures,[{phase:kind==='registry'?'service-registry-read':kind==='source'?'service-source-lookup':'service-grant-selection',code:expected,providerInvoked:false}]);
+  assert.equal(provider.calls.length,0);assert.equal(JSON.stringify(failures).includes(secret),false);
+ }
+ assert.equal(serialized,0);
+});
+test('a provider failure is logged before blocked cleanup and retains invocation truth without raw exceptions',async()=>{
+ const item=await fixture(),hold=deferred(),failures=[];let calls=0,serialized=0;
+ const error=new EditorialTranslationError('TRANSLATION_PROVIDER_UNAVAILABLE');
+ error.message='private_api_key=fixture-secret https://private.example/provider original text';
+ error.toJSON=()=>{serialized++;throw Error('RAW_ERROR_SERIALIZED');};
+ const storage={read:(...args)=>item.storage.read(...args),create:(...args)=>item.storage.create(...args),async compareAndSwap(path,body,etag){
+  if(path.includes('/bucket-')&&JSON.parse(body).entries.some(entry=>entry.state==='failed'))await hold.promise;
+  return item.storage.compareAndSwap(path,body,etag);
+ }};
+ const provider={async translate(){calls++;throw error;}};
+ const pending=service(item,provider,{storage,observeFailure:failure=>failures.push(failure)}).read(item.query);
+ const rejection=assert.rejects(pending,{code:'TRANSLATION_PROVIDER_UNAVAILABLE'});
+ try{await until(()=>failures.length===1);assert.deepEqual(failures,[{phase:'service-provider',code:'TRANSLATION_PROVIDER_UNAVAILABLE',providerInvoked:true}]);assert.equal(calls,1);}
+ finally{hold.resolve();}
+ await rejection;assert.equal(failures.length,1);assert.equal(serialized,0);assert.equal((await item.budget()).charges.length,1);
+});
+test('the diagnostic boundary accepts only fixed phase code and boolean values and cannot change service errors',async()=>{
+ const failures=[],secret={toJSON(){throw Error('SECRET_MUST_NOT_SERIALIZE');},toString(){throw Error('SECRET_MUST_NOT_COERCE');}};
+ reportEditorialTranslationFailure(secret,secret,failure=>failures.push(failure),secret);
+ assert.deepEqual(failures,[{phase:'unknown',code:'TRANSLATION_STORAGE_UNAVAILABLE'}]);
+ const item=await fixture({registryPatch:{grants:[]}}),provider=callsProvider();
+ await assert.rejects(service(item,provider,{observeFailure(){throw Error('sink unavailable');}}).read(item.query),{code:'TRANSLATION_RIGHTS_UNAVAILABLE'});
+ assert.equal(provider.calls.length,0);
 });
