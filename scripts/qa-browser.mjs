@@ -2670,11 +2670,20 @@ async function verifyWalletSavedNavigation(call,origin,fixture,personal,savedLin
  const memoryExpression='(async function(){const {DeviceMemory}=await import("/device-memory.js");const m=new DeviceMemory();return {device:await m.read(),daily:await m.readDaily(),checkpoint:await m.readCheckpoint()};})()';
  const readMemory=target=>evaluate(target,memoryExpression);
  const click=async(target,selector)=>{await focusSelector(target,selector);await keyboard(target,'Enter');};
- const waitSaved=async(target,id=null)=>{
+ const waitSaved=async(target,id=null,{headingFocus=true,total=null}={})=>{
   for(let attempt=0;attempt<60;attempt++){
-   const state=await evaluate(target,'(function(){const button=document.querySelector("[data-view=saved]"),root=document.getElementById("topic-workspace");return {view:document.body.dataset.entryView,visible:Boolean(root&&!root.hidden),saved:button?.getAttribute("aria-pressed"),heading:document.getElementById("result-heading")?.textContent,active:document.activeElement?.id,ids:[...document.querySelectorAll("#cards [data-card-id],#cards [data-related-card-id]")].map(n=>n.dataset.cardId??n.dataset.relatedCardId)};})()');
-   if(state.view==='topics'&&state.visible&&state.saved==='true'&&state.heading==='Saved in this browser'&&state.active==='result-heading'&&(id===null||state.ids.includes(id)))return state;
-   if(attempt===59)throw Error('DLKT_SAVED_VIEW_TIMEOUT_'+JSON.stringify(state));await pause(100);
+   const state=await evaluate(target,'(function(){const button=document.querySelector("[data-view=saved]"),root=document.getElementById("topic-workspace");return {view:document.body.dataset.entryView,visible:Boolean(root&&!root.hidden),saved:button?.getAttribute("aria-pressed"),heading:document.getElementById("result-heading")?.textContent,active:document.activeElement?.id,budget:document.getElementById("budget")?.value,count:document.getElementById("result-count")?.textContent??"",moreVisible:Boolean(document.getElementById("show-all")&&!document.getElementById("show-all").hidden&&document.getElementById("show-all").getClientRects().length),ids:[...document.querySelectorAll("#cards [data-card-id],#cards [data-related-card-id]")].map(n=>n.dataset.cardId??n.dataset.relatedCardId)};})()');
+   if(state.view==='topics'&&state.visible&&state.saved==='true'&&state.heading==='Saved in this browser'&&(!headingFocus||state.active==='result-heading')&&(total===null||Number(state.count.split(' / ')[1])===total)&&(id===null||state.ids.includes(id)))return state;
+   if(attempt===59){
+    const diagnostic={expectedId:id,expectedTotal:total,headingFocus,state};
+    try{
+     diagnostic.document=await evaluate(target,'({timeOrigin:performance.timeOrigin,href:location.href,ready:document.readyState,navigation:performance.getEntriesByType("navigation")[0]?.type??null})');
+     const memory=await readMemory(target);
+     diagnostic.memory={cards:memory.device.cards.map(entry=>({id:entry.id,sourceUrl:entry.card.sourceUrl,kind:entry.card.kind,date:entry.card.date,deadline:entry.card.deadline,savedAt:entry.savedAt})),focus:memory.device.focus,hasDaily:Boolean(memory.daily),hasCheckpoint:Boolean(memory.checkpoint)};
+    }catch(error){diagnostic.captureError=String(error?.message??error);}
+    throw Error('DLKT_SAVED_VIEW_TIMEOUT_'+JSON.stringify(diagnostic));
+   }
+   await pause(100);
   }
  };
  const publicSnapshot=await fixture.response(new URL(origin+'/api/iceo'));
@@ -2687,15 +2696,44 @@ async function verifyWalletSavedNavigation(call,origin,fixture,personal,savedLin
  assert.ok(before.device.cards.some(card=>card.id===savedLink.id));
  assert.ok(before.device.cards.some(card=>card.id===other.id));
  assert.ok(before.device.focus&&before.daily&&before.checkpoint,'nonempty focus, DailyState and comparison controls are present');
+ // The saved collection is paginated by the current UI budget. A remembered
+ // budget of one must not be mistaken for loss of the next retained original.
+ const projection=await evaluate(call,'(async function(cards){const {savedReadingCards}=await import("/reader.js");return savedReadingCards(cards,Date.now()).map(view=>[view.card.id,...view.related.map(card=>card.id)]);})('+JSON.stringify(before.device.cards.map(entry=>entry.card))+')');
+ const storedIds=before.device.cards.map(entry=>entry.id).sort(),groupCount=projection.length,pagination=[];
+ assert.deepEqual(projection.flat().sort(),storedIds,'the current grouping preserves every stored original exactly once');
+ assert.ok(groupCount>=2,'the saved target and distinct control occupy separate reading groups');
+ async function ensureSavedOriginal(target,phase){
+  const first=await waitSaved(target,null,{total:groupCount});
+  assert.deepEqual(await readMemory(target),before,'navigation and restored pagination preserve every browser record');
+  const limit=Number(first.budget),shown=Number(first.count.split(' / ')[0]);
+  assert.ok(Number.isSafeInteger(limit)&&limit>0);
+  assert.equal(shown,Math.min(limit,groupCount),'Saved displays its actual positive card budget');
+  assert.equal(first.moreVisible,shown<groupCount,'additional groups remain reachable through the real Show all control');
+  let visible=first;
+  if(first.moreVisible){
+   await click(target,'#show-all');
+   // Heading focus is an entry/reload contract, checked above. This second
+   // wait follows the pagination button and checks the resulting collection.
+   visible=await waitSaved(target,savedLink.id,{headingFocus:false,total:groupCount});
+  }
+  assert.deepEqual([...visible.ids].sort(),storedIds,'all retained originals are accessible after Show all');
+  assert.equal(visible.count,groupCount+' / '+groupCount);
+  assert.equal(visible.moreVisible,false);
+  const original=await evaluate(target,'document.querySelector('+JSON.stringify('#cards [data-card-id="'+savedLink.id+'"] a.source-link')+')?.href??null');
+  assert.equal(original,savedLink.sourceUrl,'the original exact source remains accessible after restored pagination');
+  assert.deepEqual(await readMemory(target),before,'Show all changes only the display, not stored copies or remembered focus');
+  pagination.push({phase,budget:limit,countBefore:first.count,expanded:first.moreVisible,countAfter:visible.count,headingFocusedOnEntry:first.active==='result-heading'});
+ }
+
  const walletLink=await evaluate(call,'(function(){const a=document.getElementById("wallet-saved");return {href:a?.getAttribute("href"),visible:Boolean(a&&a.getClientRects().length),target:a?.target};})()');
  assert.deepEqual(walletLink,{href:savedLink.href,visible:true,target:''},'the same Saved destination remains accessible in signed-out Wallet');
- await click(call,'#wallet-saved');await loaded(call);await waitSaved(call,savedLink.id);
+ await click(call,'#wallet-saved');await loaded(call);await ensureSavedOriginal(call,'wallet-entry');
  assert.equal(await evaluate(call,'location.pathname+location.hash'),savedLink.href,'the real Wallet link opens the Saved entry fragment');
- assert.equal(await evaluate(call,'document.activeElement?.id'),'result-heading','existing Saved behavior focuses its heading');
+ assert.equal(pagination[0].headingFocusedOnEntry,true,'existing Saved behavior focuses its heading before pagination');
  assert.deepEqual(await readMemory(call),before,'opening Saved preserves all browser records');
  const originalUrl=await evaluate(call,'document.querySelector('+JSON.stringify('#cards [data-card-id="'+savedLink.id+'"] a.source-link')+')?.href??null');
  assert.equal(originalUrl,savedLink.sourceUrl,'the saved original retains its exact source link');
- await call('Page.reload',{ignoreCache:true});await loaded(call);await waitSaved(call,savedLink.id);
+ await reloadDocument(call);await ensureSavedOriginal(call,'direct-reload');
  assert.deepEqual(await readMemory(call),before,'direct fragment reload is read-only and survives remembered focus restoration');
  await emitVisualPreview(call,'wallet-saved',390);
  const screenshot='dlkt-wallet-saved-390.png';
@@ -2708,7 +2746,7 @@ async function verifyWalletSavedNavigation(call,origin,fixture,personal,savedLin
  }
  const expected={...before,device:{...before.device,cards:before.device.cards.filter(card=>card.id!==savedLink.id)}};
  assert.deepEqual(after,expected,'explicit removal changes only the chosen public original');
- await call('Page.reload',{ignoreCache:true});await loaded(call);await waitSaved(call,other.id);
+ await reloadDocument(call);await waitSaved(call,other.id);
  assert.deepEqual(await readMemory(call),expected,'the removal persists after reload and leaves all other originals intact');
  const empty=await openIsolated();
  try{
@@ -2720,7 +2758,7 @@ async function verifyWalletSavedNavigation(call,origin,fixture,personal,savedLin
   assert.deepEqual(await readMemory(empty.call),initial,'hashchange into an empty collection does not write memory');
   assert.equal(await evaluate(empty.call,'document.activeElement?.id'),'result-heading');
   assert.equal(await evaluate(empty.call,'document.getElementById("empty").hidden'),false,'the existing empty state is visible');
-  await empty.call('Page.reload',{ignoreCache:true});await loaded(empty.call);await waitSaved(empty.call);
+  await reloadDocument(empty.call);await waitSaved(empty.call);
   assert.deepEqual(await readMemory(empty.call),initial,'an empty direct entry stays read-only');
   await empty.call('Page.navigate',{url:origin+'/#briefing-topic=science'});await pause(100);
   assert.equal(await evaluate(empty.call,'document.body.dataset.entryView'),'daily','shared-topic entry retains its existing view');
@@ -2731,7 +2769,7 @@ async function verifyWalletSavedNavigation(call,origin,fixture,personal,savedLin
  }finally{await empty.close();await call('Page.bringToFront');}
  assert.equal(personal.writes.length,writesBefore,'collection navigation never writes a private account profile');
  return {status:'WALLET_SAVED_NAVIGATION_PASS',confirmedLink:savedLink.href,actualWalletLink:true,originalSourceRetained:true,
-  directEntryAndReload:true,hashchange:true,strictFragment:true,emptyCollection:true,removeOnlyChosenOriginal:true,
+  directEntryAndReload:true,hashchange:true,strictFragment:true,emptyCollection:true,removeOnlyChosenOriginal:true,pagination,
   otherRecordsUnchanged:true,sharedTopicAndOrganizationPreserved:true,screenshot,
   scope:'Actual compiled reader and IndexedDB in Chromium after the private fixture is deactivated. Other public records and nonempty comparison/focus are controlled test setup; no live account or source check.'};
 }
