@@ -3,6 +3,8 @@ import {spawn} from 'node:child_process';
 import {existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {EDITORIAL_TRANSLATION_ROUTE,editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
 
 const ORIGIN = 'https://www.dlkt.info';
 const HOST = '127.0.0.1';
@@ -587,6 +589,86 @@ async function inspectPublicCountryContext(){
   scope:'Anonymous delivered country-only news contexts, retaining original NF identity. No synthetic city, precise IP accuracy or worldwide local source coverage is claimed.'};
 }
 
+
+/** Block automatic translations before network delivery; this QA never exercises the provider. */
+export async function installReadOnlyTranslationBoundary(ws,cdp,origin=ORIGIN){
+  const route=new URL(EDITORIAL_TRANSLATION_ROUTE,origin);
+  const mutations=[],blockedNetworkIds=new Map(),pending=new Set();
+  let blockedTranslationRequests=0,translationBlockingErrors=0;
+  const classify=request=>{
+    let url;try{url=new URL(request?.url);}catch{return{mutation:false,translation:false};}
+    const sameOrigin=url.origin===route.origin;
+    return{
+      mutation:sameOrigin&&url.pathname.startsWith('/api/')&&['POST','PUT','PATCH','DELETE'].includes(request.method),
+      translation:sameOrigin&&url.pathname===route.pathname&&request.method==='POST',
+    };
+  };
+  const respond=async params=>{
+    if(typeof params?.requestId!=='string'){translationBlockingErrors++;return;}
+    if(!classify(params.request).translation){
+      await cdp('Fetch.continueRequest',{requestId:params.requestId});return;
+    }
+    try{
+      if(params.responseStatusCode!==undefined||params.responseErrorReason!==undefined)
+        throw Error('LIVE_TRANSLATION_INTERCEPTED_TOO_LATE');
+      await cdp('Fetch.fulfillRequest',{
+        requestId:params.requestId,responseCode:503,
+        responseHeaders:[
+          {name:'Content-Type',value:'application/json; charset=utf-8'},
+          {name:'Cache-Control',value:'private, no-store'},
+          {name:'X-Content-Type-Options',value:'nosniff'},
+        ],
+        body:Buffer.from(JSON.stringify(editorialTranslationFailure('TRANSLATION_DISABLED'))).toString('base64'),
+      });
+      blockedTranslationRequests++;
+      if(typeof params.networkId==='string'&&params.networkId.length>0)blockedNetworkIds.set(params.networkId,(blockedNetworkIds.get(params.networkId)??0)+1);
+    }catch{
+      translationBlockingErrors++;
+      // A failed fulfilment must never resume a potentially chargeable request.
+      try{await cdp('Fetch.failRequest',{requestId:params.requestId,errorReason:'BlockedByClient'});}catch{}
+    }
+  };
+  const listener=event=>{
+    let data;try{data=JSON.parse(String(event.data));}catch{return;}
+    if(data.method==='Network.requestWillBeSent'){
+      const classified=classify(data.params?.request);
+      if(classified.mutation)mutations.push({networkId:data.params?.requestId,translation:classified.translation});
+    }
+    if(data.method==='Fetch.requestPaused'){
+      const job=respond(data.params).catch(()=>{translationBlockingErrors++;}).finally(()=>pending.delete(job));
+      pending.add(job);
+    }
+  };
+  ws.addEventListener('message',listener);
+  try{
+    await cdp('Fetch.enable',{patterns:[
+      {urlPattern:route.href,requestStage:'Request'},
+      {urlPattern:route.href+'\\?*',requestStage:'Request'},
+    ]});
+  }catch{
+    ws.removeEventListener('message',listener);
+    throw Error('LIVE_TRANSLATION_BOUNDARY_UNAVAILABLE');
+  }
+  return Object.freeze({
+    async flush(){
+      // Each CDP command already has a timeout. Keep draining new pauses arriving during acknowledgements.
+      while(pending.size>0)await Promise.all([...pending]);
+      const remaining=new Map(blockedNetworkIds);
+      const mutatingFirstPartyRequests=mutations.filter(item=>{
+        const count=remaining.get(item.networkId)??0;
+        if(!item.translation||count===0)return true;
+        remaining.set(item.networkId,count-1);return false;
+      }).length;
+      return Object.freeze({
+        mutatingFirstPartyRequests,
+        blockedTranslationRequests,translationBlockingErrors,
+      });
+    },
+    // Do not disable Fetch while the page is still alive: paused requests must remain blocked until Chrome exits.
+    close(){ws.removeEventListener('message',listener);},
+  });
+}
+
 async function main(){
   assert.equal(typeof WebSocket,'function','Node 22 WebSocket required');
   const bin=process.env.DLKT_CHROME_BIN??'/usr/bin/google-chrome';
@@ -594,7 +676,7 @@ async function main(){
   const profile=mkdtempSync(join(process.env.RUNNER_TEMP??tmpdir(),'dlkt-live-browser-'));
   const destination=join(process.env.RUNNER_TEMP??profile,'dlkt-live-reader');
   mkdirSync(destination,{recursive:true});
-  let chrome=null,ws=null,traffic=null;
+  let chrome=null,ws=null,traffic=null,translationBoundary=null;
   const results=[];
   try{
     const finiteEdition=await inspectPublicFiniteEdition();
@@ -620,13 +702,7 @@ async function main(){
     ws=await connectChrome(port);
     const cdp=rpcClient(ws);
     await cdp('Page.enable');await cdp('Runtime.enable');
-    let mutatingFirstPartyRequests=0;
-    ws.addEventListener('message',event=>{
-      let eventData;try{eventData=JSON.parse(String(event.data));}catch{return;}
-      const request=eventData.method==='Network.requestWillBeSent'?eventData.params?.request:null;
-      if(request&&typeof request.url==='string'&&request.url.startsWith(ORIGIN+'/api/')
-        &&['POST','PUT','PATCH','DELETE'].includes(request.method))mutatingFirstPartyRequests++;
-    });
+    translationBoundary=await installReadOnlyTranslationBoundary(ws,cdp);
     const [browseContract,{validCity}]=await Promise.all([import('../source/public/news-page-contracts.js'),import('../source/public/local-contracts.js')]);
     assert.equal(browseContract.NEWS_MAX_RESPONSE_BYTES,1_572_864);
     traffic=observeBrowseTraffic(ws,cdp,browseContract,validCity);
@@ -673,14 +749,16 @@ async function main(){
         screenshot:name,defaultBrowse,failures,
       });
     }
-    const status=results.every(item=>item.failures.length===0)&&mutatingFirstPartyRequests===0&&finiteEdition.status==='LIVE_NF_PASS'&&countryContext.status==='LIVE_COUNTRY_CONTEXT_PASS'
+    const {mutatingFirstPartyRequests,blockedTranslationRequests,translationBlockingErrors}=await translationBoundary.flush();
+    const status=results.every(item=>item.failures.length===0)&&mutatingFirstPartyRequests===0&&translationBlockingErrors===0&&finiteEdition.status==='LIVE_NF_PASS'&&countryContext.status==='LIVE_COUNTRY_CONTEXT_PASS'
       ?'LIVE_READER_PASS':'LIVE_READER_BLOCKED';
     const report={
       version:'dlkt-info-live-browser-smoke-1',status,origin:ORIGIN,
-      anonymous:true,mutatingFirstPartyRequests,defaultReader:{selection:'browse',filter:'all',sourceScope:'all',continuationViewports:[390,1440],maxContinuationActionsPerViewport:2},
+      anonymous:true,mutatingFirstPartyRequests,blockedTranslationRequests,translationBlockingErrors,defaultReader:{selection:'browse',filter:'all',sourceScope:'all',continuationViewports:[390,1440],maxContinuationActionsPerViewport:2},
       finiteEditionScope:'legacy-explicit-nf-service-contract',finiteEdition,countryContext,viewports:results,
       limitations:[
         'Anonymous public homepage only; no OTP, wallet, payments, precise geolocation or third-party article accuracy checked.',
+        'Same-origin POST /api/news-translate is intercepted at the request stage and receives a synthetic TRANSLATION_DISABLED response. Blocked attempts are counted separately; this QA does not verify real translation, provider or storage behavior. Other first-party mutations remain a failing gate.',
         'Country probes use one real approximate connection hint for this GitHub runner and at most two cookie-free country-only edition requests. They do not establish the end user location or worldwide local source coverage.',
         'The separate legacy NF API probe makes exactly one cookie-free public request. It checks the finite NF service and provenance; it is not evidence for the default browse reader and does not fetch original articles or recompute corpus ranking or translation accuracy.',
         'Default browse evidence comes only from actual homepage traffic and DOM. At390px and1440px at most two scroll continuations are requested; absent cursors are reported as eligible corpus exhaustion, never as proof of unlimited or worldwide coverage.',
@@ -692,6 +770,7 @@ async function main(){
     if(status!=='LIVE_READER_PASS')process.exitCode=1;
   }finally{
     traffic?.close();
+    translationBoundary?.close();
     try{ws?.close();}catch{}
     if(chrome&&chrome.exitCode===null){
       try{chrome.kill('SIGTERM');await pause(400);if(chrome.exitCode===null)chrome.kill('SIGKILL');}catch{}
@@ -700,4 +779,4 @@ async function main(){
     catch(error){if(!['ENOTEMPTY','EBUSY'].includes(error?.code))throw error;}
   }
 }
-await main();
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await main();
