@@ -105,7 +105,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    assert.equal(initial.page.cityId,null);assert.equal(initial.page.coverage.local,0);
    assert.ok(initial.page.coverage.national>0,'registered Romanian publisher evidence survives a country-only hint');
    assert.equal(initial.state.localCount,0);assert.equal(initial.state.weatherVisible,false);
-   assert.equal(initial.state.sourceScope,'all');assert.equal(initial.state.selection,'nf');
+   assert.equal(initial.state.sourceScope,'all');assert.equal(initial.state.selection,'browse');
    assert.notEqual(initial.state.city,fixture.city.name,'unknown IP city is not replaced with the fixture city');
    assert.ok(initial.state.zone.includes('aproximativ'));
    const beforeEnglish=transport.attempts.at(-1)?.sequence??0;

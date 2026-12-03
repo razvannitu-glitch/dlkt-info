@@ -220,7 +220,7 @@ async function loaded(call){
 
 /** Controlled evidence exercises the real page service; it is never a claim of a live source check. */
 async function newsFixture(){
- const [{NewsPageService,parseNewsPageRequest,parseNewsSourcesRequest},{article,local:localNewsFixture,epoch,CorpusMemoryStore,snapshot,hash},{cardContent},{findCity},{SPECIALIST_ROWS},{pressReviewCitation},{currentLocalSnapshot},{selectHomeLocal},{localReading}]=await Promise.all([
+ const [{NewsPageService,NewsPageError,parseNewsPageRequest,parseNewsSourcesRequest},{article,local:localNewsFixture,epoch,CorpusMemoryStore,snapshot,hash},{cardContent},{findCity},{SPECIALIST_ROWS},{pressReviewCitation},{currentLocalSnapshot},{selectHomeLocal},{localReading}]=await Promise.all([
   import('../source/.build/src/iceo/news-page.js'),import('../source/tests/fixtures/news-corpus.mjs'),
   import('../source/.build/src/iceo/card-validation.js'),import('../source/.build/src/local/cities.js'),
   import('../source/tests/fixtures/romanian-specialists.mjs'),import('../source/.build/src/iceo/source-links.js'),
@@ -313,7 +313,7 @@ async function newsFixture(){
  const english=article(960,{now,language:'en',category:'13000000'}),cards=[...reports,distinct,english,...specialists];
  const stored=epoch(cards,[],{now}),before=JSON.stringify(stored),memory=new CorpusMemoryStore([stored]),
   service=new NewsPageService(memory,'test-only-browser-qa-cursor-key-123456789012345678901234567890');
- let activeCards=cards,activeNow=now,activeStoryCount=1,updateRevision=1,lastNewsEpoch=null,layoutActive=false,activeNf=null;
+ let activeCards=cards,activeNow=now,activeStoryCount=1,updateRevision=1,lastNewsEpoch=null,layoutActive=false,activeNf=null,activeBrowse=null;
  const nfIdentities=page=>page.items.map(item=>{
   const identity=newsSelectionIdentity(item,item.story?.key??item.key);assert.ok(identity,'selected record keeps a verified original selection identity');
   return {key:item.key,...identity};
@@ -348,7 +348,7 @@ async function newsFixture(){
     added:{id:reports[2].id,url:reports[2].sourceUrl,title:reports[2].title,checkedAt:stamp},
     corrected:{id:reports[0].id,url:reports[0].sourceUrl,title:corrected,checkedAt:stamp}};
   },
-  reset(){memory.latest=stored.epoch;activeCards=cards;activeNow=now;activeStoryCount=observedNf.total;lastNewsEpoch=null;layoutActive=false;activeNf=observedNf;},
+  reset(){memory.latest=stored.epoch;activeCards=cards;activeNow=now;activeStoryCount=selected.items.length;lastNewsEpoch=null;layoutActive=false;activeNf=observedNf;activeBrowse=selected;},
   get lastNewsEpoch(){return lastNewsEpoch;}
  };
  const selected=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'today',sourceScope:'all'});
@@ -364,12 +364,12 @@ async function newsFixture(){
  assert.equal(JSON.stringify(stored),before,'the reader cannot restamp the stored evidence');
  const observedNf=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'today',sourceScope:'all',selection:'nf'});
  assert.equal(observedNf.total,1,'unchanged observed raw topics allow only one finite NF story');
- assert.equal(observedNf.items.length,1);assert.equal(observedNf.nextCursor,null);activeNf=observedNf;
+ assert.equal(observedNf.items.length,1);assert.equal(observedNf.nextCursor,null);activeNf=observedNf;activeBrowse=selected;activeStoryCount=selected.items.length;
  const observedBrowse={
   async activate(category='all'){
    updates.reset();
-   const page=await service.read({language:'ro',cityId:city.id,filter:category,cursor:null,period:'today',sourceScope:'all',selection:category==='all'?'nf':'browse'});
-   activeStoryCount=page.items.length;return {category,count:page.items.length};
+   const page=await service.read({language:'ro',cityId:city.id,filter:category,cursor:null,period:'today',sourceScope:'all',selection:'browse'});
+   activeStoryCount=page.items.length;if(category==='all')activeBrowse=page;return {category,count:page.items.length};
   },
   get sourceOnly(){return sourceOnly.map(source=>{
    const item=selected.items.find(value=>value.card.id===source.id);assert.ok(item,'observed source is independently represented in the original browse corpus');
@@ -383,7 +383,9 @@ async function newsFixture(){
    memory.epochs.set(value.epoch,value);memory.latest=value.epoch;activeCards=records;activeNow=checked;lastNewsEpoch=null;
    const page=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'today',sourceScope:'all',selection:'nf'});
    const group=assertFiniteNfLayout(page,reports,newsSelectionIdentity);assert.equal(group.story.key,grouped.story.key);
-   activeStoryCount=page.total;activeNf=page;layoutActive=true;return {epoch:value.epoch,storyCount:page.total};
+   const browse=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'today',sourceScope:'all',selection:'browse'});
+    assert.equal(browse.total,7);assert.equal(browse.articleTotal,9);assert.equal(browse.nextCursor,null);
+    activeStoryCount=browse.total;activeNf=page;activeBrowse=browse;layoutActive=true;return {epoch:value.epoch,storyCount:browse.total};
   },
   reset(){layoutActive=false;updates.reset();},
  };
@@ -473,14 +475,62 @@ async function newsFixture(){
    if(motion)assert.ok(selectedOwned.items.every(item=>item.category==='13000000'),'every explicitly synthetic motion record belongs to Science under the actual classifier');
    const finiteOwned=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'today',sourceScope:'all',selection:'nf'});
    assert.equal(finiteOwned.total,newsCount>0?1:0,'repeated raw topic and primary publisher yield at most one NF story');
-   activeStoryCount=finiteOwned.total;activeNf=finiteOwned;
+   activeStoryCount=selectedOwned.items.length;activeNf=finiteOwned;activeBrowse=selectedOwned;
    return {epoch:ownedEpoch.epoch,storyCount:activeStoryCount,originals:selectedOwned.articleTotal};
   },
   async browse(category,period='recent'){
    const page=await service.read({language:'ro',cityId:city.id,filter:category,cursor:null,period,sourceScope:'all',selection:'browse'});
-   activeStoryCount=page.items.length;return {category,count:page.items.length};
+   activeStoryCount=page.items.length;if(category==='all')activeBrowse=page;return {category,count:page.items.length};
   },
   reset(){ownedCatalogue=null;ownedEligible=[];ownedExcluded=[];ownedMode='all';updates.reset();},
+ };
+ // A bounded real-service corpus, isolated from the observed originals and Knowledge catalog.
+ const continuation={
+  active:false,receipts:[],expected:[],currentEpoch:null,initialCards:[],firstPage:null,
+  async publish(cardsToPublish,{expire=false}={}){
+   const checked=Date.now(),previous=this.currentEpoch,revision=++updateRevision;
+   const value=epoch(cardsToPublish,[],{now:checked,id:String(revision),revision});
+   memory.epochs.set(value.epoch,value);memory.latest=value.epoch;
+   if(expire&&previous!==null)memory.epochs.delete(previous);
+   activeCards=cardsToPublish;activeNow=checked;layoutActive=true;lastNewsEpoch=null;this.currentEpoch=value.epoch;
+   const request={language:'ro',cityId:city.id,filter:'all',cursor:null,period:'recent',sourceScope:'all',selection:'browse'};
+   const pages=[];let page=await service.read(request);this.firstPage=page;activeBrowse=page;activeStoryCount=page.items.length;
+   for(let round=0;round<4;round++){
+    pages.push(page);if(page.nextCursor===null)break;
+    page=await service.read({...request,cursor:page.nextCursor});
+   }
+   assert.equal(pages.at(-1).nextCursor,null,'the controlled corpus fits the explicit four-page service budget');
+   this.expected=pages.flatMap(page=>page.items).map(item=>({key:item.key,id:item.card.id,story:item.story?.key??item.key,
+    category:item.category??'other',urls:[...new Set([item.card,...(item.story?.related??[]).map(source=>source.card)].map(card=>card.sourceUrl))]}));
+   assert.equal(this.expected.length,this.firstPage.total,'actual signed cursors expose every controlled story');
+   assert.equal(new Set(this.expected.map(item=>item.story)).size,this.expected.length,'the actual grouping engine keeps every controlled event distinct');
+   return {epoch:value.epoch,total:this.expected.length,originals:this.firstPage.articleTotal,pageSize:this.firstPage.items.length,pageSizes:pages.map(page=>page.items.length)};
+  },
+  async activate(){
+   await owned.activate(20);owned.setMode('all');
+   const checked=Date.now(),categories=['13000000','05000000','04000000','06000000','07000000','15000000'];
+   const synthetic=Array.from({length:44},(_,index)=>article(6000+index,{now:checked,language:'en',category:categories[index%categories.length],
+    published:checked-30_000-index*1000,boundary:'Synthetic isolated continuation acceptance record; not a real article or live source check.'}));
+   this.initialCards=[...reports,...synthetic];this.receipts=[];this.active=true;
+   const result=await this.publish(this.initialCards);
+   assert.equal(result.total,45);assert.equal(result.originals,47);assert.equal(result.pageSizes.length,3);
+   return result;
+  },
+  async advance({expire=false}={}){
+   const checked=Date.now(),fresh=article(6900,{now:checked,language:'en',category:'13000000',published:checked-1000,
+    boundary:'Synthetic newly published continuation acceptance record; not a real article or live source check.'});
+   const result=await this.publish([...this.initialCards,fresh],{expire});
+   assert.equal(result.total,46);assert.equal(result.originals,48);return {...result,newId:fresh.id};
+  },
+  record(url,status,page){
+   if(!this.active)return;
+   assert.ok(this.receipts.length<32,'continuation acceptance has an explicit per-session request budget');
+   this.receipts.push({query:Object.fromEntries(url.searchParams),status,error:page.error??null,
+    selection:page.selection??'browse',epoch:page.epoch??null,revision:page.revision??null,language:page.language??null,
+    cityId:page.cityId??null,countryCode:page.countryCode??null,filter:page.filter??null,sourceScope:page.sourceScope??null,
+    period:page.period??null,day:page.day??null,keys:page.items?.map(item=>item.key)??[],nextCursor:page.nextCursor??null});
+  },
+  reset(){this.active=false;this.receipts=[];this.expected=[];this.currentEpoch=null;this.firstPage=null;this.initialCards=[];owned.reset();},
  };
  // Explicit loopback-only transport states for loading acceptance.
  const loadingTransport={
@@ -496,8 +546,8 @@ async function newsFixture(){
   },
  };
  return {city,estimatedCity:true,groupKey:grouped.story.key,urls:reports.map(card=>card.sourceUrl),titles:reports.map(card=>card.title),get storyCount(){return activeStoryCount;},articleTotal:selected.articleTotal,
-  get sourceOnly(){return layoutActive?[]:sourceOnly;},get finiteIdentities(){return activeNf?nfIdentities(activeNf):[];},layout,observedBrowse,observedNfStoryCount:observedNf.total,
-  localIds,updates,owned,countryHint,loading:loadingTransport,get localExpected(){return localExpected();},get localRequests(){return localRequests;},
+  get sourceOnly(){return layoutActive?[]:sourceOnly;},get finiteIdentities(){return activeNf?nfIdentities(activeNf):[];},get browseIdentities(){return activeBrowse?nfIdentities(activeBrowse):[];},layout,observedBrowse,observedNfStoryCount:observedNf.total,observedBrowseStoryCount:selected.total,
+  localIds,updates,owned,continuation,countryHint,loading:loadingTransport,get localExpected(){return localExpected();},get localRequests(){return localRequests;},
   async activateLocalHeadline(){
    const {parseLocalNews}=await import('../source/.build/src/local/news-service.js');
    const checked=Date.now(),stamp=new Date(checked).toISOString();
@@ -533,8 +583,11 @@ async function newsFixture(){
   },
   async response(url){
    const countryAttempt=url.pathname==='/api/news-page'?countryHint.attempt(url):null;
-   if(['/api/iceo','/api/news-page'].includes(url.pathname)&&await loadingTransport.gate()==='error')
-    return {status:503,value:{error:'DLKT_CONTROLLED_LOADING_FAILURE'}};
+   if(['/api/iceo','/api/news-page'].includes(url.pathname)&&await loadingTransport.gate()==='error'){
+    const value={error:'DLKT_CONTROLLED_LOADING_FAILURE'};
+    if(url.pathname==='/api/news-page')continuation.record(url,503,value);
+    return {status:503,value};
+   }
    if(url.pathname==='/api/places'&&url.searchParams.get('hint')==='1')return {status:200,value:countryHint.active?await countryHint.hint():{city,countryCode:city.countryCode,estimated:true}};
    if(url.pathname==='/api/places'){const candidates=countryHint.candidates(url);if(candidates)return {status:200,value:candidates};}
    if(url.pathname==='/api/places'&&url.searchParams.get('id')===city.id)return {status:200,value:{cities:[city],cityAliases:[]}};
@@ -544,10 +597,20 @@ async function newsFixture(){
    }
    if(url.pathname==='/api/iceo')return {status:200,value:snapshot(activeCards,activeNow)};
    if(url.pathname==='/api/news-page'){
-    const cursor=parseNewsSourcesRequest(url);
-    const value=cursor===null?await service.read(parseNewsPageRequest(url)):await service.readSources(cursor);
-    if(cursor===null){lastNewsEpoch=value.epoch;if(value.selection==='nf'&&value.filter==='all')activeNf=value;countryHint.record(url,value,countryAttempt);}
-    return {status:200,value};
+    try{
+     const cursor=parseNewsSourcesRequest(url);
+     const value=cursor===null?await service.read(parseNewsPageRequest(url)):await service.readSources(cursor);
+     if(cursor===null){
+      lastNewsEpoch=value.epoch;if(value.selection==='nf'&&value.filter==='all')activeNf=value;
+      if((value.selection??'browse')==='browse'&&value.filter==='all')activeBrowse=value;
+      countryHint.record(url,value,countryAttempt);continuation.record(url,200,value);
+     }
+     return {status:200,value};
+    }catch(error){
+     if(!(error instanceof NewsPageError))throw error;
+     const status=error.code==='NEWS_EDITION_EXPIRED'?410:error.code==='NEWS_CORPUS_UNAVAILABLE'?503:400;
+     const value={error:error.code};continuation.record(url,status,value);return {status,value};
+    }
    }
    return {status:503,value:{error:'DLKT_OFFLINE_UI_QA_ONLY'}};
   }};
@@ -690,7 +753,7 @@ function readerProbe(expected){
  });
  const useful=[...localCards,...cards].filter(visible);
  const controls=[...document.querySelectorAll('#glance-city,#glance-read,#reader-language,#reader-theme-toggle,#home-news-source-scope,#home-news-english,#home-news-period,#home-news-category,#discovery-cards .card-actions > button,#discovery-cards .card-actions > a,#discovery-cards .evidence > summary,#discovery-cards .news-story-sources > summary,#header-menu,#reader-primary-nav button,#reader-primary-nav a,#header-navigation button,#header-navigation a,#discovery-refresh,#home-city,#glance-weather-quick,#glance-forex-quick,#home-news-options-toggle,#discovery-details > summary,#home-local-cards .source-link,#home-local-cards .local-reading > summary,#home-local-cards .evidence > summary')].filter(visible);
- return {scope:document.querySelector('#discovery-cards')?.dataset.sourceScope,selection:document.querySelector('#discovery-cards')?.dataset.newsSelection,
+ return {scope:document.querySelector('#discovery-cards')?.dataset.sourceScope,selection:document.querySelector('#discovery-cards')?.dataset.newsSelection,filter:document.querySelector('#home-news-category')?.value,
   independentIds:[...document.querySelectorAll('#home-local-extras>article[data-knowledge-id]')].map(card=>card.dataset.knowledgeId),
   reading:cards.map(card=>({key:card.dataset.newsStreamKey,category:card.dataset.newsCategory,kind:card.dataset.knowledgeId?'knowledge':'news'})),documentWidth:document.documentElement.scrollWidth,
   date:calendar?.textContent??'',dateValue:calendar?.dateTime??'',dateAfter:calendar?getComputedStyle(calendar,'::after').content:null,dateVisible:visible(calendar),
@@ -764,7 +827,7 @@ function assertReaderGeometry(measured,format,fixture){
  assert.equal(measured.cityComplete,true,'full city text must fit at '+width+'px: '+JSON.stringify(measured.cityButton));
  assert.equal(measured.countryComplete,true,'full country text must fit at '+width+'px');
  assert.equal(measured.storyCount,fixture.storyCount,'every selected story remains represented');
- assert.equal(measured.selection,'nf');assertFiniteNews(measured,fixture);
+ assert.equal(measured.selection,'browse');assertAllCategoryNews(measured,fixture);
  assert.equal(measured.groupCount,1,'the shared event appears once in the main feed');
  assert.deepEqual(new Set(measured.groupUrls),new Set(fixture.urls),'the single event keeps all three original source links');
  assert.deepEqual(new Set(measured.groupTitles),new Set(fixture.titles),'the three publisher headlines stay exact');
@@ -805,9 +868,9 @@ async function verifyObservedSourceBrowse(call,format,fixture,origin){
   await call('Page.navigate',{url:origin+'/'});await loaded(call);await selectControlledEdition(call,fixture);
   await evaluate(call,'(()=>{window.scrollTo({top:0,behavior:"instant"});return true;})()');
   const initial=await measureReader(call,fixture);
-  if(format.width<=760)assert.ok(initial.firstUsefulTop!==null&&initial.firstUsefulTop<=Math.min(360,format.height*.5),'the single-story observed NF also respects the first-card mobile budget');
-  assert.equal(initial.selection,'nf');assert.equal(initial.storyCount,fixture.observedNfStoryCount);
-  assert.equal(initial.storyCount,1,'unchanged observed raw topics yield one real NF card in the browser');assertFiniteNews(initial,fixture);
+  if(format.width<=760)assert.ok(initial.firstUsefulTop!==null&&initial.firstUsefulTop<=Math.min(360,format.height*.5),'the observed all-category stream respects the first-card mobile budget');
+  assert.equal(initial.selection,'browse');assert.equal(initial.storyCount,fixture.observedBrowseStoryCount);
+  assert.equal(initial.storyCount,7,'all-category browsing retains all seven distinct observed stories');assertAllCategoryNews(initial,fixture);
   const sources=fixture.observedBrowse.sourceOnly;
   for(const category of new Set(sources.map(source=>source.category))){
    const expected=sources.filter(source=>source.category===category);
@@ -821,7 +884,7 @@ async function verifyObservedSourceBrowse(call,format,fixture,origin){
    for(const expectedCard of expected)assertFullTitle(measured.titles.find(title=>title.id===expectedCard.id),'observed source title at '+format.width+'px');
    observations.push({category,stories:measured.storyCount,sources:measured.sourceOnly});
   }
-  return {status:'OBSERVED_SOURCE_BROWSE_PASS',observedNfStories:initial.storyCount,originalSourceCards:sources.length,observations};
+  return {status:'OBSERVED_SOURCE_BROWSE_PASS',observedBrowseStories:initial.storyCount,legacyNfStories:fixture.observedNfStoryCount,originalSourceCards:sources.length,observations};
  }finally{await fixture.layout.activate();}
 }
 
@@ -1953,7 +2016,7 @@ function knowledgeExposureProbe(seenKey,selectedId=null){
  const visible=bound?Math.max(0,Math.min(bound.right,innerWidth)-Math.max(bound.left,0))*Math.max(0,Math.min(bound.bottom,innerHeight)-Math.max(bound.top,0)):0;
  const raw=localStorage.getItem(seenKey),seen=raw===null?[]:JSON.parse(raw);
  return {theme:document.documentElement.dataset.readerTheme,focused:document.hasFocus(),visibility:document.visibilityState,documentWidth:document.documentElement.scrollWidth,
-  selection:root.dataset.newsSelection,reading:[...root.querySelectorAll('article[data-news-stream-key]')].map(card=>({key:card.dataset.newsStreamKey,category:card.dataset.newsCategory,kind:card.dataset.knowledgeId?'knowledge':'news'})),
+  selection:root.dataset.newsSelection,filter:document.querySelector('#home-news-category')?.value,reading:[...root.querySelectorAll('article[data-news-stream-key]')].map(card=>({key:card.dataset.newsStreamKey,category:card.dataset.newsCategory,kind:card.dataset.knowledgeId?'knowledge':'news'})),
   seen,independentIds:[...document.querySelectorAll('#home-local-extras>article[data-knowledge-id]')].map(card=>card.dataset.knowledgeId),ownedIds:owned.map(card=>card.dataset.knowledgeId),current:current?{id:current.dataset.knowledgeId,
    afterNews:news.filter(card=>Boolean(card.compareDocumentPosition(current)&Node.DOCUMENT_POSITION_FOLLOWING)).length,
    fraction:possible>0?visible/possible:0,top:bound.top,bottom:bound.bottom}:null,
@@ -2056,42 +2119,201 @@ async function diagnosePlainReload(call,prior,viewport,reloadState){
 }
 
 /** Compare real DOM selection with raw identities from the actual service response. */
-function assertFiniteNews(state,fixture){
- assert.equal(state.selection,'nf','All categories uses the finite NF selection');
- assert.ok(state.reading.length<=18,'NF is finite');
- assert.ok(state.reading.every(item=>item.kind==='news'),'NF never appends editorial filler');
- assert.deepEqual(state.independentIds??state.independent?.map(item=>item.id),[],'NF never adds an independent knowledge lane');
- const expected=fixture.finiteIdentities;
- assert.deepEqual(state.reading.map(item=>({key:item.key,category:item.category})),expected.map(item=>({key:item.key,category:item.category})),
-  'the browser renders the exact selected page order and canonical categories');
- assert.equal(new Set(state.reading.map(item=>item.key)).size,state.reading.length,'the actual DOM has no repeated story key');
- for(const field of ['category','topic','publisher','story'])assert.equal(new Set(expected.map(item=>item[field])).size,expected.length,
-  'the rendered original records have no repeated '+field);
- return {status:'FINITE_NF_VISIBLE_PASS',cards:state.reading.length,categories:new Set(expected.map(item=>item.category)).size,
-  topics:new Set(expected.map(item=>item.topic)).size,publishers:new Set(expected.map(item=>item.publisher)).size,stories:new Set(expected.map(item=>item.story)).size};
+function continuationProbe(anchorKey=null){
+ const root=document.querySelector('#discovery-cards'),nodes=[...root.querySelectorAll('article[data-news-stream-key]:not([data-knowledge-id])')];
+ const anchor=nodes.find(node=>node.dataset.newsStreamKey===anchorKey),more=document.querySelector('#home-more-button');
+ return {selection:root.dataset.newsSelection,filter:document.querySelector('#home-news-category')?.value,
+  language:document.documentElement.lang,scope:root.dataset.sourceScope,period:document.querySelector('#home-news-period')?.value,
+  city:document.querySelector('#glance-city-label')?.textContent,busy:root.getAttribute('aria-busy'),scroll:scrollY,
+  documentWidth:document.documentElement.scrollWidth,anchorTop:anchor?.getBoundingClientRect().top??null,
+  more:Boolean(more),publicMore:Boolean(more?.hasAttribute('data-public-more')),restart:Boolean(document.querySelector('[data-news-restart]')),
+  owned:document.querySelectorAll('#discovery-cards article[data-knowledge-id],#home-local-extras>article[data-knowledge-id]').length,
+  cards:nodes.map(node=>({key:node.dataset.newsStreamKey,id:node.dataset.cardId??node.dataset.homeLocalId??node.dataset.localId,story:node.dataset.storyKey??node.dataset.newsStreamKey,
+   category:node.dataset.newsCategory,title:node.querySelector('h3')?.textContent,
+   dates:[...node.querySelectorAll('time')].map(time=>time.dateTime),evidence:node.querySelector('.evidence')?.textContent??null,
+   urls:[...new Set([...node.querySelectorAll('a.source-link[href],a.news-story-source-link[href]')]
+    .filter(link=>!link.closest('[data-news-updates]')).map(link=>link.href))]}))};
 }
 
-async function verifyFiniteKnowledgeBoundary(call,format,fixture,origin,outputDir){
- const seenKey='dlkt-info-knowledge-seen-v1',group='dlkt-finite-nf-'+format.width;
+/** Uses the actual default route, intersection observer, signed cursors and rendered original nodes. */
+async function verifyDefaultContinuation({openIsolated,origin,fixture,format,outputDir}){
+ const transport=fixture.continuation,results=[];
+ const read=(call,key=null)=>evaluate(call,'('+continuationProbe.toString()+')('+JSON.stringify(key)+')');
+ const wait=async(call,predicate,label)=>{
+  let state;
+  for(let attempt=0;attempt<120;attempt++){
+   state=await read(call);if(predicate(state))return state;await pause(100);
+  }
+  throw Error('DLKT_DEFAULT_CONTINUATION_TIMEOUT_'+label+'_'+JSON.stringify(state));
+ };
+ const assertArticles=(state,expected=transport.expected)=>{
+  assert.equal(state.selection,'browse');assert.equal(state.filter,'all');assert.equal(state.scope,'all');
+  assert.equal(state.language,'ro');assert.equal(state.period,'recent');assert.equal(state.city,fixture.city.name);
+  assert.equal(state.owned,0,'eligible editorial catalog entries never fill the all-category article stream');
+  assert.ok(state.documentWidth<=format.width+2,'continued reading fits the actual viewport');
+  for(const field of ['key','id','story'])assert.equal(new Set(state.cards.map(card=>card[field])).size,state.cards.length,'continued reading has no repeated '+field);
+  const originals=[];
+  for(const card of state.cards){
+   const source=expected.find(item=>item.key===card.key);assert.ok(source,'every rendered story came from the actual page service');
+   assert.equal(card.id,source.id);assert.equal(card.story,source.story);assert.equal(card.category,source.category);
+   assert.deepEqual(new Set(card.urls),new Set(source.urls),'every original source link remains exact, including grouped reports');
+   originals.push(...card.urls);
+  }
+  assert.equal(new Set(originals).size,originals.length,'an original source never appears under two story cards');
+ };
+ const assertRequests=()=>{
+  assert.ok(transport.receipts.length>0&&transport.receipts.length<=32);
+  for(const receipt of transport.receipts){
+   assert.equal(receipt.query.selection??'browse','browse','the first request and every continuation use the actual browse contract');
+   assert.equal(receipt.query.category,'all');assert.equal(receipt.query.lang,'ro');
+   assert.equal(receipt.query.period,'recent');assert.equal(receipt.query.sourceScope,'all');
+   if(receipt.status===200){
+    assert.equal(receipt.selection,'browse');assert.equal(receipt.filter,'all');assert.equal(receipt.language,'ro');
+    assert.equal(receipt.sourceScope,'all');assert.equal(receipt.period,'recent');
+   }
+  }
+ };
+ async function session(expire){
+  const initial=await transport.activate(),isolated=await openIsolated(),call=isolated.call;
+  const objectGroup='dlkt-default-continuation-'+format.width+'-'+String(expire);
+  let held=null;
+  try{
+   await call('Page.bringToFront');await call('Emulation.setFocusEmulationEnabled',{enabled:true});
+   await call('Emulation.setDeviceMetricsOverride',{width:format.width,height:format.height,deviceScaleFactor:1,mobile:format.mobile,scale:1});
+   await call('Emulation.setTouchEmulationEnabled',{enabled:format.mobile,maxTouchPoints:1});
+   await call('Page.navigate',{url:origin+'/?lang=ro'});await loaded(call);
+   const first=await wait(call,state=>state.busy==='false'&&state.cards.length===initial.pageSize&&state.city===fixture.city.name&&transport.receipts.at(-1)?.cityId===fixture.city.id,'first');
+   assertArticles(first);assert.equal(first.more,true);assert.equal(first.publicMore,true);assert.equal(first.restart,false);
+   assert.deepEqual(first.cards.map(card=>card.key),transport.expected.slice(0,initial.pageSize).map(item=>item.key));
+   const pinned=transport.receipts.filter(receipt=>receipt.status===200&&receipt.cityId===fixture.city.id).at(-1);assert.ok(pinned);
+   const context=({language,cityId,countryCode,filter,sourceScope,period,day})=>({language,cityId,countryCode,filter,sourceScope,period,day});
+   const hold=await call('Runtime.evaluate',{expression:'[...document.querySelectorAll("#discovery-cards article[data-news-stream-key]:not([data-knowledge-id])")]',objectGroup,returnByValue:false});
+   assert.equal(hold.exceptionDetails,undefined);assert.ok(hold.result?.objectId);held=hold.result.objectId;
+   const assertHeld=async()=>{
+    const result=await call('Runtime.callFunctionOn',{objectId:held,
+     functionDeclaration:'function(){const current=[...document.querySelectorAll("#discovery-cards article[data-news-stream-key]:not([data-knowledge-id])")];return this.every((node,index)=>node.isConnected&&current[index]===node);}',
+     returnByValue:true});
+    assert.equal(result.exceptionDetails,undefined);assert.equal(result.result?.value,true,'the actual original DOM prefix survives every page, refresh and recovery');
+   };
+   let prior=first;
+   const pageSizes=[first.cards.length],anchors=[];
+   async function scrollNext(){
+    const anchorKey=prior.cards.at(-1).key,beforeRequests=fixture.loading.requests;
+    fixture.loading.set('pending');
+    try{
+     assert.equal(await evaluate(call,'(()=>{const sentinel=document.querySelector("#home-more-button");if(!sentinel)return false;sentinel.scrollIntoView({block:"end",behavior:"instant"});return true;})()'),true);
+     for(let attempt=0;attempt<60;attempt++){
+      if(fixture.loading.requests>beforeRequests)break;
+      if(attempt===59)throw Error('DLKT_DEFAULT_OBSERVER_DID_NOT_REQUEST');await pause(50);
+     }
+     const anchored=await read(call,anchorKey);assert.ok(anchored.scroll>100,'continuation starts from actual scrolled content');
+     assert.deepEqual(anchored.cards.slice(0,prior.cards.length),prior.cards,'loading a page cannot rewrite the already read prefix');
+     fixture.loading.set('ready');
+     await wait(call,state=>state.busy==='false'&&(state.cards.length>prior.cards.length||(!state.more&&state.restart)),'append');
+     const settled=await read(call,anchorKey);
+     assertArticles(settled);assert.deepEqual(settled.cards.slice(0,prior.cards.length),prior.cards,'later pages retain the complete original prefix');
+     assert.ok(anchored.anchorTop!==null&&settled.anchorTop!==null);
+     assert.ok(Math.abs(settled.anchorTop-anchored.anchorTop)<=1,'the visible reading anchor stays at the same viewport position after append');
+     await assertHeld();
+     for(const receipt of transport.receipts.filter(receipt=>receipt.status===200&&receipt.query.cursor))
+      assert.deepEqual(context(receipt),context(pinned),'signed continuation preserves language, location, scope and day context');
+     pageSizes.push(settled.cards.length-prior.cards.length);anchors.push({before:anchored.anchorTop,after:settled.anchorTop,scroll:settled.scroll});
+     prior=settled;
+    }finally{fixture.loading.set('ready');}
+   }
+   let advanced=null;
+   if(expire)advanced=await transport.advance({expire:true});
+   const expectedTotal=expire?advanced.total:initial.total;
+   for(let page=0;page<5&&prior.cards.length<expectedTotal;page++)await scrollNext();
+   const complete=await wait(call,state=>state.busy==='false'&&state.cards.length===expectedTotal&&!state.more&&state.restart,'exhausted');
+   assertArticles(complete);await assertHeld();
+   assert.equal(transport.receipts.filter(receipt=>receipt.status===200).at(-1).nextCursor,null,'the terminal control is backed by actual server exhaustion');
+   if(expire){
+    const expiredIndex=transport.receipts.findIndex(receipt=>receipt.status===410&&receipt.error==='NEWS_EDITION_EXPIRED');
+    assert.ok(expiredIndex>=0,'the real service rejected the removed epoch through the actual 410 contract');
+    assert.equal(transport.receipts.filter(receipt=>receipt.status===410).length,1,'one expired cursor triggers one bounded recovery');
+    const recovered=transport.receipts[expiredIndex+1];
+    assert.equal(recovered.status,200);assert.equal(recovered.query.cursor,undefined,'recovery restarts without the expired cursor');
+    assert.equal(recovered.epoch,advanced.epoch);assert.deepEqual(context(recovered),context(pinned));
+    assert.deepEqual(complete.cards.slice(0,first.cards.length),first.cards,'expiry recovery preserves all original wording, dates, source links and ordering');
+   }else{
+    assert.deepEqual(pageSizes,[20,20,5],'the actual observer delivers three distinct default pages');
+    assert.deepEqual(complete.cards.map(card=>card.key),transport.expected.map(item=>item.key),'the full initial reading order equals real cursor order');
+    const beforeRefresh=complete.cards,requestCount=fixture.loading.requests;
+    advanced=await transport.advance();
+    await focusSelector(call,'#discovery-refresh');await keyboard(call,'Enter');
+    const refreshed=await wait(call,state=>state.busy==='false'&&state.cards.length===advanced.total,'refresh');
+    assert.ok(fixture.loading.requests>requestCount,'Refresh starts actual browse acquisition after exhaustion');
+    assertArticles(refreshed);assert.deepEqual(refreshed.cards.slice(0,beforeRefresh.length),beforeRefresh,'all-category Refresh keeps the original prefix intact');
+    assert.ok(refreshed.cards.some(card=>card.id===advanced.newId),'Refresh adds the new original story');
+    await assertHeld();prior=refreshed;
+    for(let page=0;page<3&&prior.more;page++)await scrollNext();
+    await wait(call,state=>state.busy==='false'&&!state.more&&state.restart,'refresh-exhausted');
+    fixture.loading.set('error');
+    const beforeFailure=fixture.loading.requests;
+    await focusSelector(call,'#discovery-refresh');await keyboard(call,'Enter');
+    const failed=await wait(call,state=>fixture.loading.requests>beforeFailure&&state.busy==='false'&&state.more&&state.publicMore,'retry-visible');
+    assertArticles(failed);assert.deepEqual(failed.cards,refreshed.cards,'a failed refresh cannot erase or rewrite already read originals');
+    fixture.loading.set('ready');
+    await focusSelector(call,'#home-more-button');await keyboard(call,'Enter');
+    const retried=await wait(call,state=>state.busy==='false'&&!state.more&&state.restart,'retry-complete');
+    assertArticles(retried);assert.deepEqual(retried.cards,refreshed.cards,'the public continuation action retries the failed browse without duplicate stories');
+    await assertHeld();prior=retried;
+   }
+   assertRequests();
+   const screenshot='dlkt-default-continuation-'+format.width+(expire?'-expired':'')+'.png';
+   const picture=(await call('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})).data;
+   assert.ok(typeof picture==='string'&&picture.length>=1000);writeFileSync(join(outputDir,screenshot),Buffer.from(picture,'base64'),{mode:0o600});
+   results.push({mode:expire?'expired-cursor':'pages-refresh-retry',initialStories:initial.total,initialOriginals:initial.originals,
+    deliveredStories:advanced.total,deliveredOriginals:advanced.originals,visiblePageDeltas:pageSizes,anchors,requests:transport.receipts.length,
+    servicePages:transport.receipts.map(receipt=>({status:receipt.status,error:receipt.error,epoch:receipt.epoch,items:receipt.keys.length,cursor:Boolean(receipt.query.cursor),more:receipt.nextCursor!==null})),
+    originalDomPrefix:true,originalLinks:true,noKnowledge:true,realExhaustion:true,screenshot});
+  }finally{
+   fixture.loading.set('ready');
+   try{await call('Runtime.releaseObjectGroup',{objectGroup});}catch{/* Preserve the original assertion. */}
+   await isolated.close();transport.reset();
+  }
+ }
+ await session(false);await session(true);
+ return {status:'DEFAULT_CONTINUATION_BROWSER_PASS',viewport:format.width,scenarios:results,
+  scope:'Actual default all-category reader, real NewsPageService signed cursors and real DOM intersection scrolling over a bounded synthetic corpus. No external publisher request or global coverage claim.'};
+}
+
+function assertAllCategoryNews(state,fixture){
+ assert.equal(state.selection,'browse','All categories starts with the paginated article stream');
+ assert.equal(state.filter,'all','the no-filler contract belongs to the all-category reader');
+ assert.ok(state.reading.every(item=>item.kind==='news'),'the general article stream never appends editorial filler');
+ assert.deepEqual(state.independentIds??state.independent?.map(item=>item.id),[],'the general article stream never adds an independent knowledge lane');
+ const expected=fixture.browseIdentities;
+ assert.deepEqual(state.reading.map(item=>({key:item.key,category:item.category})),expected.map(item=>({key:item.key,category:item.category})),
+  'the browser renders the exact actual browse page order and canonical categories');
+ assert.equal(new Set(state.reading.map(item=>item.key)).size,state.reading.length,'the actual DOM has no repeated stream key');
+ assert.equal(new Set(expected.map(item=>item.story)).size,expected.length,'the selected page has no repeated story identity');
+ return {status:'ALL_CATEGORY_ARTICLES_VISIBLE_PASS',cards:state.reading.length,categories:new Set(expected.map(item=>item.category)).size,
+  stories:new Set(expected.map(item=>item.story)).size,legacyFiniteNfCheckedSeparately:true};
+}
+
+async function verifyAllCategoryKnowledgeBoundary(call,format,fixture,origin,outputDir){
+ const seenKey='dlkt-info-knowledge-seen-v1',group='dlkt-all-category-'+format.width;
  let heldNews=null;
  try{
   await evaluate(call,'(()=>{localStorage.removeItem('+JSON.stringify(seenKey)+');return true;})()');
   const source=await fixture.owned.activate();fixture.owned.setMode('negative');
   assert.equal(source.originals,20,'the raw controlled corpus still contains all twenty distinct originals');
-  assert.equal(source.storyCount,1,'the repeated raw topic and primary publisher allow one finite NF choice');
+  assert.equal(source.storyCount,20,'all twenty distinct stories remain available despite repeated raw topic and primary publisher');
   await call('Page.bringToFront');await call('Emulation.setFocusEmulationEnabled',{enabled:true});
   await call('Page.navigate',{url:origin+'/'});await loaded(call);await selectControlledEdition(call,fixture);
   const read=()=>evaluate(call,'('+knowledgeExposureProbe.toString()+')('+JSON.stringify(seenKey)+')');
-  const excluded=await read();assert.equal(excluded.news.length,1);assertFiniteNews(excluded,fixture);
-  assert.deepEqual(excluded.ownedIds,[],'prior-day and undated records cannot fill the NF edition');
+  const excluded=await read();assert.equal(excluded.news.length,20);assertAllCategoryNews(excluded,fixture);
+  assert.deepEqual(excluded.ownedIds,[],'prior-day and undated records cannot fill the general article stream');
   const periods=await evaluate(call,"[...document.querySelectorAll('#home-news-period option')].map(option=>option.value)");
   assert.deepEqual(periods,['recent','today'],'calendar and last-24-hours choices remain explicit');
   fixture.owned.setMode('all');
   await call('Page.navigate',{url:origin+'/'});await loaded(call);await selectControlledEdition(call,fixture);
   await evaluate(call,'(()=>{window.scrollTo({top:0,behavior:"instant"});return true;})()');
   const initial=await read();assert.equal(initial.focused,true);assert.equal(initial.visibility,'visible');
-  const nf=assertFiniteNews(initial,fixture);
-  assert.deepEqual(initial.ownedIds,[],'even eligible same-day editorial facts cannot be appended to finite NF');
+  const articles=assertAllCategoryNews(initial,fixture);
+  assert.deepEqual(initial.ownedIds,[],'even eligible same-day editorial facts cannot be appended to the general article stream');
   const originalNews=cards=>cards.map(({surface,background,...content})=>content);
   const before=initial.news;
   const assertPalette=current=>{
@@ -2099,25 +2321,25 @@ async function verifyFiniteKnowledgeBoundary(call,format,fixture,origin,outputDi
    for(const card of current.news){
     assert.ok(Object.hasOwn(approvedPrismSurfaces,card.surface));
     const rgb=[1,3,5].map(offset=>parseInt(approvedPrismSurfaces[card.surface].slice(offset,offset+2),16));
-    assert.equal(card.background,'rgb('+rgb.join(', ')+')','the selected NF card paints its approved swatch');
+    assert.equal(card.background,'rgb('+rgb.join(', ')+')','every selected article paints its approved swatch');
    }
   };
   assertPalette(initial);
   const output=await call('Runtime.evaluate',{expression:'[...document.querySelectorAll("#discovery-cards article[data-news-stream-key]:not([data-knowledge-id])")]',objectGroup:group,returnByValue:false});
   assert.equal(output.exceptionDetails,undefined);assert.ok(output.result?.objectId);heldNews=output.result.objectId;
   await pause(2300);
-  const settled=await read();assertFiniteNews(settled,fixture);assert.deepEqual(settled.ownedIds,[]);
+  const settled=await read();assertAllCategoryNews(settled,fixture);assert.deepEqual(settled.ownedIds,[]);
   assert.deepEqual(settled.news,before,'foreground settling preserves actual selected headlines, order, original dates, evidence and palette');
   assert.ok(fixture.owned.eligibleIds.every(id=>!settled.seen.includes(id)),'unrendered inline facts create no exposure history');
   const retained=await call('Runtime.callFunctionOn',{objectId:heldNews,
    functionDeclaration:'function(){const current=[...document.querySelectorAll("#discovery-cards article[data-news-stream-key]:not([data-knowledge-id])")];return current.length===this.length&&this.every((node,index)=>node.isConnected&&current[index]===node);}',
    returnByValue:true});
-  assert.equal(retained.exceptionDetails,undefined);assert.equal(retained.result?.value,true,'the selected NF DOM node survives foreground settling');
+  assert.equal(retained.exceptionDetails,undefined);assert.equal(retained.result?.value,true,'all selected article DOM nodes survive foreground settling');
   assert.ok(settled.documentWidth<=format.width+2);
-  const screenshot='dlkt-finite-nf-'+format.width+'.png';
+  const screenshot='dlkt-all-category-'+format.width+'.png';
   const picture=(await call('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})).data;
   assert.ok(typeof picture==='string'&&picture.length>=1000);writeFileSync(join(outputDir,screenshot),Buffer.from(picture,'base64'),{mode:0o600});
-  await emitVisualPreview(call,'finite-nf',format.width);
+  await emitVisualPreview(call,'all-category',format.width);
   // A real scrolled reload keeps its original top-reset gate, with no test-side
   // scroll or locale event after reload.
   await evaluate(call,'(()=>{window.scrollTo({top:document.documentElement.scrollHeight,behavior:"instant"});return true;})()');
@@ -2148,7 +2370,7 @@ async function verifyFiniteKnowledgeBoundary(call,format,fixture,origin,outputDi
     if(observed.locale==='ro'&&observed.scope==='all'&&observed.busy==='false'&&observed.news===fixture.storyCount&&observed.owned===0&&
        observed.city===fixture.city.name&&JSON.stringify(observed.localIds)===JSON.stringify(fixture.localIds)){reloaded=await read();break;}
    }
-   if(attempt===119)throw Error('DLKT_UI_FINITE_RELOAD_TIMEOUT_'+JSON.stringify(observed));await pause(100);
+   if(attempt===119)throw Error('DLKT_UI_ALL_CATEGORY_RELOAD_TIMEOUT_'+JSON.stringify(observed));await pause(100);
   }
   assert.ok(reloaded);
   await evaluate(call,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
@@ -2158,13 +2380,13 @@ async function verifyFiniteKnowledgeBoundary(call,format,fixture,origin,outputDi
   if(!(observed.scroll<=1&&settledReload.scroll<=1))await diagnosePlainReload(call,priorReload,format.width,reloadState);
   assert.ok(observed.scroll<=1&&settledReload.scroll<=1,'plain homepage reload resets and remains at the top without a test-side scroll command');
   assert.equal(settledReload.period,'recent','a real reload returns to the explicit last-24-hours default');
-  reloaded=await read();assertFiniteNews(reloaded,fixture);assert.deepEqual(reloaded.ownedIds,[],'rolling NF also has no automatic editorial filler');
+  reloaded=await read();assertAllCategoryNews(reloaded,fixture);assert.deepEqual(reloaded.ownedIds,[],'the rolling all-category stream also has no automatic editorial filler');
   assert.deepEqual(originalNews(reloaded.news),originalNews(before),'reload retains selected original wording, dates and evidence');
   assertPalette(reloaded);assert.ok(reloaded.documentWidth<=format.width+2);
   await selectControlledEdition(call,fixture);const calendarReturn=await read();
-  assertFiniteNews(calendarReturn,fixture);assert.deepEqual(calendarReturn.ownedIds,[]);
+  assertAllCategoryNews(calendarReturn,fixture);assert.deepEqual(calendarReturn.ownedIds,[]);
   assert.deepEqual(originalNews(calendarReturn.news),originalNews(before),'choosing Today retains original source evidence');
-  return {status:'FINITE_NF_KNOWLEDGE_BOUNDARY_PASS',originalArticles:20,selectedStories:1,nf,
+  return {status:'ALL_CATEGORY_KNOWLEDGE_BOUNDARY_PASS',originalArticles:20,selectedStories:20,articles,
    noAutomaticKnowledge:true,sameDayFactsExcluded:true,originalNewsDomIdentity:true,originalSourceDatesRetained:true,paletteRetained:true,
    plainReloadAtTop:true,calendarAndRolling:true,screenshot,
    scope:'Actual reader and NewsPageService over20 controlled originals with repeated raw topic/publisher and an isolated eligible editorial catalogue; separate independent discovery exposure remains tested.'};
@@ -2363,7 +2585,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
     width:box.width,height:box.height,left:box.left,right:box.right,top:box.top,bottom:box.bottom,fraction:possible>0?visible/possible:0};
   });
   return {locale:document.documentElement.lang,direction:document.documentElement.dir,
-   period:document.querySelector('#home-news-period')?.value,selection:document.querySelector('#discovery-cards')?.dataset.newsSelection,independent,
+   period:document.querySelector('#home-news-period')?.value,selection:document.querySelector('#discovery-cards')?.dataset.newsSelection,filter:document.querySelector('#home-news-category')?.value,independent,
    inlineOwned:[...document.querySelectorAll('#discovery-cards article[data-knowledge-id]')].map(card=>card.dataset.knowledgeId),
    news:document.querySelectorAll('#discovery-cards article[data-news-stream-key]:not([data-knowledge-id])').length,
    reading:[...document.querySelectorAll('#discovery-cards article[data-news-stream-key]')].map(card=>({key:card.dataset.newsStreamKey,category:card.dataset.newsCategory,kind:card.dataset.knowledgeId?'knowledge':'news'})),
@@ -2385,23 +2607,23 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
      client:node.clientWidth,scroll:node.scrollWidth,button:node.tagName==='BUTTON'};
    })};
  })()`);
- async function wait(locale,phase,selection='nf'){
+ async function wait(locale,phase,filter='all'){
   let state;
   for(let attempt=0;attempt<120;attempt++){
    state=await read();
-   if(state.locale===locale&&state.phase===phase&&state.selection===selection&&state.independent.length===(selection==='nf'?0:1))return state;
+   if(state.locale===locale&&state.phase===phase&&state.selection==='browse'&&state.filter===filter&&state.independent.length===(filter==='all'?0:1))return state;
    await pause(100);
   }
   throw Error('DLKT_LOADING_PHASE_TIMEOUT_'+JSON.stringify({locale,phase,state}));
  }
- function expectSelection(state,newsCount,selection='nf'){
+ function expectSelection(state,newsCount,filter='all'){
   assert.equal(state.period,'recent','the active loading and discovery scenarios use the last24-hours period');
-  assert.equal(state.selection,selection);assert.equal(state.news,newsCount,'explicit discoveries preserve the actual selected news count');
+  assert.equal(state.selection,'browse');assert.equal(state.filter,filter);assert.equal(state.news,newsCount,'explicit discoveries preserve the actual selected news count');
   assert.equal(state.cards,newsCount+state.inlineOwned.length,'news and editorial facts are counted separately');
-  if(selection==='nf'){
-   assert.deepEqual(state.inlineOwned,[],'finite NF never inserts inline knowledge');
-   assert.deepEqual(state.independent,[],'finite NF never inserts independent knowledge');
-   if(state.hidden)assertFiniteNews(state,fixture);
+  if(filter==='all'){
+   assert.deepEqual(state.inlineOwned,[],'all-category browsing never inserts inline knowledge');
+   assert.deepEqual(state.independent,[],'all-category browsing never inserts independent knowledge');
+   if(state.hidden)assertAllCategoryNews(state,fixture);
    return;
   }
   assert.equal(new Set(state.reading.map(item=>item.key)).size,state.reading.length,'explicit browsing retains unique visible identities');
@@ -2480,7 +2702,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   fixture.loading.set('error');
   const failed=await wait('ar','error');expect(failed,'ar','error');
   motion.error390=await sampleDiscoveryLoadingMotion(call);expectDiscoveryLoadingMotion(motion.error390,false);
-  assert.deepEqual(failed.independent,rtl.independent,'failure leaves finite NF without knowledge filler');
+  assert.deepEqual(failed.independent,rtl.independent,'failure leaves all-category browsing without knowledge filler');
   await keyboard(call,'Escape');
   assert.equal(await evaluate(call,"document.querySelector('#personalise').open"),false);
   assert.equal(await evaluate(call,'document.activeElement?.id'),'header-menu','closing loader-opened settings restores the visible mobile control');
@@ -2508,7 +2730,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   await reloadDocument(call);
   await wait('ar','hidden');
   await fixture.owned.browse('13000000');await selectControlledEdition(call,fixture,'13000000','ar','recent');
-  const fresh=await wait('ar','hidden','browse');expectSelection(fresh,fixture.storyCount,'browse');
+  const fresh=await wait('ar','hidden','13000000');expectSelection(fresh,fixture.storyCount,'13000000');
   assert.deepEqual(fresh.seen,[],'inserting an offscreen independent card does not write history');
   const independentId=fresh.independent[0].id,independentSelector='#home-local-extras>article[data-knowledge-id="'+independentId+'"]';
   const retainedReading=fresh.reading;
@@ -2550,7 +2772,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   await reloadDocument(call);
   await wait('ar','hidden');
   await fixture.owned.browse('13000000');await selectControlledEdition(call,fixture,'13000000','ar','recent');
-  const returned=await wait('ar','hidden','browse');expectSelection(returned,fixture.storyCount,'browse');
+  const returned=await wait('ar','hidden','13000000');expectSelection(returned,fixture.storyCount,'13000000');
   assert.ok(returned.seen.includes(independentId),'independent exposure survives the next visit');
   assert.ok(returned.independent.every(card=>card.id!==independentId),'the next visit suppresses the exposed independent ID');
     // Independent fresh contexts prove desktop/mobile parity; geometry scaling remains intentional.
@@ -2578,7 +2800,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
    }finally{await variant.close();fixture.loading.set('ready');}
   }
   return {status:'LOCALIZED_LOADING_BROWSER_PASS',viewport:390,observations,screenshot,motion,
-   finiteNfWithoutFiller:true,finiteNfStableDuringRetry:true,explicitScienceDiscovery:true,scienceBrowseStories:fixture.storyCount,
+   allCategoryWithoutFiller:true,allCategoryStableDuringRetry:true,explicitScienceDiscovery:true,scienceBrowseStories:fixture.storyCount,
    independentOffscreenUnseen:true,independentBriefExposureMs:partialMs,independentContinuousDwellReset:true,
    independentExposure:true,independentReloadSuppression:true,independentId,independentScreenshot,
    realSlowTimer:true,localeSwitchKeepsPhase:true,dialogFocusRecovery:true,retryFocus:true,retrySuccess:true,
@@ -2810,6 +3032,8 @@ async function run(){
   const localizedLoading=await verifyLocalizedDiscoveryLoading({
    openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,outputDir,
   });
+  const defaultContinuation=[];
+  for(const format of formats.filter(format=>[390,1440].includes(format.width)))defaultContinuation.push(await verifyDefaultContinuation({openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,format,outputDir}));
   await fixture.layout.activate();
   const cardMotion=await verifyCardMotion({openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,evaluate,loaded,focusSelector,keyboard,pause,outputDir});
   const knowledgeDistribution=await verifyKnowledgeDistribution({fixture:knowledge,origin:'http://'+HOST+':'+binding.port,openIsolated:()=>openIsolatedChrome(port),evaluate,loaded,focusSelector,keyboard,pause,outputDir});
@@ -2887,9 +3111,9 @@ async function run(){
     const actionStates=f.width===1440?await verifyActionStates(cdp,f):null;
     const actionLocales=[390,1440].includes(f.width)?await verifyActionLocales(cdp,f):null;
     const readingUpdates=[390,1440].includes(f.width)?await verifyReadingUpdates(cdp,f,fixture,'http://'+HOST+':'+binding.port,outputDir):null;
-    const finiteKnowledge=[390,1440].includes(f.width)?await verifyFiniteKnowledgeBoundary(cdp,f,fixture,'http://'+HOST+':'+binding.port,outputDir):null;
+    const allCategoryKnowledge=[390,1440].includes(f.width)?await verifyAllCategoryKnowledgeBoundary(cdp,f,fixture,'http://'+HOST+':'+binding.port,outputDir):null;
     const observedBrowse=await verifyObservedSourceBrowse(cdp,f,fixture,'http://'+HOST+':'+binding.port);
-    observations.push({viewport:f.width,devicePixelRatio:f.dpr??1,visualScale:news.details.visualScale,documentWidth:m.scroll,menuTested:navigation.compact,brandVisible:true,reducedMotion:true,screenshot,cardScreenshot,news,dualGlance,navigation,sourceLanguage,disclosures,night,explore,typography,titleLinks,actionStates,actionLocales,readingUpdates,finiteKnowledge,observedBrowse});
+    observations.push({viewport:f.width,devicePixelRatio:f.dpr??1,visualScale:news.details.visualScale,documentWidth:m.scroll,menuTested:navigation.compact,brandVisible:true,reducedMotion:true,screenshot,cardScreenshot,news,dualGlance,navigation,sourceLanguage,disclosures,night,explore,typography,titleLinks,actionStates,actionLocales,readingUpdates,allCategoryKnowledge,observedBrowse});
    }catch(error){
     try{
      const failedImage=(await cdp('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})).data;
@@ -2912,9 +3136,9 @@ async function run(){
   const localRequestCancellation=await verifyLocalRequestCancellation({transport:localCancellation,openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,evaluate,loaded,focusSelector,keyboard,pause});
   const locationBoundaryResult=await verifyLocationBoundary({transport:locationBoundary,openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,evaluate,loaded,focusSelector,keyboard,pause});
   const result={version:'dlkt-info-offline-browser-smoke-3',status:'OFFLINE_BROWSER_PASS',
-   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',finiteLayout:{selectedStories:7,selectedOriginals:9,observedCorpusNfStories:fixture.observedNfStoryCount},viewports:observations,knowledgeDistribution,audienceChoice,editorialTranslation,localNewsHeadline,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,countryContext,localRequestCancellation,locationBoundary:locationBoundaryResult,localizedLoading,cardMotion,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
+   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',articleLayout:{selectedStories:7,selectedOriginals:9},legacyFiniteNf:{layoutStories:7,layoutOriginals:9,observedCorpusStories:fixture.observedNfStoryCount},viewports:observations,knowledgeDistribution,audienceChoice,editorialTranslation,localNewsHeadline,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,countryContext,localRequestCancellation,locationBoundary:locationBoundaryResult,localizedLoading,defaultContinuation,cardMotion,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
    limitations:['News pages use the actual service over controlled corpus fixtures. The additional private phase uses synthetic account identities; no external publisher request, hosted authentication, payment or production runtime availability is tested.',
-    'The three grouped publisher headlines and four reviewed-source originals reproduce observed metadata and remain unchanged in an explicit browse scenario. Main NF layout adds six explicitly synthetic stories with valid source/topic bindings; source-check and publication dates are controlled fixtures.',
+    'The three grouped publisher headlines and four reviewed-source originals reproduce observed metadata and remain unchanged in an explicit browse scenario. Main article layout adds six explicitly synthetic stories with valid source/topic bindings; the separate legacy NF service contract remains checked; source-check and publication dates are controlled fixtures.',
     'Local weather and CMTEB records are synthetic controlled fixtures validated by the actual city/source contracts, not live operator or forecast checks.',
     'The 440px DPR 3 scenario is Chrome at visual scale 1. Font-size doubling is a test-only typography stress, not physical Safari zoom or Safari text autosizing.',
     'The original anonymous account-layout checks remain unchanged. The private Wallet and account-preference phases use synthetic loopback profiles; login, OTP delivery and hosted account isolation are not claimed as verified.',
