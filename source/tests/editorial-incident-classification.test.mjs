@@ -157,3 +157,239 @@ test('a quoted incident cannot become independent evidence and original wording 
   assert.equal(JSON.stringify(card),before);
  }
 });
+
+
+// Synthetic assertion-attachment regressions. They validate role and category
+// projection, not the truth of any publisher or the classifier's corpus accuracy.
+const unassertedModifiers=[
+ {
+  "id": "deny-modifiers",
+  "title": "Officials deny reports that a Russian missile strike on a shopping mall kills four people"
+ },
+ {
+  "id": "deny-report-modifier",
+  "title": "Officials deny renewed reports that a strike on a shopping mall kills four people"
+ },
+ {
+  "id": "false-report-modifier",
+  "title": "False online reports claim police deploy resources following discovery of 120 bodies"
+ },
+ {
+  "id": "hypothesis-modifiers",
+  "title": "A hypothetical Russian missile strike on a shopping mall kills four people"
+ },
+ {
+  "id": "fiction-modifiers",
+  "title": "Fictional local armed police deploy resources following discovery of 120 bodies"
+ },
+ {
+  "id": "denied-alleging",
+  "title": "Officials deny reports alleging that police deploy resources following discovery of 120 bodies"
+ },
+ {
+  "id": "denied-number",
+  "title": "Officials deny reports that two Russian missile strikes on a shopping mall kill four people"
+ },
+ {
+  "id": "simulation-modifier",
+  "title": "A strike on a shopping mall kills four people in a realistic simulation"
+ },
+ {
+  "id": "denied-police-modifiers",
+  "title": "Officials deny reports that the regional armed police deploy resources following discovery of 120 bodies"
+ },
+ {
+  "id": "false-report-adverb",
+  "title": "False reports repeatedly claim police deploy resources following discovery of 120 bodies"
+ },
+ {
+  "id": "denied-allegation-modifiers",
+  "title": "Officials refute unsubstantiated allegations that a missile strike on a shopping mall kills four people"
+ },
+ {
+  "id": "joint-strike-modifiers",
+  "title": "Officials deny reports that a combined air and missile strike on a shopping mall kills four people"
+ },
+ {
+  "id": "joint-police-actors",
+  "title": "Officials deny reports that police and detectives deploy resources following discovery of 120 bodies"
+ },
+ {
+  "id": "two-denied-complements",
+  "title": "Officials deny reports that police deploy resources following discovery of 120 bodies and that a strike on a shopping mall kills four people"
+ }
+];
+const mixedAssertions=[
+ {
+  "id": "hypothesis-but-real-police",
+  "title": "A hypothetical Russian missile strike on a shopping mall kills four people but police deploy resources following discovery of 120 bodies",
+  "category": "02000000",
+  "roles": {
+   "targeted-strike-casualties": "context",
+   "police-body-discovery-response": "development"
+  }
+ },
+ {
+  "id": "real-strike-but-false-police",
+  "title": "A strike on a shopping mall kills four people but false online reports claim police deploy resources following discovery of 120 bodies",
+  "category": "16000000",
+  "roles": {
+   "targeted-strike-casualties": "development",
+   "police-body-discovery-response": "context"
+  }
+ },
+ {
+  "id": "denied-strike-semicolon-real-police",
+  "title": "Officials deny reports that a Russian missile strike on a shopping mall kills four people; police deploy resources following discovery of 120 bodies",
+  "category": "02000000",
+  "roles": {
+   "targeted-strike-casualties": "context",
+   "police-body-discovery-response": "development"
+  }
+ },
+ {
+  "id": "judicial-foreground-retained",
+  "title": "Police investigate false online reports that a Russian missile strike on a shopping mall kills four people",
+  "category": "02000000",
+  "roles": {
+   "targeted-strike-casualties": "context"
+  }
+ },
+ {
+  "id": "judicial-compound-modifier",
+  "title": "Police investigate false online reports that a combined air and missile strike on a shopping mall kills four people",
+  "category": "02000000",
+  "roles": {
+   "targeted-strike-casualties": "context"
+  }
+ },
+ {
+  "id": "denied-two-followed-real",
+  "title": "Officials deny reports that police deploy resources following discovery of 120 bodies and that a Russian missile strike on a shopping mall kills four people but an insurer reports quarterly profits",
+  "category": "04000000",
+  "roles": {
+   "targeted-strike-casualties": "context",
+   "police-body-discovery-response": "context"
+  }
+ },
+ {
+  "id": "real-first-denied-second",
+  "title": "Police deploy resources following discovery of 120 bodies but officials deny reports that a combined air and missile strike on a shopping mall kills four people",
+  "category": "02000000",
+  "roles": {
+   "targeted-strike-casualties": "context",
+   "police-body-discovery-response": "development"
+  }
+ }
+];
+const assertedModifiers=[
+ {
+  "id": "plain-police",
+  "title": "SAPS mobilises additional resources following discovery of 120 bodies",
+  "category": "02000000"
+ },
+ {
+  "id": "plain-strike",
+  "title": "A Russian missile strike on a shopping mall kills four people",
+  "category": "16000000"
+ },
+ {
+  "id": "deny-other-as",
+  "title": "Officials deny reports of delays as a Russian missile strike on a shopping mall kills four people",
+  "category": "16000000"
+ },
+ {
+  "id": "deny-other-that-as",
+  "title": "Officials deny reports that supply deliveries are late as a Russian missile strike on a shopping mall kills four people",
+  "category": "16000000"
+ },
+ {
+  "id": "conditional-other-as",
+  "title": "Officials would welcome clarity as a Russian missile strike on a shopping mall kills four people",
+  "category": "16000000"
+ },
+ {
+  "id": "month-may",
+  "title": "In May, a Russian missile strike on a shopping mall kills four people",
+  "category": "16000000"
+ },
+ {
+  "id": "joint-modifiers-positive",
+  "title": "A combined air and missile strike on a shopping mall kills four people",
+  "category": "16000000"
+ },
+ {
+  "id": "joint-police-positive",
+  "title": "Police and detectives deploy resources following discovery of 120 bodies",
+  "category": "02000000"
+ },
+ {
+  "id": "fiction-and-real-existing",
+  "title": "A fictional strike on a shopping mall kills four people and police deploy resources following discovery of 120 bodies",
+  "category": "02000000"
+ },
+ {
+  "id": "unrelated-false-speaker",
+  "title": "False reports circulate as a Russian missile strike on a shopping mall kills four people",
+  "category": "16000000"
+ },
+ {
+  "id": "unrelated-simulation-later",
+  "title": "A strike on a shopping mall kills four people in Kyiv after a simulation",
+  "category": "16000000"
+ },
+ {
+  "id": "modifier-asserted-other",
+  "title": "Officials deny reports that a hypothetical scenario was discussed as police deploy resources following discovery of 120 bodies",
+  "category": "02000000"
+ }
+];
+
+test('incident assertion scope survives report, actor and simulation modifiers without changing originals',()=>{
+ for(const item of unassertedModifiers){
+  const card={...minimal(item.title),id:'synthetic-'+item.id,contentHash:'a'.repeat(64)},before=JSON.stringify(card);
+  for(const api of contexts){
+   const decision=api.analyzeSubjectContext(item.title);
+   const incidents=decision.evidence.filter(value=>['police-body-discovery-response','targeted-strike-casualties'].includes(value.rule));
+   assert.ok(incidents.length>0,item.id);
+   assert.ok(incidents.every(value=>value.role==='context'),item.id);
+   assert.equal(decision.state,'insufficient',item.id);
+  }
+  for(const api of apis){
+   assert.equal(api.newsCategory(card),null,item.id);
+   assert.equal(api.explainNewsSubject(item.title,neutral).state,'insufficient',item.id);
+  }
+  for(const api of editorials){
+   assert.equal(api.classifyNewsHeadline(item.title,neutral),null,item.id);
+   assert.equal(api.classifyEditorialCard(card),null,item.id);
+  }
+  assert.equal(JSON.stringify(card),before,item.id);
+ }
+});
+
+test('one denied or hypothetical incident does not suppress an independently asserted subject',()=>{
+ const editorialCategory={'02000000':'public-affairs','04000000':'business','16000000':'world'};
+ for(const item of mixedAssertions){
+  const card=minimal(item.title),before=JSON.stringify(card);
+  for(const api of contexts){
+   const decision=api.analyzeSubjectContext(item.title);
+   assert.equal(decision.category,item.category,item.id);
+   for(const [rule,role]of Object.entries(item.roles)){
+    const evidence=decision.evidence.filter(value=>value.rule===rule);
+    assert.ok(evidence.length>0,item.id+' '+rule);
+    assert.ok(evidence.every(value=>value.role===role),item.id+' '+rule);
+   }
+  }
+  for(const api of apis)assert.equal(api.newsCategory(card),item.category,item.id);
+  for(const api of editorials)assert.equal(api.classifyNewsHeadline(item.title,neutral),editorialCategory[item.category],item.id);
+  assert.equal(JSON.stringify(card),before,item.id);
+ }
+});
+
+test('asserted compound actors and incidents retain their subjects across unrelated claim and simulation language',()=>{
+ for(const item of assertedModifiers)for(const api of contexts){
+  const decision=api.analyzeSubjectContext(item.title);
+  assert.equal(decision.category,item.category,item.id);
+  assert.ok(decision.evidence.some(value=>['police-body-discovery-response','targeted-strike-casualties'].includes(value.rule)&&value.role==='development'),item.id);
+ }
+});
