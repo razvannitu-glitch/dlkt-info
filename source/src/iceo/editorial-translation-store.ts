@@ -106,6 +106,11 @@ function readBucket(stored:OperationalLedgerRecord|null,path:string,configuratio
  }
  return {version:BUCKET_VERSION,projectId:configuration.projectId,budgetId:configuration.budgetId,entries};
 }
+/** Pure administrative read-back check. Never serializes, prunes or writes the persisted budget. */
+export function verifyEditorialTranslationBudget(stored:OperationalLedgerRecord,configuration:EditorialTranslationReadyConfiguration,now:number):void {
+ if(!Number.isSafeInteger(now)||now<0)return fail();
+ readBook(stored,editorialTranslationBudgetRoot(configuration.projectId)+'/ledger.json',configuration,now);
+}
 /** Offline provisioning document only. No account, object or permission is created by calling this function. */
 export function editorialTranslationInitialBudget(configuration:EditorialTranslationReadyConfiguration,now:number):string {
  if(!Number.isFinite(now)||!Number.isSafeInteger(now))return fail();
