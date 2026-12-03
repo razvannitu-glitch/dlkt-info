@@ -212,8 +212,10 @@ function unassertedIncident(prefix:string,suffix:string):boolean{
  if(incidentModifierAfterCue(prefix,/\b(?:hypothetical|imagined|fictional|simulated)\b/u)
   ||incidentModifierAfterCue(prefix,/\b(?:prevents?|prevented|preventing|predicts?|predicted|predicting|simulates?|simulated|simulating|risk of|what if|could|would|might)\b/u))return true;
  if(/^\s+(?:(?:is|was|were|are|has been|had been|being)\s+)?(?:(?:[\p{L}-]+ly)\s+)*(?:prevented|simulated|recreated|depicted|portrayed)\b/u.test(suffix))return true;
- const represented=/^\s+in\s+([\p{L}\p{N}' -]*?)\b(?:simulation|fiction|film|movie)\b/u.exec(suffix);
- return represented!==null&&incidentModifierPhrase(represented[1]??'');
+ if(/^\s+(?:simulation|scene)\b(?=\s*(?:$|[,;.!?]|\b(?:and|but|while|of|about|where|depicting)\b))/u.test(suffix))return true;
+ // Only reviewed representation modifiers can precede this complement's head.
+ // A later film festival or a city hosting a simulation is an asserted location.
+ return /^\s+in\s+(?:(?:a|an|the)\s+)?(?:(?:realistic|fictional|hypothetical|imagined|simulated|staged|virtual|digital|computer-generated|computer-based|military|training|historical)\s+)*(?:simulation|fiction|film|movie)\b(?=\s*(?:$|[,;.!?]|\b(?:and|but|while|of|about|where|depicting)\b))/u.test(suffix);
 }
 function frames(text:string,clause:number,role:SubjectEvidence['role']):SubjectEvidence[]{
  const found:SubjectEvidence[]=[];
@@ -231,7 +233,9 @@ function frames(text:string,clause:number,role:SubjectEvidence['role']):SubjectE
  for(const relation of RELATIONS)for(const match of text.matchAll(new RegExp(relation.pattern.source,'gu'))){
   const position=match.index??0,prefix=scopedPrefix(text,position),suffix=text.slice(position+match[0].length);
   if(relation.excludePrefix?.test(prefix))continue;
-  const represented=creativeRepresentation(prefix,suffix)||relation.incident===true&&unassertedIncident(text.slice(0,position),suffix);
+  const represented=relation.incident===true
+   ?creativeRepresentation(prefix,'')||unassertedIncident(text.slice(0,position),suffix)
+   :creativeRepresentation(prefix,suffix);
   found.push({category:relation.category,rule:relation.rule,clause,predicate:true,role:represented?'context':role});
  }
  return found;

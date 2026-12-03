@@ -217,6 +217,14 @@ const unassertedModifiers=[
  {
   "id": "two-denied-complements",
   "title": "Officials deny reports that police deploy resources following discovery of 120 bodies and that a strike on a shopping mall kills four people"
+ },
+ {
+  "id": "short-simulation",
+  "title": "SAPS mobilises additional resources following discovery of 120 bodies simulation"
+ },
+ {
+  "id": "short-scene",
+  "title": "SAPS mobilises additional resources following discovery of 120 bodies scene"
  }
 ];
 const mixedAssertions=[
@@ -342,6 +350,21 @@ const assertedModifiers=[
   "id": "modifier-asserted-other",
   "title": "Officials deny reports that a hypothetical scenario was discussed as police deploy resources following discovery of 120 bodies",
   "category": "02000000"
+ },
+ {
+  "id": "real-location-film-festival",
+  "title": "A strike on a shopping mall kills four people in Kyiv during a film festival",
+  "category": "16000000"
+ },
+ {
+  "id": "real-city-hosting-simulation",
+  "title": "A strike on a shopping mall kills four people in a city hosting a military simulation",
+  "category": "16000000"
+ },
+ {
+  "id": "film-modifies-festival",
+  "title": "A strike on a shopping mall kills four people in a film festival",
+  "category": "16000000"
  }
 ];
 
