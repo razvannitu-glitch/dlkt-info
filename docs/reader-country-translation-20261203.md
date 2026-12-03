@@ -59,3 +59,9 @@ After those facts exist, verify project/API/billing/quotas and usage, provision 
 ## First generation failure retained
 
 The generation for input d26ba50527ce799446374855634941f290e75c91 stopped at [run 47069035974](https://github.com/razvannitu-glitch/dlkt-info/actions/runs/47069035974). The 136 packaging tests passed; the discovered source test run reported 3,083 passed and seven failed out of 3,090. Five test modules could not load the newly introduced unmapped local-contracts import, the shipped-module graph check also failed, and the homepage static contract still expected the old query shape. Some suites never loaded, so this is not a full-suite result. The correction updates the canonical sync mappings for the new runtime imports and requires countryCode in the existing homepage assertion. No failing assertion was removed or import check relaxed. The public deployment was unchanged during this failure.
+
+## Second generation failure retained
+
+Input 5ed80a00be25cab444b6e3d71c5af8da331baa88 reached all 3,142 source tests in [run 47070469732](https://github.com/razvannitu-glitch/dlkt-info/actions/runs/47070469732): 3,136 passed and six failed, with 136 packaging tests passing separately. The module graph and the new country regressions passed. The six remaining failures were exact compiled-mirror expectations still missing the new flattened imports and existing VM harnesses missing the new country-context variables. The correction retains exact whole-file equality, supplies the actual context shape to the existing action harnesses, and additionally checks the approximate country label disappearing when a real city is present. No product behavior or gate was disabled. The public deployment remained unchanged.
+
+A subsequent read-only deployment-context query verified that DLKT Group OÜ currently has the Vercel Pro plan. This establishes the plan, not remaining included usage, a free Blob store, or approval of additional charges.
