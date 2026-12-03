@@ -95,8 +95,8 @@ function node(document,original){
 }
 const trigger=row=>row.querySelector('button[data-editorial-translation-open]');
 
-test('public build is disabled and neither DOM flags nor ordinary renderer lifecycles create controls or requests',()=>{
- assert.equal(EDITORIAL_TRANSLATION_READER_ENABLED,false);
+test('public build is enabled while a constructor without explicit enablement stays inert through renderer lifecycles',()=>{
+ assert.equal(EDITORIAL_TRANSLATION_READER_ENABLED,true);
  const {document}=dom(),original=source(1),row=node(document,original);let calls=0;
  const reader=createEditorialTranslationReader({host:document.body,locale:'ro',branding,fetcher:async()=>{calls++;throw Error('Disabled');}});
  reader.register(row,original,'11');reader.setLocale('it');reader.setContext('other-country');reader.retain(row,row);reader.afterRender();reader.reset();reader.dispose();

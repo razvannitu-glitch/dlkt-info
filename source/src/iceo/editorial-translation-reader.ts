@@ -10,7 +10,7 @@ import {
 } from './editorial-translation-browser.js';
 
 /** Reviewed build choice. URL parameters, browser storage and DOM data cannot enable this feature. */
-export const EDITORIAL_TRANSLATION_READER_ENABLED=false;
+export const EDITORIAL_TRANSLATION_READER_ENABLED=true;
 export interface EditorialTranslationReaderOptions {
  readonly host:HTMLElement;
  readonly locale:Locale;
