@@ -16,6 +16,7 @@ import {editorialTranslationFixture,verifyEditorialTranslation} from './qa-edito
 import {verifyCardMotion} from './qa-card-motion.mjs';
 import {countryHintFixture,verifyCountryContext} from './qa-country-context.mjs';
 import {localCancellationFixture,verifyLocalRequestCancellation} from './qa-local-request-cancellation.mjs';
+import {locationBoundaryFixture,verifyLocationBoundary} from './qa-location-boundary.mjs';
 
 const root=resolve(fileURLToPath(new URL('..',import.meta.url)));
 const publicDir=join(root,'.dlkt-local-build','public-launch');
@@ -49,7 +50,7 @@ function localPhotoRaster(){
 }
 const localPhotoPixels=localPhotoRaster();
 
-function localServer(fixture,personal,knowledge,audience,translation,localCancellation){
+function localServer(fixture,personal,knowledge,audience,translation,localCancellation,locationBoundary){
  if(!existsSync(join(publicDir,'index.html')))throw Error('DLKT_UI_BUILD_MISSING');
  const config=JSON.parse(readFileSync(join(root,'vercel.json'),'utf8'));
  const csp=(config.headers??[]).flatMap(x=>x.headers??[]).find(x=>x.key==='Content-Security-Policy')?.value;
@@ -67,6 +68,7 @@ function localServer(fixture,personal,knowledge,audience,translation,localCancel
   if(audience.handle(req,res,url))return;
   if(translation.handle(req,res,url))return;
   if(localCancellation.handle(req,res,url))return;
+  if(locationBoundary.handle(req,res,url))return;
   if(!['GET','HEAD'].includes(req.method)){res.writeHead(405).end();return;}
   const email=syntheticEmailFixture(url);
   if(email){res.setHeader('Content-Security-Policy',"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");res.setHeader('Content-Type','text/html; charset=utf-8');res.writeHead(email.status).end(req.method==='HEAD'?undefined:email.html);return;}
@@ -2743,7 +2745,7 @@ async function run(){
  mkdirSync(outputDir,{recursive:true});
  const fixture=await newsFixture();
  const personal=await personalProfileFixture(fixture),knowledge=await knowledgeDistributionFixture(),audience=await audienceChoiceFixture();
- const translation=await editorialTranslationFixture({publicDir}),localCancellation=await localCancellationFixture(),server=localServer(fixture,personal,knowledge,audience,translation,localCancellation);
+ const translation=await editorialTranslationFixture({publicDir}),localCancellation=await localCancellationFixture(),locationBoundary=await locationBoundaryFixture(),server=localServer(fixture,personal,knowledge,audience,translation,localCancellation,locationBoundary);
  let browser=null,ws=null;
  try{
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,HOST,resolve);});
@@ -2870,8 +2872,9 @@ async function run(){
    origin:'http://'+HOST+':'+binding.port,fixture,personal});
   const countryContext=await verifyCountryContext({openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,evaluate,loaded,focusSelector,keyboard,pause});
   const localRequestCancellation=await verifyLocalRequestCancellation({transport:localCancellation,openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,evaluate,loaded,focusSelector,keyboard,pause});
+  const locationBoundaryResult=await verifyLocationBoundary({transport:locationBoundary,openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,evaluate,loaded,focusSelector,keyboard,pause});
   const result={version:'dlkt-info-offline-browser-smoke-3',status:'OFFLINE_BROWSER_PASS',
-   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',finiteLayout:{selectedStories:7,selectedOriginals:9,observedCorpusNfStories:fixture.observedNfStoryCount},viewports:observations,knowledgeDistribution,audienceChoice,editorialTranslation,localNewsHeadline,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,countryContext,localRequestCancellation,localizedLoading,cardMotion,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
+   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',finiteLayout:{selectedStories:7,selectedOriginals:9,observedCorpusNfStories:fixture.observedNfStoryCount},viewports:observations,knowledgeDistribution,audienceChoice,editorialTranslation,localNewsHeadline,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,countryContext,localRequestCancellation,locationBoundary:locationBoundaryResult,localizedLoading,cardMotion,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
    limitations:['News pages use the actual service over controlled corpus fixtures. The additional private phase uses synthetic account identities; no external publisher request, hosted authentication, payment or production runtime availability is tested.',
     'The three grouped publisher headlines and four reviewed-source originals reproduce observed metadata and remain unchanged in an explicit browse scenario. Main NF layout adds six explicitly synthetic stories with valid source/topic bindings; source-check and publication dates are controlled fixtures.',
     'Local weather and CMTEB records are synthetic controlled fixtures validated by the actual city/source contracts, not live operator or forecast checks.',
