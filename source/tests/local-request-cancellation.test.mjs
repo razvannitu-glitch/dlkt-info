@@ -54,8 +54,8 @@ class ElementFixture extends EventTarget{
  close(){this.open=false;this.dispatchEvent(new Event('close'));}
 }
 
-async function harness(t){
- const previous=new Map(),timers=new Set(),requests=[],unexpected=[],events=[],selections=[];
+async function harness(t,{places=false}={}){
+ const previous=new Map(),timers=new Set(),requests=[],unexpected=[],events=[],selections=[],positions=[],waiters=new Set();
  const install=(key,value)=>{previous.set(key,Object.getOwnPropertyDescriptor(globalThis,key));Object.defineProperty(globalThis,key,{configurable:true,value});};
  const elements=new Map(),get=id=>{if(!elements.has(id)){const element=new ElementFixture(id==='place-dialog'?'dialog':'div');element.id=id;elements.set(id,element);}return elements.get(id);};
  const document=new EventTarget();document.body=new ElementFixture('body');document.body.dataset.entryView='local';
@@ -65,17 +65,25 @@ async function harness(t){
  document.querySelectorAll=selector=>document.body.querySelectorAll(selector);
  const window=new EventTarget();window.confirm=()=>false;window.location={href:'https://www.dlkt.info/?lang=ro'};
  const realSetTimeout=globalThis.setTimeout;
+ const nextRequest=(matches,action)=>new Promise((resolve,reject)=>{
+  const waiter={matches,resolve,timer:null};waiters.add(waiter);
+  waiter.timer=realSetTimeout(()=>{waiters.delete(waiter);reject(Error('EXPECTED_CONTROLLED_REQUEST_MISSING'));},2000);
+  try{action();}catch(error){clearTimeout(waiter.timer);waiters.delete(waiter);reject(error);}
+ });
  install('document',document);install('window',window);install('Element',ElementFixture);
  install('indexedDB',{open:()=>{throw new DOMException('Controlled unavailable storage','SecurityError');}});
  install('matchMedia',()=>({matches:true,addEventListener:()=>{}}));
  install('MutationObserver',class{observe(){}disconnect(){}});
+ if(places)install('navigator',{language:'en',languages:['en'],geolocation:{getCurrentPosition:(success,failure,options)=>positions.push({success,failure,options})}});
  install('setTimeout',(...args)=>{const timer=realSetTimeout(...args);timer.unref?.();timers.add(timer);return timer;});
  install('fetch',(url,init={})=>{
   const parsed=new URL(url,'https://www.dlkt.info');
-  if(parsed.pathname!=='/api/local'){unexpected.push(parsed.pathname);return Promise.reject(Error('UNEXPECTED_TEST_TRANSPORT'));}
+  const method=init.method??'GET',placeRequest=places&&parsed.pathname==='/api/places'&&(method==='POST'&&!parsed.search||method==='GET'&&parsed.searchParams.has('q'));
+  if(parsed.pathname!=='/api/local'&&!placeRequest){unexpected.push(parsed.pathname);return Promise.reject(Error('UNEXPECTED_TEST_TRANSPORT'));}
   const pending=deferred(),request={url,init,resolve:pending.resolve,reject:pending.reject,aborts:0};requests.push(request);
   assert.ok(init.signal instanceof AbortSignal,'the real JSON transport supplies a bounded signal');
   init.signal.addEventListener('abort',()=>{request.aborts++;},{once:true});
+  for(const waiter of [...waiters])if(waiter.matches(request)){clearTimeout(waiter.timer);waiters.delete(waiter);waiter.resolve(request);}
   // Deliberately ignore cancellation, as a response may already be buffered or
   // a transport may be noncooperative. The sequence guard must still protect B.
   return pending.promise;
@@ -85,17 +93,25 @@ async function harness(t){
  document.addEventListener('dlkt:city-selected',event=>selections.push(structuredClone(event.detail)));
  t.after(()=>{
   for(const timer of timers)clearTimeout(timer);
+  for(const waiter of waiters)clearTimeout(waiter.timer);
   for(const [key,descriptor]of previous)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];
-  assert.deepEqual(unexpected,[],'the controlled local reader never requests another endpoint or provider');
+  assert.deepEqual(unexpected,[],'the controlled reader never requests an endpoint outside this test or a provider');
+  assert.equal(waiters.size,0,'every awaited controlled request settled within its test');
  });
  setupLocal();await settle();
  return{
-  get,document,window,requests,events,selections,
+  get,document,window,requests,events,selections,positions,
+  open:()=>get('choose-place').dispatchEvent(new Event('click')),
+  locate:()=>{get('locate-place').dispatchEvent(new Event('click'));return positions.at(-1);},
+  queueSearch:value=>{get('place-query').value=value;get('place-query').dispatchEvent(new Event('input'));},
+  search:value=>nextRequest(request=>new URL(request.url,'https://www.dlkt.info').searchParams.get('q')===value,()=>{get('place-query').value=value;get('place-query').dispatchEvent(new Event('input'));}),
+  debounceTurn:()=>new Promise(resolve=>realSetTimeout(resolve,125)),
   select:city=>document.dispatchEvent(new CustomEvent('dlkt:city-request',{detail:city})),
   refresh:()=>get('refresh-local').dispatchEvent(new Event('click')),
   reply:async(request,value)=>{request.resolve(new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json'}}));await settle();},
   fail:async request=>{request.reject(Error('CONTROLLED_NETWORK_FAILURE'));await settle();},
-  state:()=>({locale:getLocale(),title:get('local-title').textContent,location:get('choose-place').textContent,
+  state:()=>({locale:getLocale(),chooserOpen:get('place-dialog').open,message:get('place-message').textContent,
+   candidates:get('place-results').querySelectorAll('button').map(button=>button.dataset.cityId),title:get('local-title').textContent,location:get('choose-place').textContent,
    cards:get('local-cards').textContent,cardIds:get('local-cards').querySelectorAll('article').map(card=>card.dataset.localId),
    status:get('local-status').textContent,context:get('local-city-context').textContent,feedback:get('local-feedback').textContent,
    refreshDisabled:get('refresh-local').disabled,followDisabled:get('follow-place').disabled,
@@ -161,5 +177,120 @@ for(const outcome of ['wrong-city','invalid','network']){
   assert.equal(h.get('follow-place').disabled,true);assert.match(h.get('local-status').textContent,/could not be verified.*does not mean/u);
   assert.equal(h.events.length,2);assert.deepEqual(h.events[1],{city:bucharest,snapshot:null});
   await settle();assert.equal(h.requests.length,2,'a current failure has no automatic retry');
+ });
+}
+
+
+const position=(coords={},timestamp=now)=>({coords:{latitude:44.43234567,longitude:26.10634567,accuracy:75,...coords},timestamp});
+const nearby=city=>({nearby:[{city,distanceKm:1}],estimated:true,scope:'Nearby city centres, not proof that you are inside a city.'});
+
+test('device permission denial leaves manual city search usable and preserves the reading language',async t=>{
+ const h=await harness(t,{places:true});h.open();assert.equal(h.positions.length,0);
+ const device=h.locate();assert.equal(h.positions.length,1);
+ assert.deepEqual(device.options,{maximumAge:0,timeout:10000,enableHighAccuracy:false});
+ device.failure({code:1});await settle();assert.match(h.get('place-message').textContent,/declined/u);
+ assert.equal(h.requests.length,0);assert.equal(h.get('place-query').disabled,false);
+ const search=await h.search('Tokyo');assert.equal(search.init.credentials,'omit');
+ await h.reply(search,{cities:[tokyo]});assert.deepEqual(h.state().candidates,[tokyo.id]);
+ h.get('place-results').querySelector('button').dispatchEvent(new Event('click'));
+ assert.equal(h.requests.length,2);await h.reply(h.requests[1],snapshot(tokyo));
+ assert.equal(h.state().locale,'ro');assert.equal(h.state().title,'For '+tokyo.name);
+ assert.equal(h.state().chooserOpen,false);assert.equal(h.selections.length,1);assert.equal(h.events.length,1);
+ assert.deepEqual(h.events[0],{city:tokyo,snapshot:snapshot(tokyo)});
+});
+
+test('invalid or effectively imprecise device positions never send a coordinate POST',async t=>{
+ const h=await harness(t,{places:true});h.open();
+ const invalid=[position({latitude:44.4349,longitude:26.1049,accuracy:4990}),position({accuracy:-1}),
+  position({latitude:91}),position({longitude:181}),position({accuracy:NaN}),position({},now-120001),position({},now+5001)];
+ for(const fix of invalid){
+  const device=h.locate();device.success(fix);await settle();
+  assert.equal(h.requests.length,0);assert.match(h.get('place-message').textContent,/old or too imprecise/u);
+ }
+ const device=h.locate();device.success(position({latitude:44,longitude:26,accuracy:4990}));
+ assert.equal(h.requests.length,1);const request=h.requests[0],body=JSON.parse(request.init.body);
+ assert.deepEqual(body,{lat:44,lon:26,accuracy:4990,timestamp:now});
+ assert.equal(request.url,'/api/places');assert.equal(request.init.method,'POST');assert.equal(request.init.credentials,'omit');
+ assert.equal(request.init.headers['X-DLKT-Info-Request'],'local-place-1');
+ await h.reply(request,nearby(bucharest));assert.deepEqual(h.state().candidates,[bucharest.id]);assert.equal(h.selections.length,0);
+});
+
+test('a valid device lookup sends only rounded coordinates and effective uncertainty after explicit action',async t=>{
+ const h=await harness(t,{places:true});h.open();assert.equal(h.requests.length,0);assert.equal(h.positions.length,0);
+ const device=h.locate();device.success(position());assert.equal(h.requests.length,1);
+ const request=h.requests[0],body=JSON.parse(request.init.body);
+ assert.deepEqual(Object.keys(body).sort(),['accuracy','lat','lon','timestamp']);
+ assert.equal(body.lat,44.43);assert.equal(body.lon,26.11);assert.equal(body.timestamp,now);
+ assert.ok(body.accuracy>75&&body.accuracy<=5000);assert.equal(Number.isInteger(body.accuracy),true);
+ assert.equal(request.url,'/api/places');assert.equal(request.init.credentials,'omit');
+ await h.reply(request,nearby(bucharest));assert.deepEqual(h.state().candidates,[bucharest.id]);
+ assert.equal(h.state().locale,'ro');assert.deepEqual(h.selections,[]);
+});
+
+for(const outcome of ['success','failure'])for(const order of ['before-current','after-current']){
+ test('a superseded coordinate POST ignores late '+outcome+' '+order+' and cannot release the current search owner',async t=>{
+  const h=await harness(t,{places:true});h.open();h.locate().success(position());
+  const old=h.requests[0],current=await h.search('Tokyo');
+  assert.equal(old.init.signal.aborted,true);assert.equal(old.aborts,1);assert.equal(current.init.signal.aborted,false);
+  const finishOld=()=>outcome==='success'?h.reply(old,nearby(bucharest)):h.fail(old);
+  if(order==='after-current')await h.reply(current,{cities:[tokyo]});
+  const retained=h.state();await finishOld();assert.deepEqual(h.state(),retained);
+  const newest=await h.search('Bucharest');
+  assert.equal(current.init.signal.aborted,order==='before-current','only a still-pending search is owned and aborted');
+  assert.equal(newest.init.signal.aborted,false);
+  if(order==='before-current'){const pending=h.state();await h.reply(current,{cities:[tokyo]});assert.deepEqual(h.state(),pending);}
+  await h.reply(newest,{cities:[bucharest]});assert.deepEqual(h.state().candidates,[bucharest.id]);
+  assert.equal(h.state().locale,'ro');assert.deepEqual(h.selections,[]);assert.equal(h.requests.length,3);
+ });
+}
+
+for(const outcome of ['success','failure'])for(const action of ['close','manual-city','new-location']){
+ test('coordinate POST '+outcome+' cannot survive '+action+' supersession',async t=>{
+  const h=await harness(t,{places:true});h.open();h.locate().success(position());
+  const old=h.requests[0];let device;
+  if(action==='close')h.get('place-dialog').close();
+  else if(action==='manual-city')h.select(tokyo);
+  else device=h.locate();
+  assert.equal(old.init.signal.aborted,true);assert.equal(old.aborts,1);
+  const retained=h.state();
+  if(outcome==='success')await h.reply(old,nearby(bucharest));else await h.fail(old);
+  assert.deepEqual(h.state(),retained,'old POST success, catch and finally preserve the newer user action');
+  if(action==='manual-city'){
+   assert.equal(h.requests.length,2);await h.reply(h.requests[1],snapshot(tokyo));assert.equal(h.state().title,'For '+tokyo.name);
+   assert.equal(h.state().chooserOpen,false);assert.equal(h.selections.length,1);
+  }else if(action==='new-location'){
+   device.success(position());assert.equal(h.requests.length,2);assert.equal(h.requests[1].init.signal.aborted,false);
+   await h.reply(h.requests[1],nearby(tokyo));assert.deepEqual(h.state().candidates,[tokyo.id]);assert.deepEqual(h.selections,[]);
+  }else{assert.equal(h.requests.length,1);assert.deepEqual(h.state().candidates,[]);assert.deepEqual(h.selections,[]);}
+  assert.equal(h.state().locale,'ro');
+ });
+}
+
+for(const outcome of ['success','failure'])for(const action of ['close','manual-search','manual-city']){
+ test('a delayed device '+outcome+' callback is invalidated by '+action,async t=>{
+  const h=await harness(t,{places:true});h.open();const old=h.locate();let current;
+  if(action==='close')h.get('place-dialog').close();
+  else if(action==='manual-search')current=await h.search('Tokyo');
+  else h.select(tokyo);
+  const retained=h.state(),count=h.requests.length;
+  if(outcome==='success')old.success(position());else old.failure({code:1});
+  await settle();assert.deepEqual(h.state(),retained);assert.equal(h.requests.length,count);
+  assert.equal(h.requests.filter(request=>request.init.method==='POST').length,0);
+  if(action==='manual-search'){await h.reply(current,{cities:[tokyo]});assert.deepEqual(h.state().candidates,[tokyo.id]);}
+  else if(action==='manual-city')await h.reply(h.requests[0],snapshot(tokyo));
+  assert.equal(h.state().locale,'ro');
+ });
+}
+
+for(const action of ['close','manual-city','new-location']){
+ test('pending city-search debounce is cancelled by '+action,async t=>{
+  const h=await harness(t,{places:true});h.open();h.queueSearch('Tokyo');
+  if(action==='close')h.get('place-dialog').close();
+  else if(action==='manual-city')h.select(tokyo);
+  else h.locate();
+  await h.debounceTurn();
+  assert.equal(h.requests.filter(request=>new URL(request.url,'https://www.dlkt.info').pathname==='/api/places').length,0);
+  if(action==='manual-city')await h.reply(h.requests[0],snapshot(tokyo));
+  else assert.equal(h.requests.length,0);
  });
 }

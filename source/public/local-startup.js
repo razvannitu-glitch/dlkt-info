@@ -1,4 +1,19 @@
-import { object, validCity } from './local-contracts.js';
+import { object, validCity, finite } from './local-contracts.js';
+/** Retain only coarse coordinates; account for the distance lost to rounding.
+ * The result is a search origin for city centres, never a proof of an address.
+ */
+export function coarseLocationRequest(lat, lon, accuracy, timestamp, now) {
+    if (!Number.isFinite(now) || !finite(lat, -90, 90) || !finite(lon, -180, 180) || !finite(accuracy, 0, 5000) || !finite(timestamp, now - 120000, now + 5000))
+        return null;
+    const roundedLat = Math.round(lat * 100) / 100, roundedLon = Math.round(lon * 100) / 100;
+    // 112 km per degree per axis is a conservative upper bound; sum of
+    // the two displacements deliberately overstates, never hides, uncertainty.
+    const rounding = Math.ceil(112000 * (Math.abs(lat - roundedLat) + Math.abs(lon - roundedLon)));
+    const effectiveAccuracy = Math.ceil(accuracy + rounding);
+    if (effectiveAccuracy > 5000)
+        return null;
+    return Object.freeze({ lat: roundedLat, lon: roundedLon, accuracy: effectiveAccuracy, timestamp });
+}
 /** A server-validated country hint is weaker than every chosen city.
  * It remains visit-only and cannot establish a city, coordinates or timezone.
  */

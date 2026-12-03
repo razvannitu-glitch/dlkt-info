@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {initializeCurrentCity,currentCountryHint} from '../.build/src/local/startup.js';
+import {initializeCurrentCity,currentCountryHint,coarseLocationRequest} from '../.build/src/local/startup.js';
 
 const bucharest=Object.freeze({id:'683506',name:'Bucharest',countryCode:'RO',country:'Romania',region:'Bucharest',lat:44.4323,lon:26.1063,timezone:'Europe/Bucharest'});
 const london=Object.freeze({id:'2643743',name:'London',countryCode:'GB',country:'United Kingdom',region:'England',lat:51.5085,lon:-0.1257,timezone:'Europe/London'});
@@ -74,4 +74,33 @@ test('country-only context remains weaker than a selected city and never creates
     {countryCode:'RO',estimated:true,[Symbol('extra')]:true},Object.create(hint)]){
     assert.equal(currentCountryHint(value,null),null);
   }
+});
+
+test('coarse device suggestions retain only required fields and account for rounding exactly once',()=>{
+ const now=Date.parse('2026-12-03T10:00:00.000Z');
+ const result=coarseLocationRequest(44.4349,26.1049,100,now,now);
+ assert.ok(result);assert.equal(Object.isFrozen(result),true);
+ assert.deepEqual(Object.keys(result).sort(),['accuracy','lat','lon','timestamp']);
+ assert.equal(result.lat,44.43);assert.equal(result.lon,26.1);assert.equal(result.timestamp,now);
+ assert.ok(result.accuracy>=100+112000*(0.0049+0.0049));
+ assert.deepEqual(coarseLocationRequest(result.lat,result.lon,result.accuracy,result.timestamp,now),result,
+  'the server can validate already coarsened coordinates without adding the margin again');
+});
+
+test('near-threshold device accuracy is rejected only when effective uncertainty exceeds the existing boundary',()=>{
+ const now=Date.parse('2026-12-03T10:00:00.000Z');
+ assert.equal(coarseLocationRequest(44.4349,26.1049,4990,now,now),null);
+ assert.deepEqual(coarseLocationRequest(44,26,4990,now,now),{lat:44,lon:26,accuracy:4990,timestamp:now});
+ assert.deepEqual(coarseLocationRequest(44,26,5000,now,now),{lat:44,lon:26,accuracy:5000,timestamp:now});
+ assert.equal(coarseLocationRequest(44.4349,26.1049,5000,now,now),null);
+ assert.equal(coarseLocationRequest(44,26,5000.1,now,now),null);
+});
+
+test('invalid, stale and future device positions cannot become a coarse request',()=>{
+ const now=Date.parse('2026-12-03T10:00:00.000Z');
+ for(const args of [[44,26,-1,now,now],[44,26,100,now-120001,now],[44,26,100,now+5001,now],
+  [91,26,100,now,now],[44,181,100,now,now],[NaN,26,100,now,now],[44,Infinity,100,now,now],
+  [44,26,NaN,now,now],[44,26,100,NaN,now],[44,26,100,now,NaN],['44',26,100,now,now]]){
+  assert.equal(coarseLocationRequest(...args),null);
+ }
 });

@@ -1,4 +1,5 @@
 import{test,before,after}from'node:test';import assert from'node:assert/strict';import{createServer}from'node:http';import{once}from'node:events';
+import{coarseLocationRequest}from'../.build/src/local/startup.js';
 import{handlePlaces}from'../.build/api/places.js';import{handleLocal}from'../.build/api/local.js';
 let server,base,calls=0;
 before(async()=>{server=createServer(async(req,res)=>{try{if(req.url.startsWith('/api/places'))await handlePlaces(req,res);else await handleLocal(req,res,{snapshot:async city=>{calls++;return{version:'dlkt-local-1',city,checkedAt:new Date().toISOString(),state:'unavailable',weatherState:'unavailable',transportState:'not-covered',cards:[]};}});}catch{res.statusCode=500;res.end('unexpected');}}).listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;});
@@ -36,4 +37,31 @@ test('an approximate country can choose the language even when no catalog city m
   const invalid=await fetch(base+'/api/places?hint=1',{headers:{'x-vercel-ip-city':'Bucharest','x-vercel-ip-country':code}});
   const hint=await invalid.json();assert.equal(hint.countryCode,null);assert.equal(hint.city,null);
  }
+});
+
+test('location POST rejects uncertainty introduced by rounding without rejecting an already coarse valid fix',async()=>{
+ const timestamp=Date.now();
+ for(const input of [
+  {lat:44.4349,lon:26.1049,accuracy:4990,timestamp},
+  {lat:44.4349,lon:26.1049,accuracy:5000,timestamp},
+ ]){
+  const response=await post(input);assert.equal(response.status,400);
+  assert.deepEqual(await response.json(),{error:'LOCATION_NOT_PRECISE_OR_CURRENT'});
+  assert.equal(response.headers.get('set-cookie'),null);
+ }
+ for(const accuracy of [4990,5000]){
+  const response=await post({lat:44,lon:26,accuracy,timestamp});
+  assert.equal(response.status,200);assert.equal((await response.json()).estimated,true);
+ }
+});
+
+test('browser-coarsened and server-coarsened positions yield the same bounded candidate response',async()=>{
+ const timestamp=Date.now(),input={lat:44.43234567,lon:26.10634567,accuracy:75,timestamp};
+ const coarse=coarseLocationRequest(input.lat,input.lon,input.accuracy,timestamp,timestamp);assert.ok(coarse);
+ const original=await post(input),rounded=await post(coarse);
+ assert.equal(original.status,200);assert.equal(rounded.status,200);
+ const a=await original.json(),b=await rounded.json();assert.deepEqual(a,b);
+ assert.deepEqual(Object.keys(b).sort(),['estimated','nearby','scope']);
+ assert.ok(b.nearby.some(row=>row.city.id==='683506'));assert.equal(b.estimated,true);
+ assert.match(rounded.headers.get('cache-control'),/private, no-store/);assert.equal(rounded.headers.get('set-cookie'),null);
 });
