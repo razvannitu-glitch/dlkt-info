@@ -6,7 +6,7 @@ import {localReading} from '../local/presentation.js';
 import {localReadingParagraph} from '../local/reading-paragraph.js';
 import {readPreferences,savePreferences,clearPreferences} from './preferences.js';
 import {weatherMotionNode,updateWeatherMotion} from './weather-motion.js';
-import {getLocale,countryLabel,translate} from '../i18n/browser.js';
+import {getLocale,countryLabel,cityLabel,translate} from '../i18n/browser.js';
 import {NewsTicker} from './ticker.js';
 import {selectHomeLanguage} from '../iceo/home-local.js';
 
@@ -49,7 +49,7 @@ export function setupGlance():void {
   if(!opened)return;const now=Date.now(),cards=currentLocalCards(local,city,now),copy=glanceCopy(),locale=getLocale();body.replaceChildren();
   const title=get<HTMLElement>('glance-detail-title');
   if(opened==='weather'){
-   const card=cards.find(c=>c.kind==='forecast');title.textContent=card&&city?localReading(card,city,now,locale).title:city?copy.weatherIn+' '+city.name:copy.yourWeather;
+   const card=cards.find(c=>c.kind==='forecast');title.textContent=card&&city?localReading(card,city,now,locale).title:city?copy.weatherIn+' '+cityLabel(city):copy.yourWeather;
    if(card){body.append(weatherMotionNode(card,now));localDetail(card);}else body.append(node('p',city?copy.noForecast:copy.chooseForecast));
   }
   if(opened==='forex'){
@@ -70,8 +70,8 @@ export function setupGlance():void {
   if(saveStatus.textContent!==saveText)saveStatus.textContent=saveText;
   const calendar=get<HTMLTimeElement>('glance-date');calendar.textContent=glanceCalendarDate(now,zone(),locale);calendar.dataset.compactDate=new Intl.DateTimeFormat(locale,{timeZone:zone(),day:'numeric',month:'short'}).format(now);calendar.dateTime=localDay(now,zone());calendar.title=calendar.textContent+' · '+zone()+(city?'':' · '+copy.deviceTime);
   get<HTMLElement>('glance-title').textContent=translate('navToday');
-  get<HTMLElement>('glance-city-label').textContent=city?.name??translate('chooseCity');
-  get<HTMLButtonElement>('glance-city').setAttribute('aria-label',city?translate('changeCity')+': '+city.name+', '+countryLabel(city.countryCode,city.country):translate('chooseCity'));
+  get<HTMLElement>('glance-city-label').textContent=city?cityLabel(city):translate('chooseCity');
+  get<HTMLButtonElement>('glance-city').setAttribute('aria-label',city?translate('changeCity')+': '+cityLabel(city)+', '+countryLabel(city.countryCode,city.country):translate('chooseCity'));
   get<HTMLElement>('glance-zone').textContent=city?countryLabel(city.countryCode,city.country)+(estimatedCity?' · '+copy.approximate:''):estimatedCountry?countryLabel(estimatedCountry)+' · '+copy.approximate:'';
   root.dataset.locationBasis=city?(estimatedCity?'estimated-city':'selected-city'):estimatedCountry?'estimated-country':'unresolved';
   calendar.dataset.timezone=zone();
@@ -82,7 +82,7 @@ export function setupGlance():void {
   const forecast=cards.find(c=>c.kind==='forecast'),forecastDisplay=forecast?forecastPresentation(forecast,locale):null,range=forecastDisplay?.text??null;
   updateWeatherMotion(weatherMotion,forecast??null,now);
   const forecastPeriod=forecast?glanceForecastPeriod(forecast.validFrom,forecast.validTo,zone(),locale):'';
-  tile('glance-weather',city?range??(localBusy?copy.checkingForecast:copy.unavailable):translate('chooseCity'),forecast?copy.forecast+' · '+city?.name+' · '+forecastPeriod+' · '+copy.cityCentre:city?localBusy?copy.checkingSource:copy.refreshSource:copy.chooseForecast);
+  tile('glance-weather',city?range??(localBusy?copy.checkingForecast:copy.unavailable):translate('chooseCity'),forecast?copy.forecast+' · '+(city?cityLabel(city):'')+' · '+forecastPeriod+' · '+copy.cityCentre:city?localBusy?copy.checkingSource:copy.refreshSource:copy.chooseForecast);
   const fx=snapshot?.forex,q=quote();const n=fx&&q!==null&&validFx(fx,now)?fx.rates[q]:undefined;
   tile('glance-forex',n!==undefined?'1 EUR = '+new Intl.NumberFormat(locale,{maximumFractionDigits:4}).format(n)+'\u00a0'+q:q===null?copy.fxNotCovered:busy?copy.checkingSources:copy.unavailable,n!==undefined&&fx?copy.ecbReference+' · '+date(fx.date):q===null?((city||estimatedCountry)?copy.fxUnsupported:copy.fxChooseCity):copy.notLive);
   const notice=cards.find(c=>c.kind==='transport-notice'),headsup=get<HTMLButtonElement>('glance-headsup');headsup.hidden=!notice;headsup.textContent=notice?copy.localHeadsUp+' · '+notice.title:'';

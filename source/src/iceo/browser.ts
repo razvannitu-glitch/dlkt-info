@@ -1,5 +1,5 @@
 import {currentCountryHint} from '../local/startup.js';
-import {getLocale,translate as tr,translatedCategory,countryLabel,languageLabel,setupLanguage,applyInterfaceLanguage} from '../i18n/browser.js';
+import {getLocale,translate as tr,translatedCategory,countryLabel,cityLabel,languageLabel,setupLanguage,applyInterfaceLanguage} from '../i18n/browser.js';
 import {sourceLanguage,selectNewsLanguage} from './news-sources.js';
 import {consistentCards} from './evidence-consistency.js';
 import {newsOriginalLanguage,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySource} from './news-page-contracts.js';
@@ -687,7 +687,7 @@ function renderDiscovery():void {
   const originalSourcesLabel=tr('homeOriginalSources');
   required<HTMLElement>('#home-location').textContent=server.page&&coverage
     ?[editionCountry,...(contextualCity===null&&contextualCountry?[tr('homeApproximate')]:[]),...(newsSourceScope==='all'?[]:[coverage.national>0?nationalLabel:internationalLabel])].filter(Boolean).join(' · ')
-    :contextualCity?`${contextualCity.name} · ${countryLabel(contextualCity.countryCode,contextualCity.country)}${contextualLocation==='estimated'?' · '+tr('homeApproximate'):''}`
+    :contextualCity?`${cityLabel(contextualCity)} · ${countryLabel(contextualCity.countryCode,contextualCity.country)}${contextualLocation==='estimated'?' · '+tr('homeApproximate'):''}`
     :contextualCountry?countryLabel(contextualCountry)+' · '+tr('homeApproximate')
     :contextualLocationPending?tr('lookupLoading'):tr('chooseCity');
   const discoveryDelay=nextDailyEditionDelay(today,now),returnDelay=checkpoint?nextReturnDelay(snapshot,selectReturnBrief(checkpoint,null,now,false).topics,now):null;
@@ -913,7 +913,7 @@ function renderDiscovery():void {
   const editionSummary=editionDetails.querySelector('summary');if(editionSummary)editionSummary.textContent=tr('homeAboutEdition');
   const detailCopy=required<HTMLElement>('#discovery-details-copy');
   if(contextualCity){
-    detailParts.push(tr('homeLocationCity',{city:contextualCity.name,country:countryLabel(contextualCity.countryCode,contextualCity.country)}));
+    detailParts.push(tr('homeLocationCity',{city:cityLabel(contextualCity),country:countryLabel(contextualCity.countryCode,contextualCity.country)}));
     if(contextualLocation==='estimated')detailParts.push(tr('homeLocationEstimated'));
     else if(contextualLocation==='saved')detailParts.push(tr('homeLocationSaved'));
     else if(contextualLocation==='selected')detailParts.push(tr('homeLocationSelected'));

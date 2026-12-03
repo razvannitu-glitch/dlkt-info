@@ -39,7 +39,7 @@ for(const name of ['browser','contracts','memory','presentation','reading-paragr
 }
 
 for(const name of ['browser','state','header']){
- const compiled=readFileSync(`.build/src/entry/${name}.js`,'utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'').replaceAll("'../local/contracts.js'","'./local-contracts.js'").replaceAll("'../local/presentation.js'","'./local-presentation.js'").replaceAll("'./state.js'","'./entry-state.js'").replaceAll("'./header.js'","'./entry-header.js'");
+ const compiled=readFileSync(`.build/src/entry/${name}.js`,'utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'').replaceAll("'../local/contracts.js'","'./local-contracts.js'").replaceAll("'../local/presentation.js'","'./local-presentation.js'").replaceAll("'./state.js'","'./entry-state.js'").replaceAll("'./header.js'","'./entry-header.js'").replaceAll("'../i18n/browser.js'","'./i18n-browser.js'");
  writeFileSync(`public/entry-${name}.js`,compiled);
 }
 
