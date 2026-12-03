@@ -38,6 +38,8 @@ const fields = (value, required, optional = []) => required.every(key => Object.
 const integer = (value, max = 5000) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= max;
 const timestamp = (value) => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
 const bounded = (value, max) => typeof value === 'string' && value.length > 0 && value.length <= max && !/[\u0000-\u001f\u007f]/u.test(value);
+/** Shape only; the server additionally requires membership in the canonical country catalog. */
+export const validNewsCountryCode = (value) => typeof value === 'string' && /^[A-Z]{2}$/u.test(value) && value !== 'ZZ';
 export const validNewsCityId = (value) => typeof value === 'string' && /^[1-9]\d{0,11}$/u.test(value);
 export const validNewsEpochId = (value) => typeof value === 'string' && /^[1-9]\d{0,15}$/u.test(value) && Number.isSafeInteger(Number(value));
 export const validNewsStreamFilter = (value) => value === 'all' || value === 'other' || isNewsCategoryId(value);
@@ -158,12 +160,12 @@ export function validNewsPage(value, now = Date.now(), city) {
         || Date.parse(value.startedAt) > now + 5000 || Date.parse(value.startedAt) < Date.parse(value.generatedAt) - 5000 || Date.parse(value.expiresAt) <= Date.parse(value.startedAt) || Date.parse(value.expiresAt) <= now
         || Date.parse(value.expiresAt) > Date.parse(value.generatedAt) + 3600000 || Date.parse(value.expiresAt) <= Date.parse(value.generatedAt)
         || localeFromPreference(value.language) === null || (value.cityId !== null && !validNewsCityId(value.cityId)) || !validNewsStreamFilter(value.filter)
-        || (value.countryCode !== null && (typeof value.countryCode !== 'string' || !/^[A-Z]{2}$/u.test(value.countryCode)))
-        || (value.cityId === null) !== (value.countryCode === null)
+        || (value.countryCode !== null && !validNewsCountryCode(value.countryCode))
+        || value.cityId !== null && value.countryCode === null
         || city !== undefined && (!validCity(city) || value.cityId !== city.id || value.countryCode !== city.countryCode)
         || !object(value.coverage) || !exact(value.coverage, ['national', 'local', 'international']) || !Object.values(value.coverage).every(count => integer(count))
         || Number(value.coverage.national) + Number(value.coverage.local) + Number(value.coverage.international) !== value.total
-        || value.countryCode === null && (value.coverage.national !== 0 || value.coverage.local !== 0)
+        || value.countryCode === null && value.coverage.national !== 0 || value.cityId === null && value.coverage.local !== 0
         || !integer(value.total) || !integer(value.articleTotal) || value.articleTotal < value.total || value.total === 0 && value.articleTotal !== 0 || !integer(value.filteredTotal) || value.filteredTotal > value.total
         || !object(value.counts) || !exact(value.counts, ['other', ...NEWS_CATEGORIES.map(category => category.id)]) || !Object.values(value.counts).every(count => integer(count))
         || Object.values(value.counts).reduce((sum, count) => sum + Number(count), 0) !== value.total
@@ -233,8 +235,8 @@ export function validNewsStorySourcesPage(value, now = Date.now(), city) {
         || Date.parse(value.startedAt) > now + 5000 || Date.parse(value.startedAt) < Date.parse(value.generatedAt) - 5000 || Date.parse(value.expiresAt) <= Date.parse(value.startedAt) || Date.parse(value.expiresAt) <= now
         || Date.parse(value.expiresAt) > Date.parse(value.generatedAt) + 3600000 || Date.parse(value.expiresAt) <= Date.parse(value.generatedAt)
         || localeFromPreference(value.language) === null || (value.cityId !== null && !validNewsCityId(value.cityId)) || !validNewsStreamFilter(value.filter)
-        || (value.countryCode !== null && (typeof value.countryCode !== 'string' || !/^[A-Z]{2}$/u.test(value.countryCode)))
-        || (value.cityId === null) !== (value.countryCode === null) || value.cityId !== null && city === undefined || city !== undefined && (!validCity(city) || value.cityId !== city.id || value.countryCode !== city.countryCode)
+        || (value.countryCode !== null && !validNewsCountryCode(value.countryCode))
+        || value.cityId !== null && (value.countryCode === null || city === undefined) || city !== undefined && (!validCity(city) || value.cityId !== city.id || value.countryCode !== city.countryCode)
         || typeof value.storyKey !== 'string' || !STORY_KEY.test(value.storyKey) || !integer(value.sourceTotal) || value.sourceTotal < 2
         || !integer(value.offset) || value.offset < 1 || value.offset >= value.sourceTotal || !Array.isArray(value.sources) || value.sources.length < 1 || value.sources.length > NEWS_SOURCE_PAGE_SIZE
         || value.offset + value.sources.length > value.sourceTotal || (value.nextCursor !== null && !cursor(value.nextCursor))
