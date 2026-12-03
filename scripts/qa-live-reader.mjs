@@ -191,6 +191,13 @@ async function scrollDefaultSentinel(call,view,hasRequest){
   }
   for(let attempt=0;attempt<40&&!await hasRequest();attempt++)await pause(50);
   assert.equal(await hasRequest(),true,'trusted scrolling near the sentinel starts the actual continuation request');
+  let settledTop=null,stable=0;
+  for(let attempt=0;attempt<40;attempt++){
+   const current=await read();assert.equal(current.reset,false,'natural scroll settling cannot conceal a page-top reset');
+   if(current.scroll===settledTop)stable++;else{settledTop=current.scroll;stable=1;}
+   if(stable===3)break;await pause(50);
+  }
+  assert.equal(stable,3,'native scrolling settles naturally before the visible reading anchor is measured');
  }finally{
   trace=await evaluate(call,'window.__dlktDefaultScrollTrace?.finish()??null');
  }
