@@ -15,7 +15,7 @@ const deferred=()=>{let resolve,reject;const promise=new Promise((done,fail)=>{r
 function snapshot(city,temperature=4){
  const forecast={type:'Feature',geometry:{type:'Point',coordinates:[city.lon,city.lat,80]},properties:{
   meta:{updated_at:new Date(now-3600000).toISOString(),units:{air_temperature:'celsius',wind_speed:'m/s',precipitation_amount:'mm'}},
-  timeseries:Array.from({length:8},(_,index)=>({time:new Date(now+(index+1)*3600000).toISOString(),
+  timeseries:Array.from({length:8},(_,index)=>({time:new Date(now+index*3600000).toISOString(),
    data:{instant:{details:{air_temperature:temperature+index,wind_speed:2}},next_1_hours:{details:{precipitation_amount:0}}}})),
  }};
  const value={version:'dlkt-local-1',city,checkedAt,state:'ready',weatherState:'ready',transportState:'not-covered',

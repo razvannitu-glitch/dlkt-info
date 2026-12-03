@@ -172,7 +172,7 @@ export async function verifyLocalRequestCancellation({transport,openIsolated,ori
   const unavailable=await waitFor(state=>state.snapshots.length===before+1&&state.snapshots.at(-1)?.snapshotCityId===null&&!state.refreshDisabled,'current-failure-visible');
   assert.equal(unavailable.cards.length,0);assert.equal(unavailable.followDisabled,true);
   assert.ok(unavailable.status.includes('does not mean there are no problems'));assert.equal(unavailable.locale,'ro');
-  observations.push({case:'current-network-failure-remains-unavailable',request:failed,snapshot:unavailable.snapshots.at(-1)});
+  observations.push({case:'current-http-failure-remains-unavailable',request:failed,snapshot:unavailable.snapshots.at(-1)});
   assert.equal(transport.records.length,10,'the native scenario has exactly ten local attempts');
   return {status:'LOCAL_REQUEST_CANCELLATION_BROWSER_PASS',viewport:390,observations,requests:transport.records,
    scope:'Actual compiled public reader, real city dialog and loopback HTTP. Three explicit noncooperative cases suppress transport abort to exercise stale-settlement guards; no external location or forecast is verified.'};

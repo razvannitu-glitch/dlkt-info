@@ -27,3 +27,15 @@ Resource boundary is at most two canonical generation runs for a demonstrated co
 At 10:47 UTC the project still had 43 environment-variable metadata entries and no translation/Google/GCP/Blob keys. Account integration and project connector listings were empty. No secrets were decrypted. Translation remains disabled; connecting an actual Google project, securely supplied key, finite provider/infrastructure budget, eligible content rights and a real bounded probe remains necessary. The current adapter handles eligible titles and excerpts in the 30 existing target languages, not every external full article.
 
 Supabase hosted Auth/SMTP remains a separate manual authentication dependency. No claim is made that its hosted configuration or email delivery changed in this increment.
+
+## Independent review and retained input check
+
+The product raw diff at c2ccf22862e666162f32963435cb4b178c85c8ca and root QA at 07d7c6283386151c08c657b200d7e3ad40dc0b2e received independent read-only review without a blocking finding. The reviewer requested only accurate naming of the controlled HTTP 503 case; its report label is corrected to current-http-failure-remains-unavailable. The source regression separately rejects a transport promise to cover an actual simulated network failure. Review is not execution evidence.
+
+The ordinary push release check on generation input f174bdf6840b938e497c7af32ef39d8945beaa5d stopped in run47091231873/job144200416223 with SOURCE_FILE_SET after 136 packaging tests passed. That input intentionally precedes canonical regeneration and adds one unpinned test. Its failure is retained, not used as release acceptance. The separate canonical generator run47091231857 compiles and regenerates before checking the complete release. No gate was bypassed and no production deployment occurred at this stage.
+
+## First canonical generation failure and precise fixture correction
+
+Generation run47091231857/job144200414740 on f174bdf6840b938e497c7af32ef39d8945beaa5d passed strict compilation and 136 packaging tests, then reported 3,143/3,151 source tests passed and eight failed. All eight failures were the new test fixture stopping in weatherCard with WEATHER_HOURLY_COVERAGE_MISSING; the no-city case and all 3,142 pre-existing tests passed. No generated export or production build was accepted.
+
+The fixture clock is exactly 10:00 UTC. The real weatherCard requires seven hourly samples from ceil(now/hour) through the sixth full hour, including 10:00 and 16:00. The synthetic rows incorrectly started at 11:00, giving only six eligible samples. Correct only the fixture timestamp from now+(index+1)*3600000 to now+index*3600000. Retain all eight input rows, the actual validator and every cancellation, identity, rendering and error assertion. Product code is unchanged. The second canonical generation is the already bounded corrective run, not a bypass of the failed checks.
