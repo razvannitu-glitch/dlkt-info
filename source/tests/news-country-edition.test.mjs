@@ -117,11 +117,12 @@ test('the signed cursor binds national context and old cursor versions expire wi
  const london=city('London','GB'),turin=city('Torino','IT'),edition=epoch(Array.from({length:45},(_,i)=>article(i+1)));
  const service=new NewsPageService(new CorpusMemoryStore([edition]),KEY,()=>NOW+1000),page=await service.read(request('en',london.id));
  const [encoded]=page.nextCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));
- assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261202-r18');
+ assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261203-r19');
  assert.equal(payload.version,'news-cursor-7');assert.equal(payload.selection,'browse');assert.equal(payload.sourceScope,'edition');assert.equal(payload.countryCode,'GB');assert.equal(payload.kind,'page');assert.equal(payload.storyKey,null);
  const sign=value=>{const body=Buffer.from(JSON.stringify(value)).toString('base64url'),key=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
   return body+'.'+createHmac('sha256',key).update('dlkt-info/news-page/cursor/v1:'+body).digest('base64url');};
  const changed=sign({...payload,countryCode:'IT'});
+ await assert.rejects(service.read(request('en',london.id,'all',sign({...payload,orderVersion:'dlkt-nf-v2-finite-selection-20261202-r18'}))),/NEWS_EDITION_EXPIRED/,'pre-incident-classification offsets cannot be reused under the corrected category projection');
  await assert.rejects(service.read(request('en',london.id,'all',sign({...payload,orderVersion:'iptc17-source-scope-publisher-rounds-20261124-r6'}))),/NEWS_EDITION_EXPIRED/,'old offsets expire under selection-bound ordering');
  await assert.rejects(service.read(request('en',london.id,'all',sign({...payload,orderVersion:'iptc17-country-day-local-first-20261123'}))),/NEWS_EDITION_EXPIRED/);
  await assert.rejects(service.read(request('en',london.id,'all',changed)),/NEWS_CONTEXT_MISMATCH/);
@@ -282,6 +283,12 @@ test('country-only signed related sources retain exact country, language and all
  const stored=epoch(records),before=JSON.stringify(stored),service=new NewsPageService(new CorpusMemoryStore([stored]),KEY,()=>NOW+1000);
  const page=await service.read({...request('ar',null,'all',null,'all'),countryCode:'RO'}),item=page.items[0];
  assert.equal(page.items.length,1);assert.equal(item.story.sourceTotal,27);assert.ok(item.story.nextSourcesCursor);
+ const [encoded]=item.story.nextSourcesCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));
+ assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261203-r19');
+ const staleBody=Buffer.from(JSON.stringify({...payload,orderVersion:'dlkt-nf-v2-finite-selection-20261202-r18'})).toString('base64url');
+ const signingKey=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
+ const staleCursor=staleBody+'.'+createHmac('sha256',signingKey).update('dlkt-info/news-page/cursor/v1:'+staleBody).digest('base64url');
+ await assert.rejects(service.readSources(staleCursor),/NEWS_EDITION_EXPIRED/,'related-source cursors bind the same corrected category projection');
  const originals=[{kind:item.kind,card:item.card},...item.story.related];let cursor=item.story.nextSourcesCursor,requests=0;
  while(cursor){
   const next=await service.readSources(cursor);assert.ok(++requests<=2);

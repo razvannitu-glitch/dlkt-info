@@ -28,6 +28,7 @@ export function setupGlance():void {
  const weatherMotion=weatherMotionNode(null,Date.now(),true);get<HTMLElement>('glance-weather').append(weatherMotion);
  let preferences:GlancePreferences=readPreferences(()=>localStorage),snapshot:GlanceSnapshot|null=null,city:City|null=null,local:LocalSnapshot|null=null,estimatedCity=false,busy=false,localBusy=false,localTicket=0,attempted=false,timer:ReturnType<typeof setTimeout>|undefined,opened:'weather'|'forex'|'notice'|null=null;
  let estimatedCountry:string|null=null;
+ let statusMessage:'checkingSources'|'fxError'|'sourceError'|null=null,saveMessage:'saved'|'visitOnly'|null=null;
  let browserZone='UTC';try{browserZone=Intl.DateTimeFormat().resolvedOptions().timeZone;}catch{/* UTC remains explicit. */}
  const zone=()=>city?.timezone??browserZone;
  const date=(value:string,withTime=false)=>/^\d{4}-\d{2}-\d{2}$/u.test(value)?glanceReferenceDate(value,getLocale()):new Intl.DateTimeFormat(getLocale(),{timeZone:zone(),day:'numeric',month:'short',year:'numeric',...(withTime?{hour:'2-digit',minute:'2-digit',timeZoneName:'short'}:{})}).format(new Date(value));
@@ -64,6 +65,9 @@ export function setupGlance():void {
  }
  function render():void{
   const now=Date.now(),cards=currentLocalCards(local,city,now),locale=getLocale(),copy=glanceCopy();
+  const sourceText=statusMessage===null?'':copy[statusMessage],saveText=saveMessage===null?'':copy[saveMessage],saveStatus=get<HTMLElement>('glance-save-status');
+  if(status.textContent!==sourceText)status.textContent=sourceText;
+  if(saveStatus.textContent!==saveText)saveStatus.textContent=saveText;
   const calendar=get<HTMLTimeElement>('glance-date');calendar.textContent=glanceCalendarDate(now,zone(),locale);calendar.dataset.compactDate=new Intl.DateTimeFormat(locale,{timeZone:zone(),day:'numeric',month:'short'}).format(now);calendar.dateTime=localDay(now,zone());calendar.title=calendar.textContent+' · '+zone()+(city?'':' · '+copy.deviceTime);
   get<HTMLElement>('glance-title').textContent=translate('navToday');
   get<HTMLElement>('glance-city-label').textContent=city?.name??translate('chooseCity');
@@ -138,9 +142,9 @@ export function setupGlance():void {
   refresh.disabled=busy||localBusy;if(detail.open)renderDetail();clearTimeout(timer);if(document.visibilityState==='visible')timer=setTimeout(render,nextGlanceDelay(cards,[],fx??null,now));
  }
  async function load():Promise<void>{
-  if(busy)return;busy=true;attempted=true;refresh.disabled=true;status.textContent=glanceCopy().checkingSources;render();
-  try{const r=await fetch('/api/glance',{method:'GET',credentials:'omit',headers:{Accept:'application/json'},signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('GLANCE_REQUEST_FAILED');const text=await r.text();if(text.length>150000)throw Error('GLANCE_TOO_LARGE');const data:unknown=JSON.parse(text);if(!validGlance(data,Date.now()))throw Error('GLANCE_INVALID');snapshot=data;status.textContent=!data.forex&&preferences.forex?glanceCopy().fxError:'';}
-  catch{snapshot=null;status.textContent=glanceCopy().sourceError;}
+  if(busy)return;busy=true;attempted=true;refresh.disabled=true;statusMessage='checkingSources';render();
+  try{const r=await fetch('/api/glance',{method:'GET',credentials:'omit',headers:{Accept:'application/json'},signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('GLANCE_REQUEST_FAILED');const text=await r.text();if(text.length>150000)throw Error('GLANCE_TOO_LARGE');const data:unknown=JSON.parse(text);if(!validGlance(data,Date.now()))throw Error('GLANCE_INVALID');snapshot=data;statusMessage=!data.forex&&preferences.forex?'fxError':null;}
+  catch{snapshot=null;statusMessage='sourceError';}
   finally{busy=false;render();}
  }
  async function refreshCity():Promise<void>{
@@ -149,11 +153,11 @@ export function setupGlance():void {
   catch{if(ticket===localTicket&&city?.id===requested.id)local=null;}
   finally{if(ticket===localTicket){localBusy=false;render();}}
  }
- function populate():void{get<HTMLInputElement>('glance-show-weather').checked=preferences.weather;get<HTMLInputElement>('glance-show-forex').checked=preferences.forex;get<HTMLSelectElement>('glance-currency').value=preferences.currency;get<HTMLElement>('glance-save-status').textContent='';}
+ function populate():void{get<HTMLInputElement>('glance-show-weather').checked=preferences.weather;get<HTMLInputElement>('glance-show-forex').checked=preferences.forex;get<HTMLSelectElement>('glance-currency').value=preferences.currency;saveMessage=null;get<HTMLElement>('glance-save-status').textContent='';}
  function openSignal(kind:'weather'|'forex'|'notice'):void {detailReturn=list.open?get<HTMLButtonElement>('glance-city'):document.activeElement instanceof HTMLElement?document.activeElement:get<HTMLButtonElement>('glance-city');if(list.open)list.close();if(kind==='weather'&&!city){get<HTMLButtonElement>('entry-show-city').click();return;}opened=kind;renderDetail();detail.showModal();}
  const currencies=get<HTMLSelectElement>('glance-currency');currencies.append(new Option(glanceCopy().autoCurrency,'auto'));for(const c of CURRENCIES)currencies.append(new Option(`EUR / ${c}`,c));
  get<HTMLButtonElement>('glance-customize-open').addEventListener('click',()=>{if(list.open)list.close();populate();custom.showModal();});custom.addEventListener('close',()=>get<HTMLButtonElement>('glance-city').focus());get<HTMLButtonElement>('glance-customize-close').addEventListener('click',()=>custom.close());get<HTMLButtonElement>('glance-detail-close').addEventListener('click',()=>detail.close());detail.addEventListener('close',()=>{opened=null;(detailReturn?.isConnected&&!detailReturn.hidden?detailReturn:get<HTMLButtonElement>('glance-city')).focus();detailReturn=null;});read.addEventListener('click',()=>list.showModal());get<HTMLButtonElement>('glance-list-close').addEventListener('click',()=>list.close());
- get<HTMLFormElement>('glance-preferences').addEventListener('submit',e=>{e.preventDefault();const next:unknown={version:GLANCE_VERSION,weather:get<HTMLInputElement>('glance-show-weather').checked,forex:get<HTMLInputElement>('glance-show-forex').checked,keyThing:false,currency:currencies.value};if(!validPreferences(next))return;preferences=next;get<HTMLElement>('glance-save-status').textContent=savePreferences(preferences,()=>localStorage)?glanceCopy().saved:glanceCopy().visitOnly;render();if(!attempted&&preferences.forex)void load();});
+ get<HTMLFormElement>('glance-preferences').addEventListener('submit',e=>{e.preventDefault();const next:unknown={version:GLANCE_VERSION,weather:get<HTMLInputElement>('glance-show-weather').checked,forex:get<HTMLInputElement>('glance-show-forex').checked,keyThing:false,currency:currencies.value};if(!validPreferences(next))return;preferences=next;saveMessage=savePreferences(preferences,()=>localStorage)?'saved':'visitOnly';render();if(!attempted&&preferences.forex)void load();});
  refresh.addEventListener('click',()=>{void refreshCity();void load();});get<HTMLButtonElement>('glance-city').addEventListener('click',()=>get<HTMLButtonElement>('choose-place').click());
  for(const [id,kind] of [['glance-weather','weather'],['glance-forex','forex'],['glance-weather-quick','weather'],['glance-forex-quick','forex'],['glance-headsup','notice']] as const)get<HTMLButtonElement>(id).addEventListener('click',()=>openSignal(kind));
  document.addEventListener('dlkt:country-detected',event=>{

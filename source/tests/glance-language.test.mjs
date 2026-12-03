@@ -330,3 +330,114 @@ test('explicit city selection replaces geography before accepting its own verifi
  assert.equal(h.ids.get('glance-forex-quick').querySelector('.glance-currency').textContent,'1,1\u00a0USD');
  assert.equal(h.requests.length,1);assert.deepEqual(h.writes,[]);
 });
+
+// Observe setter calls on the two live regions without changing their text behavior.
+function countTextWrites(element){
+ const descriptor=Object.getOwnPropertyDescriptor(ElementFixture.prototype,'textContent');
+ assert.equal(typeof descriptor?.get,'function');assert.equal(typeof descriptor?.set,'function');
+ let writes=0;
+ Object.defineProperty(element,'textContent',{
+  configurable:true,
+  get(){return descriptor.get.call(this);},
+  set(value){writes++;descriptor.set.call(this,value);},
+ });
+ return()=>writes;
+}
+
+test('Glance request status follows language changes before and after the current response without new work',async t=>{
+ const expected={
+  ro:{loading:'Se verifica sursele conectate…',missing:'Cursul valutar este indisponibil. Deschide detaliile sau reimprospateaza.',failed:'Sursele nu au putut fi verificate. Reimprospateaza pentru a reincerca.'},
+  en:{loading:'Checking the connected sources…',missing:'The currency reference is unavailable. Open details or refresh to try again.',failed:'Sources could not be checked. Refresh to try again.'},
+  it:{loading:'Verifica delle fonti collegate…',missing:'Il riferimento valutario non è disponibile. Apri i dettagli o aggiorna.',failed:'Impossibile verificare le fonti. Aggiorna per riprovare.'},
+ };
+ for(const outcome of ['success','missing','failed'])await t.test(outcome,async sub=>{
+  const h=await harness(sub),local=localFixture(),before=JSON.stringify(local),status=h.ids.get('glance-status'),refresh=h.ids.get('glance-refresh');
+  const sourceWrites=countTextWrites(status),saveWrites=countTextWrites(h.ids.get('glance-save-status'));
+  let resolveResponse;
+  globalThis.fetch=(url,options)=>{
+   h.requests.push({url,options});assert.equal(url,'/api/glance');assert.equal(options.credentials,'omit');
+   return new Promise(resolve=>{resolveResponse=resolve;});
+  };
+  // No city is selected at click time, so this refresh has one pending currency request.
+  refresh.click();assert.equal(h.requests.length,2);assert.equal(typeof resolveResponse,'function');
+  assert.equal(status.textContent,expected.ro.loading);assert.equal(refresh.disabled,true);
+  h.selectLocal(local);
+  h.ids.get('glance-customize-open').click();
+  const currency=h.ids.get('glance-currency'),weather=h.ids.get('glance-show-weather'),forex=h.ids.get('glance-show-forex');
+  currency.value='USD';weather.checked=false;currency.focus();
+  const geography={
+   city:h.ids.get('glance-city-label').textContent,
+   timezone:h.ids.get('glance-date').dataset.timezone,
+   day:h.ids.get('glance-date').dateTime,
+   basis:h.ids.get('today-glance').dataset.locationBasis,
+  };
+  const unchanged=()=>{
+   assert.strictEqual(h.doc.activeElement,currency);assert.equal(h.ids.get('glance-customize').open,true);
+   assert.equal(currency.value,'USD');assert.equal(weather.checked,false);assert.equal(forex.checked,true);
+   assert.equal(h.ids.get('glance-city-label').textContent,geography.city);
+   assert.equal(h.ids.get('glance-date').dataset.timezone,geography.timezone);
+   assert.equal(h.ids.get('glance-date').dateTime,geography.day);
+   assert.equal(h.ids.get('today-glance').dataset.locationBasis,geography.basis);
+   assert.equal(h.requests.length,2);assert.deepEqual(h.writes,[]);assert.equal(JSON.stringify(local),before);
+  };
+  for(const locale of ['en','it']){
+   h.language(locale);assert.equal(status.textContent,expected[locale].loading);assert.equal(refresh.disabled,true);
+   const expectedRate=new Intl.NumberFormat(locale,{maximumFractionDigits:4}).format(h.forex.rates.RON);
+   assert.equal(h.ids.get('glance-forex-value').textContent,'1 EUR = '+expectedRate+'\u00a0RON','an unsaved currency draft does not change the displayed reference');
+   unchanged();
+  }
+  const response=freeze({version:GLANCE_VERSION,generatedAt:checkedAt,forex:outcome==='missing'?null:h.forex,publications:officialPublications()});
+  assert.equal(validGlance(response,now),true);
+  resolveResponse({ok:outcome!=='failed',text:async()=>JSON.stringify(response)});await tick();
+  assert.equal(status.textContent,outcome==='success'?'':expected.it[outcome],'the response uses the language selected while it was pending');
+  assert.equal(refresh.disabled,false);unchanged();
+  for(const locale of ['en','ro']){
+   h.language(locale);assert.equal(status.textContent,outcome==='success'?'':expected[locale][outcome]);
+   assert.equal(h.ids.get('glance-save-status').textContent,'','no preference confirmation is invented');unchanged();
+  }
+  const writeCounts=[sourceWrites(),saveWrites()];h.language('ro');h.win.dispatchEvent(new Event('pageshow'));
+  assert.deepEqual([sourceWrites(),saveWrites()],writeCounts,'same-locale renders do not rewrite either live region');unchanged();
+ });
+});
+
+test('Glance preference confirmations reproject without saving again or replacing an open form draft',async t=>{
+ const expected={
+  ro:{saved:'Salvat in acest browser.',visitOnly:'Aplicat pentru aceasta vizita. Stocarea in browser este indisponibila.'},
+  en:{saved:'Saved in this browser.',visitOnly:'Applied for this visit. Browser storage is unavailable.'},
+  it:{saved:'Salvato in questo browser.',visitOnly:'Applicato per questa visita. La memoria del browser non è disponibile.'},
+ };
+ for(const storageState of ['saved','visitOnly'])await t.test(storageState,async sub=>{
+  const h=await harness(sub),local=localFixture(),before=JSON.stringify(local);h.selectLocal(local);
+  h.ids.get('glance-customize-open').click();
+  const currency=h.ids.get('glance-currency'),weather=h.ids.get('glance-show-weather'),forex=h.ids.get('glance-show-forex'),status=h.ids.get('glance-save-status');
+  const sourceWrites=countTextWrites(h.ids.get('glance-status')),saveWrites=countTextWrites(status);
+  currency.value='USD';weather.checked=false;currency.focus();
+  let failedWrites=0;
+  if(storageState==='visitOnly')globalThis.localStorage.setItem=()=>{failedWrites++;throw Error('CONTROLLED_STORAGE_UNAVAILABLE');};
+  h.ids.get('glance-preferences').dispatchEvent(new Event('submit',{cancelable:true}));
+  assert.equal(status.textContent,expected.ro[storageState]);
+  assert.equal(h.writes.length,storageState==='saved'?1:0);assert.equal(failedWrites,storageState==='visitOnly'?1:0);
+  const writes=JSON.stringify(h.writes),requestCount=h.requests.length,cityLabel=h.ids.get('glance-city-label').textContent;
+  // Keep a new, unsaved draft while the displayed reference still uses the saved USD choice.
+  currency.value='RON';weather.checked=true;
+  for(const locale of ['en','it','ro']){
+   h.language(locale);assert.equal(status.textContent,expected[locale][storageState]);
+   assert.strictEqual(h.doc.activeElement,currency);assert.equal(h.ids.get('glance-customize').open,true);
+   assert.equal(currency.value,'RON');assert.equal(weather.checked,true);assert.equal(forex.checked,true);
+   const expectedRate=new Intl.NumberFormat(locale,{maximumFractionDigits:4}).format(h.forex.rates.USD);
+   assert.equal(h.ids.get('glance-forex-value').textContent,'1 EUR = '+expectedRate+'\u00a0USD');
+   assert.equal(h.ids.get('glance-weather-quick').hidden,true,'unsaved form edits remain unapplied');
+   assert.equal(h.ids.get('glance-city-label').textContent,cityLabel);
+   assert.equal(h.ids.get('glance-date').dataset.timezone,city.timezone);
+   assert.equal(h.requests.length,requestCount);assert.equal(JSON.stringify(h.writes),writes);
+   assert.equal(failedWrites,storageState==='visitOnly'?1:0);assert.equal(JSON.stringify(local),before);
+  }
+  const writeCounts=[sourceWrites(),saveWrites()];h.language('ro');h.win.dispatchEvent(new Event('pageshow'));
+  assert.deepEqual([sourceWrites(),saveWrites()],writeCounts,'same-locale renders do not repeat the preference announcement');
+  h.ids.get('glance-customize').close();h.ids.get('glance-customize-open').click();
+  assert.equal(currency.value,'USD');assert.equal(weather.checked,false);assert.equal(status.textContent,'');
+  h.language('en');assert.equal(status.textContent,'','reopening cleared the confirmation state, not only its old text');
+  assert.equal(h.requests.length,requestCount);assert.equal(JSON.stringify(h.writes),writes);
+  assert.equal(failedWrites,storageState==='visitOnly'?1:0);
+ });
+});
