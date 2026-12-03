@@ -6,7 +6,7 @@ import { localReading } from './local-presentation.js';
 import { localReadingParagraph } from './local-reading-paragraph.js';
 import { readPreferences, savePreferences, clearPreferences } from './glance-preferences.js';
 import { weatherMotionNode, updateWeatherMotion } from './glance-weather-motion.js';
-import { getLocale, countryLabel, translate } from './i18n-browser.js';
+import { getLocale, countryLabel, cityLabel, translate } from './i18n-browser.js';
 import { NewsTicker } from './glance-ticker.js';
 import { selectHomeLanguage } from './home-local.js';
 const get = (id) => { const n = document.getElementById(id); if (!n)
@@ -65,7 +65,7 @@ export function setupGlance() {
         const title = get('glance-detail-title');
         if (opened === 'weather') {
             const card = cards.find(c => c.kind === 'forecast');
-            title.textContent = card && city ? localReading(card, city, now, locale).title : city ? copy.weatherIn + ' ' + city.name : copy.yourWeather;
+            title.textContent = card && city ? localReading(card, city, now, locale).title : city ? copy.weatherIn + ' ' + cityLabel(city) : copy.yourWeather;
             if (card) {
                 body.append(weatherMotionNode(card, now));
                 localDetail(card);
@@ -108,8 +108,8 @@ export function setupGlance() {
         calendar.dateTime = localDay(now, zone());
         calendar.title = calendar.textContent + ' · ' + zone() + (city ? '' : ' · ' + copy.deviceTime);
         get('glance-title').textContent = translate('navToday');
-        get('glance-city-label').textContent = city?.name ?? translate('chooseCity');
-        get('glance-city').setAttribute('aria-label', city ? translate('changeCity') + ': ' + city.name + ', ' + countryLabel(city.countryCode, city.country) : translate('chooseCity'));
+        get('glance-city-label').textContent = city ? cityLabel(city) : translate('chooseCity');
+        get('glance-city').setAttribute('aria-label', city ? translate('changeCity') + ': ' + cityLabel(city) + ', ' + countryLabel(city.countryCode, city.country) : translate('chooseCity'));
         get('glance-zone').textContent = city ? countryLabel(city.countryCode, city.country) + (estimatedCity ? ' · ' + copy.approximate : '') : estimatedCountry ? countryLabel(estimatedCountry) + ' · ' + copy.approximate : '';
         root.dataset.locationBasis = city ? (estimatedCity ? 'estimated-city' : 'selected-city') : estimatedCountry ? 'estimated-country' : 'unresolved';
         calendar.dataset.timezone = zone();
@@ -126,7 +126,7 @@ export function setupGlance() {
         const forecast = cards.find(c => c.kind === 'forecast'), forecastDisplay = forecast ? forecastPresentation(forecast, locale) : null, range = forecastDisplay?.text ?? null;
         updateWeatherMotion(weatherMotion, forecast ?? null, now);
         const forecastPeriod = forecast ? glanceForecastPeriod(forecast.validFrom, forecast.validTo, zone(), locale) : '';
-        tile('glance-weather', city ? range ?? (localBusy ? copy.checkingForecast : copy.unavailable) : translate('chooseCity'), forecast ? copy.forecast + ' · ' + city?.name + ' · ' + forecastPeriod + ' · ' + copy.cityCentre : city ? localBusy ? copy.checkingSource : copy.refreshSource : copy.chooseForecast);
+        tile('glance-weather', city ? range ?? (localBusy ? copy.checkingForecast : copy.unavailable) : translate('chooseCity'), forecast ? copy.forecast + ' · ' + (city ? cityLabel(city) : '') + ' · ' + forecastPeriod + ' · ' + copy.cityCentre : city ? localBusy ? copy.checkingSource : copy.refreshSource : copy.chooseForecast);
         const fx = snapshot?.forex, q = quote();
         const n = fx && q !== null && validFx(fx, now) ? fx.rates[q] : undefined;
         tile('glance-forex', n !== undefined ? '1 EUR = ' + new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }).format(n) + '\u00a0' + q : q === null ? copy.fxNotCovered : busy ? copy.checkingSources : copy.unavailable, n !== undefined && fx ? copy.ecbReference + ' · ' + date(fx.date) : q === null ? ((city || estimatedCountry) ? copy.fxUnsupported : copy.fxChooseCity) : copy.notLive);

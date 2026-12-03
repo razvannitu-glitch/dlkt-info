@@ -1,3 +1,5 @@
+import { translate, cityLabel } from './i18n-browser.js';
+import { object, validCity } from './local-contracts.js';
 /** Permanent primary navigation and a separate settings disclosure on every viewport. */
 export function setupHeader() {
     const toggle = document.getElementById('header-menu');
@@ -7,12 +9,20 @@ export function setupHeader() {
     if (!(toggle instanceof HTMLButtonElement) || !nav || !header)
         return;
     const label = toggle.querySelector('[data-menu-label]');
+    const cityControl = document.getElementById('entry-show-city');
+    let selectedCity = null;
+    const renderCity = () => {
+        const text = selectedCity ? cityLabel(selectedCity) : translate('navMyCity');
+        if (cityControl && cityControl.textContent !== text)
+            cityControl.textContent = text;
+    };
     const first = () => nav.querySelector('button:not([hidden]),a[href],select');
     const expanded = (open) => {
         toggle.setAttribute('aria-expanded', String(open));
-        toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
-        if (label)
-            label.textContent = open ? 'Close' : 'Menu';
+        toggle.setAttribute('aria-label', translate(open ? 'closeMenu' : 'openMenu'));
+        const text = translate(open ? 'close' : 'menu');
+        if (label && label.textContent !== text)
+            label.textContent = text;
     };
     const close = (restore = nav.contains(document.activeElement)) => {
         expanded(false);
@@ -71,6 +81,16 @@ export function setupHeader() {
             close(false);
     });
     primary?.addEventListener('click', () => queueMicrotask(current));
+    document.addEventListener('dlkt:language-changed', () => {
+        expanded(toggle.getAttribute('aria-expanded') === 'true');
+        renderCity();
+    });
+    document.addEventListener('dlkt:city-selected', event => {
+        if (!(event instanceof CustomEvent) || !object(event.detail) || !validCity(event.detail.city))
+            return;
+        selectedCity = event.detail.city;
+        renderCity();
+    });
     document.addEventListener('dlkt:entry-view', current);
     document.addEventListener('dlkt:explore-view', current);
     document.addEventListener('dlkt:reader-selected', () => queueMicrotask(current));
@@ -87,6 +107,7 @@ export function setupHeader() {
     toggle.hidden = false;
     nav.hidden = true;
     expanded(false);
+    renderCity();
     current();
     header.dataset.navigationReady = 'true';
     reservePrimary();
