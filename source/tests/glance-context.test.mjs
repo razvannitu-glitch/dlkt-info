@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import {currentCountryHint} from '../.build/src/local/startup.js';
 import {quoteCurrency,glanceReferenceDate,glanceForecastPeriod,glanceCalendarDate,localDay,currentLocalCards} from '../.build/src/glance/presentation.js';
 
 test('automatic currencies follow only supported country mappings and never reader language',()=>{
@@ -36,4 +39,44 @@ test('a same-ID snapshot cannot lend weather to different coordinates, country o
  for(const changed of [{...city,lat:40.8},{...city,lon:-73.9},{...city,countryCode:'CA'},{...city,timezone:'Europe/Bucharest'}])assert.deepEqual(currentLocalCards(snapshot,changed,now),[]);
  assert.deepEqual(currentLocalCards(snapshot,city,now+3600000),[]);
  assert.equal(JSON.stringify(snapshot),before);
+});
+
+function countryListener(path,environment){
+ const code=readFileSync(new URL(path,import.meta.url),'utf8'),start=code.indexOf("document.addEventListener('dlkt:country-detected'");
+ const end=code.indexOf("document.addEventListener('dlkt:city-selected'",start);
+ assert.ok(start>=0&&end>start,'compiled runtime country listener exists before the existing city listener');
+ const listeners=new Map(),storageCalls=[];
+ class EventFixture {constructor(detail){this.detail=detail;}}
+ Object.assign(environment,{currentCountryHint,CustomEvent:EventFixture,
+  document:{documentElement:{lang:'ro'},addEventListener:(name,listener)=>listeners.set(name,listener)},
+  localStorage:{getItem:key=>{storageCalls.push(['get',key]);throw Error('UNEXPECTED_STORAGE');},setItem:(key,value)=>{storageCalls.push(['set',key,value]);throw Error('UNEXPECTED_STORAGE');}}});
+ runInNewContext(code.slice(start,end),environment);
+ return{send:detail=>listeners.get('dlkt:country-detected')(new EventFixture(detail)),storageCalls};
+}
+
+test('actual homepage listener defers country-only startup and a chosen city rejects late hints',()=>{
+ const renders=[],environment={contextualCity:null,contextualCityExplicit:false,contextualCountry:null,contextualLocationPending:true};
+ environment.renderDiscovery=()=>renders.push(environment.contextualCountry);
+ const h=countryListener('../.build/src/iceo/browser.js',environment);
+ h.send({countryCode:'RO',estimated:true});assert.equal(environment.contextualCountry,'RO');
+ assert.deepEqual(renders,[],'the current city lookup settles before any country-only fetch');
+ environment.contextualLocationPending=false;
+ h.send({countryCode:'DE',estimated:true});assert.equal(environment.contextualCountry,'DE');assert.deepEqual(renders,['DE']);
+ environment.contextualCity={id:'2643743',countryCode:'GB'};environment.contextualCountry='GB';environment.contextualCityExplicit=true;
+ h.send({countryCode:'RO',estimated:true});assert.equal(environment.contextualCountry,'GB');assert.deepEqual(renders,['DE']);
+ assert.equal(environment.document.documentElement.lang,'ro');assert.deepEqual(h.storageCalls,[]);
+});
+
+test('actual Glance listener uses country-only context without inventing city weather or timezone',()=>{
+ const renders=[],environment={city:null,estimatedCountry:null,local:null,browserZone:'America/New_York'};
+ environment.render=()=>renders.push(environment.estimatedCountry);
+ const h=countryListener('../.build/src/glance/browser.js',environment);
+ h.send({countryCode:'RO',estimated:true});assert.equal(environment.estimatedCountry,'RO');assert.deepEqual(renders,['RO']);
+ assert.equal(environment.city,null);assert.equal(environment.local,null);assert.equal(environment.browserZone,'America/New_York');
+ assert.equal(quoteCurrency(environment.estimatedCountry),'RON');
+ h.send({countryCode:'RO',estimated:true});h.send({countryCode:'ZZ',estimated:true});assert.deepEqual(renders,['RO']);
+ environment.city={id:'2643743',countryCode:'GB'};
+ h.send({countryCode:'DE',estimated:true});assert.deepEqual(renders,['RO']);
+ assert.equal(quoteCurrency(environment.city.countryCode),'GBP');
+ assert.equal(environment.document.documentElement.lang,'ro');assert.deepEqual(h.storageCalls,[]);
 });

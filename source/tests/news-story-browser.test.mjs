@@ -12,7 +12,7 @@ import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {pressReviewCitation} from '../.build/src/iceo/source-links.js';
 
 const TIME=NOW+1000,cursor=id=>'Y3Vyc29y'+id+'.'+'a'.repeat(43);
-function fixture(count=27,{city,language='en',sources,sourceScope}={}){
+function fixture(count=27,{city,countryCode,language='en',sources,sourceScope}={}){
  const originals=sources??Array.from({length:count},(_,index)=>({kind:'global',card:article(index,{language})}));
  const primary=originals[0];assert.ok(primary);
  const item=syntheticNF({...primary,key:(primary.kind==='global'?'article:':'local:')+primary.card.id,category:newsCategory(primary.card),
@@ -20,7 +20,7 @@ function fixture(count=27,{city,language='en',sources,sourceScope}={}){
    nextSourcesCursor:originals.length>4?cursor(1):null}});
  const counts=Object.fromEntries(['other',...NEWS_CATEGORIES.map(value=>value.id)].map(key=>[key,0]));counts[item.category??'other']=1;
  const page={version:NEWS_PAGE_VERSION,epoch:'1',revision:1,generatedAt:iso(NOW),startedAt:iso(TIME),expiresAt:iso(NOW+120000),
-  language,...(sourceScope===undefined?{}:{sourceScope}),cityId:city?.id??null,countryCode:city?.countryCode??null,coverage:{national:0,local:primary.kind==='local'?1:0,international:primary.kind==='global'?1:0},
+  language,...(sourceScope===undefined?{}:{sourceScope}),cityId:city?.id??null,countryCode:city?.countryCode??countryCode??null,coverage:{national:0,local:primary.kind==='local'?1:0,international:primary.kind==='global'?1:0},
   period:'recent',day:null,filter:'all',items:[item],total:1,articleTotal:originals.length,filteredTotal:1,counts,nextCursor:null};
  assert.equal(validNewsPage(page,TIME,city),true,'controlled public group is valid');
  const response=(offset=4,overrides={})=>{
@@ -383,4 +383,16 @@ test('optional presentation failures cannot remove originals or trigger source a
  let requests=0;dom(t,()=>{requests++;throw Error('Unexpected request');});const value=fixture(4);
  const details=newsStorySourcesNode(value.item,value.page,'en',undefined,()=>{throw Error('Unavailable optional translation view');});
  assert.ok(details);assert.deepEqual(details.querySelectorAll('a').map(link=>link.href),value.originals.map(source=>source.card.sourceUrl));assert.equal(requests,0);
+});
+
+test('country-only source drawers reject another country while keeping all retained originals',()=>{
+ const value=fixture(27,{countryCode:'RO',language:'ro',sourceScope:'all'}),state=stateOf(value),before=JSON.stringify(state);
+ assert.equal(state.context.cityId,null);assert.equal(state.context.countryCode,'RO');
+ const foreign=value.response(4,{countryCode:'GB'});
+ assert.equal(validNewsStorySourcesPage(foreign,TIME),true,'otherwise valid public source response');
+ assert.equal(appendNewsStorySources(state,foreign,TIME),null);
+ assert.equal(JSON.stringify(state),before);
+ const accepted=appendNewsStorySources(state,value.response(),TIME);assert.ok(accepted);
+ assert.equal(accepted.context.countryCode,'RO');assert.equal(accepted.context.language,'ro');
+ assert.deepEqual(accepted.sources.slice(0,state.sources.length),state.sources);
 });

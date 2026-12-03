@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {initializeCurrentCity} from '../.build/src/local/startup.js';
+import {initializeCurrentCity,currentCountryHint} from '../.build/src/local/startup.js';
 
 const bucharest=Object.freeze({id:'683506',name:'Bucharest',countryCode:'RO',country:'Romania',region:'Bucharest',lat:44.4323,lon:26.1063,timezone:'Europe/Bucharest'});
 const london=Object.freeze({id:'2643743',name:'London',countryCode:'GB',country:'United Kingdom',region:'England',lat:51.5085,lon:-0.1257,timezone:'Europe/London'});
@@ -59,4 +59,19 @@ test('unknown, country-only, malformed and non-estimated hints never become a cu
 
 test('a selection failure is not reported as a completed location selection',async()=>{
   await assert.rejects(initializeCurrentCity({readHint:async()=>({city:bucharest,estimated:true}),maySelect:()=>true,select:async()=>{throw Error('SELECTION_FAILED');}}),/SELECTION_FAILED/u);
+});
+
+test('country-only context remains weaker than a selected city and never creates city data',()=>{
+  const hint=Object.freeze({countryCode:'RO',estimated:true}),before=JSON.stringify(hint);
+  assert.equal(currentCountryHint(hint,null),'RO');
+  assert.equal(currentCountryHint(hint,bucharest),null);
+  assert.equal(currentCountryHint(hint,london),null);
+  assert.equal(currentCountryHint(hint,null,true),null);
+  assert.equal(JSON.stringify(hint),before);
+  for(const value of [null,[],{},'RO',{countryCode:'RO'},{countryCode:'ZZ',estimated:true},{countryCode:'ro',estimated:true},
+    {countryCode:'RO',estimated:false},{countryCode:'RO',estimated:true,city:null},
+    {countryCode:'RO',estimated:true,timezone:'Europe/Bucharest'},
+    {countryCode:'RO',estimated:true,[Symbol('extra')]:true},Object.create(hint)]){
+    assert.equal(currentCountryHint(value,null),null);
+  }
 });

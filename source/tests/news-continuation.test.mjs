@@ -185,7 +185,7 @@ function continuationActions(model,selected){
  }
  const controls=new Element('div');
  const environment={Element,language:selected.language,getLocale:()=>selected.language,tr:(key,params)=>t(selected.language,key,params),newsInteractionRevision:0,announcement:{textContent:''},newsSourceScope:selected.sourceScope??'edition',newsFilter:selected.filter,newsPeriod:selected.period??'recent',
-  contextualCity:selected.city??null,contextualLocalState:'loaded',restartNewsEdition:false,applyPublicUpdate:false,
+  contextualCity:selected.city??null,context:{countryCode:selected.city?.countryCode??selected.countryCode??null},contextualLocalState:'loaded',restartNewsEdition:false,applyPublicUpdate:false,
   document:{visibilityState:'visible',body:{dataset:{entryView:'start'}},createElement:tag=>new Element(tag)},
   controls,make:(tag,_class,text)=>Object.assign(new Element(tag),{textContent:text}),
   required:selector=>({querySelectorAll:()=>[],addEventListener:(type,callback)=>listeners.set(selector+':'+type,callback),click:()=>{assert.equal(selector,'#refresh-local');localChecks++;}}),
@@ -342,4 +342,45 @@ test('category changes and explicit refresh preserve all scope while resetting t
  await model.start({...selected,filter:'04000000'},true);assert.equal(model.view().error,null);assert.equal(model.view().page.epoch,'103');
  assert.equal(queries.length,3);assert.ok(queries.every(query=>query.get('sourceScope')==='all'&&!query.has('cursor')));
  assert.equal(model.view().items.length,20);
+});
+
+test('country-only context is sent on every page and the exact country must match the response',async()=>{
+ const requests=[],selected={...context,language:'ro',sourceScope:'all',countryCode:'RO'};
+ const countryPage=offset=>page(offset,40,{language:'ro',sourceScope:'all',countryCode:'RO'});
+ const model=new NewsContinuation(async url=>{requests.push(url);return response(countryPage((requests.length-1)*20));},()=>now);
+ await model.start(selected);const prefix=[...model.view().items];await model.next();
+ assert.equal(model.view().error,null);assert.equal(model.view().items.length,40);assert.deepEqual(model.view().items.slice(0,20),prefix);
+ for(const url of requests){const query=new URL(url,'https://www.dlkt.info').searchParams;assert.equal(query.get('country'),'RO');assert.equal(query.has('city'),false);assert.equal(query.get('lang'),'ro');}
+ assert.equal(model.view().page.cityId,null);assert.equal(model.view().page.countryCode,'RO');
+ for(const countryCode of [null,'DE','GB']){
+  const coverage=countryCode==='GB'?{national:20,local:0,international:0}:{national:0,local:0,international:20};
+  const other=new NewsContinuation(async()=>response(page(0,20,{language:'ro',sourceScope:'all',countryCode,coverage})),()=>now);
+  await other.start(selected);assert.equal(other.view().error,'invalid');assert.equal(other.view().page,null);assert.equal(other.view().items.length,0);
+ }
+});
+
+test('a later country or manual city supersedes pending country-only responses without changing the chosen language',async()=>{
+ const jobs=[],model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url,signal:init.signal,resolve})),()=>now);
+ const first=model.start({...context,language:'ro',sourceScope:'all',countryCode:'RO'});
+ const second=model.start({...context,language:'ro',sourceScope:'all',countryCode:'DE'});
+ assert.equal(jobs[0].signal.aborted,true);
+ jobs[1].resolve(response(page(0,20,{language:'ro',sourceScope:'all',countryCode:'DE'})));await second;
+ jobs[0].resolve(response(page(0,20,{language:'ro',sourceScope:'all',countryCode:'RO'})));await first;
+ assert.equal(model.view().page.countryCode,'DE');assert.equal(model.view().page.language,'ro');
+ const pending=model.start({...context,language:'ro',sourceScope:'all',countryCode:'RO'}),london=findCity('2643743');
+ const manual=model.start({...context,language:'ro',sourceScope:'all',countryCode:'GB',cityId:london.id,city:london});
+ assert.equal(jobs[2].signal.aborted,true);
+ jobs[3].resolve(response(page(0,20,{language:'ro',sourceScope:'all',cityId:london.id,countryCode:'GB',coverage:{national:20,local:0,international:0}})));await manual;
+ jobs[2].resolve(response(page(0,20,{language:'ro',sourceScope:'all',countryCode:'RO'})));await pending;
+ assert.equal(model.view().page.cityId,london.id);assert.equal(model.view().page.countryCode,'GB');assert.equal(model.view().page.language,'ro');
+ assert.equal(new URL(jobs[3].url,'https://www.dlkt.info').searchParams.get('country'),'GB');
+});
+
+test('invalid country and contradictory city context cannot issue requests or discard accepted reading',async()=>{
+ let requests=0;const model=new NewsContinuation(async()=>{requests++;return response(page(0,20));},()=>now);
+ await model.start(context);const before=model.view().items,london=findCity('2643743');
+ for(const bad of [{...context,countryCode:'ZZ'},{...context,countryCode:'ro'},{...context,countryCode:'RO/EN'},
+  {...context,countryCode:'RO',cityId:london.id,city:london},{...context,cityId:'683506',city:london}]){
+  await assert.rejects(model.start(bad),/NEWS_CONTEXT_INVALID/);assert.equal(requests,1);assert.equal(model.view().items,before);
+ }
 });
