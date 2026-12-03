@@ -250,6 +250,11 @@ test('missing candidates leave the existing monitor contract intact and unhealth
     version: 'dlkt-global-voices-title-observation-1',
     scope: 'Observation only; no grant, transmission approval or publication authority.',
     reason: 'NO_CURRENT_VALID_GLOBAL_VOICES_TITLE', candidate: null,
+    diagnostics: {
+      sourceStates: [{id: 'gv-world', state: null, error: null}, {id: 'gv-culture', state: null, error: null}],
+      matchedCards: 0, matchedCounts: {'gv-world': 0, 'gv-culture': 0},
+      rejectedCounts: {schema: 0, credits: 0, provenance: 0, time: 0, hash: 0}, rejectedExample: null,
+    },
   });
   assert.deepEqual(assessLiveIceo(sample, NOW), before);
   const broken = withCards([globalVoicesCard()]); broken.status = 503;
@@ -270,4 +275,65 @@ test('freshness report and title observation reuse one collected response', asyn
   assert.equal(assessLiveIceo(sample, NOW).status, 'ICEO_LIVE_HEALTHY');
   assert.equal(observeGlobalVoicesTitle(sample, NOW).reason, 'CANDIDATE_OBSERVED');
   assert.equal(requests, 1);
+});
+
+
+test('diagnostics identify only the two actual feed states and bound the existing public error field', () => {
+  const card = globalVoicesCard('diagnostic-credits'); delete card.byline; rehashCard(card);
+  const sample = withCards([card]), snapshot = JSON.parse(sample.body);
+  snapshot.sources.push(
+    {id: 'gv-world', state: 'unavailable', error: 'PUBLIC_FAILURE\n' + 'x'.repeat(2000), token: 'DO_NOT_EXPORT_PRIVATE_FIELD'},
+    {id: 'gv-culture', state: 'partial', error: null},
+    {id: 'other-source', state: 'unavailable', error: 'UNRELATED_FAILURE'},
+  );
+  sample.body = JSON.stringify(snapshot);
+  const original = JSON.stringify(sample), result = observeGlobalVoicesTitle(sample, NOW), diagnostic = result.diagnostics;
+  assert.equal(result.candidate, null);
+  assert.deepEqual(diagnostic.sourceStates.map(source => [source.id, source.state]),
+    [['gv-world', 'unavailable'], ['gv-culture', 'partial']]);
+  assert.ok([...diagnostic.sourceStates[0].error].length <= 160);
+  assert.equal(diagnostic.sourceStates[0].error.includes('\n'), false);
+  assert.equal(diagnostic.matchedCards, 1);
+  assert.deepEqual(diagnostic.matchedCounts, {'gv-world': 1, 'gv-culture': 0});
+  assert.equal(diagnostic.rejectedCounts.credits, 1);
+  assert.deepEqual(diagnostic.rejectedExample, {sourceUrl: card.sourceUrl, reason: 'credits'});
+  assert.deepEqual(Object.keys(diagnostic.rejectedExample).sort(), ['reason', 'sourceUrl']);
+  const output = JSON.stringify(diagnostic);
+  for (const omitted of [card.title, card.summary, card.id, card.contentHash, 'DO_NOT_EXPORT_PRIVATE_FIELD', 'UNRELATED_FAILURE'])
+    assert.equal(output.includes(omitted), false, omitted);
+  assert.equal(JSON.stringify(sample), original);
+  assert.equal(assessLiveIceo(sample, NOW).status, 'ICEO_LIVE_HEALTHY');
+});
+
+test('bounded rejection diagnostics cannot admit schema, credit, provenance, time or hash failures', () => {
+  const cards = [
+    {...globalVoicesCard('diagnostic-schema'), authority: true},
+    rehashCard({...globalVoicesCard('diagnostic-credits'), byline: ''}),
+    {...globalVoicesCard('diagnostic-provenance'), sourceIds: ['gv-world', 'news-unclassified']},
+    {...globalVoicesCard('diagnostic-time'), observedAt: time(3_600_000)},
+    {...globalVoicesCard('diagnostic-hash'), contentHash: '0'.repeat(64)},
+  ];
+  const first = observeGlobalVoicesTitle(withCards(cards), NOW);
+  const reversed = observeGlobalVoicesTitle(withCards([...cards].reverse()), NOW);
+  assert.equal(first.candidate, null);
+  assert.equal(first.reason, 'NO_CURRENT_VALID_GLOBAL_VOICES_TITLE');
+  assert.equal(first.diagnostics.matchedCards, 5);
+  assert.deepEqual(first.diagnostics.rejectedCounts, {schema: 1, credits: 1, provenance: 1, time: 1, hash: 1});
+  assert.deepEqual(first, reversed);
+  assert.ok(Buffer.byteLength(JSON.stringify(first.diagnostics), 'utf8') < 5000);
+});
+
+test('foreign URLs are not copied into diagnostics and unrelated unavailable sources do not label Global Voices', () => {
+  const card = globalVoicesCard('foreign');
+  card.sourceUrl = card.identity = 'https://www.theguardian.com/world/2026/nov/23/controlled'; rehashCard(card);
+  const sample = withCards([card]), snapshot = JSON.parse(sample.body);
+  snapshot.sources.push({id: 'eff-digital', state: 'unavailable', error: 'UNRELATED_FAILURE'});
+  sample.body = JSON.stringify(snapshot);
+  const result = observeGlobalVoicesTitle(sample, NOW);
+  assert.equal(result.candidate, null);
+  assert.equal(result.diagnostics.rejectedCounts.provenance, 1);
+  assert.equal(result.diagnostics.rejectedExample, null);
+  assert.deepEqual(result.diagnostics.sourceStates,
+    [{id: 'gv-world', state: null, error: null}, {id: 'gv-culture', state: null, error: null}]);
+  assert.equal(JSON.stringify(result.diagnostics).includes('theguardian.com'), false);
 });
