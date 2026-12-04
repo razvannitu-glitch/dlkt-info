@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {LOCALES,t as message} from '../.build/src/i18n/locale.js';
+import {parseArcubAgenda} from '../.build/src/local/arcub.js';
 import {createHash} from 'node:crypto';
 import {localReading as typedReading} from '../.build/src/local/presentation.js';
 import {localReading as publicReading} from '../public/local-presentation.js';
@@ -115,5 +117,39 @@ test('typed and public event presentation agree without mutating any original re
  for(const row of observed)for(const locale of ['ro','en','fr']){
   const card=event(row),before=JSON.stringify(card);
   assert.deepEqual(typedReading(card,city,now,locale),publicReading(card,city,now,locale));assert.equal(JSON.stringify(card),before);
+ }
+});
+
+test('actual ARCUB agenda-only readings and verified events use every selected locale and preserve publisher facts',()=>{
+ const agendaUrl='https://arcub.ro/eveniment/magitot-pentru-toti';
+ const title='Magitot pentru toți',venue='ARCUB - Sala Bolților',published='5 - 6 decembrie';
+ const body=place=>`<div class="pgrid-item"><a href="${agendaUrl}"><h3>${title}</h3><div class="meta"><span>${published}</span><span>${place}</span></div></a></div>`;
+ for(const place of [venue,'']){
+  const card=parseArcubAgenda({body:body(place),checkedAt:new Date(now).toISOString()},now).cards[0];
+  const before=JSON.stringify(card);
+  for(const {code} of LOCALES)for(const read of readers){
+   const result=read(card,city,now,code);
+   assert.equal(result.title,title);assert.deepEqual(result.paragraphs,place?[place]:[]);
+   assert.equal(result.nextStep,message(code,'localEventDateOnly'));assert.equal(card.context.startsAt,null);
+   assert.doesNotMatch(result.period,/20\d\d|00:00|Listed on|Venue not specified/u);
+   if(code==='it')assert.match(result.period,/5 dicembre.*6 dicembre/u);
+   if(code==='ro')assert.match(result.period,/5 - 6 decembrie/u);
+   if(code==='ja')assert.match(result.period,/12月5日.*12月6日/u);
+   const detailed=read(event(),city,now,code);
+   assert.equal(detailed.nextStep,message(code,'localEventDateOnly'));
+   assert.ok(detailed.period);assert.equal(detailed.title,observed[0].title);
+  }
+  assert.equal(JSON.stringify(card),before);
+  const altered={...card,text:card.text+' Accesul este permis doar cu rezervare.'};
+  for(const read of readers)assert.deepEqual(read(altered,city,now,'it').paragraphs,[altered.text]);
+ }
+});
+
+test('local news dates use the selected language while reported headline and summary remain verbatim',()=>{
+ const card={...event(),kind:'local-news',news:{publishedAt:'2026-11-24T10:05:00.000Z',summary:'Rezumatul redacției.'}};
+ for(const {code} of LOCALES)for(const read of readers){
+  const result=read(card,city,now,code);
+  assert.equal(result.title,card.title);assert.deepEqual(result.paragraphs,[card.news.summary]);
+  assert.ok(result.period.startsWith(message(code,'published')+' '));
  }
 });

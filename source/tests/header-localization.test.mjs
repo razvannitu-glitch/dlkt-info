@@ -136,9 +136,9 @@ test('the selected city name changes presentation while its canonical evidence a
  const city=Object.freeze({...catalogCity}),before=JSON.stringify(city);
  h.select({city,estimated:true,restored:false});assert.equal(h.city.textContent,'Bucharest');
  h.menu.click();h.picker.focus();const draft=h.draft.value,requestCount=h.requests.length;
- for(const locale of ['ro','en','ro']){
+ for(const locale of ['ro','it','ja','en','ro']){
   h.choose(locale);
-  assert.equal(h.city.textContent,locale==='ro'?'Bucuresti':'Bucharest');
+  assert.equal(h.city.textContent,{ro:'Bucuresti',it:'Bucarest',ja:'ブカレスト',en:'Bucharest'}[locale]);
   assert.equal(h.nav.hidden,false);assert.equal(h.menu.getAttribute('aria-expanded'),'true');
   assert.strictEqual(h.doc.activeElement,h.picker);assert.equal(h.draft.value,draft);
   assert.equal(JSON.stringify(city),before);assert.equal(h.requests.length,requestCount);

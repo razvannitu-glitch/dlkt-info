@@ -845,7 +845,7 @@ function renderDiscovery():void {
   // Operational city information remains separate from the news stream.
   if(!suppressLocalPending&&contextualCity&&(local.supporting.length>0||localNewsCount>0)){
     const label=make('div','discovery-section-label');label.id='home-local-heading';
-    label.append(make('h2','',contextualCity?tr('todayLocalTitle',{city:contextualCity.name}):tr('navMyCity')));
+    label.append(make('h2','',contextualCity?tr('todayLocalTitle',{city:cityLabel(contextualCity)}):tr('navMyCity')));
     supportHost.append(label);
   }
   if(contextualCity){
@@ -866,7 +866,7 @@ function renderDiscovery():void {
       extrasHost.append(node);
     }
   }
-  if(contextualCity&&!suppressLocalPending)extrasHost.append(commercialCardNode({city:contextualCity.name,country:countryLabel(contextualCity.countryCode,contextualCity.country)},language));
+  if(contextualCity&&!suppressLocalPending)extrasHost.append(commercialCardNode({city:contextualCity.name,country:countryLabel(contextualCity.countryCode,contextualCity.country)},language,cityLabel(contextualCity)));
   if(!suppressLocalPending&&!local.supporting.length&&!localNewsCount&&(contextualCity||contextualLocationPending)){
     const state=make('div','discovery-section-label');state.id='home-local-state';state.setAttribute('role','status');
     const expired=contextualLocalState==='loaded'&&contextualLocal!==null&&now-Date.parse(contextualLocal.checkedAt)>=300_000;
