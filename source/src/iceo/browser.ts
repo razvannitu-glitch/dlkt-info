@@ -27,7 +27,7 @@ import {observeKnowledgeExposure,KNOWLEDGE_EXPOSURE_LIMIT} from './knowledge-exp
 import {currentNewsDayWindow,newsPublishedInDay,type NewsDayWindow,type NewsPeriod} from './news-day.js';
 import {NewsReadingState} from './news-reading-state.js';
 import {DiscoveryLoading,renderDiscoveryLoading,bindDiscoveryLoadingActions,type DiscoveryLoadingElements} from './loading.js';
-import {selectHomeLanguage} from './home-local.js';
+import {selectHomeLanguage,selectLocalRecoveryNews} from './home-local.js';
 import {localCardNode} from '../local/card-node.js';
 import {localCoverageReading} from '../local/presentation.js';
 import {validCity,currentLocalSnapshot,type City,type LocalSnapshot} from '../local/contracts.js';
@@ -842,6 +842,27 @@ function renderDiscovery():void {
     }
   }
   controls.replaceChildren(...streamEnd.childNodes);
+  // A checked publisher headline can be read while the first public page is unavailable.
+  // It does not own an edition cursor, total, or national/international coverage.
+  const recoveryNews=!server.page && server.error==='unavailable' && visible.length===0 && server.retainedCount===0
+    ?selectLocalRecoveryNews(local,language,newsFilter,now,homeDayWindow):[];
+  if(contextualCity && recoveryNews.length){
+    const heading=make('div','discovery-section-label');
+    heading.id='home-local-news-recovery';
+    heading.append(make('h2','',tr(newsPeriod==='today'?'homeTodayNews':'homeRecentNews')+' · '+cityLabel(contextualCity)));
+    supportHost.append(heading);
+    for(const original of recoveryNews){
+      const node=localCardNode(original.card,contextualCity,now,{originalHeadlineOnly:true});
+      node.dataset.homeLocalId=original.card.id;
+      node.dataset.cityId=contextualCity.id;
+      node.dataset.localNewsRecovery='true';
+      node.dataset.liveSignature=JSON.stringify([language,original.card]);
+      const title=node.querySelector('h3');
+      if(title){title.lang=original.language;title.dir='auto';title.setAttribute('translate','no');}
+      node.dataset.newsCategory=original.category??'other';
+      supportHost.append(node);
+    }
+  }
   // Operational city information remains separate from the news stream.
   if(!suppressLocalPending&&contextualCity&&(local.supporting.length>0||localNewsCount>0)){
     const label=make('div','discovery-section-label');label.id='home-local-heading';
@@ -867,7 +888,7 @@ function renderDiscovery():void {
     }
   }
   if(contextualCity&&!suppressLocalPending)extrasHost.append(commercialCardNode({city:contextualCity.name,country:countryLabel(contextualCity.countryCode,contextualCity.country)},language,cityLabel(contextualCity)));
-  if(!suppressLocalPending&&!local.supporting.length&&!localNewsCount&&(contextualCity||contextualLocationPending)){
+  if(!suppressLocalPending&&!local.supporting.length&&!localNewsCount&&!recoveryNews.length&&(contextualCity||contextualLocationPending)){
     const state=make('div','discovery-section-label');state.id='home-local-state';state.setAttribute('role','status');
     const expired=contextualLocalState==='loaded'&&contextualLocal!==null&&now-Date.parse(contextualLocal.checkedAt)>=300_000;
     state.append(make('p','privacy-note',awaitingLocal?'Checking local updates…':expired?'The local check has expired. Refresh to see current local information.':contextualLocalState==='unavailable'?'Local information could not be checked. Refresh to try again.':newsSourceScope==='all'?'No current local cards are available from connected sources.':'No current local cards match this reading language. Check connected sources or choose another language.'));
