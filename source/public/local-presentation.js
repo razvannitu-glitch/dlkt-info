@@ -1,3 +1,5 @@
+import { localeFromPreference, t } from './i18n-locale.js';
+import { arcubPhotoSource } from './local-photo-reference.js';
 import { localCardLabel } from './local-contracts.js';
 const LOCAL_NEWS_CATEGORIES = {
     transport: 'travel', education: 'education', city: 'housing', utilities: 'housing', safety: 'public-affairs',
@@ -60,14 +62,57 @@ function compactEventReading(card, city, locale) {
         || card.text !== `${context.place}. Published schedule: ${when}. Check the organiser for current admission and availability.`
         || context.action !== 'Check the organiser for opening hours, admission and any schedule changes.')
         return null;
-    const ro = locale === 'ro';
-    const date = new Intl.DateTimeFormat(ro ? 'ro-RO' : 'en-GB', { timeZone: city.timezone, day: 'numeric', month: 'short', year: 'numeric' });
-    const period = (ro ? 'Cand: ' : 'When: ') + date.formatRange(start, end)
-        + (context.datePrecision === 'minute' ? ' · ' + clock(context.startsAt, city) + (ro ? ' (ora locala)' : ' (local time)') : '');
-    const nextStep = context.datePrecision === 'day'
-        ? (ro ? 'Datele nu confirma orele de acces. Verifica programul, biletele si disponibilitatea la organizator.' : 'Dates do not confirm opening hours. Check the organiser for the current schedule, tickets and availability.')
-        : (ro ? 'Verifica eventualele modificari de program, biletele si disponibilitatea la organizator.' : 'Check the organiser for schedule changes, tickets and availability.');
+    const formatLocale = locale === 'en' ? 'en-GB' : locale;
+    const date = new Intl.DateTimeFormat(formatLocale, { timeZone: city.timezone, day: 'numeric', month: 'short', year: 'numeric' });
+    let period = t(locale, 'localEventWhen', { date: date.formatRange(start, end) });
+    if (context.datePrecision === 'minute') {
+        const time = new Intl.DateTimeFormat(formatLocale, { timeZone: city.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(start);
+        period += ' · ' + t(locale, 'localEventAt', { time });
+    }
+    const nextStep = t(locale, context.datePrecision === 'day' ? 'localEventDateOnly' : 'localEventConfirm');
     return { title: card.title, paragraphs: [context.place], period, nextStep };
+}
+const agendaMonths = ['ianuarie', 'februarie', 'martie', 'aprilie', 'mai', 'iunie', 'iulie', 'august', 'septembrie', 'octombrie', 'noiembrie', 'decembrie'];
+/** Parse only the day/month forms used by ARCUB. An omitted year stays absent in every locale. */
+function agendaDateLabel(source, locale) {
+    if (locale === 'ro')
+        return source;
+    const match = /^(?:(\d{1,2})(?:\s+(\p{L}+))?(?:\s+(\d{4}))?\s*[-–—]\s*)?(\d{1,2})\s+(\p{L}+)(?:\s+(\d{4}))?$/iu.exec(source);
+    if (!match || !match[4] || !match[5])
+        return source;
+    const formatted = (dayText, monthText, yearText) => {
+        const dayNumber = Number(dayText), month = agendaMonths.indexOf(monthText.toLocaleLowerCase('ro'));
+        // A leap-year anchor allows Feb 29 when no year was published; the formatter omits the year.
+        const year = yearText ? Number(yearText) : 2000;
+        if (month < 0 || dayNumber < 1 || dayNumber > 31 || year < 1000)
+            return null;
+        const date = new Date(Date.UTC(year, month, dayNumber));
+        if (date.getUTCMonth() !== month)
+            return null;
+        return new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale, { calendar: 'gregory', timeZone: 'UTC', day: 'numeric', month: 'long', ...(yearText ? { year: 'numeric' } : {}) }).format(date);
+    };
+    const last = formatted(match[4], match[5], match[6]);
+    if (!last)
+        return source;
+    if (!match[1])
+        return last;
+    const first = formatted(match[1], match[2] ?? match[5], match[3]);
+    return first ? first + ' – ' + last : source;
+}
+/** Translate DLKT's agenda wrapper only after matching the publisher, evidence URL and generated text.
+ * Published dates retain their stated precision. No event start is inferred. */
+function agendaEventReading(card, city, locale) {
+    const context = card.context;
+    if (card.publisher !== 'ARCUB' || !arcubPhotoSource(card.sourceUrl, { id: card.id, cityId: city.id }) ||
+        !context || context.startsAt !== null || context.documentUrl !== 'https://arcub.ro/agenda' ||
+        context.action !== 'Confirm the date, time and tickets with ARCUB.')
+        return null;
+    const venue = context.place === 'Venue not specified in the agenda' ? null : context.place;
+    const expected = 'Listed on the ARCUB agenda: ' + context.when + '. ' + (venue ? 'Venue: ' + venue + '. ' : '') + 'Check the organiser for exact times and ticket availability.';
+    if (card.text !== expected)
+        return null;
+    const date = agendaDateLabel(context.when, locale);
+    return { title: card.title, paragraphs: venue ? [venue] : [], period: t(locale, 'localEventWhen', { date }), nextStep: t(locale, 'localEventDateOnly') };
 }
 const forecastMeasures = (text) => /^Hourly forecast temperatures (-?\d+(?:\.\d+)?)–(-?\d+(?:\.\d+)?) °C\. Total precipitation (\d+(?:\.\d+)?) mm over the six hourly periods\. Highest hourly wind-speed forecast (\d+(?:\.\d+)?) km\/h \(not gusts\)\.$/u.exec(text);
 /** Localized display only; the checked forecast record is never rewritten. */
@@ -141,12 +186,18 @@ export function localReading(card, city, now, locale = 'en') {
                 paragraphs: [`Lista oficiala CMTEB include interventii sau intreruperi ale incalzirii ori apei calde pentru sectorul sau sectoarele ${sector}. Consulta documentul operatorului pentru strazile afectate si orele estimate.`],
                 period: null, nextStep: 'Verifica strada si imobilul in lista oficiala CMTEB.' };
     }
+    const language = localeFromPreference(locale) ?? 'en';
     if (card.kind === 'local-news' && card.news) {
-        const published = new Intl.DateTimeFormat('en-GB', { timeZone: city.timezone, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(card.news.publishedAt));
-        return { title: card.title, paragraphs: card.news.summary ? [card.news.summary] : [], period: 'Published ' + published + ' (' + city.name + ' time)', nextStep: null };
+        const date = new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : language, { timeZone: city.timezone, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' });
+        return { title: card.title, paragraphs: card.news.summary ? [card.news.summary] : [], period: t(language, 'published') + ' ' + date.format(Date.parse(card.news.publishedAt)), nextStep: null };
     }
     if (card.kind === 'event' && card.context?.datePrecision) {
-        return compactEventReading(card, city, locale) ?? { title: card.title, paragraphs: [card.text], period: card.context.when, nextStep: card.context.action };
+        return compactEventReading(card, city, language) ?? { title: card.title, paragraphs: [card.text], period: card.context.when, nextStep: card.context.action };
+    }
+    if (card.kind === 'event' && card.context?.startsAt === null) {
+        const listing = agendaEventReading(card, city, language);
+        if (listing)
+            return listing;
     }
     if (card.kind === 'event' && card.context?.startsAt) {
         const prefix = 'Listed admission terms: ', terms = card.facts.find(f => f.startsWith(prefix))?.slice(prefix.length);

@@ -5,7 +5,7 @@ import { localEventCalendar } from './local-event-calendar.js';
 import { weatherMotionNode } from './glance-weather-motion.js';
 import { contextPhotoNode } from './card-photo-browser.js';
 import { localCardPhotoReference } from './local-photo-reference.js';
-import { getLocale, translate } from './i18n-browser.js';
+import { getLocale, translate, cityLabel } from './i18n-browser.js';
 const romanianKinds = { forecast: 'Vreme', transport: 'Transport', 'transport-notice': 'Transport', 'utility-notice': 'Termoficare si apa calda', event: 'Eveniment', 'municipal-news': 'Administratie', 'local-news': 'Stiri locale' };
 const node = (tag, text = '', className = '') => { const n = document.createElement(tag); n.textContent = text; n.className = className; return n; };
 const format = (time, zone, locale = 'en') => new Intl.DateTimeFormat(locale === 'ro' ? 'ro-RO' : 'en-GB', { timeZone: zone, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }).format(new Date(time));
@@ -20,15 +20,16 @@ export function localCardNode(card, c, now = Date.now(), options = {}) {
         a.dataset.newsTopic = card.news.topic;
         a.dataset.publishedAt = card.news.publishedAt;
     }
-    // Only the homepage utility presentation is condensed. Original local reports
-    // and the dedicated city view keep their full reading layout.
+    // Utility previews and the outage-only original headline view have independent layouts.
     const compact = options.compact === true && card.kind !== 'local-news';
+    const headlineOnly = options.originalHeadlineOnly === true && card.kind === 'local-news';
     if (compact) {
         a.classList.add('local-utility');
         a.dataset.localKind = card.kind;
     }
+    const kindLabel = card.kind === 'event' ? translate('localEventLabel') : card.kind === 'local-news' ? translate('localNewsLabel') : ro ? romanianKinds[card.kind] : localCardLabel(card);
     const head = node('header');
-    head.append(node('span', ro ? romanianKinds[card.kind] : localCardLabel(card), 'card-topic'), node('span', c.name, 'card-index'));
+    head.append(node('span', kindLabel, 'card-topic'), node('span', cityLabel(c), 'card-index'));
     const body = node('div', '', 'card-content'), title = node('h3', reading.title);
     if (card.kind === 'local-news' && card.news?.title === reading.title)
         title.dataset.editorialOriginalField = 'title';
@@ -41,7 +42,7 @@ export function localCardNode(card, c, now = Date.now(), options = {}) {
     if (preview)
         body.append(localReadingParagraph(preview, 'card-context local-summary', temperatureRange));
     for (const p of reading.paragraphs)
-        if (!compact || p !== preview) {
+        if (!headlineOnly && (!compact || p !== preview)) {
             const paragraph = localReadingParagraph(p, 'card-context', temperatureRange);
             if (card.kind === 'local-news' && card.news?.summary === p)
                 paragraph.dataset.editorialOriginalField = 'summary';
@@ -51,7 +52,8 @@ export function localCardNode(card, c, now = Date.now(), options = {}) {
         body.append(node('p', reading.period, 'card-date'));
     if (reading.nextStep)
         body.append(node('p', reading.nextStep, 'card-context'));
-    const credit = node('p', (card.news?.byline ? card.news.byline + ' · ' : '') + card.publisher, 'card-boundary');
+    const byline = headlineOnly ? card.news?.byline?.replace(/^By /u, '') : card.news?.byline;
+    const credit = node('p', (byline ? byline + ' · ' : '') + card.publisher, 'card-boundary');
     if (card.news?.licenseUrl) {
         const license = node('a', 'CC BY 4.0');
         license.href = card.news.licenseUrl;
@@ -60,10 +62,20 @@ export function localCardNode(card, c, now = Date.now(), options = {}) {
         credit.append(document.createTextNode(' · '), license);
     }
     body.append(credit);
+    const source = node('a', translate('openSource'), 'source-link');
+    source.href = card.sourceUrl;
+    source.target = '_blank';
+    source.rel = 'noopener noreferrer';
+    if (headlineOnly) {
+        body.append(source);
+        a.dataset.editorialCategory = localCardCategory(card);
+        a.append(head, body);
+        return a;
+    }
     const details = node('details', '', compact ? 'evidence local-reading' : 'evidence');
     const scope = ro && card.kind === 'forecast' ? 'Prognoza pentru centrul orasului, nu masuratori sau avertizari oficiale. Valorile prognozate se pot schimba.'
         : ro && card.kind === 'utility-notice' && c.id === '683506' ? 'Sinteza din evidenta oficiala CMTEB. Nu confirma ca imobilul tau este afectat. Orele de remediere sunt estimative.' : card.boundary;
-    details.append(node('summary', compact ? (ro ? 'Detalii' : 'Details') : (ro ? 'Sursa si acoperire' : 'Source and coverage')));
+    details.append(node('summary', (card.kind === 'event' || card.kind === 'local-news') ? translate('sourceDetails') : compact ? (ro ? 'Detalii' : 'Details') : (ro ? 'Sursa si acoperire' : 'Source and coverage')));
     if (compact)
         details.append(expanded);
     details.append(node('p', (ro ? 'Sursa verificata: ' : 'Source checked ') + format(card.checkedAt, c.timezone, locale), 'card-boundary'), node('p', scope, 'card-boundary'), node('p', ro ? (card.kind === 'forecast' ? 'Prognoza valabila pana la ' + format(card.validTo, c.timezone, locale) + '.' : 'Verificarea sursei expira la ' + format(card.validTo, c.timezone, locale) + '. Nu este ora incheierii evenimentului.') : (card.kind === 'forecast' ? `Forecast period ends ${format(card.validTo, c.timezone)}.` : `Source check expires ${format(card.validTo, c.timezone)}. This is not the event end time.`), 'card-boundary'));
@@ -81,10 +93,6 @@ export function localCardNode(card, c, now = Date.now(), options = {}) {
         details.append(node('p', fact, 'card-boundary'));
     if (card.news)
         details.append(node('p', card.news.attribution, 'card-boundary'));
-    const source = node('a', translate('openSource'), 'source-link');
-    source.href = card.sourceUrl;
-    source.target = '_blank';
-    source.rel = 'noopener noreferrer';
     if (!compact)
         body.append(source);
     if (localEventCalendar(card, c, now)) {
