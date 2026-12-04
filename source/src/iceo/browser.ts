@@ -725,10 +725,10 @@ function renderDiscovery():void {
     :newsPeriod==='recent'?(tr('homeRecentReports')):'';
   const filterLabel=required<HTMLLabelElement>('#home-news-category-label');filterLabel.textContent=tr('category');
   const picker=required<HTMLSelectElement>('#home-news-category');
-  const countsKey=JSON.stringify([language,newsSourceScope,newsSelection,categoryBrowsing,stream.total,stream.counts]);
+  const countsKey=JSON.stringify([language,newsSourceScope,newsSelection,categoryBrowsing,server.page!==null,stream.total,stream.counts]);
   if(!filtersOpen&&picker.dataset.countsKey!==countsKey){
     const options:HTMLOptionElement[]=[];
-    const addOption=(value:string,label:string,count:number):void=>{const option=make('option','',!categoryBrowsing?label:label+' · '+new Intl.NumberFormat(language).format(count));option.value=value;options.push(option);};
+    const addOption=(value:string,label:string,count:number):void=>{const option=make('option','',!categoryBrowsing||!server.page?label:label+' · '+new Intl.NumberFormat(language).format(count));option.value=value;options.push(option);};
     addOption('all',tr('allCategories'),stream.total);
     for(const category of NEWS_CATEGORIES)addOption(category.id,newsCategoryLabel(category.id,language),stream.counts[category.id]??0);
     addOption('other',tr('otherTopics'),stream.counts.other??0);picker.replaceChildren(...options);picker.dataset.countsKey=countsKey;
@@ -736,13 +736,14 @@ function renderDiscovery():void {
   if(!filtersOpen)picker.value=newsFilter;
   required<HTMLElement>('#home-news-selection').textContent=[newsFilter==='all'?tr('allCategories'):newsFilter==='other'?tr('otherTopics'):newsCategoryLabel(newsFilter,language),newsPeriod==='today'?tr('navToday'):tr('last24Hours'),newsSourceScope==='all'?originalSourcesLabel:selectedSourcesLabel].join(' · ');
   const progress=required<HTMLElement>('#home-news-progress');
-  const progressCopy=server.retainedCount>0
+  const progressCopy=!server.page&&visible.length===0?'':server.retainedCount>0
     ?tr('homeRetainedProgress',{visible:visible.length,received:server.activeReceivedCount,total:topCount})
     :tr('homeShownProgress',{visible:visible.length,total:topCount});
   if(progress.textContent!==progressCopy)progress.textContent=progressCopy;
   const filterProgress=required<HTMLElement>('#home-news-filter-progress');
   if(filterProgress.textContent!==progressCopy)filterProgress.textContent=progressCopy;
-  progress.title=tr(newsSourceScope==='all'?'homeArticleCountAll':'homeArticleCountEdition',{stories:stream.total,articles:server.page?.articleTotal??0});
+  progress.hidden=filterProgress.hidden=progressCopy==='';
+  progress.title=server.page?tr(newsSourceScope==='all'?'homeArticleCountAll':'homeArticleCountEdition',{stories:stream.total,articles:server.page.articleTotal}):'';
   host.dataset.editionState=editionState;host.dataset.dailyCoverage='connected-sources';
   // Explicit category browsing can include independent knowledge without
   // presenting its review dates as today's publication dates. The all-category
@@ -820,22 +821,25 @@ function renderDiscovery():void {
     message.id='home-edition-'+editionState;host.append(message);
   }
   const streamEnd=document.createElement('div');
-  if(server.limitReached){
-    streamEnd.append(make('p','privacy-note',tr('homeReadingLimit')));
-    const reset=make('button','secondary',tr('homeNewReading'));reset.type='button';reset.dataset.newsReset='true';streamEnd.append(reset);
-  }else if(server.error==='expired'){
-    streamEnd.append(make('p','privacy-note',tr('homeExpiredContinuation')));
-    const update=make('button','secondary',tr('homeContinueUnseen'));update.type='button';update.id='home-more-button';update.dataset.publicMore='true';streamEnd.append(update);
-  }else if(server.loading||server.error||server.canContinue){
-    const label=server.loading?tr('homeFindingUnseen'):server.error?tr('homeRetryLoading'):server.manualContinuation||server.retainedCount>0||server.queuedCount>0?tr('homeFindUnseen'):tr('showMore',{count:Math.min(NEWS_PAGE_SIZE,remainingCount),remaining:remainingCount});
-    if(server.manualContinuation||server.queuedCount>0)streamEnd.append(make('p','privacy-note',tr('homeManualContinuation')));
-    if(server.error)streamEnd.append(make('p','privacy-note',tr('homeContinuationError')));
-    const next=make('button','secondary',label);next.type='button';next.disabled=server.loading;next.id='home-more-button';
-    next.dataset.publicMore='true';
-    streamEnd.append(next);
-  }else if(visible.length){
-    streamEnd.append(make('p','privacy-note',tr('homeReadingExhausted')));
-    const update=make('button','secondary',tr('homeCheckNewStories'));update.type='button';update.dataset.newsRestart='true';streamEnd.append(update);
+  // The first-page loading panel owns recovery until there is an edition to continue.
+  if(server.page||visible.length>0){
+    if(server.limitReached){
+      streamEnd.append(make('p','privacy-note',tr('homeReadingLimit')));
+      const reset=make('button','secondary',tr('homeNewReading'));reset.type='button';reset.dataset.newsReset='true';streamEnd.append(reset);
+    }else if(server.error==='expired'){
+      streamEnd.append(make('p','privacy-note',tr('homeExpiredContinuation')));
+      const update=make('button','secondary',tr('homeContinueUnseen'));update.type='button';update.id='home-more-button';update.dataset.publicMore='true';streamEnd.append(update);
+    }else if(server.loading||server.error||server.canContinue){
+      const label=server.loading?tr('homeFindingUnseen'):server.error?tr('homeRetryLoading'):server.manualContinuation||server.retainedCount>0||server.queuedCount>0?tr('homeFindUnseen'):tr('showMore',{count:Math.min(NEWS_PAGE_SIZE,remainingCount),remaining:remainingCount});
+      if(server.manualContinuation||server.queuedCount>0)streamEnd.append(make('p','privacy-note',tr('homeManualContinuation')));
+      if(server.error)streamEnd.append(make('p','privacy-note',tr('homeContinuationError')));
+      const next=make('button','secondary',label);next.type='button';next.disabled=server.loading;next.id='home-more-button';
+      next.dataset.publicMore='true';
+      streamEnd.append(next);
+    }else if(visible.length){
+      streamEnd.append(make('p','privacy-note',tr('homeReadingExhausted')));
+      const update=make('button','secondary',tr('homeCheckNewStories'));update.type='button';update.dataset.newsRestart='true';streamEnd.append(update);
+    }
   }
   controls.replaceChildren(...streamEnd.childNodes);
   // Operational city information remains separate from the news stream.

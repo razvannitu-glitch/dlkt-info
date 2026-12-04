@@ -141,7 +141,7 @@ test('error presents an actual retry and successful or empty completion restores
  const view=elements();
  renderDiscoveryLoading(view,'error');
  assert.equal(view.title.textContent,"Let's try that again.");
- assert.equal(view.copy.textContent,"Today's stories could not be loaded. Check your connection or try again.");
+ assert.equal(view.copy.textContent,"Current stories are unavailable.");
  assert.equal(view.retry.hidden,false);assert.equal(view.personalise.hidden,true);assert.equal(view.hint.hidden,true);
  renderDiscoveryLoading(view,'hidden');
  assert.equal(view.panel.hidden,true);assert.equal(view.status.classes.has('sr-only'),false);
@@ -245,7 +245,7 @@ test('retry moves focus to the stable page heading before the existing refresh h
 });
 
 test('every supported locale renders initial, slow and error distinctly; repeated same-locale rendering never rewrites the copy',()=>{
- const phases={initial:['homeLoadingTitle','homeLoadingDescription','homeLoadingAnnouncement'],slow:['homeSlowTitle','homeSlowDescription','homeSlowDescription'],error:['homeErrorTitle','homeErrorDescription','homeErrorAnnouncement']};
+ const phases={initial:['homeLoadingTitle','homeLoadingDescription','homeLoadingAnnouncement'],slow:['homeSlowTitle','homeSlowDescription','homeSlowDescription'],error:['homeErrorTitle','storiesUnavailable','homeErrorAnnouncement']};
  for(const {code} of LOCALES){
   const view=elements(),translate=key=>t(code,key);
   for(const [phase,keys] of Object.entries(phases)){
@@ -273,7 +273,7 @@ test('the compiled discovery wiring preserves each localized loading phase and u
  const start=source.indexOf('const loadingPhase ='),end=source.indexOf('const suppressLocalPending =',start);
  const updateStart=source.indexOf('button.textContent = newsUpdates'),updateEnd=source.indexOf('const globalEditionState =',updateStart);
  assert.ok(start>=0&&end>start&&updateStart>=0&&updateEnd>updateStart,'exercise the actual compiled page wiring');
- const phases={initial:['homeLoadingTitle','homeLoadingDescription','homeLoadingAnnouncement'],slow:['homeSlowTitle','homeSlowDescription','homeSlowDescription'],error:['homeErrorTitle','homeErrorDescription','homeErrorAnnouncement']};
+ const phases={initial:['homeLoadingTitle','homeLoadingDescription','homeLoadingAnnouncement'],slow:['homeSlowTitle','homeSlowDescription','homeSlowDescription'],error:['homeErrorTitle','storiesUnavailable','homeErrorAnnouncement']};
  for(const {code} of LOCALES){
   const view=elements(),runtime=controlledClock(),loading=new DiscoveryLoading(()=>{},runtime.clock);
   view.status.classList.add=name=>view.status.classes.add(name);

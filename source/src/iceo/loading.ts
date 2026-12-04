@@ -65,7 +65,7 @@ export interface DiscoveryLoadingElements {
 const copy:Readonly<Record<Exclude<DiscoveryLoadingPhase,'hidden'>,{readonly title:MessageKey;readonly description:MessageKey;readonly announcement:MessageKey}>>={
  initial:{title:'homeLoadingTitle',description:'homeLoadingDescription',announcement:'homeLoadingAnnouncement'},
  slow:{title:'homeSlowTitle',description:'homeSlowDescription',announcement:'homeSlowDescription'},
- error:{title:'homeErrorTitle',description:'homeErrorDescription',announcement:'homeErrorAnnouncement'},
+ error:{title:'homeErrorTitle',description:'storiesUnavailable',announcement:'homeErrorAnnouncement'},
 };
 function setText(node:HTMLElement,text:string):void {if(node.textContent!==text)node.textContent=text;}
 /** Reuse the server-supplied composition so unrelated city renders never restart its motion. */
