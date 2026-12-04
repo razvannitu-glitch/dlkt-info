@@ -49,7 +49,7 @@ export class DiscoveryLoading {
 const copy = {
     initial: { title: 'homeLoadingTitle', description: 'homeLoadingDescription', announcement: 'homeLoadingAnnouncement' },
     slow: { title: 'homeSlowTitle', description: 'homeSlowDescription', announcement: 'homeSlowDescription' },
-    error: { title: 'homeErrorTitle', description: 'homeErrorDescription', announcement: 'homeErrorAnnouncement' },
+    error: { title: 'homeErrorTitle', description: 'storiesUnavailable', announcement: 'homeErrorAnnouncement' },
 };
 function setText(node, text) { if (node.textContent !== text)
     node.textContent = text; }

@@ -12,6 +12,7 @@ import {newsCard} from '../.build/src/local/service.js';
 import {weatherCard} from '../.build/src/local/weather.js';
 
 const now=Date.parse('2026-11-22T12:00:00.000Z'),checkedAt=new Date(now).toISOString(),city=findCity('683506');
+const displayedCity={ro:'Bucuresti',en:'Bucharest',it:'Bucarest'};
 const originalTitle='Bucuresti: Metrorex publica programul magistralei 6';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function freeze(value){if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value);}return value;}
@@ -375,7 +376,7 @@ test('Glance request status follows language changes before and after the curren
   const unchanged=()=>{
    assert.strictEqual(h.doc.activeElement,currency);assert.equal(h.ids.get('glance-customize').open,true);
    assert.equal(currency.value,'USD');assert.equal(weather.checked,false);assert.equal(forex.checked,true);
-   assert.equal(h.ids.get('glance-city-label').textContent,h.win.location.searchParams.get('lang')==='ro'?'Bucuresti':'Bucharest');
+   assert.equal(h.ids.get('glance-city-label').textContent,displayedCity[h.win.location.searchParams.get('lang')]);
    assert.equal(h.ids.get('glance-date').dataset.timezone,geography.timezone);
    assert.equal(h.ids.get('glance-date').dateTime,geography.day);
    assert.equal(h.ids.get('today-glance').dataset.locationBasis,geography.basis);
@@ -428,7 +429,7 @@ test('Glance preference confirmations reproject without saving again or replacin
    const expectedRate=new Intl.NumberFormat(locale,{maximumFractionDigits:4}).format(h.forex.rates.USD);
    assert.equal(h.ids.get('glance-forex-value').textContent,'1 EUR = '+expectedRate+'\u00a0USD');
    assert.equal(h.ids.get('glance-weather-quick').hidden,true,'unsaved form edits remain unapplied');
-   assert.equal(h.ids.get('glance-city-label').textContent,locale==='ro'?'Bucuresti':'Bucharest');
+   assert.equal(h.ids.get('glance-city-label').textContent,displayedCity[locale]);
    assert.equal(h.ids.get('glance-date').dataset.timezone,city.timezone);
    assert.equal(h.requests.length,requestCount);assert.equal(JSON.stringify(h.writes),writes);
    assert.equal(failedWrites,storageState==='visitOnly'?1:0);assert.equal(JSON.stringify(local),before);

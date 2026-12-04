@@ -71,7 +71,10 @@ test('compiled continuation controls preserve action identities, branch preceden
    assert.deepEqual(Object.keys(button.dataset),[s.action],'only the applicable action is exposed');
    if(s.action==='publicMore')assert.equal(button.id,'home-more-button');
   }
-  const env={...context(code),newsSelection:'browse',visible:[],server:base};runInNewContext(source,env);assert.equal(env.controls.childNodes.length,0);
+  for(const state of [{},{loading:true,canContinue:true},{error:'unavailable',canContinue:true},{error:'expired',canContinue:true}]){
+   const env={...context(code),visible:[],server:{...base,...state,page:null}};
+   runInNewContext(source,env);assert.equal(env.controls.childNodes.length,0,code+': first-page panel owns feedback and retry');
+  }
  }
 });
 
@@ -104,5 +107,26 @@ test('the compiled compact refresh keeps the exact accessible update count while
   assert.equal(button.textContent,expected);assert.equal(attributes.get('aria-label'),expected);assert.equal(button.title,expected);
   if(newsUpdates)assert.equal(button.dataset.updateCount,new Intl.NumberFormat(code).format(Math.min(newsUpdates,99))+(newsUpdates>99?'+':''));
   else assert.equal(Object.hasOwn(button.dataset,'updateCount'),false,'a completed refresh removes a previously visible update badge');
+ }
+});
+
+test('the localized reader distinguishes unknown story counts from a confirmed empty edition',()=>{
+ const source=block("const progress = required('#home-news-progress');","host.dataset.editionState");
+ const html=readFileSync('public/iceo.html','utf8');
+ assert.match(html,/<p id="discovery-loading-kicker"[^>]*data-i18n="dailyBriefTitle"/u);
+ for(const locale of ['ro','it']){
+  const progress=new Element('p'),filterProgress=new Element('p');
+  const environment={...context(locale),server:{page:null,retainedCount:0,activeReceivedCount:0},visible:[],topCount:0,
+   stream:{total:0},newsSourceScope:'all',required:selector=>selector==='#home-news-progress'?progress:filterProgress};
+  const render=runInNewContext('(function(){'+source+'})',environment);
+  render();
+  assert.equal(progress.hidden,true);assert.equal(progress.textContent,'');assert.equal(progress.title,'');
+  assert.equal(filterProgress.hidden,true);assert.equal(filterProgress.textContent,'');
+  environment.server.page={articleTotal:0};render();
+  assert.equal(progress.hidden,false);assert.equal(filterProgress.hidden,false);
+  assert.equal(progress.textContent,t(locale,'homeShownProgress',{visible:0,total:0}));
+  assert.equal(filterProgress.textContent,progress.textContent);
+  environment.server.page=null;render();
+  assert.equal(progress.textContent,'');assert.equal(filterProgress.textContent,'');assert.equal(progress.title,'');
  }
 });

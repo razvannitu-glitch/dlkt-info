@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createEditorialTranslationReader,editorialTranslationReaderContext,EDITORIAL_TRANSLATION_READER_ENABLED,EDITORIAL_TRANSLATION_AUTO_LIMITS} from '../.build/src/iceo/editorial-translation-reader.js';
 import {parseEditorialTranslationQuery,EDITORIAL_TRANSLATION_PROVIDER,EDITORIAL_TRANSLATION_VERSION} from '../.build/src/iceo/editorial-translation-contracts.js';
 import {editorialTranslationMessages} from '../.build/src/i18n/editorial-translation-messages.js';
+import {LOCALES} from '../.build/src/i18n/locale.js';
 import {newsCard} from '../.build/src/local/service.js';
 import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
 import {NOW,article,local} from './fixtures/news-corpus.mjs';
@@ -240,6 +241,22 @@ test('visible exact title and excerpt leaves translate automatically while canon
  assert.equal(h.document.body.querySelector('dialog'),null);
  h.reader.dispose();assert.equal(title.textContent,original.card.title);assert.equal(excerpt.textContent,original.card.summary);
  assert.equal(title.lang,'en');assert.equal(title.dir,'auto');assert.equal(row.querySelector('[data-editorial-reading-attribution]'),null);
+});
+
+test('all supported reading languages project a controlled response onto the same article and preserve its source',async t=>{
+ const original=source(31);
+ for(const {code,direction} of LOCALES){
+  const h=mounted(t,{locale:code,automatic:true});
+  const row=node(h.document,original);
+  h.reader.register(row,original,'31');h.reader.afterRender();h.intersect(row);
+  await flush();
+  assert.deepEqual(h.calls.map(({query})=>query),[{id:original.card.id,revision:original.card.contentHash,cityId:null,epoch:'31',targetLanguage:code}]);
+  const title=row.querySelector('h3');
+  assert.equal(title.textContent,'Controlled translated wording '+original.card.id);
+  assert.equal(title.lang,code+'-x-mtfrom-'+(code==='en'?'ro':'en'));
+  assert.equal(title.dir,direction);
+  assert.equal(row.querySelector('a').href,original.card.sourceUrl);
+ }
 });
 
 test('automatic reading refuses unmarked, nonexact and nonleaf originals before any request',async t=>{

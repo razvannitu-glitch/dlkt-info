@@ -128,13 +128,17 @@ test('all-category browse clears stale Knowledge selections and renders only the
 test('all and category switches rebuild picker labels even when the transport and totals stay the same',()=>{
  const block=section('const countsKey =',"required('#home-news-selection').textContent");
  const picker={dataset:{},replaceChildren(...options){this.options=options;}};
- const environment={language:'ro',newsSourceScope:'all',newsSelection:'browse',categoryBrowsing:false,
+ const environment={language:'ro',newsSourceScope:'all',newsSelection:'browse',categoryBrowsing:false,server:{page:{}},
   stream:{total:9,counts:{other:0,'13000000':9}},filtersOpen:false,newsFilter:'all',picker,NEWS_CATEGORIES:[{id:'13000000'}],
   tr:key=>key,newsCategoryLabel:()=> 'Science',make:(tag,className,text)=>({tag,className,text})};
  runInNewContext('{'+block+'}',environment);const plainKey=picker.dataset.countsKey;
  assert.equal(picker.options[0].text,'allCategories');assert.equal(picker.options[1].text,'Science');
  environment.categoryBrowsing=true;environment.newsFilter='13000000';runInNewContext('{'+block+'}',environment);
  assert.notEqual(picker.dataset.countsKey,plainKey);assert.equal(picker.options[0].text,'allCategories · 9');
+ assert.equal(picker.options[1].text,'Science · 9');
+ environment.server.page=null;runInNewContext('{'+block+'}',environment);
+ assert.equal(picker.options[1].text,'Science','unknown totals cannot be shown as counts');
+ environment.server.page={};runInNewContext('{'+block+'}',environment);
  assert.equal(picker.options[1].text,'Science · 9');
  environment.categoryBrowsing=false;environment.newsFilter='all';runInNewContext('{'+block+'}',environment);
  assert.equal(picker.dataset.countsKey,plainKey);assert.equal(picker.options[1].text,'Science');

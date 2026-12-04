@@ -6,19 +6,19 @@ function element(tag, className, text) {
         node.textContent = text;
     return node;
 }
-export function commercialCardNode(area, language) {
+export function commercialCardNode(area, language, displayCity = area.city) {
     if (!validCommercialArea(area))
         throw Error('COMMERCIAL_AREA_INVALID');
     const copy = COMMERCIAL_COPY[commercialLanguage(language)], node = element('article', 'info-card commercial-invitation');
     node.id = 'local-commercial-invitation';
     node.dataset.commercial = 'invitation';
-    node.dataset.liveSignature = JSON.stringify([area, commercialLanguage(language)]);
-    const label = element('p', 'commercial-label', copy.label), place = element('p', 'commercial-area', area.city + ' · ' + area.country);
+    node.dataset.liveSignature = JSON.stringify([area, displayCity, commercialLanguage(language)]);
+    const label = element('p', 'commercial-label', copy.label), place = element('p', 'commercial-area', displayCity + ' · ' + area.country);
     const heading = element('h3', '', copy.title);
     heading.id = 'local-commercial-title';
     node.setAttribute('aria-labelledby', heading.id);
     const content = element('div', 'commercial-content');
-    content.append(label, place, heading, element('p', 'commercial-copy', copy.body + ' ' + area.city + '.'));
+    content.append(label, place, heading, element('p', 'commercial-copy', copy.body + ' ' + displayCity + '.'));
     const action = element('a', 'commercial-action', copy.action);
     action.href = commercialRequestUrl(area, language);
     content.append(action, element('p', 'commercial-note', copy.note));

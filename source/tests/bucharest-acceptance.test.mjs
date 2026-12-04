@@ -34,9 +34,10 @@ test('ARCUB parser through publication and local services reaches the actual bro
  assert.equal(publicCardLabel(snapshot.cards[0]),'From the ARCUB agenda');
  assert.equal(localCardLabel(snapshot.cards[0]),'From the ARCUB agenda');
  const reading=localReading(snapshot.cards[0],city,now);
- assert.match(reading.paragraphs.join(' '),/Listed on the ARCUB agenda: 20 noiembrie/u);
- assert.equal(reading.period,'20 noiembrie');
- assert.match(reading.nextStep,/Confirm the date, time and tickets/u);
+ assert.deepEqual(reading.paragraphs,['Hanul Gabroveni']);
+ assert.equal(reading.period,'When: 20 November');
+ assert.match(reading.nextStep,/opening hours.*tickets and availability/u);
+ assert.equal(snapshot.cards[0].context.when,'20 noiembrie');
  assert.doesNotMatch(localCardLabel(snapshot.cards[0]),/today|upcoming|verified/iu);
 });
 test('Bucharest ARCUB browser acceptance rejects foreign identities, invented dates and incoherent coverage',async()=>{

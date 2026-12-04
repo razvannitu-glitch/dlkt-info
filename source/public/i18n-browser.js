@@ -30,7 +30,7 @@ export function translate(key, params) { return t(getLocale(), key, params); }
 export function translatedCategory(category) { return categoryLabel(getLocale(), category); }
 /** Presentation alias already used by the local reader; canonical city identity remains unchanged. */
 export function cityLabel(city) {
-    return getLocale() === 'ro' && city.id === '683506' && city.countryCode === 'RO' ? 'Bucuresti' : city.name;
+    return city.id === '683506' && city.countryCode === 'RO' ? translate('bucharestName') : city.name;
 }
 export function countryLabel(code, fallback = code) {
     if (!/^[A-Z]{2}$/u.test(code))

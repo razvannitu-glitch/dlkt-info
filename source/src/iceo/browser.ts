@@ -27,7 +27,7 @@ import {observeKnowledgeExposure,KNOWLEDGE_EXPOSURE_LIMIT} from './knowledge-exp
 import {currentNewsDayWindow,newsPublishedInDay,type NewsDayWindow,type NewsPeriod} from './news-day.js';
 import {NewsReadingState} from './news-reading-state.js';
 import {DiscoveryLoading,renderDiscoveryLoading,bindDiscoveryLoadingActions,type DiscoveryLoadingElements} from './loading.js';
-import {selectHomeLanguage} from './home-local.js';
+import {selectHomeLanguage,selectLocalRecoveryNews} from './home-local.js';
 import {localCardNode} from '../local/card-node.js';
 import {localCoverageReading} from '../local/presentation.js';
 import {validCity,currentLocalSnapshot,type City,type LocalSnapshot} from '../local/contracts.js';
@@ -725,10 +725,10 @@ function renderDiscovery():void {
     :newsPeriod==='recent'?(tr('homeRecentReports')):'';
   const filterLabel=required<HTMLLabelElement>('#home-news-category-label');filterLabel.textContent=tr('category');
   const picker=required<HTMLSelectElement>('#home-news-category');
-  const countsKey=JSON.stringify([language,newsSourceScope,newsSelection,categoryBrowsing,stream.total,stream.counts]);
+  const countsKey=JSON.stringify([language,newsSourceScope,newsSelection,categoryBrowsing,server.page!==null,stream.total,stream.counts]);
   if(!filtersOpen&&picker.dataset.countsKey!==countsKey){
     const options:HTMLOptionElement[]=[];
-    const addOption=(value:string,label:string,count:number):void=>{const option=make('option','',!categoryBrowsing?label:label+' · '+new Intl.NumberFormat(language).format(count));option.value=value;options.push(option);};
+    const addOption=(value:string,label:string,count:number):void=>{const option=make('option','',!categoryBrowsing||!server.page?label:label+' · '+new Intl.NumberFormat(language).format(count));option.value=value;options.push(option);};
     addOption('all',tr('allCategories'),stream.total);
     for(const category of NEWS_CATEGORIES)addOption(category.id,newsCategoryLabel(category.id,language),stream.counts[category.id]??0);
     addOption('other',tr('otherTopics'),stream.counts.other??0);picker.replaceChildren(...options);picker.dataset.countsKey=countsKey;
@@ -736,13 +736,14 @@ function renderDiscovery():void {
   if(!filtersOpen)picker.value=newsFilter;
   required<HTMLElement>('#home-news-selection').textContent=[newsFilter==='all'?tr('allCategories'):newsFilter==='other'?tr('otherTopics'):newsCategoryLabel(newsFilter,language),newsPeriod==='today'?tr('navToday'):tr('last24Hours'),newsSourceScope==='all'?originalSourcesLabel:selectedSourcesLabel].join(' · ');
   const progress=required<HTMLElement>('#home-news-progress');
-  const progressCopy=server.retainedCount>0
+  const progressCopy=!server.page&&visible.length===0?'':server.retainedCount>0
     ?tr('homeRetainedProgress',{visible:visible.length,received:server.activeReceivedCount,total:topCount})
     :tr('homeShownProgress',{visible:visible.length,total:topCount});
   if(progress.textContent!==progressCopy)progress.textContent=progressCopy;
   const filterProgress=required<HTMLElement>('#home-news-filter-progress');
   if(filterProgress.textContent!==progressCopy)filterProgress.textContent=progressCopy;
-  progress.title=tr(newsSourceScope==='all'?'homeArticleCountAll':'homeArticleCountEdition',{stories:stream.total,articles:server.page?.articleTotal??0});
+  progress.hidden=filterProgress.hidden=progressCopy==='';
+  progress.title=server.page?tr(newsSourceScope==='all'?'homeArticleCountAll':'homeArticleCountEdition',{stories:stream.total,articles:server.page.articleTotal}):'';
   host.dataset.editionState=editionState;host.dataset.dailyCoverage='connected-sources';
   // Explicit category browsing can include independent knowledge without
   // presenting its review dates as today's publication dates. The all-category
@@ -820,28 +821,52 @@ function renderDiscovery():void {
     message.id='home-edition-'+editionState;host.append(message);
   }
   const streamEnd=document.createElement('div');
-  if(server.limitReached){
-    streamEnd.append(make('p','privacy-note',tr('homeReadingLimit')));
-    const reset=make('button','secondary',tr('homeNewReading'));reset.type='button';reset.dataset.newsReset='true';streamEnd.append(reset);
-  }else if(server.error==='expired'){
-    streamEnd.append(make('p','privacy-note',tr('homeExpiredContinuation')));
-    const update=make('button','secondary',tr('homeContinueUnseen'));update.type='button';update.id='home-more-button';update.dataset.publicMore='true';streamEnd.append(update);
-  }else if(server.loading||server.error||server.canContinue){
-    const label=server.loading?tr('homeFindingUnseen'):server.error?tr('homeRetryLoading'):server.manualContinuation||server.retainedCount>0||server.queuedCount>0?tr('homeFindUnseen'):tr('showMore',{count:Math.min(NEWS_PAGE_SIZE,remainingCount),remaining:remainingCount});
-    if(server.manualContinuation||server.queuedCount>0)streamEnd.append(make('p','privacy-note',tr('homeManualContinuation')));
-    if(server.error)streamEnd.append(make('p','privacy-note',tr('homeContinuationError')));
-    const next=make('button','secondary',label);next.type='button';next.disabled=server.loading;next.id='home-more-button';
-    next.dataset.publicMore='true';
-    streamEnd.append(next);
-  }else if(visible.length){
-    streamEnd.append(make('p','privacy-note',tr('homeReadingExhausted')));
-    const update=make('button','secondary',tr('homeCheckNewStories'));update.type='button';update.dataset.newsRestart='true';streamEnd.append(update);
+  // The first-page loading panel owns recovery until there is an edition to continue.
+  if(server.page||visible.length>0){
+    if(server.limitReached){
+      streamEnd.append(make('p','privacy-note',tr('homeReadingLimit')));
+      const reset=make('button','secondary',tr('homeNewReading'));reset.type='button';reset.dataset.newsReset='true';streamEnd.append(reset);
+    }else if(server.error==='expired'){
+      streamEnd.append(make('p','privacy-note',tr('homeExpiredContinuation')));
+      const update=make('button','secondary',tr('homeContinueUnseen'));update.type='button';update.id='home-more-button';update.dataset.publicMore='true';streamEnd.append(update);
+    }else if(server.loading||server.error||server.canContinue){
+      const label=server.loading?tr('homeFindingUnseen'):server.error?tr('homeRetryLoading'):server.manualContinuation||server.retainedCount>0||server.queuedCount>0?tr('homeFindUnseen'):tr('showMore',{count:Math.min(NEWS_PAGE_SIZE,remainingCount),remaining:remainingCount});
+      if(server.manualContinuation||server.queuedCount>0)streamEnd.append(make('p','privacy-note',tr('homeManualContinuation')));
+      if(server.error)streamEnd.append(make('p','privacy-note',tr('homeContinuationError')));
+      const next=make('button','secondary',label);next.type='button';next.disabled=server.loading;next.id='home-more-button';
+      next.dataset.publicMore='true';
+      streamEnd.append(next);
+    }else if(visible.length){
+      streamEnd.append(make('p','privacy-note',tr('homeReadingExhausted')));
+      const update=make('button','secondary',tr('homeCheckNewStories'));update.type='button';update.dataset.newsRestart='true';streamEnd.append(update);
+    }
   }
   controls.replaceChildren(...streamEnd.childNodes);
+  // A checked publisher headline can be read while the first public page is unavailable.
+  // It does not own an edition cursor, total, or national/international coverage.
+  const recoveryNews=!server.page && server.error==='unavailable' && visible.length===0 && server.retainedCount===0
+    ?selectLocalRecoveryNews(local,language,newsFilter,now,homeDayWindow):[];
+  if(contextualCity && recoveryNews.length){
+    const heading=make('div','discovery-section-label');
+    heading.id='home-local-news-recovery';
+    heading.append(make('h2','',tr(newsPeriod==='today'?'homeTodayNews':'homeRecentNews')+' · '+cityLabel(contextualCity)));
+    supportHost.append(heading);
+    for(const original of recoveryNews){
+      const node=localCardNode(original.card,contextualCity,now,{originalHeadlineOnly:true});
+      node.dataset.homeLocalId=original.card.id;
+      node.dataset.cityId=contextualCity.id;
+      node.dataset.localNewsRecovery='true';
+      node.dataset.liveSignature=JSON.stringify([language,original.card]);
+      const title=node.querySelector('h3');
+      if(title){title.lang=original.language;title.dir='auto';title.setAttribute('translate','no');}
+      node.dataset.newsCategory=original.category??'other';
+      supportHost.append(node);
+    }
+  }
   // Operational city information remains separate from the news stream.
   if(!suppressLocalPending&&contextualCity&&(local.supporting.length>0||localNewsCount>0)){
     const label=make('div','discovery-section-label');label.id='home-local-heading';
-    label.append(make('h2','',contextualCity?tr('todayLocalTitle',{city:contextualCity.name}):tr('navMyCity')));
+    label.append(make('h2','',contextualCity?tr('todayLocalTitle',{city:cityLabel(contextualCity)}):tr('navMyCity')));
     supportHost.append(label);
   }
   if(contextualCity){
@@ -862,8 +887,8 @@ function renderDiscovery():void {
       extrasHost.append(node);
     }
   }
-  if(contextualCity&&!suppressLocalPending)extrasHost.append(commercialCardNode({city:contextualCity.name,country:countryLabel(contextualCity.countryCode,contextualCity.country)},language));
-  if(!suppressLocalPending&&!local.supporting.length&&!localNewsCount&&(contextualCity||contextualLocationPending)){
+  if(contextualCity&&!suppressLocalPending)extrasHost.append(commercialCardNode({city:contextualCity.name,country:countryLabel(contextualCity.countryCode,contextualCity.country)},language,cityLabel(contextualCity)));
+  if(!suppressLocalPending&&!local.supporting.length&&!localNewsCount&&!recoveryNews.length&&(contextualCity||contextualLocationPending)){
     const state=make('div','discovery-section-label');state.id='home-local-state';state.setAttribute('role','status');
     const expired=contextualLocalState==='loaded'&&contextualLocal!==null&&now-Date.parse(contextualLocal.checkedAt)>=300_000;
     state.append(make('p','privacy-note',awaitingLocal?'Checking local updates…':expired?'The local check has expired. Refresh to see current local information.':contextualLocalState==='unavailable'?'Local information could not be checked. Refresh to try again.':newsSourceScope==='all'?'No current local cards are available from connected sources.':'No current local cards match this reading language. Check connected sources or choose another language.'));

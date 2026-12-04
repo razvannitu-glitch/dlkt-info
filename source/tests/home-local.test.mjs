@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {selectHomeLocal,selectHomeLanguage} from '../.build/src/iceo/home-local.js';
+import {selectHomeLocal,selectHomeLanguage,selectLocalRecoveryNews} from '../.build/src/iceo/home-local.js';
 import {newsDayWindow} from '../.build/src/iceo/news-day.js';
+import {NEWS_CATEGORIES,newsCategory} from '../.build/src/iceo/news-taxonomy.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {currentLocalSnapshot} from '../.build/src/local/contracts.js';
 import {localReading,localDiscoveryLabel} from '../.build/src/local/presentation.js';
@@ -166,4 +167,41 @@ test('all-source local selection preserves city authority, publication day and s
  assert.equal(selectHomeLanguage(value,bucharest,now+300001,'en',null,'all').cards.length,0);
  const poisoned={...value,cards:[...base.cards,{...originals[0],sourceUrl:'https://attacker.invalid/local-news'}]};
  assert.equal(selectHomeLanguage(poisoned,bucharest,now,'en',null,'all').cards.length,0);
+});
+
+test('outage recovery offers checked publisher originals in the reading language and selected category',()=>{
+  const base=bucharestSnapshot(),local=localNewsFixture(3,{now,published:now-10000});
+  const originals=local.snapshot.articles.map(article=>newsCard(article,bucharest));
+  const value={...base,cards:[...base.cards,...originals],newsSources:local.snapshot.sources};
+  assert.ok(currentLocalSnapshot(value,bucharest,now));
+  const select=(city,at,language,category='all')=>selectLocalRecoveryNews(
+    selectHomeLanguage(value,city,at,language,null,'all'),language,category,at,null);
+  const result=select(bucharest,now,'ro');
+  assert.deepEqual(new Set(result.map(item=>item.card)),new Set(originals));
+  assert.equal(result.length,originals.length,'events, weather and repeated articles never appear as publisher news');
+  assert.ok(result.every(item=>item.language==='ro'&&item.card.sourceUrl===item.card.news.url));
+  const category=newsCategory(originals[0])??'other';
+  assert.deepEqual(select(bucharest,now,'ro',category),result.filter(item=>(item.category??'other')===category));
+  const absent=NEWS_CATEGORIES.find(entry=>result.every(item=>item.category!==entry.id));
+  assert.ok(absent);assert.deepEqual(select(bucharest,now,'ro',absent.id),[]);
+  const repeated={...value,cards:[...value.cards,originals[0]]};
+  const repeatedItems=selectLocalRecoveryNews(selectHomeLanguage(repeated,bucharest,now,'ro'),'ro','all',now,null);
+  assert.equal(repeatedItems.length,new Set(repeatedItems.map(item=>item.card.sourceUrl)).size);
+  assert.deepEqual(select(bucharest,now,'it'),[],'all-source browsing still requires text in the selected language');
+  assert.deepEqual(select(london,now,'ro'),[],'a different city never inherits the previous city snapshot');
+  assert.deepEqual(select(bucharest,now+300000,'ro'),[],'source-check expiry removes the original');
+});
+
+test('outage recovery observes the city calendar and the rolling 24-hour cutoff independently',()=>{
+  const day=newsDayWindow(now,bucharest.timezone);
+  for(const [age,recent,today] of [[10000,1,1],[16*3600000,1,0],[24*3600000,0,0]]){
+    const base=bucharestSnapshot(),local=localNewsFixture(1,{now,published:now-age});
+    const originals=local.snapshot.articles.map(article=>newsCard(article,bucharest));
+    const value={...base,cards:[...base.cards,...originals],newsSources:local.snapshot.sources};
+    assert.ok(currentLocalSnapshot(value,bucharest,now));
+    for(const [window,expected] of [[null,recent],[day,today]]){
+      const selected=selectHomeLanguage(value,bucharest,now,'ro',window);
+      assert.equal(selectLocalRecoveryNews(selected,'ro','all',now,window).length,expected);
+    }
+  }
 });

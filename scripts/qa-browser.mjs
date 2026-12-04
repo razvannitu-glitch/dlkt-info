@@ -620,6 +620,8 @@ async function newsFixture(){
 
 
 async function selectControlledEdition(call,fixture,category='all',language='ro',period='today'){
+ const {t}=await import('../source/.build/src/i18n/locale.js');
+ const expectedCity=fixture.city.id==='683506'&&fixture.city.countryCode==='RO'?t(language,'bucharestName'):fixture.city.name;
  for(let attempt=0;attempt<60;attempt++){
   if(await evaluate(call,"Boolean(document.querySelector('#reader-language option[value=\"ro\"]')&&document.querySelector('#home-news-source-scope'))"))break;
   if(attempt===59)throw Error('DLKT_UI_READER_CONTROLS_TIMEOUT');await pause(100);
@@ -632,7 +634,7 @@ async function selectControlledEdition(call,fixture,category='all',language='ro'
  await focusSelector(call,'#home-news-apply');await keyboard(call,'Enter');
  for(let attempt=0;attempt<80;attempt++){
   const current=await evaluate(call,'(()=>{const root=document.querySelector("#discovery-cards");return {period:document.querySelector("#home-news-period")?.value,category:document.querySelector("#home-news-category")?.value,scope:root?.dataset.sourceScope,busy:root?.getAttribute("aria-busy"),count:root?.querySelectorAll("article[data-news-stream-key]:not([data-knowledge-id])").length,city:document.querySelector("#glance-city-label")?.textContent,localIds:[...document.querySelectorAll("#home-local-cards article[data-local-id]")].map(card=>card.dataset.localId)};})()');
-  if(current.period===period&&current.category===category&&current.scope==='all'&&current.busy==='false'&&current.count===fixture.storyCount&&current.city===(language==='ro'?'Bucuresti':fixture.city.name)&&JSON.stringify(current.localIds)===JSON.stringify(fixture.localIds))return;
+  if(current.period===period&&current.category===category&&current.scope==='all'&&current.busy==='false'&&current.count===fixture.storyCount&&current.city===expectedCity&&JSON.stringify(current.localIds)===JSON.stringify(fixture.localIds))return;
   if(attempt===79)throw Error('DLKT_UI_NEWS_FIXTURE_TIMEOUT_'+JSON.stringify(current));await pause(100);
  }
 }
@@ -1309,6 +1311,7 @@ async function verifyActionStates(call,format){
  return {status:'ACTION_STATES_PASS',pointerMedia,observations};
 }
 async function verifyActionLocales(call,format){
+ const {t}=await import('../source/.build/src/i18n/locale.js');
  const original=await evaluate(call,"document.querySelector('#reader-language').value"),observations=[];
  const originalDraft=await evaluate(call,"document.querySelector('#entry-query').value"),draft='Controlled unsent city query';
  const readHeader=()=>evaluate(call,'('+function headerLocaleProbe(){
@@ -1343,7 +1346,7 @@ async function verifyActionLocales(call,format){
   assert.equal(opened.expanded,'true');assert.equal(opened.hidden,false);assert.equal(opened.active,'reader-language','changing language keeps focus in the open menu');
   assert.equal(opened.draft,draft,'language presentation preserves the unsubmitted entry query');
   assert.deepEqual(opened.originals,before.originals,'language changes preserve the exact original headlines and source destinations');
-  assert.equal(opened.accountHref,'/account');assert.equal(opened.city,locale==='ro'?'Bucuresti':'Bucharest');assert.equal(opened.headerCity,opened.city);
+  assert.equal(opened.accountHref,'/account');assert.equal(opened.city,t(locale,'bucharestName'));assert.equal(opened.headerCity,opened.city);
   const expected=copy[locale];
   if(expected){assert.equal(opened.label,expected.opened);assert.equal(opened.action,expected.close);assert.equal(opened.account,expected.account);assert.equal(opened.city,expected.city);}
   await keyboard(call,'Escape');
@@ -2700,13 +2703,13 @@ async function exposeIndependentCardByTouch(call,read){
 
 /** Real reader/controller and real eight-second timer; transport is loopback-only. */
 async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outputDir}){
- const {t}=await import('../source/.build/src/i18n/locale.js');
+ const {t,LOCALES}=await import('../source/.build/src/i18n/locale.js');
  const isolated=await openIsolated(),{call}=isolated,observations=[],motion={};
  const seenKey='dlkt-info-knowledge-seen-v1';
  const phaseKeys={
   initial:['homeLoadingTitle','homeLoadingDescription','homeLoadingAnnouncement'],
   slow:['homeSlowTitle','homeSlowDescription','homeSlowDescription'],
-  error:['homeErrorTitle','homeErrorDescription','homeErrorAnnouncement'],
+  error:['homeErrorTitle','storiesUnavailable','homeErrorAnnouncement'],
  };
  const read=()=>evaluate(call,`(()=>{
   const panel=document.querySelector('#discovery-loading');
@@ -2725,6 +2728,12 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
    reading:[...document.querySelectorAll('#discovery-cards article[data-news-stream-key]')].map(card=>({key:card.dataset.newsStreamKey,category:card.dataset.newsCategory,kind:card.dataset.knowledgeId?'knowledge':'news'})),
    seen:JSON.parse(localStorage.getItem('dlkt-info-knowledge-seen-v1')??'[]'),
    phase:panel?.dataset.phase,hidden:panel?.hidden,
+   kicker:document.getElementById('discovery-loading-kicker')?.textContent,
+   progress:['home-news-progress','home-news-filter-progress'].map(id=>{
+    const element=document.getElementById(id);
+    return {hidden:element?.hidden,text:element?.textContent};
+   }),
+   continuationControls:document.getElementById('home-more-controls')?.childElementCount,
    copy:['discovery-loading-title','discovery-loading-copy','discovery-status'].map(id=>document.getElementById(id)?.textContent),
    retryHidden:document.querySelector('#discovery-loading-retry')?.hidden,
    personaliseHidden:document.querySelector('#discovery-loading-personalise')?.hidden,
@@ -2840,6 +2849,28 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   await keyboard(call,'Escape');
   assert.equal(await evaluate(call,"document.querySelector('#personalise').open"),false);
   assert.equal(await evaluate(call,'document.activeElement?.id'),'header-menu','closing loader-opened settings restores the visible mobile control');
+  // Keep the same city and a failed first page while the reader chooses each supported language.
+  const outageLocales=[];
+  async function selectOutageLocale(locale){
+   await evaluate(call,`(() => {
+    const picker=document.getElementById('reader-language');
+    picker.value=${JSON.stringify(locale)};
+    return picker.dispatchEvent(new Event('change',{bubbles:true}));
+   })()`);
+   const state=await wait(locale,'error');
+   assert.equal(state.kicker,t(locale,'dailyBriefTitle'));
+   assert.deepEqual(state.copy,phaseKeys.error.map(key=>t(locale,key)));
+   assert.deepEqual(state.progress,[{hidden:true,text:''},{hidden:true,text:''}]);
+   assert.equal(state.continuationControls,0,'there is no next page before the first successful response');
+   assert.equal(state.retryHidden,false,'the first page can be retried in '+locale);
+   return state;
+  }
+  for(const {code,direction} of LOCALES){
+   const state=await selectOutageLocale(code);
+   assert.equal(state.direction,direction);
+   outageLocales.push(code);
+  }
+  await selectOutageLocale('ar');
   const requestsBefore=fixture.loading.requests;
   fixture.loading.set('pending');
   await focusSelector(call,'#discovery-loading-retry');await keyboard(call,'Enter');
@@ -2933,7 +2964,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
     motion.parity.push({viewport:format.width,dpr:format.dpr,mobile:format.mobile,normal,reduced});
    }finally{await variant.close();fixture.loading.set('ready');}
   }
-  return {status:'LOCALIZED_LOADING_BROWSER_PASS',viewport:390,observations,screenshot,motion,
+  return {status:'LOCALIZED_LOADING_BROWSER_PASS',viewport:390,observations,screenshot,motion,outageLocales,
    allCategoryWithoutFiller:true,allCategoryStableDuringRetry:true,explicitScienceDiscovery:true,scienceBrowseStories:fixture.storyCount,
    independentOffscreenUnseen:true,independentBriefExposureMs:partialMs,independentContinuousDwellReset:true,
    independentExposure:true,independentReloadSuppression:true,independentId,independentScreenshot,

@@ -1,7 +1,9 @@
-import {CITY_NEWS_FEEDS,validLocalNewsArticle,NEWS_WINDOW_MS} from '../local/news-policy.js';
+import {newsFeed,validLocalNewsArticle,NEWS_WINDOW_MS} from '../local/news-policy.js';
 import {currentLocalSnapshot,validCity,object,stamp,localEventEligible,type City,type LocalCard,type LocalSnapshot} from '../local/contracts.js';
 
 import {newsLanguageMatches} from './news-sources.js';
+import {newsCategory,type NewsCategoryId} from './news-taxonomy.js';
+import type {NewsStreamFilter} from './news-stream.js';
 import type {NewsSourceScope} from './news-page-contracts.js';
 import {newsPublishedInDay,type NewsDayWindow} from './news-day.js';
 
@@ -145,7 +147,7 @@ export function selectHomeLanguage(snapshot:unknown,city:City|null,now:number,la
     if(day!==null&&card.kind==='municipal-news'&&card.context?.sourceDate!==day.date)return false;
     if(card.kind!=='local-news')return true;
     if(day!==null&&(!card.news||!newsPublishedInDay(card.news.publishedAt,day)))return false;
-    const feed=CITY_NEWS_FEEDS.find(value=>value.id===card.news?.sourceId);
+    const feed=card.news&&newsFeed(card.news.sourceId);
     return feed!==undefined&&(sourceScope==='all'||newsLanguageMatches(feed.language,language));
   });
   const topNews=cards.filter(card=>card.kind==='local-news'&&card.news!==undefined
@@ -153,4 +155,20 @@ export function selectHomeLanguage(snapshot:unknown,city:City|null,now:number,la
   const supporting=cards.filter(card=>card.kind!=='local-news');
   const boundaries=[...(selected.expiresAt===null?[]:[selected.expiresAt]),...topNews.map(card=>Date.parse(card.news!.publishedAt)+86_400_000+1)].filter(time=>time>now);
   return Object.freeze({cards:Object.freeze(cards),topNews:Object.freeze(topNews),supporting:Object.freeze(supporting),expiresAt:boundaries.length?Math.min(...boundaries):null});
+}
+
+/** Independently checked city originals that a reader can already read in their selected language. */
+export function selectLocalRecoveryNews(
+  local:HomeLanguageSelection,language:string,filter:NewsStreamFilter,now:number,day:NewsDayWindow|null,
+):readonly {readonly card:LocalCard;readonly category:NewsCategoryId|null;readonly language:string}[] {
+  if(local.expiresAt===null||local.expiresAt<=now||!Number.isFinite(now))return [];
+  return local.cards.flatMap(card=>{
+    if(card.kind!=='local-news'||!card.news)return [];
+    const feed=newsFeed(card.news.sourceId);
+    if(!feed||!newsLanguageMatches(feed.language,language))return [];
+    const published=Date.parse(card.news.publishedAt);
+    if(published>now||(day?!newsPublishedInDay(card.news.publishedAt,day):published<=now-86_400_000))return [];
+    const category=newsCategory(card);
+    return filter==='all'||filter===(category??'other')?[{card,category,language:feed.language}]:[];
+  });
 }
