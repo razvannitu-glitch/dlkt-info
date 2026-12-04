@@ -2855,7 +2855,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
    await evaluate(call,`(() => {
     const picker=document.getElementById('reader-language');
     picker.value=${JSON.stringify(locale)};
-    picker.dispatchEvent(new Event('change',{bubbles:true}));
+    return picker.dispatchEvent(new Event('change',{bubbles:true}));
    })()`);
    const state=await wait(locale,'error');
    assert.equal(state.kicker,t(locale,'dailyBriefTitle'));
