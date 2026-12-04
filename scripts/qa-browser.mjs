@@ -620,6 +620,8 @@ async function newsFixture(){
 
 
 async function selectControlledEdition(call,fixture,category='all',language='ro',period='today'){
+ const {t}=await import('../source/.build/src/i18n/locale.js');
+ const expectedCity=fixture.city.id==='683506'&&fixture.city.countryCode==='RO'?t(language,'bucharestName'):fixture.city.name;
  for(let attempt=0;attempt<60;attempt++){
   if(await evaluate(call,"Boolean(document.querySelector('#reader-language option[value=\"ro\"]')&&document.querySelector('#home-news-source-scope'))"))break;
   if(attempt===59)throw Error('DLKT_UI_READER_CONTROLS_TIMEOUT');await pause(100);
@@ -632,7 +634,7 @@ async function selectControlledEdition(call,fixture,category='all',language='ro'
  await focusSelector(call,'#home-news-apply');await keyboard(call,'Enter');
  for(let attempt=0;attempt<80;attempt++){
   const current=await evaluate(call,'(()=>{const root=document.querySelector("#discovery-cards");return {period:document.querySelector("#home-news-period")?.value,category:document.querySelector("#home-news-category")?.value,scope:root?.dataset.sourceScope,busy:root?.getAttribute("aria-busy"),count:root?.querySelectorAll("article[data-news-stream-key]:not([data-knowledge-id])").length,city:document.querySelector("#glance-city-label")?.textContent,localIds:[...document.querySelectorAll("#home-local-cards article[data-local-id]")].map(card=>card.dataset.localId)};})()');
-  if(current.period===period&&current.category===category&&current.scope==='all'&&current.busy==='false'&&current.count===fixture.storyCount&&current.city===(language==='ro'?'Bucuresti':fixture.city.name)&&JSON.stringify(current.localIds)===JSON.stringify(fixture.localIds))return;
+  if(current.period===period&&current.category===category&&current.scope==='all'&&current.busy==='false'&&current.count===fixture.storyCount&&current.city===expectedCity&&JSON.stringify(current.localIds)===JSON.stringify(fixture.localIds))return;
   if(attempt===79)throw Error('DLKT_UI_NEWS_FIXTURE_TIMEOUT_'+JSON.stringify(current));await pause(100);
  }
 }
@@ -1309,6 +1311,7 @@ async function verifyActionStates(call,format){
  return {status:'ACTION_STATES_PASS',pointerMedia,observations};
 }
 async function verifyActionLocales(call,format){
+ const {t}=await import('../source/.build/src/i18n/locale.js');
  const original=await evaluate(call,"document.querySelector('#reader-language').value"),observations=[];
  const originalDraft=await evaluate(call,"document.querySelector('#entry-query').value"),draft='Controlled unsent city query';
  const readHeader=()=>evaluate(call,'('+function headerLocaleProbe(){
@@ -1343,7 +1346,7 @@ async function verifyActionLocales(call,format){
   assert.equal(opened.expanded,'true');assert.equal(opened.hidden,false);assert.equal(opened.active,'reader-language','changing language keeps focus in the open menu');
   assert.equal(opened.draft,draft,'language presentation preserves the unsubmitted entry query');
   assert.deepEqual(opened.originals,before.originals,'language changes preserve the exact original headlines and source destinations');
-  assert.equal(opened.accountHref,'/account');assert.equal(opened.city,locale==='ro'?'Bucuresti':'Bucharest');assert.equal(opened.headerCity,opened.city);
+  assert.equal(opened.accountHref,'/account');assert.equal(opened.city,t(locale,'bucharestName'));assert.equal(opened.headerCity,opened.city);
   const expected=copy[locale];
   if(expected){assert.equal(opened.label,expected.opened);assert.equal(opened.action,expected.close);assert.equal(opened.account,expected.account);assert.equal(opened.city,expected.city);}
   await keyboard(call,'Escape');
