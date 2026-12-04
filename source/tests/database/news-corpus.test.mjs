@@ -29,7 +29,6 @@ before(async()=>{
  db=new PGlite();await db.waitReady;
  await db.exec("create role anon noinherit;create role authenticated noinherit;create role service_role noinherit bypassrls;create role untrusted_visitor noinherit;grant usage on schema public to anon,authenticated,service_role,untrusted_visitor;alter default privileges in schema public grant all on tables to public,anon,authenticated,service_role;create schema auth;create table auth.users(id uuid primary key,raw_user_meta_data jsonb not null default '{}'::jsonb);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create function auth.role() returns text language sql stable as $$select nullif(current_setting('request.jwt.claim.role',true),'')$$;");
  for(const file of (await readdir('supabase/migrations')).filter(name=>name.endsWith('.sql')).sort())await db.exec(await readFile('supabase/migrations/'+file,'utf8'));
- await db.exec(await readFile('scripts/news-corpus-revalidation-lab.sql','utf8'));
  await db.query('insert into dlkt_info_private.share_archive_writer(key_hash) values($1)',[createHash('sha256').update(writer).digest('hex')]);
 });
 beforeEach(async()=>{
@@ -115,6 +114,7 @@ test('diagnostics publish atomically to private state/run and never appear in th
 });
 
 test('offline corpus revalidation measures unchanged response bytes and preserves full changed editions',async t=>{
+ await db.exec(await readFile('scripts/news-corpus-revalidation-lab.sql','utf8'));
  const revalidate=(epoch=null,revision=null,digest=null)=>rpc(
   'select pg_temp.revalidate_news_corpus($1::bigint,$2::bigint,$3::text) value',[epoch,revision,digest]);
  const bytes=value=>Buffer.byteLength(JSON.stringify(value),'utf8');

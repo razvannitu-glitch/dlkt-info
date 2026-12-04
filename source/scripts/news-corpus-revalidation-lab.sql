@@ -1,4 +1,7 @@
 -- Session-only PGlite experiment. This file is not a migration or a public RPC.
+-- Materialize the session namespace before installing the transient function.
+CREATE TEMP TABLE news_revalidation_session (initialized boolean) ON COMMIT DROP;
+
 -- All reads in this STABLE function use the caller's statement snapshot.
 CREATE FUNCTION pg_temp.revalidate_news_corpus(
   p_epoch bigint,
@@ -41,5 +44,9 @@ END
 $$;
 
 REVOKE ALL ON FUNCTION pg_temp.revalidate_news_corpus(bigint, bigint, text) FROM PUBLIC;
-GRANT USAGE ON SCHEMA pg_temp TO anon;
+-- GRANT takes the actual namespace name, rather than the pg_temp lookup alias.
+DO $ BEGIN
+  EXECUTE format('GRANT USAGE ON SCHEMA %I TO anon',
+    (SELECT nspname FROM pg_namespace WHERE oid = pg_my_temp_schema()));
+END $;
 GRANT EXECUTE ON FUNCTION pg_temp.revalidate_news_corpus(bigint, bigint, text) TO anon;
