@@ -2700,13 +2700,13 @@ async function exposeIndependentCardByTouch(call,read){
 
 /** Real reader/controller and real eight-second timer; transport is loopback-only. */
 async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outputDir}){
- const {t}=await import('../source/.build/src/i18n/locale.js');
+ const {t,LOCALES}=await import('../source/.build/src/i18n/locale.js');
  const isolated=await openIsolated(),{call}=isolated,observations=[],motion={};
  const seenKey='dlkt-info-knowledge-seen-v1';
  const phaseKeys={
   initial:['homeLoadingTitle','homeLoadingDescription','homeLoadingAnnouncement'],
   slow:['homeSlowTitle','homeSlowDescription','homeSlowDescription'],
-  error:['homeErrorTitle','homeErrorDescription','homeErrorAnnouncement'],
+  error:['homeErrorTitle','storiesUnavailable','homeErrorAnnouncement'],
  };
  const read=()=>evaluate(call,`(()=>{
   const panel=document.querySelector('#discovery-loading');
@@ -2725,6 +2725,12 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
    reading:[...document.querySelectorAll('#discovery-cards article[data-news-stream-key]')].map(card=>({key:card.dataset.newsStreamKey,category:card.dataset.newsCategory,kind:card.dataset.knowledgeId?'knowledge':'news'})),
    seen:JSON.parse(localStorage.getItem('dlkt-info-knowledge-seen-v1')??'[]'),
    phase:panel?.dataset.phase,hidden:panel?.hidden,
+   kicker:document.getElementById('discovery-loading-kicker')?.textContent,
+   progress:['home-news-progress','home-news-filter-progress'].map(id=>{
+    const element=document.getElementById(id);
+    return {hidden:element?.hidden,text:element?.textContent};
+   }),
+   continuationControls:document.getElementById('home-more-controls')?.childElementCount,
    copy:['discovery-loading-title','discovery-loading-copy','discovery-status'].map(id=>document.getElementById(id)?.textContent),
    retryHidden:document.querySelector('#discovery-loading-retry')?.hidden,
    personaliseHidden:document.querySelector('#discovery-loading-personalise')?.hidden,
@@ -2840,6 +2846,28 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   await keyboard(call,'Escape');
   assert.equal(await evaluate(call,"document.querySelector('#personalise').open"),false);
   assert.equal(await evaluate(call,'document.activeElement?.id'),'header-menu','closing loader-opened settings restores the visible mobile control');
+  // Keep the same city and a failed first page while the reader chooses each supported language.
+  const outageLocales=[];
+  async function selectOutageLocale(locale){
+   await evaluate(call,`(() => {
+    const picker=document.getElementById('reader-language');
+    picker.value=${JSON.stringify(locale)};
+    picker.dispatchEvent(new Event('change',{bubbles:true}));
+   })()`);
+   const state=await wait(locale,'error');
+   assert.equal(state.kicker,t(locale,'dailyBriefTitle'));
+   assert.deepEqual(state.copy,phaseKeys.error.map(key=>t(locale,key)));
+   assert.deepEqual(state.progress,[{hidden:true,text:''},{hidden:true,text:''}]);
+   assert.equal(state.continuationControls,0,'there is no next page before the first successful response');
+   assert.equal(state.retryHidden,false,'the first page can be retried in '+locale);
+   return state;
+  }
+  for(const {code,direction} of LOCALES){
+   const state=await selectOutageLocale(code);
+   assert.equal(state.direction,direction);
+   outageLocales.push(code);
+  }
+  await selectOutageLocale('ar');
   const requestsBefore=fixture.loading.requests;
   fixture.loading.set('pending');
   await focusSelector(call,'#discovery-loading-retry');await keyboard(call,'Enter');
@@ -2933,7 +2961,7 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
     motion.parity.push({viewport:format.width,dpr:format.dpr,mobile:format.mobile,normal,reduced});
    }finally{await variant.close();fixture.loading.set('ready');}
   }
-  return {status:'LOCALIZED_LOADING_BROWSER_PASS',viewport:390,observations,screenshot,motion,
+  return {status:'LOCALIZED_LOADING_BROWSER_PASS',viewport:390,observations,screenshot,motion,outageLocales,
    allCategoryWithoutFiller:true,allCategoryStableDuringRetry:true,explicitScienceDiscovery:true,scienceBrowseStories:fixture.storyCount,
    independentOffscreenUnseen:true,independentBriefExposureMs:partialMs,independentContinuousDwellReset:true,
    independentExposure:true,independentReloadSuppression:true,independentId,independentScreenshot,
