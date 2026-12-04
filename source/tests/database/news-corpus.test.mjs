@@ -132,10 +132,14 @@ test('offline corpus revalidation measures unchanged response bytes and preserve
 
  // A receipt can corroborate an existing complete, validated edition only.
  const usable=(held,receipt,time)=>validNewsCorpusEpoch(held,time)
-  &&receipt?.version==='dlkt-news-unchanged-lab-1'
-  &&metadata.every(key=>receipt[key]===held[key]);
+  &&receipt!==null&&typeof receipt==='object'&&!Array.isArray(receipt)
+  &&Object.keys(receipt).length===metadata.length+1&&Object.hasOwn(receipt,'version')
+  &&receipt.version==='dlkt-news-unchanged-lab-1'
+  &&metadata.every(key=>Object.hasOwn(receipt,key)&&receipt[key]===held[key]);
  assert.ok(usable(original,unchanged,Date.now()));
  assert.equal(usable(null,unchanged,Date.now()),false);
+ assert.equal(usable(original,null,Date.now()),false);
+ assert.equal(usable(original,{...unchanged,extra:'unexpected'},Date.now()),false);
  const altered=structuredClone(original);altered.corpus.cards[0].title+=' altered';
  assert.equal(usable(altered,unchanged,Date.now()),false);
  assert.equal(usable(original,{...unchanged,revision:original.revision+1},Date.now()),false);
