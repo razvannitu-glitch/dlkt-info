@@ -6,6 +6,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {cardContent} from '../../.build/src/iceo/card-validation.js';
 import {ICEO_SOURCES} from '../../.build/src/iceo/registry.js';
 import {buildNewsCorpus} from '../../.build/src/iceo/news-corpus.js';
+import {validNewsCorpusEpoch} from '../../.build/src/iceo/news-corpus-store.js';
 import {publicSnapshotDigest} from '../../.build/src/iceo/refresh-ledger.js';
 import {validNewsDiagnostics} from '../../.build/src/iceo/news-diagnostics.js';
 import {article,snapshot,local,iso} from '../fixtures/news-corpus.mjs';
@@ -28,6 +29,7 @@ before(async()=>{
  db=new PGlite();await db.waitReady;
  await db.exec("create role anon noinherit;create role authenticated noinherit;create role service_role noinherit bypassrls;create role untrusted_visitor noinherit;grant usage on schema public to anon,authenticated,service_role,untrusted_visitor;alter default privileges in schema public grant all on tables to public,anon,authenticated,service_role;create schema auth;create table auth.users(id uuid primary key,raw_user_meta_data jsonb not null default '{}'::jsonb);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create function auth.role() returns text language sql stable as $$select nullif(current_setting('request.jwt.claim.role',true),'')$$;");
  for(const file of (await readdir('supabase/migrations')).filter(name=>name.endsWith('.sql')).sort())await db.exec(await readFile('supabase/migrations/'+file,'utf8'));
+ await db.exec(await readFile('scripts/news-corpus-revalidation-lab.sql','utf8'));
  await db.query('insert into dlkt_info_private.share_archive_writer(key_hash) values($1)',[createHash('sha256').update(writer).digest('hex')]);
 });
 beforeEach(async()=>{
@@ -110,4 +112,66 @@ test('diagnostics publish atomically to private state/run and never appear in th
  await publish(lease,value.snapshot);
  for(const table of ['public_refresh_state','public_refresh_runs'])assert.deepEqual((await db.query('select news_diagnostics from dlkt_info_private.'+table)).rows[0].news_diagnostics,diagnostics);
  const publicValue=await read();assert.equal('diagnostics' in publicValue,false);assert.equal(JSON.stringify(publicValue).includes('freshDiscovered'),false);
+});
+
+test('offline corpus revalidation measures unchanged response bytes and preserves full changed editions',async t=>{
+ const revalidate=(epoch=null,revision=null,digest=null)=>rpc(
+  'select pg_temp.revalidate_news_corpus($1::bigint,$2::bigint,$3::text) value',[epoch,revision,digest]);
+ const bytes=value=>Buffer.byteLength(JSON.stringify(value),'utf8');
+ const now=Date.now(),value=pair(now,[local(6,{now})],24),lease=await claim();
+ await stage(lease,value.corpus);
+ assert.equal(await revalidate(),null,'staged information is invisible');
+ await publish(lease,value.snapshot);
+ const original=await read(),cold=await revalidate();
+ assert.deepEqual(cold,original,'a cold reader receives the exact legacy payload');
+ const unchanged=await revalidate(original.epoch,original.revision,original.digest);
+ const metadata=['epoch','revision','digest','generatedAt','publishedAt','expiresAt'];
+ const identity=Object.fromEntries(metadata.map(key=>[key,original[key]]));
+ assert.deepEqual(unchanged,{version:'dlkt-news-unchanged-lab-1',...identity});
+ assert.ok(bytes(unchanged)<bytes(original));
+
+ // A receipt can corroborate an existing complete, validated edition only.
+ const usable=(held,receipt,time)=>validNewsCorpusEpoch(held,time)
+  &&receipt?.version==='dlkt-news-unchanged-lab-1'
+  &&metadata.every(key=>receipt[key]===held[key]);
+ assert.ok(usable(original,unchanged,Date.now()));
+ assert.equal(usable(null,unchanged,Date.now()),false);
+ const altered=structuredClone(original);altered.corpus.cards[0].title+=' altered';
+ assert.equal(usable(altered,unchanged,Date.now()),false);
+ assert.equal(usable(original,{...unchanged,revision:original.revision+1},Date.now()),false);
+ assert.equal(usable(original,unchanged,Date.parse(original.expiresAt)),false);
+
+ assert.deepEqual(await revalidate(String(Number(original.epoch)+1),original.revision,original.digest),original);
+ assert.deepEqual(await revalidate(original.epoch,original.revision+1,original.digest),original);
+ assert.deepEqual(await revalidate(original.epoch,original.revision,'0'.repeat(64)),original);
+ for(const supplied of [[original.epoch,null,original.digest],[0,1,original.digest],[1,-1,original.digest],
+  [1,1,'not-a-digest'],[1,1,null],[null,null,original.digest]]){
+  await assert.rejects(revalidate(...supplied),{code:'22023'});
+ }
+ await headers({});
+ await assert.rejects(revalidate(original.epoch,original.revision,original.digest),{code:'42501'});
+ await headers({'x-dlkt-share-write':writer});
+ await assert.rejects(asRole('untrusted_visitor',()=>db.exec('select pg_temp.revalidate_news_corpus(null,null,null)')),{code:'42501'});
+
+ await db.exec('update dlkt_info_private.public_refresh_state set successful_slot=-1');
+ const nextLease=await claim(),nextAt=Math.max(Date.now(),now+1);
+ const next=pair(nextAt,[local(6,{now:nextAt})],25);
+ await stage(nextLease,next.corpus);await publish(nextLease,next.snapshot);
+ const changed=await revalidate(original.epoch,original.revision,original.digest),latest=await read();
+ assert.deepEqual(changed,latest,'rollover returns the authoritative full payload atomically');
+ assert.notEqual(changed.digest,original.digest);
+ assert.deepEqual(await read(original.epoch),original,'a pinned legacy read still returns its original edition');
+ t.diagnostic('NEWS_CORPUS_REVALIDATION_BYTES '+JSON.stringify({
+  unit:'UTF-8 bytes of compact JSON response bodies, before compression',
+  initialGlobalArticles:cold.corpus.cards.length,initialLocalArticles:cold.corpus.local[0].snapshot.articles.length,
+  cold:bytes(cold),legacyUnchanged:bytes(original),conditionalUnchanged:bytes(unchanged),
+  legacyChanged:bytes(latest),conditionalChanged:bytes(changed)
+ }));
+
+ // Expire every committed row. Authoritative absence invalidates any held copy.
+ await db.exec("update dlkt_info_private.news_corpus_epochs set generated_at=statement_timestamp()-interval '2 hours',expires_at=statement_timestamp()-interval '1 hour'");
+ assert.equal(await read(),null);
+ assert.equal(await revalidate(latest.epoch,latest.revision,latest.digest),null);
+ await db.exec('truncate dlkt_info_private.news_corpus_epochs');
+ assert.equal(await revalidate(latest.epoch,latest.revision,latest.digest),null);
 });
