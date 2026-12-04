@@ -45,8 +45,8 @@ $$;
 
 REVOKE ALL ON FUNCTION pg_temp.revalidate_news_corpus(bigint, bigint, text) FROM PUBLIC;
 -- GRANT takes the actual namespace name, rather than the pg_temp lookup alias.
-DO $ BEGIN
+DO $grant_access$ BEGIN
   EXECUTE format('GRANT USAGE ON SCHEMA %I TO anon',
     (SELECT nspname FROM pg_namespace WHERE oid = pg_my_temp_schema()));
-END $;
+END $grant_access$;
 GRANT EXECUTE ON FUNCTION pg_temp.revalidate_news_corpus(bigint, bigint, text) TO anon;
