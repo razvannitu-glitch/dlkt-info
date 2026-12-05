@@ -3247,8 +3247,30 @@
       ],
       "scope": "Define a daily utility and return-use experiment without dark patterns.",
       "acceptance": "One distinct recurring use case, hypothesis, voluntary measurement, activation and seven-day return definition; predefine audience and denominator; no fake retention uplift.",
-      "nextAction": "Review existing daily-life features and choose a low-cost fixture prototype, not a notification or tracking activation.",
-      "evidence": [],
+      "nextAction": "Review existing daily-life features and choose a low-cost fixture prototype, not a notification or tracking activation.\n2026-12-05 — Owner-approved The Daily Cut internal pilot prep only. Reuse news-stream.js open continuation, existing cards, story-grouping and local presentation, locale resolver and public revision-specific share path; no second feed, no redesign, no new telemetry, no forced topic quotas. Exact main daily-reading.js blob e32a593ec2233b3e19f53401487793baec044135: planDailyReading retains local cards in current even when change=same; topic change count is since source check, not since reader's last visit. Do not reuse this as proof of new local events or new-to-reader count. Bounded Node22.16 lab extracted the exact function from the verified full Git blob and exercised three real primary-source topic candidates through a test-only presentation adapter (7/7 tests, no failures/skips; local test SHA-256 4e98598c5265ce77465123b67033d615e267b2fcfef157d8996b3099e3b083aa). Candidate records: CMTEB Militari heating deficiency, operator's 10:00 estimate elapsed and recovery/update time unverified; PMB 31 Oct notice schedules central traffic restrictions 4–6 Dec, actual implementation not independently observed; PMB 29 Nov programme lists Opera Comica fair 5 Dec 10:00–21:00, later change/live availability unverified. Keep original dates and source links; calendar relevance and first encounter are not new events. No confirmed material source-revision change today demonstrated; none of these records admitted/activated. Do not republish or infer source rights from public access. Test-only adapter distinguishes absent baseline, new-to-reader, differing fixture revision, unchanged and unverified calendar change; dedup exact lab identity, preserve continuation and omit identity/tracking fields. This is data-level lab evidence, not integrated UI, actual card/share identity, source activation, all-locale proof or a public preview. Local Git and production HTTPS DNS fail. No repository branch/deployment, no new paid service. Next verify actual source rights, dated comparable changes and exact existing renderer/share contracts; use one internal non-deploying lab path only, preserve source admission and security gates. Public 14-day test cannot be proposed until fresh production + 120/120 mobile acceptance. Proposed internal screening thresholds, not market evidence or launch approval: at least 50 eligible voluntary active week-1 readers with complete observation windows; at least 40% active on ≥3 distinct days in week 2; separately at least 20 eligible voluntarily measured first-time share-referred readers, ≥25% later return; report numerator/denominator and missingness, inconclusive below minima. Existing Repeat browsers / measured browsers does not establish these cohorts/day counts; unavailable until confirmed through already authorized mechanism, no new tracking. Separate internal sponsorship offer concept: one clearly labelled local useful activity listing outside editorial ordering; sponsor provides verifiable booking/attendance aggregate for a defined window, no personal data transfer or implied sales, no fixed price or guarantee pending evidence of costs/demand. No contacting/recruiting/charging or activation. Keep H-01 BLOCKED.",
+      "evidence": [
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/4bbcde7293043f9dc78b8e1888cab9d6e1d92868/source/public/daily-reading.js",
+          "sha": "4bbcde7293043f9dc78b8e1888cab9d6e1d92868",
+          "status": "LAB_ONLY",
+          "detail": "Verified exact source Git blob e32a593ec2233b3e19f53401487793baec044135; extracted planDailyReading body plus local test-only projection. Node 22.16.0 7/7 pass, zero failure/skip. Local test SHA-256 4e98598c5265ce77465123b67033d615e267b2fcfef157d8996b3099e3b083aa. Local same cards remain in current; source-check summary is not reader revisit; no actual renderer or product integration."
+        },
+        {
+          "url": "https://www.cmteb.ro/functionare_sistem_termoficare.php",
+          "status": "CANDIDATE_ONLY",
+          "detail": "5 Dec 2026 operator listing, Militari heating deficiencies and 10:00 estimate; original update timestamp and post-estimate restoration not verified. Internal evidence candidate, rights/admission not established."
+        },
+        {
+          "url": "https://www2.pmb.ro/pmb/comunicate/comunicat_presa.php?msj=2334",
+          "status": "CANDIDATE_ONLY",
+          "detail": "31 Oct 2026 primary municipal notice: 4–6 Dec traffic restrictions schedule 16:00–02:00. Plan, not live observed implementation or new 5 Dec publication."
+        },
+        {
+          "url": "https://www2.pmb.ro/pmb/comunicate/comunicat_presa.php?msj=2366",
+          "status": "CANDIDATE_ONLY",
+          "detail": "29 Nov primary municipal programme lists Opera Comica Christmas fair 5 Dec 10:00–21:00. No later verified revision or live availability; no rights clearance/activation."
+        }
+      ],
       "approval": "none"
     },
     {
@@ -5191,8 +5213,27 @@
       ],
       "scope": "Universal Language Quality Gate: structural, native-linguistic, rights, privacy, accessibility, locale continuity and rendering tests.",
       "acceptance": "Per-surface/per-locale evidence; all owned text and eligible localized content audited, four RTL, no fallback on first paint/reload/deep link/session, no original mutation, cost and abuse guards, exact generated release, Chromium and native Safari/mobile QA, legal/editorial review and independent security/code review.",
-      "nextAction": "Do not infer language quality from catalog entry counts or claim fully localized languages until native review and real content tests pass.",
-      "evidence": [],
+      "nextAction": "Do not infer language quality from catalog entry counts or claim fully localized languages until native review and real content tests pass.\n2026-12-05 — Owner mobile 30×4 closure gate: recover actual fresh published edition first; payment/DB/infrastructure remain owner-only, no paid translation calls or repeated empty-edition matrix. Current main 4bbcde729 catalog 30 unique locales including 4 RTL: en, ro, fr, es, pt, de, it, nl, pl, tr, ru, uk, ar, he, fa, ur, hi, bn, zh-Hans, zh-Hant, ja, ko, id, ms, vi, th, sw, ta, te, fil. For each retain Local, City, Country, International (120 fixed combinations), never shrink denominator if a locale is absent. Once a real edition exists, use existing qa-live-reader.mjs CDP mobile context and read-only translation interception; actual selector choice, geographic tier, rendered title/summary target language, no unannounced fallback, RTL and representative language/location independence; capture exact edition revision/build, timestamp and evidence per combination. Observed missing selector locale is FAIL even if the edition is absent; attempted unavailable/empty edition or missing mandatory evidence is BLOCKED; unattempted or synthetic evidence is NOT VERIFIED. Do not treat successful HTTP, UI status or API/CI as reader acceptance. Existing script exercises default browsing/finite NF and country context, but no all-30 selector × four-tier traversal; intentionally blocks translation POSTs before network delivery, so it cannot establish complete editorial localization. Do not loosen that boundary; require already available authorized projections, otherwise report missing proof. 2165 synthetic classifier assertions passed; 120 live combinations NOT VERIFIED, global live prerequisite BLOCKED. No implementation/CI/hosted test or paid call. Preserve BLOCKED.",
+      "evidence": [
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/4bbcde7293043f9dc78b8e1888cab9d6e1d92868/source/public/i18n-catalog.js",
+          "sha": "4bbcde7293043f9dc78b8e1888cab9d6e1d92868",
+          "status": "LAB_ONLY",
+          "detail": "Exact catalog blob d49917608b26c86ba930d69e2a5b3c40ed0d022b: 30 unique locales, four RTL. Enumerated 120 fixed combinations; final offline classifier 2165/2165 assertions (simulated evidence inputs, includes missing selector priority, mismatch, missing evidence and synthetic refusal). No rendered locale or real feed certified."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/4bbcde7293043f9dc78b8e1888cab9d6e1d92868/scripts/qa-live-reader.mjs",
+          "sha": "4bbcde7293043f9dc78b8e1888cab9d6e1d92868",
+          "status": "BLOCKED",
+          "detail": "Exact script blob cd241f8877505096eb97ce71387dd359d072a712: four viewports, finite NF and explicit/observed country context, default browser locale, paid translation POST interception. No full 30×4 user-interface matrix. Local Git/official HTTPS DNS failed; no live browser run performed."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/actions/runs/47474249045/job/145529820700",
+          "sha": "4bbcde7293043f9dc78b8e1888cab9d6e1d92868",
+          "status": "FAIL",
+          "detail": "2026-12-05T03:37:14.306Z monitor ICEO_LIVE_BLOCKED, revision null, cardCount 0, 20/20 offline tests. Official Vercel alias still READY on older production 150127025bb050927e18c36a85cc906e7e6bd3a4; READY is deployment state, not feed health."
+        }
+      ],
       "approval": "none"
     },
     {
