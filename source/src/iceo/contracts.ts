@@ -11,7 +11,7 @@ export interface SourceDefinition {
   readonly rightsCheckedAt: string; readonly rightsReviewBy: string;
   readonly feed?: Readonly<{
     format: 'rss' | 'atom'; title: string; homeOrigin: string; homePath?:string; homeUrl?:string;
-    credits?:'globalvoices'|'creator'|'publisher'; licenseUrl?:string; excludeCategories?:readonly string[];
+    credits?:'globalvoices'|'creator'|'publisher'|'author-only'; licenseUrl?:string; excludeCategories?:readonly string[];
     articlePaths: readonly string[]; articleOrigins: readonly string[]; allowHttpLinks?: boolean;
     trackingQueryKeys?: readonly string[];
     dateField: 'pubDate' | 'updated' | 'a10:updated'; dateLabel: 'Published' | 'Updated';

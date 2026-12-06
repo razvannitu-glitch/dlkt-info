@@ -1,4 +1,4 @@
-import {grantListsTarget,grantForOriginal} from './editorial-article-grant.js';
+import {grantListsTarget,grantForOriginal,reviewedSourceRule} from './editorial-article-grant.js';
 import type {NewsStorySource} from './news-page-contracts.js';
 import {createNewsCorpusStore,type NewsCorpusStore} from './news-corpus-store.js';
 import type {OperationalLedgerStorage} from '../operational-ledger/contracts.js';
@@ -74,10 +74,10 @@ function sameContext(before:Context,after:Context):void {
 function candidateAuthorities(rights:EditorialTranslationRightsSnapshot,query:EditorialTranslationQuery,now:number,preflight=false):readonly Record<string,unknown>[] {
  const kind=query.cityId===null?'global':'local';
  const bound=rights.grants.filter(editorialObject).filter(grant=>grant.cardId===query.id&&grant.kind===kind&&grant.cityId===query.cityId);
- if(preflight&&bound.length===0)throw new EditorialTranslationError('TRANSLATION_NO_REVIEWED_GRANT');
+ const rules=bound.length===0&&query.articlePolicy?rights.grants.filter(editorialObject).filter(grant=>grant.type===query.articlePolicy&&reviewedSourceRule(grant,query.targetLanguage)):[];
+ if(preflight&&bound.length===0&&rules.length===0)throw new EditorialTranslationError('TRANSLATION_NO_REVIEWED_GRANT');
  if(bound.length>0&&!bound.some(grant=>grant.revision===query.revision))return sourceUnavailable();
- const candidates=bound.filter(grant=>grant.revision===query.revision&&grantListsTarget(grant,query.targetLanguage)
-  &&grant.translatorVersion===EDITORIAL_TRANSLATION_TRANSLATOR_VERSION&&grant.transmissionApproved===true&&grant.publicationApproved===true
+ const candidates=[...bound.filter(grant=>grant.revision===query.revision&&grantListsTarget(grant,query.targetLanguage)),...rules].filter(grant=>grant.translatorVersion===EDITORIAL_TRANSLATION_TRANSLATOR_VERSION&&grant.transmissionApproved===true&&grant.publicationApproved===true
   &&editorialInstant(grant.reviewedAt)<=now&&editorialInstant(grant.expiresAt)>now);
  if(!candidates.length)throw new EditorialTranslationError('TRANSLATION_RIGHTS_UNAVAILABLE');
  return candidates;

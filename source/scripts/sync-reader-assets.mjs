@@ -45,7 +45,7 @@ for(const name of ['browser','state','header']){
 
 for(const name of ['contracts','selection','reading','interests','browser']){
  let compiled=readFileSync(`.build/src/daily/${name}.js`,'utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'');
- compiled=compiled.replaceAll('../iceo/','./').replaceAll("'../local/contracts.js'","'./local-contracts.js'").replaceAll("'../local/presentation.js'","'./local-presentation.js'").replaceAll("'../local/memory.js'","'./local-memory.js'").replaceAll("'../local/news-policy.js'","'./local-news-policy.js'").replaceAll("'../local/photo-reference.js'","'./local-photo-reference.js'").replaceAll("'./contracts.js'","'./daily-contracts.js'").replaceAll("'./selection.js'","'./daily-selection.js'").replaceAll("'./reading.js'","'./daily-reading.js'").replaceAll("'./interests.js'","'./daily-interests.js'");
+ compiled=compiled.replaceAll('../iceo/','./').replaceAll("'../local/contracts.js'","'./local-contracts.js'").replaceAll("'../local/card-node.js'","'./local-card-node.js'").replaceAll("'../local/presentation.js'","'./local-presentation.js'").replaceAll("'../local/memory.js'","'./local-memory.js'").replaceAll("'../local/news-policy.js'","'./local-news-policy.js'").replaceAll("'../local/photo-reference.js'","'./local-photo-reference.js'").replaceAll("'./contracts.js'","'./daily-contracts.js'").replaceAll("'./selection.js'","'./daily-selection.js'").replaceAll("'./reading.js'","'./daily-reading.js'").replaceAll("'./interests.js'","'./daily-interests.js'");
  writeFileSync(`public/daily-${name}.js`,compiled);
 }
 for(const name of ['device-memory','saved-updates']){
