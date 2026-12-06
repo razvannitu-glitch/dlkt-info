@@ -7,7 +7,7 @@ import {enableEditorialArticleDedupe,EditorialTranslationStore} from '../.build/
 import {createEditorialTranslationService} from '../.build/src/iceo/editorial-translation-service.js';
 import {EditorialTranslationError} from '../.build/src/iceo/editorial-translation-contracts.js';
 import {paidEditorialArticle} from '../.build/src/iceo/editorial-translation.js';
-import {NOW,iso,sha,fixture,providerReply,original,registry,configuration} from './fixtures/editorial-translation.mjs';
+import {NOW,iso,sha,hash,fixture,providerReply,original,grant,registry,configuration} from './fixtures/editorial-translation.mjs';
 
 const HOUR=3600000;
 const reader=(item,provider)=>createEditorialTranslationService(item.env,{storage:item.storage,corpus:item.corpus,now:item.clock,provider,observeFailure:()=>{}});
