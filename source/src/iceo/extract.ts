@@ -1,3 +1,4 @@
+import {readPublisherArticleProof} from './publisher-article-proof.js';
 import {editorialTopic} from './editorial-topics.js';
 import {cardContent} from './card-validation.js';
 import {contextForCard,contextFromPublisherCategories} from './context.js';
@@ -202,8 +203,9 @@ function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction
       }else summary=feedText(value,1000);
     }catch{/* Headline and source remain available. */}}
     const title=feedText(titleValue,4000);
+    const proof=readPublisherArticleProof(source,row,sourceUrl,title);
     const card=makeCard(source,now,{identity:sourceUrl,title,sourceUrl,date:published,dateLabel:config.dateLabel,
-      kind:'publication',deadline:null,version:null,boundary:config.boundary,...(summary!==undefined?{summary}:{}),...(credits??{}),...(context!==undefined?{context}:{})});
+      kind:'publication',deadline:null,version:null,boundary:config.boundary,...(summary!==undefined?{summary}:{}),...(credits??{}),...(proof??{}),...(context!==undefined?{context}:{})});
     cards.push(Object.freeze({...card,topic:editorialTopic(source.id,source.topic,title,countryTags)}));
   }catch{rejected++;}}
   return{cards,rejected,windowed:true};

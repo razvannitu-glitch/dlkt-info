@@ -45,7 +45,9 @@ export function editorialInstant(value:unknown):number {
  if(typeof value!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(value))return NaN;
  const time=Date.parse(value);return Number.isFinite(time)&&new Date(time).toISOString()===value?time:NaN;
 }
+export const ARTICLE_TEXT_POLICY='360info-article-text-v1' as const;
 export interface EditorialTranslationQuery {
+ readonly articlePolicy?:typeof ARTICLE_TEXT_POLICY;
  readonly id:string;
  readonly revision:string;
  readonly cityId:string|null;
@@ -53,7 +55,8 @@ export interface EditorialTranslationQuery {
  readonly targetLanguage:Locale;
 }
 export function validEditorialTranslationQuery(value:unknown):value is EditorialTranslationQuery {
- if(!editorialObject(value)||!editorialExact(value,['id','revision','cityId','epoch','targetLanguage'])
+ if(!editorialObject(value)||!editorialExact(value,['id','revision','cityId','epoch','targetLanguage',...(Object.hasOwn(value,'articlePolicy')?['articlePolicy']:[])])
+  ||Object.hasOwn(value,'articlePolicy')&&(value.articlePolicy!==ARTICLE_TEXT_POLICY||value.cityId!==null)
   ||typeof value.id!=='string'||!editorialHash(value.revision)||typeof value.targetLanguage!=='string'||localeFromPreference(value.targetLanguage)!==value.targetLanguage
   ||value.epoch!==null&&(typeof value.epoch!=='string'||!/^[1-9]\d{0,15}$/u.test(value.epoch)||!Number.isSafeInteger(Number(value.epoch))))return false;
  if(value.cityId===null)return /^[a-f0-9]{24}$/u.test(value.id);
@@ -65,10 +68,10 @@ export function parseEditorialTranslationQuery(input:string):EditorialTranslatio
   throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
  let url:URL;try{url=new URL(input,'https://translation.invalid');}catch{throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');}
  if(url.pathname!==EDITORIAL_TRANSLATION_ROUTE||url.hash||url.origin!=='https://translation.invalid')throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
- const allowed=['id','revision','city','epoch','target'],params=url.searchParams;
+ const allowed=['id','revision','city','epoch','target','articlePolicy'],params=url.searchParams;
  if([...params.keys()].some(key=>!allowed.includes(key)||params.getAll(key).length!==1)
   ||!['id','revision','target'].every(key=>params.has(key)))throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
- const query:unknown={id:params.get('id'),revision:params.get('revision'),cityId:params.get('city'),epoch:params.get('epoch'),targetLanguage:params.get('target')};
+ const query:unknown={id:params.get('id'),revision:params.get('revision'),cityId:params.get('city'),epoch:params.get('epoch'),targetLanguage:params.get('target'),...(params.has('articlePolicy')?{articlePolicy:params.get('articlePolicy')}:{})};
  if(!validEditorialTranslationQuery(query))throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
  return Object.freeze({...query});
 }
@@ -76,6 +79,7 @@ export function editorialTranslationUrl(query:EditorialTranslationQuery):string 
  if(!validEditorialTranslationQuery(query))throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
  const params=new URLSearchParams({id:query.id,revision:query.revision,target:query.targetLanguage});
  if(query.cityId!==null)params.set('city',query.cityId);if(query.epoch!==null)params.set('epoch',query.epoch);
+ if(query.articlePolicy)params.set('articlePolicy',query.articlePolicy);
  return EDITORIAL_TRANSLATION_ROUTE+'?'+params.toString();
 }
 export interface EditorialTranslationSuccess {
@@ -104,7 +108,7 @@ const errorCodes:readonly EditorialTranslationErrorCode[]=[
 ];
 export const editorialErrorCode=(value:unknown):value is EditorialTranslationErrorCode=>errorCodes.some(code=>code===value);
 export function sameEditorialQuery(a:EditorialTranslationQuery,b:EditorialTranslationQuery):boolean {
- return a.id===b.id&&a.revision===b.revision&&a.cityId===b.cityId&&a.epoch===b.epoch&&a.targetLanguage===b.targetLanguage;
+ return a.id===b.id&&a.revision===b.revision&&a.cityId===b.cityId&&a.epoch===b.epoch&&a.targetLanguage===b.targetLanguage&&a.articlePolicy===b.articlePolicy;
 }
 export function validEditorialTranslationReply(value:unknown,query:EditorialTranslationQuery,now:number):value is EditorialTranslationReply {
  if(!Number.isFinite(now)||!validEditorialTranslationQuery(query)||!editorialObject(value)||value.version!==EDITORIAL_TRANSLATION_VERSION)return false;

@@ -4,7 +4,7 @@ import {editorialTranslationMessages} from '../i18n/editorial-translation-messag
 import {safeLink} from './card-validation.js';
 import {newsSourceForUrl} from '../local/news-policy.js';
 import {newsOriginalLanguage,type NewsStorySource} from './news-page-contracts.js';
-import {editorialPlainText,validEditorialTranslationQuery,type EditorialTranslationQuery} from './editorial-translation-contracts.js';
+import {ARTICLE_TEXT_POLICY,editorialPlainText,validEditorialTranslationQuery,type EditorialTranslationQuery} from './editorial-translation-contracts.js';
 import {
  createEditorialTranslationController,mountEditorialTranslationView,validEditorialTranslationBranding,
  type EditorialTranslationBranding,type EditorialTranslationBrowserContext,type EditorialTranslationBrowserOptions,
@@ -37,7 +37,8 @@ export function editorialTranslationReaderContext(source:NewsStorySource,epoch:s
  let query:EditorialTranslationQuery,title:string,summary:string|undefined;
  if(source.kind==='global'){
   const card=source.card;if(card.kind!=='publication'||card.dateLabel!=='Published')return null;
-  query={id:card.id,revision:card.contentHash,cityId:null,epoch,targetLanguage};title=card.title;summary=card.summary;
+  const marked=card.sourceIds.length===1&&card.sourceIds[0]==='360-news'&&card.version?.startsWith(ARTICLE_TEXT_POLICY+':');
+  query={id:card.id,revision:card.contentHash,cityId:null,epoch,targetLanguage,...(marked?{articlePolicy:ARTICLE_TEXT_POLICY}:{})};title=card.title;summary=card.summary;
  }else{
   const article=source.card.news;
   if(!article||source.card.kind!=='local-news'||source.card.id!==article.id)return null;
