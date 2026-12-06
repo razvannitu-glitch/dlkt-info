@@ -9,6 +9,8 @@ import {buildNewsCorpus} from '../../.build/src/iceo/news-corpus.js';
 import {validNewsCorpusEpoch} from '../../.build/src/iceo/news-corpus-store.js';
 import {publicSnapshotDigest} from '../../.build/src/iceo/refresh-ledger.js';
 import {validNewsDiagnostics} from '../../.build/src/iceo/news-diagnostics.js';
+import {parseLocalNews} from '../../.build/src/local/news-service.js';
+import {newsFeed} from '../../.build/src/local/news-policy.js';
 import {article,snapshot,local,iso} from '../fixtures/news-corpus.mjs';
 const writer='test-only-news-corpus-writer-key-123456789012345678901234567890';
 let db;
@@ -178,4 +180,20 @@ test('offline corpus revalidation measures unchanged response bytes and preserve
  assert.equal(await revalidate(latest.epoch,latest.revision,latest.digest),null);
  await db.exec('truncate dlkt_info_private.news_corpus_epochs');
  assert.equal(await revalidate(latest.epoch,latest.revision,latest.digest),null);
+});
+
+test('private SQL validator accepts publisher terms and exact legacy Buletin articles side by side',async()=>{
+ const now=Date.parse('2026-12-06T12:00:00Z'),{city}=local(1,{now}),source=newsFeed('bucharest-buletin');
+ const body='<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>'+source.title+'</title><link>'+source.home+
+  '</link><item><title>Metrorex anunță restricții în București</title><link>https://buletin.de/bucuresti/restrictii-trafic-test/</link>'+
+  '<pubDate>'+new Date(now-60000).toUTCString()+'</pubDate><dc:creator>Autor Exemplu</dc:creator></item></channel></rss>';
+ const result=parseLocalNews(body,source.id,city,iso(now),now);assert.equal(result.articles.length,1);
+ const row=result.articles[0],attribution='Source: Buletin de București. CC BY 4.0. Publisher headline and optional excerpt selected from the feed; the excerpt may be shortened. Read the original article.',licenseUrl='https://creativecommons.org/licenses/by/4.0/';
+ const valid=async article=>(await db.query('select dlkt_info_private.valid_news_local_article($1::jsonb,$2::jsonb,$3::timestamptz) ok',
+  [JSON.stringify(article),JSON.stringify(city),iso(now)])).rows[0].ok;
+ assert.equal(row.byline,'By Autor Exemplu');assert.equal(row.attribution,'Buletin de București · https://buletin.de/bucuresti/termeni-si-conditii/');assert.equal(Object.hasOwn(row,'licenseUrl'),false);
+ assert.equal(await valid(row),true);assert.equal(await valid({...row,attribution,licenseUrl}),true);
+ for(const change of [{attribution},{licenseUrl},{attribution,licenseUrl:null},{attribution,licenseUrl:source.termsUrl},
+  {byline:undefined},{byline:'By '},{sourceId:'bucharest-b365'},{documentUrl:source.termsUrl},{extra:true}])
+  assert.equal(await valid({...row,...change}),false,JSON.stringify(change));
 });

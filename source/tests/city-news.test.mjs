@@ -23,7 +23,7 @@ const robotsResponse=(body='User-agent: *\nAllow: /\n',status=200)=>new Response
 const sourceForRequest=url=>CITY_NEWS_FEEDS.find(source=>new URL(source.endpoint).origin===new URL(url).origin);
 
 
-test('reviewed journalism keeps publisher dates, exact feed provenance, local anchors and required licence attribution',()=>{
+test('reviewed journalism keeps publisher dates, exact feed provenance, local anchors and reviewed publisher credits',()=>{
  for(const source of CITY_NEWS_FEEDS){
   const body=feed(source),result=parse(source,body);assert.equal(result.articles.length,1);assert.equal(result.rejected,0);
   const article=result.articles[0];assert.ok(validLocalNewsArticle(article,city,now));
@@ -33,8 +33,18 @@ test('reviewed journalism keeps publisher dates, exact feed provenance, local an
   assert.equal(article.geographyBasis,'article-place-reference');assert.ok(article.geoAnchors.includes('București'));assert.ok(article.geoAnchors.includes('Metrorex'));
   assert.ok(article.title.length+(article.summary?.length??0)<=source.quoteLimit);
   assert.equal(article.url,articleUrl(source));
-  if(source.id===buletin.id){assert.equal(article.byline,'By Autor Exemplu');assert.equal(article.licenseUrl,'https://creativecommons.org/licenses/by/4.0/');}
+  if(source.id===buletin.id){assert.equal(article.byline,'By Autor Exemplu');assert.equal(Object.hasOwn(article,'licenseUrl'),false);assert.equal(article.attribution,'Buletin de București · https://buletin.de/bucuresti/termeni-si-conditii/');}
  }
+});
+
+test('Buletin accepts only the exact legacy credit pair and keeps authors without licensing new records',()=>{
+ const article=parse(buletin).articles[0];
+ const attribution='Source: Buletin de București. CC BY 4.0. Publisher headline and optional excerpt selected from the feed; the excerpt may be shortened. Read the original article.',licenseUrl='https://creativecommons.org/licenses/by/4.0/';
+ assert.ok(validLocalNewsArticle({...article,attribution,licenseUrl},city,now));
+ for(const change of [{attribution},{licenseUrl},{attribution,licenseUrl:buletin.termsUrl},{attribution,licenseUrl,byline:'By '}])
+  assert.equal(validLocalNewsArticle({...article,...change},city,now),false);
+ const missing=parse(buletin,feed(buletin,[item(buletin,{creator:null})]));
+ assert.equal(missing.articles.length,0);assert.equal(missing.rejected,1);
 });
 
 test('a saved or forged foreign city cannot make Bucharest feed records local there',()=>{
@@ -99,7 +109,7 @@ test('duplicate URLs are collapsed and each source is capped without fabricated 
 
 test('article validation detects metadata, scope, quote, provenance and date substitution',()=>{
  const article=parse(buletin).articles[0];
- const changes=[{cityId:london.id},{publisher:'Other publisher'},{sourceId:b365.id},{url:articleUrl(b365)},{documentUrl:'https://buletin.de/private/'},{documentHash:'bad'},{geoAnchors:['London']},{geographyBasis:'publisher-country'},{topic:'events'},{publishedAt:checkedAt,checkedAt:new Date(now-NEWS_CHECK_MS).toISOString()},{validUntil:new Date(now+NEWS_CHECK_MS+1).toISOString()},{attribution:'No attribution'},{byline:undefined},{licenseUrl:undefined},{summary:'x'.repeat(500)}];
+ const changes=[{cityId:london.id},{publisher:'Other publisher'},{sourceId:b365.id},{url:articleUrl(b365)},{documentUrl:'https://buletin.de/private/'},{documentHash:'bad'},{geoAnchors:['London']},{geographyBasis:'publisher-country'},{topic:'events'},{publishedAt:checkedAt,checkedAt:new Date(now-NEWS_CHECK_MS).toISOString()},{validUntil:new Date(now+NEWS_CHECK_MS+1).toISOString()},{attribution:'No attribution'},{byline:undefined},{licenseUrl:'https://creativecommons.org/licenses/by/4.0/'},{summary:'x'.repeat(500)}];
  for(const change of changes)assert.equal(validLocalNewsArticle({...article,...change},city,now),false,JSON.stringify(change));
 });
 

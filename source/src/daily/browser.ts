@@ -1,4 +1,5 @@
-import {translate as tr} from '../i18n/browser.js';
+import {getLocale,translate as tr} from '../i18n/browser.js';
+import {appendLocalNewsEvidence} from '../local/card-node.js';
 import {sourceLanguage} from '../iceo/news-sources.js';
 import {contextForCard} from '../iceo/context.js';
 import {photoNode,contextPhotoNode} from '../media/browser.js';
@@ -85,16 +86,21 @@ function descriptor(item:DailyItem):string{return item.change==='coverage'?tr('s
 function renderItem(item:DailyItem):HTMLElement {
  const a=make('article','','info-card daily-card');a.dataset.dailyId=item.id;if(item.topic?.storyKey)a.dataset.storyKey=item.topic.storyKey;
  const category=item.topic?categoryForCard(item.topic.card):item.local?localCardCategory(item.local):null;if(category)a.dataset.editorialCategory=category;
- const head=make('header');head.append(make('span',item.local?localCardLabel(item.local):item.topic?.label??'Selected source','card-topic'));
+ const head=make('header');head.append(make('span',item.local?(item.local.kind==='local-news'?tr('localNewsLabel'):localCardLabel(item.local)):item.topic?.label??'Selected source','card-topic'));
  const headline=item.local?.kind==='forecast'&&city?`Weather in ${city.name}`:item.local?.title??item.topic?.heading??'';
  const body=make('div','','card-content');if(item.topic)body.append(make('p',item.reason,'card-kind'));body.append(make('h3',headline));
- const details=make('details','','evidence');details.append(make('summary','Source and details'));
+ const details=make('details','','evidence');
+ if(!city||item.local?.kind!=='local-news'||!item.local.news)details.append(make('summary','Source and details'));
  let source:string|null=null;
- if(item.local&&city){const c=item.local,r=localReading(c,city,Date.now());for(const p of r.paragraphs)body.append(make('p',p,'card-context'));if(r.period)body.append(make('p',r.period,'card-date'));if(r.nextStep)body.append(make('p',r.nextStep,'card-context'));body.append(make('p',c.news?.byline?c.news.byline+' · '+c.publisher:c.publisher,'card-boundary'));source=c.sourceUrl;
-  if(c.news){a.dataset.newsSourceId=c.news.sourceId;a.dataset.publishedAt=c.news.publishedAt;details.append(make('p',c.news.attribution,'card-attribution'));if(c.news.licenseUrl){const license=make('a','CC BY 4.0','card-attribution');license.href=c.news.licenseUrl;license.target='_blank';license.rel='noopener noreferrer';body.append(license);}}
-  details.append(make('p',`Source checked ${date(c.checkedAt,true)}`,'card-boundary'),make('p',c.boundary,'card-boundary'),make('p',c.kind==='forecast'?`Forecast period ends ${date(c.validTo,true)}.`:`Source check expires ${date(c.validTo,true)}; event and publication dates are separate.`,'card-boundary'));
-  if(c.kind==='forecast'){const license=make('a','MET Norway · CC BY 4.0');license.href='https://creativecommons.org/licenses/by/4.0/';license.target='_blank';license.rel='noopener noreferrer';details.append(license);}else if(c.kind==='transport')details.append(make('p','Powered by TfL Open Data. Contains OS data © Crown copyright and database rights 2016. Geomni UK Map data © and database rights [2019].','card-attribution'));
-  if(c.sourceUpdatedAt)details.append(make('p',`${c.kind==='forecast'?'Forecast issued':'Source updated'} ${date(c.sourceUpdatedAt,true)}`,'card-date'));if(c.context){details.append(make('p',c.context.when,'card-boundary'),make('p',c.context.why,'card-boundary'),make('p',c.context.action,'card-boundary'));const evidence=make('a','Checked evidence document','source-link');evidence.href=c.context.documentUrl;evidence.target='_blank';evidence.rel='noopener noreferrer';details.append(evidence,make('p',`Evidence SHA-256: ${c.context.documentHash}`,'card-boundary'));}for(const f of c.facts)details.append(make('p',f,'card-boundary'));
+ if(item.local&&city){const c=item.local,r=localReading(c,city,Date.now(),getLocale());for(const p of r.paragraphs)body.append(make('p',p,'card-context'));if(r.period)body.append(make('p',r.period,'card-date'));if(r.nextStep)body.append(make('p',r.nextStep,'card-context'));body.append(make('p',c.news?.byline?c.news.byline.replace(/^By /u,'')+' · '+c.publisher:c.publisher,'card-boundary'));source=c.sourceUrl;
+  if(c.kind==='local-news'&&c.news){
+   a.dataset.newsSourceId=c.news.sourceId;a.dataset.publishedAt=c.news.publishedAt;
+   appendLocalNewsEvidence(details,c.news,city,getLocale());
+  }else{
+   details.append(make('p',`Source checked ${date(c.checkedAt,true)}`,'card-boundary'),make('p',c.boundary,'card-boundary'),make('p',c.kind==='forecast'?`Forecast period ends ${date(c.validTo,true)}.`:`Source check expires ${date(c.validTo,true)}; event and publication dates are separate.`,'card-boundary'));
+   if(c.kind==='forecast'){const license=make('a','MET Norway · CC BY 4.0');license.href='https://creativecommons.org/licenses/by/4.0/';license.target='_blank';license.rel='noopener noreferrer';details.append(license);}else if(c.kind==='transport')details.append(make('p','Powered by TfL Open Data. Contains OS data © Crown copyright and database rights 2016. Geomni UK Map data © and database rights [2019].','card-attribution'));
+   if(c.sourceUpdatedAt)details.append(make('p',`${c.kind==='forecast'?'Forecast issued':'Source updated'} ${date(c.sourceUpdatedAt,true)}`,'card-date'));if(c.context){details.append(make('p',c.context.when,'card-boundary'),make('p',c.context.why,'card-boundary'),make('p',c.context.action,'card-boundary'));const evidence=make('a','Checked evidence document','source-link');evidence.href=c.context.documentUrl;evidence.target='_blank';evidence.rel='noopener noreferrer';details.append(evidence,make('p',`Evidence SHA-256: ${c.context.documentHash}`,'card-boundary'));}for(const f of c.facts)details.append(make('p',f,'card-boundary'));
+  }
  }
  if(item.topic){const c=item.topic.card;const credit=cardCreditsNode(c);if(credit)body.append(credit);body.append(make('p',descriptor(item),'daily-change'),make('p',`${c.publisher} · ${item.topic.dateLabel}: ${date(c.date)}`,'card-date'),make('p',item.topic.context,'card-context'),cardGuideNode(c));source=safeLink(c.sourceUrl);details.append(make('p',c.title,'card-boundary'),make('p',`Source checked ${date(c.observedAt,true)}. ${c.boundary}`,'card-boundary'),make('p',c.attribution,'card-attribution'));const firstChange=item.changes[0];if(firstChange){body.append(make('p',changeExplanation(firstChange),'card-context'));}if(item.changes.length)for(const change of item.changes)details.append(make('p',`${change.field}: ${change.before??'Not provided'} → ${change.after??'Not provided'}`,'card-boundary'));}
  if(item.topic){
@@ -114,7 +120,7 @@ function renderItem(item:DailyItem):HTMLElement {
  // Local operational reports are never hidden by an engagement preference.
  if(item.topic){const later=make('button','Not today','text-button');later.type='button';later.dataset.dailyFeedback='not-today';later.addEventListener('click',()=>{void rate(item,'not-today');});const save=make('button',savedCards.some(s=>s.id===item.topic?.card.id)?'Saved here':'Save here','text-button');save.type='button';save.dataset.dailySave='true';save.addEventListener('click',()=>{void saveCard(item,save);});actions.append(later,save);}
  if(item.topic)addCardSharing(actions,item.topic.card,announce);
- if(source){const link=make('a','Open source','source-link');link.href=source;link.target='_blank';link.rel='noopener noreferrer';actions.append(link);}body.append(actions);a.append(head);
+ if(source){const link=make('a',tr('openSource'),'source-link');link.href=source;link.target='_blank';link.rel='noopener noreferrer';actions.append(link);}body.append(actions);a.append(head);
  const photograph=item.topic?photoNode(item.topic.card):item.local?contextPhotoNode({title:headline,sourceUrl:item.local.sourceUrl,...(category?{editorialCategory:category}:{})},Date.now(),localCardPhotoReference(item.local,city?.id??item.local.news?.cityId??'',Date.now())):null;
  if(photograph)a.append(photograph);a.append(body,details);if(item.topic)attachInsight(a,item.topic.card);return a;
 }

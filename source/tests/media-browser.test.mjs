@@ -6,10 +6,11 @@ import {photoNode,contextPhotoNode,integratePhotoHeadline,watchCardPhotos} from 
 import {REVIEWED_PHOTOS} from '../.build/src/media/reviewed-photos.js';
 import {CONTEXT_PHOTOS} from '../.build/src/media/context-photos.js';
 import {articlePhotoPath,parseArticlePhotoReference} from '../.build/src/media/article-photo-reference.js';
-import {localCardNode} from '../.build/src/local/card-node.js';
+import {translate as tr,getLocale} from '../.build/src/i18n/browser.js';
+import {appendLocalNewsEvidence,localCardNode} from '../.build/src/local/card-node.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {parseLocalNews} from '../.build/src/local/news-service.js';
-import {newsFeed} from '../.build/src/local/news-policy.js';
+import {newsFeed,localNewsPublisherTerms} from '../.build/src/local/news-policy.js';
 import {newsCard} from '../.build/src/local/service.js';
 import {localReading,localCardCategory} from '../.build/src/local/presentation.js';
 import {localCardLabel} from '../.build/src/local/contracts.js';
@@ -152,7 +153,7 @@ test('actual parsed local news cards bind their photo request to the document ha
   assert.deepEqual(parseArticlePhotoReference(image.src),{id:record.id,revision:record.documentHash,cityId:city.id});
   assert.equal(article.querySelector('h3').textContent,title);assert.equal(article.dataset.newsSourceId,sourceId);assert.equal(JSON.stringify(card),before);
   assert.ok(article.querySelectorAll('a').some(link=>link.href===record.url&&link.textContent==='Open source'));
-  assert.ok(article.textContent.includes(record.attribution));if(record.licenseUrl)assert.ok(article.querySelectorAll('a').some(link=>link.href===record.licenseUrl));
+  assert.ok(article.textContent.includes(tr('localNewsCredit',{publisher:record.publisher})));assert.ok(article.querySelectorAll('a').some(link=>link.href===localNewsPublisherTerms(record.sourceId)));
   image.dispatchEvent(new Event('error'));await Promise.resolve();assert.equal(article.querySelector('figure'),null);assert.equal(article.querySelector('h3').textContent,title);
   assert.ok(article.querySelectorAll('a').some(link=>link.href===record.url&&link.textContent==='Open source'));assert.equal(JSON.stringify(card),before);
  }
@@ -167,13 +168,13 @@ test('Daily renders the same local article reference and preserves its source wh
  // Execute the actual compiled renderer in isolation; no Daily startup, storage or network is invoked.
  const compiled=readFileSync('.build/src/daily/browser.js','utf8'),definition=compiled.match(/^function renderItem\(item\) \{[\s\S]+?(?=^function render\()/mu)?.[0];assert.ok(definition);
  const make=(tag,text='',className='')=>{const element=document.createElement(tag);element.textContent=text;element.className=className;return element;};
- const renderItem=runInNewContext(definition+'\nrenderItem',{make,city,feedback:[],Date:{now:()=>time},date:value=>value,localReading,localCardCategory,localCardLabel,contextPhotoNode,localCardPhotoReference});
+ const renderItem=runInNewContext(definition+'\nrenderItem',{make,city,getLocale,tr,appendLocalNewsEvidence,feedback:[],Date:{now:()=>time},date:value=>value,localReading,localCardCategory,localCardLabel,contextPhotoNode,localCardPhotoReference});
  const article=renderItem({id:record.id,local:card,topic:null}),figure=article.querySelector('figure'),heading=article.querySelector('h3');
  assert.ok(figure);assert.equal(heading.textContent,title);
  const image=figure.querySelector('img');
  assert.deepEqual(parseArticlePhotoReference(image.src),{id:record.id,revision:record.documentHash,cityId:record.cityId});
- assert.equal(article.dataset.newsSourceId,record.sourceId);assert.ok(article.textContent.includes(record.attribution));assert.ok(article.textContent.includes(record.byline));
- assert.ok(article.querySelectorAll('a').some(link=>link.href===record.licenseUrl));
+ assert.equal(article.dataset.newsSourceId,record.sourceId);assert.ok(article.textContent.includes(tr('localNewsCredit',{publisher:record.publisher})));assert.ok(article.textContent.includes(record.byline.replace(/^By /u,'')));
+ assert.ok(article.querySelectorAll('a').some(link=>link.href===localNewsPublisherTerms(record.sourceId)));
  const source=article.querySelectorAll('a').find(link=>link.textContent==='Open source');assert.equal(source.href,record.url);
  image.dispatchEvent(new Event('error'));await Promise.resolve();
  assert.equal(article.querySelector('figure'),null);assert.equal(article.querySelector('h3'),heading);assert.equal(source.href,record.url);assert.equal(JSON.stringify(card),before);
@@ -185,7 +186,7 @@ test('official event photos share exact identity across recent, city and Daily a
  assert.ok(city);assert.ok(card);
  const compiled=readFileSync('.build/src/daily/browser.js','utf8'),definition=compiled.match(/^function renderItem\(item\) \{[\s\S]+?(?=^function render\()/mu)?.[0];assert.ok(definition);
  const make=(tag,text='',className='')=>{const element=document.createElement(tag);element.textContent=text;element.className=className;return element;};
- const renderItem=runInNewContext(definition+'\nrenderItem',{make,city,feedback:[],Date:{now:()=>time},date:value=>value,localReading,localCardCategory,localCardLabel,contextPhotoNode,localCardPhotoReference});
+ const renderItem=runInNewContext(definition+'\nrenderItem',{make,city,getLocale,tr,appendLocalNewsEvidence,feedback:[],Date:{now:()=>time},date:value=>value,localReading,localCardCategory,localCardLabel,contextPhotoNode,localCardPhotoReference});
  const reference={id:card.id,revision:card.photoRevision,cityId:city.id},before=JSON.stringify(card);
  assert.notEqual(reference.revision,card.context.documentHash);
  assert.equal(localCardPhotoReference({...card,photoRevision:undefined},city.id,time).revision,card.context.documentHash,'legacy snapshot compatibility');

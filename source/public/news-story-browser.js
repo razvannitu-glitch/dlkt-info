@@ -1,6 +1,7 @@
 import { validNewsPage, validNewsStorySourcesPage, newsOriginalLanguage, NEWS_SOURCE_PAGE_SIZE } from './news-page-contracts.js';
 import { fetchNewsStorySources, NewsStorySourcesError } from './news-continuation.js';
 import { resolveLocale, t } from './i18n-locale.js';
+import { localNewsPublisherTerms } from './local-news-policy.js';
 import { pressReviewCitation } from './source-links.js';
 const CONTEXT_FIELDS = ['epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'period', 'filter'];
 function original(item) {
@@ -253,7 +254,8 @@ export function newsReadingUpdatesNode(updates, language, city, currentSources, 
                 text.setAttribute('translate', 'no');
                 row.append(text);
             }
-            const byline = source.kind === 'global' ? source.card.byline : source.card.news?.byline, licenseUrl = source.kind === 'global' ? source.card.licenseUrl : source.card.news?.licenseUrl;
+            const byline = source.kind === 'global' ? source.card.byline : source.card.news?.byline?.replace(/^By /u, '');
+            const policyUrl = source.kind === 'global' ? source.card.licenseUrl : source.card.news && localNewsPublisherTerms(source.card.news.sourceId);
             if (byline) {
                 const credit = document.createElement('p');
                 credit.className = 'news-story-sources-note';
@@ -262,14 +264,14 @@ export function newsReadingUpdatesNode(updates, language, city, currentSources, 
                 credit.setAttribute('translate', 'no');
                 row.append(credit);
             }
-            if (licenseUrl) {
-                const license = document.createElement('a');
-                license.className = 'text-button';
-                license.href = licenseUrl;
-                license.target = '_blank';
-                license.rel = 'noopener noreferrer';
-                license.textContent = t(locale, 'sourceLicenseLabel');
-                row.append(license);
+            if (policyUrl) {
+                const link = document.createElement('a');
+                link.className = 'text-button';
+                link.href = policyUrl;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.textContent = t(locale, source.kind === 'global' ? 'sourceLicenseLabel' : 'localNewsTerms');
+                row.append(link);
             }
             const check = document.createElement('p'), time = document.createElement('time'), expired = Date.parse(edition.expiresAt) <= now;
             check.className = 'news-story-sources-status';

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {admissionText,localReading,localReadingPreview,localCoverageReading} from '../.build/src/local/presentation.js';
 import {localReadingParagraph} from '../.build/src/local/reading-paragraph.js';
@@ -7,6 +8,9 @@ import {findCity} from '../.build/src/local/cities.js';
 import {renderLocalPlace} from '../.build/src/local/browser.js';
 import {BUCHAREST_REFERENCES} from '../.build/src/local/reference-places.js';
 import {localCardNode} from '../.build/src/local/card-node.js';
+import {LOCALES,t as message} from '../.build/src/i18n/locale.js';
+import {newsCard} from '../.build/src/local/service.js';
+import {local as localNewsFixture} from './fixtures/news-corpus.mjs';
 import {newsFeedsFor,newsGeographicAnchors,newsTopic,validLocalNewsArticle} from '../.build/src/local/news-policy.js';
 import {articlePhotoPath} from '../.build/src/media/article-photo-reference.js';
 const city=findCity('2512989'),now=Date.parse('2026-11-15T16:00:00Z');
@@ -180,8 +184,10 @@ test('private local rendering suppresses image requests while preserving provena
   const original=article.querySelector('.source-link');
   assert.equal(original.href,news.url);assert.equal(original.target,'_blank');assert.equal(original.rel,'noopener noreferrer');
   assert.equal(article.querySelector('.card-content').querySelector('.card-boundary').textContent,source.publisher);
-  assert.ok(article.querySelector('details').textContent.includes(source.attribution));
-  assert.ok(article.querySelector('details').textContent.includes(card.boundary));
+  assert.ok(article.querySelector('details').textContent.includes(message('en','localNewsCredit',{publisher:source.publisher})));
+  assert.ok(article.querySelector('details').textContent.includes(message('en','localNewsScope',{city:message('en','bucharestName')})));
+  assert.ok(article.querySelectorAll('a').some(link=>link.href==='https://b365.ro/conditii-de-utilizare-181192/'));
+  assert.ok(article.querySelector('details').textContent.includes(news.documentHash));
  };
  assertProvenance(privateCard);
  const publicCard=localCardNode(card,bucharest,photoNow);
@@ -257,4 +263,44 @@ test('unknown forecast wording remains verbatim without manufactured temperature
   assert.equal(paragraph.textContent,text);assert.equal(paragraph.querySelectorAll('.local-temperature-value').length,0);
   assert.equal(paragraph.querySelector('b'),null);
  }
+});
+
+test('local article evidence uses the selected language with intact publisher text, dates and verified links',testContext=>{
+ directoryDom(testContext);
+ const descriptor=Object.getOwnPropertyDescriptor(globalThis,'window');
+ const win={location:{href:'https://www.dlkt.info/'}};
+ Object.defineProperty(globalThis,'window',{value:win,configurable:true});
+ testContext.after(()=>descriptor?Object.defineProperty(globalThis,'window',descriptor):delete globalThis.window);
+ const parsed=localNewsFixture(1),article=parsed.snapshot.articles[0];
+ const publisher=newsFeedsFor(parsed.city).find(source=>source.id==='bucharest-buletin');
+ const news={...article,sourceId:publisher.id,publisher:publisher.publisher,documentUrl:publisher.endpoint,
+  url:'https://buletin.de/bucuresti/transport-in-bucuresti/',licenseUrl:'https://creativecommons.org/licenses/by/4.0/',byline:'By Reporter Original',attribution:'Source: Buletin de București. CC BY 4.0. Publisher headline and optional excerpt selected from the feed; the excerpt may be shortened. Read the original article.'};
+ const card=newsCard(news,parsed.city),before=JSON.stringify(card);
+ for(const {code} of LOCALES){
+  win.location.href='https://www.dlkt.info/?lang='+encodeURIComponent(code);
+  const root=localCardNode(card,parsed.city,Date.parse(news.checkedAt),{photos:false});
+  const details=root.querySelector('details'),links=root.querySelectorAll('a'),city=message(code,'bucharestName');
+  assert.equal(root.querySelector('h3').textContent,article.title,code);
+  assert.ok(root.textContent.includes('Reporter Original'),code);
+  assert.ok(details.textContent.includes(message(code,'localNewsScope',{city})),code);
+  assert.ok(details.textContent.includes(message(code,'localNewsCredit',{publisher:news.publisher})),code);
+  const display=new Intl.DateTimeFormat(code,{timeZone:parsed.city.timezone,year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZoneName:'short'});
+  assert.ok(details.textContent.includes(message(code,'sourceChecked')+' · '+display.format(new Date(news.checkedAt))),code);
+  assert.ok(details.textContent.includes(message(code,'localNewsCheckUntil',{time:display.format(new Date(news.validUntil))})),code);
+  assert.ok(links.some(link=>link.href===publisher.endpoint&&link.textContent===message(code,'localNewsFeed')),code);
+  assert.ok(links.some(link=>link.href===publisher.termsUrl&&link.textContent===message(code,'localNewsTerms')),code);
+  assert.ok(links.some(link=>link.href===news.url&&link.textContent===message(code,'openSource')),code);
+  assert.ok(details.textContent.includes(news.documentHash),code);
+  assert.equal(links.some(link=>link.href===news.licenseUrl),false,'retained legacy metadata must never assert this license');
+  assert.equal(root.textContent.includes(news.attribution),false,code);
+  assert.equal(root.textContent.includes(card.context.why),false,code);
+ }
+ assert.equal(JSON.stringify(card),before);
+});
+
+test('saved briefing and personal news cards use the same localized source details',()=>{
+ const daily=new URL('../.build/src/daily/browser.js',import.meta.url);
+ const personal=new URL('../.build/src/personal/browser.js',import.meta.url);
+ assert.match(readFileSync(daily,'utf8'),/appendLocalNewsEvidence\(details, c\.news, city, getLocale\(\)\)/u);
+ assert.match(readFileSync(personal,'utf8'),/localCardNode\(match\.card, selectedCity, now, \{ photos: false \}\)/u);
 });

@@ -2,9 +2,9 @@ import { LOCALES, localeFromPreference, t } from './i18n-locale.js';
 import { languageLabel } from './i18n-browser.js';
 import { editorialTranslationMessages } from './i18n-editorial-translation-messages.js';
 import { safeLink } from './card-validation.js';
-import { newsSourceForUrl } from './local-news-policy.js';
+import { newsSourceForUrl, localNewsPublisherTerms } from './local-news-policy.js';
 import { newsOriginalLanguage } from './news-page-contracts.js';
-import { editorialPlainText, validEditorialTranslationQuery } from './editorial-translation-contracts.js';
+import { ARTICLE_TEXT_POLICY, editorialPlainText, validEditorialTranslationQuery } from './editorial-translation-contracts.js';
 import { createEditorialTranslationController, mountEditorialTranslationView, validEditorialTranslationBranding, } from './editorial-translation-browser.js';
 /** Reviewed build choice. URL parameters, browser storage and DOM data cannot enable this feature. */
 export const EDITORIAL_TRANSLATION_READER_ENABLED = true;
@@ -15,7 +15,8 @@ export function editorialTranslationReaderContext(source, epoch, targetLanguage)
         const card = source.card;
         if (card.kind !== 'publication' || card.dateLabel !== 'Published')
             return null;
-        query = { id: card.id, revision: card.contentHash, cityId: null, epoch, targetLanguage };
+        const marked = card.sourceIds.length === 1 && card.sourceIds[0] === '360-news' && card.version?.startsWith(ARTICLE_TEXT_POLICY + ':');
+        query = { id: card.id, revision: card.contentHash, cityId: null, epoch, targetLanguage, ...(marked ? { articlePolicy: ARTICLE_TEXT_POLICY } : {}) };
         title = card.title;
         summary = card.summary;
     }
@@ -533,7 +534,18 @@ export function createEditorialTranslationReader(options) {
         originalHost.append(publisher, link);
         if (record.provenance.byline)
             originalHost.append(originalText('p', record.provenance.byline));
-        if (record.provenance.attribution)
+        if (record.provenance.publisherTermsUrl) {
+            const credit = document.createElement('p');
+            credit.textContent = t(locale, 'localNewsCredit', { publisher: record.provenance.publisher });
+            const terms = document.createElement('a');
+            terms.href = record.provenance.publisherTermsUrl;
+            terms.target = '_blank';
+            terms.rel = 'noopener noreferrer';
+            terms.textContent = t(locale, 'localNewsTerms');
+            terms.className = 'text-button';
+            originalHost.append(credit, terms);
+        }
+        else if (record.provenance.attribution)
             originalHost.append(originalText('p', record.provenance.attribution));
         if (record.provenance.licenseUrl) {
             const license = document.createElement('a');
@@ -598,10 +610,10 @@ export function createEditorialTranslationReader(options) {
                 return;
             }
             const publishedAt = source.kind === 'global' ? source.card.date : article.publishedAt;
-            const byline = source.kind === 'global' ? source.card.byline : article?.byline, license = source.kind === 'global' ? source.card.licenseUrl : article?.licenseUrl;
+            const byline = source.kind === 'global' ? source.card.byline : article?.byline?.replace(/^By /u, '');
             const provenance = Object.freeze({ publisher: source.card.publisher, url, publishedAt,
-                attribution: source.kind === 'global' ? source.card.attribution : article.attribution, byline: byline ?? null,
-                licenseUrl: license === undefined ? null : source.kind === 'local' ? (localFeed?.licenseUrl === license ? license : null) : safeLink(license), language: newsOriginalLanguage(source) ?? '' });
+                attribution: source.kind === 'global' ? source.card.attribution : '', byline: byline ?? null, publisherTermsUrl: localFeed ? localNewsPublisherTerms(localFeed.id) : null,
+                licenseUrl: source.kind === 'global' && source.card.licenseUrl ? safeLink(source.card.licenseUrl) : null, language: newsOriginalLanguage(source) ?? '' });
             const reference = JSON.stringify([source.kind, context.query.id, context.query.revision, context.query.cityId, epoch]);
             const fingerprint = JSON.stringify([reference, context.originalFields, provenance]);
             const previous = originals.get(node), button = previous?.button ?? document.createElement('button');
