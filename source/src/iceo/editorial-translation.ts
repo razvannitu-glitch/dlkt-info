@@ -169,6 +169,32 @@ export function prepareEditorialReading(original:EditorialTranslationOriginal,gr
   input:Object.freeze({sourceLanguage,targetLanguage:locale,fields:Object.freeze(input)})});
 }
 
+/** Provider identity is independent of observation freshness and rights refreshes.
+ * Only a revalidated server request may supply these inputs. Spend markers can
+ * survive a shorter output entitlement without retaining the translated text. */
+export interface EditorialPaidArticle {
+ readonly key:string;
+ readonly publishedAt:number;
+ readonly chargeUntil:number;
+ readonly outputUntil:number;
+}
+export function paidEditorialArticle(original:NewsStorySource,request:EditorialTranslationRequest,entitlementEnds:readonly number[]):EditorialPaidArticle|null {
+ const local=original.kind==='local'?original.card.news:undefined;
+ const publishedAt=Date.parse(original.kind==='global'?original.card.date:local?.publishedAt??'');
+ const chargeUntil=publishedAt+(original.kind==='global'?86400000:NEWS_WINDOW_MS);
+ const policies=original.kind==='global'
+  ?original.card.sourceIds.map(id=>ICEO_SOURCES.find(source=>source.id===id)?.rightsReviewBy)
+  :[local?newsFeed(local.sourceId)?.rightsReviewBy:undefined];
+ if(!policies.length||!entitlementEnds.length||policies.some(day=>!day))return null;
+ const outputUntil=Math.min(chargeUntil,...entitlementEnds,...policies.map(day=>policyEnd(day??'')));
+ if(!Number.isSafeInteger(publishedAt)||!Number.isSafeInteger(outputUntil)||outputUntil<=publishedAt)return null;
+ const ref=request.reference;
+ const selected=fields.filter(field=>request.input.fields[field]!==undefined).map(field=>[field,request.input.fields[field]]);
+ const key=hash(['dlkt-editorial-paid-article-v1',ref.kind,ref.cardId,ref.identity,ref.sourceUrl,ref.cityId,publishedAt,
+  request.sourceMode,request.input.sourceLanguage,request.input.targetLanguage,request.translatorVersion,selected]);
+ return Object.freeze({key,publishedAt,chargeUntil,outputUntil});
+}
+
 /** Prepare exact approved fields only when translation/detection is actually required. */
 export function prepareEditorialTranslation(original:EditorialTranslationOriginal,grant:unknown,target:unknown,translatorVersion:unknown,now:number):EditorialTranslationRequest|null {
  const request=prepareEditorialReading(original,grant,target,translatorVersion,now);

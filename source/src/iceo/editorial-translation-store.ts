@@ -8,7 +8,7 @@ import {
  type EditorialTranslationErrorCode,
 } from './editorial-translation-contracts.js';
 
-const BOOK_VERSION='dlkt-editorial-budget-1',BUCKET_VERSION='dlkt-editorial-cache-1';
+const BOOK_VERSION='dlkt-editorial-budget-1',PAID_BOOK_VERSION='dlkt-editorial-budget-2',BUCKET_VERSION='dlkt-editorial-cache-1';
 const MAX_BOOK_BYTES=262144,MAX_BUCKET_BYTES=900000,BUCKET_COUNT=32,BUCKET_ENTRIES=8,CAS_ATTEMPTS=4;
 const hash=(body:string):string=>createHash('sha256').update(body,'utf8').digest('hex');
 const ownerId=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(value);
@@ -16,7 +16,7 @@ const integer=(value:unknown,max=Number.MAX_SAFE_INTEGER):value is number=>typeo
 const fail=():never=>{throw new EditorialTranslationError('TRANSLATION_STORAGE_UNAVAILABLE');};
 interface Counter {key:string;codepoints:number;providers:number;reads:number}
 interface Charge {key:string;owner:string;codepoints:number;expiresAt:number;dispatchBefore:number;buckets:string[]}
-interface Book {version:string;projectId:string;budgetId:string;updatedAt:number;limits:EditorialTranslationLimits;counters:Counter[];charges:Charge[]}
+interface Book {version:string;cutoverAt?:number;projectId:string;budgetId:string;updatedAt:number;limits:EditorialTranslationLimits;counters:Counter[];charges:Charge[]}
 type EntryState='reserved'|'dispatched'|'complete'|'failed';
 interface Entry {
  key:string;owner:string;codepoints:number;createdAt:number;expiresAt:number;dispatchBefore:number|null;state:EntryState;
@@ -60,8 +60,10 @@ function decode(stored:OperationalLedgerRecord,path:string,max:number):unknown {
 }
 function readBook(stored:OperationalLedgerRecord,path:string,configuration:EditorialTranslationReadyConfiguration,now:number):Book {
  const value=decode(stored,path,MAX_BOOK_BYTES);
- if(!editorialObject(value)||!editorialExact(value,['version','projectId','budgetId','updatedAt','limits','counters','charges'])
-  ||value.version!==BOOK_VERSION||value.projectId!==configuration.projectId||value.budgetId!==configuration.budgetId
+ if(!editorialObject(value))return fail();
+ const stable=value.version===PAID_BOOK_VERSION;
+ const schema=['version','projectId','budgetId','updatedAt','limits','counters','charges',...(stable?['cutoverAt']:[])];
+ if(!editorialExact(value,schema)||(stable?!integer(value.cutoverAt):value.version!==BOOK_VERSION)||value.projectId!==configuration.projectId||value.budgetId!==configuration.budgetId
   ||!integer(value.updatedAt)||value.updatedAt>now+5000||!sameLimits(value.limits,configuration.limits)
   ||!Array.isArray(value.counters)||value.counters.length>512||!Array.isArray(value.charges)||value.charges.length>512)return fail();
  const counters:Counter[]=[],charges:Charge[]=[];
@@ -79,7 +81,7 @@ function readBook(stored:OperationalLedgerRecord,path:string,configuration:Edito
   const keys:string[]=[];for(const key of raw.buckets){if(typeof key!=='string')return fail();keys.push(key);}
   if(raw.expiresAt>now)charges.push({key:raw.key,owner:raw.owner,codepoints:raw.codepoints,expiresAt:raw.expiresAt,dispatchBefore:raw.dispatchBefore,buckets:keys});
  }
- return {version:BOOK_VERSION,projectId:configuration.projectId,budgetId:configuration.budgetId,updatedAt:Math.max(now,value.updatedAt),
+ return {version:stable?PAID_BOOK_VERSION:BOOK_VERSION,...(stable&&integer(value.cutoverAt)?{cutoverAt:value.cutoverAt}:{}),projectId:configuration.projectId,budgetId:configuration.budgetId,updatedAt:Math.max(now,value.updatedAt),
   limits:configuration.limits,counters,charges};
 }
 function readBucket(stored:OperationalLedgerRecord|null,path:string,configuration:EditorialTranslationReadyConfiguration,now:number):Bucket {
@@ -117,6 +119,29 @@ export function editorialTranslationInitialBudget(configuration:EditorialTransla
  if(!Number.isFinite(now)||!Number.isSafeInteger(now))return fail();
  return JSON.stringify({version:BOOK_VERSION,projectId:configuration.projectId,budgetId:configuration.budgetId,updatedAt:now,
   limits:configuration.limits,counters:[],charges:[]});
+}
+/** Operator-only one-way transition. Preserve every existing row and counter,
+ * including expired historical rows. An outdated writer's exact v1 parser
+ * subsequently denies all admissions. Existing provider calls and permitted
+ * future-dated local articles are covered by the six-minute fence. */
+export async function enableEditorialArticleDedupe(storage:OperationalLedgerStorage,configuration:EditorialTranslationReadyConfiguration,
+ expectedBookHash:string,cutoverAt:number,clock:()=>number=Date.now):Promise<void>{
+ const path=editorialTranslationBudgetRoot(configuration.projectId)+'/ledger.json',now=clock();
+ if(!integer(now)||!integer(cutoverAt)||!editorialHash(expectedBookHash))return fail();
+ const stored=await storage.read(path);
+ if(!stored)return fail();
+ const old=readBook(stored,path,configuration,now);
+ if(old.version===PAID_BOOK_VERSION){
+  if(old.cutoverAt!==cutoverAt)return fail();
+  return;
+ }
+ if(hash(stored.body)!==expectedBookHash||cutoverAt<now+360000||cutoverAt>now+900000)return fail();
+ const raw=decode(stored,path,MAX_BOOK_BYTES);
+ if(!editorialObject(raw))return fail();
+ const body=JSON.stringify({...raw,version:PAID_BOOK_VERSION,cutoverAt});
+ if(Buffer.byteLength(body,'utf8')>MAX_BOOK_BYTES)return fail();
+ const updated=await storage.compareAndSwap(path,body,stored.etag);
+ if(updated.body!==body||updated.pathname!==path||readBook(updated,path,configuration,now).cutoverAt!==cutoverAt)return fail();
 }
 export class EditorialTranslationStore {
  readonly #storage:OperationalLedgerStorage;
@@ -160,8 +185,8 @@ export class EditorialTranslationStore {
   }
   return fail();
  }
- async permitRead():Promise<void>{
-  await this.#book((book,now)=>{
+ async permitRead():Promise<number|null>{
+  return this.#book((book,now)=>{
    for(const key of ['M:'+new Date(now).toISOString().slice(0,7),'T:'+Math.floor(now/60000)]){
     let counter=book.counters.find(value=>value.key===key);
     if(!counter){counter={key,codepoints:0,providers:0,reads:0};book.counters.push(counter);}
@@ -169,17 +194,31 @@ export class EditorialTranslationStore {
     if(counter.reads>=max)throw new EditorialTranslationError(key.startsWith('M:')?'TRANSLATION_BUDGET_EXHAUSTED':'TRANSLATION_RATE_LIMITED');
     counter.reads++;
    }
+   return book.cutoverAt??null;
   });
  }
- async claim(key:string,codepoints:number,expiresAt:number):Promise<EditorialTranslationClaim>{
+ /** Existing v1 content may finish its original entitlement. A missing historical
+  * row cannot prove a supplier call never occurred, so it cannot initiate one. */
+ async priorReading(key:string,codepoints:number):Promise<EditorialTranslationClaim>{
+  return this.#bucket(key,bucket=>{
+   const entry=bucket.entries.find(value=>value.key===key);
+   if(entry?.codepoints===codepoints&&entry.state==='complete'&&entry.response!==null){
+    return {write:false,value:{state:'cached',response:JSON.parse(entry.response) as unknown}};
+   }
+   throw new EditorialTranslationError(entry?.failure??'TRANSLATION_PREVIOUS_ATTEMPT');
+  });
+ }
+ async claim(key:string,codepoints:number,expiresAt:number,paid?:{readonly cutoverAt:number;readonly publishedAt:number;readonly chargeUntil:number}):Promise<EditorialTranslationClaim>{
   const now=this.#time(),owner=randomUUID();
   if(!editorialHash(key)||!integer(codepoints,EDITORIAL_TRANSLATION_MAX_INPUT_CODEPOINTS)||codepoints===0
-   ||!Number.isSafeInteger(expiresAt)||expiresAt<=now+EDITORIAL_TRANSLATION_REQUEST_TIMEOUT_MS||expiresAt>now+7200000)
+   ||!Number.isSafeInteger(expiresAt)||expiresAt<=now+EDITORIAL_TRANSLATION_REQUEST_TIMEOUT_MS
+   ||(paid?(!integer(paid.cutoverAt)||!integer(paid.publishedAt)||!integer(paid.chargeUntil)||paid.publishedAt<=paid.cutoverAt
+     ||paid.publishedAt>now+300000||paid.chargeUntil<=paid.publishedAt||paid.chargeUntil>paid.publishedAt+259200000||expiresAt>paid.chargeUntil):expiresAt>now+7200000))
    throw new EditorialTranslationError('TRANSLATION_SOURCE_UNAVAILABLE');
   const initial=await this.#bucket<{state:'new'}|EditorialTranslationClaim>(key,async(bucket,time)=>{
    const existing=bucket.entries.find(entry=>entry.key===key);
    if(existing){
-    if(existing.codepoints!==codepoints||existing.expiresAt!==expiresAt)return fail();
+    if(existing.codepoints!==codepoints||(!paid&&existing.expiresAt!==expiresAt))return fail();
     if(existing.state==='complete'){
      if(existing.response===null)return fail();let response:unknown;try{response=JSON.parse(existing.response) as unknown;}catch{return fail();}
      return {write:false,value:{state:'cached',response}};
@@ -193,7 +232,7 @@ export class EditorialTranslationStore {
      const stored=await this.#read(this.budgetPath);
      if(stored===null)throw new EditorialTranslationError('TRANSLATION_DISABLED');
      if(readBook(stored,this.budgetPath,this.#configuration,time).charges.some(charge=>charge.key===key))throw new EditorialTranslationError(code);
-     existing.owner=owner;existing.createdAt=time;existing.state='reserved';existing.failure=null;
+     existing.owner=owner;existing.createdAt=time;existing.expiresAt=expiresAt;existing.state='reserved';existing.failure=null;
      return {write:true,value:{state:'new'}};
     }
     if(time>existing.createdAt+45000)throw new EditorialTranslationError('TRANSLATION_PREVIOUS_ATTEMPT');
@@ -206,8 +245,13 @@ export class EditorialTranslationStore {
   if(initial.state!=='new')return initial;
   try{
    const dispatchBefore=await this.#book((book,time)=>{
-    const previous=book.charges.find(value=>value.key===key);
-    if(previous){if(previous.owner!==owner||previous.codepoints!==codepoints||previous.expiresAt!==expiresAt)return fail();return previous.dispatchBefore;}
+    if((book.cutoverAt??null)!==(paid?.cutoverAt??null))return fail();
+    const chargeUntil=paid?.chargeUntil??expiresAt,previous=book.charges.find(value=>value.key===key);
+    if(previous){
+     if(paid&&previous.owner!==owner)throw new EditorialTranslationError('TRANSLATION_PREVIOUS_ATTEMPT');
+     if(previous.owner!==owner||previous.codepoints!==codepoints||previous.expiresAt!==chargeUntil)return fail();
+     return previous.dispatchBefore;
+    }
     if(book.charges.length>=512)throw new EditorialTranslationError('TRANSLATION_RATE_LIMITED');
     const before=Math.min(time+15000,expiresAt-EDITORIAL_TRANSLATION_REQUEST_TIMEOUT_MS);
     if(before<=time)throw new EditorialTranslationError('TRANSLATION_SOURCE_UNAVAILABLE');
@@ -221,7 +265,7 @@ export class EditorialTranslationStore {
      if(period.startsWith('T:')&&counter.providers>=book.limits.minuteProviderRequests)throw new EditorialTranslationError('TRANSLATION_RATE_LIMITED');
      counter.codepoints+=codepoints;counter.providers++;
     }
-    book.charges.push({key,owner,codepoints,expiresAt,dispatchBefore:before,buckets:windows});return before;
+    book.charges.push({key,owner,codepoints,expiresAt:chargeUntil,dispatchBefore:before,buckets:windows});return before;
    });
    await this.#bucket(key,bucket=>{
     const entry=bucket.entries.find(value=>value.key===key);

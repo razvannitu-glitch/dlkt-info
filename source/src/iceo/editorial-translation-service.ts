@@ -4,7 +4,7 @@ import {createNewsCorpusStore,type NewsCorpusStore} from './news-corpus-store.js
 import type {OperationalLedgerStorage} from '../operational-ledger/contracts.js';
 import {VercelBlobOperationalLedgerStorage} from '../operational-ledger/storage.js';
 import {
- acceptEditorialTranslation,normalizeEditorialTranslationSource,prepareEditorialReading,
+ acceptEditorialTranslation,normalizeEditorialTranslationSource,paidEditorialArticle,prepareEditorialReading,
  type EditorialTranslationProjection,type EditorialTranslationRequest,type TranslationField,type TranslationFieldOutcome,
 } from './editorial-translation.js';
 import {
@@ -58,6 +58,13 @@ interface Context {
  readonly rights:EditorialTranslationRightsSnapshot;
 }
 const sourceUnavailable=():never=>{throw new EditorialTranslationError('TRANSLATION_SOURCE_UNAVAILABLE');};
+/** A cached supplier result is bound to its immutable paid identity. Rebind
+ * only the validated envelope. Current rights and every field/outcome/review
+ * are then checked by the same acceptance path used for a fresh result. */
+function rebindResponse(response:unknown,expected:string,current:string):unknown{
+ if(!editorialObject(response)||response.key!==expected)throw new EditorialTranslationError('TRANSLATION_PROVIDER_INVALID');
+ return {...response,key:current};
+}
 function sameContext(before:Context,after:Context):void {
  if(before.request.key!==after.request.key||before.rights.digest!==after.rights.digest||before.rights.revision!==after.rights.revision)
   throw new EditorialTranslationError('TRANSLATION_RIGHTS_CHANGED');
@@ -152,19 +159,30 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
     // Prove provider/storage authority before budget writes; limit admitted reads before corpus RPCs.
     phase='service-registry-read';const rights=await registry.read(clock());active();
     phase='service-grant-selection';candidateAuthorities(rights,query,clock(),true);
-    phase='service-read-limit';await store.permitRead();active();
+    phase='service-read-limit';const cutoverAt=await store.permitRead();active();
     phase='service-source-lookup';const original=await lookup(query);
     phase='service-grant-selection';const initial=context(original,rights,query);active();
     if(initial.request.input.sourceLanguage!==null&&editorialSameLanguage(initial.request.input.sourceLanguage,query.targetLanguage)){
      phase='service-revalidation';const fresh=await current(query,markFailure);active();
      phase='service-context-check';sameContext(initial,fresh);phase='service-output';return reply(query,fresh,null);
     }
-    phase='service-claim';const claim=await store.claim(initial.request.key,editorialInputCodepoints(initial.request),Date.parse(initial.request.expiresAt));active();
+    phase='service-claim';
+    const points=editorialInputCodepoints(initial.request);
+    const paid=cutoverAt!==null&&editorialObject(initial.authority)?paidEditorialArticle(original,initial.request,
+     [editorialInstant(initial.authority.expiresAt),editorialInstant(rights.expiresAt)]):null;
+    if(cutoverAt!==null&&!paid)return sourceUnavailable();
+    const historic=paid!==null&&cutoverAt!==null&&paid.publishedAt<=cutoverAt;
+    const claim=historic?await store.priorReading(initial.request.key,points)
+     :paid&&cutoverAt!==null?await store.claim(paid.key,points,paid.outputUntil,{cutoverAt,publishedAt:paid.publishedAt,chargeUntil:paid.chargeUntil})
+     :await store.claim(initial.request.key,points,Date.parse(initial.request.expiresAt));
+    active();
     if(claim.state==='pending')throw new EditorialTranslationError('TRANSLATION_PENDING');
     if(claim.state==='cached'){
      phase='service-revalidation';const fresh=await current(query,markFailure);active();
      phase='service-context-check';sameContext(initial,fresh);
-     phase='service-output';return reply(query,fresh,accept(fresh,claim.response));
+     phase='service-output';
+     const response=paid&&!historic?rebindResponse(claim.response,paid.key,fresh.request.key):claim.response;
+     return reply(query,fresh,accept(fresh,response));
     }
     reservation=claim.reservation;
     // A durable single-owner dispatch intent precedes the final source/rights reads.
@@ -177,7 +195,8 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
     phase='service-context-check';sameContext(initial,after);
     // Keep an exact private provider result even if unchanged wording still awaits separate review.
     // Nothing is published until the final acceptance and source/rights revalidation below.
-    phase='service-complete';await store.complete(reservation,response);active();
+    phase='service-complete';
+    await store.complete(reservation,paid?rebindResponse(response,before.request.key,paid.key):response);active();
     phase='service-revalidation';const final=await current(query,markFailure);active();
     phase='service-context-check';sameContext(initial,final);
     phase='service-output';return reply(query,final,accept(final,response));
