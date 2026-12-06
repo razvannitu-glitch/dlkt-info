@@ -341,6 +341,18 @@ test('deep pagination observes newly mounted receipts after hundreds of licensed
  assert.ok(h.document.body.querySelectorAll('[data-editorial-reading-status-text]').length<=EDITORIAL_TRANSLATION_AUTO_LIMITS.nodes);
 });
 
+test('ambiguous rights failure keeps its possible provider charge on every distinct receipt',async t=>{
+ let count=0;
+ const h=mounted(t,{automatic:true,fetcher:async()=>{
+  count++;return new Response(JSON.stringify(editorialTranslationFailure('TRANSLATION_RIGHTS_UNAVAILABLE')),{status:503});
+ }});
+ for(let i=0;i<EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts+5;i++){
+  const original=source(1000+i),row=node(h.document,original);h.reader.register(row,original,'102');h.reader.afterRender();
+  h.intersect(row);await flush();h.intersect(row,false);
+ }
+ assert.equal(count,EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts);
+});
+
 test('preflight pacing resumes a visible eligible card automatically after the minute changes',async t=>{
  let now=Math.floor(TIME/60000)*60000,calls=0;const allowed=source(999);
  const h=mounted(t,{automatic:true,now:()=>now,fetcher:async url=>{
