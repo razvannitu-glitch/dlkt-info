@@ -77,3 +77,9 @@ test('the opaque debit outlives a lost or expired output and prevents a subseque
  const book=await item.budget();assert.equal(book.charges.length,1);assert.equal(book.charges[0].expiresAt,paid.chargeUntil);
  assert.equal(item.storage.list().some(record=>record.body.includes('private response')),false);
 });
+test('a missing v1 book cannot establish a migration fence or create fresh spending authority',async()=>{
+ const item=await longRights();
+ const storage={...item.storage,async read(){return null;},async compareAndSwap(){assert.fail('missing v1 book must never be created');}};
+ await assert.rejects(enableEditorialArticleDedupe(storage,item.config,'a'.repeat(64),NOW+360000,item.clock),
+  {code:'TRANSLATION_STORAGE_UNAVAILABLE'});
+});
