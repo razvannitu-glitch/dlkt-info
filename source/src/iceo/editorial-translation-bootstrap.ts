@@ -206,6 +206,36 @@ function requirePreviousJournal(previous:Record<string,unknown>,next:RotationAut
   ||!editorialHash(previous.previousRegistrySha256)||!editorialHash(previous.previousLimitsSha256)
   ||previous.registrySha256!==next.previousRegistrySha256||previous.limitsSha256!==next.previousLimitsSha256)return conflict();
 }
+type RotationPhase='connect'|'read-initialization'|'read-journal'|'read-budget'|'read-rights'|'claim-journal'
+ |'check-journal'|'update-budget'|'update-rights'|'verify-budget'|'verify-rights'|'complete-journal'|'verify-journal';
+type StorageFailure='access-denied'|'store-unavailable'|'quota'|'rate-limit'|'precondition'|'timeout'|'service-error'|'unknown';
+function storageFailure(error:unknown):StorageFailure {
+ try{
+  if(!(error instanceof Error))return 'unknown';
+  const kind=error.name+' '+error.constructor.name;
+  const status='status' in error?error.status:'statusCode' in error?error.statusCode:undefined;
+  if(status===401||status===403||/AccessError|AccessDenied|InvalidToken|Unauthori[sz]ed|Forbidden/iu.test(kind))return 'access-denied';
+  if(status===409||status===412||/Precondition|Conflict|AlreadyExists/iu.test(kind))return 'precondition';
+  if(status===429||/RateLimit|TooManyRequests/iu.test(kind))return 'rate-limit';
+  if(status===402||/Quota|LimitExceeded|Suspended/iu.test(kind))return 'quota';
+  if(status===404||/NotFound|StoreDisabled/iu.test(kind))return 'store-unavailable';
+  if(status===408||status===504||/Timeout|Abort/iu.test(kind))return 'timeout';
+  if(typeof status==='number'&&status>=500||/ServiceNotAvailable|InternalServer|UnknownError/iu.test(kind))return 'service-error';
+ }catch{/* Foreign error properties may throw. Only enumerated values leave this boundary. */}
+ return 'unknown';
+}
+class RotationStorageError extends BootstrapError {
+ readonly phase:RotationPhase;
+ readonly reason:StorageFailure;
+ constructor(phase:RotationPhase,error:unknown){
+  super('TRANSLATION_BOOTSTRAP_STORAGE_UNAVAILABLE');
+  this.phase=phase;this.reason=storageFailure(error);
+  this.message=this.code+' ['+this.phase+'/'+this.reason+']';
+ }
+}
+async function storageStep<T>(phase:RotationPhase,run:()=>Promise<T>):Promise<T> {
+ try{return await run();}catch(error){throw new RotationStorageError(phase,error);}
+}
 interface RotationReceipt {
  readonly status:'editorial-translation-rotated';
  readonly operationId:string;
@@ -250,7 +280,10 @@ export async function rotateEditorialTranslation(
  const revision=await verifyRights(body,rightsPath,configuration,instant(clock));
  try{
   const storage=createStorage(configuration.auth);
-  const [init,journal,budget,rights]=await Promise.all([initPath,journalPath,budgetPath,rightsPath].map(path=>storage.read(path)));
+  const read=(phase:RotationPhase,path:string)=>storageStep(phase,()=>storage.read(path));
+  const [init,journal,budget,rights]=await Promise.all([
+   read('read-initialization',initPath),read('read-journal',journalPath),read('read-budget',budgetPath),read('read-rights',rightsPath),
+  ]);
   if(!init||!budget||!rights)return conflict();
   const initialized=parseRecord(init,initPath);
   validateOriginalInitialization(initialized,authority,instant(clock));
@@ -281,24 +314,23 @@ export async function rotateEditorialTranslation(
    registrySha256:authority.registrySha256,limitsSha256:authority.limitsSha256,budgetSha256:hash(budgetBody),providerCalls:0});
   if(completed)return receipt(budget.body);
   if(!resuming){
-   if(journal)await storage.compareAndSwap(journalPath,pending,journal.etag);
-   else await storage.create(journalPath,pending);
+   await storageStep('claim-journal',()=>journal?storage.compareAndSwap(journalPath,pending,journal.etag):storage.create(journalPath,pending));
   }
-  const owned=record(await storage.read(journalPath),journalPath);
+  const owned=record(await read('check-journal',journalPath),journalPath);
   if(owned.body!==pending)return conflict();
   await verifyRights(body,rightsPath,configuration,instant(clock));
-  if(beforeLimits!==authority.limitsSha256)await storage.compareAndSwap(budgetPath,nextBook,budget.etag);
-  if(beforeRights!==authority.registrySha256)await storage.compareAndSwap(rightsPath,body,rights.etag);
-  const [persistedBudget,persistedRights]=await Promise.all([storage.read(budgetPath),storage.read(rightsPath)]);
+  if(beforeLimits!==authority.limitsSha256)await storageStep('update-budget',()=>storage.compareAndSwap(budgetPath,nextBook,budget.etag));
+  if(beforeRights!==authority.registrySha256)await storageStep('update-rights',()=>storage.compareAndSwap(rightsPath,body,rights.etag));
+  const [persistedBudget,persistedRights]=await Promise.all([read('verify-budget',budgetPath),read('verify-rights',rightsPath)]);
   const currentBudget=record(persistedBudget,budgetPath),currentRights=record(persistedRights,rightsPath);
   verifyBudget(currentBudget,budgetPath,configuration,instant(clock));
   if(currentRights.body!==body)return fail('TRANSLATION_BOOTSTRAP_READBACK_INVALID');
   await verifyRights(currentRights.body,rightsPath,configuration,instant(clock));
-  await storage.compareAndSwap(journalPath,complete,owned.etag);
-  if(record(await storage.read(journalPath),journalPath).body!==complete)return fail('TRANSLATION_BOOTSTRAP_READBACK_INVALID');
+  await storageStep('complete-journal',()=>storage.compareAndSwap(journalPath,complete,owned.etag));
+  if(record(await read('verify-journal',journalPath),journalPath).body!==complete)return fail('TRANSLATION_BOOTSTRAP_READBACK_INVALID');
   return receipt(currentBudget.body);
  }catch(error){
   if(error instanceof BootstrapError)throw error;
-  return fail('TRANSLATION_BOOTSTRAP_STORAGE_UNAVAILABLE');
+  throw new RotationStorageError('connect',error);
  }
 }
