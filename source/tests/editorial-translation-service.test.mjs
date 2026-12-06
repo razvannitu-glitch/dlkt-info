@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createEditorialTranslationService,reportEditorialTranslationFailure} from '../.build/src/iceo/editorial-translation-service.js';
 import {EditorialTranslationError} from '../.build/src/iceo/editorial-translation-contracts.js';
 import {editorialTranslationFieldHash} from '../.build/src/iceo/editorial-translation.js';
-import {NOW,iso,sha,fixture,original,grant,providerReply,deferred,until} from './fixtures/editorial-translation.mjs';
+import {NOW,iso,sha,hash,fixture,original,grant,providerReply,deferred,until} from './fixtures/editorial-translation.mjs';
 
 const service=(item,provider,patch={})=>createEditorialTranslationService(item.env,{corpus:item.corpus,storage:item.storage,now:item.clock,provider,observeFailure:()=>{},...patch});
 const callsProvider=()=>{const calls=[];return {calls,async translate(request,signal){calls.push({request,signal});return providerReply(request);}};};
@@ -67,6 +67,51 @@ test('wrong revision, unavailable epoch, absent grants and changed originals nev
   await assert.rejects(reader.read(current.query),error=>['TRANSLATION_SOURCE_UNAVAILABLE','TRANSLATION_RIGHTS_UNAVAILABLE'].includes(error.code));
   assert.equal(provider.calls.length,count);
  }
+});
+
+test('unapproved card, revision or language never debits the shared read budget or requests a corpus record',async()=>{
+ const item=await fixture(),provider=callsProvider(),reader=service(item,provider);
+ const before=await item.budget();
+ for(const [patch,code] of [
+  [{id:'a'.repeat(24)},'TRANSLATION_RIGHTS_UNAVAILABLE'],
+  [{revision:'a'.repeat(64)},'TRANSLATION_SOURCE_UNAVAILABLE'],
+  [{targetLanguage:'fr'},'TRANSLATION_RIGHTS_UNAVAILABLE'],
+ ]){
+  await assert.rejects(reader.read({...item.query,...patch}),{code});
+ }
+ assert.deepEqual(await item.budget(),before);
+ assert.equal(item.lookups.length,0);
+ assert.equal(provider.calls.length,0);
+});
+
+test('a reviewed single publication can grant named locales and only its licensed fields with exact current credits',async()=>{
+ const url='https://globalvoices.org/2026/12/02/synthetic-fixture/';
+ const patch={id:hash(url).slice(0,24),identity:url,sourceUrl:url,publisher:'Global Voices',topic:'world',sourceIds:['gv-world'],
+  byline:'Written by Fixture Author',licenseUrl:'https://creativecommons.org/licenses/by/3.0/'};
+ const source=original('global',patch),single=grant(source),{targetLanguage,...base}=single;
+ const articleReview={type:'reviewed-open-text-v1',byline:patch.byline,sourceIds:patch.sourceIds,licenseUrl:patch.licenseUrl,exceptionsReviewed:true};
+ const reviewed={...base,evidenceUrl:url,targetLanguages:['ro','it'],articleReview};
+ const item=await fixture({originalPatch:patch,registryPatch:{grants:[reviewed]}});
+ const provider=callsProvider(),reader=service(item,provider);
+ for(const locale of reviewed.targetLanguages){
+  const reply=await reader.read({...item.query,targetLanguage:locale});
+  assert.equal(reply.query.targetLanguage,locale);
+  assert.deepEqual(Object.keys(reply.fields),['title']);
+ }
+ assert.equal(provider.calls.length,2);
+ assert.notEqual(provider.calls[0].request.key,provider.calls[1].request.key);
+ await assert.rejects(reader.read({...item.query,targetLanguage:'fr'}),{code:'TRANSLATION_RIGHTS_UNAVAILABLE'});
+ for(const change of [
+  {targetLanguages:['*']},{targetLanguages:['ro','ro']},{targetLanguage},
+  {evidenceUrl:'https://globalvoices.org/about/global-voices-attribution-policy/'},
+  {articleReview:{...articleReview,byline:'Different author'}},{articleReview:{...articleReview,sourceIds:['gv-culture']}},
+  {articleReview:{...articleReview,licenseUrl:'https://creativecommons.org/licenses/by-nd/4.0/'}},
+  {articleReview:{...articleReview,exceptionsReviewed:false}},{publicationApproved:false},{fields:['body']},
+ ]){
+  const invalid=await fixture({originalPatch:patch,registryPatch:{grants:[{...reviewed,...change}]}});
+  await assert.rejects(service(invalid,provider).read(invalid.query),{code:'TRANSLATION_RIGHTS_UNAVAILABLE'});
+ }
+ assert.equal(provider.calls.length,2);
 });
 
 test('two instances share one dispatch and the other reader receives a pending state',async()=>{

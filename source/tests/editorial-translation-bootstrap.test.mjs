@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {initializeEditorialTranslation} from '../.build/src/iceo/editorial-translation-bootstrap.js';
+import {initializeEditorialTranslation,rotateEditorialTranslation} from '../.build/src/iceo/editorial-translation-bootstrap.js';
 import {EditorialTranslationStore} from '../.build/src/iceo/editorial-translation-store.js';
 import {InMemoryOperationalLedgerStorage} from '../.build/src/operational-ledger/storage.js';
 import {NOW,fixture,sha,deferred} from './fixtures/editorial-translation.mjs';
@@ -212,4 +212,101 @@ test('a different confirmed operation cannot adopt or modify an existing initial
  const before=memory.list(),spy=tracked(memory);
  await assert.rejects(initializeEditorialTranslation(env,spy.createStorage,()=>NOW),{code:'TRANSLATION_BOOTSTRAP_STATE_CONFLICT'});
  assert.deepEqual(memory.list(),before);assert.ok(spy.operations.every(row=>row.method==='read'));
+});
+
+
+const ROTATION='77777777-7777-4777-8777-777777777777';
+function rotation(item,patch={}){
+ const rights={...item.rights,revision:item.rights.revision+1};
+ const env={...item.env,DLKT_INFO_TRANSLATION_BOOTSTRAP_ENABLED:'0',DLKT_INFO_TRANSLATION_ROTATION_ENABLED:'1',
+  DLKT_INFO_TRANSLATION_ROTATION_OPERATION_ID:ROTATION,DLKT_INFO_TRANSLATION_DAILY_CODEPOINT_LIMIT:'10000',
+  DLKT_INFO_TRANSLATION_MONTHLY_CODEPOINT_LIMIT:'300000',DLKT_INFO_TRANSLATION_ROTATION_RIGHTS_JSON:JSON.stringify(rights),
+  DLKT_INFO_TRANSLATION_ROTATION_PREVIOUS_REGISTRY_SHA256:item.config.registrySha256,
+  DLKT_INFO_TRANSLATION_ROTATION_PREVIOUS_LIMITS_SHA256:sha(JSON.stringify(item.config.limits)),...patch};
+ env.DLKT_INFO_TRANSLATION_REGISTRY_SHA256=sha(env.DLKT_INFO_TRANSLATION_ROTATION_RIGHTS_JSON);
+ const limits={...item.config.limits,dailyCodepoints:Number(env.DLKT_INFO_TRANSLATION_DAILY_CODEPOINT_LIMIT),
+  monthlyCodepoints:Number(env.DLKT_INFO_TRANSLATION_MONTHLY_CODEPOINT_LIMIT)};
+ env.DLKT_INFO_TRANSLATION_ROTATION_CONFIRM=sha(JSON.stringify({
+  version:'dlkt-editorial-rotation-1',operationId:env.DLKT_INFO_TRANSLATION_ROTATION_OPERATION_ID,
+  storeId:env.DLKT_INFO_TRANSLATION_STORE_ID,projectId:env.DLKT_INFO_TRANSLATION_PROJECT_ID,
+  instanceId:env.DLKT_INFO_TRANSLATION_INSTANCE_ID,budgetId:env.DLKT_INFO_TRANSLATION_BUDGET_ID,
+  previousRegistrySha256:env.DLKT_INFO_TRANSLATION_ROTATION_PREVIOUS_REGISTRY_SHA256,
+  previousLimitsSha256:env.DLKT_INFO_TRANSLATION_ROTATION_PREVIOUS_LIMITS_SHA256,
+  registrySha256:env.DLKT_INFO_TRANSLATION_REGISTRY_SHA256,limitsSha256:sha(JSON.stringify(limits)),
+ }));
+ return {env,limits};
+}
+async function initialized(){
+ const item=await setup();
+ await initializeEditorialTranslation(item.env,()=>item.storage,()=>NOW);
+ return item;
+}
+
+test('rotation preserves every stored charge, counter, cache record and identity; same run is read-only',async()=>{
+ const item=await initialized(),{env,limits}=rotation(item),store=new EditorialTranslationStore(item.storage,item.config,()=>NOW);
+ await store.claim('b'.repeat(64),89,NOW+120000);
+ const ledger=JSON.parse((await item.storage.read(item.budgetPath)).body),before=item.storage.list();
+ const result=await rotateEditorialTranslation(env,()=>item.storage,()=>NOW);
+ assert.equal(result.status,'editorial-translation-rotated');assert.equal(result.providerCalls,0);
+ const afterBook=JSON.parse((await item.storage.read(item.budgetPath)).body);
+ assert.deepEqual(afterBook,{...ledger,limits});assert.equal(afterBook.charges[0].codepoints,89);
+ assert.equal((await item.storage.read(item.rightsPath)).body,env.DLKT_INFO_TRANSLATION_ROTATION_RIGHTS_JSON);
+ for(const row of before.filter(x=>x.pathname!==item.rightsPath&&x.pathname!==item.budgetPath))assert.deepEqual(await item.storage.read(row.pathname),row);
+ const after=item.storage.list();assert.deepEqual(await rotateEditorialTranslation(env,()=>item.storage,()=>NOW),result);
+ assert.deepEqual(item.storage.list(),after);
+});
+
+test('rotation requires a single explicit production operation and binds previous and next authority before changes',async()=>{
+ const item=await initialized(),prior=item.storage.list();
+ assert.equal(await rotateEditorialTranslation(item.env,()=>assert.fail('disabled rotation accessed storage')),null);
+ for(const patch of [{DLKT_INFO_TRANSLATION_ROTATION_ENABLED:'true'},{VERCEL_ENV:'preview'},
+  {DLKT_INFO_TRANSLATION_BOOTSTRAP_ENABLED:'1'},{DLKT_INFO_TRANSLATION_ENABLED:'1'},{DLKT_INFO_TRANSLATION_STORE_ID:'other_store'},
+  {DLKT_INFO_TRANSLATION_ROTATION_PREVIOUS_LIMITS_SHA256:'e'.repeat(64)},
+  {DLKT_INFO_TRANSLATION_ROTATION_PREVIOUS_REGISTRY_SHA256:'c'.repeat(64)},
+  {DLKT_INFO_TRANSLATION_ROTATION_RIGHTS_JSON:JSON.stringify({...item.rights,revision:1,reviewedAt:new Date(NOW-3000).toISOString()})}]){
+  await assert.rejects(rotateEditorialTranslation(rotation(item,patch).env,()=>item.storage,()=>NOW));
+  assert.deepEqual(item.storage.list(),prior);
+ }
+ const {env}=rotation(item);
+ await assert.rejects(rotateEditorialTranslation({...env,DLKT_INFO_TRANSLATION_ROTATION_CONFIRM:'a'.repeat(64)},()=>assert.fail('invalid digest reached storage'),()=>NOW),
+  {code:'TRANSLATION_BOOTSTRAP_CONFIGURATION_INVALID'});
+ await assert.rejects(rotateEditorialTranslation(env,()=>assert.fail('expired document reached storage'),()=>NOW+600000),
+  {code:'TRANSLATION_BOOTSTRAP_RIGHTS_INVALID'});
+ const missing=await copyWithout(item.storage,[item.budgetPath]);
+ await assert.rejects(rotateEditorialTranslation(env,()=>missing,()=>NOW),{code:'TRANSLATION_BOOTSTRAP_STATE_CONFLICT'});
+ assert.equal(await missing.read(item.budgetPath),null);
+});
+
+test('concurrent spending survives stale budget CAS; different operators cannot take over a pending rotation',async()=>{
+ const item=await initialized(),{env,limits}=rotation(item);
+ const runtime=new EditorialTranslationStore(item.storage,item.config,()=>NOW);
+ let collide=true;
+ const storage={read:path=>item.storage.read(path),create:(path,body)=>item.storage.create(path,body),
+  async compareAndSwap(path,body,etag){
+   if(path===item.budgetPath&&collide){collide=false;await runtime.claim('1'.repeat(64),47,NOW+120000);}
+   return item.storage.compareAndSwap(path,body,etag);
+  }};
+ await assert.rejects(rotateEditorialTranslation(env,()=>storage,()=>NOW));
+ const book=JSON.parse((await item.storage.read(item.budgetPath)).body);
+ assert.equal(book.charges[0].codepoints,47);assert.deepEqual(book.limits,item.config.limits);
+ const competing=rotation(item,{DLKT_INFO_TRANSLATION_ROTATION_OPERATION_ID:'88888888-8888-4888-8888-888888888888'}).env;
+ await assert.rejects(rotateEditorialTranslation(competing,()=>item.storage,()=>NOW),{code:'TRANSLATION_BOOTSTRAP_STATE_CONFLICT'});
+ await rotateEditorialTranslation(env,()=>storage,()=>NOW);
+ assert.deepEqual(JSON.parse((await item.storage.read(item.budgetPath)).body),{...book,limits});
+});
+
+test('ambiguous rights CAS resumes on identical intent, rejects unexpected edits and leaves charged ledger intact',async()=>{
+ const item=await initialized(),{env}=rotation(item);
+ let uncertain=true;
+ const storage={read:path=>item.storage.read(path),create:(path,body)=>item.storage.create(path,body),
+  async compareAndSwap(path,body,etag){const value=await item.storage.compareAndSwap(path,body,etag);
+   if(path===item.rightsPath&&uncertain){uncertain=false;throw Error('ambiguous write');}return value;}};
+ await assert.rejects(rotateEditorialTranslation(env,()=>storage,()=>NOW));
+ const charged=await item.storage.read(item.budgetPath),actual=await item.storage.read(item.rightsPath);
+ await item.storage.compareAndSwap(item.rightsPath,'{}',actual.etag);
+ await assert.rejects(rotateEditorialTranslation(env,()=>storage,()=>NOW),{code:'TRANSLATION_BOOTSTRAP_STATE_CONFLICT'});
+ const changed=await item.storage.read(item.rightsPath);
+ await item.storage.compareAndSwap(item.rightsPath,actual.body,changed.etag);
+ assert.equal((await rotateEditorialTranslation(env,()=>storage,()=>NOW)).providerCalls,0);
+ assert.deepEqual(await item.storage.read(item.budgetPath),charged);
 });

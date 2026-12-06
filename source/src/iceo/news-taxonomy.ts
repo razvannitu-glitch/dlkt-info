@@ -1,3 +1,5 @@
+import {localeFromPreference,resolveLocale} from '../i18n/locale.js';
+import {NEWS_CATEGORY_LABELS} from '../i18n/news-category-labels.js';
 import type {EvidenceCard} from './contracts.js';
 import {analyzeSubjectContext,withoutIncidentalTopicModifiers,resolveSubjectEvidence,type SubjectDecision,type SubjectEvidence} from './news-subject-context.js';
 import {withoutTemporalWeatherPhrases} from './editorial-subject-semantics.js';
@@ -42,8 +44,13 @@ export const NEWS_CATEGORIES:readonly NewsCategoryDefinition[]=Object.freeze(DEF
 const ids:ReadonlySet<string>=new Set(NEWS_CATEGORIES.map(category=>category.id));
 export function isNewsCategoryId(value:unknown):value is NewsCategoryId{return typeof value==='string'&&ids.has(value);}
 export function newsCategoryLabel(id:NewsCategoryId,locale='en'):string{
- const category=NEWS_CATEGORIES.find(item=>item.id===id);
- return category?(locale.toLowerCase().split(/[-_]/u)[0]==='ro'?category.labelRo:category.label):'';
+ const index=NEWS_CATEGORIES.findIndex(item=>item.id===id);
+ const category=NEWS_CATEGORIES[index];
+ if(!category)return '';
+ const language=localeFromPreference(locale)??resolveLocale(locale.replaceAll('_','-'));
+ if(language==='en')return category.label;
+ if(language==='ro')return category.labelRo;
+ return NEWS_CATEGORY_LABELS[language][index]??'';
 }
 export interface NewsClassification {
  readonly category:NewsCategoryId;
