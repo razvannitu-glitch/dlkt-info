@@ -55,7 +55,7 @@ interface RegisteredOriginal {
  readonly provenance:OriginalProvenance;readonly reference:string;readonly fingerprint:string;readonly button:HTMLButtonElement;
 }
 
-export const EDITORIAL_TRANSLATION_AUTO_LIMITS=Object.freeze({concurrent:2,queued:24,nodes:128,attempts:80} as const);
+export const EDITORIAL_TRANSLATION_AUTO_LIMITS=Object.freeze({concurrent:2,queued:24,nodes:128,attempts:80,screeningsPerMinute:120} as const);
 interface AutomaticField {
  readonly element:HTMLElement;readonly field:'title'|'summary';readonly original:string;
  readonly language:string;readonly direction:string;readonly translate:string|null;
@@ -80,8 +80,12 @@ function createAutomaticReader(
 ):AutomaticReader {
  const document=host.ownerDocument,win=document.defaultView;
  if(options.automatic!==true||!win||typeof win.IntersectionObserver!=='function')return {afterRender(){},refresh(){},invalidate(){},dispose(){}};
+ const observedNodes=new Set<HTMLElement>(),preflightDenied=new WeakMap<HTMLElement,string>();
+ const clock=options.now??Date.now;
+ const schedule=options.schedule??((callback:()=>void,delay:number)=>{const timer=setTimeout(callback,delay);return ()=>clearTimeout(timer);});
  const nodes=new Map<HTMLElement,AutomaticOriginal>(),jobs=new Map<string,AutomaticJob>(),queue:AutomaticJob[]=[];
- let active=0,attempts=0,generation=0,disposed=false;
+ let active=0,attempts=0,screenings=0,screenMinute=-1,generation=0,disposed=false;
+ let cancelScreenWake:(()=>void)|null=null;
  let mutations:MutationObserver|null=null;
  const connected=(node:HTMLElement):boolean=>node.isConnected&&host.contains(node);
  const valid=(entry:AutomaticOriginal):boolean=>connected(entry.node)&&originals.get(entry.node)?.fingerprint===entry.fingerprint;
@@ -126,8 +130,9 @@ function createAutomaticReader(
   }
  };
  const update=(job:AutomaticJob):void=>{for(const node of job.nodes){const entry=nodes.get(node);if(entry?.job===job.key)show(entry,job.state);}};
- const remove=(entry:AutomaticOriginal):void=>{
-  restore(entry);entry.status.remove();entry.attribution.remove();observer.unobserve(entry.node);
+ const remove=(entry:AutomaticOriginal,keepObserved=false):void=>{
+  restore(entry);entry.status.remove();entry.attribution.remove();
+  if(!keepObserved){observer.unobserve(entry.node);observedNodes.delete(entry.node);}
   delete entry.node.dataset.editorialReadingStatus;nodes.delete(entry.node);
   if(entry.job!==null){
    const job=jobs.get(entry.job);job?.nodes.delete(entry.node);
@@ -135,17 +140,29 @@ function createAutomaticReader(
     // A detached original consumes its attempt; uncertainty never starts an automatic retry.
     job.unsubscribe?.();job.unsubscribe=null;job.controller?.dispose();job.controller=null;job.settled=true;
     job.state=Object.freeze({status:'unavailable',query:job.context.query,reply:null});
-    if(!job.started)jobs.delete(job.key);
+    if(!job.started||preflightDenied.get(entry.node)===job.key)jobs.delete(job.key);
     const queued=queue.indexOf(job);if(queued>=0)queue.splice(queued,1);
    }
   }
  };
  const prune=():void=>{for(const entry of [...nodes.values()])if(!valid(entry))remove(entry);};
+ const canScreen=():boolean=>{
+  const now=clock(),minute=Math.floor(now/60000);
+  if(minute!==screenMinute){screenMinute=minute;screenings=0;}
+  if(screenings<EDITORIAL_TRANSLATION_AUTO_LIMITS.screeningsPerMinute)return true;
+  if(cancelScreenWake===null)cancelScreenWake=schedule(()=>{
+   cancelScreenWake=null;
+   if(disposed||document.visibilityState==='hidden')return;
+   pump();
+   for(const entry of nodes.values())if(entry.visible)enqueue(entry);
+  },Math.max(1,(minute+1)*60000-now));
+  return false;
+ };
  const pump=():void=>{
   if(disposed||document.visibilityState==='hidden')return;prune();
-  while(active<EDITORIAL_TRANSLATION_AUTO_LIMITS.concurrent&&queue.length&&attempts<EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts){
+  while(active<EDITORIAL_TRANSLATION_AUTO_LIMITS.concurrent&&queue.length&&attempts<EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts&&canScreen()){
    const job=queue.shift()!;if(job.started||job.settled||![...job.nodes].some(node=>{const entry=nodes.get(node);return entry?.visible===true&&valid(entry)&&entry.node.getClientRects().length>0;}))continue;
-   job.started=true;attempts++;active++;const token=generation;
+   job.started=true;attempts++;screenings++;active++;const token=generation;
    const controller=createEditorialTranslationController({enabled:true,
     ...(options.fetcher===undefined?{}:{fetcher:options.fetcher}),
     ...(options.now===undefined?{}:{now:options.now}),
@@ -154,6 +171,10 @@ function createAutomaticReader(
    job.unsubscribe=controller.subscribe(state=>{if(!disposed&&token===generation){job.state=state;update(job);}});
    void controller.load().finally(()=>{
     if(disposed||token!==generation)return;
+    // Only the explicitly preflight-only response releases a potential provider attempt.
+    if(job.state?.reply?.status==='unavailable'&&job.state.reply.code==='TRANSLATION_NO_REVIEWED_GRANT'){
+     attempts--;for(const node of job.nodes)preflightDenied.set(node,job.key);
+    }
     job.settled=true;active--;update(job);pump();
    });
   }
@@ -164,9 +185,10 @@ function createAutomaticReader(
   const query=Object.freeze({...record.context.query,targetLanguage:currentLocale()});
   const context=Object.freeze({query,originalFields:record.context.originalFields});
   const key=JSON.stringify([query,record.fingerprint]);
+  if(preflightDenied.get(entry.node)===key)return;
   let job=jobs.get(key);
   if(!job){
-   if(attempts>=EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts||queue.length>=EDITORIAL_TRANSLATION_AUTO_LIMITS.queued)return;
+   if(queue.length>=EDITORIAL_TRANSLATION_AUTO_LIMITS.queued)return;
    job={key,context,nodes:new Set(),controller:null,state:null,unsubscribe:null,started:false,settled:false};
    jobs.set(key,job);queue.push(job);
   }
@@ -174,11 +196,43 @@ function createAutomaticReader(
   if(!job.started&&!job.settled&&!queue.includes(job)&&queue.length<EDITORIAL_TRANSLATION_AUTO_LIMITS.queued)queue.push(job);
   pump();
  };
+ const attachVisible=(node:HTMLElement):AutomaticOriginal|undefined=>{
+  const record=originals.get(node);if(!record)return undefined;
+  const fields:AutomaticField[]=[];
+  for(const element of node.querySelectorAll<HTMLElement>('[data-editorial-original-field]')){
+   const field=element.dataset.editorialOriginalField;
+   if((field!=='title'&&field!=='summary')||element.closest('[data-editorial-reference]')!==node||element.childElementCount!==0)continue;
+   const original=record.context.originalFields[field];
+   if(original===undefined||element.textContent!==original)continue;
+   fields.push({element,field,original,language:element.lang,direction:element.dir,translate:element.getAttribute('translate'),projected:null});
+   if(fields.length===4)break;
+  }
+  if(!fields.some(field=>field.field==='title'))return undefined;
+  if(nodes.size>=EDITORIAL_TRANSLATION_AUTO_LIMITS.nodes){
+   const removable=[...nodes.values()].find(entry=>!entry.visible&&entry.attribution.hidden
+    &&(entry.job===null||jobs.get(entry.job)?.settled===true));
+   if(!removable)return undefined;
+   remove(removable,true);
+  }
+  const status=document.createElement('span'),attribution=document.createElement('span'),provider=document.createElement('a'),
+   badge=document.createElement('img'),notice=document.createElement('a');
+  status.className='privacy-note';status.dataset.editorialReadingStatusText='true';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+  attribution.className='card-source-context';attribution.dataset.editorialReadingAttribution='true';attribution.hidden=true;
+  provider.href='https://translate.google.com/';provider.rel='noopener noreferrer';badge.alt='Google Translate';
+  provider.append(badge);notice.href=branding.noticeUrl;notice.textContent=editorialTranslationMessages(currentLocale()).details;
+  attribution.append(provider,document.createTextNode(' '),notice);node.append(status,attribution);
+  const entry:AutomaticOriginal={node,fingerprint:record.fingerprint,fields:Object.freeze(fields),status,attribution,badge,job:null,visible:false,badgeFailed:false};
+  badge.addEventListener('error',()=>{if(!disposed&&nodes.get(node)===entry){entry.badgeFailed=true;show(entry,null);}},{once:true});
+  nodes.set(node,entry);return entry;
+ };
  const observer=new win.IntersectionObserver(entries=>{
   if(disposed)return;
   for(const observed of entries){
-   const entry=nodes.get(observed.target as HTMLElement);if(!entry||!valid(entry))continue;
-   entry.visible=observed.isIntersecting&&entry.node.getClientRects().length>0&&document.visibilityState!=='hidden';
+   const node=observed.target as HTMLElement;
+   const visible=observed.isIntersecting&&document.visibilityState!=='hidden'&&connected(node)&&node.getClientRects().length>0;
+   const entry=nodes.get(node)??(visible&&observedNodes.has(node)?attachVisible(node):undefined);
+   if(!entry||!valid(entry))continue;
+   entry.visible=visible;
    if(entry.visible)enqueue(entry);
   }
  },{root:null,rootMargin:'0px',threshold:0});
@@ -188,11 +242,9 @@ function createAutomaticReader(
  };
  const visibilityChanged=():void=>{
   if(disposed)return;
-  for(const entry of nodes.values()){
-   entry.visible=false;
-   // Resuming requires fresh intersection evidence; hidden-tab flags cannot dispatch work.
-   if(document.visibilityState!=='hidden'){observer.unobserve(entry.node);observer.observe(entry.node);}
-  }
+  for(const entry of nodes.values())entry.visible=false;
+  // Resuming requires fresh intersection evidence for every mounted receipt.
+  if(document.visibilityState!=='hidden')for(const node of observedNodes){observer.unobserve(node);observer.observe(node);}
  };
  document.addEventListener('dlkt:theme-changed',badgeTheme);
  document.addEventListener('visibilitychange',visibilityChanged);
@@ -200,39 +252,21 @@ function createAutomaticReader(
   refresh(){if(!disposed)prune();},
   afterRender(){
    if(disposed)return;prune();
+   // One browser observer covers every attached receipt. Heavier projection state is created only on intersection.
+   for(const node of observedNodes)if(!connected(node)||!originals.has(node)){
+    observer.unobserve(node);observedNodes.delete(node);
+   }
    for(const node of host.querySelectorAll<HTMLElement>('[data-editorial-reference]')){
-    if(nodes.size>=EDITORIAL_TRANSLATION_AUTO_LIMITS.nodes)break;
-    if(nodes.has(node)||!connected(node))continue;
-    const record=originals.get(node);if(!record)continue;
-    const fields:AutomaticField[]=[];
-    for(const element of node.querySelectorAll<HTMLElement>('[data-editorial-original-field]')){
-     const field=element.dataset.editorialOriginalField;
-     if((field!=='title'&&field!=='summary')||element.closest('[data-editorial-reference]')!==node||element.childElementCount!==0)continue;
-     const original=record.context.originalFields[field];
-     if(original===undefined||element.textContent!==original)continue;
-     fields.push({element,field,original,language:element.lang,direction:element.dir,translate:element.getAttribute('translate'),projected:null});
-     if(fields.length===4)break;
-    }
-    if(!fields.some(field=>field.field==='title'))continue;
-    const status=document.createElement('span'),attribution=document.createElement('span'),provider=document.createElement('a'),
-     badge=document.createElement('img'),notice=document.createElement('a');
-    status.className='privacy-note';status.dataset.editorialReadingStatusText='true';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
-    attribution.className='card-source-context';attribution.dataset.editorialReadingAttribution='true';attribution.hidden=true;
-    provider.href='https://translate.google.com/';provider.rel='noopener noreferrer';badge.alt='Google Translate';
-    provider.append(badge);notice.href=branding.noticeUrl;notice.textContent=editorialTranslationMessages(currentLocale()).details;
-    attribution.append(provider,document.createTextNode(' '),notice);node.append(status,attribution);
-    const entry:AutomaticOriginal={node,fingerprint:record.fingerprint,fields:Object.freeze(fields),status,attribution,badge,job:null,visible:false,badgeFailed:false};
-    badge.addEventListener('error',()=>{if(!disposed&&nodes.get(node)===entry){entry.badgeFailed=true;show(entry,null);}},{once:true});
-    nodes.set(node,entry);observer.observe(node);
+    if(!observedNodes.has(node)&&originals.has(node)){observedNodes.add(node);observer.observe(node);}
    }
    for(const entry of nodes.values())if(entry.job!==null){const job=jobs.get(entry.job);if(job)show(entry,job.state);}
    pump();
   },
   invalidate(){
-   if(disposed)return;generation++;
+   if(disposed)return;generation++;cancelScreenWake?.();cancelScreenWake=null;
    for(const job of jobs.values()){job.unsubscribe?.();job.controller?.dispose();}
    for(const entry of [...nodes.values()])remove(entry);
-   observer.disconnect();jobs.clear();queue.splice(0);active=0;
+   observer.disconnect();observedNodes.clear();jobs.clear();queue.splice(0);active=0;
    // The lifetime attempt allowance never resets when language or geography is toggled.
   },
   dispose(){if(disposed)return;api.invalidate();disposed=true;document.removeEventListener('dlkt:theme-changed',badgeTheme);document.removeEventListener('visibilitychange',visibilityChanged);observer.disconnect();mutations?.disconnect();mutations=null;},

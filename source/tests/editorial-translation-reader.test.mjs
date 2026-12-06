@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createEditorialTranslationReader,editorialTranslationReaderContext,EDITORIAL_TRANSLATION_READER_ENABLED,EDITORIAL_TRANSLATION_AUTO_LIMITS} from '../.build/src/iceo/editorial-translation-reader.js';
-import {parseEditorialTranslationQuery,EDITORIAL_TRANSLATION_PROVIDER,EDITORIAL_TRANSLATION_VERSION} from '../.build/src/iceo/editorial-translation-contracts.js';
+import {parseEditorialTranslationQuery,editorialTranslationFailure,EDITORIAL_TRANSLATION_PROVIDER,EDITORIAL_TRANSLATION_VERSION} from '../.build/src/iceo/editorial-translation-contracts.js';
 import {editorialTranslationMessages} from '../.build/src/i18n/editorial-translation-messages.js';
 import {LOCALES} from '../.build/src/i18n/locale.js';
 import {newsCard} from '../.build/src/local/service.js';
@@ -298,11 +298,77 @@ test('automatic queue has two active requests and at most twenty four waiting jo
 test('automatic reader limits observed projections and lifetime attempts without resetting quota on locale changes',async t=>{
  const h=mounted(t,{automatic:true}),rows=[];
  for(let i=100;i<240;i++){const original=source(i),row=node(h.document,original);h.reader.register(row,original,'100');rows.push(row);}
- h.reader.afterRender();assert.equal(h.document.body.querySelectorAll('[data-editorial-reading-status-text]').length,EDITORIAL_TRANSLATION_AUTO_LIMITS.nodes);
+ h.reader.afterRender();assert.equal(h.document.body.querySelectorAll('[data-editorial-reading-status-text]').length,0);
  for(let pass=0;pass<5;pass++){for(const row of rows)h.intersect(row);await flush();}
  assert.equal(h.calls.length,EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts);
+ assert.ok(h.document.body.querySelectorAll('[data-editorial-reading-status-text]').length<=EDITORIAL_TRANSLATION_AUTO_LIMITS.nodes);
  h.reader.setLocale('it');for(const row of rows)h.intersect(row);await flush();assert.equal(h.calls.length,EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts);
  assert.deepEqual(rows.map(row=>row.querySelector('h3').textContent),rows.map((_row,index)=>source(100+index).card.title));
+});
+
+test('deep pagination observes newly mounted receipts after hundreds of licensed-source preflight denials',async t=>{
+ let now=TIME;
+ const eligible=source(799),calls=[];
+ const h=mounted(t,{automatic:true,now:()=>now,fetcher:async url=>{
+  const query=parseEditorialTranslationQuery(url);calls.push(query.id);
+  if(query.id!==eligible.card.id)return new Response(JSON.stringify(editorialTranslationFailure('TRANSLATION_NO_REVIEWED_GRANT')),{status:403,headers:{'content-type':'application/json'}});
+  const reply=await response(query).json();reply.expiresAt=new Date(now+60000).toISOString();
+  return new Response(JSON.stringify(reply),{status:200,headers:{'content-type':'application/json'}});
+ }});
+ const rows=[];
+ for(let page=0;page<4;page++){
+  const start=rows.length;
+  for(let i=0;i<76;i++){
+   const original=source(400+start+i),row=node(h.document,original);
+   h.reader.register(row,original,'100');rows.push(row);
+  }
+  h.reader.afterRender();
+  assert.equal(calls.length,start,'mounting another page dispatches nothing offscreen');
+  for(const row of rows.slice(start)){
+   h.intersect(row);await flush();h.intersect(row,false);
+  }
+  now+=60000;
+ }
+ assert.equal(calls.length,304);assert.equal(new Set(calls).size,304);
+ const target=node(h.document,eligible);h.reader.register(target,eligible,'100');h.reader.afterRender();
+ h.intersect(target);await flush();
+ assert.equal(target.querySelector('h3').textContent,'Controlled translated wording '+eligible.card.id);
+ assert.equal(target.querySelector('h3').lang,'ro-x-mtfrom-en');
+ const incoming=h.document.createElement('article');h.reader.register(incoming,eligible,'100');h.reader.retain(target,incoming);
+ h.reader.afterRender();h.intersect(rows[0]);h.intersect(target);await flush();
+ assert.equal(calls.length,305,'an already screened receipt and a retained translated card stay deduplicated');
+ assert.equal(target.querySelector('h3').lang,'ro-x-mtfrom-en');
+ assert.ok(h.document.body.querySelectorAll('[data-editorial-reading-status-text]').length<=EDITORIAL_TRANSLATION_AUTO_LIMITS.nodes);
+});
+
+test('ambiguous rights failure keeps its possible provider charge on every distinct receipt',async t=>{
+ let count=0;
+ const h=mounted(t,{automatic:true,fetcher:async()=>{
+  count++;return new Response(JSON.stringify(editorialTranslationFailure('TRANSLATION_RIGHTS_UNAVAILABLE')),{status:503,headers:{'content-type':'application/json'}});
+ }});
+ for(let i=0;i<EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts+5;i++){
+  const original=source(1000+i),row=node(h.document,original);h.reader.register(row,original,'102');h.reader.afterRender();
+  h.intersect(row);await flush();h.intersect(row,false);
+ }
+ assert.equal(count,EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts);
+});
+
+test('preflight pacing resumes a visible eligible card automatically after the minute changes',async t=>{
+ let now=Math.floor(TIME/60000)*60000,calls=0;const allowed=source(999);
+ const h=mounted(t,{automatic:true,now:()=>now,fetcher:async url=>{
+  calls++;const query=parseEditorialTranslationQuery(url);
+  if(query.id!==allowed.card.id)return new Response(JSON.stringify(editorialTranslationFailure('TRANSLATION_NO_REVIEWED_GRANT')),{status:403,headers:{'content-type':'application/json'}});
+  const reply=await response(query).json();reply.expiresAt=new Date(now+60000).toISOString();return new Response(JSON.stringify(reply),{status:200,headers:{'content-type':'application/json'}});
+ }});
+ for(let i=0;i<EDITORIAL_TRANSLATION_AUTO_LIMITS.screeningsPerMinute;i++){
+  const original=source(800+i),row=node(h.document,original);h.reader.register(row,original,'101');h.reader.afterRender();
+  h.intersect(row);await flush();h.intersect(row,false);
+ }
+ const row=node(h.document,allowed);h.reader.register(row,allowed,'101');h.reader.afterRender();h.intersect(row);await flush();
+ assert.equal(calls,EDITORIAL_TRANSLATION_AUTO_LIMITS.screeningsPerMinute);
+ const timer=h.timers.find(item=>!item.cancelled&&item.delay===60000);assert.ok(timer);
+ now+=60000;timer.callback();await flush();
+ assert.equal(row.querySelector('h3').lang,'ro-x-mtfrom-en');assert.equal(calls,EDITORIAL_TRANSLATION_AUTO_LIMITS.screeningsPerMinute+1);
 });
 
 test('locale and geography changes abort automatic requests and ignore delayed prior-language output',async t=>{

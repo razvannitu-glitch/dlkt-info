@@ -64,9 +64,10 @@ function sameContext(before:Context,after:Context):void {
 }
 /** This is only a cheap negative check against the pinned registry. The full
  * source, fields and rights are still revalidated on every successful read. */
-function candidateAuthorities(rights:EditorialTranslationRightsSnapshot,query:EditorialTranslationQuery,now:number):readonly Record<string,unknown>[] {
+function candidateAuthorities(rights:EditorialTranslationRightsSnapshot,query:EditorialTranslationQuery,now:number,preflight=false):readonly Record<string,unknown>[] {
  const kind=query.cityId===null?'global':'local';
  const bound=rights.grants.filter(editorialObject).filter(grant=>grant.cardId===query.id&&grant.kind===kind&&grant.cityId===query.cityId);
+ if(preflight&&bound.length===0)throw new EditorialTranslationError('TRANSLATION_NO_REVIEWED_GRANT');
  if(bound.length>0&&!bound.some(grant=>grant.revision===query.revision))return sourceUnavailable();
  const candidates=bound.filter(grant=>grant.revision===query.revision&&grantListsTarget(grant,query.targetLanguage)
   &&grant.translatorVersion===EDITORIAL_TRANSLATION_TRANSLATOR_VERSION&&grant.transmissionApproved===true&&grant.publicationApproved===true
@@ -150,7 +151,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
    try{
     // Prove provider/storage authority before budget writes; limit admitted reads before corpus RPCs.
     phase='service-registry-read';const rights=await registry.read(clock());active();
-    phase='service-grant-selection';candidateAuthorities(rights,query,clock());
+    phase='service-grant-selection';candidateAuthorities(rights,query,clock(),true);
     phase='service-read-limit';await store.permitRead();active();
     phase='service-source-lookup';const original=await lookup(query);
     phase='service-grant-selection';const initial=context(original,rights,query);active();

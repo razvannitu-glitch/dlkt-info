@@ -65,6 +65,39 @@ test('detection is explicitly requested and each returned field keeps its own la
  assert.deepEqual((await noOp.translate(item.request)).outcomes,{title:'unchanged',summary:'unchanged'});
 });
 
+test('explicit sources preserve approved evidence when Google annotates some or all result rows',async()=>{
+ const item=await fixture({grantPatch:{sourceLanguage:'en-US',fields:['title','summary']},originalPatch:{summary:'An English excerpt.'}});
+ for(const secondAnnotation of [{},{detectedSourceLanguage:'en'}]){
+  const provider=createGoogleEditorialTranslationProvider(KEY,async(_url,options)=>{
+   const body=JSON.parse(options.body);assert.equal(body.source,'en');assert.equal(body.model,'nmt');
+   return json({data:{translations:[{translatedText:'Un titlu tradus',model:'nmt',detectedSourceLanguage:'en'},
+    {translatedText:'Un rezumat tradus',model:'nmt',...secondAnnotation}]}});
+  });
+  const response=await provider.translate(item.request);
+  assert.deepEqual(response.fields,{title:'Un titlu tradus',summary:'Un rezumat tradus'});
+  assert.deepEqual(response.outcomes,{title:'translated',summary:'translated'});
+  assert.equal(Object.hasOwn(response,'sourceLanguages'),false);
+ }
+ const mixed=createGoogleEditorialTranslationProvider(KEY,async()=>json({data:{translations:[
+  {translatedText:'Un titlu tradus',model:'nmt',detectedSourceLanguage:'en'},
+  {translatedText:'Un rezumat tradus',model:'nmt',detectedSourceLanguage:'fr'},
+ ]}}));
+ await assert.rejects(mixed.translate(item.request),{code:'TRANSLATION_PROVIDER_INVALID'});
+});
+
+test('known-source annotations must match the source language and script on every row',async()=>{
+ for(const [sourceLanguage,annotation,accepted] of [
+  ['he','iw',true],['zh-Hant','zh-TW',true],['zh-Hant','zh-CN',false],['ms-Arab','ms',false],
+  ['pt-PT','pt',true],['pt-PT','pt-BR',false],['en','fr',false],['en',null,false],
+  ['en',{},false],['en','',false],['en','unknown',false],['en','en<script>',false],
+ ]){
+  const {request}=await fixture({grantPatch:{sourceLanguage}});
+  const result=createGoogleEditorialTranslationProvider(KEY,async()=>json(translated('Un titlu tradus',{detectedSourceLanguage:annotation}))).translate(request);
+  if(accepted)assert.equal((await result).fields.title,'Un titlu tradus');
+  else await assert.rejects(result,{code:'TRANSLATION_PROVIDER_INVALID'});
+ }
+});
+
 test('format=text is kept literal, bounded and never interpreted as HTML',async()=>{
  const {request}=await fixture(),text="An apostrophe ' & literal &amp; and &#39; with emoji 🌍";
  const provider=createGoogleEditorialTranslationProvider(KEY,async()=>json(translated(text)));
@@ -72,7 +105,7 @@ test('format=text is kept literal, bounded and never interpreted as HTML',async(
  assert.equal(editorialInputCodepoints({...request,input:{...request.input,fields:{title:'A🌍B',summary:'e\u0301'}}}),5);
  for(const value of [
   translated('<script>unsafe</script>'),translated('hidden\u202econtrol'),translated('\ud800'),translated(''),translated('x'.repeat(12001)),
-  translated('Title',{model:'base'}),translated('Title',{detectedSourceLanguage:'en'}),translated('Title',{untrusted:'extra'}),
+  translated('Title',{model:'base'}),translated('Title',{detectedSourceLanguage:'fr'}),translated('Title',{untrusted:'extra'}),
   {data:{translations:[]}},{data:{translations:[null]}},{data:{translations:[{translatedText:'Title'}]}},
   {data:{translations:[{translatedText:'Title',model:'nmt'}]},extra:'private'},
  ]){
