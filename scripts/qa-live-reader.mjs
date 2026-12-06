@@ -116,7 +116,7 @@ function browserProbe() {
     stream:stream.map(node=>({key:node.dataset.newsStreamKey,id:node.dataset.cardId??node.dataset.homeLocalId??node.dataset.localId,domStory:node.dataset.storyKey??node.dataset.newsStreamKey,
       category:node.dataset.newsCategory,title:node.querySelector('h3')?.textContent,
       dates:[...node.querySelectorAll('time')].map(time=>time.dateTime),
-      urls:[...new Set([...node.querySelectorAll('a.source-link[href],a.news-story-source-link[href]')].filter(link=>!link.closest('[data-news-updates]')).map(link=>link.href))]})),
+      urls:[...new Set([...node.querySelectorAll('a.source-link[href],a.news-story-source-link[href]')].filter(link=>!link.closest('[data-news-updates],.local-card details.evidence')).map(link=>link.href))]})),
     editionState:get('discovery-cards')?.dataset.editionState??null,
     busy:get('discovery-cards')?.getAttribute('aria-busy')??null,
     loadingState:get('discovery')?.dataset.loading??null,
