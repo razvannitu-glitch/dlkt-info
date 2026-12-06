@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {NewsContinuation} from '../.build/src/iceo/news-continuation.js';
+import {GeneralKnowledgeReadingOrder} from '../.build/src/iceo/knowledge-stream.js';
 import {NewsContinuation as PublicContinuation} from '../public/news-continuation.js';
 import {NewsPageService,parseNewsPageRequest,NewsPageError} from '../.build/src/iceo/news-page.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
@@ -111,7 +112,7 @@ test('a failed homepage Refresh uses the actual public-more retry and retains th
  assert.deepEqual(state.model.view().items.slice(0,1),prefix);assert.equal(state.requests.at(-1).cache,'no-store');
 });
 
-test('all-category browse clears stale Knowledge selections and renders only the original news objects',()=>{
+test('without a public edition the general feed cannot insert stale editorial selections',()=>{
  const original={key:'article:controlled-original'},visible=[original];
  const environment={categoryBrowsing:false,newsSelection:'browse',newsFilter:'all',newsPeriod:'recent',language:'ro',
   contextualCity:null,contextualCountry:'RO',homeDayWindow:null,now:NOW,currentNewsDayWindow:()=>({date:'2026-11-22'}),
@@ -119,9 +120,10 @@ test('all-category browse clears stale Knowledge selections and renders only the
   inlineKnowledgeContext:'previous-category',inlineKnowledgeSelection:[{card:{id:'stale-inline'}}],inlineKnowledgeSeen:new Set(),
   KNOWLEDGE_CARDS:[{id:'controlled-knowledge',category:'13000000'}],server:{page:null,retainedCount:0,rounds:[],newsExhausted:true},visible,
   selectIndependentKnowledge(){throw Error('All-category reading must not select independent Knowledge');},
-  selectInlineKnowledge(){throw Error('All-category reading must not select inline Knowledge');},
+  selectInlineKnowledge(){throw Error('A missing edition cannot admit an inline selection');},
   appendEligibleKnowledge(){throw Error('All-category reading must not append Knowledge');},
-  inlineReadingOrder:{present(){throw Error('All-category reading must not mix in Knowledge');}}};
+  generalReadingOrder:new GeneralKnowledgeReadingOrder(),
+  inlineReadingOrder:{present(){throw Error('The general feed must not use the named category reading order');}}};
  runInNewContext(section('const independentContext =','for (const entry of readingEntries)')+'\nthis.entries=readingEntries;',environment);
  assert.equal(environment.independentKnowledgeSelection.length,0);assert.equal(environment.inlineKnowledgeSelection.length,0);
  assert.equal(environment.entries.length,1);assert.equal(environment.entries[0].kind,'news');assert.strictEqual(environment.entries[0].item,original);

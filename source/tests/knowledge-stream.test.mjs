@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
 import {validKnowledgeCard} from '../.build/src/iceo/knowledge.js';
-import {INLINE_KNOWLEDGE_INTERVAL,selectInlineKnowledge,selectIndependentKnowledge,appendEligibleKnowledge,interleaveKnowledge,KnowledgeReadingOrder} from '../.build/src/iceo/knowledge-stream.js';
+import {INLINE_KNOWLEDGE_INTERVAL,selectInlineKnowledge,selectIndependentKnowledge,appendEligibleKnowledge,interleaveKnowledge,KnowledgeReadingOrder,orderGeneralKnowledge,interleaveGeneralKnowledge,GeneralKnowledgeReadingOrder} from '../.build/src/iceo/knowledge-stream.js';
 
 const now=Date.parse('2026-11-23T12:00:00.000Z');
 const context={cityId:'683506',countryCode:'RO'};
@@ -148,6 +148,52 @@ test('successive20-news page appends preserve the entire previously displayed pr
  }
  assert.equal(previous.filter(item=>item.kind==='knowledge').length,11);
  assert.equal(new Set(previous.filter(item=>item.kind==='knowledge').map(item=>item.item.card.id)).size,11);
+});
+
+test('the Romanian general feed alternates available formats while preserving geographic ranking within each format',()=>{
+ const dec7=Date.parse('2026-12-07T08:00:00Z');
+ const eligible=selectInlineKnowledge(KNOWLEDGE_CARDS,{...context,timeZone:'Europe/Bucharest'},dec7,'mixed-home');
+ const ordered=orderGeneralKnowledge(eligible),format=item=>item.card.format??'did-you-know';
+ assert.deepEqual(ordered.slice(0,3).map(format),['did-you-know','recipe','useful']);
+ const formats=new Set(eligible.map(format));
+ assert.equal(new Set(ordered.slice(0,formats.size).map(format)).size,formats.size);
+ for(const label of formats){
+  assert.deepEqual(ordered.filter(item=>format(item)===label),eligible.filter(item=>format(item)===label));
+ }
+ assert.equal(ordered.some(item=>item.card.id==='computer-industry-1992-nov-23'),false);
+ assert.equal(ordered[0].scope,'city');
+ assert.equal(ordered[1].card.source.url,'https://foodhero.org/recipes/apple-spice-oatmeal');
+});
+
+test('general feed slots measure seven, nine and eleven more news stories across pages, ending with the distinct available catalogue',()=>{
+ const news=originals(100),selected=selectInlineKnowledge(facts(5),context,now,'gaps');
+ let prefix=[];
+ for(const count of [0,6,7,15,16,20,26,27,34,40,43,100]){
+  const rows=interleaveGeneralKnowledge(news.slice(0,count),selected);
+  assert.deepEqual(rows.slice(0,prefix.length),prefix);
+  assert.deepEqual(rows.filter(row=>row.kind==='knowledge').map(row=>row.afterNews),[7,16,27,34,43].filter(at=>at<=count));
+  assert.deepEqual(rows.filter(row=>row.kind==='news').map(row=>row.item),news.slice(0,count));
+  prefix=rows;
+ }
+ const hidden=interleaveGeneralKnowledge(news,selected,new Set([selected[0].card.id]));
+ assert.deepEqual(hidden.filter(row=>row.kind==='knowledge').map(row=>row.afterNews),[16,27,34,43]);
+ assert.deepEqual(interleaveGeneralKnowledge(news,[]).map(row=>row.item),news);
+ assert.throws(()=>interleaveGeneralKnowledge(news,[selected[0],selected[0]]),/INLINE_KNOWLEDGE_DUPLICATE/);
+ assert.throws(()=>interleaveGeneralKnowledge([news[0],news[0]],selected),/INLINE_NEWS_IDENTITY_INVALID/);
+});
+
+test('newly eligible cards wait for the next unread slot and previously seen originals never fill a new slot',()=>{
+ const news=originals(50),order=new GeneralKnowledgeReadingOrder();
+ const [first,second,third]=selectInlineKnowledge(facts(3),context,now,'delayed');
+ const entries=(count,eligible,seen=new Set(),reading='today')=>
+  order.present(reading,news.slice(0,count),eligible,seen).filter(row=>row.kind==='knowledge').map(row=>[row.afterNews,row.item.card.id]);
+ assert.deepEqual(entries(16,[first]),[[7,first.card.id]]);
+ const seen=new Set([first.card.id,third.card.id]);
+ assert.deepEqual(entries(20,[third,second,first],seen),[[7,first.card.id]]);
+ assert.deepEqual(entries(27,[third,second,first],seen),[[7,first.card.id],[27,second.card.id]]);
+ // Losing eligibility withdraws the former card and preserves its slot.
+ assert.deepEqual(entries(43,[second,third],seen),[[27,second.card.id]]);
+ assert.deepEqual(entries(16,[first,second,third],seen,'another-city'),[[7,second.card.id]]);
 });
 
 test('independent discoveries do not require news, select one per available format and retain provenance',()=>{

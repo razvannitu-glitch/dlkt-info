@@ -144,11 +144,22 @@ export async function verifyCardMotion({openIsolated,origin,fixture,evaluate,loa
     }
     throw Error('DLKT_CARD_MOTION_READER_TIMEOUT_'+JSON.stringify(state));
    }
-   async function selectScience(language='ro'){
+   async function selectScience(language='ro',{observeInitialMotion=false}={}){
     let state=null;
     for(let attempt=0;attempt<80;attempt++){
      state=await read();if(state.count===20&&state.selection==='browse'&&state.filter==='all'&&state.filterApplied&&state.busy==='false'&&state.language===language)break;
      if(attempt===79)throw Error('DLKT_CARD_MOTION_INITIAL_BROWSE_TIMEOUT_'+JSON.stringify(state));await pause(50);
+    }
+    // Opening the filter can replace the first cards. Let their real entry
+    // effects finish in the original capture before simulating that second action.
+    if(observeInitialMotion){
+     for(let attempt=0;attempt<60;attempt++){
+      const capture=await evaluate(call,'window.__dlktCardMotionQA.snapshot()');
+      assert.equal(capture.expired,false,'initial motion must stay inside the original capture deadline');
+      if(capture.records.length&&capture.activeEffects===0)break;
+      if(attempt===59)throw Error('DLKT_CARD_MOTION_INITIAL_EFFECTS_DID_NOT_SETTLE');
+      await pause(25);
+     }
     }
     await focusSelector(call,'#home-news-category');
     await evaluate(call,'(()=>{const picker=document.getElementById("home-news-category");picker.value='+JSON.stringify(explicitCategory)+';picker.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
@@ -190,7 +201,7 @@ export async function verifyCardMotion({openIsolated,origin,fixture,evaluate,loa
     await call('Emulation.setTouchEmulationEnabled',{enabled:format.mobile,maxTouchPoints:1});
     await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
     const script=await call('Page.addScriptToEvaluateOnNewDocument',{source:'('+installMotionProbe.toString()+')()'});preload=script.identifier;
-    await call('Page.navigate',{url:origin+'/?lang=ro'});await loaded(call);await selectScience();await waitReader();await pause(320);
+    await call('Page.navigate',{url:origin+'/?lang=ro'});await loaded(call);await selectScience('ro',{observeInitialMotion:true});await waitReader();await pause(320);
     const initial=await finish(),definition=assertFiniteProgress(initial,format);
     assert.equal(initial.activeEffects,0,'finite initial effects finish without a retained animation loop');
     const original=await read();

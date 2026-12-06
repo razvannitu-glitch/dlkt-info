@@ -21,7 +21,7 @@ import { NewsMasonry } from './news-masonry.js';
 import { ReaderCardMotion } from './card-motion.js';
 import { knowledgeCardNode, independentKnowledgeHeading } from './knowledge-browser.js';
 import { KNOWLEDGE_CARDS } from './knowledge-catalog.js';
-import { selectInlineKnowledge, isInlineKnowledgeCurrent, appendEligibleKnowledge, selectIndependentKnowledge, KnowledgeReadingOrder, readKnowledgeSeen, writeKnowledgeSeen } from './knowledge-stream.js';
+import { selectInlineKnowledge, isInlineKnowledgeCurrent, appendEligibleKnowledge, selectIndependentKnowledge, orderGeneralKnowledge, GeneralKnowledgeReadingOrder, KnowledgeReadingOrder, readKnowledgeSeen, writeKnowledgeSeen } from './knowledge-stream.js';
 import { nextKnowledgeBoundary } from './knowledge.js';
 import { observeKnowledgeExposure, KNOWLEDGE_EXPOSURE_LIMIT } from './knowledge-exposure.js';
 import { currentNewsDayWindow, newsPublishedInDay } from './news-day.js';
@@ -107,6 +107,7 @@ const inlineKnowledgeSeen = readKnowledgeSeen();
 let inlineKnowledgeContext = '';
 let inlineKnowledgeSelection = [];
 const inlineReadingOrder = new KnowledgeReadingOrder();
+const generalReadingOrder = new GeneralKnowledgeReadingOrder();
 let independentKnowledgeContext = '';
 let independentKnowledgeSelection = [];
 let stopKnowledgeObserver = () => { };
@@ -1344,7 +1345,7 @@ function renderDiscovery() {
     const discoveryDelay = nextDailyEditionDelay(today, now), returnDelay = checkpoint ? nextReturnDelay(snapshot, selectReturnBrief(checkpoint, null, now, false).topics, now) : null;
     const localBoundaries = [local.expiresAt, reading.expiresAt, homeDayWindow ? Date.parse(homeDayWindow.end) : null, server.page ? Date.parse(server.page.expiresAt) : null].filter((time) => time !== null && time > now);
     const localDelay = localBoundaries.length ? Math.max(25, Math.min(...localBoundaries) - now + 25) : null;
-    const knowledgeBoundary = nextKnowledgeBoundary(KNOWLEDGE_CARDS, now, server.page?.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const knowledgeBoundary = nextKnowledgeBoundary(KNOWLEDGE_CARDS, now, server.page?.day?.timeZone ?? contextualCity?.timezone ?? 'UTC');
     const knowledgeDelay = knowledgeBoundary === null ? null : Math.max(25, knowledgeBoundary - now + 25);
     const delays = [discoveryDelay, returnDelay, localDelay, knowledgeDelay, following.nextDelay(now)].filter((n) => n !== null);
     if (delays.length && document.visibilityState === 'visible')
@@ -1410,9 +1411,8 @@ function renderDiscovery() {
     progress.title = server.page ? tr(newsSourceScope === 'all' ? 'homeArticleCountAll' : 'homeArticleCountEdition', { stories: stream.total, articles: server.page.articleTotal }) : '';
     host.dataset.editionState = editionState;
     host.dataset.dailyCoverage = 'connected-sources';
-    // Explicit category browsing can include independent knowledge without
-    // presenting its review dates as today's publication dates. The all-category
-    // stream continues through news originals only, using the same paginated context.
+    // Named categories keep their independent discovery area. On the general
+    // feed the editorial cards have reserved positions between news stories.
     const independentContext = { cityId: contextualCity?.id ?? null, countryCode: contextualCity?.countryCode ?? contextualCountry, timeZone: contextualCity?.timezone ?? 'UTC' };
     const independentDay = homeDayWindow ?? currentNewsDayWindow(now, independentContext.timeZone, null);
     const independentKey = JSON.stringify([language, independentContext, newsSelection, newsFilter, newsPeriod, independentDay?.date ?? null]);
@@ -1425,8 +1425,9 @@ function renderDiscovery() {
     independentKnowledgeSelection = !categoryBrowsing ? [] : selectIndependentKnowledge(independentCatalog, independentContext, now, 'discovery:' + String(independentDay?.date ?? ''), inlineKnowledgeSeen, independentKnowledgeSelection);
     const independentIds = new Set(independentKnowledgeSelection.map(item => item.card.id));
     const inlinePage = server.page;
-    // An editorial review date is not a publication date. Only explicitly published
-    // knowledge from the selected calendar day may join the Today edition.
+    const knowledgeLocation = { cityId: inlinePage?.cityId ?? null, countryCode: inlinePage?.countryCode ?? null, timeZone: inlinePage?.day?.timeZone ?? contextualCity?.timezone ?? 'UTC' };
+    // Named categories retain their dated edition. General-interest interludes
+    // retain their own review/calendar rules and do not enter news totals.
     const knowledgeDay = inlinePage?.period === 'today' ? inlinePage.day : null;
     const inlineCatalog = !categoryBrowsing ? [] : (inlinePage?.period === 'today'
         ? (knowledgeDay === null ? [] : KNOWLEDGE_CARDS.filter(card => card.publishAt !== undefined && newsPublishedInDay(card.publishAt, knowledgeDay)))
@@ -1434,25 +1435,31 @@ function renderDiscovery() {
     const inlineContext = inlinePage ? JSON.stringify([server.readingId, inlinePage.language, inlinePage.sourceScope ?? 'edition', inlinePage.selection ?? 'browse', inlinePage.cityId, inlinePage.countryCode, inlinePage.filter, inlinePage.period, inlinePage.day?.date ?? null, inlinePage.day?.timeZone ?? null]) : '';
     if (!categoryBrowsing) {
         inlineKnowledgeContext = inlineContext;
-        inlineKnowledgeSelection = [];
+        inlineKnowledgeSelection = inlinePage ? orderGeneralKnowledge(selectInlineKnowledge(KNOWLEDGE_CARDS, knowledgeLocation, now, 'general-home')) : [];
     }
     else if (inlineContext !== inlineKnowledgeContext) {
         inlineKnowledgeContext = inlineContext;
-        inlineKnowledgeSelection = inlinePage ? selectInlineKnowledge(inlineCatalog.filter(card => !inlineKnowledgeSeen.has(card.id)), { cityId: inlinePage.cityId, countryCode: inlinePage.countryCode, timeZone: inlinePage.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, now, inlinePage.epoch + ':' + inlinePage.revision) : [];
+        inlineKnowledgeSelection = inlinePage ? selectInlineKnowledge(inlineCatalog.filter(card => !inlineKnowledgeSeen.has(card.id)), knowledgeLocation, now, inlinePage.epoch + ':' + inlinePage.revision) : [];
     }
     else if (inlinePage) {
-        inlineKnowledgeSelection = appendEligibleKnowledge(inlineKnowledgeSelection, inlineCatalog, { cityId: inlinePage.cityId, countryCode: inlinePage.countryCode, timeZone: inlinePage.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, now, inlinePage.epoch + ':' + inlinePage.revision, inlineKnowledgeSeen);
+        inlineKnowledgeSelection = appendEligibleKnowledge(inlineKnowledgeSelection, inlineCatalog, knowledgeLocation, now, inlinePage.epoch + ':' + inlinePage.revision, inlineKnowledgeSeen);
     }
     if (server.retainedCount > 0)
         host.append(make('p', 'discovery-section-label privacy-note', tr('homeRetainedReading', { count: server.retainedCount })));
     let newsIndex = 0, visibleTailCategory = null;
-    const readingEntries = !categoryBrowsing ? visible.map(item => ({ kind: 'news', item })) : inlineReadingOrder.present(inlineContext, visible, server.rounds, inlineKnowledgeSelection, server.newsExhausted, independentIds);
+    const readingEntries = categoryBrowsing
+        ? inlineReadingOrder.present(inlineContext, visible, server.rounds, inlineKnowledgeSelection, server.newsExhausted, independentIds)
+        : generalReadingOrder.present(inlineContext, visible, inlineKnowledgeSelection, inlineKnowledgeSeen);
     for (const entry of readingEntries) {
         if (entry.kind === 'knowledge') {
-            if (!isInlineKnowledgeCurrent(entry.item, { cityId: inlinePage?.cityId ?? null, countryCode: inlinePage?.countryCode ?? null, timeZone: inlinePage?.day?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, now))
+            if (categoryBrowsing && !isInlineKnowledgeCurrent(entry.item, knowledgeLocation, now))
                 continue;
-            host.append(knowledgeCardNode(entry.item.card, entry.item.scope));
-            visibleTailCategory = entry.item.card.category;
+            const node = knowledgeCardNode(entry.item.card, entry.item.scope);
+            if (categoryBrowsing)
+                visibleTailCategory = entry.item.card.category;
+            else
+                node.dataset.editionPart = 'knowledge';
+            host.append(node);
             continue;
         }
         const item = entry.item, index = newsIndex++, originalItem = pageItemByKey.get(item.key), originalPage = newsContinuation.editionFor(item.key);

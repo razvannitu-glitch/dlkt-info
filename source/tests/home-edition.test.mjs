@@ -145,7 +145,7 @@ test('homepage renders paginated all-category or explicit-category news and keep
   assert.match(t('en','homeRefreshRetained'),/earlier source checks have not been renewed/u);
   const newsLoop=body.indexOf('for(const entry of readingEntries)');
   assert.match(body,/const newsSelection='browse',categoryBrowsing=newsFilter!=='all'/u,'all homepage contexts use the existing paginated reader');
-  assert.match(body,/!categoryBrowsing\?visible\.map\(item=>\(\{kind:'news' as const,item\}\)\):inlineReadingOrder\.present/u,'all-category reading contains only news while explicit category browsing retains mixed reading');
+  assert.match(body,/generalReadingOrder\.present\(inlineContext,visible,inlineKnowledgeSelection,inlineKnowledgeSeen\)/u,'the general feed places eligible interludes among the same paginated news');
   const localLoop=body.indexOf('local.supporting.forEach(');
   assert.ok(newsLoop>=0&&localLoop>newsLoop,'both rendering paths exist and operational records stay separate from server-ordered news');
   assert.match(body,/selectHomeLanguage\(contextualLocal,contextualCity,now,language,homeDayWindow,newsSourceScope\)/u);
