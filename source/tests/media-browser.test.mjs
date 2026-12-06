@@ -152,7 +152,7 @@ test('actual parsed local news cards bind their photo request to the document ha
   assert.deepEqual(parseArticlePhotoReference(image.src),{id:record.id,revision:record.documentHash,cityId:city.id});
   assert.equal(article.querySelector('h3').textContent,title);assert.equal(article.dataset.newsSourceId,sourceId);assert.equal(JSON.stringify(card),before);
   assert.ok(article.querySelectorAll('a').some(link=>link.href===record.url&&link.textContent==='Open source'));
-  assert.ok(article.textContent.includes(record.attribution));if(record.licenseUrl)assert.ok(article.querySelectorAll('a').some(link=>link.href===record.licenseUrl));
+  assert.ok(article.textContent.includes(record.attribution));if(record.licenseUrl)assert.equal(Object.hasOwn(record,'licenseUrl'),false);assert.equal(article.querySelectorAll('a').some(link=>link.href==='https://creativecommons.org/licenses/by/4.0/'),false);
   image.dispatchEvent(new Event('error'));await Promise.resolve();assert.equal(article.querySelector('figure'),null);assert.equal(article.querySelector('h3').textContent,title);
   assert.ok(article.querySelectorAll('a').some(link=>link.href===record.url&&link.textContent==='Open source'));assert.equal(JSON.stringify(card),before);
  }
