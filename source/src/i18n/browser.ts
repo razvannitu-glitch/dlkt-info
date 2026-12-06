@@ -36,8 +36,8 @@ export function countryLabel(code:string,fallback=code):string {
   if(!/^[A-Z]{2}$/u.test(code))return fallback;
   try{return new Intl.DisplayNames([getLocale()],{type:'region',fallback:'none'}).of(code)??fallback;}catch{return fallback;}
 }
-export function languageLabel(code:string):string {
-  try{return new Intl.DisplayNames([getLocale()],{type:'language',fallback:'none'}).of(code)??code;}catch{return code;}
+export function languageLabel(code:string,locale:Locale=getLocale()):string {
+  try{return new Intl.DisplayNames([locale],{type:'language',fallback:'none'}).of(code)??code;}catch{return code;}
 }
 
 /** Appearance stays in its own controller; translation changes only the action label. */

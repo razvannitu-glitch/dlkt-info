@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createEditorialTranslationReader,editorialTranslationReaderContext,EDITORIAL_TRANSLATION_READER_ENABLED,EDITORIAL_TRANSLATION_AUTO_LIMITS} from '../.build/src/iceo/editorial-translation-reader.js';
 import {parseEditorialTranslationQuery,editorialTranslationFailure,EDITORIAL_TRANSLATION_PROVIDER,EDITORIAL_TRANSLATION_VERSION} from '../.build/src/iceo/editorial-translation-contracts.js';
 import {editorialTranslationMessages} from '../.build/src/i18n/editorial-translation-messages.js';
-import {LOCALES} from '../.build/src/i18n/locale.js';
+import {LOCALES,t as translateLabel} from '../.build/src/i18n/locale.js';
 import {newsCard} from '../.build/src/local/service.js';
 import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
 import {NOW,article,local} from './fixtures/news-corpus.mjs';
@@ -256,6 +256,57 @@ test('all supported reading languages project a controlled response onto the sam
   assert.equal(title.lang,code+'-x-mtfrom-'+(code==='en'?'ro':'en'));
   assert.equal(title.dir,direction);
   assert.equal(row.querySelector('a').href,original.card.sourceUrl);
+ }
+});
+
+
+function languageNote(document,row,tag,sourceLanguage='unknown'){
+ const note=document.createElement(tag);note.dataset.originalLanguage=sourceLanguage;note.title='Previous context';note.textContent='Original source label';row.append(note);return note;
+}
+function unlabelledOriginal(){
+ const card=article(37);
+ const url='https://globalvoices.org/2026/11/22/controlled-source-language/';
+ return {kind:'global',card:{...card,sourceUrl:url,identity:url,publisher:'Global Voices',sourceIds:['gv-culture']}};
+}
+
+test('all reading locales show the detected source on the exact receipt and restore labels when the projection ends',async t=>{
+ for(const {code} of LOCALES){
+  const h=mounted(t,{locale:code,automatic:true}),original=unlabelledOriginal(),row=node(h.document,original);
+  const badge=languageNote(h.document,row,'span'),detail=languageNote(h.document,row,'p');
+  const known=languageNote(h.document,row,'p','de'),nested=h.document.createElement('article');
+  nested.dataset.editorialReference='another receipt';row.append(nested);
+  const foreign=languageNote(h.document,nested,'span');
+  h.reader.register(row,original,'31');h.reader.afterRender();h.intersect(row);await flush();
+  const sourceLanguage=code==='en'?'ro':'en';
+  const name=new Intl.DisplayNames([code],{type:'language'}).of(sourceLanguage);
+  const description=translateLabel(code,'sourceLanguage',{language:name});
+  assert.equal(badge.textContent,name);assert.equal(badge.title,description);
+  assert.equal(badge.dataset.originalLanguage,'unknown');assert.equal(badge.dataset.detectedOriginalLanguage,sourceLanguage);
+  assert.equal(detail.textContent,description);assert.equal(known.textContent,'Original source label');assert.equal(foreign.textContent,'Original source label');
+  h.reader.dispose();
+  assert.equal(badge.textContent,'Original source label');assert.equal(badge.title,'Previous context');
+  assert.equal(badge.dataset.detectedOriginalLanguage,undefined);
+ }
+});
+
+test('a translated card without a badge gets scoped source-language attribution; mixed and incomplete evidence never label the whole card',async t=>{
+ for(const summarySource of [null,'missing','en','fr']){
+  const original=unlabelledOriginal();
+  if(summarySource!==null)original.card.summary='A separate original excerpt.';
+  const h=mounted(t,{locale:'it',automatic:true,fetcher:async url=>{
+   const query=parseEditorialTranslationQuery(url),reply=await response(query).json();
+   if(summarySource!==null&&summarySource!=='missing'){
+    reply.fields.summary='Un estratto tradotto.';reply.sourceLanguages.summary=summarySource;reply.outcomes.summary='translated';
+   }
+   return Response.json(reply);
+  }});
+  const row=node(h.document,original);
+  h.reader.register(row,original,'37');h.reader.afterRender();h.intersect(row);await flush();
+  const note=row.querySelector('[data-detected-original-language]');
+  if(summarySource===null||summarySource==='en'){
+   assert.equal(note?.dataset.detectedOriginalLanguage,'en');
+   assert.equal(note?.textContent,translateLabel('it','sourceLanguage',{language:'inglese'}));
+  }else assert.equal(note,null);
  }
 });
 

@@ -426,3 +426,24 @@ test('story update details and original-source credits follow every reader langu
   if(code!=='en')assert.notEqual(license.textContent,'Source license',code);
  }
 });
+
+test('local news updates render only the publisher-supplied summary in every reader language',testContext=>{
+ dom(testContext,()=>{throw Error('Unexpected source request');});
+ const parsed=local(2),originals=parsed.snapshot.articles.map((article,index)=>{
+  const {summary,...noSummary}=article;
+  const news=index===0?noSummary:{...noSummary,summary:'Un detaliu din relatare.'};
+  return {kind:'local',card:newsCard(news,parsed.city)};
+ });
+ const value=fixture(2,{city:parsed.city,language:'ro',sources:originals});
+ assert.equal(originals[0].card.text,'Read the publisher report for the complete details.');
+ for(const {code} of LOCALES){
+  const details=newsReadingUpdatesNode([{item:value.item,edition:value.page,changes:originals,sourceCountIncreased:false}],code,parsed.city);
+  const rows=details.querySelectorAll('li').filter(row=>row.dataset.updateSourceId);
+  assert.equal(rows.length,2,code);
+  assert.equal(rows[0].children.some(node=>node.dataset?.updateSummary==='true'),false,code);
+  assert.equal(rows[0].textContent.includes(originals[0].card.text),false,code);
+  const summary=rows[1].children.find(node=>node.dataset?.updateSummary==='true');
+  assert.equal(summary?.textContent,originals[1].card.news.summary,code);
+  assert.equal(summary.dataset.editorialOriginalField,'summary',code);
+ }
+});
