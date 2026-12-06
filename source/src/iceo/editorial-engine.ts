@@ -1,10 +1,11 @@
-import type {IceoSnapshot,SourceResult} from './contracts.js';
+import type {EvidenceCard,IceoSnapshot,SourceResult} from './contracts.js';
+import {ICEO_SOURCES} from './registry.js';
 import {iceoEngine,reconcile,fitPublicSnapshot} from './engine.js';
 import {discoverNewsWithDiagnostics,mergeNewsCandidates,type NewsCandidate} from './news-discovery.js';
 import type {NewsDiagnostics} from './news-diagnostics.js';
 import {createNewsCandidateStore} from './news-store.js';
 import {newsBackoffFetch} from './news-backoff.js';
-import {buildNewsCorpus,collectCorpusLocalNews,type NewsCorpus,type NewsCorpusLocal,type NewsCorpusEpoch} from './news-corpus.js';
+import {NEWS_CORPUS_MAX_AGE_MS,buildNewsCorpus,collectCorpusLocalNews,type NewsCorpus,type NewsCorpusLocal,type NewsCorpusEpoch} from './news-corpus.js';
 import {createNewsCorpusStore} from './news-corpus-store.js';
 
 export interface EditorialCollection {readonly snapshot:IceoSnapshot;readonly corpus:NewsCorpus;readonly diagnostics:NewsDiagnostics}
@@ -17,6 +18,36 @@ function candidateObservationSignature(candidate:NewsCandidate):string{
 export function finalizeEditorialCollection(full:IceoSnapshot,local:readonly NewsCorpusLocal[],diagnostics:NewsDiagnostics,completed:number):EditorialCollection{
  const snapshot:IceoSnapshot=Object.freeze({...full,generatedAt:new Date(completed).toISOString()});
  return Object.freeze({snapshot:fitPublicSnapshot(snapshot),corpus:buildNewsCorpus(snapshot,local,completed),diagnostics});
+}
+/** A reviewed publisher feed may carry an excerpt, byline and licence absent from discovery.
+ * Keep one complete observation. Mixing origins would invent permissions or refresh old evidence. */
+function reconcileEditorialSources(base:IceoSnapshot,discovered:readonly SourceResult[],now:number):IceoSnapshot{
+ const publishers=new Map(ICEO_SOURCES.filter(source=>source.adapter==='reviewed-feed').map(source=>[source.id,source]));
+ const direct=new Map<string,EvidenceCard>();
+ for(const card of base.cards){
+  if(card.kind!=='publication'||card.dateLabel!=='Published'||card.identity!==card.sourceUrl||!card.sourceIds.length)continue;
+  const original=card.sourceIds.every(id=>{
+   const source=publishers.get(id);
+   return source?.publisher===card.publisher&&source.feed!==undefined&&source.feed.articleOrigins.includes(source.feed.homeOrigin)
+    &&card.sourceUrl.startsWith(source.feed.homeOrigin+'/');
+  });
+  if(original)direct.set(card.identity,card);
+ }
+ const preferred=new Map<string,EvidenceCard>();
+ const current=(card:EvidenceCard):boolean=>card.sourceState==='verified'&&Date.parse(card.observedAt)>now-NEWS_CORPUS_MAX_AGE_MS;
+ const discoveries=discovered.map(result=>({...result,cards:result.cards.map(card=>{
+  const primary=direct.get(card.identity);
+  if(!primary||card.kind!=='publication'||card.dateLabel!=='Published'||card.sourceUrl!==primary.sourceUrl||card.id!==primary.id
+   ||card.publisher!==primary.publisher||card.date!==primary.date||card.title.normalize('NFC')!==primary.title.normalize('NFC')
+   ||card.summary!==undefined||card.byline!==undefined||card.licenseUrl!==undefined)return card;
+  const chosen=current(primary)?primary:current(card)?card:null;
+  if(!chosen)return card;
+  preferred.set(card.identity,chosen);
+  return chosen;
+ })}));
+ const official=base.sources.map(health=>({health,cards:base.cards.filter(card=>card.sourceIds.includes(health.id))
+  .map(card=>preferred.get(card.identity)??card)}));
+ return reconcile([...official,...discoveries]);
 }
 /** Public news discovery and official records share one read-only catalog; no private profile enters it. */
 async function collectEditorialData(
@@ -44,8 +75,7 @@ async function collectEditorialData(
   });
  })();
  const [base,discovered]=await Promise.all([official,news]);signal?.throwIfAborted();
- const records:SourceResult[]=base.sources.map(health=>({health,cards:base.cards.filter(card=>card.sourceIds.includes(health.id))}));
- const combined=reconcile([...records,...discovered.sources]),conflicts=combined.conflictCount+base.conflictCount;
+ const combined=reconcileEditorialSources(base,discovered.sources,clock()),conflicts=combined.conflictCount+base.conflictCount;
  return {full:Object.freeze({...combined,mode:'current-source-records',conflictCount:conflicts,state:conflicts>0&&combined.state==='ready'?'partial':combined.state}),diagnostics:discovered.diagnostics};
 }
 /** Compatibility collector remains bounded; the durable job uses the full collection below. */
