@@ -100,7 +100,7 @@ function readBook(stored:OperationalLedgerRecord,path:string,configuration:Edito
  return {version:stable?PAID_BOOK_VERSION:BOOK_VERSION,...(stable&&integer(value.cutoverAt)?{cutoverAt:value.cutoverAt,coverage,tombstones}:{}),projectId:configuration.projectId,budgetId:configuration.budgetId,updatedAt:Math.max(now,value.updatedAt),
   limits:configuration.limits,counters,charges};
 }
-function readBucket(stored:OperationalLedgerRecord|null,path:string,configuration:EditorialTranslationReadyConfiguration,now:number):Bucket {
+function readBucket(stored:OperationalLedgerRecord|null,path:string,configuration:EditorialTranslationReadyConfiguration,now:number,includeExpired=false):Bucket {
  if(stored===null)return {version:BUCKET_VERSION,projectId:configuration.projectId,budgetId:configuration.budgetId,entries:[]};
  const value=decode(stored,path,MAX_BUCKET_BYTES);
  if(!editorialObject(value)||!editorialExact(value,['version','projectId','budgetId','entries'])||value.version!==BUCKET_VERSION
@@ -119,7 +119,7 @@ function readBucket(stored:OperationalLedgerRecord|null,path:string,configuratio
   }else if(raw.response!==null||raw.responseHash!==null)return fail();
   if(state==='failed'){if(!editorialErrorCode(raw.failure))return fail();}else if(raw.failure!==null)return fail();
   if((state==='dispatched'||state==='complete')&&raw.dispatchBefore===null)return fail();
-  if(raw.expiresAt>now)entries.push({key:raw.key,owner:raw.owner,codepoints:raw.codepoints,createdAt:raw.createdAt,expiresAt:raw.expiresAt,
+  if(includeExpired||raw.expiresAt>now)entries.push({key:raw.key,owner:raw.owner,codepoints:raw.codepoints,createdAt:raw.createdAt,expiresAt:raw.expiresAt,
    dispatchBefore:raw.dispatchBefore===null?null:raw.dispatchBefore,state,failure:editorialErrorCode(raw.failure)?raw.failure:null,
    response:typeof raw.response==='string'?raw.response:null,responseHash:typeof raw.responseHash==='string'?raw.responseHash:null});
  }
@@ -135,6 +135,40 @@ export function editorialTranslationInitialBudget(configuration:EditorialTransla
  if(!Number.isFinite(now)||!Number.isSafeInteger(now))return fail();
  return JSON.stringify({version:BOOK_VERSION,projectId:configuration.projectId,budgetId:configuration.budgetId,updatedAt:now,
   limits:configuration.limits,counters:[],charges:[]});
+}
+/** Build operator evidence directly from authenticated private Blob records.
+ * Use the exact signed v1 bucket bodies even if display freshness changed.
+ * A physically pruned row cannot silently become permission to spend. */
+export async function readEditorialLiveReceipts(storage:OperationalLedgerStorage,configuration:EditorialTranslationReadyConfiguration,
+ stored:OperationalLedgerRecord,now:number):Promise<EditorialCutoverAudit['receipts']>{
+ const root=editorialTranslationBudgetRoot(configuration.projectId),path=root+'/ledger.json';
+ if(readBook(stored,path,configuration,now).version!==BOOK_VERSION)return fail();
+ const raw=decode(stored,path,MAX_BOOK_BYTES);
+ if(!editorialObject(raw)||!Array.isArray(raw.charges))return fail();
+ const month='M:'+new Date(now).toISOString().slice(0,7),buckets=new Map<string,Bucket>(),receipts:{charge:unknown;entry:unknown}[]=[];
+ for(const charge of raw.charges){
+  if(!editorialObject(charge)||!editorialHash(charge.key)||!Array.isArray(charge.buckets))return fail();
+  if(!charge.buckets.includes(month))continue;
+  const shard=(parseInt(charge.key.slice(0,2),16)%BUCKET_COUNT).toString(16).padStart(2,'0');
+  const bucketPath=root+'/bucket-'+shard+'.json';
+  let bucket=buckets.get(bucketPath);
+  if(!bucket){
+   const storedBucket=await storage.read(bucketPath);
+   if(!storedBucket)return fail();
+   bucket=readBucket(storedBucket,bucketPath,configuration,now,true);buckets.set(bucketPath,bucket);
+  }
+  const entry=bucket.entries.find(value=>value.key===charge.key);
+  if(!entry)return fail();
+  receipts.push({charge,entry});
+ }
+ return receipts;
+}
+export function readEditorialArticleFence(stored:OperationalLedgerRecord,configuration:EditorialTranslationReadyConfiguration,now:number):
+ Readonly<{cutoverAt:number;coverage:EditorialCutoverCoverage;retainedIdentities:number}>|null{
+ const book=readBook(stored,editorialTranslationBudgetRoot(configuration.projectId)+'/ledger.json',configuration,now);
+ if(book.version===BOOK_VERSION)return null;
+ if(book.cutoverAt===undefined||!book.coverage||!book.tombstones)return fail();
+ return {cutoverAt:book.cutoverAt,coverage:book.coverage,retainedIdentities:Object.keys(book.tombstones).length};
 }
 /** Operator-only one-way transition. Preserve every existing row and counter,
  * including expired historical rows. An outdated writer's exact v1 parser

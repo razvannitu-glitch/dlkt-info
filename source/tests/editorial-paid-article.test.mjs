@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,sign} from 'node:crypto';
+import {activateEditorialArticleDedupeFromLive,editorialLiveCutoverConfirmation} from '../.build/src/iceo/editorial-translation-cutover-operator.js';
 import {editorialCutoverStatement} from '../.build/src/iceo/editorial-translation-cutover.js';
 import {enableEditorialArticleDedupe,EditorialTranslationStore} from '../.build/src/iceo/editorial-translation-store.js';
 import {createEditorialTranslationService} from '../.build/src/iceo/editorial-translation-service.js';
@@ -138,4 +139,26 @@ test('the private budget supports all 4,320 one-per-minute slots for a three-day
  const owned=await store.claim(key,6,NOW+60000,scope);assert.equal(owned.state,'owned');
  assert.equal(Object.keys((await item.budget()).tombstones).length,4320);
  assert.ok(item.storage.list().some(record=>record.pathname.endsWith('/paid/'+key+'.json')));
+});
+
+test('live-only operator reads private original receipts, checks the whole census, and is idempotent without signing setup',async()=>{
+ const item=await longRights(),provider=supplier();await reader(item,provider).read(item.query);
+ const cutover=NOW+360000,env={...item.env,DLKT_INFO_TRANSLATION_DEDUPE_ENABLED:'1',DLKT_INFO_TRANSLATION_DEDUPE_CUTOVER_MS:String(cutover),
+  DLKT_INFO_TRANSLATION_DEDUPE_CONFIRM:editorialLiveCutoverConfirmation(item.config,cutover)};
+ const deps={storage:item.storage,corpus:item.corpus,now:item.clock};
+ assert.equal(await activateEditorialArticleDedupeFromLive({},{}),null);
+ await assert.rejects(activateEditorialArticleDedupeFromLive({...env,DLKT_INFO_TRANSLATION_DEDUPE_CONFIRM:'wrong'},deps));
+ const first=await activateEditorialArticleDedupeFromLive(env,deps);assert.equal(first.retainedIdentities,1);
+ const snapshot=JSON.stringify(item.storage.list());const second=await activateEditorialArticleDedupeFromLive(env,deps);
+ assert.deepEqual(first,second);assert.equal(JSON.stringify(item.storage.list()),snapshot);
+ assert.equal(provider.calls,1);
+});
+test('live-only operator cannot infer an empty census from physically missing prior debit rows',async()=>{
+ const item=await longRights();await reader(item,supplier()).read(item.query);
+ const raw=await item.storage.read(item.budgetPath),book=JSON.parse(raw.body);
+ book.charges=[];const missing=JSON.stringify(book);await item.storage.compareAndSwap(item.budgetPath,missing,raw.etag);
+ const cutover=NOW+360000,env={...item.env,DLKT_INFO_TRANSLATION_DEDUPE_ENABLED:'1',DLKT_INFO_TRANSLATION_DEDUPE_CUTOVER_MS:String(cutover),
+ DLKT_INFO_TRANSLATION_DEDUPE_CONFIRM:editorialLiveCutoverConfirmation(item.config,cutover)};
+ await assert.rejects(activateEditorialArticleDedupeFromLive(env,{storage:item.storage,corpus:item.corpus,now:item.clock}),{code:'TRANSLATION_STORAGE_UNAVAILABLE'});
+ assert.equal((await item.storage.read(item.budgetPath)).body,missing);
 });
