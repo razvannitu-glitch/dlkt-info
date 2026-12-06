@@ -47,11 +47,16 @@ const createConflict = (error: unknown): never => {
   throw error;
 };
 
+interface BlobLedgerClient {
+  readonly get: typeof blobGet;
+  readonly put: typeof blobPut;
+}
+
 export class VercelBlobOperationalLedgerStorage implements OperationalLedgerStorage {
   readonly #auth: OperationalLedgerAuth;
-  readonly #client: {readonly get: typeof blobGet; readonly put: typeof blobPut};
+  readonly #client: BlobLedgerClient;
 
-  constructor(auth: OperationalLedgerAuth, client = {get: blobGet, put: blobPut}) {
+  constructor(auth: OperationalLedgerAuth, client: BlobLedgerClient = {get: blobGet, put: blobPut}) {
     this.#auth = auth;
     this.#client = client;
   }

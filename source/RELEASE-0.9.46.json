@@ -732,7 +732,7 @@
     "src/operational-ledger/index.ts": "9a4902b0e7c3b31b583e2de3279db2ee4c22a612f6117afd35aa8ea2b3c6779b",
     "src/operational-ledger/paths.ts": "ed65dbeb5419bff291851317229bfc4bd43bb653221dbc614ecad1f404606bf4",
     "src/operational-ledger/reader.ts": "becb05cd9777f025db59342d1e786508af7479246182705230061225e0aa8d14",
-    "src/operational-ledger/storage.ts": "faca7dc68b2f12e0ddae007437242fac72414d4f7cdcf83c58a527cdb75879e1",
+    "src/operational-ledger/storage.ts": "06ce69054ee341cb2eaf55b65cb87c3b94d357b54ad823ce5ffd4cccee62dac8",
     "src/operational-ledger/worker.ts": "f5a1850e56ad873486554fd056525b98006c6728eea2d41d390a59621e6424ba",
     "src/organizations/browser.ts": "a8f2eb385b372eda907e14a63fa94b69318a2098bd9908dea912e2afdc5a2ec5",
     "src/organizations/setup.ts": "f5268dcc7ac50a4e4b80951f57cc4d6018a3eddc1649895def6ecea440a1e197",
