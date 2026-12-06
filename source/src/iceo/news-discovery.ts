@@ -382,7 +382,12 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
  const publisherKeys=[...byPublisher.keys()].sort(),publisherOffset=slot%Math.max(1,publisherKeys.length);
  const publisherOrder=[...publisherKeys.slice(publisherOffset),...publisherKeys.slice(0,publisherOffset)]
   .sort((a,b)=>(publisherCoverage.get(a)??0)-(publisherCoverage.get(b)??0));
- const publisherLimit=Math.min(limit-(unknown?1:0),Math.max(1,Math.floor(limit*3/4)));
+ // Reserve part of durable discovery for distinct originals that priority, language or
+ // headline coverage can otherwise keep out of every batch. Earlier renewal and
+ // development commitments, and the unknown-subject opportunity, keep their slots.
+ const sweepWidth=revalidateRetained&&ordered.length>limit?Math.ceil(limit/8):0;
+ const sweepSlots=Math.min(sweepWidth,Math.max(0,limit-selected.length-(unknown?1:0)));
+ const publisherLimit=Math.min(limit-sweepSlots-(unknown?1:0),Math.max(1,Math.floor(limit*3/4)));
  const opportunity=(row:NewsCandidate):number=>{
   const language=facts(row).language,subject=facts(row).subject;
   const queue=language!==null&&subject!==undefined?queues.get(language+'|'+subject):undefined;
@@ -406,7 +411,7 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
  // occupy the leading request slots with urgent headlines. Reserve the bounded
  // unknown-subject opportunity when the batch has room for it.
  for(const language of languageOrder){
-  if(selected.length>=limit-(unknown?1:0))break;
+  if(selected.length>=limit-sweepSlots-(unknown?1:0))break;
   if(selected.some(row=>facts(row).language===language))continue;
   const rows=byLanguage.get(language)!;
   const row=nextGap(language,NEWS_CATEGORY_ACQUISITION_POLICY.minimum)
@@ -415,6 +420,17 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
   if(row)take(row);
  }
  if(unknown)take(unknown);
+ if(sweepSlots>0){
+  // Keep the URL ordering independent of mutable index timestamps, previously
+  // selected rows, or display groupings. A stable eligible pool is traversed in
+  // consecutive slices. An already fresh/selected URL costs no extra request.
+  const byUrl=[...ordered].sort((a,b)=>a.sourceUrl<b.sourceUrl?-1:a.sourceUrl>b.sourceUrl?1:0);
+  const offset=(slot*sweepWidth)%byUrl.length;
+  for(let i=0;i<sweepSlots;i++){
+   const row=byUrl[(offset+i)%byUrl.length]!;
+   if(!unchanged(row))take(row);
+  }
+ }
  // Keep up to four additional strong developments inside the same finite budget.
  let prioritySelections=0;
  for(const row of ordered){

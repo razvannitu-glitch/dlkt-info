@@ -536,3 +536,27 @@ test('each publisher choice uses the category attempts already allocated in this
  assert.deepEqual(selected.map(row=>row.sourceUrl),[et.sourceUrl,vh.sourceUrl,eh.sourceUrl,vt.sourceUrl],
   'the second publisher fills health after the first technology attempt, before the next category gap is chosen');
 });
+
+test('a saturated durable backlog gives every distinct eligible URL a discovery turn',()=>{
+ const offers=(prefix,n,title,section)=>Array.from({length:n},(_,i)=>({
+  sourceUrl:'https://www.theguardian.com/'+section+'/'+prefix+'-'+i,title:title(i),publisher:'The Guardian',
+  indexedAt:new Date(now).toISOString(),category:section==='technology'?'technology':'health',
+ }));
+ // Syndicated headlines are intentionally the same. Each distinct original URL still needs a chance to be verified.
+ const title='Software updates for all supported devices';
+ const checkedUrl='https://www.theguardian.com/technology/already-verified';
+ const checked=card(999,{identity:checkedUrl,sourceUrl:checkedUrl,title,publisher:'The Guardian'});
+ for(const [limit,sameTitleCount,distinctCount,rounds] of [[2,8,16,24],[8,8,16,24],[60,32,96,16]]){
+  const identical=offers('software',sameTitleCount,()=>title,'technology');
+  const distinct=offers('care',distinctCount,i=>'Hospital care standards in district '+i,'health');
+  const rows=[...identical,...distinct],seen=new Set();
+  for(let round=0;round<rounds;round++){
+   const order=round%2?rows:[...rows].reverse();
+   const selected=newsAcquisitionOrder(order,limit,now+round*NEWS_ACQUISITION_ROTATION_MS,new Set(),[checked],undefined,true);
+   assert.equal(selected.length,limit);
+   assert.equal(new Set(selected.map(row=>row.sourceUrl)).size,limit);
+   for(const row of selected)seen.add(row.sourceUrl);
+  }
+  assert.deepEqual(seen,new Set(rows.map(row=>row.sourceUrl)),'every URL in a stable crowded queue is offered at budget '+limit);
+ }
+});
