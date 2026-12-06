@@ -98,12 +98,12 @@ for(const [source,target] of [['browser','connections-browser'],['types','connec
 
 writeFileSync('public/data-guards.js',readFileSync('.build/src/data/guards.js','utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,''));
 
-for(const name of ['catalog','locale','browser','reading-messages','media-messages','editorial-translation-messages','country-hint']){
+for(const name of ['catalog','locale','browser','reading-messages','media-messages','editorial-translation-messages','news-category-labels','country-hint']){
  const compiled=readFileSync(`.build/src/i18n/${name}.js`,'utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'').replaceAll('../iceo/','./').replaceAll("'./reading-messages.js'","'./i18n-reading-messages.js'").replaceAll("'./media-messages.js'","'./i18n-media-messages.js'").replaceAll("'./catalog.js'","'./i18n-catalog.js'").replaceAll("'./locale.js'","'./i18n-locale.js'");
  writeFileSync(`public/i18n-${name}.js`,compiled);
 }
-for(const name of ['iceo','explore-browser','follow-browser','daily-browser','glance-browser','news-page-contracts','knowledge-browser','country-editions','news-story-browser','editorial-translation-contracts','editorial-translation-browser','editorial-translation-reader']){
- const js=readFileSync(`public/${name}.js`,'utf8').replaceAll("'../i18n/browser.js'","'./i18n-browser.js'").replaceAll("'../i18n/locale.js'","'./i18n-locale.js'").replaceAll("'../i18n/editorial-translation-messages.js'","'./i18n-editorial-translation-messages.js'").replaceAll("'../local/news-policy.js'","'./local-news-policy.js'");writeFileSync(`public/${name}.js`,js);
+for(const name of ['iceo','explore-browser','follow-browser','daily-browser','glance-browser','news-page-contracts','knowledge-browser','country-editions','news-taxonomy','news-story-browser','editorial-translation-contracts','editorial-translation-browser','editorial-translation-reader']){
+ const js=readFileSync(`public/${name}.js`,'utf8').replaceAll("'../i18n/browser.js'","'./i18n-browser.js'").replaceAll("'../i18n/locale.js'","'./i18n-locale.js'").replaceAll("'../i18n/editorial-translation-messages.js'","'./i18n-editorial-translation-messages.js'").replaceAll("'../i18n/news-category-labels.js'","'./i18n-news-category-labels.js'").replaceAll("'../local/news-policy.js'","'./local-news-policy.js'");writeFileSync(`public/${name}.js`,js);
 }
 
 // Browser-safe personal preferences, identity receipt and ephemeral reader only.
