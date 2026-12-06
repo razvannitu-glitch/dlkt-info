@@ -409,3 +409,20 @@ test('source continuations retain selected-city preference and normalize omissio
  assert.equal(validNewsStorySourcesPage({...confirmedResponse,cityId:null,countryCode:null},TIME),false);
  assert.equal(validNewsStorySourcesPage({...confirmedResponse,cityConfirmed:'1'},TIME,city),false);
 });
+
+test('story update details and original-source credits follow every reader language',testContext=>{
+ dom(testContext,()=>{throw Error('Unexpected source request');});
+ const value=fixture(2);
+ const original={kind:'global',card:{...value.originals[0].card,licenseUrl:'https://example.org/license'}};
+ original.card.contentHash=hash(cardContent(original.card));
+ const updates=[{item:value.item,edition:value.page,changes:[original],sourceCountIncreased:false}];
+ for(const {code} of LOCALES){
+  const details=newsReadingUpdatesNode(updates,code);
+  assert.ok(details,code);
+  const license=details.querySelectorAll('a').find(link=>link.href===original.card.licenseUrl);
+  assert.equal(license?.textContent,translate(code,'sourceLicenseLabel'),code);
+  assert.ok(details.textContent.includes(translate(code,'storyUpdatesTitle')),code);
+  assert.ok(details.textContent.includes(translate(code,'storyUpdatesNote')),code);
+  if(code!=='en')assert.notEqual(license.textContent,'Source license',code);
+ }
+});
