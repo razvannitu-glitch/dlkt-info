@@ -1302,7 +1302,7 @@ function renderDiscovery() {
     void newsContinuation.start({ language, sourceScope: newsSourceScope, selection: newsSelection, cityId: contextualCity?.id ?? null, cityConfirmed: contextualCity !== null && (contextualLocation === 'selected' || contextualLocation === 'saved'), countryCode: context.countryCode, filter: newsFilter, period: newsPeriod, ...(contextualCity ? { city: contextualCity } : {}) }, restartNewsEdition);
     restartNewsEdition = false;
     applyPublicUpdate = false;
-    const server = newsContinuation.view(), visible = continuationItems(server.items, now);
+    const server = newsContinuation.view(), visible = continuationItems(server.items, now, { language, countryCode: context.countryCode });
     const pageItemByKey = new Map(server.items.map(item => [item.key, item]));
     const stream = { total: server.page?.total ?? 0, counts: server.page?.counts ?? Object.fromEntries(['other', ...NEWS_CATEGORIES.map(category => category.id)].map(id => [id, 0])) };
     const newsUpdates = live.changes.total + reading.pending;
@@ -1471,7 +1471,7 @@ function renderDiscovery() {
             node.dataset.cityId = contextualCity.id;
             node.dataset.liveSignature = JSON.stringify([language, newsSourceScope, item.card]);
             editorialTranslations.register(node, { kind: 'local', card: item.card }, originalPage?.epoch ?? null);
-            const originalLanguage = originalItem ? newsOriginalLanguage(originalItem) : null;
+            const originalLanguage = newsOriginalLanguage({ kind: 'local', card: item.card });
             const title = node.querySelector('h3');
             if (title) {
                 title.lang = originalLanguage ?? '';

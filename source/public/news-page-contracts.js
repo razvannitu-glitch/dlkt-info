@@ -140,6 +140,22 @@ export function newsOriginalLanguage(source) {
     const sourceId = source.card.news?.sourceId;
     return sourceId ? newsFeed(sourceId)?.language ?? null : null;
 }
+/**
+ * Select an already verified source from this story using its reviewed publication edition.
+ * Keep the category and geographic tier of the ranked primary, including the exact city for local reports.
+ */
+export function readingOriginal(primary, related, language, countryCode) {
+    if (newsLanguageMatches(newsOriginalLanguage(primary), language))
+        return primary;
+    const national = primary.kind === 'global' && countryCode !== null && sourceEditionCountryCode(primary.card) === countryCode;
+    return related.find(source => {
+        if (source.kind !== primary.kind || !newsLanguageMatches(newsOriginalLanguage(source), language) || newsCategory(source.card) !== primary.category)
+            return false;
+        return source.kind === 'local'
+            ? primary.kind === 'local' && source.card.news?.cityId === primary.card.news?.cityId
+            : (countryCode !== null && sourceEditionCountryCode(source.card) === countryCode) === national;
+    }) ?? primary;
+}
 function sourceInContext(source, language, cityId, expiresAt, day, sourceScope = 'edition') {
     if (source.kind === 'global')
         return (sourceScope === 'all' || newsLanguageMatches(sourceLanguage(source.card), language))

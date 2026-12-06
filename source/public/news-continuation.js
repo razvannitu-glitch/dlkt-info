@@ -1,4 +1,4 @@
-import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsSelectionIdentity, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
+import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, readingOriginal, newsSelectionIdentity, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
 import { validCity } from './local-contracts.js';
 import { currentNewsDayWindow } from './news-day.js';
 import { readingCard } from './reader.js';
@@ -776,13 +776,18 @@ export async function fetchNewsStorySources(cursor, signal, city, fetcher = fetc
         signal.removeEventListener('abort', abort);
     }
 }
+function readingSource(item, edition) {
+    return edition && item.story ? readingOriginal(item, item.story.related, edition.language, edition.countryCode) : item;
+}
 /** Convert views only; the server already fixed categories and sequence for the entire edition. */
-export function continuationItems(items, now) {
+export function continuationItems(items, now, edition) {
     return items.map(item => {
-        if (item.kind === 'local')
-            return { kind: 'local', card: item.card, key: item.key, category: item.category,
-                url: item.card.sourceUrl, publisher: item.card.publisher, publishedAt: item.card.news.publishedAt, ...(item.story ? { story: item.story } : {}) };
-        const card = item.card, category = editorialCategory(card), related = item.story?.related.flatMap(source => source.kind === 'global' ? [source.card] : []) ?? [];
+        const selected = readingSource(item, edition);
+        if (selected.kind === 'local')
+            return { kind: 'local', card: selected.card, key: item.key, category: item.category,
+                url: selected.card.sourceUrl, publisher: selected.card.publisher, publishedAt: selected.card.news.publishedAt, ...(item.story ? { story: item.story } : {}) };
+        const card = selected.card, category = editorialCategory(card);
+        const related = item.story ? [item, ...item.story.related].flatMap(source => source.kind === 'global' && source.card.id !== card.id ? [source.card] : []) : [];
         return { kind: 'global', key: item.key, category: item.category, url: card.sourceUrl, publisher: card.publisher, publishedAt: card.date, ...(item.story ? { story: item.story } : {}),
             view: { ...readingCard(card, now, related), reason: 'Original report in this checked news edition.', localMatch: false, grouping: item.story?.basis ?? 'single',
                 storyKey: item.story?.key ?? 'article:' + card.identity, ...(category === null ? {} : { category }) } };
