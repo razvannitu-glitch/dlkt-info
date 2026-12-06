@@ -49,7 +49,7 @@ function candidates(originals:readonly NewsStorySource[],rights:EditorialTransla
  for(const original of originals){
   for(const grant of rights.grants){
    if(!editorialObject(grant))continue;
-   for(const locale of LOCALES){
+   for(const {code:locale} of LOCALES){
     if(!grantListsTarget(grant,locale))continue;
     const authority=grantForOriginal(grant,original,locale);
     if(!authority)continue;
