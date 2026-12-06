@@ -14,7 +14,7 @@ import type {NewsStreamFilter} from './news-stream.js';
 import {NEWS_ORDER_VERSION,NEWS_CORPUS_MAX_AGE_MS,type NewsCorpusEpoch} from './news-corpus.js';
 import {createNewsCorpusStore,type NewsCorpusStore} from './news-corpus-store.js';
 import {groupNewsStories,type NewsStoryGroup} from './news-story.js';
-import {NEWS_PAGE_VERSION,NEWS_STORY_SOURCES_VERSION,NEWS_SERVER_PAGE_SIZE,NEWS_SOURCE_PAGE_SIZE,NEWS_STORY_PREVIEW_SIZE,NEWS_MAX_RESPONSE_BYTES,validNewsCityId,validNewsCountryCode,validNewsEpochId,validNewsStreamFilter,validNewsPage,validNewsStorySourcesPage,validNewsSourceScope,validNewsSelection,newsSelectionIdentity,
+import {NEWS_PAGE_VERSION,NEWS_STORY_SOURCES_VERSION,NEWS_SERVER_PAGE_SIZE,NEWS_SOURCE_PAGE_SIZE,NEWS_STORY_PREVIEW_SIZE,NEWS_MAX_RESPONSE_BYTES,validNewsCityId,validNewsCountryCode,validNewsEpochId,validNewsStreamFilter,validNewsPage,validNewsStorySourcesPage,validNewsSourceScope,validNewsSelection,newsSelectionIdentity,readingOriginal,
  type NewsSourceScope,type NewsPage,type NewsPageOriginal,type NewsPageItem,type NewsStorySource,type NewsStorySourcesPage,type NewsCountryCoverage,type NewsPageErrorCode} from './news-page-contracts.js';
 import type {PersistenceFetch} from '../persistence/contracts.js';
 import {newsDayWindow,newsPublishedInDay,validNewsDayWindow,validNewsPeriod,type NewsPeriod,type NewsDayWindow} from './news-day.js';
@@ -23,8 +23,8 @@ export interface NewsPageRequest {readonly language:Locale;readonly cityId:strin
 export interface NewsPageReader {read(query:NewsPageRequest):Promise<NewsPage>;readSources(cursor:string):Promise<NewsStorySourcesPage>}
 export class NewsPageError extends Error {constructor(readonly code:NewsPageErrorCode){super(code);this.name='NewsPageError';}}
 const NEWS_CURSOR_VERSION='news-cursor-7' as const;
-// City preference and category projection changes expire offsets without rewriting the stored corpus.
-const NEWS_COUNTRY_ORDER_VERSION='dlkt-nf-v2-finite-selection-20261203-r21' as const;
+// Source cursors include the order of same-story originals shown for the chosen language.
+const NEWS_COUNTRY_ORDER_VERSION='dlkt-nf-v2-finite-selection-20261206-r22' as const;
 const object=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const exact=(value:Record<string,unknown>,keys:readonly string[]):boolean=>Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const TOKEN=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/u;
@@ -164,8 +164,24 @@ export class NewsPageService implements NewsPageReader {
    // One coherent original wins; unrelated maxima are never combined. Keep
    // that original in the preview so the browser can bind its ranking evidence.
    orderEvidence.set(group.storyKey,evidenceFor(best));
-   if(best===group.sources[0]||best===group.sources[1])return group;
-   return Object.freeze({...group,sources:Object.freeze([group.sources[0]!,best,...group.sources.slice(1).filter(source=>source!==best)])});
+   if(group.sources.length<=NEWS_STORY_PREVIEW_SIZE+1&&(best===group.sources[0]||best===group.sources[1]))return group;
+   const primary=group.sources[0]!;
+   const related=group.sources.slice(1);
+   if(best!==primary&&best!==related[0]){
+    related.splice(related.indexOf(best),1);
+    related.unshift(best);
+   }
+   if(related.length>NEWS_STORY_PREVIEW_SIZE){
+    // One real original may be readable but otherwise reachable only through the sources cursor.
+    // Preserve the primary, its ranking evidence and the order of the remaining originals.
+    const preferred=readingOriginal(group.primary,related,query.language,countryCode);
+    const index=related.indexOf(preferred);
+    if(index>=NEWS_STORY_PREVIEW_SIZE){
+     related.splice(index,1);
+     related.splice(best===primary?0:1,0,preferred);
+    }
+   }
+   return Object.freeze({...group,sources:Object.freeze([primary,...related])});
   });
   const priority=(a:NewsStoryGroup,b:NewsStoryGroup):number=>compareNewsOrderPriority(orderEvidence.get(a.storyKey)!,orderEvidence.get(b.storyKey)!);
   const stable=(a:NewsStoryGroup,b:NewsStoryGroup):number=>compareNewsOrderStable(orderEvidence.get(a.storyKey)!,orderEvidence.get(b.storyKey)!)||lexical(a.storyKey,b.storyKey);

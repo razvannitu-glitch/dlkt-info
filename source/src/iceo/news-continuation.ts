@@ -1,11 +1,9 @@
-import {validNewsPage,validNewsStorySourcesPage,validNewsCountryCode,newsOriginalLanguage,newsSelectionIdentity,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
+import {validNewsPage,validNewsStorySourcesPage,validNewsCountryCode,readingOriginal,newsSelectionIdentity,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
 import type {NewsStreamFilter,NewsStreamItem} from './news-stream.js';
 import {validCity,type City} from '../local/contracts.js';
 import {currentNewsDayWindow,type NewsDayWindow,type NewsPeriod} from './news-day.js';
 import {readingCard} from './reader.js';
 import {editorialCategory} from './editorial-categories.js';
-import {newsLanguageMatches,sourceEditionCountryCode} from './news-sources.js';
-import {newsCategory} from './news-taxonomy.js';
 import type {Locale} from '../i18n/locale.js';
 import {compareNewsOrderPriority,compareNewsOrderStable} from './news-order-evidence.js';
 import {selectFiniteNewsEdition} from './news-edition-order.js';
@@ -541,20 +539,8 @@ interface ReadingEdition {
  readonly language:Locale;
  readonly countryCode:string|null;
 }
-/** Prefer an intact report from the selected language edition within an already verified story.
- * Edition language guides selection only. It never authorizes translation of publisher text.
- * Keep the server's subject and geographic tier, and retain its primary for the sources panel.
- */
 function readingSource(item:NewsPageItem,edition:ReadingEdition|undefined):NewsStorySource {
- if(!edition||!item.story||newsLanguageMatches(newsOriginalLanguage(item),edition.language))return item;
- const national=item.kind==='global'&&edition.countryCode!==null&&sourceEditionCountryCode(item.card)===edition.countryCode;
- return item.story.related.find(source=>{
-  if(source.kind!==item.kind||!newsLanguageMatches(newsOriginalLanguage(source),edition.language)
-   ||newsCategory(source.card)!==item.category)return false;
-  return source.kind==='local'
-   ?item.kind==='local'&&source.card.news?.cityId===item.card.news?.cityId
-   :(edition.countryCode!==null&&sourceEditionCountryCode(source.card)===edition.countryCode)===national;
- })??item;
+ return edition&&item.story?readingOriginal(item,item.story.related,edition.language,edition.countryCode):item;
 }
 
 /** Convert views only; the server already fixed categories and sequence for the entire edition. */
