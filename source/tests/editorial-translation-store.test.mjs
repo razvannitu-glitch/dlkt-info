@@ -64,7 +64,7 @@ test('the reader reaches its provider exactly once after an earlier pre-dispatch
   observeFailure:()=>{},provider:{async translate(request){calls++;return providerReply(request);}}});
  await assert.rejects(reader.read(item.query),{code:'TRANSLATION_RATE_LIMITED'});
  assert.equal(calls,0);
- item.advance(120000);
+ item.advance(60000);
  assert.equal((await reader.read(item.query)).status,'translated');
  assert.equal((await reader.read(item.query)).status,'translated');
  assert.equal(calls,1);
