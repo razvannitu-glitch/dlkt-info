@@ -42,9 +42,9 @@ export function countryLabel(code, fallback = code) {
         return fallback;
     }
 }
-export function languageLabel(code) {
+export function languageLabel(code, locale = getLocale()) {
     try {
-        return new Intl.DisplayNames([getLocale()], { type: 'language', fallback: 'none' }).of(code) ?? code;
+        return new Intl.DisplayNames([locale], { type: 'language', fallback: 'none' }).of(code) ?? code;
     }
     catch {
         return code;

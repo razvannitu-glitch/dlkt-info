@@ -157,10 +157,9 @@ export function newsReadingUpdatesNode(updates:readonly NewsReadingUpdate[],lang
   const additions=rows.slice(displayed,displayed+NEWS_SOURCE_PAGE_SIZE).map(({source,edition})=>{
    const row=sourceNode(source,locale,edition.day?.timeZone??city?.timezone??'UTC',edition,presentSource);
    row.dataset.updateSourceId=source.card.id;row.dataset.updateEpoch=edition.epoch;
-   const suppliedSummary=source.kind==='global'?source.card.summary:source.card.news?.summary??source.card.text;
+   const suppliedSummary=source.kind==='global'?source.card.summary:source.card.news?.summary;
    if(suppliedSummary&&suppliedSummary!==source.card.title){const text=document.createElement('p');text.className='news-story-sources-note';text.dataset.updateSummary='true';
-    const exactSummary=source.kind==='global'?source.card.summary:source.card.news?.summary;
-    if(exactSummary!==undefined&&suppliedSummary===exactSummary)text.dataset.editorialOriginalField='summary';text.textContent=suppliedSummary;text.dir='auto';text.lang=newsOriginalLanguage(source)??'';text.setAttribute('translate','no');row.append(text);}
+    text.dataset.editorialOriginalField='summary';text.textContent=suppliedSummary;text.dir='auto';text.lang=newsOriginalLanguage(source)??'';text.setAttribute('translate','no');row.append(text);}
    const byline=source.kind==='global'?source.card.byline:source.card.news?.byline,licenseUrl=source.kind==='global'?source.card.licenseUrl:source.card.news?.licenseUrl;
    if(byline){const credit=document.createElement('p');credit.className='news-story-sources-note';credit.textContent=byline;credit.dir='auto';credit.setAttribute('translate','no');row.append(credit);}
    if(licenseUrl){const license=document.createElement('a');license.className='text-button';license.href=licenseUrl;license.target='_blank';license.rel='noopener noreferrer';license.textContent=t(locale,'sourceLicenseLabel');row.append(license);}

@@ -45,6 +45,13 @@ if (args[0] === '--check') {
         if (receipt !== null) console.log('DLKT_TRANSLATION_INITIALIZATION_VERIFIED', JSON.stringify(receipt));
       }
     }
+    if (args[0] !== '--local' && process.env.DLKT_INFO_TRANSLATION_DEDUPE_ENABLED === '1') {
+      const {activateEditorialArticleDedupeFromLive} = await import(pathToFileURL(join(stage, '.build', 'src', 'iceo', 'editorial-translation-cutover-operator.js')).href);
+      const receipt = await activateEditorialArticleDedupeFromLive({...process.env});
+      if (receipt?.state !== 'verified' || receipt.cutoverAt !== Number(process.env.DLKT_INFO_TRANSLATION_DEDUPE_CUTOVER_MS)
+          || !/^[a-f0-9]{64}$/u.test(receipt.evidenceHash)) throw new Error('TRANSLATION_DEDUPE_READBACK_INVALID');
+      console.log('DLKT_TRANSLATION_DEDUPE_VERIFIED', JSON.stringify(receipt));
+    }
     const {preparePublicRelease} = await import(pathToFileURL(join(stage, 'scripts', 'prepare-public-release.mjs')).href);
     const release = preparePublicRelease(stage, {projectId: PROJECT_ID, build: true});
     const handlers = Object.keys(expectedConfig.functions).map(file => `/${file.replace(/\.ts$/u, '')}`).sort();

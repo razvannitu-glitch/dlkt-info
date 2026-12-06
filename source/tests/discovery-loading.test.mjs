@@ -277,7 +277,8 @@ test('the compiled discovery wiring preserves each localized loading phase and u
  for(const {code} of LOCALES){
   const view=elements(),runtime=controlledClock(),loading=new DiscoveryLoading(()=>{},runtime.clock);
   view.status.classList.add=name=>view.status.classes.add(name);
-  const context={language:code,editionState:'pending',visible:[],remainingCount:0,discoveryLoading:loading,
+  const languageLabel=value=>new Intl.DisplayNames([code],{type:'language',fallback:'none'}).of(value)??value;
+  const context={language:code,languageLabel,editionState:'pending',visible:[],remainingCount:0,discoveryLoading:loading,
    discoveryLoadingElements:view,renderDiscoveryLoading:renderLocalizedDiscoveryLoading,tr:(key,params)=>t(code,key,params),
    section:{dataset:{}},note:view.status,toolbar:{hidden:true},filterTrigger:{hidden:true}};
   const render=runInNewContext('(function(){'+source.slice(start,end)+'})',context);
@@ -292,6 +293,7 @@ test('the compiled discovery wiring preserves each localized loading phase and u
    assert.deepEqual([view.title,view.copy,view.status].map(node=>node.textContent),keys.map(key=>t(code,key)),code+':'+phase);
    assert.equal(view.personalise.textContent,t(code,'navPersonalise'),code);
    assert.equal(view.retry.textContent,t(code,'refresh'),code);
+   assert.equal(view.hint.textContent,t(code,'editionLanguage',{language:languageLabel(code)}),code);
   }
   loading.finish();context.editionState='ready';context.visible=[{}];context.toolbar.hidden=true;context.filterTrigger.hidden=true;render();
   assert.equal(context.section.dataset.loading,'hidden',code+': completed acquisition hides the loader');

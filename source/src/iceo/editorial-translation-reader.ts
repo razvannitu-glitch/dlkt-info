@@ -1,4 +1,5 @@
 import {LOCALES,localeFromPreference,t,type Locale} from '../i18n/locale.js';
+import {languageLabel} from '../i18n/browser.js';
 import {editorialTranslationMessages} from '../i18n/editorial-translation-messages.js';
 import {safeLink} from './card-validation.js';
 import {newsSourceForUrl} from '../local/news-policy.js';
@@ -61,9 +62,13 @@ interface AutomaticField {
  readonly language:string;readonly direction:string;readonly translate:string|null;
  projected:string|null;
 }
+interface ReadingLanguageNote {
+ readonly element:HTMLElement;readonly text:string;readonly title:string;projected:string|null;
+}
 interface AutomaticOriginal {
  readonly node:HTMLElement;readonly fingerprint:string;readonly fields:readonly AutomaticField[];
  readonly status:HTMLElement;readonly attribution:HTMLElement;readonly badge:HTMLImageElement;
+ readonly languageNotes:readonly ReadingLanguageNote[];readonly extraLanguage:HTMLElement|null;
  job:string|null;visible:boolean;badgeFailed:boolean;
 }
 interface AutomaticJob {
@@ -100,6 +105,13 @@ function createAutomaticReader(
    }
    field.projected=null;
   }
+  for(const note of entry.languageNotes){
+   if(note.projected!==null&&note.element.textContent===note.projected&&note.element.closest('[data-editorial-reference]')===entry.node){
+    note.element.textContent=note.text;note.element.title=note.title;delete note.element.dataset.detectedOriginalLanguage;
+   }
+   note.projected=null;
+  }
+  if(entry.extraLanguage){entry.extraLanguage.hidden=true;entry.extraLanguage.textContent='';delete entry.extraLanguage.dataset.detectedOriginalLanguage;}
   entry.attribution.hidden=true;
   const record=originals.get(entry.node);
   if(record?.fingerprint===entry.fingerprint)record.button.textContent=editorialTranslationMessages(currentLocale()).translate;
@@ -113,6 +125,21 @@ function createAutomaticReader(
   const reply=state?.reply;
   if(entry.badgeFailed||state?.status!=='ready'||reply===null||reply===undefined
    ||!('fields' in reply)||reply.query.targetLanguage!==currentLocale())return;
+  const record=originals.get(entry.node);
+  // A title-only detection cannot certify a separately supplied excerpt; conflicting field languages stay unspecified.
+  const source=reply.sourceLanguages.title;
+  if(record&&source&&(!record.provenance.language||record.provenance.language===source)
+   &&(!record.context.originalFields.summary||reply.sourceLanguages.summary===source)
+   &&entry.fields.every(field=>owns(entry,field)&&field.element.textContent===field.original)){
+   const name=languageLabel(source,currentLocale()),description=t(currentLocale(),'sourceLanguage',{language:name});
+   for(const note of entry.languageNotes){
+    if(note.element.dataset.originalLanguage!=='unknown'||note.element.textContent!==note.text
+     ||note.element.closest('[data-editorial-reference]')!==entry.node)continue;
+    note.projected=note.element.tagName==='SPAN'?name:description;
+    note.element.textContent=note.projected;note.element.title=description;note.element.dataset.detectedOriginalLanguage=source;
+   }
+   if(entry.extraLanguage){entry.extraLanguage.textContent=description;entry.extraLanguage.dataset.detectedOriginalLanguage=source;entry.extraLanguage.hidden=false;}
+  }
   if(reply.status==='original'){entry.node.dataset.editorialReadingStatus='original';entry.status.textContent='';return;}
   let projected=false;
   for(const field of entry.fields){
@@ -126,12 +153,12 @@ function createAutomaticReader(
   if(projected||reply.status==='reviewed'){
    entry.status.textContent=reply.status==='reviewed'?messages.reviewed:messages.machine;entry.attribution.hidden=false;
    entry.badge.src=document.documentElement.dataset.readerTheme==='night'?branding.nightBadgeUrl:branding.badgeUrl;
-   const record=originals.get(entry.node);if(record)record.button.textContent=messages.showOriginal;
+   if(record)record.button.textContent=messages.showOriginal;
   }
  };
  const update=(job:AutomaticJob):void=>{for(const node of job.nodes){const entry=nodes.get(node);if(entry?.job===job.key)show(entry,job.state);}};
  const remove=(entry:AutomaticOriginal,keepObserved=false):void=>{
-  restore(entry);entry.status.remove();entry.attribution.remove();
+  restore(entry);entry.status.remove();entry.attribution.remove();entry.extraLanguage?.remove();
   if(!keepObserved){observer.unobserve(entry.node);observedNodes.delete(entry.node);}
   delete entry.node.dataset.editorialReadingStatus;nodes.delete(entry.node);
   if(entry.job!==null){
@@ -221,7 +248,16 @@ function createAutomaticReader(
   provider.href='https://translate.google.com/';provider.rel='noopener noreferrer';badge.alt='Google Translate';
   provider.append(badge);notice.href=branding.noticeUrl;notice.textContent=editorialTranslationMessages(currentLocale()).details;
   attribution.append(provider,document.createTextNode(' '),notice);node.append(status,attribution);
-  const entry:AutomaticOriginal={node,fingerprint:record.fingerprint,fields:Object.freeze(fields),status,attribution,badge,job:null,visible:false,badgeFailed:false};
+  const languageNotes:ReadingLanguageNote[]=[];
+  const labels=[...node.querySelectorAll<HTMLElement>('[data-original-language]')]
+   .filter(element=>element.closest('[data-editorial-reference]')===node);
+  for(const element of labels)if(element.dataset.originalLanguage==='unknown'&&element.childElementCount===0){
+   languageNotes.push({element,text:element.textContent??'',title:element.title,projected:null});
+  }
+  const extraLanguage=labels.length===0&&!record.provenance.language?document.createElement('span'):null;
+  if(extraLanguage){extraLanguage.hidden=true;extraLanguage.className='privacy-note';node.append(extraLanguage);}
+  const entry:AutomaticOriginal={node,fingerprint:record.fingerprint,fields:Object.freeze(fields),status,attribution,badge,
+   languageNotes,extraLanguage,job:null,visible:false,badgeFailed:false};
   badge.addEventListener('error',()=>{if(!disposed&&nodes.get(node)===entry){entry.badgeFailed=true;show(entry,null);}},{once:true});
   nodes.set(node,entry);return entry;
  };

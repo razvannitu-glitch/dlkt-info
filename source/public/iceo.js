@@ -1325,7 +1325,7 @@ function renderDiscovery() {
     note.classList.add('sr-only');
     toolbar.hidden = false;
     filterTrigger.hidden = false;
-    discoveryLoadingElements.hint.textContent = tr('originalContentNote');
+    discoveryLoadingElements.hint.textContent = tr('editionLanguage', { language: languageLabel(language) });
     discoveryLoadingElements.personalise.textContent = tr('navPersonalise');
     discoveryLoadingElements.retry.textContent = tr('refresh');
     const suppressLocalPending = (loadingPhase === 'initial' || loadingPhase === 'slow') && !local.supporting.length;
