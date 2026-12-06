@@ -50,7 +50,7 @@ test('disabled, foreign-origin, body-bearing and arbitrary URL/text requests can
 test('typed failures have fixed safe status and retry metadata; provider details never escape',async()=>{
  const item=await fixture();
  for(const [code,status,retry] of [['TRANSLATION_PENDING',202,'3'],['TRANSLATION_RATE_LIMITED',429,'60'],['TRANSLATION_BUDGET_EXHAUSTED',429,undefined],
-  ['TRANSLATION_SOURCE_UNAVAILABLE',503,undefined],['TRANSLATION_PROVIDER_TIMEOUT',503,undefined]]){
+  ['TRANSLATION_NO_REVIEWED_GRANT',403,undefined],['TRANSLATION_RIGHTS_UNAVAILABLE',503,undefined],['TRANSLATION_SOURCE_UNAVAILABLE',503,undefined],['TRANSLATION_PROVIDER_TIMEOUT',503,undefined]]){
   const response=await run(item,{reader:{async read(){throw new EditorialTranslationError(code);}}});
   assert.equal(response.statusCode,status);assert.equal(response.headers['retry-after'],retry);assert.equal(JSON.parse(response.body).code,code);
  }

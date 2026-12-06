@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EditorialTranslationStore} from '../.build/src/iceo/editorial-translation-store.js';
+import {createEditorialTranslationService} from '../.build/src/iceo/editorial-translation-service.js';
 import {InMemoryOperationalLedgerStorage} from '../.build/src/operational-ledger/storage.js';
-import {NOW,fixture,configuration,environment} from './fixtures/editorial-translation.mjs';
+import {NOW,fixture,configuration,environment,providerReply} from './fixtures/editorial-translation.mjs';
 
 const key=number=>'a'.repeat(60)+number.toString(16).padStart(4,'0');
 const limits={DLKT_INFO_TRANSLATION_DAILY_CODEPOINT_LIMIT:'500',DLKT_INFO_TRANSLATION_MONTHLY_CODEPOINT_LIMIT:'500',
@@ -35,6 +36,51 @@ test('concurrent distinct requests cannot both spend past one remaining provider
  assert.equal(results.filter(value=>value.status==='fulfilled').length,1);
  assert.equal(results.find(value=>value.status==='rejected').reason.code,'TRANSLATION_RATE_LIMITED');
  const book=await item.budget();assert.equal(book.charges.length,1);assert.ok(book.counters.every(value=>value.codepoints===100&&value.providers===1));
+});
+
+test('a precharge applicant can retry the same key after its quota window, including concurrent readers',async()=>{
+ const item=await fixture({envPatch:{...limits,DLKT_INFO_TRANSLATION_MINUTE_PROVIDER_REQUEST_LIMIT:'1'}});
+ const store=new EditorialTranslationStore(item.storage,item.config,item.clock),expires=NOW+300000;
+ await store.claim(key(1),100,expires);
+ await assert.rejects(store.claim(key(2),100,expires),{code:'TRANSLATION_RATE_LIMITED'});
+ const rejected=await item.budget();assert.deepEqual(rejected.charges.map(charge=>charge.key),[key(1)]);
+ await assert.rejects(store.claim(key(2),100,expires),{code:'TRANSLATION_RATE_LIMITED'});
+ item.advance(120000);
+ const retry=await Promise.all([store.claim(key(2),100,expires),store.claim(key(2),100,expires)]);
+ assert.deepEqual(retry.map(claim=>claim.state).sort(),['owned','pending']);
+ const granted=retry.find(claim=>claim.state==='owned');
+ await store.dispatch(granted.reservation);await store.complete(granted.reservation,{once:true});
+ assert.deepEqual(await store.claim(key(2),100,expires),{state:'cached',response:{once:true}});
+ const book=await item.budget();assert.equal(book.charges.filter(charge=>charge.key===key(2)).length,1);
+ assert.equal(book.counters.find(counter=>counter.key.startsWith('M:')).codepoints,200);
+});
+
+test('the reader reaches its provider exactly once after an earlier pre-dispatch throttle',async()=>{
+ const item=await fixture({envPatch:{DLKT_INFO_TRANSLATION_MINUTE_PROVIDER_REQUEST_LIMIT:'1'}});
+ const store=new EditorialTranslationStore(item.storage,item.config,item.clock);
+ await store.claim(key(1),1,NOW+300000);
+ let calls=0;
+ const reader=createEditorialTranslationService(item.env,{corpus:item.corpus,storage:item.storage,now:item.clock,
+  observeFailure:()=>{},provider:{async translate(request){calls++;return providerReply(request);}}});
+ await assert.rejects(reader.read(item.query),{code:'TRANSLATION_RATE_LIMITED'});
+ assert.equal(calls,0);
+ item.advance(120000);
+ assert.equal((await reader.read(item.query)).status,'translated');
+ assert.equal((await reader.read(item.query)).status,'translated');
+ assert.equal(calls,1);
+ assert.equal((await item.budget()).charges.filter(charge=>charge.key===item.request.key).length,1);
+});
+
+test('an existing debit prevents reopening even a legacy quota failure whose bucket lost its dispatch time',async()=>{
+ const item=await fixture(),store=new EditorialTranslationStore(item.storage,item.config,item.clock),expires=NOW+300000;
+ const claim=await store.claim(key(1),100,expires);await store.fail(key(1),claim.reservation.owner,'TRANSLATION_RATE_LIMITED');
+ const record=item.storage.list().find(value=>value.pathname.includes('/bucket-'));
+ const bucket=JSON.parse(record.body);bucket.entries[0].dispatchBefore=null;
+ await item.storage.compareAndSwap(record.pathname,JSON.stringify(bucket),record.etag);
+ const budget=await item.budget();item.advance(120000);
+ await assert.rejects(store.claim(key(1),100,expires),{code:'TRANSLATION_RATE_LIMITED'});
+ assert.deepEqual(await item.budget(),budget);
+ assert.equal(JSON.parse((await item.storage.read(record.pathname)).body).entries[0].owner,claim.reservation.owner);
 });
 
 test('bounded cache preserves active claims and rejects modified response bytes',async()=>{
