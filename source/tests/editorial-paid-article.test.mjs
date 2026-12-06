@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {generateKeyPairSync,sign} from 'node:crypto';
+import {editorialCutoverStatement} from '../.build/src/iceo/editorial-translation-cutover.js';
 import {enableEditorialArticleDedupe,EditorialTranslationStore} from '../.build/src/iceo/editorial-translation-store.js';
 import {createEditorialTranslationService} from '../.build/src/iceo/editorial-translation-service.js';
 import {EditorialTranslationError} from '../.build/src/iceo/editorial-translation-contracts.js';
@@ -24,10 +26,10 @@ test('operator fences the exact live book without resetting charges, counters or
  const raw=await item.storage.read(item.budgetPath),before=JSON.parse(raw.body),cutover=NOW+360000;
  await assert.rejects(enableEditorialArticleDedupe(item.storage,item.config,'0'.repeat(64),cutover,item.clock));
  assert.equal((await item.storage.read(item.budgetPath)).body,raw.body);
- await enableEditorialArticleDedupe(item.storage,item.config,sha(raw.body),cutover,item.clock);
- await enableEditorialArticleDedupe(item.storage,item.config,sha(raw.body),cutover,item.clock);
+ await enableEditorialArticleDedupe(item.storage,item.config,sha(raw.body),cutover,item.clock,'freeze-historic');
+ await enableEditorialArticleDedupe(item.storage,item.config,sha(raw.body),cutover,item.clock,'freeze-historic');
  await assert.rejects(enableEditorialArticleDedupe(item.storage,item.config,sha(raw.body),cutover+1,item.clock));
- const after=await item.budget();assert.deepEqual(after,{...before,version:'dlkt-editorial-budget-2',cutoverAt:cutover});
+ const after=await item.budget();assert.deepEqual(after,{...before,version:'dlkt-editorial-budget-2',cutoverAt:cutover,coverage:null,tombstones:{}});
  assert.deepEqual(await source.read(item.query),old);assert.equal(provider.calls,1);
  item.advance(HOUR+1000);item.setSource(original('global',{observedAt:iso(item.clock()-500)}));
  await assert.rejects(source.read(item.query),{code:'TRANSLATION_PREVIOUS_ATTEMPT'});
@@ -43,8 +45,8 @@ test('reobservation changes the projection proof but reuses the authorized artic
  item.setSource(original('global',{observedAt:iso(item.clock()-500)}));
  const second=await reader(item,provider).read(item.query);
  assert.notEqual(second.key,first.key);assert.deepEqual(second.fields,first.fields);assert.equal(provider.calls,1);
- const book=await item.budget();assert.equal(book.charges.length,1);
- assert.equal(book.charges[0].expiresAt,Date.parse(item.source.card.date)+24*HOUR);
+ const book=await item.budget();assert.equal(Object.keys(book.tombstones).length,1);
+ assert.equal(Object.values(book.tombstones)[0],Date.parse(item.source.card.date)+24*HOUR);
  assert.equal(book.counters.find(entry=>entry.key.startsWith('M:')).providers,1);
  assert.ok(!JSON.stringify(book).includes(first.fields.title));
 });
@@ -54,7 +56,7 @@ test('ambiguous supplier failures and absent results stay terminal after source 
  await assert.rejects(reader(item,provider).read(item.query),{code:'TRANSLATION_PROVIDER_TIMEOUT'});
  item.advance(HOUR+5000);item.setSource(original('global',{observedAt:iso(item.clock()-500)}));
  await assert.rejects(reader(item,provider).read(item.query),{code:'TRANSLATION_PROVIDER_TIMEOUT'});
- assert.equal(provider.calls,1);assert.equal((await item.budget()).charges.length,1);
+ assert.equal(provider.calls,1);assert.equal(Object.keys((await item.budget()).tombstones).length,1);
 });
 test('separate granted fields, targets and provider versions cannot share a paid article; source clocks cannot split one',async()=>{
  for(const kind of ['local','global']){
@@ -68,13 +70,13 @@ test('separate granted fields, targets and provider versions cannot share a paid
 });
 test('the opaque debit outlives a lost or expired output and prevents a subsequent retry',async()=>{
  const item=await longRights();await beforeStory(item);
- const store=new EditorialTranslationStore(item.storage,item.config,item.clock),cutoverAt=await store.permitRead();
+ const store=new EditorialTranslationStore(item.storage,item.config,item.clock),{cutoverAt}=await store.permitRead();
  const paid=paidEditorialArticle(item.source,item.request,[NOW+60000]);assert.ok(paid);
  const scope={cutoverAt,publishedAt:paid.publishedAt,chargeUntil:paid.chargeUntil},first=await store.claim(paid.key,19,paid.outputUntil,scope);
  await store.dispatch(first.reservation);await store.complete(first.reservation,{example:'private response'});
  item.advance(61000);
  await assert.rejects(store.claim(paid.key,19,NOW+120000,scope),{code:'TRANSLATION_PREVIOUS_ATTEMPT'});
- const book=await item.budget();assert.equal(book.charges.length,1);assert.equal(book.charges[0].expiresAt,paid.chargeUntil);
+ const book=await item.budget();assert.equal(book.charges.length,1);assert.equal(book.tombstones[paid.key],paid.chargeUntil);
  assert.equal(item.storage.list().some(record=>record.body.includes('private response')),false);
 });
 test('a missing v1 book cannot establish a migration fence or create fresh spending authority',async()=>{
@@ -82,4 +84,58 @@ test('a missing v1 book cannot establish a migration fence or create fresh spend
  const storage={...item.storage,async read(){return null;},async compareAndSwap(){assert.fail('missing v1 book must never be created');}};
  await assert.rejects(enableEditorialArticleDedupe(storage,item.config,'a'.repeat(64),NOW+360000,item.clock),
   {code:'TRANSLATION_STORAGE_UNAVAILABLE'});
+});
+
+function signedAudit(item,raw,cutover,receipts,keys){
+ const audit={originals:[item.source],receipts};
+ const evidence=editorialCutoverStatement(item.config,sha(raw.body),cutover,audit);
+ return {audit:{...audit,signature:sign(null,Buffer.from(evidence),keys.privateKey).toString('base64')},
+  trustedPublicKey:keys.publicKey.export({format:'pem',type:'spki'}).toString()};
+}
+async function addTarget(item,code){
+ const document={...item.rights,grants:[...item.rights.grants,{...item.approval,targetLanguage:code}]};
+ await item.replaceRights(document);item.rights=document;
+ item.env.DLKT_INFO_TRANSLATION_REGISTRY_SHA256=sha(JSON.stringify(document));
+ item.config=configuration(item.env);
+}
+test('signed whole-month coverage carries the exact paid output across observations and clears previously untouched targets',async()=>{
+ const item=await longRights(),provider=supplier();
+ await addTarget(item,'fr');
+ const ro=await reader(item,provider).read(item.query);
+ const broken={calls:0,async translate(){this.calls++;throw new EditorialTranslationError('TRANSLATION_PROVIDER_TIMEOUT');}};
+ await assert.rejects(reader(item,broken).read({...item.query,targetLanguage:'fr'}),{code:'TRANSLATION_PROVIDER_TIMEOUT'});
+ const entries=item.storage.list().filter(record=>record.pathname.includes('/bucket-')).flatMap(record=>JSON.parse(record.body).entries);
+ const raw=await item.storage.read(item.budgetPath),book=JSON.parse(raw.body),cutover=NOW+360000,keys=generateKeyPairSync('ed25519');
+ const receipts=book.charges.map(charge=>({charge,entry:entries.find(entry=>entry.key===charge.key)}));
+ const activate=review=>enableEditorialArticleDedupe(item.storage,item.config,sha(raw.body),cutover,item.clock,review);
+ await assert.rejects(activate(),{code:'TRANSLATION_STORAGE_UNAVAILABLE'});
+ for(const invalid of [receipts.slice(0,1),[receipts[0],receipts[0]],receipts.map((r,i)=>i?{...r,charge:{...r.charge,codepoints:r.charge.codepoints+1}}:r)]){
+  await assert.rejects(activate(signedAudit(item,raw,cutover,invalid,keys)),{code:'TRANSLATION_STORAGE_UNAVAILABLE'});
+ }
+ const proof=signedAudit(item,raw,cutover,receipts,keys);
+ await assert.rejects(activate({...proof,audit:{...proof.audit,signature:'A'.repeat(86)+'=='}}),{code:'TRANSLATION_STORAGE_UNAVAILABLE'});
+ assert.equal((await item.storage.read(item.budgetPath)).body,raw.body);
+ await activate(proof);await activate(proof);
+ const after=await item.budget();assert.deepEqual(after.counters,book.counters);assert.deepEqual(after.charges,book.charges);
+ assert.equal(Object.keys(after.tombstones).length,2);assert.ok(after.coverage?.evidenceHash);
+ item.advance(HOUR+5000);item.setSource(original('global',{observedAt:iso(item.clock()-500)}));
+ const replay=await reader(item,provider).read(item.query);assert.notEqual(replay.key,ro.key);assert.deepEqual(replay.fields,ro.fields);
+ await assert.rejects(reader(item,broken).read({...item.query,targetLanguage:'fr'}),{code:'TRANSLATION_PREVIOUS_ATTEMPT'});
+ assert.equal(provider.calls,1);assert.equal(broken.calls,1);
+ await addTarget(item,'it');
+ const untouched=await reader(item,provider).read({...item.query,targetLanguage:'it'});
+ assert.equal(untouched.status,'translated');assert.equal(provider.calls,2);
+ assert.equal((await item.budget()).counters.find(entry=>entry.key.startsWith('M:')).providers,3);
+});
+test('the private budget supports all 4,320 one-per-minute slots for a three-day publication window',async()=>{
+ const item=await longRights();await beforeStory(item);
+ const raw=await item.storage.read(item.budgetPath),book=JSON.parse(raw.body);
+ for(let i=0;i<4319;i++)book.tombstones[sha('audited-prior-'+i)]=NOW+3*86400000-i;
+ const body=JSON.stringify(book);assert.ok(Buffer.byteLength(body)<900000);
+ await item.storage.compareAndSwap(item.budgetPath,body,raw.etag);
+ const store=new EditorialTranslationStore(item.storage,item.config,item.clock),{cutoverAt}=await store.permitRead(),key=sha('final-slot');
+ const scope={cutoverAt,publishedAt:NOW-1000,chargeUntil:NOW+3*86400000-1000};
+ const owned=await store.claim(key,6,NOW+60000,scope);assert.equal(owned.state,'owned');
+ assert.equal(Object.keys((await item.budget()).tombstones).length,4320);
+ assert.ok(item.storage.list().some(record=>record.pathname.endsWith('/paid/'+key+'.json')));
 });

@@ -159,7 +159,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
     // Prove provider/storage authority before budget writes; limit admitted reads before corpus RPCs.
     phase='service-registry-read';const rights=await registry.read(clock());active();
     phase='service-grant-selection';candidateAuthorities(rights,query,clock(),true);
-    phase='service-read-limit';const cutoverAt=await store.permitRead();active();
+    phase='service-read-limit';const fence=await store.permitRead();active();
     phase='service-source-lookup';const original=await lookup(query);
     phase='service-grant-selection';const initial=context(original,rights,query);active();
     if(initial.request.input.sourceLanguage!==null&&editorialSameLanguage(initial.request.input.sourceLanguage,query.targetLanguage)){
@@ -168,10 +168,12 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
     }
     phase='service-claim';
     const points=editorialInputCodepoints(initial.request);
+    const cutoverAt=fence?.cutoverAt??null;
     const paid=cutoverAt!==null&&editorialObject(initial.authority)?paidEditorialArticle(original,initial.request,
      [editorialInstant(initial.authority.expiresAt),editorialInstant(rights.expiresAt)]):null;
     if(cutoverAt!==null&&!paid)return sourceUnavailable();
-    const historic=paid!==null&&cutoverAt!==null&&paid.publishedAt<=cutoverAt;
+    const historic=paid!==null&&fence!==null&&paid.publishedAt<=fence.cutoverAt
+     &&(fence.coveredSince===null||paid.publishedAt<=fence.coveredSince);
     const claim=historic?await store.priorReading(initial.request.key,points)
      :paid&&cutoverAt!==null?await store.claim(paid.key,points,paid.outputUntil,{cutoverAt,publishedAt:paid.publishedAt,chargeUntil:paid.chargeUntil})
      :await store.claim(initial.request.key,points,Date.parse(initial.request.expiresAt));
@@ -203,7 +205,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
    }catch(error){
     const code=error instanceof EditorialTranslationError?error.code:'TRANSLATION_STORAGE_UNAVAILABLE';
     report(code);
-    if(reservation)await store.fail(reservation.key,reservation.owner,code).catch(()=>undefined);
+    if(reservation)await store.fail(reservation.key,reservation.owner,code,reservation.paid).catch(()=>undefined);
     throw new EditorialTranslationError(code);
    }
   })();
