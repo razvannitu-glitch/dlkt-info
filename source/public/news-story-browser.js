@@ -241,14 +241,12 @@ export function newsReadingUpdatesNode(updates, language, city, currentSources, 
             const row = sourceNode(source, locale, edition.day?.timeZone ?? city?.timezone ?? 'UTC', edition, presentSource);
             row.dataset.updateSourceId = source.card.id;
             row.dataset.updateEpoch = edition.epoch;
-            const suppliedSummary = source.kind === 'global' ? source.card.summary : source.card.news?.summary ?? source.card.text;
+            const suppliedSummary = source.kind === 'global' ? source.card.summary : source.card.news?.summary;
             if (suppliedSummary && suppliedSummary !== source.card.title) {
                 const text = document.createElement('p');
                 text.className = 'news-story-sources-note';
                 text.dataset.updateSummary = 'true';
-                const exactSummary = source.kind === 'global' ? source.card.summary : source.card.news?.summary;
-                if (exactSummary !== undefined && suppliedSummary === exactSummary)
-                    text.dataset.editorialOriginalField = 'summary';
+                text.dataset.editorialOriginalField = 'summary';
                 text.textContent = suppliedSummary;
                 text.dir = 'auto';
                 text.lang = newsOriginalLanguage(source) ?? '';

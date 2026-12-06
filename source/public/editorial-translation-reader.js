@@ -1,4 +1,5 @@
 import { LOCALES, localeFromPreference, t } from './i18n-locale.js';
+import { languageLabel } from './i18n-browser.js';
 import { editorialTranslationMessages } from './i18n-editorial-translation-messages.js';
 import { safeLink } from './card-validation.js';
 import { newsSourceForUrl } from './local-news-policy.js';
@@ -61,6 +62,19 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             }
             field.projected = null;
         }
+        for (const note of entry.languageNotes) {
+            if (note.projected !== null && note.element.textContent === note.projected && note.element.closest('[data-editorial-reference]') === entry.node) {
+                note.element.textContent = note.text;
+                note.element.title = note.title;
+                delete note.element.dataset.detectedOriginalLanguage;
+            }
+            note.projected = null;
+        }
+        if (entry.extraLanguage) {
+            entry.extraLanguage.hidden = true;
+            entry.extraLanguage.textContent = '';
+            delete entry.extraLanguage.dataset.detectedOriginalLanguage;
+        }
         entry.attribution.hidden = true;
         const record = originals.get(entry.node);
         if (record?.fingerprint === entry.fingerprint)
@@ -78,6 +92,28 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
         if (entry.badgeFailed || state?.status !== 'ready' || reply === null || reply === undefined
             || !('fields' in reply) || reply.query.targetLanguage !== currentLocale())
             return;
+        const record = originals.get(entry.node);
+        // A title-only detection cannot certify a separately supplied excerpt; conflicting field languages stay unspecified.
+        const source = reply.sourceLanguages.title;
+        if (record && source && (!record.provenance.language || record.provenance.language === source)
+            && (!record.context.originalFields.summary || reply.sourceLanguages.summary === source)
+            && entry.fields.every(field => owns(entry, field) && field.element.textContent === field.original)) {
+            const name = languageLabel(source, currentLocale()), description = t(currentLocale(), 'sourceLanguage', { language: name });
+            for (const note of entry.languageNotes) {
+                if (note.element.dataset.originalLanguage !== 'unknown' || note.element.textContent !== note.text
+                    || note.element.closest('[data-editorial-reference]') !== entry.node)
+                    continue;
+                note.projected = note.element.tagName === 'SPAN' ? name : description;
+                note.element.textContent = note.projected;
+                note.element.title = description;
+                note.element.dataset.detectedOriginalLanguage = source;
+            }
+            if (entry.extraLanguage) {
+                entry.extraLanguage.textContent = description;
+                entry.extraLanguage.dataset.detectedOriginalLanguage = source;
+                entry.extraLanguage.hidden = false;
+            }
+        }
         if (reply.status === 'original') {
             entry.node.dataset.editorialReadingStatus = 'original';
             entry.status.textContent = '';
@@ -100,7 +136,6 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             entry.status.textContent = reply.status === 'reviewed' ? messages.reviewed : messages.machine;
             entry.attribution.hidden = false;
             entry.badge.src = document.documentElement.dataset.readerTheme === 'night' ? branding.nightBadgeUrl : branding.badgeUrl;
-            const record = originals.get(entry.node);
             if (record)
                 record.button.textContent = messages.showOriginal;
         }
@@ -114,6 +149,7 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
         restore(entry);
         entry.status.remove();
         entry.attribution.remove();
+        entry.extraLanguage?.remove();
         if (!keepObserved) {
             observer.unobserve(entry.node);
             observedNodes.delete(entry.node);
@@ -268,7 +304,21 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
         notice.textContent = editorialTranslationMessages(currentLocale()).details;
         attribution.append(provider, document.createTextNode(' '), notice);
         node.append(status, attribution);
-        const entry = { node, fingerprint: record.fingerprint, fields: Object.freeze(fields), status, attribution, badge, job: null, visible: false, badgeFailed: false };
+        const languageNotes = [];
+        const labels = [...node.querySelectorAll('[data-original-language]')]
+            .filter(element => element.closest('[data-editorial-reference]') === node);
+        for (const element of labels)
+            if (element.dataset.originalLanguage === 'unknown' && element.childElementCount === 0) {
+                languageNotes.push({ element, text: element.textContent ?? '', title: element.title, projected: null });
+            }
+        const extraLanguage = labels.length === 0 && !record.provenance.language ? document.createElement('span') : null;
+        if (extraLanguage) {
+            extraLanguage.hidden = true;
+            extraLanguage.className = 'privacy-note';
+            node.append(extraLanguage);
+        }
+        const entry = { node, fingerprint: record.fingerprint, fields: Object.freeze(fields), status, attribution, badge,
+            languageNotes, extraLanguage, job: null, visible: false, badgeFailed: false };
         badge.addEventListener('error', () => { if (!disposed && nodes.get(node) === entry) {
             entry.badgeFailed = true;
             show(entry, null);
