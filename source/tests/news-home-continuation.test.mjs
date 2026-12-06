@@ -5,7 +5,9 @@ import {runInNewContext} from 'node:vm';
 import {NewsContinuation} from '../.build/src/iceo/news-continuation.js';
 import {NewsContinuation as PublicContinuation} from '../public/news-continuation.js';
 import {NewsPageService,parseNewsPageRequest,NewsPageError} from '../.build/src/iceo/news-page.js';
-import {NOW,article,epoch,CorpusMemoryStore,CATEGORIES} from './fixtures/news-corpus.mjs';
+import {cardContent} from '../.build/src/iceo/card-validation.js';
+import {sourceEditionCountryCode} from '../.build/src/iceo/news-sources.js';
+import {NOW,article,local,hash,epoch,CorpusMemoryStore,CATEGORIES} from './fixtures/news-corpus.mjs';
 
 const KEY='test-only-home-continuation-writer-123456789012345678901234567890';
 const browser=readFileSync('.build/src/iceo/browser.js','utf8');
@@ -16,17 +18,17 @@ function section(start,end){
 }
 const selection=section('function renderDiscovery()','clearTimeout(discoveryExpiry)').replace(/^function renderDiscovery\(\)\s*\{/u,'');
 const startReading=section('void newsContinuation.start({','const server = newsContinuation.view()');
-function homeStart(model,{filter='all',language='ro',countryCode='RO',restart=false}={}){
+function homeStart(model,{filter='all',language='ro',countryCode='RO',restart=false,selectedCity=null}={}){
  let work;
- const environment={newsFilter:filter,newsSourceScope:'all',language,newsPeriod:'recent',contextualCity:null,
+ const environment={newsFilter:filter,newsSourceScope:'all',language,newsPeriod:'recent',contextualCity:selectedCity,contextualLocation:selectedCity?'selected':'unknown',
   context:{countryCode},restartNewsEdition:restart,applyPublicUpdate:restart,
   newsContinuation:{start(context,renew){work=model.start(context,renew);}}};
  runInNewContext(selection+startReading,environment);
  assert.ok(work);return work;
 }
-function reading(cards,Controller=NewsContinuation){
+function reading(cards,Controller=NewsContinuation,locals=[]){
  let revision=1,fail=false;
- const stored=epoch(cards),store=new CorpusMemoryStore([stored]),requests=[];
+ const stored=epoch(cards,locals),store=new CorpusMemoryStore([stored]),requests=[];
  const service=new NewsPageService(store,KEY,()=>NOW+1000);
  const model=new Controller(async(url,init)=>{
   const query=parseNewsPageRequest(url);requests.push({query,cache:init.cache});
@@ -142,4 +144,42 @@ test('all and category switches rebuild picker labels even when the transport an
  assert.equal(picker.options[1].text,'Science · 9');
  environment.categoryBrowsing=false;environment.newsFilter='all';runInNewContext('{'+block+'}',environment);
  assert.equal(picker.dataset.countsKey,plainKey);assert.equal(picker.options[1].text,'Science');
+});
+
+test('confirmed-city Home preserves the complete city, national-edition and international sequence across page boundaries in both readers',async()=>{
+ const entry=local(3),national=Array.from({length:24},(_,index)=>{
+  const sourceUrl='https://hotnews.ro/geo-fixture-'+(33010+index),publisher='HotNews.ro';
+  const card={...article(33010+index),id:hash(sourceUrl).slice(0,24),identity:sourceUrl,sourceUrl,publisher,
+   title:'Parlamentul dezbate proiectul economic '+index,attribution:'Source: '+publisher+'. Open the original publication.'};
+  card.contentHash=hash(cardContent(card));return card;
+ });
+ const international=Array.from({length:21},(_,index)=>article(33500+index,{category:'03000000'}));
+ const tier=item=>item.kind==='local'?'city':sourceEditionCountryCode(item.card)==='RO'?'national':'international';
+ const expected=[...Array(3).fill('city'),...Array(24).fill('national'),...Array(21).fill('international')];
+ const allUrls=[...entry.snapshot.articles.map(article=>article.url),...[...national,...international].map(card=>card.sourceUrl)].sort();
+ for(const Controller of [NewsContinuation,PublicContinuation]){
+  const state=reading([...international,...national],Controller,[entry]);
+  await homeStart(state.model,{selectedCity:entry.city});
+  const first=state.model.view();assert.equal(first.error,null);assert.equal(first.items.length,20);
+  assert.deepEqual(first.items.map(tier),expected.slice(0,20));assert.ok(first.page.nextCursor);
+  assert.deepEqual(first.page.coverage,{local:3,national:24,international:21});
+  const firstKeys=first.items.map(item=>item.key);await state.model.next();
+  const second=state.model.view();assert.equal(second.error,null);assert.ok(second.page.nextCursor);
+  assert.deepEqual(second.items.slice(0,20).map(item=>item.key),firstKeys);
+  assert.deepEqual(second.items.map(tier),expected.slice(0,40));
+  await exhaust(state.model);const all=state.model.view().items;
+  assert.deepEqual(all.map(tier),expected);assert.equal(new Set(all.map(item=>item.key)).size,48);
+  assert.deepEqual(all.map(item=>item.card.sourceUrl).sort(),allUrls);assert.equal(state.requests.length,3);
+  assert.ok(state.requests.every(({query})=>query.cityConfirmed===true&&query.cityId===entry.city.id));
+  assert.equal(new Set(state.requests.map(({query})=>query.cursor)).size,3);
+  const sparse=reading(international,Controller);
+  await homeStart(sparse.model,{selectedCity:entry.city});await exhaust(sparse.model);
+  assert.deepEqual(sparse.model.view().page.coverage,{local:0,national:0,international:21});
+  assert.deepEqual(sparse.model.view().items.map(item=>item.card.id).sort(),international.map(item=>item.id).sort());
+  const finite=reading([...international,...national],Controller,[entry]);
+  await finite.model.start({cityId:entry.city.id,cityConfirmed:true,city:entry.city,countryCode:'RO',language:'ro',filter:'all',sourceScope:'all',selection:'nf'});
+  const nf=finite.model.view();assert.equal(nf.error,null);assert.ok(nf.items.length>=2);
+  assert.deepEqual(nf.items.map(item=>item.key),nf.page.items.map(item=>item.key));
+  assert.deepEqual(nf.items.map(tier),['city','national','international'].flatMap(label=>nf.items.filter(item=>tier(item)===label).map(tier)));
+ }
 });

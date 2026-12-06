@@ -52,6 +52,16 @@ export interface NewsStorySummary {
 export type NewsPageItem=NewsPageOriginal&{readonly story?:NewsStorySummary;readonly nf?:NewsOrderEvidence};
 /** Full edition counts. National means reviewed publisher-edition provenance, not a story's event location. */
 export interface NewsCountryCoverage {readonly national:number;readonly local:number;readonly international:number}
+
+/** The Home reading gets geographic order only when the reader has confirmed a city. */
+export function confirmedGeographicHome(cityConfirmed:unknown,filter:unknown):boolean {
+ return cityConfirmed===true&&filter==='all';
+}
+/** Only checked article-place references identify city news. National coverage is publisher-edition provenance. */
+export function newsCoverageTier(source:NewsStorySource,countryCode:string|null):keyof NewsCountryCoverage {
+ if(source.kind==='local')return 'local';
+ return countryCode!==null&&sourceEditionCountryCode(source.card)===countryCode?'national':'international';
+}
 export interface NewsPage {
  readonly version:typeof NEWS_PAGE_VERSION;readonly epoch:string;readonly revision:number;
  readonly generatedAt:string;readonly startedAt:string;readonly expiresAt:string;readonly language:Locale;readonly cityId:string|null;readonly countryCode:string|null;
@@ -171,12 +181,12 @@ export function newsOriginalLanguage(source:NewsStorySource):string|null {
  */
 export function readingOriginal(primary:NewsPageOriginal,related:readonly NewsStorySource[],language:Locale,countryCode:string|null):NewsStorySource {
  if(newsLanguageMatches(newsOriginalLanguage(primary),language))return primary;
- const national=primary.kind==='global'&&countryCode!==null&&sourceEditionCountryCode(primary.card)===countryCode;
+ const tier=newsCoverageTier(primary,countryCode);
  return related.find(source=>{
   if(source.kind!==primary.kind||!newsLanguageMatches(newsOriginalLanguage(source),language)||newsCategory(source.card)!==primary.category)return false;
   return source.kind==='local'
    ?primary.kind==='local'&&source.card.news?.cityId===primary.card.news?.cityId
-   :(countryCode!==null&&sourceEditionCountryCode(source.card)===countryCode)===national;
+   :newsCoverageTier(source,countryCode)===tier;
  })??primary;
 }
 function sourceInContext(source:NewsStorySource,language:Locale,cityId:string|null,expiresAt:string,day:NewsDayWindow|null,sourceScope:NewsSourceScope='edition'):boolean {
@@ -236,8 +246,7 @@ export function validNewsPage(value:unknown,now=Date.now(),city?:City):value is 
     ||!sourceInContext(source,language,value.cityId as string|null,value.expiresAt,day,value.sourceScope as NewsSourceScope|undefined))return false;
    ids.add(source.card.id);urls.add(source.card.sourceUrl);identities.add(identity);
   }
-  if(item.kind==='local')observed.local++;
-  else if(value.countryCode!==null&&sourceEditionCountryCode(item.card)===value.countryCode)observed.national++;else observed.international++;
+  observed[newsCoverageTier(primary,value.countryCode as string|null)]++;
  }
  return declaredSources<=value.articleTotal&&(value.items.length!==value.total||declaredSources===value.articleTotal)&&observed.national<=Number(value.coverage.national)&&observed.local<=Number(value.coverage.local)&&observed.international<=Number(value.coverage.international);
 }

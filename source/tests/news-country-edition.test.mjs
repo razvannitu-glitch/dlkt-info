@@ -382,7 +382,14 @@ test('page and related-source cursors bind selected-city preference and explicit
  const first=await service.read(query),ordinary=await service.read({...query,cityConfirmed:false});
  assert.ok(first.nextCursor);assert.ok(ordinary.nextCursor);
  const payload=JSON.parse(Buffer.from(first.nextCursor.split('.')[0],'base64url'));
- assert.equal(payload.cityConfirmed,true);assert.equal(JSON.parse(Buffer.from(ordinary.nextCursor.split('.')[0],'base64url')).cityConfirmed,false);
+ assert.equal(payload.cityConfirmed,true);assert.equal(payload.orderVersion,'dlkt-city-home-20261206-r23');
+ const neutral=JSON.parse(Buffer.from(ordinary.nextCursor.split('.')[0],'base64url'));
+ assert.equal(neutral.cityConfirmed,false);assert.equal(neutral.orderVersion,'dlkt-nf-v2-finite-selection-20261206-r22');
+ const compatible=await service.read({...query,cityConfirmed:false,cursor:ordinary.nextCursor});assert.equal(compatible.items.length,20);
+ const previous=Buffer.from(JSON.stringify({...payload,orderVersion:neutral.orderVersion})).toString('base64url');
+ const signingKey=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
+ const signature=createHmac('sha256',signingKey).update('dlkt-info/news-page/cursor/v1:'+previous).digest('base64url');
+ await assert.rejects(service.read({...query,cursor:previous+'.'+signature}),/NEWS_EDITION_EXPIRED/);
  const next=await service.read({...query,cursor:first.nextCursor});assert.equal(next.cityConfirmed,true);
  assert.equal(new Set([...first.items,...next.items].map(item=>item.key)).size,40);
  for(const cityConfirmed of [false,undefined])await assert.rejects(service.read({...query,cityConfirmed,cursor:first.nextCursor}),/NEWS_CONTEXT_MISMATCH/);
@@ -397,6 +404,7 @@ test('page and related-source cursors bind selected-city preference and explicit
  assert.equal(item.story.sourceTotal,27);const sources=[{kind:item.kind,card:item.card},...item.story.related];let cursor=item.story.nextSourcesCursor,requests=0;
  while(cursor){
   const payload=JSON.parse(Buffer.from(cursor.split('.')[0],'base64url'));assert.equal(payload.cityConfirmed,true);
+  assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261206-r22','same-story source offsets retain their order');
   const result=await sourceService.readSources(cursor);assert.ok(++requests<=2);assert.equal(result.cityConfirmed,true);
   assert.equal(result.cityId,selected.id);assert.equal(result.countryCode,'RO');assert.ok(validNewsStorySourcesPage(result,NOW+1000,selected));
   sources.push(...result.sources);cursor=result.nextCursor;
