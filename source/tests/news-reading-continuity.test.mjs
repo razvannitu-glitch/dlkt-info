@@ -14,7 +14,7 @@ import {storyThreadKey} from '../.build/src/iceo/story-grouping.js';
 import {NEWS_CATEGORIES} from '../.build/src/iceo/news-taxonomy.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
-import {selectInlineKnowledge,isInlineKnowledgeCurrent} from '../.build/src/iceo/knowledge-stream.js';
+import {GeneralKnowledgeReadingOrder,selectInlineKnowledge,isInlineKnowledgeCurrent} from '../.build/src/iceo/knowledge-stream.js';
 import {KNOWLEDGE_EXPOSURE_LIMIT} from '../.build/src/iceo/knowledge-exposure.js';
 import {article,epoch,CorpusMemoryStore,hash,syntheticNF} from './fixtures/news-corpus.mjs';
 
@@ -277,7 +277,7 @@ test('calendar eligibility is revalidated after local midnight for both exposed 
  const block='for(const entry of entries){'+source.slice(start,end)+'}';
  const draw=(now,seen)=>{
   const shown=[],writes=[],environment={visibleTailCategory:null,entries:[{kind:'knowledge',item:{card,scope:'global'}}],now,inlineKnowledgeSeen:new Set(seen),
-   inlinePage:{cityId:null,countryCode:null,day:{timeZone:'UTC'}},Intl,Date,selectInlineKnowledge,isInlineKnowledgeCurrent,
+   categoryBrowsing:true,knowledgeLocation:{cityId:null,countryCode:null,timeZone:'UTC'},isInlineKnowledgeCurrent,
    document:{body:{dataset:{}}},host:{append:value=>shown.push(value)},knowledgeCardNode:record=>record,writeKnowledgeSeen:value=>writes.push([...value])};
   runInNewContext(block,environment);return {shown,writes};
  };
@@ -285,6 +285,13 @@ test('calendar eligibility is revalidated after local midnight for both exposed 
  const unseen=draw(Date.parse('2026-11-24T00:00:01Z'),[]);assert.equal(unseen.shown.length,0);assert.equal(unseen.writes.length,0);
  const retained=draw(Date.parse('2026-11-24T00:00:01Z'),[card.id]);assert.equal(retained.shown.length,0,'exposure history cannot bypass the calendar validity boundary');assert.equal(retained.writes.length,0);
  const expired=draw(Date.parse(card.reviewBy),[card.id]);assert.equal(expired.shown.length,0,'the source review boundary is never extended');
+ const general=new GeneralKnowledgeReadingOrder();
+ const news=Array.from({length:7},(_,index)=>({key:'story-'+index}));
+ const location={cityId:null,countryCode:null,timeZone:'Europe/Bucharest'};
+ const at=iso=>general.present('recent',news,selectInlineKnowledge([card],location,Date.parse(iso),'test'))
+  .filter(entry=>entry.kind==='knowledge').map(entry=>entry.item.card.id);
+ assert.deepEqual(at('2026-11-23T21:59:59Z'),[card.id]);
+ assert.deepEqual(at('2026-11-23T22:00:00Z'),[],'a reserved general-feed anniversary expires at the selected city midnight');
 });
 
 test('context changes reset seen identities and original source receipts normally',async()=>{
