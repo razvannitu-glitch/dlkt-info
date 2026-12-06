@@ -78,7 +78,7 @@ test('source-edition seed stays bounded while the homepage preserves the server 
  assert.notEqual(first,newsEditionSeed(today,[],'ro'));assert.ok(first.length<1024);
  const source=readFileSync('src/iceo/browser.ts','utf8');
  assert.match(source,/newsReading.present\(today,local.cards,contextKey,language,now,applyPublicUpdate\)/u);
- assert.match(source,/visible=continuationItems\(server\.items,now,\{language,countryCode:context\.countryCode\}\)/u);
+ assert.match(source,/visible=continuationItems\(server\.items,now,\{language,countryCode:context\.countryCode,filter:newsFilter\}\)/u);
  assert.doesNotMatch(source,/\bselectNewsStream\(/u,'the homepage must not reshuffle the server edition');
  const serverItems=[{kind:'global',key:'article:'+b.id,category:'13000000',card:b},{kind:'global',key:'article:'+a.id,category:'13000000',card:a}];
  const original=JSON.stringify(serverItems),initial=continuationItems(serverItems,now);

@@ -20,6 +20,9 @@ const KEY='incident-reading-integration-test-key-'.repeat(3);
 const context={language:'ro',sourceScope:'all',cityId:city.id,city,filter:'all',period:'recent'};
 const query={language:context.language,sourceScope:context.sourceScope,cityId:context.cityId,filter:'all',period:'recent',cursor:null};
 const sources=item=>[{kind:item.kind,card:item.card},...(item.story?.related??[])];
+const nonzero=counts=>Object.fromEntries(Object.entries(counts).filter(([,count])=>count!==0));
+// The custody ruling and the separate exit reaction are Justice. All three fire reports are Disasters.
+const romanianCounts={'02000000':2,'03000000':1};
 function localCorpus(now=NOW){
  const value=local(0,{now});
  return {city:structuredClone(city),snapshot:{articles:[structuredClone(localRow.original)],
@@ -52,7 +55,9 @@ test('actual page planning retains all seven Romanian originals in three subject
  const page=await new NewsPageService(new CorpusMemoryStore([stored]),KEY,()=>NOW).read(query);
  assert.ok(validNewsPage(page,NOW,city));assert.equal(page.total,3);assert.equal(page.articleTotal,7);assert.equal(page.nextCursor,null);
  assert.deepEqual(page.items.map(item=>item.story?.sourceTotal??1).sort(),[1,3,3]);
- assert.equal(Object.values(page.counts).reduce((sum,value)=>sum+value,0),3);
+ assert.deepEqual(nonzero(page.counts),romanianCounts);
+ assert.deepEqual(nonzero(page.primaryCounts??page.counts),romanianCounts);
+ assert.equal(new Set(page.items.map(item=>item.story?.key??item.key)).size,page.total);
  const visible=page.items.flatMap(sources);
  for(const original of globals)assert.deepEqual(visible.find(source=>source.card.id===original.id).card,original);
  assert.deepEqual(visible.find(source=>source.kind==='local').card.news,localRow.original);
@@ -64,7 +69,12 @@ test('the four observed duplicate groups coexist without losing a source or merg
  const page=await new NewsPageService(new CorpusMemoryStore([epoch(cards,[localCorpus()],{now:NOW})]),KEY,()=>NOW).read(query);
  assert.ok(validNewsPage(page,NOW,city));assert.equal(page.total,5);assert.equal(page.articleTotal,11);
  assert.deepEqual(page.items.map(item=>item.story?.sourceTotal??1).sort(),[1,2,2,3,3]);
- assert.equal(Object.values(page.counts).reduce((sum,value)=>sum+value,0),5);
+ // The aid pledge adds one Weather event. National Geographic and New Scientist
+ // cover one discovery under Science and Environment. Science is its primary.
+ const primaryCounts={...romanianCounts,'13000000':1,'17000000':1};
+ assert.deepEqual(nonzero(page.counts),{...primaryCounts,'06000000':1});
+ assert.deepEqual(nonzero(page.primaryCounts),primaryCounts);
+ assert.equal(new Set(page.items.map(item=>item.story?.key??item.key)).size,page.total);
  const visible=page.items.flatMap(sources);assert.equal(new Set(visible.map(source=>source.card.sourceUrl)).size,11);
  assert.deepEqual(new Set(visible.map(source=>source.card.sourceUrl)),new Set([...cards.map(card=>card.sourceUrl),localRow.original.url]));
  assert.equal(page.items.find(item=>item.card.id==='e5d91e6399db1f3598eba0a7').story,undefined);

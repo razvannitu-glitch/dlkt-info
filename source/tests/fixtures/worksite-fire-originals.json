@@ -1,0 +1,117 @@
+{
+  "global": [
+    {
+      "id": "ae01c0b9167749827fe7bba6",
+      "date": "2026-12-06T16:15:53.000Z",
+      "kind": "publication",
+      "title": "Incendiu violent la un bloc în construcție din Sectorul 3. Degajări mari de fum - HotNews.ro",
+      "topic": "other",
+      "version": null,
+      "boundary": "Original publisher headline and publication metadata checked. Discovery uses GDELT and reviewed publisher news indexes; not independent corroboration of the reported facts.",
+      "deadline": null,
+      "identity": "https://hotnews.ro/incendiu-la-un-bloc-in-constructie-din-sectorul-3-degajari-mari-de-fum-2423911",
+      "dateLabel": "Published",
+      "publisher": "HotNews.ro",
+      "sourceIds": [
+        "news-unclassified"
+      ],
+      "sourceUrl": "https://hotnews.ro/incendiu-la-un-bloc-in-constructie-din-sectorul-3-degajari-mari-de-fum-2423911",
+      "observedAt": "2026-12-06T21:06:35.639Z",
+      "attribution": "Source: HotNews.ro. News discovery: GDELT (https://www.gdeltproject.org/) and public publisher indexes. No article body or images republished.",
+      "contentHash": "ada9860db50fdb5736b6000f9772880d266078e9f4c49bcc33d1da796a3cf669",
+      "sourceState": "verified",
+      "articleSubject": {
+        "basis": "publisher-jsonld",
+        "keywords": [],
+        "sections": [
+          "Actualitate"
+        ],
+        "articleUrl": "https://hotnews.ro/incendiu-la-un-bloc-in-constructie-din-sectorul-3-degajari-mari-de-fum-2423911"
+      }
+    },
+    {
+      "id": "3a019940e13e1567379198fd",
+      "date": "2026-12-06T15:37:57.000Z",
+      "kind": "publication",
+      "title": "Incendiu la un bloc în construcție din București. Flăcările au ajuns până la etajul 8",
+      "topic": "other",
+      "version": null,
+      "boundary": "Original publisher headline and publication metadata checked. Discovery uses GDELT and reviewed publisher news indexes; not independent corroboration of the reported facts.",
+      "deadline": null,
+      "identity": "https://stirileprotv.ro/stiri/actualitate/incendiu-la-un-bloc-in-constructie-din-bucuresti-flacarile-au-ajuns-pana-la-etajul-8.html",
+      "dateLabel": "Published",
+      "publisher": "Știrile ProTV",
+      "sourceIds": [
+        "news-unclassified"
+      ],
+      "sourceUrl": "https://stirileprotv.ro/stiri/actualitate/incendiu-la-un-bloc-in-constructie-din-bucuresti-flacarile-au-ajuns-pana-la-etajul-8.html",
+      "observedAt": "2026-12-06T20:40:21.659Z",
+      "attribution": "Source: Știrile ProTV. News discovery: GDELT (https://www.gdeltproject.org/) and public publisher indexes. No article body or images republished.",
+      "contentHash": "fed9440329bf845279d3673bb6ae7ecf81719c56343dd77f851a01c1efd35e91",
+      "sourceState": "verified",
+      "articleSubject": {
+        "basis": "publisher-jsonld",
+        "keywords": [],
+        "sections": [
+          "Știri Actuale"
+        ],
+        "articleUrl": "https://stirileprotv.ro/stiri/actualitate/incendiu-la-un-bloc-in-constructie-din-bucuresti-flacarile-au-ajuns-pana-la-etajul-8.html"
+      }
+    },
+    {
+      "id": "e270a6dfbdf928337d6eb6eb",
+      "date": "2026-12-06T06:25:40.000Z",
+      "kind": "publication",
+      "title": "Incendiu în parcarea unui mall din Craiova: două mașini și 10 panouri fotovoltaice distruse. Ce ar fi provocat izbucnirea flăcărilor",
+      "topic": "other",
+      "version": null,
+      "boundary": "Original publisher headline and publication metadata checked. Discovery uses GDELT and reviewed publisher news indexes; not independent corroboration of the reported facts.",
+      "deadline": null,
+      "identity": "https://www.digi24.ro/stiri/actualitate/incendiu-in-parcarea-unui-mall-din-craiova-mai-multe-masini-au-ars-ce-ar-fi-provocat-izbucnirea-flacarilor-4067327",
+      "dateLabel": "Published",
+      "publisher": "Digi24",
+      "sourceIds": [
+        "news-unclassified"
+      ],
+      "sourceUrl": "https://www.digi24.ro/stiri/actualitate/incendiu-in-parcarea-unui-mall-din-craiova-mai-multe-masini-au-ars-ce-ar-fi-provocat-izbucnirea-flacarilor-4067327",
+      "observedAt": "2026-12-06T21:14:38.169Z",
+      "attribution": "Source: Digi24. News discovery: GDELT (https://www.gdeltproject.org/) and public publisher indexes. No article body or images republished.",
+      "contentHash": "ddc4072c79bc38d42a2ae60c0714707e089f69ec82523d49bb6c7c71581fffbf",
+      "sourceState": "verified"
+    }
+  ],
+  "local": {
+    "city": {
+      "id": "683506",
+      "lat": 44.4323,
+      "lon": 26.1063,
+      "name": "Bucharest",
+      "region": "Bucharest",
+      "country": "Romania",
+      "timezone": "Europe/Bucharest",
+      "countryCode": "RO"
+    },
+    "a": {
+      "id": "local-news:683506:bucharest-buletin:e189b2aeaff917f8132a51bc",
+      "url": "https://buletin.de/bucuresti/incendiu-la-un-bloc-aflat-in-constructie-in-sectorul-3-pompierii-intervin-la-fata-locului/",
+      "title": "VIDEO | Incendiu la un bloc aflat în construcție, în Sectorul 3. Focul s-a extins până aproape de ultimele etaje",
+      "topic": "safety",
+      "byline": "By Redacția Buletin de București",
+      "cityId": "683506",
+      "summary": "Un incendiu a izbucnit la parterul unui bloc aflat în construcție, pe Drumul Gura Caliței, în zona Theodor Pallady, duminică, 6 decembrie 2026. Update, 17:35. Incendiul este lichidat. Din primele informații ale Inspectoratului General pentru Situații de Urgență București-Ilfov, nu sunt victime în urma evenimentului.",
+      "sourceId": "bucharest-buletin",
+      "checkedAt": "2026-12-06T21:18:46.864Z",
+      "publisher": "Buletin de București",
+      "geoAnchors": [
+        "București",
+        "Sectorul 3"
+      ],
+      "validUntil": "2026-12-06T21:23:46.864Z",
+      "attribution": "Buletin de București · https://buletin.de/bucuresti/termeni-si-conditii/",
+      "documentUrl": "https://buletin.de/bucuresti/feed/",
+      "publishedAt": "2026-12-06T15:35:13.000Z",
+      "documentHash": "8305570aa68be21da9c56ccc06ddb72cbcbd2ccb65799ef64f5062e1e5d5f31d",
+      "geographyBasis": "article-place-reference"
+    }
+  }
+}

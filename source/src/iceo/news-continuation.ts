@@ -1,4 +1,4 @@
-import {validNewsPage,validNewsStorySourcesPage,validNewsCountryCode,readingOriginal,newsSelectionIdentity,geographicHomeAvailable,newsCoverageTier,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
+import {validNewsPage,validNewsStorySourcesPage,validNewsCountryCode,newsPresentationCategory,readingOriginal,newsSelectionIdentity,geographicHomeAvailable,newsCoverageTier,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
 import type {NewsStreamFilter,NewsStreamItem} from './news-stream.js';
 import {validCity,type City} from '../local/contracts.js';
 import {currentNewsDayWindow,type NewsDayWindow,type NewsPeriod} from './news-day.js';
@@ -199,7 +199,7 @@ function acceptReadingEntry(draft:ReadingDraft,entry:NewsReadingSourceContext):b
  if(currentInformation){retainReadingKeys(seen,reading);retainReadingOwner(owners,seen,reading,owner);}
  draft.updateUnits=updateUnits;return !known;
 }
-const readingCategory=(item:NewsPageItem):string=>item.category??'other';
+const entryCategory=(entry:NewsReadingSourceContext):string=>newsPresentationCategory(entry.item,entry.edition.filter)??'other';
 function compareReadingHeads(a:NewsReadingSourceContext,b:NewsReadingSourceContext):number {
  const left=a.item.nf,right=b.item.nf;
  // Page 5 validation requires the shared descriptor; there is no invented runtime score.
@@ -216,7 +216,7 @@ function emitReadingRounds(
  const buckets=new Map<string,{entries:NewsReadingSourceContext[];index:number}>(),aliases=new Map<NewsReadingSourceContext,ReadingKeys>();
  const positions=new Map<NewsReadingSourceContext,number>(),consumed=new Set<NewsReadingSourceContext>();
  for(const [index,entry]of queued.entries()){
-  const category=readingCategory(entry.item),bucket=buckets.get(category)??{entries:[],index:0};
+  const category=entryCategory(entry),bucket=buckets.get(category)??{entries:[],index:0};
   bucket.entries.push(entry);buckets.set(category,bucket);aliases.set(entry,readingKeys(entry.item));positions.set(entry,index);
  }
  // Only category heads are reconsidered. Every queued alias is parsed once,
@@ -244,12 +244,12 @@ function emitReadingRounds(
   let candidates=available.flatMap(category=>{const head=heads.get(category);return head?[head]:[];});
   if(recompose&&used.size===0&&candidates.length>1){
    const previous=round.start===baseLength&&draft.additions.length===0?visibleTail??rounds.at(-2)?.categories.at(-1):rounds.at(-2)?.categories.at(-1);
-   candidates=candidates.filter(entry=>readingCategory(entry.item)!==previous);
+   candidates=candidates.filter(entry=>entryCategory(entry)!==previous);
   }
   const entry=recompose?candidates.sort(compareReadingHeads)[0]
    :[...heads.values()].sort((a,b)=>positions.get(a)!-positions.get(b)!)[0];
   if(entry===undefined)break;
-  const category=readingCategory(entry.item);
+  const category=entryCategory(entry);
   if(used.has(category))throw Error('NEWS_PAGE_INVALID');
   buckets.get(category)!.index++;consumed.add(entry);
   if(acceptReadingEntry(draft,entry)){round.categories.push(category);round.end=baseLength+draft.additions.length;}
@@ -262,7 +262,7 @@ function emitReadingRounds(
 function emitGeographicReading(draft:ReadingDraft,queued:NewsReadingSourceContext[],rounds:MutableReadingRound[],baseLength:number,exhausted:boolean):void {
  for(const entry of queued){
   if(!acceptReadingEntry(draft,entry))continue;
-  const category=readingCategory(entry.item),index=baseLength+draft.additions.length-1;
+  const category=entryCategory(entry),index=baseLength+draft.additions.length-1;
   let round=rounds.at(-1);
   if(!round||round.complete||round.categories.includes(category)){
    if(round)round.complete=true;
@@ -297,7 +297,7 @@ function emitFiniteReading(
  for(const item of visible){const entry=entries.get(item);if(entry===undefined)throw Error('NEWS_PAGE_INVALID');acceptReadingEntry(draft,entry);}
  // A conflicting candidate cannot become eligible without a new reading context.
  queued.splice(0);const items=[...previous,...draft.additions.map(entry=>entry.item)];
- rounds.splice(0,rounds.length,...(items.length?[{start:0,end:items.length,categories:items.map(readingCategory),complete:true}]:[]));
+ rounds.splice(0,rounds.length,...(items.length?[{start:0,end:items.length,categories:items.map(item=>item.category??'other'),complete:true}]:[]));
 }
 
 /** Fresh editions are validated independently; an explicit refresh preserves the reading prefix. */
@@ -470,7 +470,18 @@ export class NewsContinuation {
      if(this.dayWindow!==null&&(value.day?.date!==this.dayWindow.date||value.day.timeZone!==this.dayWindow.timeZone||this.dayChanged(this.clock())))throw Error('NEWS_PAGE_INVALID');
      if(Date.parse(value.expiresAt)<=this.clock()){this.error='expired';this.manualContinuation=true;return;}
      const geographicHome=context.geographicHome===true;
-     if(geographicHome){
+     if(geographicHome&&value.filter!=='all'){
+      // Coverage totals describe the full edition. A category can have fewer stories
+      // in any tier, including zero. Validate its actual sequence across page boundaries.
+      const remaining={...value.coverage};
+      const tierOrder={local:0,national:1,international:2} as const;
+      let previous=-1;
+      for(const item of [...this.activeItems,...value.items]){
+       const tier=newsCoverageTier(item,value.countryCode);
+       if(tierOrder[tier]<previous||--remaining[tier]<0)throw Error('NEWS_PAGE_INVALID');
+       previous=tierOrder[tier];
+      }
+     }else if(geographicHome){
       for(const [offset,item] of value.items.entries()){
        const index=this.activeItems.length+offset;
        const tier=index<value.coverage.local?'local':index<value.coverage.local+value.coverage.national?'national':'international';
@@ -482,7 +493,7 @@ export class NewsContinuation {
        ||value.period!==prior.period||(value.cityConfirmed===true)!==(prior.cityConfirmed===true)||(value.sourceScope??'edition')!==(prior.sourceScope??'edition')||(value.selection??'browse')!==(prior.selection??'browse')||JSON.stringify(value.day)!==JSON.stringify(prior.day)
        ||value.expiresAt!==prior.expiresAt||value.total!==prior.total||value.articleTotal!==prior.articleTotal||value.filteredTotal!==prior.filteredTotal||value.countryCode!==prior.countryCode
        ||value.coverage.national!==prior.coverage.national||value.coverage.local!==prior.coverage.local||value.coverage.international!==prior.coverage.international
-       ||Object.keys(prior.counts).some(key=>value.counts[key]!==prior.counts[key])))throw Error('NEWS_PAGE_INVALID');
+       ||Object.keys(prior.counts).some(key=>value.counts[key]!==prior.counts[key]||(value.primaryCounts??value.counts)[key] !== (prior.primaryCounts??prior.counts)[key])))throw Error('NEWS_PAGE_INVALID');
      if(value.nextCursor!==null&&(value.nextCursor===cursor||this.usedCursors.has(value.nextCursor)||value.items.length===0))throw Error('NEWS_PAGE_INVALID');
      const ids=new Set<string>(),identities=new Set<string>(),urls=new Set<string>(),keys=new Set<string>(),stories=new Set<string>();
      const activeItems=Object.freeze([...this.activeItems,...value.items]);
@@ -509,8 +520,8 @@ export class NewsContinuation {
       const entry=Object.freeze({item,edition});
       if(knownReadingKeys(draft.seen,readingKeys(item)))acceptReadingEntry(draft,entry);else queued.push(entry);
      }
-     const unscanned=new Map(Object.entries(value.counts).map(([category,count])=>[category,value.filter==='all'||category===value.filter?count:0]));
-     for(const item of activeItems){const category=readingCategory(item);unscanned.set(category,(unscanned.get(category)??0)-1);}
+     const unscanned=value.filter==='all'?new Map(Object.entries(value.primaryCounts??value.counts)):new Map([[value.filter,value.filteredTotal]]);
+     for(const item of activeItems){const category=newsPresentationCategory(item,value.filter)??'other';unscanned.set(category,(unscanned.get(category)??0)-1);}
      if([...unscanned.values()].some(count=>count<0))throw Error('NEWS_PAGE_INVALID');
      if(context.selection==='nf')emitFiniteReading(draft,queued,rounds,this.items,geographicHome);
      else if(geographicHome)emitGeographicReading(draft,queued,rounds,this.items.length,value.nextCursor===null);
@@ -566,6 +577,7 @@ export async function fetchNewsStorySources(cursor:string,signal:AbortSignal,cit
 }
 export type NewsContinuationItem=NewsStreamItem&{readonly story?:NewsStorySummary};
 interface ReadingEdition {
+ readonly filter?:NewsStreamFilter;
  readonly language:Locale;
  readonly countryCode:string|null;
 }
@@ -576,12 +588,12 @@ function readingSource(item:NewsPageItem,edition:ReadingEdition|undefined):NewsS
 /** Convert views only; the server already fixed categories and sequence for the entire edition. */
 export function continuationItems(items:readonly NewsPageItem[],now:number,edition?:ReadingEdition):readonly NewsContinuationItem[]{
  return items.map(item=>{
-  const selected=readingSource(item,edition);
-  if(selected.kind==='local')return {kind:'local' as const,card:selected.card,key:item.key,category:item.category,
+  const selected=readingSource(item,edition),presentation=newsPresentationCategory(item,edition?.filter);
+  if(selected.kind==='local')return {kind:'local' as const,card:selected.card,key:item.key,category:presentation,
    url:selected.card.sourceUrl,publisher:selected.card.publisher,publishedAt:selected.card.news!.publishedAt,...(item.story?{story:item.story}:{})};
   const card=selected.card,category=editorialCategory(card);
   const related=item.story?[item,...item.story.related].flatMap(source=>source.kind==='global'&&source.card.id!==card.id?[source.card]:[]):[];
-  return {kind:'global' as const,key:item.key,category:item.category,url:card.sourceUrl,publisher:card.publisher,publishedAt:card.date,...(item.story?{story:item.story}:{}),
+  return {kind:'global' as const,key:item.key,category:presentation,url:card.sourceUrl,publisher:card.publisher,publishedAt:card.date,...(item.story?{story:item.story}:{}),
    view:{...readingCard(card,now,related),reason:'Original report in this checked news edition.',localMatch:false,grouping:item.story?.basis??'single' as const,
     storyKey:item.story?.key??'article:'+card.identity,...(category===null?{}:{category})}};
  });

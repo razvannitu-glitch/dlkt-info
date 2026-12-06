@@ -1,5 +1,6 @@
 import type {EvidenceCard} from './contracts.js';
 import {contextForCard} from './context.js';
+import {worksiteFireThreads,isWorksiteFireHeadline} from './worksite-fire-threads.js';
 import {validArticleSubject} from './article-subject.js';
 import {canonicalNewsUrl,publisherForNewsUrl} from './news-sources.js';
 
@@ -411,6 +412,35 @@ function disasterAidPledgeAnchor(card:EvidenceCard,title:string):ThreadAnchor|nu
   basis:'shared-event',strong:false};
 }
 
+/** A named institution's complete annual results index is a single edition.
+ * Keep the printed institution, year, publication day and any original excerpt.
+ * A category prize, prediction, nominee, ceremony or recipient cannot complete this grammar.
+ */
+function annualResultsAnchor(card:EvidenceCard):ThreadAnchor|null {
+  const printed=card.title.normalize('NFC').replace(/\s+/gu,' ').trim();
+  const edition=/^([^():,;–—]{4,155}?)(?: \(([\p{Lu}]{2,12})\))? ((?:19|20)\d{2})\b\s*(?:[,:–—-]\s*)?(.+)$/u.exec(printed);
+  if(!edition)return null;
+  const [,institution='',acronym,year='',label='']=edition;
+  const results=text(label).replace(/\s*[-:]\s*/gu,' ').trim();
+  if(!/^(?:(?:awards )?winners(?: list)?|palmares(?: complet)?|lista (?:de ganadores|castigatorilor)|elenco dei vincitori)$/u.test(results))return null;
+  // Broad phrases such as “The Awards” and category/venue suffixes have no specific institution identity.
+  const words=institution.split(' ');
+  const institutionType=/^(?:association|associazione|asociatia|asociacion|council|society|societe|sociedad|societa|academy|academie|academia|foundation|fondation|fundacion|institute|institut|guild|federation|federazione)$/u;
+  if(words.length<3||words.length>12||![words[0],words.at(-1)].some(word=>institutionType.test(text(word??''))))return null;
+  const significant=words.filter(word=>!/^(?:of|the|and|for|de|des|du|et|la|le|del|della)$/u.test(word));
+  if(significant.length<3||!significant.every(word=>/^\p{Lu}[\p{L}\p{M}'’.-]+$/u.test(word)))return null;
+  if(acronym!==undefined&&significant.map(word=>[...word][0]).join('')!==acronym)return null;
+  const publisher=publisherForNewsUrl(card.sourceUrl);
+  if(!publisher||publisher.label!==card.publisher||card.identity!==card.sourceUrl||canonicalNewsUrl(card.sourceUrl)!==card.sourceUrl)return null;
+  // A bare “Winners” could be an election or a grant. Require awards evidence from that original.
+  const awardSection=/^(?:awards|premios|premi|premii|prix)$/u;
+  const subject=card.articleSubject,hasSection=subject&&validArticleSubject(subject,card.sourceUrl)&&subject.sections.some(section=>awardSection.test(text(section)));
+  if(!results.startsWith('awards ')&&!hasSection&&!new URL(card.sourceUrl).pathname.split('/').some(section=>awardSection.test(section)))return null;
+  const day=new Date(card.date).toISOString().slice(0,10);
+  if(year!==day.slice(0,4))return null;
+  return {key:key('annual-institution-results',institution.toLowerCase(),year,day,countries(card),text(card.summary??'')),basis:'shared-event',strong:true};
+}
+
 /** Identical checked BBC article editions retain their original URLs and metadata.
  * Observed in public corpus1589: www.bbc.com and www.bbc.co.uk /news/articles/
  * use the same explicit article ID, headline and publication time.
@@ -431,7 +461,7 @@ function reviewedArticleAnchor(card:EvidenceCard,title:string):ThreadAnchor|null
 
 /** Bounded Romanian incident threads. Missing details are never written into an original. */
 export interface RomanianIncidentRecord {
- readonly recordKey:string;readonly title:string;readonly date:string;readonly countries:string;
+ readonly recordKey:string;readonly title:string;readonly date:string;readonly countries:string;readonly summary?:string;
 }
 interface RomanianObservedIncident {readonly base:string;readonly completeKey:string|null;readonly anchorKey:string|null}
 const ROMANIAN_OBSERVED_NAME="\\p{Lu}[\\p{L}\\p{M}'’-]+(?:[ -]\\p{Lu}[\\p{L}\\p{M}'’-]+){1,3}";
@@ -488,7 +518,7 @@ function romanianObservedIncident(record:RomanianIncidentRecord):RomanianObserve
  return romanianObservedCourt(record,printed,title)??romanianObservedHotelFire(record,printed,title);
 }
 export function romanianIncidentRecord(card:EvidenceCard):RomanianIncidentRecord {
- return {recordKey:'global:'+card.id,title:card.title,date:card.date,countries:countries(card)};
+ return {recordKey:'global:'+card.id,title:card.title,date:card.date,countries:countries(card),...(card.summary?{summary:card.summary}:{})};
 }
 /** A standalone original can claim only its complete printed identity, never a resolved partial. */
 export function romanianIncidentThreadKey(record:RomanianIncidentRecord):string|null {
@@ -509,10 +539,11 @@ export function resolvedRomanianIncidentKeys(records:readonly RomanianIncidentRe
  if(!Array.isArray(records)||records.length>MAX_RECORDS)throw Error('STORY_INPUT_INVALID');
  const variants=new Map<string,Set<string>>();
  for(const record of records){const values=variants.get(record.recordKey)??new Set<string>();values.add(JSON.stringify(record));variants.set(record.recordKey,values);}
- const parsed=records.flatMap(record=>{const incident=variants.get(record.recordKey)?.size===1?romanianObservedIncident(record):null;return incident?[{record,incident}]:[];});
+ const unique=records.filter(record=>variants.get(record.recordKey)?.size===1);
+ const parsed=unique.flatMap(record=>{const incident=romanianObservedIncident(record);return incident?[{record,incident}]:[];});
  const identities=new Map<string,Set<string>>();
  for(const {incident}of parsed){if(incident.completeKey===null)continue;const values=identities.get(incident.base)??new Set<string>();values.add(incident.completeKey);identities.set(incident.base,values);}
- const resolved=new Map<string,string>();
+ const resolved=worksiteFireThreads(unique);
  for(const {record,incident}of parsed){
   const candidates=identities.get(incident.base),target=incident.completeKey??(candidates?.size===1?[...candidates][0]:undefined);
   if(target!==undefined)resolved.set(record.recordKey,target);
@@ -526,10 +557,14 @@ function identifiedRomanianIncidentAnchor(card:EvidenceCard):ThreadAnchor|null {
 
 function anchor(card:EvidenceCard):ThreadAnchor|null {
   if(card.kind!=='publication'||!card.title.trim()||card.title.length>4000||!Number.isFinite(Date.parse(card.date)))return null;
-  const title=text(card.title),revenue=launchRevenueAnchor(card,title);if(revenue)return revenue;
+  const title=text(card.title);
+  // This incident can be identified only in the context of the complete edition.
+  if(isWorksiteFireHeadline(title))return null;
+  const revenue=launchRevenueAnchor(card,title);if(revenue)return revenue;
   const toll=reportedTollAnchor(card);if(toll)return toll;
   const documentary=documentaryNarrativeAnchor(card,title);if(documentary)return documentary;
   if(!EXPLANATORY.test(title)){
+    const annual=annualResultsAnchor(card);if(annual)return annual;
     const discovery=deepestVolcanicDiscoveryAnchor(card,title);if(discovery)return discovery;
     const aid=disasterAidPledgeAnchor(card,title);if(aid)return aid;
     const romanian=identifiedRomanianIncidentAnchor(card);if(romanian)return romanian;

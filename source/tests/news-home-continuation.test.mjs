@@ -189,3 +189,39 @@ test('estimated and selected city Home preserve the complete city, national-edit
   assert.deepEqual(nf.items.map(tier),['city','national','international'].flatMap(label=>nf.items.filter(item=>tier(item)===label).map(tier)));
  }
 });
+
+test('a named category keeps national and international stories in geographic order across pages while other categories stay reachable',async()=>{
+ const category='03000000',entry=local(2);
+ const national=Array.from({length:23},(_,index)=>{
+  const sourceUrl='https://hotnews.ro/geo-category-fixture-'+index,publisher='HotNews.ro';
+  const card={...article(38000+index,{category}),sourceUrl,identity:sourceUrl,id:hash(sourceUrl).slice(0,24),publisher,
+   attribution:'Source: '+publisher+'. Open the original publication.'};
+  card.contentHash=hash(cardContent(card));return card;
+ });
+ const international=Array.from({length:22},(_,index)=>article(38100+index,{category}));
+ const others=Array.from({length:4},(_,index)=>article(38200+index,{category:'05000000'}));
+ for(const Controller of [NewsContinuation,PublicContinuation]){
+  const state=reading([...international,...others,...national],Controller,[entry]);
+  await homeStart(state.model,{selectedCity:entry.city,filter:category});
+  await exhaust(state.model);
+  const view=state.model.view();
+  assert.equal(view.page.filteredTotal,45);
+  assert.deepEqual(view.items.map(item=>item.card.publisher),[...Array(23).fill('HotNews.ro'),...Array(22).fill('DW')]);
+  assert.deepEqual(new Set(view.items.map(item=>item.card.sourceUrl)),new Set([...national,...international].map(card=>card.sourceUrl)));
+  assert.equal(state.requests.length,3);
+  assert.ok(state.requests.every(({query})=>query.geographicHome&&query.filter===category));
+  await homeStart(state.model,{selectedCity:entry.city,filter:'05000000'});
+  await exhaust(state.model);
+  assert.deepEqual(new Set(state.model.view().items.map(item=>item.card.sourceUrl)),new Set(others.map(card=>card.sourceUrl)));
+  const service=new NewsPageService(new CorpusMemoryStore([state.stored]),KEY,()=>NOW+1000);
+  const reordered=new Controller(async url=>{
+   const query=parseNewsPageRequest(url),page=await service.read(query);
+   return Response.json(query.cursor?{...page,items:[...page.items].reverse()}:page);
+  },()=>NOW+1000);
+  await homeStart(reordered,{selectedCity:entry.city,filter:category});
+  const prefix=[...reordered.view().items];
+  await reordered.next();
+  assert.equal(reordered.view().error,'invalid');
+  assert.deepEqual(reordered.view().items,prefix);
+ }
+});

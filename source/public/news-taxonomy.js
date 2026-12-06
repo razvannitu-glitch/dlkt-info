@@ -123,7 +123,7 @@ const CELEBRITY = /\b(?:celebrit(?:y|ies)|hollywood|movie stars?|pop stars?|acto
 const PERSONAL_LIFE = /\b(?:gossip|wedding|engagement|married|marriage|divorce|birthday|relationship|barfe|nunta|logodn\w*|casatori\w*|divort\w*|ziua de nastere)\b/u;
 const DIRECT = [
     ['02000000', /\b(?:charged with|convicted|sentenced|arrested|murder|homicide|police investigat\w*|court (?:rules|ruling|orders|judgment)|criminal trial|crime rates?|robber(?:y|ies)|burglar(?:y|ies)|thefts?|criminalitate|furt(?:ul|uri)?|jaf(?:ul|uri)?|sentinta|condamnat\w*|arestat\w*|arest(?:ul|ului)?|dosar penal|ancheta penala|urmarire penala|justitie|coruptie|tribunal|diicot|curtea de apel|inalta curte|procuror(?:ul|ului|i|ii|ilor)?|magistrat(?:ul|ului|i|ii|ilor)?|judecator(?:ul|ului|i|ii|ilor)?|meurtre|verurteilt|asesinato)\b/u],
-    ['03000000', /\b(?:earthquakes?|tsunami|wildfires?|(?:plane|train|car|road|traffic|motorcycle|bus) (?:crash(?:es)?|accidents?|collisions?)|train derailment|building collapse|flash floods?|cutremur\w*|incendiu\w*|inundatii\w*|accident(?:ul|e|ele)? (?:rutier|rutiere|feroviar|feroviare|aviatic|aviatice)|coliziune rutiera|coliziuni rutiere|munitie neexplodata|bomba de aviatie|deraiere|terremoto|erdbeben|seisme)\b|地震|津波|زلزال/u],
+    ['03000000', /\b(?:earthquakes?|tsunami|wildfires?|(?:plane|train|car|road|traffic|motorcycle|bus) (?:crash(?:es)?|accidents?|collisions?)|train derailment|building collapse|flash floods?|cutremur(?:ul(?:ui)?|e(?:le|lor)?)?|incendiu\w*|inundatii\w*|accident(?:ul|e|ele)? (?:rutier|rutiere|feroviar|feroviare|aviatic|aviatice)|coliziune rutiera|coliziuni rutiere|munitie neexplodata|bomba de aviatie|deraiere|terremoto|erdbeben|seisme)\b|地震|津波|زلزال/u],
     ['16000000', /\b(?:ceasefire|airstrikes?|air strikes?|armed conflict|peace talks|war in|war against|invasion|razboi(?:ul)?|bombardamente|armistitiu|conflict armat|incetarea focului|cessez-le-feu|waffenstillstand|alto el fuego)\b|停戦|空爆|وقف إطلاق النار/u],
     ['09000000', /\b(?:workers? strike|teachers? strike|industrial action|trade unions?|layoffs?|unemployment|workforce|(?:job|staff|management) vacancies|hiring|recruitment|labour market|labor market|greva|grevis\w*|sindicat\w*|concedieri|somaj|angajari|recrutare|posturi vacante|locuri de munca|salarizar(?:e|ea|ii)|salari(?:u|ul|ului) minim|majorari salariale|ministrul muncii)\b/u],
     ['14000000', /\b(?:homelessness|social services|public housing|human rights|child protection|parenting|childcare|saracie|asistenta sociala|protectia copilului|drepturile omului|locuinte sociale|persoan(?:e|ele|elor) fara adapost)\b/u],
@@ -174,6 +174,13 @@ function headlineEvidence(title, originalTitle) {
     for (const [category, pattern] of DIRECT.slice(0, 3)) {
         if (pattern.test(category === '02000000' ? crimeTitle : title))
             add(category, 'reported-event', excluded.has(category) ? 'context' : 'development');
+    }
+    // A genitive war reference needs an armed participant in the same headline.
+    // Trade wars and fictional portrayals do not establish an armed conflict.
+    if (/\brazboiului\b/u.test(title)
+        && /\b(?:soldat(?:ul|ului|i|ii|ilor)?|trupe(?:le|lor)?|armata|armatei)\b/u.test(title)
+        && !/\b(?:comercial|tarifar|economic|preturilor|cuvintelor|film(?:ul)?|serial(?:ul)?|roman(?:ul)?|joc(?:ul)? video)\b/u.test(title)) {
+        add('16000000', 'military-war', excluded.has('16000000') ? 'context' : 'development');
     }
     if (humanitarianWar(title))
         add('16000000', 'humanitarian-war', 'development');

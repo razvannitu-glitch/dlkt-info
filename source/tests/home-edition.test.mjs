@@ -130,7 +130,7 @@ test('homepage renders paginated all-category or explicit-category news and keep
   const body=source.slice(source.indexOf('function renderDiscovery():void'),source.indexOf('// Automatic location and saved choices'));
   assert.match(body,/newsContinuation\.start\(\{language,sourceScope:newsSourceScope,selection:newsSelection,cityId:contextualCity\?\.id\?\?null,cityConfirmed:contextualCity!==null&&\(contextualLocation==='selected'\|\|contextualLocation==='saved'\),countryCode:context\.countryCode,filter:newsFilter,/u);
   assert.match(body,/\.\.\.\(contextualCity\?\{city:contextualCity\}:\{\}\)\},restartNewsEdition\)/u);
-  assert.match(body,/const server=newsContinuation\.view\(\),visible=continuationItems\(server\.items,now,\{language,countryCode:context\.countryCode\}\)/u);
+  assert.match(body,/const server=newsContinuation\.view\(\),visible=continuationItems\(server\.items,now,\{language,countryCode:context\.countryCode,filter:newsFilter\}\)/u);
   assert.match(body,/total:server.page\?\.total\?\?0,counts:server.page\?\.counts/u);
   assert.match(body,/topCount=server.page\?\.filteredTotal\?\?0/u);
   assert.doesNotMatch(body,/\b(?:selectNewsStream|newsStreamPage|continuationCount)\b/u,'page appends must preserve the server order and totals');

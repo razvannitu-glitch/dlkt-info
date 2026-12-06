@@ -34,7 +34,7 @@ const FRAMES:readonly Frame[]=[
   development:/\b(?:crash|collision|collisions|accident(?:ul|e|ele)?|coliziune)\b/u},
  {category:'03000000',rule:'physical-collapse',subject:/\b(?:buildings?|bridges?|stadiums?|stands?|roofs?|tribun\w*|cladir\w*|pod(?:ul|uri)?|acoperis\w*)\b/u,
   development:/\b(?:collaps\w*|prabus\w*|surpat\w*)\b/u},
- {category:'03000000',rule:'hazard-occurrence',subject:/\b(?:earthquakes?|tsunami|wildfires?|floods?|flooding|cutremur\w*|inundati\w*|incendi\w*)\b/u,
+ {category:'03000000',rule:'hazard-occurrence',subject:/\b(?:earthquakes?|tsunami|wildfires?|floods?|flooding|cutremur(?:ul(?:ui)?|e(?:le|lor)?)?|inundati\w*|incendi\w*)\b/u,
   development:/\b(?:hit|hits|struck|damag\w*|destroy\w*|evacuat\w*|lovit|distrus|afectat|evacue\w*)\b/u},
  {category:'03000000',rule:'injurious-incident',nominal:true,subject:/\b(?:accident(?:ul|e|ele)?|collision|coliziune)\b/u,
   development:/\b(?:injur\w*|killed|ranit\w*|rani|cazut|spital|hospital|victim\w*)\b/u},

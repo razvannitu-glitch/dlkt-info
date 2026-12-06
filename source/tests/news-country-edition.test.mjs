@@ -120,7 +120,7 @@ test('the signed cursor binds national context and old cursor versions expire wi
  const london=city('London','GB'),turin=city('Torino','IT'),edition=epoch(Array.from({length:45},(_,i)=>article(i+1)));
  const service=new NewsPageService(new CorpusMemoryStore([edition]),KEY,()=>NOW+1000),page=await service.read(request('en',london.id));
  const [encoded]=page.nextCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));
- assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261206-r22');
+ assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261206-r24');
  assert.equal(payload.version,'news-cursor-7');assert.equal(payload.selection,'browse');assert.equal(payload.sourceScope,'edition');assert.equal(payload.countryCode,'GB');assert.equal(payload.kind,'page');assert.equal(payload.storyKey,null);
  const sign=value=>{const body=Buffer.from(JSON.stringify(value)).toString('base64url'),key=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
   return body+'.'+createHmac('sha256',key).update('dlkt-info/news-page/cursor/v1:'+body).digest('base64url');};
@@ -288,7 +288,7 @@ test('country-only signed related sources retain exact country, language and all
  const page=await service.read({...request('ar',null,'all',null,'all'),countryCode:'RO'}),item=page.items[0];
  assert.equal(page.items.length,1);assert.equal(item.story.sourceTotal,27);assert.ok(item.story.nextSourcesCursor);
  const [encoded]=item.story.nextSourcesCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));
- assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261206-r22');
+ assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261206-r24');
  const staleBody=Buffer.from(JSON.stringify({...payload,orderVersion:'dlkt-nf-v2-finite-selection-20261202-r18'})).toString('base64url');
  const signingKey=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
  const staleCursor=staleBody+'.'+createHmac('sha256',signingKey).update('dlkt-info/news-page/cursor/v1:'+staleBody).digest('base64url');
@@ -408,15 +408,15 @@ test('geographic Home opts in independently of location confirmation and binds o
  const selected=city('Bucharest','RO'),base='/api/news-page?lang=ro&sourceScope=all&city='+selected.id+'&country=RO';
  const home=parseNewsPageRequest(base+'&geographicHome=1'),neutral=parseNewsPageRequest(base);
  assert.equal(home.cityConfirmed,undefined);assert.equal(home.geographicHome,true);assert.equal(neutral.geographicHome,undefined);
- for(const url of [base+'&geographicHome=0',base+'&geographicHome=1&geographicHome=1',base+'&geographicHome=1&category=other','/api/news-page?lang=ro&geographicHome=1']){
+ for(const url of [base+'&geographicHome=0',base+'&geographicHome=1&geographicHome=1',base+'&geographicHome=1&category=invalid','/api/news-page?lang=ro&geographicHome=1']){
   assert.throws(()=>parseNewsPageRequest(url),/NEWS_PAGE_QUERY_INVALID/);
  }
  const cards=Array.from({length:44},(_,i)=>article(48000+i));
  const store=new CorpusMemoryStore([epoch(cards)]),service=new NewsPageService(store,KEY,()=>NOW+1000);
  const geo=await service.read(home),old=await service.read(neutral);
  const meta=page=>JSON.parse(Buffer.from(page.nextCursor.split('.')[0],'base64url'));
- assert.equal(meta(geo).orderVersion,'dlkt-geographic-home-20261206-r23');
- assert.equal(meta(old).orderVersion,'dlkt-nf-v2-finite-selection-20261206-r22');
+ assert.equal(meta(geo).orderVersion,'dlkt-geographic-home-20261206-r25');
+ assert.equal(meta(old).orderVersion,'dlkt-nf-v2-finite-selection-20261206-r24');
  const initialReads=store.reads.length;
  await assert.rejects(service.read({...home,cursor:old.nextCursor}),/NEWS_EDITION_EXPIRED/);
  await assert.rejects(service.read({...neutral,cursor:geo.nextCursor}),/NEWS_EDITION_EXPIRED/);

@@ -72,6 +72,10 @@ function eligibleRetainedNewsCards(values:readonly EvidenceCard[],now:number):re
 }
 
 
+function publisherIndexCycleSlots(batchSize=NEWS_DISCOVERY_INDEXES.length):number {
+ return Math.ceil(NEWS_DISCOVERY_INDEXES.length/batchSize);
+}
+
 /**
  * Cycle every reviewed publisher index, without re-fetching all registries
  * every two minutes. GDELT remains an independent always-on index.
@@ -80,7 +84,7 @@ function eligibleRetainedNewsCards(values:readonly EvidenceCard[],now:number):re
 export function rotatedPublisherIndexes(now:number,batchSize:number=NEWS_DISCOVERY_INDEXES.length):readonly NewsDiscoveryIndex[]{
  if(!Number.isSafeInteger(now)||now<0||!Number.isSafeInteger(batchSize)||batchSize<1||batchSize>NEWS_DISCOVERY_INDEXES.length)
   throw new Error('NEWS_INDEX_ROTATION_INVALID');
- const groups=Math.ceil(NEWS_DISCOVERY_INDEXES.length/batchSize);
+ const groups=publisherIndexCycleSlots(batchSize);
  const group=Math.floor(now/NEWS_ACQUISITION_ROTATION_MS)%groups;
  return Object.freeze(NEWS_DISCOVERY_INDEXES.slice(group*batchSize,(group+1)*batchSize));
 }
@@ -244,7 +248,7 @@ interface CategoryAcquisitionQueue {
  * within each reviewed language. A scheduled request is not an accepted article.
  * Unknown subjects/languages keep their rotation and can use all remaining capacity.
  */
-export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:number,now:number,featuredUrls:ReadonlySet<string>=new Set(),retainedCards:readonly EvidenceCard[]=[],verificationCache?:NewsVerificationCache,revalidateRetained=false):readonly NewsCandidate[]{
+export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:number,now:number,featuredUrls:ReadonlySet<string>=new Set(),retainedCards:readonly EvidenceCard[]=[],verificationCache?:NewsVerificationCache,revalidateRetained=false,publisherCycleSlots=1):readonly NewsCandidate[]{
  if(!Number.isFinite(now)||!Number.isSafeInteger(limit)||limit<1||limit>80)throw new Error('NEWS_SCHEDULE_INVALID');
  const unique=new Map<string,NewsCandidate>();
  for(const row of values)if(!unique.has(row.sourceUrl)&&!explicitlyPromotional(row.title))unique.set(row.sourceUrl,row);
@@ -344,16 +348,25 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
  // publication language is unknown; an unknown language never becomes an edition.
  const leadingDevelopment=ordered.find(row=>!unchanged(row)&&facts(row).priority===2);
  if(leadingDevelopment)take(leadingDevelopment);
- // A durable publication needs a real current observation even when all originals
- // are reusable. Reserve one existing request slot, after access/backoff filtering.
- // Oldest-first selection rotates observations; only the normal fetch and metadata
- // validation below may renew a card. Cached evidence itself is never re-dated.
+ // Retained observations schedule real checks. Feed-gated publishers have fewer
+ // eligible slots; consider their last two positive-feed opportunities before expiry.
  if(revalidateRetained){
-  const renewal=ordered.flatMap(row=>{
-   const prior=fresh.get(row.sourceUrl);
-   return prior&&unchanged(row)?[{row,observed:Date.parse(prior.observedAt)}]:[];
-  }).sort((a,b)=>a.observed-b.observed||a.row.sourceUrl.localeCompare(b.row.sourceUrl))[0];
-  if(renewal)take(renewal.row);
+  const priorByUrl=new Map(retained.map(card=>[card.sourceUrl,card]));
+  const renewals=ordered.flatMap(row=>{
+   const prior=priorByUrl.get(row.sourceUrl);
+   if(!prior)return [];
+   const observed=Date.parse(prior.observedAt),publisher=facts(row).publisher;
+   // Align with the actual index slots even if successive cron starts differ by seconds.
+   const lastFeedOpportunities=publisherCycleSlots>1&&publisher!==null&&currentFeedPublishers.has(publisher.id)
+    &&(slot-Math.floor(observed/NEWS_ACQUISITION_ROTATION_MS)+2*publisherCycleSlots)*NEWS_ACQUISITION_ROTATION_MS>=COMPARISON_MAX_AGE_MS;
+   const due=now-observed>=NEWS_VERIFICATION_REUSE_MS||lastFeedOpportunities;
+   return due||unchanged(row)?[{row,observed,due}]:[];
+  }).sort((a,b)=>a.observed-b.observed||a.row.sourceUrl.localeCompare(b.row.sourceUrl));
+  // Preserve discovery capacity within the same request budget. With no
+  // approaching expiry, one original check still proves worker freshness.
+  const due=renewals.filter(renewal=>renewal.due);
+  const scheduled=due.length?due.slice(0,Math.max(1,Math.floor(limit/2))):renewals.slice(0,1);
+  for(const renewal of scheduled)take(renewal.row);
  }
  // Many language editions of one publisher must not consume the first pass.
  // Reserve at least one quarter of the finite batch for language/category gaps.
@@ -822,7 +835,9 @@ export async function discoverNewsWithDiagnostics(fetcher:typeof fetch,now:numbe
     if(!originBlocked(budget,new URL(candidate.sourceUrl).origin,now))return true;
     deferredOrigins.push(candidate);diagnostics.deferBeforeScheduling(candidate.sourceUrl,'origin-backoff');return false;
   });
-  const selected=newsAcquisitionOrder(available,budget.remaining,now,featuredUrls,eligibleRetained,verificationCache,options.revalidateRetained===true);diagnostics.scheduled(selected);
+  const publisherCycleSlots=options.publisherIndexes===false?1:publisherIndexCycleSlots(options.publisherIndexBatch);
+  const selected=newsAcquisitionOrder(available,budget.remaining,now,featuredUrls,eligibleRetained,verificationCache,options.revalidateRetained===true,publisherCycleSlots);
+  diagnostics.scheduled(selected);
   const selectedUrls=new Set(selected.map(row=>row.sourceUrl));
   const identities=new Map<string,{card:EvidenceCard;category:NewsCandidate['category'];candidateUrl:string}>(),conflicts=new Set<string>();
   const cards=new Map<NewsCandidate['category'],EvidenceCard[]>(),errors=new Map<NewsCandidate['category'],string[]>(),retries=new Map<NewsCandidate['category'],string>();let cursor=0;

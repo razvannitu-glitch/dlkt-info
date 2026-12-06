@@ -1,4 +1,4 @@
-import { validNewsPage, validNewsStorySourcesPage, newsOriginalLanguage, NEWS_SOURCE_PAGE_SIZE } from './news-page-contracts.js';
+import { validStoryCategories, validNewsPage, validNewsStorySourcesPage, newsOriginalLanguage, NEWS_SOURCE_PAGE_SIZE } from './news-page-contracts.js';
 import { fetchNewsStorySources, NewsStorySourcesError } from './news-continuation.js';
 import { resolveLocale, t } from './i18n-locale.js';
 import { localNewsPublisherTerms } from './local-news-policy.js';
@@ -43,6 +43,7 @@ export function createNewsStorySourcesState(item, page, now = Date.now(), city) 
     else if (!validNewsPage({ ...page, items: [item], nextCursor: null }, now, city))
         return null;
     return Object.freeze({ context: contextOf(page), storyKey: item.story.key, sourceTotal: item.story.sourceTotal,
+        ...(item.story.categories ? { categories: item.story.categories } : {}),
         sources: Object.freeze([original(item), ...item.story.related]), nextCursor: item.story.nextSourcesCursor, usedCursors: Object.freeze([]) });
 }
 /** All-or-nothing append: a rejected response cannot change the retained original reports or cursor. */
@@ -52,7 +53,7 @@ export function appendNewsStorySources(state, value, now = Date.now(), city) {
         || value.offset !== state.sources.length || value.nextCursor !== null && (value.nextCursor === state.nextCursor || state.usedCursors.includes(value.nextCursor)))
         return null;
     const sources = Object.freeze([...state.sources, ...value.sources]);
-    if (!distinct(sources) || sources.length > state.sourceTotal || (value.nextCursor === null) !== (sources.length === state.sourceTotal))
+    if (!distinct(sources) || state.categories !== undefined && !validStoryCategories(state.categories, sources, state.sourceTotal) || sources.length > state.sourceTotal || (value.nextCursor === null) !== (sources.length === state.sourceTotal))
         return null;
     return Object.freeze({ ...state, sources, nextCursor: value.nextCursor, usedCursors: Object.freeze([...state.usedCursors, state.nextCursor]) });
 }
