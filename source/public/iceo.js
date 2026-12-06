@@ -1299,7 +1299,7 @@ function renderDiscovery() {
     const contextKey = JSON.stringify([language, newsSourceScope, context.countryCode, city?.id ?? null, contextualLocation === 'selected' || contextualLocation === 'saved', newsPeriod, homeDayWindow?.date ?? null, [...interests].sort()]);
     const live = liveEdition.present(candidate, contextKey, now, applyPublicUpdate, newsReading.hasVisibleLocal(now));
     const today = live.selection, reading = newsReading.present(today, local.cards, contextKey, language, now, applyPublicUpdate);
-    void newsContinuation.start({ language, sourceScope: newsSourceScope, selection: newsSelection, cityId: contextualCity?.id ?? null, cityConfirmed: contextualCity !== null && (contextualLocation === 'selected' || contextualLocation === 'saved'), countryCode: context.countryCode, filter: newsFilter, period: newsPeriod, ...(contextualCity ? { city: contextualCity } : {}) }, restartNewsEdition);
+    void newsContinuation.start({ language, sourceScope: newsSourceScope, selection: newsSelection, cityId: contextualCity?.id ?? null, cityConfirmed: contextualCity !== null && (contextualLocation === 'selected' || contextualLocation === 'saved'), countryCode: context.countryCode, filter: newsFilter, period: newsPeriod, geographicHome: newsFilter === 'all' && (contextualCity !== null || context.countryCode !== null), ...(contextualCity ? { city: contextualCity } : {}) }, restartNewsEdition);
     restartNewsEdition = false;
     applyPublicUpdate = false;
     const server = newsContinuation.view(), visible = continuationItems(server.items, now, { language, countryCode: context.countryCode });

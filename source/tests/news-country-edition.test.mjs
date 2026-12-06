@@ -403,3 +403,24 @@ test('page and related-source cursors bind selected-city preference and explicit
  }
  assert.equal(sources.length,27);assert.equal(new Set(sources.map(source=>source.card.id)).size,27);
 });
+
+test('geographic Home opts in independently of location confirmation and binds only its own page offsets',async()=>{
+ const selected=city('Bucharest','RO'),base='/api/news-page?lang=ro&sourceScope=all&city='+selected.id+'&country=RO';
+ const home=parseNewsPageRequest(base+'&geographicHome=1'),neutral=parseNewsPageRequest(base);
+ assert.equal(home.cityConfirmed,undefined);assert.equal(home.geographicHome,true);assert.equal(neutral.geographicHome,undefined);
+ for(const url of [base+'&geographicHome=0',base+'&geographicHome=1&geographicHome=1',base+'&geographicHome=1&category=other','/api/news-page?lang=ro&geographicHome=1']){
+  assert.throws(()=>parseNewsPageRequest(url),/NEWS_PAGE_QUERY_INVALID/);
+ }
+ const cards=Array.from({length:44},(_,i)=>article(48000+i));
+ const store=new CorpusMemoryStore([epoch(cards)]),service=new NewsPageService(store,KEY,()=>NOW+1000);
+ const geo=await service.read(home),old=await service.read(neutral);
+ const meta=page=>JSON.parse(Buffer.from(page.nextCursor.split('.')[0],'base64url'));
+ assert.equal(meta(geo).orderVersion,'dlkt-geographic-home-20261206-r23');
+ assert.equal(meta(old).orderVersion,'dlkt-nf-v2-finite-selection-20261206-r22');
+ const initialReads=store.reads.length;
+ await assert.rejects(service.read({...home,cursor:old.nextCursor}),/NEWS_EDITION_EXPIRED/);
+ await assert.rejects(service.read({...neutral,cursor:geo.nextCursor}),/NEWS_EDITION_EXPIRED/);
+ assert.equal(store.reads.length,initialReads);
+ assert.equal((await service.read({...home,cursor:geo.nextCursor})).items.length,20);
+ assert.equal((await service.read({...neutral,cursor:old.nextCursor})).items.length,20);
+});

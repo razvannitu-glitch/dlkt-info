@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {installReadOnlyTranslationBoundary} from '../scripts/qa-live-reader.mjs';
+import {defaultContinuationChain,installReadOnlyTranslationBoundary} from '../scripts/qa-live-reader.mjs';
 import {editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
 
 const ORIGIN='https://www.dlkt.info';
@@ -104,4 +104,23 @@ test('report waits for the blocking acknowledgement and enable failure aborts be
   const failedSocket=socket();
   await assert.rejects(installReadOnlyTranslationBoundary(failedSocket,async()=>{throw Error('disabled CDP');}),/LIVE_TRANSLATION_BOUNDARY_UNAVAILABLE/);
   assert.equal(failedSocket.listeners.size,0);
+});
+
+test('live pagination verifies a fresh lease for the same immutable epoch and an exact 410 cursor recovery',()=>{
+ const context={language:'ro',cityId:null,countryCode:'RO',filter:'all',sourceScope:'all',period:'recent',day:null};
+ const base={lang:'ro',country:'RO',category:'all',sourceScope:'all',period:'recent'};
+ const original={epoch:'12',revision:8,startedAt:new Date(1000).toISOString(),expiresAt:new Date(3000).toISOString(),context,nextCursor:'old'};
+ const renewed={...original,startedAt:new Date(3500).toISOString(),expiresAt:new Date(7000).toISOString(),nextCursor:'fresh'};
+ const successful=(query,page,at)=>({query,status:200,canceled:false,error:null,dispatchedAt:at,observedAt:at+5,page});
+ const success=successful(base,renewed,3500),continuation=successful({...base,cursor:'fresh'},{...renewed,nextCursor:null},4000);
+ assert.equal(defaultContinuationChain([success,continuation],original,context).page.nextCursor,null);
+ const expired={query:{...base,cursor:'old'},status:410,canceled:true,error:'canceled',dispatchedAt:2800,observedAt:2805};
+ const changed={...renewed,epoch:'13',revision:9,startedAt:new Date(2900).toISOString()};
+ const serverRestart=successful(base,changed,2900);
+ assert.equal(defaultContinuationChain([expired,serverRestart],original,context).page.epoch,'13');
+ assert.throws(()=>defaultContinuationChain([serverRestart],original,context),/UNPROVED_RESTART/);
+ assert.throws(()=>defaultContinuationChain([{...expired,query:{...base,cursor:'different'}},serverRestart],original,context),/ACTION_RESPONSE/);
+ assert.throws(()=>defaultContinuationChain([expired],original,context),/MISSING_RESTART/);
+ assert.throws(()=>defaultContinuationChain([successful(base,original,3500)],original,context),/REUSED_LEASE/);
+ assert.throws(()=>defaultContinuationChain([success,{...continuation,query:{...base,cursor:'old'}}],original,context),/CURSOR_CHAIN/);
 });

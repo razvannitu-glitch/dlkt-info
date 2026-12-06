@@ -32,6 +32,16 @@ export function newsSelectionIdentity(item, story = item.key) {
     }
     return Object.freeze({ category: item.category ?? 'other', topic, publisher: publisher.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu, ' '), story });
 }
+/** Geography can order verified public coverage for a known area without confirming a reader's location. */
+export function geographicHomeAvailable(filter, cityId, countryCode) {
+    return filter === 'all' && (typeof cityId === 'string' || typeof countryCode === 'string');
+}
+/** Only checked article-place references identify city news. National coverage is publisher-edition provenance. */
+export function newsCoverageTier(source, countryCode) {
+    if (source.kind === 'local')
+        return 'local';
+    return countryCode !== null && sourceEditionCountryCode(source.card) === countryCode ? 'national' : 'international';
+}
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const exact = (value, keys) => Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const fields = (value, required, optional = []) => required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
@@ -147,13 +157,13 @@ export function newsOriginalLanguage(source) {
 export function readingOriginal(primary, related, language, countryCode) {
     if (newsLanguageMatches(newsOriginalLanguage(primary), language))
         return primary;
-    const national = primary.kind === 'global' && countryCode !== null && sourceEditionCountryCode(primary.card) === countryCode;
+    const tier = newsCoverageTier(primary, countryCode);
     return related.find(source => {
         if (source.kind !== primary.kind || !newsLanguageMatches(newsOriginalLanguage(source), language) || newsCategory(source.card) !== primary.category)
             return false;
         return source.kind === 'local'
             ? primary.kind === 'local' && source.card.news?.cityId === primary.card.news?.cityId
-            : (countryCode !== null && sourceEditionCountryCode(source.card) === countryCode) === national;
+            : newsCoverageTier(source, countryCode) === tier;
     }) ?? primary;
 }
 function sourceInContext(source, language, cityId, expiresAt, day, sourceScope = 'edition') {
@@ -234,12 +244,7 @@ export function validNewsPage(value, now = Date.now(), city) {
             urls.add(source.card.sourceUrl);
             identities.add(identity);
         }
-        if (item.kind === 'local')
-            observed.local++;
-        else if (value.countryCode !== null && sourceEditionCountryCode(item.card) === value.countryCode)
-            observed.national++;
-        else
-            observed.international++;
+        observed[newsCoverageTier(primary, value.countryCode)]++;
     }
     return declaredSources <= value.articleTotal && (value.items.length !== value.total || declaredSources === value.articleTotal) && observed.national <= Number(value.coverage.national) && observed.local <= Number(value.coverage.local) && observed.international <= Number(value.coverage.international);
 }

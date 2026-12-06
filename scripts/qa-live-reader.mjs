@@ -327,17 +327,30 @@ function observedExpiredRestart(entry,page){
   &&Number.isFinite(entry.observedAt)&&entry.observedAt>=entry.dispatchedAt&&entry.dispatchedAt>=expires;
 }
 const defaultEdition=page=>JSON.stringify({epoch:page.epoch,revision:page.revision,startedAt:page.startedAt,expiresAt:page.expiresAt});
-function defaultContinuationChain(entries,previous,context){
+function expiredCursorResponse(entry,cursor) {
+ return entry?.status===410&&entry.query.cursor===cursor&&(!entry.error||entry.error==='canceled');
+}
+export function defaultContinuationChain(entries,previous,context){
  assert.ok(entries.length>0&&entries.length<=3,'LIVE_DEFAULT_ACTION_REQUEST_BUDGET');
  let active=previous,recovery=null;
  for(const [index,entry]of entries.entries()){
+  assert.ok(sameDefaultRequestContext(entry,context),'LIVE_DEFAULT_CONTINUATION_CONTEXT');
+  if(index===0&&expiredCursorResponse(entry,active.nextCursor)){
+   assert.ok(entries[1]&&!Object.hasOwn(entries[1].query,'cursor'),'LIVE_DEFAULT_MISSING_RESTART');continue;
+  }
   assert.ok(!entry.canceled&&entry.status===200&&entry.error===null&&entry.page,'LIVE_DEFAULT_ACTION_RESPONSE');
-  assert.ok(sameDefaultRequestContext(entry,context)&&JSON.stringify(entry.page.context)===JSON.stringify(context),'LIVE_DEFAULT_CONTINUATION_CONTEXT');
+  assert.equal(JSON.stringify(entry.page.context),JSON.stringify(context),'LIVE_DEFAULT_CONTINUATION_CONTEXT');
   if(!Object.hasOwn(entry.query,'cursor')){
-   assert.ok(index===0&&observedExpiredRestart(entry,active),'LIVE_DEFAULT_UNPROVED_RESTART');
-   assert.notEqual(entry.page.epoch,active.epoch,'LIVE_DEFAULT_RECOVERY_REUSED_EPOCH');
+   const serverExpired=index===1&&expiredCursorResponse(entries[0],active.nextCursor);
+   assert.ok(!recovery&&(serverExpired||index===0&&observedExpiredRestart(entry,active)),'LIVE_DEFAULT_UNPROVED_RESTART');
+   const current=entry.page;
+   assert.ok(Date.parse(current.expiresAt)>entry.dispatchedAt&&defaultEdition(current)!==defaultEdition(active),'LIVE_DEFAULT_RECOVERY_REUSED_LEASE');
+   if(current.epoch===active.epoch){
+    assert.ok(current.revision===active.revision&&Date.parse(current.startedAt)>Date.parse(active.startedAt)
+     &&Date.parse(current.expiresAt)>Date.parse(active.expiresAt),'LIVE_DEFAULT_RECOVERY_REUSED_LEASE');
+   }
    recovery={status:'RECOVERY_OBSERVED',priorEpoch:active.epoch,priorRevision:active.revision,expiredAt:active.expiresAt,
-    dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,epoch:entry.page.epoch,revision:entry.page.revision};
+    dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,epoch:current.epoch,revision:current.revision};
   }else{
    assert.equal(entry.query.cursor,active.nextCursor,'LIVE_DEFAULT_CURSOR_CHAIN');
    assert.equal(defaultEdition(entry.page),defaultEdition(active),'LIVE_DEFAULT_CONTINUATION_EDITION');
@@ -348,7 +361,7 @@ function defaultContinuationChain(entries,previous,context){
 }
 
 async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destination){
- const observations=[],doScroll=[390,1440].includes(view.width);
+ const observations=[],provedExpired=new Set(),doScroll=[390,1440].includes(view.width);
  let continuationAttempt=null;
  const check=(condition,code)=>{if(!condition)throw Error(code);};
  const assertState=(state,known,retained=false)=>{
@@ -400,25 +413,25 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
     await traffic.settle();
     actionEntries=traffic.entries(batch).slice(requestStart);
     check(actionEntries.length<=3,'LIVE_DEFAULT_ACTION_REQUEST_BUDGET');
-    next=actionEntries.length>0&&actionEntries.every(entry=>entry.page)?actionEntries.at(-1):null;
+    next=actionEntries.at(-1)?.page&&actionEntries.every((entry,index)=>entry.page||index===0&&expiredCursorResponse(entry,cursor))?actionEntries.at(-1):null;
     if(next&&current.busy==='false'&&current.stream.length>prior.stream.length)break;
     await pause(150);
    }
    continuationAttempt.phase='validation';
    check(Boolean(next)&&Boolean(current)&&current.stream.length>prior.stream.length,'LIVE_DEFAULT_PAGINATION_NOT_OBSERVED');
    check(current.scroll>100,'LIVE_DEFAULT_SCROLL_NOT_OBSERVED');
-   const chain=defaultContinuationChain(actionEntries,page,initialContext);if(chain.recovery)recoveries++;
+   const chain=defaultContinuationChain(actionEntries,page,initialContext);if(chain.recovery){recoveries++;if(expiredCursorResponse(actionEntries[0],cursor))provedExpired.add(actionEntries[0]);}
    check(current.more===(chain.page.nextCursor!==null)&&current.restart===(chain.page.nextCursor===null),'LIVE_DEFAULT_CONTINUATION_CONTROL');
    check(JSON.stringify(current.stream.slice(0,prior.stream.length))===JSON.stringify(prior.stream),'LIVE_DEFAULT_PREFIX_CHANGED');
-   known.push(...actionEntries.flatMap(entry=>entry.page.items));
+   const served=actionEntries.filter(entry=>entry.page);known.push(...served.flatMap(entry=>entry.page.items));
    check(recoveries>0?current.stream.length<=known.length:current.stream.length===known.length,'LIVE_DEFAULT_CURSOR_ITEMS');
    assertState(current,known,recoveries>0);
    const anchorAfterResponse=await evaluate(call,'window.__dlktDefaultScrollTrace?.release()??null');
    check(anchorAfterResponse?.sameNode===true,'LIVE_DEFAULT_ANCHOR_REPLACED_AFTER_RESPONSE');
    gesture.anchorAfterResponse=anchorAfterResponse;page=chain.page;prior=current;follows++;
-   observations.push({stories:current.stream.length,pages:actionEntries.length,items:actionEntries.reduce((sum,entry)=>sum+entry.page.items.length,0),
-    responseBytes:actionEntries.reduce((sum,entry)=>sum+entry.page.responseBytes,0),hasNextCursor:page.nextCursor!==null,scroll:current.scroll,gesture,recovery:chain.recovery,
-    chain:actionEntries.map(entry=>({hasCursor:Object.hasOwn(entry.query,'cursor'),dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,
+   observations.push({stories:current.stream.length,pages:served.length,items:served.reduce((sum,entry)=>sum+entry.page.items.length,0),
+    responseBytes:served.reduce((sum,entry)=>sum+entry.page.responseBytes,0),hasNextCursor:page.nextCursor!==null,scroll:current.scroll,gesture,recovery:chain.recovery,
+    chain:served.map(entry=>({hasCursor:Object.hasOwn(entry.query,'cursor'),dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,
      epoch:entry.page.epoch,revision:entry.page.revision,startedAt:entry.page.startedAt,expiresAt:entry.page.expiresAt,items:entry.page.items.length}))});
    continuationAttempt=null;
   }
@@ -428,7 +441,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   for(const entry of requests){
    check((entry.query.selection??'browse')==='browse'&&entry.query.category==='all'&&entry.query.period==='recent'&&entry.query.sourceScope==='all','LIVE_DEFAULT_REQUEST_CONTEXT');
    if(!entry.canceled&&entry.error)throw Error(entry.error);
-   check(entry.canceled||entry.status===200,'LIVE_DEFAULT_HTTP_STATUS');
+   check(entry.canceled||entry.status===200||provedExpired.has(entry),'LIVE_DEFAULT_HTTP_STATUS');
   }
   const exhausted=page.nextCursor===null;
   if(exhausted)check(!prior.more&&prior.restart,'LIVE_DEFAULT_FALSE_TERMINAL_STATE');

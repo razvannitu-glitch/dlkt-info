@@ -493,7 +493,7 @@ async function newsFixture(){
    memory.epochs.set(value.epoch,value);memory.latest=value.epoch;
    if(expire&&previous!==null)memory.epochs.delete(previous);
    activeCards=cardsToPublish;activeNow=checked;layoutActive=true;lastNewsEpoch=null;this.currentEpoch=value.epoch;
-   const request={language:'ro',cityId:city.id,filter:'all',cursor:null,period:'recent',sourceScope:'all',selection:'browse'};
+   const request={language:'ro',cityId:city.id,countryCode:city.countryCode,geographicHome:true,filter:'all',cursor:null,period:'recent',sourceScope:'all',selection:'browse'};
    const pages=[];let page=await service.read(request);this.firstPage=page;activeBrowse=page;activeStoryCount=page.items.length;
    for(let round=0;round<4;round++){
     pages.push(page);if(page.nextCursor===null)break;
@@ -536,14 +536,15 @@ async function newsFixture(){
  };
  // Explicit loopback-only transport states for loading acceptance.
  const loadingTransport={
-  mode:'ready',waiting:[],requests:0,
+  mode:'ready',waiting:[],requests:0,cursorRequests:0,
   set(mode){
    assert.ok(['ready','pending','error'].includes(mode));
    this.mode=mode;
    if(mode!=='pending')for(const resolve of this.waiting.splice(0))resolve(mode);
   },
-  async gate(){
+  async gate(url){
    this.requests++;
+   if(url.pathname==='/api/news-page'&&url.searchParams.has('cursor'))this.cursorRequests++;
    return this.mode==='pending'?new Promise(resolve=>this.waiting.push(resolve)):this.mode;
   },
  };
@@ -585,7 +586,7 @@ async function newsFixture(){
   },
   async response(url){
    const countryAttempt=url.pathname==='/api/news-page'?countryHint.attempt(url):null;
-   if(['/api/iceo','/api/news-page'].includes(url.pathname)&&await loadingTransport.gate()==='error'){
+   if(['/api/iceo','/api/news-page'].includes(url.pathname)&&await loadingTransport.gate(url)==='error'){
     const value={error:'DLKT_CONTROLLED_LOADING_FAILURE'};
     if(url.pathname==='/api/news-page')continuation.record(url,503,value);
     return {status:503,value};
@@ -2170,7 +2171,15 @@ async function scrollDefaultSentinel(call,view,hasRequest){
   const sentinel=document.querySelector('#home-more-button');if(!sentinel)throw Error('DLKT_DEFAULT_SENTINEL_MISSING');
   if(window.__dlktDefaultScrollTrace)throw Error('DLKT_DEFAULT_SCROLL_TRACE_ACTIVE');
   let trusted=0,wheel=0,touch=0,positiveScrolls=0,highest=scrollY,lastTop=scrollY,reset=false,near=false;
+  let watched=sentinel;
+  const measureNear=()=>{
+   const current=document.querySelector('#home-more-button');if(!current)return;
+   const box=current.getBoundingClientRect();
+   if(box.width>0&&box.height>0&&box.bottom>=-600&&box.top<=innerHeight+600&&box.right>0&&box.left<innerWidth)near=true;
+  };
   const observe=event=>{
+   // The application can replace its sentinel synchronously during the trusted gesture.
+   measureNear();
    if(event.isTrusted&&event.type==='wheel'){trusted++;wheel++;}
    if(event.isTrusted&&event.type==='touchmove'){trusted++;touch++;}
    if(event.type==='scroll'){
@@ -2180,14 +2189,19 @@ async function scrollDefaultSentinel(call,view,hasRequest){
   };
   for(const name of ['wheel','touchmove','scroll'])window.addEventListener(name,observe,{capture:true,passive:true});
   const observer=new IntersectionObserver(entries=>{
-   if(entries.some(entry=>entry.target===sentinel&&entry.isIntersecting))near=true;
+   if(entries.some(entry=>entry.target===watched&&entry.target===document.querySelector('#home-more-button')&&entry.isIntersecting))near=true;
   },{rootMargin:'600px 0px'});
-  observer.observe(sentinel);
+  observer.observe(watched);measureNear();
+  const follow=()=>{
+   const current=document.querySelector('#home-more-button');if(watched===current)return;
+   if(watched)observer.unobserve(watched);watched=current;if(watched)observer.observe(watched);
+  };
+  const mutations=new MutationObserver(follow);mutations.observe(document.querySelector('#home-more-controls'),{childList:true,subtree:true});
   const state=()=>({scroll:scrollY,width:innerWidth,height:innerHeight,maxScroll:document.documentElement.scrollHeight-innerHeight,
    sentinelTop:sentinel.isConnected?sentinel.getBoundingClientRect().top:null,visible:document.visibilityState==='visible',
    trusted,wheel,touch,positiveScrolls,highest,reset,near});
   window.__dlktDefaultScrollTrace={read:state,finish(){
-   observer.disconnect();for(const name of ['wheel','touchmove','scroll'])window.removeEventListener(name,observe,true);
+   observer.disconnect();mutations.disconnect();for(const name of ['wheel','touchmove','scroll'])window.removeEventListener(name,observe,true);
    const result=state();delete window.__dlktDefaultScrollTrace;return result;
   }};
   return state();
@@ -2241,7 +2255,7 @@ async function scrollDefaultSentinel(call,view,hasRequest){
   trace=await evaluate(call,'window.__dlktDefaultScrollTrace?.finish()??null');
  }
  assert.ok(trace&&trace.trusted>0&&trace.positiveScrolls>0&&trace.scroll>before.scroll+1,'actual trusted input produced positive reader scrolling');
- assert.equal(trace.near,true,'the actual continuation sentinel entered the observer margin');
+ assert.equal(trace.near,true,'the active continuation sentinel entered the 600px observer margin: '+JSON.stringify({before,trace}));
  assert.equal(trace.reset,false);
  if(view.mobile)assert.ok(trace.touch>0);else assert.ok(trace.wheel>0);
  return {input:view.mobile?'touch':'wheel',gestures:strokes.length,first:strokes[0],last:strokes.at(-1),
@@ -2299,6 +2313,7 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
    assert.equal(receipt.query.selection??'browse','browse','the first request and every continuation use the actual browse contract');
    assert.equal(receipt.query.category,'all');assert.equal(receipt.query.lang,'ro');
    assert.equal(receipt.query.period,'recent');assert.equal(receipt.query.sourceScope,'all');
+   if(receipt.query.city===fixture.city.id)assert.equal(receipt.query.geographicHome,'1','the estimated city Home requests the geographic edition on every page');
    if(receipt.status===200){
     assert.equal(receipt.selection,'browse');assert.equal(receipt.filter,'all');assert.equal(receipt.language,'ro');
     assert.equal(receipt.sourceScope,'all');assert.equal(receipt.period,'recent');
@@ -2330,10 +2345,10 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
    let prior=first;
    const pageSizes=[first.cards.length],anchors=[];
    async function scrollNext(){
-    const beforeRequests=fixture.loading.requests;
+    const beforeRequests=fixture.loading.cursorRequests;
     fixture.loading.set('pending');
     try{
-     const gesture=await scrollDefaultSentinel(call,format,()=>fixture.loading.requests>beforeRequests);
+     const gesture=await scrollDefaultSentinel(call,format,()=>fixture.loading.cursorRequests>beforeRequests);
      const anchored=await read(call);assert.ok(anchored.scroll>100,'continuation starts from actual scrolled content');
      assert.ok(anchored.anchorVisible&&anchored.anchorKey&&prior.cards.some(card=>card.key===anchored.anchorKey),'the retained reading anchor is an existing article actually intersecting the viewport');
      const anchorKey=anchored.anchorKey;

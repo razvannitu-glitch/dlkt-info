@@ -231,7 +231,7 @@ function continuationActions(model,selected){
 test('all-category and category header and footer updates keep the reading prefix while adopting a fresh browse cursor',async()=>{
  const city=findCity('683506');assert.ok(city);
  for(const filter of ['all','04000000'])for(const trigger of ['exhausted footer','expired footer','header']){
-  const selected={...context,sourceScope:'all',selection:'browse',filter,cityId:city.id,city,period:'recent'};
+  const selected={...context,sourceScope:'all',selection:'browse',geographicHome:filter==='all',filter,cityId:city.id,city,period:'recent'};
   let time=now,release;
   const requests=[];
   const edition=(offset,total,extra={})=>page(offset,total,{sourceScope:selected.sourceScope,filter:selected.filter,cityId:city.id,countryCode:city.countryCode,...extra});
@@ -267,7 +267,7 @@ test('all-category and category header and footer updates keep the reading prefi
 
 test('compiled homepage updates and an error-footer retry preserve originals while accepting a fresh browse edition',async()=>{
  const city=findCity('683506');assert.ok(city);
- const selected={...context,sourceScope:'all',selection:'browse',cityId:city.id,city,period:'recent'};
+ const selected={...context,sourceScope:'all',selection:'browse',geographicHome:true,cityId:city.id,city,period:'recent'};
  for(const trigger of ['header','terminal footer'])for(const result of ['valid','unavailable']){
   let time=now,release;const requests=[];
   const old=item(0),fresh=item(101);
