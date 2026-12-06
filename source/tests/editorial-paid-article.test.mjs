@@ -162,3 +162,23 @@ test('live-only operator cannot infer an empty census from physically missing pr
  await assert.rejects(activateEditorialArticleDedupeFromLive(env,{storage:item.storage,corpus:item.corpus,now:item.clock}),{code:'TRANSLATION_STORAGE_UNAVAILABLE'});
  assert.equal((await item.storage.read(item.budgetPath)).body,missing);
 });
+
+test('an explicitly pinned private v1 snapshot restores a completed result after both original debit and cache rows were compacted',async()=>{
+ const item=await longRights(),provider=supplier(),first=await reader(item,provider).read(item.query);
+ const initial=await item.storage.read(item.budgetPath);
+ const buckets=item.storage.list().filter(record=>record.pathname.includes('/bucket-'));
+ const captured=record=>({path:record.pathname,etag:record.etag,sha256:sha(record.body),raw:record.body});
+ const archive=JSON.stringify({schema:'dlkt-editorial-before-paid-identity-v1',book:captured(initial),buckets:buckets.map(captured)});
+ const pin=sha(archive),root=item.budgetPath.slice(0,-'/ledger.json'.length);
+ await item.storage.create(root+'/migration-evidence/'+pin+'.json',archive);
+ item.advance(HOUR+1000);item.setSource(original('global',{observedAt:iso(item.clock()-500)}));
+ for(const bucket of buckets)await item.storage.compareAndSwap(bucket.pathname,JSON.stringify({...JSON.parse(bucket.body),entries:[]}),bucket.etag);
+ const compacted=JSON.stringify({...JSON.parse(initial.body),updatedAt:item.clock(),charges:[]});
+ await item.storage.compareAndSwap(item.budgetPath,compacted,initial.etag);
+ const cutover=item.clock()+360000,env={...item.env,DLKT_INFO_TRANSLATION_DEDUPE_ENABLED:'1',DLKT_INFO_TRANSLATION_DEDUPE_CUTOVER_MS:String(cutover),
+  DLKT_INFO_TRANSLATION_DEDUPE_ARCHIVE_SHA256:pin,DLKT_INFO_TRANSLATION_DEDUPE_CONFIRM:editorialLiveCutoverConfirmation(item.config,cutover,pin)};
+ const receipt=await activateEditorialArticleDedupeFromLive(env,{storage:item.storage,corpus:item.corpus,now:item.clock});
+ assert.equal(receipt.retainedIdentities,1);assert.deepEqual((await item.budget()).charges,[]);
+ const reused=await reader(item,provider).read(item.query);
+ assert.deepEqual(reused.fields,first.fields);assert.notEqual(reused.key,first.key);assert.equal(provider.calls,1);
+});

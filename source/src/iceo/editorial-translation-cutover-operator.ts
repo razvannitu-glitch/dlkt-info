@@ -6,14 +6,14 @@ import {readEditorialTranslationConfiguration,editorialTranslationBudgetRoot,typ
 import {createEditorialTranslationRightsRegistry} from './editorial-translation-registry.js';
 import {EditorialTranslationError,editorialHash,editorialObject} from './editorial-translation-contracts.js';
 import {editorialCutoverStatement} from './editorial-translation-cutover.js';
-import {enableEditorialArticleDedupe,readEditorialArticleFence,readEditorialLiveReceipts} from './editorial-translation-store.js';
+import {enableEditorialArticleDedupe,readEditorialArticleFence,readEditorialLiveReceipts,readPinnedEditorialReceipts} from './editorial-translation-store.js';
 import type {NewsStorySource} from './news-page-contracts.js';
 
 const sha=(text:string):string=>createHash('sha256').update(text,'utf8').digest('hex');
 const deny=():never=>{throw new EditorialTranslationError('TRANSLATION_STORAGE_UNAVAILABLE');};
-export function editorialLiveCutoverConfirmation(configuration:EditorialTranslationReadyConfiguration,cutoverAt:number):string{
+export function editorialLiveCutoverConfirmation(configuration:EditorialTranslationReadyConfiguration,cutoverAt:number,archiveSha:string|null=null):string{
  return sha(JSON.stringify(['dlkt-editorial-live-paid-cutover-1',configuration.projectId,configuration.instanceId,
-  configuration.budgetId,configuration.registrySha256,cutoverAt]));
+  configuration.budgetId,configuration.registrySha256,cutoverAt,archiveSha]));
 }
 interface Dependencies {
  readonly storage?:OperationalLedgerStorage;
@@ -31,8 +31,9 @@ export async function activateEditorialArticleDedupeFromLive(environment:Readonl
  if(configuration.state!=='ready')return deny();
  const rawCutover=environment.DLKT_INFO_TRANSLATION_DEDUPE_CUTOVER_MS;
  if(typeof rawCutover!=='string'||!/^\d{13}$/u.test(rawCutover))return deny();
- const cutoverAt=Number(rawCutover);
- if(environment.DLKT_INFO_TRANSLATION_DEDUPE_CONFIRM!==editorialLiveCutoverConfirmation(configuration,cutoverAt))return deny();
+ const cutoverAt=Number(rawCutover),archiveSha=environment.DLKT_INFO_TRANSLATION_DEDUPE_ARCHIVE_SHA256??null;
+ if(archiveSha!==null&&!editorialHash(archiveSha))return deny();
+ if(environment.DLKT_INFO_TRANSLATION_DEDUPE_CONFIRM!==editorialLiveCutoverConfirmation(configuration,cutoverAt,archiveSha))return deny();
  const clock=dependencies.now??Date.now,now=clock(),storage=dependencies.storage??new VercelBlobOperationalLedgerStorage(configuration.auth);
  const path=editorialTranslationBudgetRoot(configuration.projectId)+'/ledger.json',stored=await storage.read(path);
  if(!stored)return deny();
@@ -53,7 +54,8 @@ export async function activateEditorialArticleDedupeFromLive(environment:Readonl
    if(!source)return deny();
    originals.push(source.kind==='global'?{kind:'global',card:source.card}:{kind:'local',card:source.card});
   }
-  const receipts=await readEditorialLiveReceipts(storage,configuration,stored,now),audit={originals,receipts};
+  const archived=archiveSha===null?[]:await readPinnedEditorialReceipts(storage,configuration,archiveSha,now);
+  const receipts=await readEditorialLiveReceipts(storage,configuration,stored,now,archived),audit={originals,receipts};
   const amount=sha(stored.body),keys=generateKeyPairSync('ed25519');
   const signature=sign(null,Buffer.from(editorialCutoverStatement(configuration,amount,cutoverAt,audit),'utf8'),keys.privateKey).toString('base64');
   await enableEditorialArticleDedupe(storage,configuration,amount,cutoverAt,clock,{audit:{...audit,signature},

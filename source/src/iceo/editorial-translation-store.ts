@@ -139,13 +139,18 @@ export function editorialTranslationInitialBudget(configuration:EditorialTransla
 /** Build operator evidence directly from authenticated private Blob records.
  * Use the exact signed v1 bucket bodies even if display freshness changed.
  * A physically pruned row cannot silently become permission to spend. */
-export async function readEditorialLiveReceipts(storage:OperationalLedgerStorage,configuration:EditorialTranslationReadyConfiguration,
- stored:OperationalLedgerRecord,now:number):Promise<EditorialCutoverAudit['receipts']>{
+export async function readEditorialLiveReceipts(storage:Pick<OperationalLedgerStorage,'read'>,configuration:EditorialTranslationReadyConfiguration,
+ stored:OperationalLedgerRecord,now:number,archived:EditorialCutoverAudit['receipts']=[]):Promise<EditorialCutoverAudit['receipts']>{
  const root=editorialTranslationBudgetRoot(configuration.projectId),path=root+'/ledger.json';
  if(readBook(stored,path,configuration,now).version!==BOOK_VERSION)return fail();
  const raw=decode(stored,path,MAX_BOOK_BYTES);
  if(!editorialObject(raw)||!Array.isArray(raw.charges))return fail();
- const month='M:'+new Date(now).toISOString().slice(0,7),buckets=new Map<string,Bucket>(),receipts:{charge:unknown;entry:unknown}[]=[];
+ const month='M:'+new Date(now).toISOString().slice(0,7),buckets=new Map<string,Bucket>();
+ const receipts=new Map<string,{charge:unknown;entry:unknown}>();
+ for(const previous of archived){
+  if(!editorialObject(previous.charge)||!editorialHash(previous.charge.key)||receipts.has(previous.charge.key))return fail();
+  receipts.set(previous.charge.key,previous);
+ }
  for(const charge of raw.charges){
   if(!editorialObject(charge)||!editorialHash(charge.key)||!Array.isArray(charge.buckets))return fail();
   if(!charge.buckets.includes(month))continue;
@@ -154,14 +159,43 @@ export async function readEditorialLiveReceipts(storage:OperationalLedgerStorage
   let bucket=buckets.get(bucketPath);
   if(!bucket){
    const storedBucket=await storage.read(bucketPath);
-   if(!storedBucket)return fail();
    bucket=readBucket(storedBucket,bucketPath,configuration,now,true);buckets.set(bucketPath,bucket);
   }
-  const entry=bucket.entries.find(value=>value.key===charge.key);
-  if(!entry)return fail();
-  receipts.push({charge,entry});
+  const entry=bucket.entries.find(value=>value.key===charge.key),previous=receipts.get(charge.key);
+  if(previous){
+   const before=previous.charge;
+   if(!editorialObject(before)||['key','owner','codepoints','expiresAt','dispatchBefore','buckets'].some(key=>JSON.stringify(before[key])!==JSON.stringify(charge[key])))return fail();
+  }
+  if(!entry){if(previous)continue;return fail();}
+  const old=previous?.entry;
+  if(editorialObject(old)&&old.state==='complete'&&(entry.state!=='complete'||entry.responseHash!==old.responseHash))return fail();
+  receipts.set(charge.key,{charge,entry});
  }
- return receipts;
+ return [...receipts.values()];
+}
+/** Original private records captured by an operator before v1 compaction. The
+ * full artifact and every raw body have independent SHA-256 pins; none replace
+ * the current book as the conditional migration target. */
+export async function readPinnedEditorialReceipts(storage:OperationalLedgerStorage,configuration:EditorialTranslationReadyConfiguration,
+ pin:string,now:number):Promise<EditorialCutoverAudit['receipts']>{
+ if(!editorialHash(pin))return fail();
+ const root=editorialTranslationBudgetRoot(configuration.projectId),path=root+'/migration-evidence/'+pin+'.json',source=await storage.read(path);
+ if(!source||hash(source.body)!==pin)return fail();
+ const document=decode(source,path,1000000);
+ if(!editorialObject(document)||!editorialExact(document,['schema','book','buckets'])
+  ||document.schema!=='dlkt-editorial-before-paid-identity-v1'||!Array.isArray(document.buckets)||document.buckets.length>BUCKET_COUNT)return fail();
+ const copies=new Map<string,OperationalLedgerRecord>();
+ const capture=(value:unknown,book:boolean):OperationalLedgerRecord=>{
+  if(!editorialObject(value)||!editorialExact(value,['path','etag','sha256','raw'])||typeof value.path!=='string'
+   ||typeof value.etag!=='string'||value.etag.length===0||value.etag.startsWith('W/')||typeof value.raw!=='string'
+   ||!editorialHash(value.sha256)||hash(value.raw)!==value.sha256||copies.has(value.path))return fail();
+  const short=value.path.slice(root.length+1);
+  if(!value.path.startsWith(root+'/')||(book?short!=='ledger.json':!/^bucket-[01][a-f0-9]\.json$/u.test(short)))return fail();
+  const record={pathname:value.path,etag:value.etag,body:value.raw};copies.set(value.path,record);return record;
+ };
+ const book=capture(document.book,true);
+ for(const bucket of document.buckets)capture(bucket,false);
+ return readEditorialLiveReceipts({async read(key){return copies.get(key)??null;}},configuration,book,now);
 }
 export function readEditorialArticleFence(stored:OperationalLedgerRecord,configuration:EditorialTranslationReadyConfiguration,now:number):
  Readonly<{cutoverAt:number;coverage:EditorialCutoverCoverage;retainedIdentities:number}>|null{
