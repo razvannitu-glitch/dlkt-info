@@ -127,8 +127,12 @@ function atomLink(value:unknown):string {
   if(selected.length!==1)throw new Error('SOURCE_LINK_REJECTED');
   return text(selected[0]?.['@_href'],3000);
 }
-function feedCredits(row:Record<string,unknown>,source:SourceDefinition):{readonly byline:string;readonly licenseUrl:string}|null {
+function feedCredits(row:Record<string,unknown>,source:SourceDefinition):{readonly byline:string;readonly licenseUrl?:string}|null {
  const config=source.feed;if(!config?.credits)return null;
+ if(config.credits==='author-only'){
+  if(config.licenseUrl)throw Error('SOURCE_CREDITS_INVALID');
+  return {byline:'By '+feedText(row['dc:creator'],200)};
+ }
  const licenseUrl=config.licenseUrl;if(!licenseUrl||!['https://creativecommons.org/licenses/by/3.0/','https://creativecommons.org/licenses/by/4.0/'].includes(licenseUrl))throw Error('SOURCE_LICENSE_INVALID');
  if(config.credits==='publisher')return {byline:source.publisher,licenseUrl};
  if(config.credits==='creator')return {byline:'By '+feedText(row['dc:creator'],590),licenseUrl};

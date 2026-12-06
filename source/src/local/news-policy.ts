@@ -7,7 +7,7 @@ export interface NewsFeedDefinition {
   readonly id:string; readonly publisher:string; readonly language:string; readonly cityId:string; readonly countryCode:string; readonly timezone:string;
   readonly endpoint:string; readonly home:string; readonly title:string; readonly articlePattern:RegExp;
   readonly termsUrl:string; readonly rightsCheckedAt:string; readonly rightsReviewBy:string; readonly quoteLimit:number;
-  readonly attribution:string; readonly licenseUrl?:string;
+  readonly attribution:string; readonly creditAuthor?:true; readonly licenseUrl?:string;
 }
 /** Operator-reviewed city capabilities. An article still needs its own place reference. */
 export const CITY_NEWS_FEEDS:readonly NewsFeedDefinition[] = Object.freeze([
@@ -17,9 +17,9 @@ export const CITY_NEWS_FEEDS:readonly NewsFeedDefinition[] = Object.freeze([
     attribution:'Source: B365. Publisher headline and optional short excerpt. Read the original article for its full context.'}),
   Object.freeze({id:'bucharest-buletin',publisher:'Buletin de București',language:'ro',cityId:'683506',countryCode:'RO',timezone:'Europe/Bucharest',
     endpoint:'https://buletin.de/bucuresti/feed/',home:'https://buletin.de/bucuresti/',title:'Buletin de București',articlePattern:/^\/bucuresti\/[a-z0-9]+(?:-[a-z0-9]+)+\/$/u,
-    termsUrl:'https://buletin.de/bucuresti/termeni-si-conditii/',rightsCheckedAt:'2026-11-18',rightsReviewBy:'2026-12-18',quoteLimit:500,
-    licenseUrl:'https://creativecommons.org/licenses/by/4.0/',
-    attribution:'Source: Buletin de București. CC BY 4.0. Publisher headline and optional excerpt selected from the feed; the excerpt may be shortened. Read the original article.'}),
+    termsUrl:'https://buletin.de/bucuresti/termeni-si-conditii/',rightsCheckedAt:'2026-12-06',rightsReviewBy:'2026-12-18',quoteLimit:500,
+    creditAuthor:true,
+    attribution:'Buletin de București · https://buletin.de/bucuresti/termeni-si-conditii/'}),
 ]);
 export interface LocalNewsArticle {
   readonly id:string; readonly sourceId:string; readonly title:string; readonly summary?:string; readonly publisher:string; readonly url:string;
@@ -82,6 +82,15 @@ export function newsTopic(title:string,summary?:string):NewsTopic{
 }
 export const NEWS_TOPIC_LABELS:Readonly<Record<NewsTopic,string>>=Object.freeze({transport:'Getting around',education:'Schools & education',city:'City life',utilities:'Essential services',safety:'Public safety',culture:'Arts & culture',events:'Things to do',economy:'Local economy',environment:'Environment'});
 export function newsTopicLabel(topic:NewsTopic):string{return NEWS_TOPIC_LABELS[topic];}
+// Older persisted snapshots used this exact credit pair. Accept its wire shape only.
+function validSourceCredit(value:Record<string,unknown>,source:NewsFeedDefinition):boolean{
+  if(source.creditAuthor||source.licenseUrl){
+    if(!text(value.byline,205)||!value.byline.startsWith('By ')||!value.byline.slice(3).trim())return false;
+  }else if(value.byline!==undefined)return false;
+  if(value.attribution===source.attribution&&value.licenseUrl===source.licenseUrl)return true;
+  return source.id==='bucharest-buletin'&&value.licenseUrl==='https://creativecommons.org/licenses/by/4.0/'
+    &&value.attribution==='Source: Buletin de București. CC BY 4.0. Publisher headline and optional excerpt selected from the feed; the excerpt may be shortened. Read the original article.';
+}
 export function validLocalNewsArticle(value:unknown,city:City,now:number):value is LocalNewsArticle{
   if(!record(value)||!Number.isFinite(now)||!text(value.sourceId,80))return false;
   const source=newsFeed(value.sourceId);if(!source||!newsFeedsFor(city).some(s=>s.id===source.id)||value.cityId!==city.id
@@ -89,8 +98,7 @@ export function validLocalNewsArticle(value:unknown,city:City,now:number):value 
     ||newsSourceForUrl(value.url)?.id!==source.id||!text(value.id,100)||!new RegExp('^local-news:'+city.id+':'+source.id+':[a-f0-9]{24}$','u').test(value.id)
     ||!text(value.title,Math.min(300,source.quoteLimit))||(value.summary!==undefined&&!text(value.summary,source.quoteLimit))
     ||value.title.length+(typeof value.summary==='string'?value.summary.length+1:0)>source.quoteLimit
-    ||value.attribution!==source.attribution||value.licenseUrl!==source.licenseUrl
-    ||(source.licenseUrl?(!text(value.byline,205)||!value.byline.startsWith('By ')):value.byline!==undefined)
+    ||!validSourceCredit(value,source)
     ||value.geographyBasis!=='article-place-reference'||!Array.isArray(value.geoAnchors)||value.geoAnchors.length===0||value.geoAnchors.length>6
     ||typeof value.documentHash!=='string'||!/^[a-f0-9]{64}$/u.test(value.documentHash)
     ||!timestamp(value.publishedAt)||!timestamp(value.checkedAt)||!timestamp(value.validUntil))return false;

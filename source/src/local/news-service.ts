@@ -23,7 +23,7 @@ function feedConfiguration(source:NewsFeedDefinition):SourceDefinition{
     feed:{format:'rss',title:source.title,homeOrigin:home.origin,homePath:home.pathname,articleOrigins:[home.origin],articlePaths:[home.pathname],
       dateField:'pubDate',dateLabel:'Published',summary:'description',refreshSeconds:120,windowDays:3,requireDateTimezone:true,
       boundary:'Publisher headline or excerpt. Publication date is distinct from occurrence time. Claims remain attributed to the publisher; this is not independent confirmation or an emergency alert.',
-      ...(source.licenseUrl?{credits:'creator' as const,licenseUrl:source.licenseUrl}:{})}};
+      ...(source.licenseUrl?{credits:'creator' as const,licenseUrl:source.licenseUrl}:source.creditAuthor?{credits:'author-only' as const}:{})}};
 }
 /** WordPress attribution trailers are not article location evidence. */
 function withoutTrailer(summary:string|undefined,title:string,source:NewsFeedDefinition):string|undefined{
