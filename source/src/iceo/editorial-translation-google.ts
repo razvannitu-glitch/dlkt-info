@@ -34,6 +34,14 @@ export function googleSourceLanguage(value:string):string|null {
   return sourceCodes.has(parsed.language)?parsed.language:null;
  }catch{return null;}
 }
+/** A response annotation may confirm the explicit source; it never replaces reviewed source evidence. */
+function confirmsKnownSource(annotation:unknown,sent:string|null):boolean {
+ const observed=googleDetectedLanguage(annotation),expected=googleDetectedLanguage(sent);
+ if(observed===null||expected===null)return false;
+ if(observed===expected)return true;
+ const left=new Intl.Locale(observed),right=new Intl.Locale(expected);
+ return left.language===right.language&&left.script===right.script&&(left.region===undefined||right.region===undefined);
+}
 export interface EditorialTranslationProviderResponse {
  readonly key:string;
  readonly targetLanguage:Locale;
@@ -98,8 +106,11 @@ export function createGoogleEditorialTranslationProvider(apiKey:string,fetcher:t
     const fields:Partial<Record<TranslationField,string>>={},outcomes:Partial<Record<TranslationField,TranslationFieldOutcome>>={},sourceLanguages:Partial<Record<TranslationField,string>>={};
     for(const [index,field] of names.entries()){
      const item:unknown=value.data.translations[index];
-     if(!editorialObject(item)||!editorialExact(item,request.sourceMode==='detect'?['translatedText','model','detectedSourceLanguage']:['translatedText','model'])
-      ||item.model!=='nmt'||!editorialPlainText(item.translatedText,EDITORIAL_TRANSLATION_OUTPUT_LIMITS[field]))return invalid();
+     if(!editorialObject(item))return invalid();
+     const annotated=Object.hasOwn(item,'detectedSourceLanguage');
+     const responseKeys=request.sourceMode==='detect'||annotated?['translatedText','model','detectedSourceLanguage']:['translatedText','model'];
+     if(!editorialExact(item,responseKeys)||item.model!=='nmt'||!editorialPlainText(item.translatedText,EDITORIAL_TRANSLATION_OUTPUT_LIMITS[field]))return invalid();
+     if(request.sourceMode==='known'&&annotated&&!confirmsKnownSource(item.detectedSourceLanguage,source))return invalid();
      const detected=request.sourceMode==='detect'?googleDetectedLanguage(item.detectedSourceLanguage):request.input.sourceLanguage;
      if(detected===null)throw new EditorialTranslationError('TRANSLATION_LANGUAGE_UNSUPPORTED');
      // format=text returns text. Preserve literal ampersands/entities; never infer or execute HTML.
