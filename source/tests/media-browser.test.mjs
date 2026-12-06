@@ -152,7 +152,7 @@ test('actual parsed local news cards bind their photo request to the document ha
   assert.deepEqual(parseArticlePhotoReference(image.src),{id:record.id,revision:record.documentHash,cityId:city.id});
   assert.equal(article.querySelector('h3').textContent,title);assert.equal(article.dataset.newsSourceId,sourceId);assert.equal(JSON.stringify(card),before);
   assert.ok(article.querySelectorAll('a').some(link=>link.href===record.url&&link.textContent==='Open source'));
-  assert.ok(article.textContent.includes(record.attribution));if(record.licenseUrl)assert.equal(Object.hasOwn(record,'licenseUrl'),false);assert.equal(article.querySelectorAll('a').some(link=>link.href==='https://creativecommons.org/licenses/by/4.0/'),false);
+  assert.ok(article.textContent.includes(record.attribution));if(record.licenseUrl)assert.ok(article.querySelectorAll('a').some(link=>link.href===record.licenseUrl));
   image.dispatchEvent(new Event('error'));await Promise.resolve();assert.equal(article.querySelector('figure'),null);assert.equal(article.querySelector('h3').textContent,title);
   assert.ok(article.querySelectorAll('a').some(link=>link.href===record.url&&link.textContent==='Open source'));assert.equal(JSON.stringify(card),before);
  }
@@ -173,7 +173,7 @@ test('Daily renders the same local article reference and preserves its source wh
  const image=figure.querySelector('img');
  assert.deepEqual(parseArticlePhotoReference(image.src),{id:record.id,revision:record.documentHash,cityId:record.cityId});
  assert.equal(article.dataset.newsSourceId,record.sourceId);assert.ok(article.textContent.includes(record.attribution));assert.ok(article.textContent.includes(record.byline));
- assert.ok(article.querySelectorAll('a').some(link=>link.href===record.licenseUrl));
+ assert.equal(Object.hasOwn(record,'licenseUrl'),false);assert.equal(article.querySelectorAll('a').some(link=>link.href==='https://creativecommons.org/licenses/by/4.0/'),false);
  const source=article.querySelectorAll('a').find(link=>link.textContent==='Open source');assert.equal(source.href,record.url);
  image.dispatchEvent(new Event('error'));await Promise.resolve();
  assert.equal(article.querySelector('figure'),null);assert.equal(article.querySelector('h3'),heading);assert.equal(source.href,record.url);assert.equal(JSON.stringify(card),before);
