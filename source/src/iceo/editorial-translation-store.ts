@@ -23,6 +23,7 @@ interface Entry {
  failure:EditorialTranslationErrorCode|null;response:string|null;responseHash:string|null;
 }
 interface Bucket {version:string;projectId:string;budgetId:string;entries:Entry[]}
+interface BucketChange<T> {write:boolean;value:T}
 export interface EditorialTranslationReservation {
  readonly key:string;readonly owner:string;readonly codepoints:number;readonly expiresAt:number;readonly dispatchBefore:number;
 }
@@ -148,11 +149,11 @@ export class EditorialTranslationStore {
   }
   return fail();
  }
- async #bucket<T>(key:string,change:(bucket:Bucket,now:number)=>{write:boolean;value:T}):Promise<T>{
+ async #bucket<T>(key:string,change:(bucket:Bucket,now:number)=>BucketChange<T>|Promise<BucketChange<T>>):Promise<T>{
   const path=this.#path(key);
   for(let attempt=0;attempt<CAS_ATTEMPTS;attempt++){
    const now=this.#time(),stored=await this.#read(path),bucket=readBucket(stored,path,this.#configuration,now);
-   const result=change(bucket,now);if(!result.write)return result.value;
+   const result=await change(bucket,now);if(!result.write)return result.value;
    bucket.entries.sort((a,b)=>a.key.localeCompare(b.key));
    try{await this.#write(path,JSON.stringify(bucket),stored,MAX_BUCKET_BYTES);return result.value;}
    catch(error){if(error instanceof OperationalLedgerConflictError)continue;return fail();}
@@ -175,7 +176,7 @@ export class EditorialTranslationStore {
   if(!editorialHash(key)||!integer(codepoints,EDITORIAL_TRANSLATION_MAX_INPUT_CODEPOINTS)||codepoints===0
    ||!Number.isSafeInteger(expiresAt)||expiresAt<=now+EDITORIAL_TRANSLATION_REQUEST_TIMEOUT_MS||expiresAt>now+7200000)
    throw new EditorialTranslationError('TRANSLATION_SOURCE_UNAVAILABLE');
-  const initial=await this.#bucket<{state:'new'}|EditorialTranslationClaim>(key,(bucket,time)=>{
+  const initial=await this.#bucket<{state:'new'}|EditorialTranslationClaim>(key,async(bucket,time)=>{
    const existing=bucket.entries.find(entry=>entry.key===key);
    if(existing){
     if(existing.codepoints!==codepoints||existing.expiresAt!==expiresAt)return fail();
@@ -183,7 +184,18 @@ export class EditorialTranslationStore {
      if(existing.response===null)return fail();let response:unknown;try{response=JSON.parse(existing.response) as unknown;}catch{return fail();}
      return {write:false,value:{state:'cached',response}};
     }
-    if(existing.state==='failed')throw new EditorialTranslationError(existing.failure??'TRANSLATION_PREVIOUS_ATTEMPT');
+    if(existing.state==='failed'){
+     const code=existing.failure??'TRANSLATION_PREVIOUS_ATTEMPT';
+     if(existing.dispatchBefore!==null||(code!=='TRANSLATION_RATE_LIMITED'&&code!=='TRANSLATION_BUDGET_EXHAUSTED')
+      ||Math.floor(time/60000)<=Math.floor(existing.createdAt/60000))throw new EditorialTranslationError(code);
+     // Previous versions retained an uncharged quota denial as a failed entry. Under this bucket's CAS,
+     // prove the durable book has no debit before replacing its owner. Dispatched/uncertain attempts stay final.
+     const stored=await this.#read(this.budgetPath);
+     if(stored===null)throw new EditorialTranslationError('TRANSLATION_DISABLED');
+     if(readBook(stored,this.budgetPath,this.#configuration,time).charges.some(charge=>charge.key===key))throw new EditorialTranslationError(code);
+     existing.owner=owner;existing.createdAt=time;existing.state='reserved';existing.failure=null;
+     return {write:true,value:{state:'new'}};
+    }
     if(time>existing.createdAt+45000)throw new EditorialTranslationError('TRANSLATION_PREVIOUS_ATTEMPT');
     return {write:false,value:{state:'pending'}};
    }

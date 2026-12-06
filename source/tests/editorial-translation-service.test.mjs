@@ -57,7 +57,7 @@ test('wrong revision, unavailable epoch, absent grants and changed originals nev
  await assert.rejects(missing.read({...item.query,epoch:'2'}),{code:'TRANSLATION_SOURCE_UNAVAILABLE'});
  for(const grantList of [[],[{...grant(original()),transmissionApproved:false}],[grant(original()),grant(original())]]){
   const invalid=await fixture({registryPatch:{grants:grantList}});
-  await assert.rejects(service(invalid,provider).read(invalid.query),{code:'TRANSLATION_RIGHTS_UNAVAILABLE'});
+  await assert.rejects(service(invalid,provider).read(invalid.query),{code:grantList.length?'TRANSLATION_RIGHTS_UNAVAILABLE':'TRANSLATION_NO_REVIEWED_GRANT'});
  }
  assert.equal(provider.calls.length,0);
  for(const kind of ['global','local']){
@@ -73,7 +73,7 @@ test('unapproved card, revision or language never debits the shared read budget 
  const item=await fixture(),provider=callsProvider(),reader=service(item,provider);
  const before=await item.budget();
  for(const [patch,code] of [
-  [{id:'a'.repeat(24)},'TRANSLATION_RIGHTS_UNAVAILABLE'],
+  [{id:'a'.repeat(24)},'TRANSLATION_NO_REVIEWED_GRANT'],
   [{revision:'a'.repeat(64)},'TRANSLATION_SOURCE_UNAVAILABLE'],
   [{targetLanguage:'fr'},'TRANSLATION_RIGHTS_UNAVAILABLE'],
  ]){
@@ -247,7 +247,7 @@ test('pre-provider failures distinguish registry source lookup and grant selecti
   const patch={observeFailure:failure=>failures.push(failure)};
   if(kind==='registry')patch.storage={read:async()=>{throw raw();},create:(...args)=>item.storage.create(...args),compareAndSwap:(...args)=>item.storage.compareAndSwap(...args)};
   if(kind==='source')patch.corpus={lookup:async()=>{throw raw();}};
-  const expected=kind==='source'?'TRANSLATION_SOURCE_UNAVAILABLE':'TRANSLATION_RIGHTS_UNAVAILABLE';
+  const expected=kind==='source'?'TRANSLATION_SOURCE_UNAVAILABLE':kind==='grant'?'TRANSLATION_NO_REVIEWED_GRANT':'TRANSLATION_RIGHTS_UNAVAILABLE';
   await assert.rejects(service(item,provider,patch).read(item.query),{code:expected});
   assert.deepEqual(failures,[{phase:kind==='registry'?'service-registry-read':kind==='source'?'service-source-lookup':'service-grant-selection',code:expected,providerInvoked:false}]);
   assert.equal(provider.calls.length,0);assert.equal(JSON.stringify(failures).includes(secret),false);
@@ -275,6 +275,6 @@ test('the diagnostic boundary accepts only fixed phase code and boolean values a
  reportEditorialTranslationFailure(secret,secret,failure=>failures.push(failure),secret);
  assert.deepEqual(failures,[{phase:'unknown',code:'TRANSLATION_STORAGE_UNAVAILABLE'}]);
  const item=await fixture({registryPatch:{grants:[]}}),provider=callsProvider();
- await assert.rejects(service(item,provider,{observeFailure(){throw Error('sink unavailable');}}).read(item.query),{code:'TRANSLATION_RIGHTS_UNAVAILABLE'});
+ await assert.rejects(service(item,provider,{observeFailure(){throw Error('sink unavailable');}}).read(item.query),{code:'TRANSLATION_NO_REVIEWED_GRANT'});
  assert.equal(provider.calls.length,0);
 });
