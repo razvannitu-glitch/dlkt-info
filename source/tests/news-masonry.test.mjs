@@ -6,7 +6,7 @@ import {parseDocument,DomUtils} from 'htmlparser2';
 import {NewsMasonry,newsMasonryPositions} from '../.build/src/iceo/news-masonry.js';
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
 import {newsReadingUpdatesNode} from '../.build/src/iceo/news-story-browser.js';
-import {selectInlineKnowledge,KnowledgeReadingOrder,appendEligibleKnowledge,isInlineKnowledgeCurrent} from '../.build/src/iceo/knowledge-stream.js';
+import {selectInlineKnowledge,orderGeneralKnowledge,GeneralKnowledgeReadingOrder,KnowledgeReadingOrder,appendEligibleKnowledge,isInlineKnowledgeCurrent} from '../.build/src/iceo/knowledge-stream.js';
 import {newsPublishedInDay} from '../.build/src/iceo/news-day.js';
 import {newsOriginalLanguage} from '../.build/src/iceo/news-page-contracts.js';
 import {t as translateMessage} from '../.build/src/i18n/locale.js';
@@ -198,7 +198,7 @@ test('the compiled source restriction applies without changing reader language a
  assert.doesNotMatch(fixture.binding,/home-news-english/u);
 });
 
-test('the isolated mixed renderer preserves rounds and lifecycle boundaries while its all-category gate renders only news',()=>{
+test('the mixed reader keeps category rounds and inserts separate general-interest cards between news stories',()=>{
  const source=readFileSync('.build/src/iceo/browser.js','utf8'),renderStart=source.indexOf('function renderDiscovery()');
  const start=source.indexOf('const inlinePage = server.page;',renderStart),end=source.indexOf('if (!visible.length && loadingPhase',start);
  assert.ok(renderStart>=0&&start>renderStart&&end>start);
@@ -221,12 +221,12 @@ test('the isolated mixed renderer preserves rounds and lifecycle boundaries whil
   const context={
    server:{readingId:1,queuedCount:0,rounds:[],newsExhausted:false,retainedCount:0,page:{epoch:17,revision:9,startedAt:new Date(now).toISOString(),language:'en',sourceScope:'all',cityId:'683506',countryCode:'RO',filter:'all',period:'recent',day:null}},
    now,language:'en',newsSourceScope:'all',newsSelection:'browse',categoryBrowsing:true,topCount:80,readingTotal:80,visible:[],host,document:{body:{dataset:{}}},
-   contextualCity:{id:'683506',name:'Bucharest',countryCode:'RO'},inlineKnowledgeSeen:new Set(),inlineKnowledgeContext:'',inlineKnowledgeSelection:[],inlineReadingOrder:new KnowledgeReadingOrder(),independentIds:new Set(),
+   contextualCity:{id:'683506',name:'Bucharest',countryCode:'RO'},inlineKnowledgeSeen:new Set(),inlineKnowledgeContext:'',inlineKnowledgeSelection:[],inlineReadingOrder:new KnowledgeReadingOrder(),generalReadingOrder:new GeneralKnowledgeReadingOrder(),independentIds:new Set(),
    pageItemByKey:new Map(originals.map(item=>[item.key,{kind:item.kind,key:item.key,category:item.category,card:originalCard(item)}])),
    newsContinuation:{editionFor:key=>{assert.ok(context.pageItemByKey.has(key));return context.server.page;},updatesFor:key=>{assert.ok(context.pageItemByKey.has(key));return [];},currentSourcesFor:key=>{assert.ok(context.pageItemByKey.has(key));return null;},setVisibleTailCategory:category=>{context.actualTailCategory=category;}},
    newsReadingUpdatesNode,editorialTranslations:{register(){}},presentEditorialSource(){},
    newsStorySourcesNode(){throw Error('Ungrouped originals must not create a source-group disclosure');},
-   KNOWLEDGE_CARDS:catalog,selectInlineKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent,newsPublishedInDay,historyWrites:0,
+   KNOWLEDGE_CARDS:catalog,selectInlineKnowledge,orderGeneralKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent,newsPublishedInDay,historyWrites:0,
    writeKnowledgeSeen:seen=>{assert.ok(seen instanceof Set);context.historyWrites++;return true;},
    knowledgeCardNode:(card,scope)=>({fixtureKind:'knowledge',card,scope,dataset:{newsCategory:card.category}}),
    cardNode:view=>newsNode(view.card),localCardNode:card=>newsNode(card),
@@ -246,7 +246,8 @@ test('the isolated mixed renderer preserves rounds and lifecycle boundaries whil
    host.children=[];runInNewContext('renderInline();',context);
    const nodes=[...host.children],news=nodes.filter(node=>node.fixtureKind==='news');
    assert.equal(news.length,context.visible.length);news.forEach((node,index)=>{assert.strictEqual(node.card,originalCard(pool[index]));assert.equal(node.dataset.newsStreamKey,pool[index].key);});
-   assert.equal(context.actualTailCategory,nodes.at(-1)?.dataset.newsCategory??null,'continuation receives the actual visible mixed frontier');
+   const frontier=(context.categoryBrowsing?nodes:news).at(-1);
+   assert.equal(context.actualTailCategory,frontier?.dataset.newsCategory??null,'editorial interludes leave the general news continuation order intact');
    return nodes;
   }};
  }
@@ -292,9 +293,21 @@ test('the isolated mixed renderer preserves rounds and lifecycle boundaries whil
  strict.context.now=Date.parse('2026-11-24T00:00:01.000Z');
  strict.context.server.page={...strict.context.server.page,day:{date:'2026-11-24',timeZone:'UTC',start:'2026-11-24T00:00:00.000Z',end:'2026-11-25T00:00:00.000Z'}};
  assert.equal(facts(strict.render(20)).length,0,'prior-day editorial slots cannot reappear at local midnight');
- const plain=harness();plain.render(20);assert.ok(plain.context.inlineKnowledgeSelection.length>0);
- plain.context.categoryBrowsing=false;const newsOnly=plain.render(40);
- assert.equal(newsOnly.length,40);assert.equal(facts(newsOnly).length,0);assert.equal(plain.context.inlineKnowledgeSelection.length,0);
- assert.deepEqual(sequence(newsOnly),originals.slice(0,40).map(item=>item.key),'the all-category gate keeps the original news objects and order without stale mixed slots');
+ const general=harness();general.context.categoryBrowsing=false;
+ const positions=nodes=>facts(nodes).map(fact=>nodes.slice(0,nodes.indexOf(fact)).filter(n=>n.fixtureKind==='news').length);
+ let prefix=[];
+ for(const count of [6,7,16,20,27,40]){
+  const nodes=general.render(count);
+  assert.deepEqual(positions(nodes),[7,16,27,34].filter(boundary=>boundary<=count));
+  assert.deepEqual(sequence(nodes).slice(0,prefix.length),prefix,'published slots remain stable when adding stories');
+  assert.ok(facts(nodes).every(node=>node.dataset.editionPart==='knowledge'));
+  assert.deepEqual(nodes.filter(node=>node.fixtureKind==='news').map(node=>node.dataset.newsStreamKey),originals.slice(0,count).map(item=>item.key));
+  prefix=sequence(nodes);
+ }
+ const todaysGeneral=harness(todayCards);todaysGeneral.context.categoryBrowsing=false;
+ todaysGeneral.context.server.page={...todaysGeneral.context.server.page,period:'today',day};
+ const todayInterludes=facts(todaysGeneral.render(40));
+ assert.deepEqual(new Set(todayInterludes.map(node=>node.card.id)),new Set(todayCards.map(card=>card.id)));
+ assert.ok(todayInterludes.every(node=>node.dataset.editionPart==='knowledge'),'current evergreen and prior publications are separately labelled from today’s news');
  assert.equal(JSON.stringify(originals),originalsBefore);
 });

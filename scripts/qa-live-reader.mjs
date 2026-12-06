@@ -78,6 +78,16 @@ function browserProbe() {
     &&n.getBoundingClientRect().width>0;
   const cards=[...document.querySelectorAll('#discovery-cards article')],root=get('discovery-cards');
   const stream=cards.filter(node=>node.hasAttribute('data-news-stream-key')&&!node.hasAttribute('data-knowledge-id'));
+  let newsBefore=0;
+  const discoveries=[];
+  for(const card of cards){
+    if(card.hasAttribute('data-knowledge-id')){
+      const source=card.querySelector('a.knowledge-source');
+      discoveries.push({id:card.dataset.knowledgeId,afterNews:newsBefore,format:card.dataset.knowledgeFormat,
+        title:card.querySelector('h3')?.textContent,source:source?.href,visible:visible(card)&&visible(source),
+        label:card.querySelector('.knowledge-category-tag')?.textContent,part:card.dataset.editionPart});
+    }else if(card.hasAttribute('data-news-stream-key'))newsBefore++;
+  }
   const more=get('home-more-button');
   const anchors=cards.flatMap(node=>[...node.querySelectorAll('a.source-link[href]')]);
   const sourceLinks=anchors.filter(anchor=>{
@@ -102,7 +112,7 @@ function browserProbe() {
     locale:document.documentElement?.lang??null,selection:root?.dataset.newsSelection,filter:get('home-news-category')?.value,
     sourceScope:root?.dataset.sourceScope,period:get('home-news-period')?.value,scroll:scrollY,
     more:Boolean(more),restart:Boolean(document.querySelector('[data-news-restart]')),
-    owned:document.querySelectorAll('#discovery-cards article[data-knowledge-id],#home-local-extras>article[data-knowledge-id]').length,
+    discoveries,extraDiscoveries:document.querySelectorAll('#home-local-extras article[data-knowledge-id]').length,
     stream:stream.map(node=>({key:node.dataset.newsStreamKey,id:node.dataset.cardId??node.dataset.homeLocalId??node.dataset.localId,domStory:node.dataset.storyKey??node.dataset.newsStreamKey,
       category:node.dataset.newsCategory,title:node.querySelector('h3')?.textContent,
       dates:[...node.querySelectorAll('time')].map(time=>time.dateTime),
@@ -133,7 +143,7 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
   const sentinel=document.querySelector('#home-more-button');if(!sentinel)throw Error('DLKT_DEFAULT_SENTINEL_MISSING');
   if(window.__dlktDefaultScrollTrace)throw Error('DLKT_DEFAULT_SCROLL_TRACE_ACTIVE');
   let trusted=0,wheel=0,touch=0,positiveScrolls=0,highest=scrollY,lastTop=scrollY,reset=false,near=false,manualRefreshes=0,replacements=0,watched=sentinel,anchor=null;
-  const retained=[...document.querySelectorAll('#discovery-cards [data-news-stream-key]')];
+  const retained=[...document.querySelectorAll('#discovery-cards [data-news-stream-key]:not([data-knowledge-id])')];
   const observe=event=>{
    if(event.type==='click'&&event.target instanceof Element&&event.target.closest('#discovery-refresh,[data-news-restart],[data-news-reset]'))manualRefreshes++;
    if(event.isTrusted&&(event.type==='wheel'||event.type==='touchmove')){
@@ -308,6 +318,7 @@ function observeBrowseTraffic(ws,call,contract,validCity){
  return {
   next(){return ++batch;},
   entries(value){return entries.filter(entry=>entry.batch===value&&entry.kind==='news');},
+  cityTimeZone(id){return cities.get(id)?.timezone??'UTC';},
   cityEvidence(value){return entries.filter(entry=>entry.batch===value&&entry.kind==='places').map(entry=>({status:entry.status,canceled:entry.canceled,cityIds:entry.observedCities??[],error:entry.error}));},
   exceeded(){return overBudget;},
   async settle(){const deadline=Date.now()+4000;while(pending.size>0&&Date.now()<deadline)await pause(50);},
@@ -360,14 +371,55 @@ export function defaultContinuationChain(entries,previous,context){
  return {page:active,recovery};
 }
 
-async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destination){
+// The existing live GitHub check also runs before the new reader is promoted. Match only the
+// audited public manifests that predate inline discoveries; later releases must pass the cadence.
+const PRE_DISCOVERY_MANIFESTS=new Set([
+ '5887509def3f0f51016b597e0cb9fc4b83c946eb68591b5aa31edc29892c79e4',
+ 'f68970b0198220d9a3a841b927863faa52c1c3182068a358b11614b409e97b5e',
+]);
+async function deliveredDiscoveries(context,seenIds){
+ const [{KNOWLEDGE_CARDS},{selectInlineKnowledge},{knowledgeLanguage}]=await Promise.all([
+  import('/knowledge-catalog.js'),import('/knowledge-stream.js'),import('/knowledge.js'),
+ ]);
+ const seen=new Set(seenIds),now=Date.now();
+ const eligible=selectInlineKnowledge(KNOWLEDGE_CARDS,{cityId:context.cityId,countryCode:context.countryCode,
+  timeZone:context.day?.timeZone??context.timeZone},now,'qa-catalogue');
+ return eligible.filter(entry=>!seen.has(entry.card.id)).map(({card})=>({
+  id:card.id,format:card.format??'did-you-know',title:card.copy[knowledgeLanguage(context.language)].title,source:card.source.url,
+ }));
+}
+export function assertDefaultDiscoveries(state,eligible,legacy){
+ assert.equal(state.extraDiscoveries,0,'LIVE_DEFAULT_UNEXPECTED_EDITORIAL_TAIL');
+ assert.equal(state.cards,state.stream.length+state.discoveries.length,'LIVE_DEFAULT_ARTICLE_COUNT');
+ const expected=[];
+ if(!legacy){
+  const gaps=[7,9,11];let afterNews=0;
+  for(let i=0;i<eligible.length;i++){
+   afterNews+=gaps[i%gaps.length];
+   if(afterNews>state.stream.length)break;
+   expected.push(afterNews);
+  }
+ }
+ assert.deepEqual(state.discoveries.map(card=>card.afterNews),expected,'LIVE_DEFAULT_DISCOVERY_CADENCE');
+ assert.equal(new Set(state.discoveries.map(card=>card.id)).size,expected.length,'LIVE_DEFAULT_DISCOVERY_REPEATED');
+ const byId=new Map(eligible.map(card=>[card.id,card]));
+ for(const card of state.discoveries){
+  const original=byId.get(card.id);
+  assert.ok(original&&card.visible&&card.part==='knowledge'&&card.label?.trim(),'LIVE_DEFAULT_DISCOVERY_PRESENTATION');
+  assert.equal(card.format,original.format,'LIVE_DEFAULT_DISCOVERY_FORMAT');
+  assert.equal(card.title,original.title,'LIVE_DEFAULT_DISCOVERY_TITLE');
+  assert.equal(card.source,original.source,'LIVE_DEFAULT_DISCOVERY_SOURCE');
+  assert.equal(new URL(card.source).protocol,'https:','LIVE_DEFAULT_DISCOVERY_SOURCE');
+ }
+}
+async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destination,seenIds,legacy){
  const observations=[],provedExpired=new Set(),doScroll=[390,1440].includes(view.width);
- let continuationAttempt=null;
+ let continuationAttempt=null,eligible=[];
  const check=(condition,code)=>{if(!condition)throw Error(code);};
  const assertState=(state,known,retained=false)=>{
   check(state.selection==='browse'&&state.filter==='all'&&state.sourceScope==='all'&&state.period==='recent','LIVE_DEFAULT_CONTEXT');
-  check(state.owned===0,'LIVE_DEFAULT_KNOWLEDGE_FILLER');
-  check(state.stream.length===state.cards&&state.stream.length>0,'LIVE_DEFAULT_ARTICLE_COUNT');
+  assertDefaultDiscoveries(state,eligible,legacy);
+  check(state.stream.length>0,'LIVE_DEFAULT_ARTICLE_COUNT');
   check(state.scrollWidth<=view.width+2,'LIVE_DEFAULT_SCROLL_OVERFLOW');
   const originals=[],apiStories=[];
   for(const field of ['key','id','domStory'])check(new Set(state.stream.map(item=>item[field])).size===state.stream.length,'LIVE_DEFAULT_REPEATED_'+field.toUpperCase());
@@ -396,6 +448,10 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   let page=first.page,prior=initial,known=[...page.items];
   const initialContext={...page.context};
   check(page.context.language===initial.locale,'LIVE_DEFAULT_LANGUAGE');
+  if(!legacy){
+   const editorialContext={...initialContext,timeZone:traffic.cityTimeZone(initialContext.cityId)};
+   eligible=await evaluate(call,'('+deliveredDiscoveries.toString()+')('+JSON.stringify(editorialContext)+','+JSON.stringify(seenIds)+')');
+  }
   assertState(initial,known);
   observations.push({stories:initial.stream.length,items:page.items.length,responseBytes:page.responseBytes,hasNextCursor:page.nextCursor!==null,scroll:initial.scroll});
   let follows=0,recoveries=0;
@@ -423,6 +479,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    const chain=defaultContinuationChain(actionEntries,page,initialContext);if(chain.recovery){recoveries++;if(expiredCursorResponse(actionEntries[0],cursor))provedExpired.add(actionEntries[0]);}
    check(current.more===(chain.page.nextCursor!==null)&&current.restart===(chain.page.nextCursor===null),'LIVE_DEFAULT_CONTINUATION_CONTROL');
    check(JSON.stringify(current.stream.slice(0,prior.stream.length))===JSON.stringify(prior.stream),'LIVE_DEFAULT_PREFIX_CHANGED');
+   check(JSON.stringify(current.discoveries.slice(0,prior.discoveries.length))===JSON.stringify(prior.discoveries),'LIVE_DEFAULT_DISCOVERY_PREFIX_CHANGED');
    const served=actionEntries.filter(entry=>entry.page);known.push(...served.flatMap(entry=>entry.page.items));
    check(recoveries>0?current.stream.length<=known.length:current.stream.length===known.length,'LIVE_DEFAULT_CURSOR_ITEMS');
    assertState(current,known,recoveries>0);
@@ -457,7 +514,9 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    pagesObserved:observations.reduce((sum,item)=>sum+(item.pages??1),0),requests:requests.length,observedCityResponses:traffic.cityEvidence(batch),storiesObserved:prior.stream.length,recoveries,
    paginationEvidence:recoveries>0?'OBSERVED_DEFAULT_SCROLL_WITH_EXPIRY_RECOVERY':follows>0?'OBSERVED_DEFAULT_SCROLL':doScroll?'NOT_OBSERVED_NO_NEXT_CURSOR':'NOT_REQUESTED_VIEWPORT_SMOKE',
    serverExhausted:exhausted,boundedStop:doScroll&&!exhausted&&follows===2,
-   observations,originalPrefixRetained:true,originalLinksRetained:true,noKnowledge:true,screenshot,
+   observations,originalPrefixRetained:true,originalLinksRetained:true,
+   editorial:{status:legacy?'PRE_CADENCE_PUBLIC_BUILD':'VERIFIED',eligibleUnseen:legacy?null:eligible.length,
+    positions:prior.discoveries.map(card=>card.afterNews),formats:prior.discoveries.map(card=>card.format)},screenshot,
    anchorScope:'Live checks actual anchor DOM identity, original prefix, native progress and no reset; exact pixel anchoring is checked offline with controlled transport.',
    limitation:exhausted?'Only the eligible delivered corpus was exhausted; this does not establish worldwide completeness.':doScroll?'Stopped after two continuations; unvisited pages and worldwide source coverage are not verified.':'This viewport checks the first default page; continuation is observed separately at390px and1440px.'};
  }catch(error){
@@ -692,6 +751,11 @@ async function main(){
   let chrome=null,ws=null,traffic=null,translationBoundary=null;
   const results=[];
   try{
+    const releaseResponse=await fetch(ORIGIN+'/release.json',{redirect:'error',signal:AbortSignal.timeout(10_000)});
+    assert.ok(releaseResponse.ok,'LIVE_RELEASE_RECEIPT_MISSING');
+    const receipt=await releaseResponse.json();
+    assert.ok(receipt.product==='dlkt-info'&&/^[a-f0-9]{64}$/u.test(receipt.manifestSha256),'LIVE_RELEASE_RECEIPT_INVALID');
+    const legacy=PRE_DISCOVERY_MANIFESTS.has(receipt.manifestSha256);
     const finiteEdition=await inspectPublicFiniteEdition();
     const countryContext=await inspectPublicCountryContext();
     writeFileSync(join(destination,'finite-edition.json'),JSON.stringify(finiteEdition,null,2)+'\n',{mode:0o600});
@@ -726,6 +790,7 @@ async function main(){
         width:view.width,height:view.height,deviceScaleFactor:1,mobile:view.mobile,scale:1,
       });
       await cdp('Emulation.setTouchEmulationEnabled',{enabled:view.mobile,maxTouchPoints:1});
+      const seenIds=results.length===0||legacy?[]:await evaluate(cdp,"import('/knowledge-stream.js').then(module=>[...module.readKnowledgeSeen()])");
       const batch=traffic.next();
       await cdp('Page.navigate',{url:ORIGIN+'/'});
       const state=await waitForEdition(cdp);
@@ -753,7 +818,7 @@ async function main(){
       const name='live-'+view.label+'-'+view.width+'.png';
       if(typeof image.data!=='string'||image.data.length<1000)failures.push('screenshot-missing');
       else writeFileSync(join(destination,name),Buffer.from(image.data,'base64'),{mode:0o600});
-      const defaultBrowse=await inspectDefaultBrowseReader(cdp,traffic,batch,state,view,destination);
+      const defaultBrowse=await inspectDefaultBrowseReader(cdp,traffic,batch,state,view,destination,seenIds,legacy);
       if(defaultBrowse.status!=='LIVE_DEFAULT_BROWSE_PASS')failures.push('default-browse:'+defaultBrowse.reason);
       results.push({
         viewport:view.width,documentWidth:state.scrollWidth,cards:state.cards,

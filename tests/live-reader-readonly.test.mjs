@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {defaultContinuationChain,installReadOnlyTranslationBoundary} from '../scripts/qa-live-reader.mjs';
+import {assertDefaultDiscoveries,defaultContinuationChain,installReadOnlyTranslationBoundary} from '../scripts/qa-live-reader.mjs';
 import {editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
 
 const ORIGIN='https://www.dlkt.info';
@@ -123,4 +123,29 @@ test('live pagination verifies a fresh lease for the same immutable epoch and an
  assert.throws(()=>defaultContinuationChain([expired],original,context),/MISSING_RESTART/);
  assert.throws(()=>defaultContinuationChain([successful(base,original,3500)],original,context),/REUSED_LEASE/);
  assert.throws(()=>defaultContinuationChain([success,{...continuation,query:{...base,cursor:'old'}}],original,context),/CURSOR_CHAIN/);
+});
+
+
+test('public browse QA requires distinct sourced discoveries at the occupied cadence positions without counting them as news',()=>{
+  const eligible=['recipe','useful','did-you-know'].map((format,index)=>({
+    id:'test-card-'+index,title:'Reviewed title '+index,format,source:'https://example.com/'+index,
+  }));
+  const discoveries=eligible.map((card,index)=>({...card,afterNews:[7,16,27][index],visible:true,label:card.format,part:'knowledge'}));
+  function snapshot(news,shown){
+    return {stream:Array.from({length:news}),cards:news+shown.length,discoveries:shown,extraDiscoveries:0};
+  }
+  assert.doesNotThrow(()=>assertDefaultDiscoveries(snapshot(40,discoveries),eligible,false));
+  assert.doesNotThrow(()=>assertDefaultDiscoveries(snapshot(40,discoveries.slice(0,1)),eligible.slice(0,1),false));
+  assert.doesNotThrow(()=>assertDefaultDiscoveries(snapshot(6,[]),eligible,false));
+  assert.doesNotThrow(()=>assertDefaultDiscoveries(snapshot(40,[]),[],false));
+  assert.doesNotThrow(()=>assertDefaultDiscoveries(snapshot(40,[]),eligible,true));
+  assert.throws(()=>assertDefaultDiscoveries(snapshot(40,[]),eligible,false),/CADENCE/);
+  assert.throws(()=>assertDefaultDiscoveries(snapshot(40,[...discoveries.slice(0,2),{...discoveries[2],afterNews:26}]),eligible,false),/CADENCE/);
+  assert.throws(()=>assertDefaultDiscoveries(snapshot(40,[discoveries[0],{...discoveries[0],afterNews:16},discoveries[2]]),eligible,false),/REPEATED/);
+  for(const [change,error] of [[{visible:false},/PRESENTATION/],[{part:'stream'},/PRESENTATION/],
+    [{source:'https://invalid.example/'},/SOURCE/],[{title:'Different title'},/TITLE/]]){
+    assert.throws(()=>assertDefaultDiscoveries(snapshot(7,[{...discoveries[0],...change}]),eligible,false),error);
+  }
+  assert.throws(()=>assertDefaultDiscoveries({...snapshot(7,[discoveries[0]]),cards:7},eligible,false),/ARTICLE_COUNT/);
+  assert.throws(()=>assertDefaultDiscoveries({...snapshot(7,[]),extraDiscoveries:1},eligible,false),/EDITORIAL_TAIL/);
 });

@@ -1,8 +1,9 @@
 import {selectKnowledgeCards,validateKnowledgeCatalog,type KnowledgeCard,type KnowledgeFormat} from './knowledge.js';
 
-/** Compatibility utility for fixed-cadence callers. The current news feed uses KnowledgeReadingOrder. */
+/** Fixed interval retained for readers that use the original cadence. */
 export const INLINE_KNOWLEDGE_INTERVAL=12 as const;
 const NEWS_PER_KNOWLEDGE=INLINE_KNOWLEDGE_INTERVAL-1;
+const GENERAL_NEWS_GAPS=[7,9,11] as const;
 /** Local-only reading history; no device identifier, account token or network request. */
 export const KNOWLEDGE_SEEN_KEY='dlkt-info-knowledge-seen-v1';
 const KNOWLEDGE_ID=/^[a-z][a-z0-9-]{2,79}$/u;
@@ -200,13 +201,71 @@ export class KnowledgeReadingOrder<T extends CategoryReadingItem> {
  }
 }
 
-/**
- * Project an append-only news prefix with the same selected knowledge list.
- * Original news objects and their order are preserved. An exhausted catalogue
- * leaves news uninterrupted; it is never recycled or padded with placeholders.
- */
+/** Alternate available formats in the general feed. Within a format the
+ * selection's existing city, country and global ranking remains intact. */
+export function orderGeneralKnowledge(knowledge:readonly InlineKnowledge[]):readonly InlineKnowledge[] {
+ const formats:readonly KnowledgeFormat[]=['did-you-know','recipe','useful','on-this-day','elsewhere','care'];
+ const groups=formats.map(format=>knowledge.filter(item=>(item.card.format??'did-you-know')===format));
+ const ordered:InlineKnowledge[]=[];
+ const longestGroup=Math.max(...groups.map(group=>group.length));
+ for(let rank=0;rank<longestGroup;rank++){
+  for(const group of groups){
+   const item=group[rank];
+   if(item!==undefined)ordered.push(item);
+  }
+ }
+ return ordered;
+}
+
+/** General-interest editions insert one reviewed card after 7, 9, then 11
+ * additional news stories. Page boundaries do not reset the sequence. */
+export function interleaveGeneralKnowledge<T extends {readonly key:string}>(
+ news:readonly T[],knowledge:readonly InlineKnowledge[],excludedIds:ReadonlySet<string>=new Set(),
+):readonly KnowledgeStreamItem<T>[] {
+ return interleaveAtGaps(news,knowledge,excludedIds,GENERAL_NEWS_GAPS);
+}
+
+/** Reserve each reached slot once, including empty slots. A later review or
+ * additional page can introduce new cards without changing earlier positions. */
+export class GeneralKnowledgeReadingOrder<T extends {readonly key:string}> {
+ private context:string|null=null;
+ private readonly slots:(string|null)[]=[];
+ private readonly assigned=new Set<string>();
+
+ present(
+  context:string,news:readonly T[],knowledge:readonly InlineKnowledge[],seen:ReadonlySet<string>=new Set(),
+ ):readonly KnowledgeStreamItem<T>[] {
+  if(context!==this.context){
+   this.context=context;
+   this.slots.length=0;
+   this.assigned.clear();
+  }
+  const current=new Map(knowledge.map(item=>[item.card.id,item]));
+  const available=knowledge.filter(item=>!seen.has(item.card.id)&&!this.assigned.has(item.card.id));
+  let next=0;
+  return interleaveAtGaps(news,knowledge,new Set(),GENERAL_NEWS_GAPS,index=>{
+   if(index===this.slots.length){
+    const id=available[next++]?.card.id??null;
+    this.slots.push(id);
+    if(id!==null)this.assigned.add(id);
+   }
+   const id=this.slots[index];
+   return id==null?undefined:current.get(id);
+  });
+ }
+}
+
 export function interleaveKnowledge<T extends {readonly key:string}>(
  news:readonly T[],knowledge:readonly InlineKnowledge[],excludedIds:ReadonlySet<string>=new Set(),
+):readonly KnowledgeStreamItem<T>[] {
+ return interleaveAtGaps(news,knowledge,excludedIds,[NEWS_PER_KNOWLEDGE]);
+}
+
+/** Project an append-only news prefix with the same ordered knowledge list.
+ * An exhausted catalogue leaves the remaining news untouched. */
+function interleaveAtGaps<T extends {readonly key:string}>(
+ news:readonly T[],knowledge:readonly InlineKnowledge[],excludedIds:ReadonlySet<string>,gaps:readonly [number,...number[]],
+ slot:(index:number)=>InlineKnowledge|undefined=index=>knowledge[index],
 ):readonly KnowledgeStreamItem<T>[] {
  const newsKeys=new Set<string>(),knowledgeIds=new Set<string>();
  for(const item of news){
@@ -218,14 +277,15 @@ export function interleaveKnowledge<T extends {readonly key:string}>(
   knowledgeIds.add(item.card.id);
  }
  const result:KnowledgeStreamItem<T>[]=[];
- let afterNews=0,knowledgeIndex=0;
+ let afterNews=0,knowledgeIndex=0,nextBoundary=gaps[0];
  for(const item of news){
   result.push({kind:'news',item});afterNews++;
-  if(afterNews%NEWS_PER_KNOWLEDGE!==0)continue;
-  const next=knowledge[knowledgeIndex];if(next===undefined)continue;
+  if(afterNews!==nextBoundary)continue;
+  const next=slot(knowledgeIndex);
   // A card moved to independent discovery keeps its reserved position, without duplication.
   knowledgeIndex++;
-  if(!excludedIds.has(next.card.id))result.push({kind:'knowledge',item:next,afterNews});
+  nextBoundary+=gaps[knowledgeIndex%gaps.length]!;
+  if(next!==undefined&&!excludedIds.has(next.card.id))result.push({kind:'knowledge',item:next,afterNews});
  }
  return result;
 }
