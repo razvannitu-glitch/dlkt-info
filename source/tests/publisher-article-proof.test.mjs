@@ -75,6 +75,10 @@ test('source policy uses one budgeted translation, denies fake client markers an
  const forged=await make([policy],{...card,version:null});
  await assert.rejects(forged.reader.read(forged.query),{code:'TRANSLATION_RIGHTS_UNAVAILABLE'});
  assert.equal(forged.calls(),0);assert.equal((await forged.item.budget()).charges.length,0);
+ const duplicates=await make([policy,{...policy,decisionId:'second-review'}]);
+ await assert.rejects(duplicates.reader.read(duplicates.query),{code:'TRANSLATION_RIGHTS_UNAVAILABLE'});assert.equal(duplicates.calls(),0);
+ const expired=await make([{...policy,expiresAt:iso(NOW)}]);await assert.rejects(expired.reader.read(expired.query),{code:'TRANSLATION_RIGHTS_UNAVAILABLE'});
+ assert.equal(expired.item.lookups.length,0);assert.equal(expired.calls(),0);
  const refused=await make([policy,{...pass.item.approval,publicationApproved:false}]);
  await assert.rejects(refused.reader.read(refused.query),{code:'TRANSLATION_RIGHTS_UNAVAILABLE'});assert.equal(refused.calls(),0);
 });
