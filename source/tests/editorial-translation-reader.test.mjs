@@ -310,6 +310,21 @@ test('a translated card without a badge gets scoped source-language attribution;
  }
 });
 
+
+test('a validated same-language original receives the source label without claiming a machine translation',async t=>{
+ const original=unlabelledOriginal(),h=mounted(t,{locale:'en',automatic:true,fetcher:async url=>{
+  const query=parseEditorialTranslationQuery(url),base=await response(query).json();
+  return Response.json({...base,status:'original',provider:null,fields:{title:original.card.title},outcomes:{title:'original'},sourceLanguages:{title:'en'}});
+ }});
+ const row=node(h.document,original);
+ h.reader.register(row,original,'37');h.reader.afterRender();h.intersect(row);await flush();
+ const note=row.querySelector('[data-detected-original-language]');
+ assert.equal(row.dataset.editorialReadingStatus,'original');assert.equal(note?.textContent,translateLabel('en','sourceLanguage',{language:'English'}));
+ assert.equal(note?.hidden,false);assert.equal(row.querySelector('h3').textContent,original.card.title);
+ assert.equal(row.querySelector('[data-editorial-reading-attribution]').hidden,true);
+ h.reader.dispose();assert.equal(row.querySelector('[data-detected-original-language]'),null);
+});
+
 test('automatic reading refuses unmarked, nonexact and nonleaf originals before any request',async t=>{
  const h=mounted(t,{automatic:true});
  for(const variant of ['unmarked','mismatch','nested']){
