@@ -53,9 +53,9 @@ export type NewsPageItem=NewsPageOriginal&{readonly story?:NewsStorySummary;read
 /** Full edition counts. National means reviewed publisher-edition provenance, not a story's event location. */
 export interface NewsCountryCoverage {readonly national:number;readonly local:number;readonly international:number}
 
-/** The Home reading gets geographic order only when the reader has confirmed a city. */
-export function confirmedGeographicHome(cityConfirmed:unknown,filter:unknown):boolean {
- return cityConfirmed===true&&filter==='all';
+/** Geography can order verified public coverage for a known area without confirming a reader's location. */
+export function geographicHomeAvailable(filter:unknown,cityId:unknown,countryCode:unknown):boolean {
+ return filter==='all'&&(typeof cityId==='string'||typeof countryCode==='string');
 }
 /** Only checked article-place references identify city news. National coverage is publisher-edition provenance. */
 export function newsCoverageTier(source:NewsStorySource,countryCode:string|null):keyof NewsCountryCoverage {

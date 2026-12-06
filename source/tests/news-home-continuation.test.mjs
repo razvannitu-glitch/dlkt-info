@@ -18,9 +18,9 @@ function section(start,end){
 }
 const selection=section('function renderDiscovery()','clearTimeout(discoveryExpiry)').replace(/^function renderDiscovery\(\)\s*\{/u,'');
 const startReading=section('void newsContinuation.start({','const server = newsContinuation.view()');
-function homeStart(model,{filter='all',language='ro',countryCode='RO',restart=false,selectedCity=null}={}){
+function homeStart(model,{filter='all',language='ro',countryCode='RO',restart=false,selectedCity=null,location='selected'}={}){
  let work;
- const environment={newsFilter:filter,newsSourceScope:'all',language,newsPeriod:'recent',contextualCity:selectedCity,contextualLocation:selectedCity?'selected':'unknown',
+ const environment={newsFilter:filter,newsSourceScope:'all',language,newsPeriod:'recent',contextualCity:selectedCity,contextualLocation:selectedCity?location:'unknown',
   context:{countryCode},restartNewsEdition:restart,applyPublicUpdate:restart,
   newsContinuation:{start(context,renew){work=model.start(context,renew);}}};
  runInNewContext(selection+startReading,environment);
@@ -146,7 +146,7 @@ test('all and category switches rebuild picker labels even when the transport an
  assert.equal(picker.dataset.countsKey,plainKey);assert.equal(picker.options[1].text,'Science');
 });
 
-test('confirmed-city Home preserves the complete city, national-edition and international sequence across page boundaries in both readers',async()=>{
+test('estimated and selected city Home preserve the complete city, national-edition and international sequence across page boundaries in both readers',async()=>{
  const entry=local(3),national=Array.from({length:24},(_,index)=>{
   const sourceUrl='https://hotnews.ro/geo-fixture-'+(33010+index),publisher='HotNews.ro';
   const card={...article(33010+index),id:hash(sourceUrl).slice(0,24),identity:sourceUrl,sourceUrl,publisher,
@@ -158,8 +158,9 @@ test('confirmed-city Home preserves the complete city, national-edition and inte
  const expected=[...Array(3).fill('city'),...Array(24).fill('national'),...Array(21).fill('international')];
  const allUrls=[...entry.snapshot.articles.map(article=>article.url),...[...national,...international].map(card=>card.sourceUrl)].sort();
  for(const Controller of [NewsContinuation,PublicContinuation]){
+  for(const location of ['estimated','selected']){
   const state=reading([...international,...national],Controller,[entry]);
-  await homeStart(state.model,{selectedCity:entry.city});
+  await homeStart(state.model,{selectedCity:entry.city,location});
   const first=state.model.view();assert.equal(first.error,null);assert.equal(first.items.length,20);
   assert.deepEqual(first.items.map(tier),expected.slice(0,20));assert.ok(first.page.nextCursor);
   assert.deepEqual(first.page.coverage,{local:3,national:24,international:21});
@@ -170,14 +171,19 @@ test('confirmed-city Home preserves the complete city, national-edition and inte
   await exhaust(state.model);const all=state.model.view().items;
   assert.deepEqual(all.map(tier),expected);assert.equal(new Set(all.map(item=>item.key)).size,48);
   assert.deepEqual(all.map(item=>item.card.sourceUrl).sort(),allUrls);assert.equal(state.requests.length,3);
-  assert.ok(state.requests.every(({query})=>query.cityConfirmed===true&&query.cityId===entry.city.id));
+  assert.ok(state.requests.every(({query})=>query.geographicHome===true&&(query.cityConfirmed===true)===(location==='selected')&&query.cityId===entry.city.id));
   assert.equal(new Set(state.requests.map(({query})=>query.cursor)).size,3);
+  }
+  const country=reading([...international,...national],Controller,[entry]);
+  await homeStart(country.model,{countryCode:'RO'});await exhaust(country.model);
+  assert.deepEqual(country.model.view().items.map(tier),expected.slice(3));
+  assert.ok(country.requests.every(({query})=>query.geographicHome===true&&query.cityId===null&&query.cityConfirmed===undefined));
   const sparse=reading(international,Controller);
   await homeStart(sparse.model,{selectedCity:entry.city});await exhaust(sparse.model);
   assert.deepEqual(sparse.model.view().page.coverage,{local:0,national:0,international:21});
   assert.deepEqual(sparse.model.view().items.map(item=>item.card.id).sort(),international.map(item=>item.id).sort());
   const finite=reading([...international,...national],Controller,[entry]);
-  await finite.model.start({cityId:entry.city.id,cityConfirmed:true,city:entry.city,countryCode:'RO',language:'ro',filter:'all',sourceScope:'all',selection:'nf'});
+  await finite.model.start({cityId:entry.city.id,cityConfirmed:true,city:entry.city,countryCode:'RO',language:'ro',filter:'all',geographicHome:true,sourceScope:'all',selection:'nf'});
   const nf=finite.model.view();assert.equal(nf.error,null);assert.ok(nf.items.length>=2);
   assert.deepEqual(nf.items.map(item=>item.key),nf.page.items.map(item=>item.key));
   assert.deepEqual(nf.items.map(tier),['city','national','international'].flatMap(label=>nf.items.filter(item=>tier(item)===label).map(tier)));

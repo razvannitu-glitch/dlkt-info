@@ -1,4 +1,4 @@
-import {validNewsPage,validNewsStorySourcesPage,validNewsCountryCode,readingOriginal,newsSelectionIdentity,confirmedGeographicHome,newsCoverageTier,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
+import {validNewsPage,validNewsStorySourcesPage,validNewsCountryCode,readingOriginal,newsSelectionIdentity,geographicHomeAvailable,newsCoverageTier,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
 import type {NewsStreamFilter,NewsStreamItem} from './news-stream.js';
 import {validCity,type City} from '../local/contracts.js';
 import {currentNewsDayWindow,type NewsDayWindow,type NewsPeriod} from './news-day.js';
@@ -9,7 +9,7 @@ import {compareNewsOrderPriority,compareNewsOrderStable} from './news-order-evid
 import {selectFiniteNewsEdition} from './news-edition-order.js';
 import {storyThreadKey,romanianIncidentRecord,romanianIncidentThreadKey,printedLocalIncidentPlace} from './story-grouping.js';
 
-export interface NewsContinuationContext {readonly language:string;readonly cityId:string|null;readonly cityConfirmed?:boolean;readonly countryCode?:string|null;readonly filter:NewsStreamFilter;readonly city?:City;readonly period?:NewsPeriod;readonly sourceScope?:NewsSourceScope;readonly selection?:'nf'|'browse'}
+export interface NewsContinuationContext {readonly language:string;readonly cityId:string|null;readonly cityConfirmed?:boolean;readonly geographicHome?:boolean;readonly countryCode?:string|null;readonly filter:NewsStreamFilter;readonly city?:City;readonly period?:NewsPeriod;readonly sourceScope?:NewsSourceScope;readonly selection?:'nf'|'browse'}
 /** News ranges in the immutable reading. A partial round survives pages and edition recovery. */
 export interface NewsReadingRound {
  readonly start:number;readonly end:number;readonly categories:readonly string[];readonly complete:boolean;
@@ -20,7 +20,7 @@ export interface NewsContinuationView {
  readonly activeReceivedCount:number;readonly retainedCount:number;readonly queuedCount:number;readonly readingId:number;
  readonly rounds:readonly NewsReadingRound[];readonly newsExhausted:boolean;readonly manualContinuation:boolean;readonly limitReached:boolean;readonly canContinue:boolean;
 }
-const contextKey=(context:NewsContinuationContext,day:NewsDayWindow|null):string=>JSON.stringify([context.language,context.cityId,context.cityConfirmed===true,context.city?.countryCode??context.countryCode??null,context.city?.timezone??'UTC',context.filter,context.period??'recent',context.sourceScope??'edition',context.selection??'browse',day?.date??null]);
+const contextKey=(context:NewsContinuationContext,day:NewsDayWindow|null):string=>JSON.stringify([context.language,context.cityId,context.cityConfirmed===true,context.geographicHome===true,context.city?.countryCode??context.countryCode??null,context.city?.timezone??'UTC',context.filter,context.period??'recent',context.sourceScope??'edition',context.selection??'browse',day?.date??null]);
 const MAX_PAGE_BYTES=NEWS_MAX_RESPONSE_BYTES;
 async function jsonBody(response:Response,signal:AbortSignal):Promise<unknown>{
  if(!(response.headers.get('content-type')??'').toLowerCase().includes('application/json'))throw Error('NEWS_PAGE_INVALID');
@@ -356,7 +356,8 @@ export class NewsContinuation {
  /** Fresh source access is independent of a change's historical receipt and notice. */
  currentSourcesFor(key:string):NewsReadingSourceContext|null {return this.currentSources.get(key)??null;}
  start(context:NewsContinuationContext,restart=false):Promise<void>{
-   if(context.cityConfirmed!==undefined&&typeof context.cityConfirmed!=='boolean'||context.cityConfirmed===true&&(context.cityId===null||context.city===undefined)
+   if(context.geographicHome!==undefined&&typeof context.geographicHome!=='boolean'||context.geographicHome===true&&!geographicHomeAvailable(context.filter,context.cityId,context.city?.countryCode??context.countryCode)
+    ||context.cityConfirmed!==undefined&&typeof context.cityConfirmed!=='boolean'||context.cityConfirmed===true&&(context.cityId===null||context.city===undefined)
     ||context.countryCode!==undefined&&context.countryCode!==null&&!validNewsCountryCode(context.countryCode)
     ||context.city!==undefined&&(!validCity(context.city)||context.city.id!==context.cityId
      ||context.countryCode!==undefined&&context.countryCode!==null&&context.countryCode!==context.city.countryCode))return Promise.reject(Error('NEWS_CONTEXT_INVALID'));
@@ -445,6 +446,7 @@ export class NewsContinuation {
      const query=new URLSearchParams({lang:context.language,category:context.filter,period:context.period??'recent',sourceScope:context.sourceScope??'edition'});
      if(context.selection==='nf')query.set('selection','nf');
      if(context.cityConfirmed===true)query.set('cityConfirmed','1');
+     if(context.geographicHome===true)query.set('geographicHome','1');
      if(context.cityId!==null)query.set('city',context.cityId);if(context.countryCode!==undefined&&context.countryCode!==null)query.set('country',context.countryCode);if(cursor!==null)query.set('cursor',cursor);
      const fetcher=this.fetcher;
      const response=await fetcher('/api/news-page?'+query.toString(),{method:'GET',credentials:'omit',cache:cursor===null&&!this.freshStart?'default':'no-store',
@@ -467,7 +469,7 @@ export class NewsContinuation {
      if(!validNewsPage(value,this.clock(),context.city)||value.language!==context.language||value.cityId!==context.cityId||(value.cityConfirmed===true)!==(context.cityConfirmed===true)||value.countryCode!==(context.city?.countryCode??context.countryCode??null)||value.filter!==context.filter||value.period!==(context.period??'recent')||(value.sourceScope??'edition')!==(context.sourceScope??'edition')||(value.selection??'browse')!==(context.selection??'browse'))throw Error('NEWS_PAGE_INVALID');
      if(this.dayWindow!==null&&(value.day?.date!==this.dayWindow.date||value.day.timeZone!==this.dayWindow.timeZone||this.dayChanged(this.clock())))throw Error('NEWS_PAGE_INVALID');
      if(Date.parse(value.expiresAt)<=this.clock()){this.error='expired';this.manualContinuation=true;return;}
-     const geographicHome=confirmedGeographicHome(context.cityConfirmed,context.filter);
+     const geographicHome=context.geographicHome===true;
      if(geographicHome){
       for(const [offset,item] of value.items.entries()){
        const index=this.activeItems.length+offset;
