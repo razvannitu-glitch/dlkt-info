@@ -8,9 +8,9 @@ export const CITY_NEWS_FEEDS = Object.freeze([
         attribution: 'Source: B365. Publisher headline and optional short excerpt. Read the original article for its full context.' }),
     Object.freeze({ id: 'bucharest-buletin', publisher: 'Buletin de București', language: 'ro', cityId: '683506', countryCode: 'RO', timezone: 'Europe/Bucharest',
         endpoint: 'https://buletin.de/bucuresti/feed/', home: 'https://buletin.de/bucuresti/', title: 'Buletin de București', articlePattern: /^\/bucuresti\/[a-z0-9]+(?:-[a-z0-9]+)+\/$/u,
-        termsUrl: 'https://buletin.de/bucuresti/termeni-si-conditii/', rightsCheckedAt: '2026-11-18', rightsReviewBy: '2026-12-18', quoteLimit: 500,
-        licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
-        attribution: 'Source: Buletin de București. CC BY 4.0. Publisher headline and optional excerpt selected from the feed; the excerpt may be shortened. Read the original article.' }),
+        termsUrl: 'https://buletin.de/bucuresti/termeni-si-conditii/', rightsCheckedAt: '2026-12-06', rightsReviewBy: '2026-12-18', quoteLimit: 500,
+        creditAuthor: true,
+        attribution: 'Buletin de București · https://buletin.de/bucuresti/termeni-si-conditii/' }),
 ]);
 const record = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const text = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max && !/[<>\u0000-\u001f\u007f]/u.test(v);
@@ -84,6 +84,19 @@ export function newsTopic(title, summary) {
 }
 export const NEWS_TOPIC_LABELS = Object.freeze({ transport: 'Getting around', education: 'Schools & education', city: 'City life', utilities: 'Essential services', safety: 'Public safety', culture: 'Arts & culture', events: 'Things to do', economy: 'Local economy', environment: 'Environment' });
 export function newsTopicLabel(topic) { return NEWS_TOPIC_LABELS[topic]; }
+// Older persisted snapshots used this exact credit pair. Accept its wire shape only.
+function validSourceCredit(value, source) {
+    if (source.creditAuthor || source.licenseUrl) {
+        if (!text(value.byline, 205) || !value.byline.startsWith('By ') || !value.byline.slice(3).trim())
+            return false;
+    }
+    else if (value.byline !== undefined)
+        return false;
+    if (value.attribution === source.attribution && value.licenseUrl === source.licenseUrl)
+        return true;
+    return source.id === 'bucharest-buletin' && value.licenseUrl === 'https://creativecommons.org/licenses/by/4.0/'
+        && value.attribution === 'Source: Buletin de București. CC BY 4.0. Publisher headline and optional excerpt selected from the feed; the excerpt may be shortened. Read the original article.';
+}
 export function validLocalNewsArticle(value, city, now) {
     if (!record(value) || !Number.isFinite(now) || !text(value.sourceId, 80))
         return false;
@@ -93,8 +106,7 @@ export function validLocalNewsArticle(value, city, now) {
         || newsSourceForUrl(value.url)?.id !== source.id || !text(value.id, 100) || !new RegExp('^local-news:' + city.id + ':' + source.id + ':[a-f0-9]{24}$', 'u').test(value.id)
         || !text(value.title, Math.min(300, source.quoteLimit)) || (value.summary !== undefined && !text(value.summary, source.quoteLimit))
         || value.title.length + (typeof value.summary === 'string' ? value.summary.length + 1 : 0) > source.quoteLimit
-        || value.attribution !== source.attribution || value.licenseUrl !== source.licenseUrl
-        || (source.licenseUrl ? (!text(value.byline, 205) || !value.byline.startsWith('By ')) : value.byline !== undefined)
+        || !validSourceCredit(value, source)
         || value.geographyBasis !== 'article-place-reference' || !Array.isArray(value.geoAnchors) || value.geoAnchors.length === 0 || value.geoAnchors.length > 6
         || typeof value.documentHash !== 'string' || !/^[a-f0-9]{64}$/u.test(value.documentHash)
         || !timestamp(value.publishedAt) || !timestamp(value.checkedAt) || !timestamp(value.validUntil))
@@ -105,4 +117,11 @@ export function validLocalNewsArticle(value, city, now) {
         return false;
     const anchors = newsGeographicAnchors(value.title, value.summary, value.sourceId, city), geoAnchors = value.geoAnchors;
     return anchors.length === geoAnchors.length && anchors.every((anchor, index) => anchor === geoAnchors[index]);
+}
+/** Public terms links are distinct from metadata retained in source-check receipts. */
+export function localNewsPublisherTerms(sourceId) {
+    const source = newsFeed(sourceId);
+    if (!source)
+        return null;
+    return source.id === 'bucharest-b365' ? 'https://b365.ro/conditii-de-utilizare-181192/' : source.termsUrl;
 }

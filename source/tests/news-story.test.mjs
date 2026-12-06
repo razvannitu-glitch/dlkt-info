@@ -28,9 +28,9 @@ const response=value=>new Response(JSON.stringify(value),{status:200,headers:{'c
 function localOriginal(title,index=0,summary=''){
  const city=findCity('683506'),feed=CITY_NEWS_FEEDS[index];
  const url=feed.id==='bucharest-b365'?'https://b365.ro/stire-control-123456/':'https://buletin.de/bucuresti/stire-control-123456/';
- const body='<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>'+feed.title+'</title><link>'+feed.home+'</link><item><title>'+title+'</title><link>'+url+'</link><pubDate>'+new Date(NOW-10000).toUTCString()+'</pubDate>'+(feed.licenseUrl?'<dc:creator>Autor Test</dc:creator>':'')+(summary?'<description>'+summary+'</description>':'')+'</item></channel></rss>';
+ const body='<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>'+feed.title+'</title><link>'+feed.home+'</link><item><title>'+title+'</title><link>'+url+'</link><pubDate>'+new Date(NOW-10000).toUTCString()+'</pubDate>'+(feed.creditAuthor?'<dc:creator>Autor Test</dc:creator>':'')+(summary?'<description>'+summary+'</description>':'')+'</item></channel></rss>';
  const parsed=parseLocalNews(body,feed.id,city,iso(NOW),NOW,{full:true});assert.equal(parsed.articles.length,1);assert.equal(parsed.rejected,0);
- if(feed.licenseUrl){assert.equal(parsed.articles[0].byline,'By Autor Test');assert.equal(parsed.articles[0].licenseUrl,feed.licenseUrl);}
+ if(feed.creditAuthor){assert.equal(parsed.articles[0].byline,'By Autor Test');assert.equal(Object.hasOwn(parsed.articles[0],'licenseUrl'),false);}
  const card=newsCard(parsed.articles[0],city);return {kind:'local',key:'local:'+card.id,category:newsCategory(card),card};
 }
 const sign=value=>{

@@ -538,19 +538,21 @@ test('local automatic reading rejects URLs or receipts that do not match the rev
  await flush();assert.equal(h.calls.length,0);
 });
 
-test('local original dialog retains the exact reviewed licence while automatic projection preserves source credits',async t=>{
+test('local original dialog retains the byline and publisher terms without inferring reuse rights from legacy metadata',async t=>{
  const h=mounted(t,{automatic:true,locale:'ar'}),localRecord=local(1),base=localRecord.snapshot.articles[0];
- const feed=CITY_NEWS_FEEDS.find(value=>value.id==='bucharest-buletin');assert.ok(feed?.licenseUrl);
+ const feed=CITY_NEWS_FEEDS.find(value=>value.id==='bucharest-buletin');assert.ok(feed);
  const article={...base,id:'local-news:'+feed.cityId+':'+feed.id+':'+ 'e'.repeat(24),sourceId:feed.id,cityId:feed.cityId,
   title:'Bucuresti: programul unei expozitii',publisher:feed.publisher,url:'https://buletin.de/bucuresti/programul-unei-expozitii/',
-  documentUrl:feed.endpoint,attribution:feed.attribution,licenseUrl:feed.licenseUrl,byline:'By Controlled Author'};
+  documentUrl:feed.endpoint,attribution:'Legacy source attribution claiming CC BY 4.0',licenseUrl:'https://creativecommons.org/licenses/by/4.0/',byline:'By Controlled Author'};
  const card=newsCard(article,localRecord.city),original={kind:'local',card},before=JSON.stringify(original),row=node(h.document,original);
  h.reader.register(row,original,null);h.reader.afterRender();h.intersect(row);await flush();
  assert.equal(h.calls.length,1);assert.notEqual(row.querySelector('h3').textContent,article.title);
  trigger(row).fire('click');await flush();
  const copy=h.document.body.querySelector('[data-editorial-original-copy]');assert.ok(copy);
- const links=copy.querySelectorAll('a');assert.ok(links.some(link=>link.href===article.url));assert.ok(links.some(link=>link.href===feed.licenseUrl));
- assert.ok(copy.querySelectorAll('p').some(node=>node.textContent===article.byline));
- assert.ok(copy.querySelectorAll('p').some(node=>node.textContent===feed.attribution));
+ const links=copy.querySelectorAll('a');assert.ok(links.some(link=>link.href===article.url));assert.ok(links.some(link=>link.href===feed.termsUrl&&link.textContent===translateLabel('ar','localNewsTerms')));
+ assert.equal(links.some(link=>link.href===article.licenseUrl),false);
+ assert.ok(copy.querySelectorAll('p').some(node=>node.textContent==='Controlled Author'));
+ assert.ok(copy.querySelectorAll('p').some(node=>node.textContent===translateLabel('ar','localNewsCredit',{publisher:feed.publisher})));
+ assert.equal(copy.textContent.includes(article.attribution),false);
  assert.equal(JSON.stringify(original),before);assert.equal(h.calls.length,2);
 });

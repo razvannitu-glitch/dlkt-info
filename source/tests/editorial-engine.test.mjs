@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {collectEditorialSnapshot} from '../.build/src/iceo/editorial-engine.js';
+import {extract} from '../.build/src/iceo/extract.js';
+import {reconcile} from '../.build/src/iceo/engine.js';
+import {ICEO_SOURCES} from '../.build/src/iceo/registry.js';
+import {buildNewsCorpus} from '../.build/src/iceo/news-corpus.js';
 import {NEWS_INDEX_URL} from '../.build/src/iceo/news-sources.js';
 import {validTopicSnapshot} from '../.build/src/daily/contracts.js';
 import {validDailySnapshot} from '../.build/src/iceo/daily-cache.js';
@@ -137,4 +141,45 @@ test('new candidates and changed observations persist, including indexedAt-only 
   assert.equal(card.date,result.publishedAt);
   assert.equal(validTopicSnapshot(result.snapshot,result.persistAt),true);
   assert.equal(validDailySnapshot(result.snapshot,result.persistAt),true);
+});
+
+// Same canonical publication through the reviewed, attributed RSS and a metadata-only index.
+// The publisher snippet is representative, with a synthetic headline and author.
+test('discovery rotation preserves the exact current publisher revision and quarantines conflicting facts',async()=>{
+ const now=Date.parse('2026-12-06T20:10:00Z'),published=now-3_600_000,url='https://globalvoices.org/2026/12/06/language-culture-fixture/';
+ const title='A community language project opens in Ghana',summary='A teacher describes the first community classes.',author='Fixture Author';
+ const source=ICEO_SOURCES.find(row=>row.id==='gv-culture'),date=new Date(published).toISOString();
+ const feed='<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Arts &amp; Culture – Global Voices</title><link>https://globalvoices.org/</link><item><title>'+title+'</title><link>'+url+'</link><pubDate>'+new Date(published).toUTCString()+'</pubDate><category>Ghana</category><description>'+summary+'</description><content:encoded><![CDATA[<div class="gv-rss-footer"><div class="text-credits-section"><span class="credit-label">Written by</span> <span class="user-link">'+author+'</span></div></div>]]></content:encoded></item></channel></rss>';
+ const officialCard=extract(feed,source,now-10_000).cards[0];
+ assert.equal(officialCard.byline,'Written by '+author);
+ const health={id:source.id,label:source.label,publisher:source.publisher,topic:source.topic,state:'verified',checkedAt:officialCard.observedAt,verifiedAt:officialCard.observedAt,count:1,rejected:0,error:null,retryAt:null,scope:source.scope,termsUrl:source.termsUrl,windowed:true};
+ const official=(card=officialCard)=>reconcile([{health,cards:card?[card]:[]}]);
+ const response=(body,type)=>new Response(body,{headers:{'content-type':type}});
+ const collect=async({indexed=true,headline=title,articleDate=date,primary=officialCard}={})=>{
+  const fetcher=async input=>{
+   const address=String(input);
+   if(address===NEWS_INDEX_URL)return response('<rss><channel><title>GDELT Article List RSS Feed</title><link>'+NEWS_INDEX_URL+'</link><lastBuildDate>'+new Date(now).toUTCString()+'</lastBuildDate>'+(indexed?'<item><title>'+headline+'</title><link>'+url+'</link></item>':'')+'</channel></rss>','application/rss+xml');
+   if(address===url)return response('<html><head><link rel="canonical" href="'+url+'"><script type="application/ld+json">'+JSON.stringify({'@type':'NewsArticle',url,headline,datePublished:articleDate,articleSection:'Culture'})+'</script></head></html>','text/html');
+   return new Response('',{status:503});
+  };
+  return collectEditorialSnapshot(fetcher,()=>now,async()=>official(primary),{});
+ };
+ const thin=(await collect({primary:null})).cards.find(card=>card.sourceUrl===url);
+ assert.ok(thin);assert.notEqual(thin.contentHash,officialCard.contentHash);assert.equal(thin.byline,undefined);
+ const collision=reconcile([{health,cards:[officialCard]},{health:{...health,id:thin.sourceIds[0]},cards:[thin]}]);
+ assert.equal(collision.conflictCount,1);assert.equal(collision.cards.length,0,'equal-authority reconciliation stays strict');
+ for(const indexed of [false,true,false,true]){
+  const edition=await collect({indexed});
+  assert.equal(edition.conflictCount,0);assert.equal(edition.cards.length,1);
+  assert.deepEqual(edition.cards[0],officialCard,'retain the entire original including observation time, publisher rights and geography');
+  assert.equal(edition.sources.find(row=>row.id===source.id).count,1);
+  if(indexed)assert.equal(edition.duplicateCount,1);
+  assert.equal(buildNewsCorpus(edition,[],now).cards[0].contentHash,officialCard.contentHash);
+ }
+ for(const facts of [{headline:'A distinct claim about the community school'},{articleDate:new Date(published+10_000).toISOString()}]){
+  const disputed=await collect(facts);assert.equal(disputed.conflictCount,1);assert.equal(disputed.cards.length,0);
+ }
+ const expired={...officialCard,observedAt:new Date(now-3_600_001).toISOString()};
+ const latest=(await collect({primary:expired})).cards[0];
+ assert.equal(latest.contentHash,thin.contentHash);assert.equal(latest.licenseUrl,undefined);assert.deepEqual(latest.sourceIds,thin.sourceIds);
 });

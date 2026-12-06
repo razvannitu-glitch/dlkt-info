@@ -56,7 +56,7 @@ test('real RSS parser, news wrapper and local service preserve current city arti
  assert.equal(currentLocalSnapshot(snapshot,city,now+300000),false,'a check cannot be silently renewed');
 });
 
-test('daily persistence round trip preserves news evidence, licence, anchors and source health without sharing mutable arrays',()=>{
+test('daily persistence round trip preserves news evidence, publisher credits, anchors and source health without sharing mutable arrays',()=>{
  const articles=[...parsed(b365,['Bucuresti: Metrorex schimba programul magistralei 6']),...parsed(buletin,['Bucuresti: Scoala 28 prezinta calendarul pentru elevi'])];
  const snapshot=freeze(local(articles));assert.equal(currentLocalSnapshot(snapshot,city,now),true);
  const copied=copyLocal(snapshot);assert.deepEqual(copied,snapshot);assert.notEqual(copied.newsSources,snapshot.newsSources);assert.notEqual(copied.cards[0].news.geoAnchors,snapshot.cards[0].news.geoAnchors);
@@ -64,7 +64,7 @@ test('daily persistence round trip preserves news evidence, licence, anchors and
  assert.equal(snapshot.newsSources[0].count,1);assert.equal(snapshot.cards[0].news.geoAnchors.includes('Unverified place'),false);
  const first=parseDaily(stateFor(snapshot));assert.ok(first);const second=parseDaily(JSON.parse(JSON.stringify(first)));assert.ok(second);
  assert.deepEqual(second.edition.local,snapshot);assert.equal(currentLocalSnapshot(second.edition.local,city,now),true);
- const credited=second.edition.local.cards.find(card=>card.news.sourceId===buletin.id).news;assert.equal(credited.byline,'By Autor Exemplu');assert.equal(credited.licenseUrl,'https://creativecommons.org/licenses/by/4.0/');
+ const credited=second.edition.local.cards.find(card=>card.news.sourceId===buletin.id).news;assert.equal(credited.byline,'By Autor Exemplu');assert.equal(Object.hasOwn(credited,'licenseUrl'),false);assert.equal(credited.attribution,buletin.attribution);
 });
 
 test('local and daily boundaries reject modified source identity, publisher, geography, wrapper and health counts',()=>{

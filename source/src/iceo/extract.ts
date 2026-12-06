@@ -1,3 +1,4 @@
+import {readPublisherArticleProof} from './publisher-article-proof.js';
 import {editorialTopic} from './editorial-topics.js';
 import {cardContent} from './card-validation.js';
 import {contextForCard,contextFromPublisherCategories} from './context.js';
@@ -127,8 +128,12 @@ function atomLink(value:unknown):string {
   if(selected.length!==1)throw new Error('SOURCE_LINK_REJECTED');
   return text(selected[0]?.['@_href'],3000);
 }
-function feedCredits(row:Record<string,unknown>,source:SourceDefinition):{readonly byline:string;readonly licenseUrl:string}|null {
+function feedCredits(row:Record<string,unknown>,source:SourceDefinition):{readonly byline:string;readonly licenseUrl?:string}|null {
  const config=source.feed;if(!config?.credits)return null;
+ if(config.credits==='author-only'){
+  if(config.licenseUrl)throw Error('SOURCE_CREDITS_INVALID');
+  return {byline:'By '+feedText(row['dc:creator'],200)};
+ }
  const licenseUrl=config.licenseUrl;if(!licenseUrl||!['https://creativecommons.org/licenses/by/3.0/','https://creativecommons.org/licenses/by/4.0/'].includes(licenseUrl))throw Error('SOURCE_LICENSE_INVALID');
  if(config.credits==='publisher')return {byline:source.publisher,licenseUrl};
  if(config.credits==='creator')return {byline:'By '+feedText(row['dc:creator'],590),licenseUrl};
@@ -202,8 +207,9 @@ function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction
       }else summary=feedText(value,1000);
     }catch{/* Headline and source remain available. */}}
     const title=feedText(titleValue,4000);
+    const proof=readPublisherArticleProof(source,row,sourceUrl,title);
     const card=makeCard(source,now,{identity:sourceUrl,title,sourceUrl,date:published,dateLabel:config.dateLabel,
-      kind:'publication',deadline:null,version:null,boundary:config.boundary,...(summary!==undefined?{summary}:{}),...(credits??{}),...(context!==undefined?{context}:{})});
+      kind:'publication',deadline:null,version:null,boundary:config.boundary,...(summary!==undefined?{summary}:{}),...(credits??{}),...(proof??{}),...(context!==undefined?{context}:{})});
     cards.push(Object.freeze({...card,topic:editorialTopic(source.id,source.topic,title,countryTags)}));
   }catch{rejected++;}}
   return{cards,rejected,windowed:true};
