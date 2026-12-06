@@ -2171,9 +2171,10 @@ async function scrollDefaultSentinel(call,view,hasRequest){
   const sentinel=document.querySelector('#home-more-button');if(!sentinel)throw Error('DLKT_DEFAULT_SENTINEL_MISSING');
   if(window.__dlktDefaultScrollTrace)throw Error('DLKT_DEFAULT_SCROLL_TRACE_ACTIVE');
   let trusted=0,wheel=0,touch=0,positiveScrolls=0,highest=scrollY,lastTop=scrollY,reset=false,near=false;
+  let watched=sentinel;
   const measureNear=()=>{
-   if(!sentinel.isConnected)return;
-   const box=sentinel.getBoundingClientRect();
+   const current=document.querySelector('#home-more-button');if(!current)return;
+   const box=current.getBoundingClientRect();
    if(box.width>0&&box.height>0&&box.bottom>=-600&&box.top<=innerHeight+600&&box.right>0&&box.left<innerWidth)near=true;
   };
   const observe=event=>{
@@ -2188,14 +2189,19 @@ async function scrollDefaultSentinel(call,view,hasRequest){
   };
   for(const name of ['wheel','touchmove','scroll'])window.addEventListener(name,observe,{capture:true,passive:true});
   const observer=new IntersectionObserver(entries=>{
-   if(entries.some(entry=>entry.target===sentinel&&entry.isIntersecting))near=true;
+   if(entries.some(entry=>entry.target===watched&&entry.target===document.querySelector('#home-more-button')&&entry.isIntersecting))near=true;
   },{rootMargin:'600px 0px'});
-  observer.observe(sentinel);measureNear();
+  observer.observe(watched);measureNear();
+  const follow=()=>{
+   const current=document.querySelector('#home-more-button');if(watched===current)return;
+   if(watched)observer.unobserve(watched);watched=current;if(watched)observer.observe(watched);
+  };
+  const mutations=new MutationObserver(follow);mutations.observe(document.querySelector('#home-more-controls'),{childList:true,subtree:true});
   const state=()=>({scroll:scrollY,width:innerWidth,height:innerHeight,maxScroll:document.documentElement.scrollHeight-innerHeight,
    sentinelTop:sentinel.isConnected?sentinel.getBoundingClientRect().top:null,visible:document.visibilityState==='visible',
    trusted,wheel,touch,positiveScrolls,highest,reset,near});
   window.__dlktDefaultScrollTrace={read:state,finish(){
-   observer.disconnect();for(const name of ['wheel','touchmove','scroll'])window.removeEventListener(name,observe,true);
+   observer.disconnect();mutations.disconnect();for(const name of ['wheel','touchmove','scroll'])window.removeEventListener(name,observe,true);
    const result=state();delete window.__dlktDefaultScrollTrace;return result;
   }};
   return state();
@@ -2249,7 +2255,7 @@ async function scrollDefaultSentinel(call,view,hasRequest){
   trace=await evaluate(call,'window.__dlktDefaultScrollTrace?.finish()??null');
  }
  assert.ok(trace&&trace.trusted>0&&trace.positiveScrolls>0&&trace.scroll>before.scroll+1,'actual trusted input produced positive reader scrolling');
- assert.equal(trace.near,true,'the original continuation sentinel entered the 600px observer margin: '+JSON.stringify({before,trace}));
+ assert.equal(trace.near,true,'the active continuation sentinel entered the 600px observer margin: '+JSON.stringify({before,trace}));
  assert.equal(trace.reset,false);
  if(view.mobile)assert.ok(trace.touch>0);else assert.ok(trace.wheel>0);
  return {input:view.mobile?'touch':'wheel',gestures:strokes.length,first:strokes[0],last:strokes.at(-1),
