@@ -71,7 +71,7 @@ function sourceNode(source:NewsStorySource,locale:Locale,timeZone:string,edition
  const originalLanguage=newsOriginalLanguage(source),language=document.createElement('span');
  link.lang=originalLanguage??'';link.setAttribute('translate','no');
  language.dataset.originalLanguage=originalLanguage??'unknown';
- language.textContent=originalLanguage?(new Intl.DisplayNames([locale],{type:'language'}).of(originalLanguage)??originalLanguage):locale==='ro'?'Limba sursei neprecizata':locale==='it'?'Lingua della fonte non specificata':'Source language unspecified';
+ language.textContent=originalLanguage?(new Intl.DisplayNames([locale],{type:'language'}).of(originalLanguage)??originalLanguage):t(locale,'homeUnknownSourceLanguage');
  meta.append(publisher,document.createTextNode(' · '),date,document.createTextNode(' · '),language);row.append(meta,link);
  if(citation){const original=document.createElement('a');original.className='text-button';original.href=source.card.sourceUrl;original.textContent=t(locale,'openSource');original.target='_blank';original.rel='noopener noreferrer';row.append(original);}
  try{presentSource?.(row,source,edition);}catch{/* Optional reading controls cannot suppress the original source. */}
@@ -148,12 +148,9 @@ export function newsReadingUpdatesNode(updates:readonly NewsReadingUpdate[],lang
   update.changes.map(source=>[source.kind,source.card.id,source.card.sourceUrl,source.card.title,checkedAt(source),publishedAt(source),
    source.kind==='global'?source.card.contentHash:source.card.news?.documentHash??null])
  ]),[current.edition.epoch,current.edition.revision,current.edition.startedAt,current.edition.expiresAt,Date.parse(current.edition.expiresAt)<=now,current.item.story??null]]);
- const title=locale==='ro'?'Actualizari ale subiectului':locale==='it'?'Aggiornamenti della notizia':'Story updates';
+ const title=t(locale,'storyUpdatesTitle');
  summary.textContent=title+(rows.length?' · '+new Intl.NumberFormat(locale).format(rows.length):'');
- note.className='news-story-sources-note';note.textContent=locale==='ro'
-  ?'Informatii si surse aparute dupa afisarea acestui card. Versiunea initiala este pastrata mai sus.'
-  :locale==='it'?'Informazioni e fonti successive alla comparsa di questa scheda. La versione iniziale resta sopra.'
-  :'Information and sources found after this card was displayed. The original version is kept above.';
+ note.className='news-story-sources-note';note.textContent=t(locale,'storyUpdatesNote');
  list.className='news-story-sources-list news-reading-updates-list';
  let displayed=0;
  const appendRows=():HTMLLIElement[]=>{
@@ -166,12 +163,12 @@ export function newsReadingUpdatesNode(updates:readonly NewsReadingUpdate[],lang
     if(exactSummary!==undefined&&suppliedSummary===exactSummary)text.dataset.editorialOriginalField='summary';text.textContent=suppliedSummary;text.dir='auto';text.lang=newsOriginalLanguage(source)??'';text.setAttribute('translate','no');row.append(text);}
    const byline=source.kind==='global'?source.card.byline:source.card.news?.byline,licenseUrl=source.kind==='global'?source.card.licenseUrl:source.card.news?.licenseUrl;
    if(byline){const credit=document.createElement('p');credit.className='news-story-sources-note';credit.textContent=byline;credit.dir='auto';credit.setAttribute('translate','no');row.append(credit);}
-   if(licenseUrl){const license=document.createElement('a');license.className='text-button';license.href=licenseUrl;license.target='_blank';license.rel='noopener noreferrer';license.textContent=locale==='ro'?'Licenta sursei':locale==='it'?'Licenza della fonte':'Source license';row.append(license);}
+   if(licenseUrl){const license=document.createElement('a');license.className='text-button';license.href=licenseUrl;license.target='_blank';license.rel='noopener noreferrer';license.textContent=t(locale,'sourceLicenseLabel');row.append(license);}
    const check=document.createElement('p'),time=document.createElement('time'),expired=Date.parse(edition.expiresAt)<=now;
    check.className='news-story-sources-status';time.dataset.updateChecked='true';time.dateTime=checkedAt(source);time.title=time.dateTime;
    time.textContent=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',timeZone:edition.day?.timeZone??city?.timezone??'UTC'}).format(new Date(time.dateTime));
-   check.append(document.createTextNode(locale==='ro'?'Sursa verificata la ':locale==='it'?'Fonte verificata il ':'Source checked '),time);
-   if(expired)check.append(document.createTextNode(locale==='ro'?' · Verificarea editiei a expirat.':locale==='it'?' · La verifica di questa edizione è scaduta.':' · This edition check has expired.'));
+   check.append(document.createTextNode(t(locale,'sourceChecked')+' '),time);
+   if(expired)check.append(document.createTextNode(' · '+t(locale,'storyEditionCheckExpired')));
    row.append(check);return row;
   });
   displayed+=additions.length;list.append(...additions);return additions;
@@ -188,13 +185,11 @@ export function newsReadingUpdatesNode(updates:readonly NewsReadingUpdate[],lang
   if(sources){
    sources.dataset.currentUpdateSources='true';
    const currentSummary=sources.querySelector('summary');
-   if(currentSummary)currentSummary.textContent=(locale==='ro'?'Toate sursele din editia actualizata':locale==='it'?'Tutte le fonti della nuova edizione':'All sources in the updated edition')+' · '+new Intl.NumberFormat(locale).format(current.item.story.sourceTotal);
+   if(currentSummary)currentSummary.textContent=t(locale,'storyUpdatedSources')+' · '+new Intl.NumberFormat(locale).format(current.item.story.sourceTotal);
    details.append(sources);
   }else{
    const unavailable=document.createElement('p');unavailable.className='news-story-sources-status';
-   unavailable.textContent=locale==='ro'?'Verificarea editiei actualizate a expirat. Linkurile deja afisate raman disponibile.'
-    :locale==='it'?'La verifica della nuova edizione è scaduta. I link già mostrati restano disponibili.'
-    :'The updated edition check has expired. The links already shown remain available.';
+   unavailable.textContent=t(locale,'homeRetainedLinksExpired');
    details.append(unavailable);
   }
  }
