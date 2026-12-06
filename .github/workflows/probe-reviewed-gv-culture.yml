@@ -23,10 +23,17 @@ jobs:
           import {GENERAL_FEEDS} from './source/.build/src/iceo/general-feeds.js';
           import {acquire} from './source/.build/src/iceo/transport.js';
           import {extract} from './source/.build/src/iceo/extract.js';
+          import {readNewsArticleMetadata} from './source/.build/src/iceo/news-discovery.js';
           const source=GENERAL_FEEDS.find(s=>s.id==='gv-culture'),now=Date.now();
           const url='https://globalvoices.org/2026/12/06/qa-meet-jemima-antwi-twi-language-activist/';
           const reply=await acquire(source,now,fetch);
           const result=extract(reply.text,source,now);
           const found=result.cards.find(card=>card.sourceUrl===url);
-          console.log('GV_READER_PRIMARY '+JSON.stringify({feed:source.id,checkedAt:new Date(now).toISOString(),bytes:Buffer.byteLength(reply.text),rawHas:reply.text.includes(url),retained:result.cards.length,rejected:result.rejected,found:found?{id:found.id,contentHash:found.contentHash,date:found.date,title:found.title,summaryAvailable:Boolean(found.summary),byline:found.byline,licenseUrl:found.licenseUrl}:null}));
+          if(!found)throw Error('ARTICLE_NOT_IN_RSS');
+          const original=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(12000),headers:{'accept':'text/html','user-agent':'DLKT-INFO/1.0 (+https://dlkt.info/sources.html)'}});
+          if(!original.ok)throw Error('HTTP_'+original.status);
+          const buf=Buffer.from(await original.arrayBuffer());
+          const input={sourceUrl:url,title:found.title,publisher:found.publisher,indexedAt:new Date(now).toISOString(),category:null};
+          const verified=readNewsArticleMetadata(buf.toString('utf8'),input,original.url,now);
+          console.log('GV_READER_PAIR '+JSON.stringify({checkedAt:new Date(now).toISOString(),feedRejected:result.rejected,feedBytes:Buffer.byteLength(reply.text),htmlStatus:original.status,htmlBytes:buf.length,hash:found.contentHash,feedDate:found.date,htmlDate:verified?.date??null,matchesCanonical:verified?.sourceUrl===found.sourceUrl,matchesTitle:verified?.title?.normalize('NFC')===found.title.normalize('NFC'),matchesDate:verified?.date===found.date,htmlTitle:verified?.title??null,feedTitle:found.title,htmlSubject:Boolean(verified?.articleSubject)}));
           NODE
