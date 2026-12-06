@@ -311,9 +311,9 @@ test('deep pagination observes newly mounted receipts after hundreds of licensed
  const eligible=source(799),calls=[];
  const h=mounted(t,{automatic:true,now:()=>now,fetcher:async url=>{
   const query=parseEditorialTranslationQuery(url);calls.push(query.id);
-  if(query.id!==eligible.card.id)return new Response(JSON.stringify(editorialTranslationFailure('TRANSLATION_NO_REVIEWED_GRANT')),{status:403});
+  if(query.id!==eligible.card.id)return new Response(JSON.stringify(editorialTranslationFailure('TRANSLATION_NO_REVIEWED_GRANT')),{status:403,headers:{'content-type':'application/json'}});
   const reply=await response(query).json();reply.expiresAt=new Date(now+60000).toISOString();
-  return new Response(JSON.stringify(reply),{status:200});
+  return new Response(JSON.stringify(reply),{status:200,headers:{'content-type':'application/json'}});
  }});
  const rows=[];
  for(let page=0;page<4;page++){
@@ -344,7 +344,7 @@ test('deep pagination observes newly mounted receipts after hundreds of licensed
 test('ambiguous rights failure keeps its possible provider charge on every distinct receipt',async t=>{
  let count=0;
  const h=mounted(t,{automatic:true,fetcher:async()=>{
-  count++;return new Response(JSON.stringify(editorialTranslationFailure('TRANSLATION_RIGHTS_UNAVAILABLE')),{status:503});
+  count++;return new Response(JSON.stringify(editorialTranslationFailure('TRANSLATION_RIGHTS_UNAVAILABLE')),{status:503,headers:{'content-type':'application/json'}});
  }});
  for(let i=0;i<EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts+5;i++){
   const original=source(1000+i),row=node(h.document,original);h.reader.register(row,original,'102');h.reader.afterRender();
@@ -357,8 +357,8 @@ test('preflight pacing resumes a visible eligible card automatically after the m
  let now=Math.floor(TIME/60000)*60000,calls=0;const allowed=source(999);
  const h=mounted(t,{automatic:true,now:()=>now,fetcher:async url=>{
   calls++;const query=parseEditorialTranslationQuery(url);
-  if(query.id!==allowed.card.id)return new Response(JSON.stringify(editorialTranslationFailure('TRANSLATION_NO_REVIEWED_GRANT')),{status:403});
-  const reply=await response(query).json();reply.expiresAt=new Date(now+60000).toISOString();return new Response(JSON.stringify(reply),{status:200});
+  if(query.id!==allowed.card.id)return new Response(JSON.stringify(editorialTranslationFailure('TRANSLATION_NO_REVIEWED_GRANT')),{status:403,headers:{'content-type':'application/json'}});
+  const reply=await response(query).json();reply.expiresAt=new Date(now+60000).toISOString();return new Response(JSON.stringify(reply),{status:200,headers:{'content-type':'application/json'}});
  }});
  for(let i=0;i<EDITORIAL_TRANSLATION_AUTO_LIMITS.screeningsPerMinute;i++){
   const original=source(800+i),row=node(h.document,original);h.reader.register(row,original,'101');h.reader.afterRender();
