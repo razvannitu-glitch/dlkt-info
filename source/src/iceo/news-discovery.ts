@@ -249,7 +249,8 @@ interface CategoryAcquisitionQueue {
  * Unknown subjects/languages keep their rotation and can use all remaining capacity.
  */
 export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:number,now:number,featuredUrls:ReadonlySet<string>=new Set(),retainedCards:readonly EvidenceCard[]=[],verificationCache?:NewsVerificationCache,revalidateRetained=false,publisherCycleSlots=1):readonly NewsCandidate[]{
- if(!Number.isFinite(now)||!Number.isSafeInteger(limit)||limit<1||limit>80)throw new Error('NEWS_SCHEDULE_INVALID');
+ if(!Number.isFinite(now)||!Number.isSafeInteger(limit)||limit<1||limit>80
+  ||!Number.isSafeInteger(publisherCycleSlots)||publisherCycleSlots<1||publisherCycleSlots>NEWS_DISCOVERY_INDEXES.length)throw new Error('NEWS_SCHEDULE_INVALID');
  const unique=new Map<string,NewsCandidate>();
  for(const row of values)if(!unique.has(row.sourceUrl)&&!explicitlyPromotional(row.title))unique.set(row.sourceUrl,row);
  const ordered=fairNewsOrder([...unique.values()],unique.size,featuredUrls),retained=eligibleRetainedNewsCards(retainedCards,now);
@@ -425,7 +426,11 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
   // selected rows, or display groupings. A stable eligible pool is traversed in
   // consecutive slices. An already fresh/selected URL costs no extra request.
   const byUrl=[...ordered].sort((a,b)=>a.sourceUrl<b.sourceUrl?-1:a.sourceUrl>b.sourceUrl?1:0);
-  const offset=(slot*sweepWidth)%byUrl.length;
+  // A feed-gated pool returns on its index phase, not every clock slot.
+  // Advance one slice per appearance. Spread the initial positions of different
+  // phases so always-available URLs also progress throughout the index cycle.
+  const phase=slot%publisherCycleSlots,cycle=Math.floor(slot/publisherCycleSlots);
+  const offset=(cycle*sweepWidth+Math.floor(phase*byUrl.length/publisherCycleSlots))%byUrl.length;
   for(let i=0;i<sweepSlots;i++){
    const row=byUrl[(offset+i)%byUrl.length]!;
    if(!unchanged(row))take(row);
