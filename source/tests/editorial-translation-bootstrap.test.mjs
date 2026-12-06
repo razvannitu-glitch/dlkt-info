@@ -310,3 +310,19 @@ test('ambiguous rights CAS resumes on identical intent, rejects unexpected edits
  assert.equal((await rotateEditorialTranslation(env,()=>storage,()=>NOW)).providerCalls,0);
  assert.deepEqual(await item.storage.read(item.budgetPath),charged);
 });
+
+test('operator storage failures identify the exact phase and bounded class without disclosing provider details',async()=>{
+ const item=await initialized(),{env}=rotation(item);
+ for(const [path,phase,reason,info] of [
+  [item.rightsPath,'read-rights','access-denied',{status:403}],
+  [item.budgetPath,'read-budget','rate-limit',{status:429}],
+  [item.initializationPath,'read-initialization','timeout',{name:'AbortError'}],
+  [item.rightsPath,'read-rights','unknown',{}],
+ ]){
+  const sensitive=Object.assign(new Error('private_token=never_log_this'),info);
+  const storage={read:async target=>{if(target===path)throw sensitive;return item.storage.read(target);}};
+  await assert.rejects(rotateEditorialTranslation(env,()=>storage,()=>NOW),error=>
+   error.code==='TRANSLATION_BOOTSTRAP_STORAGE_UNAVAILABLE'&&error.phase===phase&&error.reason===reason
+   &&!String(error.stack).includes('never_log_this')&&!JSON.stringify(error).includes('never_log_this'));
+ }
+});

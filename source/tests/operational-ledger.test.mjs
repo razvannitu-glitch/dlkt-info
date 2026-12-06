@@ -180,3 +180,46 @@ test('ledger identity and checkpoint tampering fail closed', async () => {
   parsed.entryCount += 1;
   assert.throws(() => ledger.readOperationalCheckpoint(parsed), /COUNT_INVALID/u);
 });
+
+test('private Blob reads use the identity representation and CAS forwards the exact strong object version', async () => {
+  const {VercelBlobOperationalLedgerStorage, OperationalLedgerConflictError} = await import('../.build/src/operational-ledger/storage.js');
+  const {BlobPreconditionFailedError} = await import('@vercel/blob');
+  const auth = {mode: 'oidc', storeId: 'store_fixture', oidcToken: 'fixture'};
+  const path = 'fixture/rights.json', strong = '"0123456789abcdef0123456789abcdef"';
+  let current = strong, text = 'r'.repeat(1466), writes = 0, reads = 0;
+  const client = {
+    async get(requested, options) {
+      reads++;
+      assert.equal(requested, path);
+      assert.equal(options.useCache, false);
+      assert.equal(options.access, 'private');
+      const identity = options.headers?.['accept-encoding'] === 'identity';
+      return {statusCode: 200, stream: new Response(text).body,
+        blob: {etag: identity ? current : 'W/' + current, size: identity ? Buffer.byteLength(text) : 0}};
+    },
+    async put(requested, body, {ifMatch, allowOverwrite}) {
+      writes++;
+      assert.equal(requested, path);
+      assert.equal(allowOverwrite, true);
+      if (ifMatch !== current) throw new BlobPreconditionFailedError();
+      current = '"next"';
+      text = body;
+      return {etag: current};
+    },
+  };
+  const storage = new VercelBlobOperationalLedgerStorage(auth, client);
+  const before = await storage.read(path);
+  assert.deepEqual(before, {pathname: path, body: text, etag: strong});
+  assert.equal((await storage.compareAndSwap(path, '', before.etag)).etag, '"next"');
+  assert.deepEqual(await storage.read(path), {pathname: path, body: '', etag: '"next"'});
+  await assert.rejects(storage.compareAndSwap(path, 'stale', before.etag), OperationalLedgerConflictError);
+  assert.equal(text, '');
+  for (const unusable of ['', 'W/"next"', 'next', '*', '"header\n"']) {
+    await assert.rejects(storage.compareAndSwap(path, 'unconditional', unusable), /STRONG_ETAG_REQUIRED/u);
+  }
+  assert.equal(reads, 2);
+  assert.equal(writes, 2);
+  const providerError = new Error('unsupported overwrite setting');
+  const failed = new VercelBlobOperationalLedgerStorage(auth, {...client, async put() { throw providerError; }});
+  await assert.rejects(failed.compareAndSwap(path, 'ignored', current), error => error === providerError);
+});

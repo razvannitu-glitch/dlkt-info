@@ -39,7 +39,7 @@ const readStream = async (stream: ReadableStream<Uint8Array>): Promise<string> =
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 };
 
-const conflict = (error: unknown): never => {
+const createConflict = (error: unknown): never => {
   if (error instanceof BlobPreconditionFailedError
       || (error instanceof Error && /precondition|already exists|overwrite/iu.test(error.message))) {
     throw new OperationalLedgerConflictError();
@@ -47,18 +47,30 @@ const conflict = (error: unknown): never => {
   throw error;
 };
 
+interface BlobLedgerClient {
+  readonly get: typeof blobGet;
+  readonly put: typeof blobPut;
+}
+
 export class VercelBlobOperationalLedgerStorage implements OperationalLedgerStorage {
   readonly #auth: OperationalLedgerAuth;
-  constructor(auth: OperationalLedgerAuth) { this.#auth = auth; }
+  readonly #client: BlobLedgerClient;
+
+  constructor(auth: OperationalLedgerAuth, client: BlobLedgerClient = {get: blobGet, put: blobPut}) {
+    this.#auth = auth;
+    this.#client = client;
+  }
 
   async read(pathname: string): Promise<OperationalLedgerRecord | null> {
     const options: GetCommandOptions = {
       access: 'private',
       useCache: false,
+      // Compressed delivery can have a weak representation ETag that the write API cannot use.
+      headers: {'accept-encoding': 'identity'},
       abortSignal: AbortSignal.timeout(8_000),
       ...authOptions(this.#auth),
     };
-    const result = await blobGet(pathname, options);
+    const result = await this.#client.get(pathname, options);
     if (result === null) return null;
     if (result.statusCode !== 200 || result.stream === null || result.blob.size > MAX_BLOB_BYTES) {
       throw new Error('OPERATIONAL_LEDGER_BLOB_READ_INVALID');
@@ -68,24 +80,30 @@ export class VercelBlobOperationalLedgerStorage implements OperationalLedgerStor
 
   async create(pathname: string, body: string): Promise<OperationalLedgerRecord> {
     try {
-      const result = await blobPut(pathname, body, {
+      const result = await this.#client.put(pathname, body, {
         access: 'private', addRandomSuffix: false, allowOverwrite: false,
         contentType: 'application/json; charset=utf-8', cacheControlMaxAge: 60,
         abortSignal: AbortSignal.timeout(8_000), ...authOptions(this.#auth),
       });
       return Object.freeze({ pathname, body, etag: result.etag });
-    } catch (error) { return conflict(error); }
+    } catch (error) { return createConflict(error); }
   }
 
   async compareAndSwap(pathname: string, body: string, expectedEtag: string): Promise<OperationalLedgerRecord> {
+    if (typeof expectedEtag !== 'string' || !/^"[\x21\x23-\x7e]{1,510}"$/u.test(expectedEtag)) {
+      throw new Error('OPERATIONAL_LEDGER_STRONG_ETAG_REQUIRED');
+    }
     try {
-      const result = await blobPut(pathname, body, {
+      const result = await this.#client.put(pathname, body, {
         access: 'private', addRandomSuffix: false, allowOverwrite: true, ifMatch: expectedEtag,
         contentType: 'application/json; charset=utf-8', cacheControlMaxAge: 60,
         abortSignal: AbortSignal.timeout(8_000), ...authOptions(this.#auth),
       });
       return Object.freeze({ pathname, body, etag: result.etag });
-    } catch (error) { return conflict(error); }
+    } catch (error) {
+      if (error instanceof BlobPreconditionFailedError) throw new OperationalLedgerConflictError();
+      throw error;
+    }
   }
 }
 
