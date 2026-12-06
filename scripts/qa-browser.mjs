@@ -493,7 +493,7 @@ async function newsFixture(){
    memory.epochs.set(value.epoch,value);memory.latest=value.epoch;
    if(expire&&previous!==null)memory.epochs.delete(previous);
    activeCards=cardsToPublish;activeNow=checked;layoutActive=true;lastNewsEpoch=null;this.currentEpoch=value.epoch;
-   const request={language:'ro',cityId:city.id,filter:'all',cursor:null,period:'recent',sourceScope:'all',selection:'browse'};
+   const request={language:'ro',cityId:city.id,countryCode:city.countryCode,geographicHome:true,filter:'all',cursor:null,period:'recent',sourceScope:'all',selection:'browse'};
    const pages=[];let page=await service.read(request);this.firstPage=page;activeBrowse=page;activeStoryCount=page.items.length;
    for(let round=0;round<4;round++){
     pages.push(page);if(page.nextCursor===null)break;
@@ -2299,6 +2299,7 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
    assert.equal(receipt.query.selection??'browse','browse','the first request and every continuation use the actual browse contract');
    assert.equal(receipt.query.category,'all');assert.equal(receipt.query.lang,'ro');
    assert.equal(receipt.query.period,'recent');assert.equal(receipt.query.sourceScope,'all');
+   if(receipt.query.city===fixture.city.id)assert.equal(receipt.query.geographicHome,'1','the estimated city Home requests the geographic edition on every page');
    if(receipt.status===200){
     assert.equal(receipt.selection,'browse');assert.equal(receipt.filter,'all');assert.equal(receipt.language,'ro');
     assert.equal(receipt.sourceScope,'all');assert.equal(receipt.period,'recent');
