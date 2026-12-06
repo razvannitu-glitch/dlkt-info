@@ -536,3 +536,50 @@ test('each publisher choice uses the category attempts already allocated in this
  assert.deepEqual(selected.map(row=>row.sourceUrl),[et.sourceUrl,vh.sourceUrl,eh.sourceUrl,vt.sourceUrl],
   'the second publisher fills health after the first technology attempt, before the next category gap is chosen');
 });
+
+test('a saturated durable backlog gives every distinct eligible URL a discovery turn',()=>{
+ const offers=(prefix,n,title,section)=>Array.from({length:n},(_,i)=>({
+  sourceUrl:'https://www.theguardian.com/'+section+'/'+prefix+'-'+i,title:title(i),publisher:'The Guardian',
+  indexedAt:new Date(now).toISOString(),category:section==='technology'?'technology':'health',
+ }));
+ // Syndicated headlines are intentionally the same. Each distinct original URL still needs a chance to be verified.
+ const title='Software updates for all supported devices';
+ const checkedUrl='https://www.theguardian.com/technology/already-verified';
+ const checked=card(999,{identity:checkedUrl,sourceUrl:checkedUrl,title,publisher:'The Guardian'});
+ for(const [limit,sameTitleCount,distinctCount,rounds] of [[2,8,16,24],[8,8,16,24],[60,32,96,16]]){
+  const identical=offers('software',sameTitleCount,()=>title,'technology');
+  const distinct=offers('care',distinctCount,i=>'Hospital care standards in district '+i,'health');
+  const rows=[...identical,...distinct],seen=new Set();
+  for(let round=0;round<rounds;round++){
+   const order=round%2?rows:[...rows].reverse();
+   const selected=newsAcquisitionOrder(order,limit,now+round*NEWS_ACQUISITION_ROTATION_MS,new Set(),[checked],undefined,true);
+   assert.equal(selected.length,limit);
+   assert.equal(new Set(selected.map(row=>row.sourceUrl)).size,limit);
+   for(const row of selected)seen.add(row.sourceUrl);
+  }
+  assert.deepEqual(seen,new Set(rows.map(row=>row.sourceUrl)),'every URL in a stable crowded queue is offered at budget '+limit);
+ }
+});
+
+test('repeating RSS eligibility phases visit every original even when the queue length shares a factor with the index cycle',()=>{
+ const period=5;
+ const cases=[
+  ['Spotmedia.ro','https://spotmedia.ro/stiri/tehnologie/controlled-',0],
+  ['Descopera','https://www.descopera.ro/stiinta/controlled-',2],
+ ];
+ const make=(publisher,base,title,category,index)=>({
+  publisher,title,category,sourceUrl:base+String(index).padStart(3,'0'),indexedAt:date,
+ });
+ const always=Array.from({length:10},(_,i)=>make('The Guardian','https://www.theguardian.com/society/controlled-','Hospital care standards in district '+i,'health',i));
+ const gated=cases.map(([publisher,base,phase])=>({phase,rows:Array.from({length:5},(_,i)=>
+  make(publisher,base,'Software updates for all supported devices','technology',i))}));
+ const seen=new Set(),expected=new Set([...always,...gated.flatMap(group=>group.rows)].map(row=>row.sourceUrl));
+ for(let round=0;round<period*15;round++){
+  const at=now+round*NEWS_ACQUISITION_ROTATION_MS,slot=Math.floor(at/NEWS_ACQUISITION_ROTATION_MS);
+  const allowed=[...always,...gated.filter(group=>group.phase===slot%period).flatMap(group=>group.rows)];
+  const chosen=newsAcquisitionOrder(allowed,2,at,new Set(),[],undefined,true,period);
+  assert.equal(chosen.length,2);
+  for(const row of chosen){assert.ok(allowed.includes(row));seen.add(row.sourceUrl);}
+ }
+ assert.deepEqual(seen,expected);
+});
