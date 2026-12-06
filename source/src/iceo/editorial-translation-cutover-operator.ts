@@ -51,7 +51,8 @@ export async function activateEditorialArticleDedupeFromLive(environment:Readonl
    if(references.size>=16)return deny();
    references.add(identity);
    const source=await corpus.lookup(reference);
-   if(!source)return deny();
+   // Any missing paid original still fails exact receipt matching and the complete month census below.
+   if(!source)continue;
    originals.push(source.kind==='global'?{kind:'global',card:source.card}:{kind:'local',card:source.card});
   }
   const archived=archiveSha===null?[]:await readPinnedEditorialReceipts(storage,configuration,archiveSha,now);

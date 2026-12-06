@@ -7,7 +7,7 @@ import {enableEditorialArticleDedupe,EditorialTranslationStore} from '../.build/
 import {createEditorialTranslationService} from '../.build/src/iceo/editorial-translation-service.js';
 import {EditorialTranslationError} from '../.build/src/iceo/editorial-translation-contracts.js';
 import {paidEditorialArticle} from '../.build/src/iceo/editorial-translation.js';
-import {NOW,iso,sha,fixture,providerReply,original,registry,configuration} from './fixtures/editorial-translation.mjs';
+import {NOW,iso,sha,hash,fixture,providerReply,original,grant,registry,configuration} from './fixtures/editorial-translation.mjs';
 
 const HOUR=3600000;
 const reader=(item,provider)=>createEditorialTranslationService(item.env,{storage:item.storage,corpus:item.corpus,now:item.clock,provider,observeFailure:()=>{}});
@@ -181,4 +181,48 @@ test('an explicitly pinned private v1 snapshot restores a completed result after
  assert.equal(receipt.retainedIdentities,1);assert.deepEqual((await item.budget()).charges,[]);
  const reused=await reader(item,provider).read(item.query);
  assert.deepEqual(reused.fields,first.fields);assert.notEqual(reused.key,first.key);assert.equal(provider.calls,1);
+});
+
+test('a newly reviewed article published before cutover remains readable even when never enumerated in the historical rights snapshot',async()=>{
+ const item=await longRights(),provider=supplier();await reader(item,provider).read(item.query);
+ const cutover=NOW+360000,env={...item.env,DLKT_INFO_TRANSLATION_DEDUPE_ENABLED:'1',DLKT_INFO_TRANSLATION_DEDUPE_CUTOVER_MS:String(cutover),
+  DLKT_INFO_TRANSLATION_DEDUPE_CONFIRM:editorialLiveCutoverConfirmation(item.config,cutover)};
+ await activateEditorialArticleDedupeFromLive(env,{storage:item.storage,corpus:item.corpus,now:item.clock});
+ const url='https://www.ecb.europa.eu/press/pr/date/2026/html/editorial-second-fixture.en.html';
+ const second=original('global',{id:hash(url).slice(0,24),identity:url,sourceUrl:url,title:'A second independently reviewed report',
+  date:iso(NOW-600000),observedAt:iso(NOW-500)});
+ const permission=grant(second,{now:NOW,expiresAt:iso(NOW+HOUR)});
+ const rights={...item.rights,grants:[...item.rights.grants,permission]};
+ await item.replaceRights(rights);item.env.DLKT_INFO_TRANSLATION_REGISTRY_SHA256=sha(JSON.stringify(rights));item.setSource(second);
+ const query={...item.query,id:permission.cardId,revision:permission.revision};
+ const result=await reader(item,provider).read(query);assert.equal(result.status,'translated');
+ await reader(item,provider).read(query);assert.equal(provider.calls,2);
+ assert.equal((await item.budget()).counters.find(entry=>entry.key.startsWith('M:')).providers,2);
+});
+
+for(const missing of ['unspent','charged'])test('live operator with an unavailable '+missing+' exact original reconciles only proven spend',async()=>{
+ const item=await longRights(),provider=supplier();await reader(item,provider).read(item.query);
+ const url='https://www.ecb.europa.eu/press/pr/date/2026/html/editorial-missing-fixture.en.html';
+ const other=original('global',{id:hash(url).slice(0,24),identity:url,sourceUrl:url,title:'A distinct reviewed original'});
+ const approved=grant(other,{now:NOW,expiresAt:iso(NOW+HOUR)});
+ const rights={...item.rights,grants:[...item.rights.grants,approved]};
+ await item.replaceRights(rights);item.env.DLKT_INFO_TRANSLATION_REGISTRY_SHA256=sha(JSON.stringify(rights));
+ const cutover=NOW+360000,env={...item.env,DLKT_INFO_TRANSLATION_DEDUPE_ENABLED:'1',DLKT_INFO_TRANSLATION_DEDUPE_CUTOVER_MS:String(cutover),
+  DLKT_INFO_TRANSLATION_DEDUPE_CONFIRM:editorialLiveCutoverConfirmation(configuration(item.env),cutover)};
+ const corpus={async lookup(reference){
+  if(reference.id===item.approval.cardId)return missing==='charged'?null:item.source;
+  assert.equal(reference.id,approved.cardId);return missing==='unspent'?null:other;
+ }};
+ const before=await item.storage.read(item.budgetPath),activate=()=>activateEditorialArticleDedupeFromLive(env,{storage:item.storage,corpus,now:item.clock});
+ if(missing==='charged'){
+  await assert.rejects(activate(),{code:'TRANSLATION_STORAGE_UNAVAILABLE'});
+  assert.equal((await item.storage.read(item.budgetPath)).etag,before.etag);
+  assert.equal((await item.storage.read(item.budgetPath)).body,before.body);
+ }else{
+  const receipt=await activate();assert.equal(receipt.retainedIdentities,1);
+  const after=await item.budget();assert.deepEqual(after.charges,JSON.parse(before.body).charges);
+  assert.deepEqual(after.counters,JSON.parse(before.body).counters);
+  assert.deepEqual(await activate(),receipt);
+ }
+ assert.equal(provider.calls,1);
 });
