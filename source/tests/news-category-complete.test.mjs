@@ -21,9 +21,12 @@ function fromPublisher(card,publisher,sourceUrl,extra={}){
 function catalogue(){
  const localEdition=local(3);
  const cards=[],events=new Map(),expected=new Map(categories.map(category=>[category,new Set()]));
+ const originalUrlsByEvent=new Map();
  function add(original,category,event=original.id){
   events.set(original.id,event);
   expected.get(category).add(event);
+  if(!originalUrlsByEvent.has(event))originalUrlsByEvent.set(event,new Set());
+  originalUrlsByEvent.get(event).add(original.sourceUrl??original.url);
  }
  let number=52000;
  // Every top-level category has independent originals. One publication covers
@@ -54,7 +57,7 @@ function catalogue(){
  }
  const stored=epoch(cards,[localEdition]);
  const reader=new NewsPageService(new CorpusMemoryStore([stored]),WRITER_KEY,()=>NOW+1000);
- return {city:localEdition.city,reader,events,expected};
+ return {city:localEdition.city,reader,events,expected,originalUrlsByEvent};
 }
 async function browse(reader,query,city,now=NOW+1000){
  const items=[],pages=[],cursors=new Set();
@@ -138,18 +141,28 @@ test('the reader scrolls a named geographic category and starts a fresh selectio
  assert.ok(requests.some(query=>query.filter===science&&query.cursor!==null));
 });
 
-test('changing the interface among 30 reading languages preserves daily all-source category counts and distinct story membership',async()=>{
- const {reader,city,events,expected}=catalogue();
+test('every reading language reaches each daily all-source category with exactly its events and original URLs',async()=>{
+ const {reader,city,events,expected,originalUrlsByEvent}=catalogue();
  assert.equal(LOCALES.length,30);
+ const allEvents=new Set(events.values());
  const counts=Object.fromEntries([...expected].map(([category,ids])=>[category,ids.size]));
  for(const {code:language} of LOCALES){
-  const query={language,cityId:city.id,countryCode:'RO'};
-  const all=await reader.read({...publicBrowse,...query,filter:'all',geographicHome:true,cursor:null});
-  assert.equal(all.language,language);
-  assert.equal(all.total,new Set(events.values()).size);
-  assert.deepEqual(all.counts,counts,language);
-  const filtered=await browse(reader,{...query,filter:education},city);
-  assert.deepEqual(eventsShown(filtered.items,events),expected.get(education),language);
+  const query={language,cityId:city.id,countryCode:'RO',geographicHome:true};
+  for(const filter of ['all',...categories]){
+   const context=language+' / '+filter;
+   const {items,pages}=await browse(reader,{...query,filter},city);
+   assert.deepEqual(eventsShown(items,events),filter==='all'?allEvents:expected.get(filter),context);
+   for(const page of pages){
+    assert.equal(page.language,language,context);
+    assert.equal(page.total,allEvents.size,context);
+    assert.deepEqual(page.counts,counts,context);
+   }
+   for(const item of items){
+    const event=events.get(item.card.id);
+    const urls=[item.card.sourceUrl,...(item.story?.related??[]).map(source=>source.card.sourceUrl)];
+    assert.deepEqual(urls.sort(),[...originalUrlsByEvent.get(event)].sort(),context+' / '+event);
+   }
+  }
  }
 });
 

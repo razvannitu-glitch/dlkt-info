@@ -4,6 +4,8 @@ DLKT INFO — Daily Life. Key Things. AI-powered global and hyperlocal informati
 
 ## Source and verification
 
+Changes to news acquisition, grouping, category filters and pagination follow the [news feed acceptance rules](AGENTS.md).
+
 The application lives in `source/`. Its release manifest verifies the application and database contract. `SOURCE-PIN.json` pins every source file, including documentation, configuration and assets. The repository root provides reproducible packaging for the existing DLKT INFO Vercel project.
 
 Use Node.js 22. Run `npm run setup` to install the locked dependencies. Run `npm run typecheck`, `npm test`, or `npm run verify` from the repository root. `npm run build` compiles the application. `npm run verify:release` also verifies the complete source pin and the application's release gate.

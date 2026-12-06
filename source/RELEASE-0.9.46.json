@@ -1072,7 +1072,7 @@
     "tests/news-article-subject.test.mjs": "086bdfecb54f1fb1c3c9635ef98fed643d323c6cbeecd07b09bfc141062ec644",
     "tests/news-backoff.test.mjs": "c9e1e7cac069432272b7627effea49e6239bbf13df88bd2deb0fe45e173bd97f",
     "tests/news-category-acquisition.test.mjs": "bd14d0af6aaca6be8aaab110e4077ebf5555bfda2a71915306f3fc99165c2b1a",
-    "tests/news-category-complete.test.mjs": "7ea39b7895795ecc179305135ea39dc25d4fc24f44270d0f18380c8107e86e14",
+    "tests/news-category-complete.test.mjs": "4ab3eb5af7ac021bfbfe0616fd2fa78476a6363e7f244b24189312bc559634d2",
     "tests/news-category-labels.test.mjs": "0b69176d6ac0fffddd9871ecc2198a220a44ff11c7f4f81d4ae3ecbbd71a3da1",
     "tests/news-continuation.test.mjs": "604a8d53cb215535b718c024ad1b361575f53338e38fc30bd98c1c291fda7894",
     "tests/news-corpus-integration.test.mjs": "4c2af06188d899a0f6def6e5619f07c78e26ea4a800f1edca178ad22a6cfc8ba",
