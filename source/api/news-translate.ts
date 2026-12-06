@@ -66,7 +66,7 @@ export async function handleNewsTranslate(request:IncomingMessage,response:Serve
  }catch(error){
   if(response.destroyed)return;
   const code=error instanceof EditorialTranslationError?error.code:'TRANSLATION_STORAGE_UNAVAILABLE',failure=editorialTranslationFailure(code);
-  const status=code==='TRANSLATION_INVALID_REQUEST'?400:code==='TRANSLATION_PENDING'?202
+  const status=code==='TRANSLATION_INVALID_REQUEST'?400:code==='TRANSLATION_NO_REVIEWED_GRANT'?403:code==='TRANSLATION_PENDING'?202
    :code==='TRANSLATION_RATE_LIMITED'||code==='TRANSLATION_BUDGET_EXHAUSTED'?429:503;
   if(status===503)reportEditorialTranslationFailure(phase,code,dependencies.observeFailure);
   if(failure.retryAfter!==null)response.setHeader('Retry-After',String(failure.retryAfter));send(status,failure);
