@@ -49,7 +49,7 @@ export function editorialTranslationReaderContext(source:NewsStorySource,epoch:s
 }
 interface OriginalProvenance {
  readonly publisher:string;readonly url:string;readonly publishedAt:string;readonly attribution:string;
- readonly byline:string|null;readonly licenseUrl:string|null;readonly language:string;
+ readonly byline:string|null;readonly licenseUrl:string|null;readonly publisherTermsUrl:string|null;readonly language:string;
 }
 interface RegisteredOriginal {
  readonly source:NewsStorySource;readonly epoch:string|null;readonly context:EditorialTranslationBrowserContext;
@@ -387,7 +387,11 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
   const link=document.createElement('a');link.href=record.provenance.url;link.target='_blank';link.rel='noopener noreferrer';
   link.textContent=t(locale,'openSource');link.className='text-button';originalHost.append(publisher,link);
   if(record.provenance.byline)originalHost.append(originalText('p',record.provenance.byline));
-  if(record.provenance.attribution)originalHost.append(originalText('p',record.provenance.attribution));
+  if(record.provenance.publisherTermsUrl){
+   const credit=document.createElement('p');credit.textContent=t(locale,'localNewsCredit',{publisher:record.provenance.publisher});
+   const terms=document.createElement('a');terms.href=record.provenance.publisherTermsUrl;terms.target='_blank';terms.rel='noopener noreferrer';
+   terms.textContent=t(locale,'localNewsTerms');terms.className='text-button';originalHost.append(credit,terms);
+  }else if(record.provenance.attribution)originalHost.append(originalText('p',record.provenance.attribution));
   if(record.provenance.licenseUrl){
    const license=document.createElement('a');license.href=record.provenance.licenseUrl;license.target='_blank';license.rel='noopener noreferrer';
    license.textContent=record.provenance.licenseUrl;license.className='insight-hash';originalHost.append(license);
@@ -427,10 +431,10 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
     const previous=originals.get(node);previous?.button.remove();originals.delete(node);delete node.dataset.editorialReference;automatic.refresh();refresh();return;
    }
    const publishedAt=source.kind==='global'?source.card.date:article!.publishedAt;
-   const byline=source.kind==='global'?source.card.byline:article?.byline,license=source.kind==='global'?source.card.licenseUrl:article?.licenseUrl;
+   const byline=source.kind==='global'?source.card.byline:article?.byline?.replace(/^By /u,'');
    const provenance:OriginalProvenance=Object.freeze({publisher:source.card.publisher,url,publishedAt,
-    attribution:source.kind==='global'?source.card.attribution:article!.attribution,byline:byline??null,
-    licenseUrl:license===undefined?null:source.kind==='local'?(localFeed?.licenseUrl===license?license:null):safeLink(license),language:newsOriginalLanguage(source)??''});
+    attribution:source.kind==='global'?source.card.attribution:'',byline:byline??null,publisherTermsUrl:localFeed?.termsUrl??null,
+    licenseUrl:source.kind==='global'&&source.card.licenseUrl?safeLink(source.card.licenseUrl):null,language:newsOriginalLanguage(source)??''});
    const reference=JSON.stringify([source.kind,context.query.id,context.query.revision,context.query.cityId,epoch]);
    const fingerprint=JSON.stringify([reference,context.originalFields,provenance]);
    const previous=originals.get(node),button=previous?.button??document.createElement('button');

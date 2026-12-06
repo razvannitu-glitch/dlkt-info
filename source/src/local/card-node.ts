@@ -11,7 +11,7 @@ import {getLocale,translate,cityLabel} from '../i18n/browser.js';
 const romanianKinds:Readonly<Record<LocalCard['kind'],string>>={forecast:'Vreme',transport:'Transport','transport-notice':'Transport','utility-notice':'Termoficare si apa calda',event:'Eveniment','municipal-news':'Administratie','local-news':'Stiri locale'};
 const node=<K extends keyof HTMLElementTagNameMap>(tag:K,text='',className=''):HTMLElementTagNameMap[K]=>{const n=document.createElement(tag);n.textContent=text;n.className=className;return n;};
 const format=(time:string,zone:string,locale='en'):string=>new Intl.DateTimeFormat(locale==='ro'?'ro-RO':'en-GB',{timeZone:zone,month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZoneName:'short'}).format(new Date(time));
-function appendLocalNewsEvidence(details:HTMLDetailsElement,news:LocalNewsArticle,city:City,locale:Locale):void {
+export function appendLocalNewsEvidence(details:HTMLDetailsElement,news:LocalNewsArticle,city:City,locale:Locale):void {
  const stamp=new Intl.DateTimeFormat(locale,{
   timeZone:city.timezone,year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZoneName:'short',
  });

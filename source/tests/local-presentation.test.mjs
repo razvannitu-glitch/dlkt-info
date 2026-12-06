@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {admissionText,localReading,localReadingPreview,localCoverageReading} from '../.build/src/local/presentation.js';
 import {localReadingParagraph} from '../.build/src/local/reading-paragraph.js';
@@ -295,4 +296,11 @@ test('local article evidence uses the selected language with intact publisher te
   assert.equal(root.textContent.includes(card.context.why),false,code);
  }
  assert.equal(JSON.stringify(card),before);
+});
+
+test('saved briefing and personal news cards use the same localized source details',()=>{
+ const daily=new URL('../.build/src/daily/browser.js',import.meta.url);
+ const personal=new URL('../.build/src/personal/browser.js',import.meta.url);
+ assert.match(readFileSync(daily,'utf8'),/appendLocalNewsEvidence\(details, c\.news, city, getLocale\(\)\)/u);
+ assert.match(readFileSync(personal,'utf8'),/localCardNode\(match\.card, selectedCity, now, \{ photos: false \}\)/u);
 });
