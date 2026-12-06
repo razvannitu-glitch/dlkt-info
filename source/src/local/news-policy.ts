@@ -100,3 +100,10 @@ export function validLocalNewsArticle(value:unknown,city:City,now:number):value 
   const anchors=newsGeographicAnchors(value.title,value.summary,value.sourceId,city),geoAnchors=value.geoAnchors;
   return anchors.length===geoAnchors.length&&anchors.every((anchor,index)=>anchor===geoAnchors[index]);
 }
+
+/** Public terms links are distinct from metadata retained in source-check receipts. */
+export function localNewsPublisherTerms(sourceId:string):string|null {
+ const source=newsFeed(sourceId);
+ if(!source)return null;
+ return source.id==='bucharest-b365'?'https://b365.ro/conditii-de-utilizare-181192/':source.termsUrl;
+}

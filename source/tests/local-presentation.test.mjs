@@ -186,7 +186,7 @@ test('private local rendering suppresses image requests while preserving provena
   assert.equal(article.querySelector('.card-content').querySelector('.card-boundary').textContent,source.publisher);
   assert.ok(article.querySelector('details').textContent.includes(message('en','localNewsCredit',{publisher:source.publisher})));
   assert.ok(article.querySelector('details').textContent.includes(message('en','localNewsScope',{city:message('en','bucharestName')})));
-  assert.ok(article.querySelectorAll('a').some(link=>link.href===source.termsUrl));
+  assert.ok(article.querySelectorAll('a').some(link=>link.href==='https://b365.ro/conditii-de-utilizare-181192/'));
   assert.ok(article.querySelector('details').textContent.includes(news.documentHash));
  };
  assertProvenance(privateCard);

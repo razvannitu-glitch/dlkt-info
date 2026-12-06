@@ -2,7 +2,7 @@ import {LOCALES,localeFromPreference,t,type Locale} from '../i18n/locale.js';
 import {languageLabel} from '../i18n/browser.js';
 import {editorialTranslationMessages} from '../i18n/editorial-translation-messages.js';
 import {safeLink} from './card-validation.js';
-import {newsSourceForUrl} from '../local/news-policy.js';
+import {newsSourceForUrl,localNewsPublisherTerms} from '../local/news-policy.js';
 import {newsOriginalLanguage,type NewsStorySource} from './news-page-contracts.js';
 import {editorialPlainText,validEditorialTranslationQuery,type EditorialTranslationQuery} from './editorial-translation-contracts.js';
 import {
@@ -433,7 +433,7 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
    const publishedAt=source.kind==='global'?source.card.date:article!.publishedAt;
    const byline=source.kind==='global'?source.card.byline:article?.byline?.replace(/^By /u,'');
    const provenance:OriginalProvenance=Object.freeze({publisher:source.card.publisher,url,publishedAt,
-    attribution:source.kind==='global'?source.card.attribution:'',byline:byline??null,publisherTermsUrl:localFeed?.termsUrl??null,
+    attribution:source.kind==='global'?source.card.attribution:'',byline:byline??null,publisherTermsUrl:localFeed?localNewsPublisherTerms(localFeed.id):null,
     licenseUrl:source.kind==='global'&&source.card.licenseUrl?safeLink(source.card.licenseUrl):null,language:newsOriginalLanguage(source)??''});
    const reference=JSON.stringify([source.kind,context.query.id,context.query.revision,context.query.cityId,epoch]);
    const fingerprint=JSON.stringify([reference,context.originalFields,provenance]);

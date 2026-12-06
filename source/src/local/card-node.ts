@@ -1,5 +1,5 @@
 import {localCardLabel,type LocalCard,type City} from './contracts.js';
-import {newsFeed,type LocalNewsArticle} from './news-policy.js';
+import {localNewsPublisherTerms,type LocalNewsArticle} from './news-policy.js';
 import type {Locale} from '../i18n/locale.js';
 import {localReading,localReadingPreview,localCardCategory,forecastPresentation} from './presentation.js';
 import {localReadingParagraph} from './reading-paragraph.js';
@@ -27,7 +27,7 @@ export function appendLocalNewsEvidence(details:HTMLDetailsElement,news:LocalNew
   node('p',translate('localNewsCredit',{publisher:news.publisher}),'card-boundary'),
   evidence,node('p','SHA-256 · '+news.documentHash,'card-boundary'),
  );
- const termsUrl=newsFeed(news.sourceId)?.termsUrl;
+ const termsUrl=localNewsPublisherTerms(news.sourceId);
  if(termsUrl){
   const terms=node('a',translate('localNewsTerms'),'source-link');
   terms.href=termsUrl;terms.target='_blank';terms.rel='noopener noreferrer';details.append(terms);

@@ -443,7 +443,7 @@ test('local news updates render only the publisher-supplied summary in every rea
   assert.equal(rows[0].children.some(node=>node.dataset?.updateSummary==='true'),false,code);
   assert.equal(rows[0].textContent.includes(originals[0].card.text),false,code);
   const terms=rows[0].querySelectorAll('a').find(link=>link.textContent===translate(code,'localNewsTerms'));
-  assert.equal(terms?.href,'https://b365.ro/despre-noi/',code);
+  assert.equal(terms?.href,'https://b365.ro/conditii-de-utilizare-181192/',code);
   const summary=rows[1].children.find(node=>node.dataset?.updateSummary==='true');
   assert.equal(summary?.textContent,originals[1].card.news.summary,code);
   assert.equal(summary.dataset.editorialOriginalField,'summary',code);

@@ -2,7 +2,7 @@ import {validNewsPage,validNewsStorySourcesPage,newsOriginalLanguage,NEWS_SOURCE
 import {fetchNewsStorySources,NewsStorySourcesError,type NewsReadingUpdate} from './news-continuation.js';
 import {resolveLocale,t,type Locale} from '../i18n/locale.js';
 import type {City} from '../local/contracts.js';
-import {newsFeed} from '../local/news-policy.js';
+import {localNewsPublisherTerms} from '../local/news-policy.js';
 import {pressReviewCitation} from './source-links.js';
 
 /** Optional presentation receives the exact original and its own fixed edition, never URL-derived identity. */
@@ -162,7 +162,7 @@ export function newsReadingUpdatesNode(updates:readonly NewsReadingUpdate[],lang
    if(suppliedSummary&&suppliedSummary!==source.card.title){const text=document.createElement('p');text.className='news-story-sources-note';text.dataset.updateSummary='true';
     text.dataset.editorialOriginalField='summary';text.textContent=suppliedSummary;text.dir='auto';text.lang=newsOriginalLanguage(source)??'';text.setAttribute('translate','no');row.append(text);}
    const byline=source.kind==='global'?source.card.byline:source.card.news?.byline?.replace(/^By /u,'');
-   const policyUrl=source.kind==='global'?source.card.licenseUrl:source.card.news&&newsFeed(source.card.news.sourceId)?.termsUrl;
+   const policyUrl=source.kind==='global'?source.card.licenseUrl:source.card.news&&localNewsPublisherTerms(source.card.news.sourceId);
    if(byline){const credit=document.createElement('p');credit.className='news-story-sources-note';credit.textContent=byline;credit.dir='auto';credit.setAttribute('translate','no');row.append(credit);}
    if(policyUrl){
     const link=document.createElement('a');link.className='text-button';link.href=policyUrl;
