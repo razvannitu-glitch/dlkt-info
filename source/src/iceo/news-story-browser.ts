@@ -1,4 +1,4 @@
-import {validNewsPage,validNewsStorySourcesPage,newsOriginalLanguage,NEWS_SOURCE_PAGE_SIZE,type NewsPage,type NewsPageItem,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
+import {validStoryCategories,validNewsPage,validNewsStorySourcesPage,newsOriginalLanguage,NEWS_SOURCE_PAGE_SIZE,type NewsPage,type NewsPageItem,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
 import {fetchNewsStorySources,NewsStorySourcesError,type NewsReadingUpdate} from './news-continuation.js';
 import {resolveLocale,t,type Locale} from '../i18n/locale.js';
 import type {City} from '../local/contracts.js';
@@ -11,6 +11,7 @@ export type NewsStorySourcePresentation=(row:HTMLLIElement,source:NewsStorySourc
 const CONTEXT_FIELDS=['epoch','revision','generatedAt','startedAt','expiresAt','language','cityId','countryCode','period','filter'] as const;
 type NewsStoryContext=Pick<NewsPage,typeof CONTEXT_FIELDS[number]|'day'|'sourceScope'|'selection'|'cityConfirmed'>;
 export interface NewsStorySourcesState {
+ readonly categories?:readonly string[];
  readonly context:NewsStoryContext;readonly storyKey:string;readonly sourceTotal:number;
  readonly sources:readonly NewsStorySource[];readonly nextCursor:string|null;readonly usedCursors:readonly string[];
 }
@@ -45,6 +46,7 @@ export function createNewsStorySourcesState(item:NewsPageItem,page:NewsPage,now=
   if(!validNewsPage(page,now,city)||!page.items.some(original=>original===item||JSON.stringify(original)===JSON.stringify(item)))return null;
  }else if(!validNewsPage({...page,items:[item],nextCursor:null},now,city))return null;
  return Object.freeze({context:contextOf(page),storyKey:item.story.key,sourceTotal:item.story.sourceTotal,
+  ...(item.story.categories?{categories:item.story.categories}:{}),
   sources:Object.freeze([original(item),...item.story.related]),nextCursor:item.story.nextSourcesCursor,usedCursors:Object.freeze([])});
 }
 /** All-or-nothing append: a rejected response cannot change the retained original reports or cursor. */
@@ -53,7 +55,7 @@ export function appendNewsStorySources(state:NewsStorySourcesState,value:unknown
   ||!sameContext(state.context,value)||value.storyKey!==state.storyKey||value.sourceTotal!==state.sourceTotal
   ||value.offset!==state.sources.length||value.nextCursor!==null&&(value.nextCursor===state.nextCursor||state.usedCursors.includes(value.nextCursor)))return null;
  const sources=Object.freeze([...state.sources,...value.sources]);
- if(!distinct(sources)||sources.length>state.sourceTotal||(value.nextCursor===null)!==(sources.length===state.sourceTotal))return null;
+ if(!distinct(sources)||state.categories!==undefined&&!validStoryCategories(state.categories,sources,state.sourceTotal)||sources.length>state.sourceTotal||(value.nextCursor===null)!==(sources.length===state.sourceTotal))return null;
  return Object.freeze({...state,sources,nextCursor:value.nextCursor,usedCursors:Object.freeze([...state.usedCursors,state.nextCursor])});
 }
 function publishedAt(source:NewsStorySource):string {

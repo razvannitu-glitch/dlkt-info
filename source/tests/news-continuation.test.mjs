@@ -231,7 +231,7 @@ function continuationActions(model,selected){
 test('all-category and category header and footer updates keep the reading prefix while adopting a fresh browse cursor',async()=>{
  const city=findCity('683506');assert.ok(city);
  for(const filter of ['all','04000000'])for(const trigger of ['exhausted footer','expired footer','header']){
-  const selected={...context,sourceScope:'all',selection:'browse',geographicHome:filter==='all',filter,cityId:city.id,city,period:'recent'};
+  const selected={...context,sourceScope:'all',selection:'browse',geographicHome:true,filter,cityId:city.id,city,period:'recent'};
   let time=now,release;
   const requests=[];
   const edition=(offset,total,extra={})=>page(offset,total,{sourceScope:selected.sourceScope,filter:selected.filter,cityId:city.id,countryCode:city.countryCode,...extra});

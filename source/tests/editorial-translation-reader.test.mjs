@@ -243,9 +243,9 @@ test('visible exact title and excerpt leaves translate automatically while canon
  assert.equal(title.lang,'en');assert.equal(title.dir,'auto');assert.equal(row.querySelector('[data-editorial-reading-attribution]'),null);
 });
 
-test('all supported reading languages project a controlled response onto the same article and preserve its source',async t=>{
- const original=source(31);
+test('all supported reading languages project a controlled foreign article and preserve its source',async t=>{
  for(const {code,direction} of LOCALES){
+  const original={kind:'global',card:article(31,{language:code==='en'?'ro':'en'})};
   const h=mounted(t,{locale:code,automatic:true});
   const row=node(h.document,original);
   h.reader.register(row,original,'31');h.reader.afterRender();h.intersect(row);
@@ -310,6 +310,42 @@ test('a translated card without a badge gets scoped source-language attribution;
  }
 });
 
+
+test('native global and local cards skip the translation control, automatic preflight and failure notice across locale changes',async t=>{
+ const h=mounted(t,{automatic:true}),localRecord=local(1),base=article(359);
+ const global=(publisher,url)=>({kind:'global',card:{...base,publisher,sourceUrl:url,identity:url}});
+ const originals=[
+  global('Știrile ProTV','https://stirileprotv.ro/stiri/actualitate/incendiu-la-un-bloc-in-constructie-din-bucuresti.html'),
+  global('HotNews.ro','https://hotnews.ro/incendiu-violent-la-un-bloc-in-constructie-4125872'),
+  {kind:'local',card:newsCard(localRecord.snapshot.articles[0],localRecord.city)},
+ ];
+ const rows=originals.map(original=>{const row=node(h.document,original);h.reader.register(row,original,'271');return row;});
+ h.reader.afterRender();
+ for(const row of rows){assert.equal(trigger(row).hidden,true);trigger(row).fire('click');h.intersect(row);}
+ await flush();assert.equal(h.calls.length,0);assert.equal(h.document.body.querySelector('dialog'),null);
+ for(const row of rows)assert.equal(row.querySelector('[data-editorial-reading-status-text]'),null);
+ h.reader.setLocale('it');
+ for(const row of rows){assert.equal(trigger(row).hidden,false);h.intersect(row);}
+ await flush();assert.equal(h.calls.length,3);assert.ok(h.calls.every(call=>call.query.targetLanguage==='it'));
+ h.reader.setLocale('ro');
+ for(const [index,row] of rows.entries()){
+  assert.equal(trigger(row).hidden,true);assert.equal(row.querySelector('[data-editorial-reading-status-text]'),null);
+  assert.equal(row.querySelector('h3').textContent,originals[index].card.title);h.intersect(row);
+ }
+ await flush();assert.equal(h.calls.length,3);
+});
+
+test('native detection respects Chinese script differences and keeps an unknown publisher edition eligible',async t=>{
+ const h=mounted(t,{automatic:true,locale:'zh-Hant'}),originals=[
+  {kind:'global',card:article(357,{language:'zh-hant'})},
+  {kind:'global',card:article(358,{language:'zh'})},unlabelledOriginal()
+ ];
+ const rows=originals.map(original=>{const row=node(h.document,original);h.reader.register(row,original,'272');return row;});
+ h.reader.afterRender();
+ assert.deepEqual(rows.map(row=>trigger(row).hidden),[true,false,false]);
+ for(const row of rows)h.intersect(row);
+ await flush();assert.equal(h.calls.length,2);assert.ok(h.calls.every(call=>call.query.targetLanguage==='zh-Hant'));
+});
 
 test('a validated same-language original receives the source label without claiming a machine translation',async t=>{
  const original=unlabelledOriginal(),h=mounted(t,{locale:'en',automatic:true,fetcher:async url=>{

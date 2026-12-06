@@ -330,6 +330,51 @@ test('reserved renewal performs one real original check and rotates while untouc
  assert.equal(laterCalls.length,1);assert.notEqual(laterCalls[0],calls[0],'a newly checked original does not monopolize renewal');
 });
 
+test('final verification slots renew same-day originals before younger reusable evidence in a crowded queue',async()=>{
+ const priorRows=Array.from({length:4},(_,i)=>candidate(27900+i));
+ const first=await discoverNews(fetcher(priorRows,now),now,[],undefined,options);
+ const prior=first.flatMap(result=>result.cards),next=now+58*60_000;
+ const young={...prior.find(value=>value.sourceUrl===priorRows[3].sourceUrl),observedAt:new Date(next-60_000).toISOString()};
+ const due=prior.filter(value=>value.sourceUrl!==young.sourceUrl),retained=[...due,young];
+ const incoming=Array.from({length:60},(_,i)=>candidate(27100+i)),rows=[...incoming,...priorRows],calls=[];
+ const failed=due[0].sourceUrl;
+ const checked=await discoverNews(fetcher(rows,next,calls,new Set([failed])),next,rows,undefined,
+  {...options,retainedCards:retained,revalidateRetained:true,maxArticleRequests:8,verificationCache:new NewsVerificationCache()});
+ assert.equal(calls.length,8);
+ assert.ok(due.every(value=>calls.includes(value.sourceUrl)));
+ assert.ok(!calls.includes(young.sourceUrl));
+ assert.ok(calls.filter(url=>incoming.some(value=>value.sourceUrl===url)).length>=4);
+ const admitted=checked.flatMap(result=>result.cards);
+ assert.ok(!admitted.some(value=>value.sourceUrl===failed),'a failed real recheck removes the old evidence');
+ for(const previous of due.filter(value=>value.sourceUrl!==failed)){
+  const renewed=admitted.find(value=>value.sourceUrl===previous.sourceUrl);
+  assert.equal(renewed.observedAt,new Date(next).toISOString());
+  assert.equal(renewed.date,previous.date);
+ }
+ assert.deepEqual(admitted.find(value=>value.sourceUrl===young.sourceUrl),young);
+});
+
+test('two production-sized rotations can renew sixty simultaneous expirations without displacing discovery',async()=>{
+ const originals=Array.from({length:60},(_,i)=>candidate(28500+i));
+ const newcomers=Array.from({length:180},(_,i)=>candidate(28000+i));
+ const rows=[...newcomers,...originals],urls=new Set(originals.map(row=>row.sourceUrl));
+ const settings={...options,maxArticleRequests:60,revalidateRetained:true,verificationCache:new NewsVerificationCache()};
+ let retained=(await discoverNews(fetcher(originals,now),now,[],undefined,settings)).flatMap(source=>source.cards);
+ assert.equal(retained.length,60);
+ const renewed=new Set();
+ for(const minutes of [56,58]){
+  const at=now+minutes*60_000,calls=[];
+  retained=(await discoverNews(fetcher(rows,at,calls),at,rows,undefined,{...settings,retainedCards:retained})).flatMap(source=>source.cards);
+  assert.equal(calls.length,60);
+  assert.ok(calls.some(url=>!urls.has(url)),'new originals remain reachable in each rotation');
+  for(const url of calls)if(urls.has(url))renewed.add(url);
+ }
+ assert.deepEqual(renewed,urls);
+ const afterExpiry=retained.filter(card=>urls.has(card.sourceUrl)&&Date.parse(card.observedAt)>now);
+ assert.equal(afterExpiry.length,60);
+ assert.ok(afterExpiry.every(card=>card.date===date),'renewal preserves the original publication time');
+});
+
 test('failed reserved renewal and active origin backoff never relabel retained evidence as fresh',async()=>{
  const rows=[candidate(22000),candidate(22001),candidate(22002)],verificationCache=new NewsVerificationCache();
  const settings={...options,verificationCache,maxArticleRequests:60};
@@ -357,6 +402,48 @@ test('reserved renewal cannot bypass expired news rights reviews',async()=>{
   {...options,revalidateRetained:true,retainedCards:[card(23000)]});
  assert.equal(requests,0);assert.ok(result.every(result=>result.health.error==='RIGHTS_REVIEW_EXPIRED'));
  assert.ok(result.every(result=>result.health.verifiedAt===null&&result.cards.length===0));
+});
+
+
+test('reviewed-feed originals renew during their last two eligible publisher rotations within the existing request budget',async()=>{
+ const settings={publisherIndexBatch:7,maxArticleRequests:60,frontpageHighlights:false,revalidateRetained:true,verificationCache:new NewsVerificationCache()};
+ const indexes=NEWS_DISCOVERY_INDEXES.filter(index=>index.requireCurrentFeed&&['spotmedia','descopera'].includes(index.publisherId));
+ assert.equal(indexes.length,2);
+ const restricted=indexes.flatMap(index=>Array.from({length:30},(_,i)=>{
+  const base=candidate(24700+i),spot=index.publisherId==='spotmedia';
+  return {...base,publisher:spot?'Spotmedia.ro':'Descopera',sourceUrl:spot?
+   'https://spotmedia.ro/stiri/tehnologie/controlled-renewal-'+i:'https://www.descopera.ro/stiinta/controlled-renewal-'+i};
+ }));
+ const urls=new Set(restricted.map(row=>row.sourceUrl)),newcomers=Array.from({length:180},(_,i)=>candidate(29000+i));
+ const indexUrls=new Set(NEWS_DISCOVERY_INDEXES.map(index=>index.url));
+ let retained=[];
+ for(const [minute,jitter] of [[0,20_000],[40,500],[50,900],[56,200],[58,300],[60,21_000]]){
+  const at=now+minute*60_000+jitter,rows=minute===0?restricted:[...restricted,...newcomers];
+  const scheduled=[],byUrl=new Map(rows.map(row=>[row.sourceUrl,row]));
+  const checked=await discoverNews(async input=>{
+   const url=String(input);
+   if(url===NEWS_INDEX_URL)return new Response(gal(rows,at),{headers:{'content-type':'application/rss+xml'}});
+   if(indexUrls.has(url)){
+    const index=indexes.find(value=>value.url===url);
+    if(!index)return new Response('<urlset/>',{headers:{'content-type':'application/xml'}});
+    const feedRows=restricted.filter(row=>new URL(row.sourceUrl).origin===new URL(index.feedHome).origin);
+    const body=feedRows.map(row=>'<item><title>'+escape(row.title)+'</title><link>'+row.sourceUrl+'</link><pubDate>'+new Date(date).toUTCString()+'</pubDate></item>').join('');
+    return new Response('<rss><channel><title>'+index.feedTitle+'</title><link>'+index.feedHome+'</link><language>ro</language>'+body+'</channel></rss>',{headers:{'content-type':'application/rss+xml'}});
+   }
+   const row=byUrl.get(url);assert.ok(row);scheduled.push(url);
+   return new Response(html(row),{headers:{'content-type':'text/html'}});
+  },at,rows,undefined,{...settings,retainedCards:retained});
+  retained=checked.flatMap(source=>source.cards);
+  const checkedRestricted=scheduled.filter(url=>urls.has(url));
+  if(minute===0)assert.equal(checkedRestricted.length,60,'both reviewed feeds grant each original initially');
+  if(minute===40||minute===50){
+   assert.equal(checkedRestricted.length,30,'half the production budget before the next eligible feed rotation');
+   assert.equal(scheduled.length,60,'the remaining slots admit new originals');
+  }
+  if(minute===56||minute===58)assert.deepEqual(checkedRestricted,[],'seeds never grant a skipped required feed');
+  assert.equal(retained.filter(card=>urls.has(card.sourceUrl)).length,60);
+  if(minute===50)assert.ok(restricted.every(row=>retained.some(card=>card.sourceUrl===row.sourceUrl&&Date.parse(card.observedAt)>=now+40*60_000)));
+ }
 });
 
 

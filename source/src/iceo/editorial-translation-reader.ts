@@ -4,7 +4,7 @@ import {editorialTranslationMessages} from '../i18n/editorial-translation-messag
 import {safeLink} from './card-validation.js';
 import {newsSourceForUrl,localNewsPublisherTerms} from '../local/news-policy.js';
 import {newsOriginalLanguage,type NewsStorySource} from './news-page-contracts.js';
-import {ARTICLE_TEXT_POLICY,editorialPlainText,validEditorialTranslationQuery,type EditorialTranslationQuery} from './editorial-translation-contracts.js';
+import {ARTICLE_TEXT_POLICY,editorialPlainText,editorialSameLanguage,validEditorialTranslationQuery,type EditorialTranslationQuery} from './editorial-translation-contracts.js';
 import {
  createEditorialTranslationController,mountEditorialTranslationView,validEditorialTranslationBranding,
  type EditorialTranslationBranding,type EditorialTranslationBrowserContext,type EditorialTranslationBrowserOptions,
@@ -55,6 +55,12 @@ interface OriginalProvenance {
 interface RegisteredOriginal {
  readonly source:NewsStorySource;readonly epoch:string|null;readonly context:EditorialTranslationBrowserContext;
  readonly provenance:OriginalProvenance;readonly reference:string;readonly fingerprint:string;readonly button:HTMLButtonElement;
+}
+
+// Only the reviewed edition or local source can establish that an original already matches the reader.
+function nativeOriginal(record:RegisteredOriginal,locale:Locale):boolean {
+ const language=record.provenance.language;
+ return language===locale||(language!==''&&editorialSameLanguage(language,locale));
 }
 
 export const EDITORIAL_TRANSLATION_AUTO_LIMITS=Object.freeze({concurrent:2,queued:24,nodes:128,attempts:80,screeningsPerMinute:120} as const);
@@ -225,7 +231,7 @@ function createAutomaticReader(
   pump();
  };
  const attachVisible=(node:HTMLElement):AutomaticOriginal|undefined=>{
-  const record=originals.get(node);if(!record)return undefined;
+  const record=originals.get(node);if(!record||nativeOriginal(record,currentLocale()))return undefined;
   const fields:AutomaticField[]=[];
   for(const element of node.querySelectorAll<HTMLElement>('[data-editorial-original-field]')){
    const field=element.dataset.editorialOriginalField;
@@ -294,7 +300,8 @@ function createAutomaticReader(
     observer.unobserve(node);observedNodes.delete(node);
    }
    for(const node of host.querySelectorAll<HTMLElement>('[data-editorial-reference]')){
-    if(!observedNodes.has(node)&&originals.has(node)){observedNodes.add(node);observer.observe(node);}
+    const record=originals.get(node);
+    if(record&&!nativeOriginal(record,currentLocale())&&!observedNodes.has(node)){observedNodes.add(node);observer.observe(node);}
    }
    for(const entry of nodes.values())if(entry.job!==null){const job=jobs.get(entry.job);if(job)show(entry,job.state);}
    pump();
@@ -400,7 +407,7 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
  };
  const open=(node:HTMLElement):void=>{
   const record=originals.get(node);
-  if(disposed||!record||!node.isConnected||!host.contains(node)||!record.button.isConnected)return;
+  if(disposed||!record||nativeOriginal(record,locale)||!node.isConnected||!host.contains(node)||!record.button.isConnected)return;
   if(selected?.node===node&&selected.fingerprint===record.fingerprint&&dialog?.open)return;
   close(false);ensureDialog();originalCopy(record);
   const query=Object.freeze({...record.context.query,targetLanguage:locale});
@@ -441,7 +448,8 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
    const previous=originals.get(node),button=previous?.button??document.createElement('button');
    button.type='button';button.className='text-button';button.dataset.editorialTranslationOpen='true';button.textContent=editorialTranslationMessages(locale).translate;
    if(!previous)node.append(button);
-   originals.set(node,Object.freeze({source,epoch,context,provenance,reference,fingerprint,button}));owners.set(button,node);
+   const record=Object.freeze({source,epoch,context,provenance,reference,fingerprint,button});
+   button.hidden=nativeOriginal(record,locale);originals.set(node,record);owners.set(button,node);
    node.dataset.editorialReference=reference;automatic.refresh();refresh();
   },
   retain(current,incoming){
@@ -466,7 +474,8 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
   afterRender(){
    if(disposed)return;
    for(const button of host.querySelectorAll<HTMLButtonElement>('button[data-editorial-translation-open]')){
-    if(owners.has(button))button.textContent=editorialTranslationMessages(locale).translate;
+    const owner=owners.get(button),record=owner&&originals.get(owner);
+    if(record){button.hidden=nativeOriginal(record,locale);button.textContent=editorialTranslationMessages(locale).translate;}
    }
    refresh();automatic.afterRender();
   },

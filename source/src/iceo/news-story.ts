@@ -2,7 +2,10 @@ import {createHash} from 'node:crypto';
 import {groupStories,normalizeStoryText,romanianIncidentRecord,romanianIncidentThreadKey,resolvedRomanianIncidentKeys,printedLocalIncidentPlace,type RomanianIncidentRecord} from './story-grouping.js';
 import type {NewsPageOriginal,NewsStorySource} from './news-page-contracts.js';
 
+import type {NewsCategoryId} from './news-taxonomy.js';
+
 export interface NewsStoryGroup {
+ readonly categories:readonly NewsCategoryId[];
  readonly primary:NewsPageOriginal;
  readonly storyKey:string;
  readonly basis:'single'|'matching-headlines'|'shared-event';
@@ -55,7 +58,7 @@ export function groupNewsStories(items:readonly NewsPageOriginal[]):readonly New
  // A local feed copy of any global URL was excluded above, including a conflicting global.
  // Only a printed local place can contribute a complete target to cross-origin inference.
  const incidentLocals:readonly RomanianIncidentRecord[]=[...uniqueLocal.values()].filter(printedLocalPlace).map(item=>({
-  recordKey:'local:'+item.card.id,title:item.card.title,date:published(item),countries:'',
+  recordKey:'local:'+item.card.id,title:item.card.title,date:published(item),countries:'',...(item.card.news!.summary?{summary:item.card.news!.summary}:{}),
  }));
  for(const group of groupStories(global.map(item=>item.card),(a,b)=>(positions.get('article:'+a.id)??5000)-(positions.get('article:'+b.id)??5000),incidentLocals)){
   const members=[group.card,...group.related].flatMap(card=>{const item=globals.get(card.id);return item?[{...item,card}]:[];});
@@ -89,8 +92,9 @@ export function groupNewsStories(items:readonly NewsPageOriginal[]):readonly New
     const primary=bucket.primary,primaryIncident=primary.kind==='global'?romanianIncidentThreadKey(romanianIncidentRecord(primary.card))
      :romanianIncidentThreadKey({recordKey:'local:'+primary.card.id,title:primary.card.title,date:published(primary),countries:''});
     const localComplete=romanianIncidentThreadKey({recordKey:'local:'+item.card.id,title:item.card.title,date:published(item),countries:''});
-    // An incomplete global title must not represent a thread identified only by its local source.
-    if(primaryIncident!==incident&&localComplete===incident){bucket.primary=item;bucket.members=[item,...bucket.members.filter(member=>member!==item)];}
+    // A verified local worksite report keeps the shared event in its city tier. Other incidents retain their explicit identity.
+    const localWorksite=primary.kind==='global'&&incident.startsWith('worksite:');
+    if((primaryIncident!==incident&&localComplete===incident)||localWorksite){bucket.primary=item;bucket.members=[item,...bucket.members.filter(member=>member!==item)];}
    }else if(bucket.basis==='single')bucket.basis='matching-headlines';
    urls.set(item.card.sourceUrl,bucket);
   }else{
@@ -100,6 +104,7 @@ export function groupNewsStories(items:readonly NewsPageOriginal[]):readonly New
   }
  }
  return Object.freeze(buckets.map(bucket=>Object.freeze({
+  categories:Object.freeze([...new Set(bucket.members.flatMap(member=>member.category===null?[]:[member.category]))].sort()),
   primary:bucket.primary,storyKey:'story:'+createHash('sha256').update(bucket.thread).digest('hex'),
   basis:bucket.members.length>1?bucket.basis:'single' as const,
   sources:Object.freeze(bucket.members.map(source)),

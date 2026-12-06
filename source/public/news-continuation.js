@@ -1,4 +1,4 @@
-import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, readingOriginal, newsSelectionIdentity, geographicHomeAvailable, newsCoverageTier, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
+import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsPresentationCategory, readingOriginal, newsSelectionIdentity, geographicHomeAvailable, newsCoverageTier, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
 import { validCity } from './local-contracts.js';
 import { currentNewsDayWindow } from './news-day.js';
 import { readingCard } from './reader.js';
@@ -235,7 +235,7 @@ function acceptReadingEntry(draft, entry) {
     draft.updateUnits = updateUnits;
     return !known;
 }
-const readingCategory = (item) => item.category ?? 'other';
+const entryCategory = (entry) => newsPresentationCategory(entry.item, entry.edition.filter) ?? 'other';
 function compareReadingHeads(a, b) {
     const left = a.item.nf, right = b.item.nf;
     // Page 5 validation requires the shared descriptor; there is no invented runtime score.
@@ -249,7 +249,7 @@ function emitReadingRounds(draft, queued, rounds, unscanned, baseLength, recompo
     const buckets = new Map(), aliases = new Map();
     const positions = new Map(), consumed = new Set();
     for (const [index, entry] of queued.entries()) {
-        const category = readingCategory(entry.item), bucket = buckets.get(category) ?? { entries: [], index: 0 };
+        const category = entryCategory(entry), bucket = buckets.get(category) ?? { entries: [], index: 0 };
         bucket.entries.push(entry);
         buckets.set(category, bucket);
         aliases.set(entry, readingKeys(entry.item));
@@ -291,13 +291,13 @@ function emitReadingRounds(draft, queued, rounds, unscanned, baseLength, recompo
         let candidates = available.flatMap(category => { const head = heads.get(category); return head ? [head] : []; });
         if (recompose && used.size === 0 && candidates.length > 1) {
             const previous = round.start === baseLength && draft.additions.length === 0 ? visibleTail ?? rounds.at(-2)?.categories.at(-1) : rounds.at(-2)?.categories.at(-1);
-            candidates = candidates.filter(entry => readingCategory(entry.item) !== previous);
+            candidates = candidates.filter(entry => entryCategory(entry) !== previous);
         }
         const entry = recompose ? candidates.sort(compareReadingHeads)[0]
             : [...heads.values()].sort((a, b) => positions.get(a) - positions.get(b))[0];
         if (entry === undefined)
             break;
-        const category = readingCategory(entry.item);
+        const category = entryCategory(entry);
         if (used.has(category))
             throw Error('NEWS_PAGE_INVALID');
         buckets.get(category).index++;
@@ -315,7 +315,7 @@ function emitGeographicReading(draft, queued, rounds, baseLength, exhausted) {
     for (const entry of queued) {
         if (!acceptReadingEntry(draft, entry))
             continue;
-        const category = readingCategory(entry.item), index = baseLength + draft.additions.length - 1;
+        const category = entryCategory(entry), index = baseLength + draft.additions.length - 1;
         let round = rounds.at(-1);
         if (!round || round.complete || round.categories.includes(category)) {
             if (round)
@@ -360,7 +360,7 @@ function emitFiniteReading(draft, queued, rounds, previous, geographicHome) {
     // A conflicting candidate cannot become eligible without a new reading context.
     queued.splice(0);
     const items = [...previous, ...draft.additions.map(entry => entry.item)];
-    rounds.splice(0, rounds.length, ...(items.length ? [{ start: 0, end: items.length, categories: items.map(readingCategory), complete: true }] : []));
+    rounds.splice(0, rounds.length, ...(items.length ? [{ start: 0, end: items.length, categories: items.map(item => item.category ?? 'other'), complete: true }] : []));
 }
 /** Fresh editions are validated independently; an explicit refresh preserves the reading prefix. */
 export class NewsContinuation {
@@ -653,7 +653,20 @@ export class NewsContinuation {
                         return;
                     }
                     const geographicHome = context.geographicHome === true;
-                    if (geographicHome) {
+                    if (geographicHome && value.filter !== 'all') {
+                        // Coverage totals describe the full edition. A category can have fewer stories
+                        // in any tier, including zero. Validate its actual sequence across page boundaries.
+                        const remaining = { ...value.coverage };
+                        const tierOrder = { local: 0, national: 1, international: 2 };
+                        let previous = -1;
+                        for (const item of [...this.activeItems, ...value.items]) {
+                            const tier = newsCoverageTier(item, value.countryCode);
+                            if (tierOrder[tier] < previous || --remaining[tier] < 0)
+                                throw Error('NEWS_PAGE_INVALID');
+                            previous = tierOrder[tier];
+                        }
+                    }
+                    else if (geographicHome) {
                         for (const [offset, item] of value.items.entries()) {
                             const index = this.activeItems.length + offset;
                             const tier = index < value.coverage.local ? 'local' : index < value.coverage.local + value.coverage.national ? 'national' : 'international';
@@ -666,7 +679,7 @@ export class NewsContinuation {
                         || value.period !== prior.period || (value.cityConfirmed === true) !== (prior.cityConfirmed === true) || (value.sourceScope ?? 'edition') !== (prior.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (prior.selection ?? 'browse') || JSON.stringify(value.day) !== JSON.stringify(prior.day)
                         || value.expiresAt !== prior.expiresAt || value.total !== prior.total || value.articleTotal !== prior.articleTotal || value.filteredTotal !== prior.filteredTotal || value.countryCode !== prior.countryCode
                         || value.coverage.national !== prior.coverage.national || value.coverage.local !== prior.coverage.local || value.coverage.international !== prior.coverage.international
-                        || Object.keys(prior.counts).some(key => value.counts[key] !== prior.counts[key])))
+                        || Object.keys(prior.counts).some(key => value.counts[key] !== prior.counts[key] || (value.primaryCounts ?? value.counts)[key] !== (prior.primaryCounts ?? prior.counts)[key])))
                         throw Error('NEWS_PAGE_INVALID');
                     if (value.nextCursor !== null && (value.nextCursor === cursor || this.usedCursors.has(value.nextCursor) || value.items.length === 0))
                         throw Error('NEWS_PAGE_INVALID');
@@ -706,9 +719,9 @@ export class NewsContinuation {
                         else
                             queued.push(entry);
                     }
-                    const unscanned = new Map(Object.entries(value.counts).map(([category, count]) => [category, value.filter === 'all' || category === value.filter ? count : 0]));
+                    const unscanned = value.filter === 'all' ? new Map(Object.entries(value.primaryCounts ?? value.counts)) : new Map([[value.filter, value.filteredTotal]]);
                     for (const item of activeItems) {
-                        const category = readingCategory(item);
+                        const category = newsPresentationCategory(item, value.filter) ?? 'other';
                         unscanned.set(category, (unscanned.get(category) ?? 0) - 1);
                     }
                     if ([...unscanned.values()].some(count => count < 0))
@@ -820,13 +833,13 @@ function readingSource(item, edition) {
 /** Convert views only; the server already fixed categories and sequence for the entire edition. */
 export function continuationItems(items, now, edition) {
     return items.map(item => {
-        const selected = readingSource(item, edition);
+        const selected = readingSource(item, edition), presentation = newsPresentationCategory(item, edition?.filter);
         if (selected.kind === 'local')
-            return { kind: 'local', card: selected.card, key: item.key, category: item.category,
+            return { kind: 'local', card: selected.card, key: item.key, category: presentation,
                 url: selected.card.sourceUrl, publisher: selected.card.publisher, publishedAt: selected.card.news.publishedAt, ...(item.story ? { story: item.story } : {}) };
         const card = selected.card, category = editorialCategory(card);
         const related = item.story ? [item, ...item.story.related].flatMap(source => source.kind === 'global' && source.card.id !== card.id ? [source.card] : []) : [];
-        return { kind: 'global', key: item.key, category: item.category, url: card.sourceUrl, publisher: card.publisher, publishedAt: card.date, ...(item.story ? { story: item.story } : {}),
+        return { kind: 'global', key: item.key, category: presentation, url: card.sourceUrl, publisher: card.publisher, publishedAt: card.date, ...(item.story ? { story: item.story } : {}),
             view: { ...readingCard(card, now, related), reason: 'Original report in this checked news edition.', localMatch: false, grouping: item.story?.basis ?? 'single',
                 storyKey: item.story?.key ?? 'article:' + card.identity, ...(category === null ? {} : { category }) } };
     });

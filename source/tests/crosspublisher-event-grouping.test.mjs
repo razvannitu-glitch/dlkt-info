@@ -104,7 +104,12 @@ test('actual page planning exposes two event cards and all four attributed origi
  const service=new NewsPageService(new CorpusMemoryStore([stored]),'cross-publisher-event-test-writer-key-'.repeat(3),()=>NOW+1000);
  const page=await service.read({language:'ro',sourceScope:'all',cityId:null,filter:'all',period:'recent',cursor:null});
  assert.ok(validNewsPage(page,NOW+1000));assert.equal(page.total,2);assert.equal(page.articleTotal,4);assert.equal(page.items.length,2);
- assert.equal(Object.values(page.counts).reduce((sum,count)=>sum+count,0),2);
+ // Both aid originals are Weather. The two volcanic discovery originals carry
+ // Environment (New Scientist) and Science (National Geographic, the primary).
+ const nonzero=counts=>Object.fromEntries(Object.entries(counts).filter(([,count])=>count!==0));
+ assert.deepEqual(nonzero(page.counts),{'06000000':1,'13000000':1,'17000000':1});
+ assert.deepEqual(nonzero(page.primaryCounts),{'13000000':1,'17000000':1});
+ assert.equal(new Set(page.items.map(item=>item.story.key)).size,page.total);
  const visible=page.items.flatMap(item=>[item.card,...item.story.related.map(source=>source.card)]);
  assert.deepEqual(new Set(visible.map(card=>card.sourceUrl)),new Set(cards.map(card=>card.sourceUrl)));
  assert.equal(JSON.stringify(stored),before);

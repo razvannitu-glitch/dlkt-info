@@ -4,7 +4,7 @@ import { editorialTranslationMessages } from './i18n-editorial-translation-messa
 import { safeLink } from './card-validation.js';
 import { newsSourceForUrl, localNewsPublisherTerms } from './local-news-policy.js';
 import { newsOriginalLanguage } from './news-page-contracts.js';
-import { ARTICLE_TEXT_POLICY, editorialPlainText, validEditorialTranslationQuery } from './editorial-translation-contracts.js';
+import { ARTICLE_TEXT_POLICY, editorialPlainText, editorialSameLanguage, validEditorialTranslationQuery } from './editorial-translation-contracts.js';
 import { createEditorialTranslationController, mountEditorialTranslationView, validEditorialTranslationBranding, } from './editorial-translation-browser.js';
 /** Reviewed build choice. URL parameters, browser storage and DOM data cannot enable this feature. */
 export const EDITORIAL_TRANSLATION_READER_ENABLED = true;
@@ -31,6 +31,11 @@ export function editorialTranslationReaderContext(source, epoch, targetLanguage)
     if (!validEditorialTranslationQuery(query) || !editorialPlainText(title, 4000) || summary !== undefined && !editorialPlainText(summary, 1000))
         return null;
     return Object.freeze({ query: Object.freeze(query), originalFields: Object.freeze({ title, ...(summary === undefined ? {} : { summary }) }) });
+}
+// Only the reviewed edition or local source can establish that an original already matches the reader.
+function nativeOriginal(record, locale) {
+    const language = record.provenance.language;
+    return language === locale || (language !== '' && editorialSameLanguage(language, locale));
 }
 export const EDITORIAL_TRANSLATION_AUTO_LIMITS = Object.freeze({ concurrent: 2, queued: 24, nodes: 128, attempts: 80, screeningsPerMinute: 120 });
 /** Bounded, visible-original projection. Canonical cards, source identity and provenance are never rewritten. */
@@ -266,7 +271,7 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
     };
     const attachVisible = (node) => {
         const record = originals.get(node);
-        if (!record)
+        if (!record || nativeOriginal(record, currentLocale()))
             return undefined;
         const fields = [];
         for (const element of node.querySelectorAll('[data-editorial-original-field]')) {
@@ -374,7 +379,8 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
                     observedNodes.delete(node);
                 }
             for (const node of host.querySelectorAll('[data-editorial-reference]')) {
-                if (!observedNodes.has(node) && originals.has(node)) {
+                const record = originals.get(node);
+                if (record && !nativeOriginal(record, currentLocale()) && !observedNodes.has(node)) {
                     observedNodes.add(node);
                     observer.observe(node);
                 }
@@ -559,7 +565,7 @@ export function createEditorialTranslationReader(options) {
     };
     const open = (node) => {
         const record = originals.get(node);
-        if (disposed || !record || !node.isConnected || !host.contains(node) || !record.button.isConnected)
+        if (disposed || !record || nativeOriginal(record, locale) || !node.isConnected || !host.contains(node) || !record.button.isConnected)
             return;
         if (selected?.node === node && selected.fingerprint === record.fingerprint && dialog?.open)
             return;
@@ -623,7 +629,9 @@ export function createEditorialTranslationReader(options) {
             button.textContent = editorialTranslationMessages(locale).translate;
             if (!previous)
                 node.append(button);
-            originals.set(node, Object.freeze({ source, epoch, context, provenance, reference, fingerprint, button }));
+            const record = Object.freeze({ source, epoch, context, provenance, reference, fingerprint, button });
+            button.hidden = nativeOriginal(record, locale);
+            originals.set(node, record);
             owners.set(button, node);
             node.dataset.editorialReference = reference;
             automatic.refresh();
@@ -666,8 +674,11 @@ export function createEditorialTranslationReader(options) {
             if (disposed)
                 return;
             for (const button of host.querySelectorAll('button[data-editorial-translation-open]')) {
-                if (owners.has(button))
+                const owner = owners.get(button), record = owner && originals.get(owner);
+                if (record) {
+                    button.hidden = nativeOriginal(record, locale);
                     button.textContent = editorialTranslationMessages(locale).translate;
+                }
             }
             refresh();
             automatic.afterRender();
