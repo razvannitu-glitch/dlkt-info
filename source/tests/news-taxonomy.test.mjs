@@ -30,11 +30,11 @@ test('catalog preserves exactly the 17 IPTC top-level concepts and canonical ide
  assert.equal(isNewsCategoryId('04000000'),true);
 });
 
-test('short reader labels retain ordinary newsroom names and separate DLKT Romanian translations',()=>{
+test('short reader labels follow the selected reading language',()=>{
  assert.equal(newsCategoryLabel('05000000'),'Education');
  assert.equal(newsCategoryLabel('05000000','ro-RO'),'Educatie');
  assert.equal(newsCategoryLabel('07000000','ro'),'Sanatate');
- assert.equal(newsCategoryLabel('07000000','de'),'Health');
+ assert.equal(newsCategoryLabel('07000000','de'),'Gesundheit');
  assert.ok(NEWS_CATEGORIES.every(item=>!item.label.includes('Education & learning')&&!item.label.includes('Housing & cities')));
 });
 

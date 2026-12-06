@@ -1,3 +1,4 @@
+import {grantListsTarget,grantForOriginal} from './editorial-article-grant.js';
 import type {NewsStorySource} from './news-page-contracts.js';
 import {createNewsCorpusStore,type NewsCorpusStore} from './news-corpus-store.js';
 import type {OperationalLedgerStorage} from '../operational-ledger/contracts.js';
@@ -8,7 +9,7 @@ import {
 } from './editorial-translation.js';
 import {
  EDITORIAL_TRANSLATION_FIELDS,EDITORIAL_TRANSLATION_PROVIDER,EDITORIAL_TRANSLATION_VERSION,
- EditorialTranslationError,editorialErrorCode,editorialObject,editorialSameLanguage,validEditorialTranslationQuery,validEditorialTranslationReply,
+ EditorialTranslationError,editorialErrorCode,editorialInstant,editorialObject,editorialSameLanguage,validEditorialTranslationQuery,validEditorialTranslationReply,
  type EditorialTranslationErrorCode,type EditorialTranslationQuery,type EditorialTranslationSuccess,
 } from './editorial-translation-contracts.js';
 import {readEditorialTranslationConfiguration,EDITORIAL_TRANSLATION_TRANSLATOR_VERSION} from './editorial-translation-configuration.js';
@@ -61,6 +62,18 @@ function sameContext(before:Context,after:Context):void {
  if(before.request.key!==after.request.key||before.rights.digest!==after.rights.digest||before.rights.revision!==after.rights.revision)
   throw new EditorialTranslationError('TRANSLATION_RIGHTS_CHANGED');
 }
+/** This is only a cheap negative check against the pinned registry. The full
+ * source, fields and rights are still revalidated on every successful read. */
+function candidateAuthorities(rights:EditorialTranslationRightsSnapshot,query:EditorialTranslationQuery,now:number):readonly Record<string,unknown>[] {
+ const kind=query.cityId===null?'global':'local';
+ const bound=rights.grants.filter(editorialObject).filter(grant=>grant.cardId===query.id&&grant.kind===kind&&grant.cityId===query.cityId);
+ if(bound.length>0&&!bound.some(grant=>grant.revision===query.revision))return sourceUnavailable();
+ const candidates=bound.filter(grant=>grant.revision===query.revision&&grantListsTarget(grant,query.targetLanguage)
+  &&grant.translatorVersion===EDITORIAL_TRANSLATION_TRANSLATOR_VERSION&&grant.transmissionApproved===true&&grant.publicationApproved===true
+  &&editorialInstant(grant.reviewedAt)<=now&&editorialInstant(grant.expiresAt)>now);
+ if(!candidates.length)throw new EditorialTranslationError('TRANSLATION_RIGHTS_UNAVAILABLE');
+ return candidates;
+}
 /** Creates no credentials, registry records or budgets. An incomplete configuration has no outbound work. */
 export function createEditorialTranslationService(environment:Readonly<Record<string,string|undefined>>,dependencies:EditorialTranslationDependencies={}):EditorialTranslationReader|null {
  const configuration=readEditorialTranslationConfiguration(environment);if(configuration.state!=='ready')return null;
@@ -75,8 +88,8 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   const now=clock(),source=normalizeEditorialTranslationSource(original,now);
   if(!source||source.cardId!==query.id||source.revision!==query.revision||source.cityId!==query.cityId||Date.parse(rights.expiresAt)<=now)return sourceUnavailable();
   const candidates:Context[]=[];
-  for(const authority of rights.grants){
-   if(!editorialObject(authority)||authority.cardId!==query.id||authority.revision!==query.revision||authority.targetLanguage!==query.targetLanguage)continue;
+  for(const candidate of candidateAuthorities(rights,query,now)){
+   const authority=grantForOriginal(candidate,original,query.targetLanguage);if(!authority)continue;
    const request=prepareEditorialReading(original,authority,query.targetLanguage,EDITORIAL_TRANSLATION_TRANSLATOR_VERSION,now);
    if(request)candidates.push({original,authority,request,rights});
   }
@@ -137,6 +150,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
    try{
     // Prove provider/storage authority before budget writes; limit admitted reads before corpus RPCs.
     phase='service-registry-read';const rights=await registry.read(clock());active();
+    phase='service-grant-selection';candidateAuthorities(rights,query,clock());
     phase='service-read-limit';await store.permitRead();active();
     phase='service-source-lookup';const original=await lookup(query);
     phase='service-grant-selection';const initial=context(original,rights,query);active();

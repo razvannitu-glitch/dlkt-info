@@ -1,3 +1,5 @@
+import { localeFromPreference, resolveLocale } from './i18n-locale.js';
+import { NEWS_CATEGORY_LABELS } from './i18n-news-category-labels.js';
 import { analyzeSubjectContext, withoutIncidentalTopicModifiers, resolveSubjectEvidence } from './news-subject-context.js';
 import { withoutTemporalWeatherPhrases } from './editorial-subject-semantics.js';
 import { validArticleSubject } from './article-subject.js';
@@ -33,8 +35,16 @@ export const NEWS_CATEGORIES = Object.freeze(DEFINITIONS.map(([id, iptcLabel, la
 const ids = new Set(NEWS_CATEGORIES.map(category => category.id));
 export function isNewsCategoryId(value) { return typeof value === 'string' && ids.has(value); }
 export function newsCategoryLabel(id, locale = 'en') {
-    const category = NEWS_CATEGORIES.find(item => item.id === id);
-    return category ? (locale.toLowerCase().split(/[-_]/u)[0] === 'ro' ? category.labelRo : category.label) : '';
+    const index = NEWS_CATEGORIES.findIndex(item => item.id === id);
+    const category = NEWS_CATEGORIES[index];
+    if (!category)
+        return '';
+    const language = localeFromPreference(locale) ?? resolveLocale(locale.replaceAll('_', '-'));
+    if (language === 'en')
+        return category.label;
+    if (language === 'ro')
+        return category.labelRo;
+    return NEWS_CATEGORY_LABELS[language][index] ?? '';
 }
 const result = (category, basis) => Object.freeze({ category, basis });
 /** Compatibility projection only. Never rewrites stored topic/category IDs or preferences.

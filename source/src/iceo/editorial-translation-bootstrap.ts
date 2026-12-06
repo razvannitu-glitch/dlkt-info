@@ -5,7 +5,7 @@ import {
  editorialTranslationBudgetRoot,editorialTranslationRoot,readEditorialTranslationConfiguration,
  type EditorialTranslationReadyConfiguration,
 } from './editorial-translation-configuration.js';
-import {editorialExact,editorialObject} from './editorial-translation-contracts.js';
+import {editorialExact,editorialHash,editorialObject} from './editorial-translation-contracts.js';
 import {createEditorialTranslationRightsRegistry} from './editorial-translation-registry.js';
 import {editorialTranslationInitialBudget,verifyEditorialTranslationBudget} from './editorial-translation-store.js';
 
@@ -67,14 +67,14 @@ function verifyBudget(value:OperationalLedgerRecord,path:string,configuration:Ed
  try{verifyEditorialTranslationBudget(record(value,path),configuration,now);}
  catch{return fail('TRANSLATION_BOOTSTRAP_STATE_CONFLICT');}
 }
-async function verifyRights(body:string,path:string,configuration:EditorialTranslationReadyConfiguration,now:number):Promise<void> {
+async function verifyRights(body:string,path:string,configuration:EditorialTranslationReadyConfiguration,now:number):Promise<number> {
  // Validate the supplied exact document through the runtime authority reader before any external operation.
  const readonlyStorage:OperationalLedgerStorage={
   async read(requested){return requested===path?Object.freeze({pathname:path,body,etag:hash(body)}):null;},
   async create(){return fail('TRANSLATION_BOOTSTRAP_RIGHTS_INVALID');},
   async compareAndSwap(){return fail('TRANSLATION_BOOTSTRAP_RIGHTS_INVALID');},
  };
- try{await createEditorialTranslationRightsRegistry(readonlyStorage,configuration).read(now);}
+ try{return (await createEditorialTranslationRightsRegistry(readonlyStorage,configuration).read(now)).revision;}
  catch{return fail('TRANSLATION_BOOTSTRAP_RIGHTS_INVALID');}
 }
 
@@ -158,6 +158,145 @@ export async function initializeEditorialTranslation(
    initializationSha256:hash(initializationRecord.body),budgetSha256:hash(budgetRecord.body),
    budgetCreated,rightsCreated,providerCalls:0,
   });
+ }catch(error){
+  if(error instanceof BootstrapError)throw error;
+  return fail('TRANSLATION_BOOTSTRAP_STORAGE_UNAVAILABLE');
+ }
+}
+
+
+const ROTATION_VERSION='dlkt-editorial-rotation-1' as const;
+interface RotationAuthority {
+ readonly version:typeof ROTATION_VERSION;
+ readonly operationId:string;
+ readonly storeId:string;
+ readonly projectId:string;
+ readonly instanceId:string;
+ readonly budgetId:string;
+ readonly previousRegistrySha256:string;
+ readonly previousLimitsSha256:string;
+ readonly registrySha256:string;
+ readonly limitsSha256:string;
+}
+type AdminEnvironment=Readonly<Record<string,string|undefined>>;
+const conflict=():never=>fail('TRANSLATION_BOOTSTRAP_STATE_CONFLICT');
+function parseRecord(value:OperationalLedgerRecord|null,path:string):Record<string,unknown> {
+ if(value===null)return conflict();
+ let parsed:unknown;
+ try{parsed=JSON.parse(record(value,path).body) as unknown;}catch{return conflict();}
+ if(!editorialObject(parsed))return conflict();
+ return parsed;
+}
+function sameIdentity(previous:Record<string,unknown>,next:RotationAuthority):boolean {
+ return previous.storeId===next.storeId&&previous.projectId===next.projectId
+  &&previous.instanceId===next.instanceId&&previous.budgetId===next.budgetId;
+}
+function validateOriginalInitialization(previous:Record<string,unknown>,next:RotationAuthority,now:number):void {
+ if(!editorialExact(previous,['version','operationId','storeId','projectId','instanceId','budgetId','registrySha256','limitsSha256','createdAt'])
+  ||previous.version!==VERSION||!sameIdentity(previous,next)||!uuid(previous.operationId)||!editorialHash(previous.registrySha256)
+  ||!editorialHash(previous.limitsSha256)||typeof previous.createdAt!=='number'||!Number.isSafeInteger(previous.createdAt)
+  ||previous.createdAt<0||previous.createdAt>now+5000)return conflict();
+}
+function journalBody(authority:RotationAuthority,phase:'pending'|'complete'):string {
+ return JSON.stringify({...authority,phase});
+}
+function requirePreviousJournal(previous:Record<string,unknown>,next:RotationAuthority):void {
+ if(!editorialExact(previous,[...Object.keys(next),'phase'])||previous.version!==ROTATION_VERSION
+  ||previous.phase!=='complete'||!sameIdentity(previous,next)||!uuid(previous.operationId)||previous.operationId===next.operationId
+  ||!editorialHash(previous.previousRegistrySha256)||!editorialHash(previous.previousLimitsSha256)
+  ||previous.registrySha256!==next.previousRegistrySha256||previous.limitsSha256!==next.previousLimitsSha256)return conflict();
+}
+interface RotationReceipt {
+ readonly status:'editorial-translation-rotated';
+ readonly operationId:string;
+ readonly registrySha256:string;
+ readonly limitsSha256:string;
+ readonly budgetSha256:string;
+ readonly providerCalls:0;
+}
+
+/** Guarded production build operation. Only the stored limits and exact rights document can change.
+ * The project ledger, claim namespace, all charges and every counter survive the operation.
+ * A single conditional journal serializes operators and permits retry after an ambiguous write.
+ */
+export async function rotateEditorialTranslation(
+ environment:AdminEnvironment,
+ createStorage:(auth:OperationalLedgerAuth)=>OperationalLedgerStorage,
+ clock:()=>number=Date.now,
+):Promise<RotationReceipt|null> {
+ const flag=environment.DLKT_INFO_TRANSLATION_ROTATION_ENABLED;
+ if(flag===undefined||flag===''||flag==='0')return null;
+ const bootstrap=environment.DLKT_INFO_TRANSLATION_BOOTSTRAP_ENABLED;
+ if(flag!=='1'||(bootstrap!==undefined&&bootstrap!==''&&bootstrap!=='0')||environment.VERCEL!=='1'
+  ||environment.VERCEL_ENV!=='production'||environment.VERCEL_PROJECT_ID!==PROJECT_ID||environment.DLKT_INFO_TRANSLATION_ENABLED!=='0')
+  return fail('TRANSLATION_BOOTSTRAP_CONFIGURATION_INVALID');
+ const configuration=readEditorialTranslationConfiguration({...environment,DLKT_INFO_TRANSLATION_ENABLED:'1'});
+ const operationId=environment.DLKT_INFO_TRANSLATION_ROTATION_OPERATION_ID,body=environment.DLKT_INFO_TRANSLATION_ROTATION_RIGHTS_JSON;
+ const previousRegistrySha256=environment.DLKT_INFO_TRANSLATION_ROTATION_PREVIOUS_REGISTRY_SHA256;
+ const previousLimitsSha256=environment.DLKT_INFO_TRANSLATION_ROTATION_PREVIOUS_LIMITS_SHA256;
+ if(configuration.state!=='ready'||configuration.auth.mode!=='oidc'||configuration.projectId!=='dlkt-info'||!uuid(operationId)
+  ||!editorialHash(previousRegistrySha256)||!editorialHash(previousLimitsSha256)||typeof body!=='string'
+  ||Buffer.byteLength(body,'utf8')>MAX_BYTES||hash(body)!==configuration.registrySha256)
+  return fail('TRANSLATION_BOOTSTRAP_CONFIGURATION_INVALID');
+ const authority:RotationAuthority={version:ROTATION_VERSION,operationId,storeId:configuration.auth.storeId,projectId:configuration.projectId,
+  instanceId:configuration.instanceId,budgetId:configuration.budgetId,previousRegistrySha256,previousLimitsSha256,
+  registrySha256:configuration.registrySha256,limitsSha256:hash(JSON.stringify(configuration.limits))};
+ if(environment.DLKT_INFO_TRANSLATION_ROTATION_CONFIRM!==hash(JSON.stringify(authority))
+  ||(authority.previousRegistrySha256===authority.registrySha256&&authority.previousLimitsSha256===authority.limitsSha256))
+  return fail('TRANSLATION_BOOTSTRAP_CONFIGURATION_INVALID');
+ const budgetRoot=editorialTranslationBudgetRoot(configuration.projectId),budgetPath=budgetRoot+'/ledger.json';
+ const initPath=budgetRoot+'/initialization.json',journalPath=budgetRoot+'/rotation.json';
+ const rightsPath=editorialTranslationRoot(configuration.instanceId)+'/rights.json';
+ const revision=await verifyRights(body,rightsPath,configuration,instant(clock));
+ try{
+  const storage=createStorage(configuration.auth);
+  const [init,journal,budget,rights]=await Promise.all([initPath,journalPath,budgetPath,rightsPath].map(path=>storage.read(path)));
+  if(!init||!budget||!rights)return conflict();
+  const initialized=parseRecord(init,initPath);
+  validateOriginalInitialization(initialized,authority,instant(clock));
+  const beforeRights=hash(record(rights,rightsPath).body);
+  const book=parseRecord(budget,budgetPath);
+  if(!editorialObject(book.limits))return conflict();
+  const beforeLimits=hash(JSON.stringify(book.limits));
+  const pending=journalBody(authority,'pending'),complete=journalBody(authority,'complete');
+  const resuming=!!journal&&record(journal,journalPath).body===pending;
+  const completed=!!journal&&journal.body===complete;
+  if(!resuming&&!completed){
+   if(journal)requirePreviousJournal(parseRecord(journal,journalPath),authority);
+   else if(initialized.registrySha256!==previousRegistrySha256||initialized.limitsSha256!==previousLimitsSha256)return conflict();
+   if(beforeRights!==previousRegistrySha256||beforeLimits!==previousLimitsSha256)return conflict();
+  }else if((beforeRights!==previousRegistrySha256&&beforeRights!==authority.registrySha256)
+   ||(beforeLimits!==previousLimitsSha256&&beforeLimits!==authority.limitsSha256)
+   ||(beforeRights!==previousRegistrySha256&&beforeLimits!==authority.limitsSha256)
+   ||(completed&&(beforeLimits!==authority.limitsSha256||beforeRights!==authority.registrySha256)))return conflict();
+  if(beforeRights!==authority.registrySha256){
+   const old=parseRecord(rights,rightsPath);
+   if(old.instanceId!==authority.instanceId||old.budgetId!==authority.budgetId||typeof old.revision!=='number'
+    ||!Number.isSafeInteger(old.revision)||old.revision<1||old.revision>=revision)return conflict();
+  }
+  // Validate all existing usage under the destination config. Serializing readBook would prune expired rows.
+  const nextBook=JSON.stringify({...book,limits:configuration.limits});
+  verifyBudget({...budget,body:nextBook},budgetPath,configuration,instant(clock));
+  const receipt=(budgetBody:string):RotationReceipt=>Object.freeze({status:'editorial-translation-rotated',operationId,
+   registrySha256:authority.registrySha256,limitsSha256:authority.limitsSha256,budgetSha256:hash(budgetBody),providerCalls:0});
+  if(completed)return receipt(budget.body);
+  if(!resuming){
+   if(journal)await storage.compareAndSwap(journalPath,pending,journal.etag);
+   else await storage.create(journalPath,pending);
+  }
+  const owned=record(await storage.read(journalPath),journalPath);
+  if(owned.body!==pending)return conflict();
+  await verifyRights(body,rightsPath,configuration,instant(clock));
+  if(beforeLimits!==authority.limitsSha256)await storage.compareAndSwap(budgetPath,nextBook,budget.etag);
+  if(beforeRights!==authority.registrySha256)await storage.compareAndSwap(rightsPath,body,rights.etag);
+  const [persistedBudget,persistedRights]=await Promise.all([storage.read(budgetPath),storage.read(rightsPath)]);
+  const currentBudget=record(persistedBudget,budgetPath),currentRights=record(persistedRights,rightsPath);
+  verifyBudget(currentBudget,budgetPath,configuration,instant(clock));
+  if(currentRights.body!==body)return fail('TRANSLATION_BOOTSTRAP_READBACK_INVALID');
+  await verifyRights(currentRights.body,rightsPath,configuration,instant(clock));
+  await storage.compareAndSwap(journalPath,complete,owned.etag);
+  if(record(await storage.read(journalPath),journalPath).body!==complete)return fail('TRANSLATION_BOOTSTRAP_READBACK_INVALID');
+  return receipt(currentBudget.body);
  }catch(error){
   if(error instanceof BootstrapError)throw error;
   return fail('TRANSLATION_BOOTSTRAP_STORAGE_UNAVAILABLE');
