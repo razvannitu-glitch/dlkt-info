@@ -1,9 +1,10 @@
-import {validNewsPage,validNewsStorySourcesPage,validNewsCountryCode,newsSelectionIdentity,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
+import {validNewsPage,validNewsStorySourcesPage,validNewsCountryCode,readingOriginal,newsSelectionIdentity,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
 import type {NewsStreamFilter,NewsStreamItem} from './news-stream.js';
 import {validCity,type City} from '../local/contracts.js';
 import {currentNewsDayWindow,type NewsDayWindow,type NewsPeriod} from './news-day.js';
 import {readingCard} from './reader.js';
 import {editorialCategory} from './editorial-categories.js';
+import type {Locale} from '../i18n/locale.js';
 import {compareNewsOrderPriority,compareNewsOrderStable} from './news-order-evidence.js';
 import {selectFiniteNewsEdition} from './news-edition-order.js';
 import {storyThreadKey,romanianIncidentRecord,romanianIncidentThreadKey,printedLocalIncidentPlace} from './story-grouping.js';
@@ -534,12 +535,22 @@ export async function fetchNewsStorySources(cursor:string,signal:AbortSignal,cit
  finally{clearTimeout(timeout);signal.removeEventListener('abort',abort);}
 }
 export type NewsContinuationItem=NewsStreamItem&{readonly story?:NewsStorySummary};
+interface ReadingEdition {
+ readonly language:Locale;
+ readonly countryCode:string|null;
+}
+function readingSource(item:NewsPageItem,edition:ReadingEdition|undefined):NewsStorySource {
+ return edition&&item.story?readingOriginal(item,item.story.related,edition.language,edition.countryCode):item;
+}
+
 /** Convert views only; the server already fixed categories and sequence for the entire edition. */
-export function continuationItems(items:readonly NewsPageItem[],now:number):readonly NewsContinuationItem[]{
+export function continuationItems(items:readonly NewsPageItem[],now:number,edition?:ReadingEdition):readonly NewsContinuationItem[]{
  return items.map(item=>{
-  if(item.kind==='local')return {kind:'local' as const,card:item.card,key:item.key,category:item.category,
-   url:item.card.sourceUrl,publisher:item.card.publisher,publishedAt:item.card.news!.publishedAt,...(item.story?{story:item.story}:{})};
-  const card=item.card,category=editorialCategory(card),related=item.story?.related.flatMap(source=>source.kind==='global'?[source.card]:[])??[];
+  const selected=readingSource(item,edition);
+  if(selected.kind==='local')return {kind:'local' as const,card:selected.card,key:item.key,category:item.category,
+   url:selected.card.sourceUrl,publisher:selected.card.publisher,publishedAt:selected.card.news!.publishedAt,...(item.story?{story:item.story}:{})};
+  const card=selected.card,category=editorialCategory(card);
+  const related=item.story?[item,...item.story.related].flatMap(source=>source.kind==='global'&&source.card.id!==card.id?[source.card]:[]):[];
   return {kind:'global' as const,key:item.key,category:item.category,url:card.sourceUrl,publisher:card.publisher,publishedAt:card.date,...(item.story?{story:item.story}:{}),
    view:{...readingCard(card,now,related),reason:'Original report in this checked news edition.',localMatch:false,grouping:item.story?.basis??'single' as const,
     storyKey:item.story?.key??'article:'+card.identity,...(category===null?{}:{category})}};

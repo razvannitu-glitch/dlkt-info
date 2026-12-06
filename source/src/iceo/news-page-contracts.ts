@@ -165,6 +165,20 @@ export function newsOriginalLanguage(source:NewsStorySource):string|null {
  if(source.kind==='global')return sourceLanguage(source.card);
  const sourceId=source.card.news?.sourceId;return sourceId?newsFeed(sourceId)?.language??null:null;
 }
+/**
+ * Select an already verified source from this story using its reviewed publication edition.
+ * Keep the category and geographic tier of the ranked primary, including the exact city for local reports.
+ */
+export function readingOriginal(primary:NewsPageOriginal,related:readonly NewsStorySource[],language:Locale,countryCode:string|null):NewsStorySource {
+ if(newsLanguageMatches(newsOriginalLanguage(primary),language))return primary;
+ const national=primary.kind==='global'&&countryCode!==null&&sourceEditionCountryCode(primary.card)===countryCode;
+ return related.find(source=>{
+  if(source.kind!==primary.kind||!newsLanguageMatches(newsOriginalLanguage(source),language)||newsCategory(source.card)!==primary.category)return false;
+  return source.kind==='local'
+   ?primary.kind==='local'&&source.card.news?.cityId===primary.card.news?.cityId
+   :(countryCode!==null&&sourceEditionCountryCode(source.card)===countryCode)===national;
+ })??primary;
+}
 function sourceInContext(source:NewsStorySource,language:Locale,cityId:string|null,expiresAt:string,day:NewsDayWindow|null,sourceScope:NewsSourceScope='edition'):boolean {
  if(source.kind==='global')return (sourceScope==='all'||newsLanguageMatches(sourceLanguage(source.card),language))
   &&(day===null||newsPublishedInDay(source.card.date,day))

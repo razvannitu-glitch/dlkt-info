@@ -29,6 +29,26 @@ function page(offset=0,total=60,overrides={}){
   language:'en',cityId:null,countryCode:null,period:'recent',day:null,coverage:{national:0,local:0,international:total},filter:'all',items:Array.from({length:Math.min(20,total-offset)},(_,i)=>item(offset+i)),total,articleTotal:total,filteredTotal:total,counts,
   nextCursor:offset+20<total?cursor(offset+20):null,...overrides};
 }
+test('reading language selects a whole same-story report without changing the reading key or geographic tier',()=>{
+ const first=item(17),second=item(18);
+ const translatedEdition={...second.card,publisher:'France 24',sourceUrl:'https://www.france24.com/fr/economie/20261122-societe',
+  title:'La societe publie ses resultats annuels',summary:'Les ventes annuelles ont progresse.',date:new Date(now-300000).toISOString()};
+ const grouped={...first,story:{key:'story:'+hash('same-company-event'),basis:'shared-event',
+  related:[{kind:'global',card:translatedEdition}],sourceTotal:2,nextSourcesCursor:null}};
+ const originals=JSON.stringify(grouped);
+ const [french]=continuationItems([grouped],now,{language:'fr',countryCode:'RO'});
+ assert.equal(french.key,first.key);
+ assert.equal(french.view.card,translatedEdition);
+ assert.equal(french.url,translatedEdition.sourceUrl);
+ assert.equal(french.publisher,translatedEdition.publisher);
+ assert.equal(french.publishedAt,translatedEdition.date);
+ assert.deepEqual(french.view.related.map(card=>card.id),[first.card.id]);
+ for(const [language,countryCode] of [['en','RO'],['it','RO'],['fr','GB'],['fr','FR']]){
+  const [other]=continuationItems([grouped],now,{language,countryCode});
+  assert.equal(other.view.card,first.card);
+ }
+ assert.equal(JSON.stringify(grouped),originals);
+});
 const response=value=>new Response(JSON.stringify(value),{status:200,headers:{'content-type':'application/json'}});
 test('receiver-sensitive browser fetch is called without binding the news controller',async()=>{
  const requests=[],receivers=[];

@@ -11,8 +11,8 @@ const request=(url='/api/news-page?lang=en',headers={},method='GET')=>({method,u
 const response=()=>({statusCode:0,headers:{},body:'',setHeader(name,value){this.headers[name]=value;},end(value=''){this.body=value;}});
 const query={language:'en',cityId:null,filter:'all',cursor:null};
 const etag=body=>'"'+createHash('sha256').update(body,'utf8').digest('hex')+'"';
-function event(id){
- const card=article(id);card.title='COP31 negotiators discuss a new draft agreement: original '+id;card.contentHash=hash(cardContent(card));return card;
+function event(id,options){
+ const card=article(id,options);card.title='COP31 negotiators discuss a new draft agreement: original '+id;card.contentHash=hash(cardContent(card));return card;
 }
 function reader(cards=[article(1)]){
  return new NewsPageService(new CorpusMemoryStore([epoch(cards)]),KEY,()=>NOW);
@@ -75,4 +75,26 @@ test('strict query errors, unavailable or invalid pages, expired cursors and uns
  }
  const expired=response();await handleNewsPage(request('/api/news-page?sources='+token),expired,{readSources:async()=>{throw new NewsPageError('NEWS_EDITION_EXPIRED');}},()=>NOW);
  assert.equal(expired.statusCode,410);assert.equal(expired.headers['Cache-Control'],'no-store');assert.equal(expired.headers.ETag,undefined);
+});
+
+test('a matching publisher edition beyond the preview is visible without losing the ranked original or its signed continuation',async()=>{
+ const cards=Array.from({length:7},(_,i)=>event(500+i,{language:i===6?'fr':'en',published:NOW-10000-i*60000}));
+ const reports=reader(cards);
+ const english=await reports.read({...query,sourceScope:'all'});
+ const french=await reports.read({...query,language:'fr',sourceScope:'all'});
+ const sourceId=cards[6].id,baseline=english.items[0],shown=french.items[0];
+ assert.equal(french.total,1);
+ assert.equal(shown.card.id,baseline.card.id);
+ assert.equal(shown.story.key,baseline.story.key);
+ assert.deepEqual(shown.nf,baseline.nf);
+ assert.equal(baseline.story.related.some(source=>source.card.id===sourceId),false);
+ assert.equal(shown.story.related.some(source=>source.card.id===sourceId),true);
+ assert.equal(shown.story.related.length,baseline.story.related.length);
+ const proof=[shown.card,...shown.story.related.map(source=>source.card)];
+ assert.ok(proof.some(card=>card.id===shown.nf.sourceId));
+ const tail=await reports.readSources(shown.story.nextSourcesCursor);
+ assert.equal(tail.offset,proof.length);
+ const ids=[...proof.map(card=>card.id),...tail.sources.map(source=>source.card.id)];
+ assert.deepEqual(ids.slice().sort(),cards.map(card=>card.id).sort());
+ assert.equal(tail.nextCursor,null);
 });
