@@ -1,3 +1,4 @@
+import { regionalReadingLocale } from './i18n-region-language.js';
 import { LOCALES, MESSAGES, CATEGORY_LABELS, messageParameters } from './i18n-catalog.js';
 export { LOCALES } from './i18n-catalog.js';
 const supported = new Set(LOCALES.map(value => value.code));
@@ -76,32 +77,42 @@ export function localeFromUrl(input) {
         return null;
     }
 }
-/** Explicit saved/manual preference > entry URL > browser > country fallback > English. */
+/** Explicit saved/manual preference > entry URL > current IP country > browser fallback > English. */
 export function resolveLocale(explicit, navigatorLanguages = [], context = {}) {
     const manual = localeFromPreference(context.manualLocale);
     if (manual)
         return manual;
+    let invalidEntryLanguage = false;
     if (explicit !== null && explicit !== undefined) {
         const isUrl = explicit instanceof URL || /[:/?#]/u.test(explicit);
         if (!isUrl)
             return canonicalLocale(explicit) ?? 'en';
         try {
             const url = copyUrl(explicit);
-            if (url.searchParams.has('lang'))
-                return localeFromUrl(url) ?? 'en';
+            if (url.searchParams.has('lang')) {
+                const requested = localeFromUrl(url);
+                if (requested)
+                    return requested;
+                invalidEntryLanguage = true;
+            }
         }
         catch {
             return 'en';
         }
     }
+    const region = regionalReadingLocale(context.countryCode, context.languageRegion);
+    if (region)
+        return region;
+    const country = localeFromCountry(context.countryCode, navigatorLanguages);
+    if (country)
+        return country;
+    if (invalidEntryLanguage)
+        return 'en';
     for (const language of navigatorLanguages.slice(0, 32)) {
         const locale = canonicalLocale(language);
         if (locale)
             return locale;
     }
-    const country = localeFromCountry(context.countryCode, navigatorLanguages);
-    if (country)
-        return country;
     return 'en';
 }
 /** Preserve all other query parameters and the hash; never mutate the caller's URL object. */

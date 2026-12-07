@@ -1,3 +1,4 @@
+import {regionalReadingLocale} from './region-language.js';
 import {LOCALES,MESSAGES,CATEGORY_LABELS,messageParameters,type Locale,type MessageKey} from './catalog.js';
 import type {PublicEditorialCategory} from '../iceo/editorial-categories.js';
 export {LOCALES,type Locale,type MessageKey} from './catalog.js';
@@ -55,7 +56,7 @@ export function localeFromCountry(input:unknown,navigatorLanguages:readonly stri
   catch{return null;}
 }
 
-export type LocaleContext=Readonly<{manualLocale?:unknown;countryCode?:unknown}>;
+export type LocaleContext=Readonly<{manualLocale?:unknown;countryCode?:unknown;languageRegion?:unknown}>;
 
 /** Duplicate/invalid URL values never select an arbitrary first language. Hash contents are ignored. */
 export function localeFromUrl(input:string|URL):Locale|null {
@@ -65,17 +66,26 @@ export function localeFromUrl(input:string|URL):Locale|null {
   }catch{return null;}
 }
 
-/** Explicit saved/manual preference > entry URL > browser > country fallback > English. */
+/** Explicit saved/manual preference > entry URL > current IP country > browser fallback > English. */
 export function resolveLocale(explicit:string|URL|null|undefined,navigatorLanguages:readonly string[]=[],context:LocaleContext={}):Locale {
   const manual=localeFromPreference(context.manualLocale);if(manual)return manual;
+  let invalidEntryLanguage=false;
   if(explicit!==null&&explicit!==undefined){
     const isUrl=explicit instanceof URL||/[:/?#]/u.test(explicit);
     if(!isUrl)return canonicalLocale(explicit)??'en';
-    try{const url=copyUrl(explicit);if(url.searchParams.has('lang'))return localeFromUrl(url)??'en';}
+    try{
+      const url=copyUrl(explicit);
+      if(url.searchParams.has('lang')){
+        const requested=localeFromUrl(url);if(requested)return requested;
+        invalidEntryLanguage=true;
+      }
+    }
     catch{return 'en';}
   }
-  for(const language of navigatorLanguages.slice(0,32)){const locale=canonicalLocale(language);if(locale)return locale;}
+  const region=regionalReadingLocale(context.countryCode,context.languageRegion);if(region)return region;
   const country=localeFromCountry(context.countryCode,navigatorLanguages);if(country)return country;
+  if(invalidEntryLanguage)return 'en';
+  for(const language of navigatorLanguages.slice(0,32)){const locale=canonicalLocale(language);if(locale)return locale;}
   return 'en';
 }
 

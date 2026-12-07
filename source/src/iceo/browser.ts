@@ -1,5 +1,5 @@
 import {currentCountryHint} from '../local/startup.js';
-import {getLocale,translate as tr,translatedCategory,countryLabel,cityLabel,languageLabel,setupLanguage,applyInterfaceLanguage} from '../i18n/browser.js';
+import {getLocale,hasReadingLanguageContext,translate as tr,translatedCategory,countryLabel,cityLabel,languageLabel,setupLanguage,applyInterfaceLanguage} from '../i18n/browser.js';
 import {sourceLanguage,selectNewsLanguage} from './news-sources.js';
 import {consistentCards} from './evidence-consistency.js';
 import {newsOriginalLanguage,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySource} from './news-page-contracts.js';
@@ -131,6 +131,7 @@ let contextualCountry:string|null=null;
 let contextualCityExplicit=false;
 let contextualLocation:'estimated'|'saved'|'selected'|null=null;
 let contextualLocationPending=true;
+let connectionHintSettled=false;
 let contextualLocal:LocalSnapshot|null=null;
 let contextualLocalState:'idle'|'loading'|'loaded'|'unavailable'='idle';
 let savedInterests:readonly Topic[]=[];
@@ -656,7 +657,16 @@ function renderDiscovery():void {
   const support=required<HTMLElement>('#home-local-cards'),supportHost=document.createElement('div'),extras=required<HTMLElement>('#home-local-extras'),extrasHost=document.createElement('div'),controls=required<HTMLElement>('#home-more-controls'),toolbar=required<HTMLElement>('#home-news-toolbar'),filterTrigger=required<HTMLButtonElement>('#home-news-options-toggle');
   button.disabled=loading;
   target.setAttribute('aria-busy',String(loading||newsContinuation.view().loading));
-  if(document.body.dataset.entryView!=='start'){newsroomEdition.reset();section.dataset.loading='hidden';renderDiscoveryLoading(discoveryLoadingElements,'hidden',tr);newsMasonry?.disconnect();newsMasonry=null;target.replaceChildren();support.replaceChildren();extras.replaceChildren();controls.replaceChildren();toolbar.hidden=true;filterTrigger.hidden=true;pruneInsights();editorialTranslations.afterRender();return;}
+  const homeVisible=document.body.dataset.entryView==='start';
+  if(!homeVisible||(!connectionHintSettled&&!hasReadingLanguageContext(contextualCity!==null))){
+    const phase=homeVisible?'initial':'hidden';
+    newsroomEdition.reset();section.dataset.loading=phase;
+    renderDiscoveryLoading(discoveryLoadingElements,phase,tr);
+    if(homeVisible)target.setAttribute('aria-busy','true');
+    newsMasonry?.disconnect();newsMasonry=null;
+    target.replaceChildren();support.replaceChildren();extras.replaceChildren();controls.replaceChildren();
+    toolbar.hidden=true;filterTrigger.hidden=true;pruneInsights();editorialTranslations.afterRender();return;
+  }
   // At the top, late local data must not move the reader to a previously visible card.
   // Preserve a visible reading anchor only when the viewport is already scrolled.
   const anchors=window.scrollY>1?[...target.querySelectorAll<HTMLElement>('article')].flatMap(node=>{const rect=node.getBoundingClientRect();return rect.top<innerHeight&&rect.bottom>0?[{node,top:rect.top}]:[];}):[];
@@ -1086,7 +1096,7 @@ document.addEventListener('dlkt:local-snapshot',event=>{
   contextualLocal=currentLocalSnapshot(event.detail.snapshot,contextualCity,Date.now())?event.detail.snapshot:null;
   contextualLocalState=contextualLocal?'loaded':'unavailable';lastLocalLanguageRefresh=Date.now();renderDiscovery();
 });
-document.addEventListener('dlkt:location-settled',()=>{contextualLocationPending=false;renderDiscovery();});
+document.addEventListener('dlkt:location-settled',()=>{connectionHintSettled=true;contextualLocationPending=false;renderDiscovery();});
 required<HTMLButtonElement>('#return-open').addEventListener('click',()=>{if(deviceState.cards.length)openSavedCards();else if(checkpointInvalid)openSettings();else openReturnChanges();});
 required<HTMLButtonElement>('#return-refresh').addEventListener('click',()=>{void load();});
 required<HTMLInputElement>('#comparison-saved-only').addEventListener('change',()=>{if(changesView)render();});

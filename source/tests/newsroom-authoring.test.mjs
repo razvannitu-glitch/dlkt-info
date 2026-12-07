@@ -4,8 +4,8 @@ import {readFileSync, writeFileSync, mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {execFileSync} from 'node:child_process';
-import {bindReviewedReadings, buildReviewedCatalog, pendingReviewedReadings} from '../../scripts/prepare-reviewed-readings.mjs';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {bindReviewedReadings, buildReviewedCatalog, buildMultilingualCatalogs, pendingReviewedReadings} from '../../scripts/prepare-reviewed-readings.mjs';
 import {LOCALES} from '../.build/src/i18n/locale.js';
 import {NewsPageService} from '../.build/src/iceo/news-page.js';
 import {prepareReviewedEventBriefs, reviewedEventBrief, reviewedEvidenceDigest} from '../.build/src/iceo/reviewed-event-briefs.js';
@@ -101,4 +101,57 @@ test('CLI emits JSON, accepts its own previous catalog, and retains the French r
  assert.deepEqual(run('--catalog',pagesFile,draftsFile,catalogFile),catalog);
  assert.deepEqual(run('--pending',pagesFile,catalogFile),[]);
  assert.equal(run('--pending',pagesFile).length,1);
+});
+
+test('one captured edition binds distinct language variants for multiple stories and preserves prior catalogs',async()=>{
+ const page=await capture([article(110),article(111,{category:'06000000'})],NOW,'ro');
+ const [one,two]=page.items;
+ const makeStory=async(item,readings)=>({url:item.card.sourceUrl,evidenceSha256:await reviewedEvidenceDigest([item]),
+  evidence:review(item).evidence,readings});
+ const first=await makeStory(one,[
+  {locale:'de',title:'Der Bericht zur Lage ist erschienen',summary:'Die Auswertung erläutert die neuen Daten.'},
+  {locale:'fr',title:'Le rapport sur la situation est paru',summary:'Les auteurs expliquent les nouvelles données.'}]);
+ const second=await makeStory(two,[{locale:'de',title:'Der zweite Bericht ist erschienen',summary:'Der Bericht stellt eine weitere Untersuchung vor.'}]);
+ const prior={de:{version:1,locale:'de',rows:[]},fr:await buildReviewedCatalog([await capture([two.card],NOW,'fr')],[review(two)])};
+ const readPrior=locale=>prior[locale];
+ const catalogs=await buildMultilingualCatalogs([page],[first,second],readPrior);
+ assert.equal(page.language,'ro');
+ assert.deepEqual(Object.keys(catalogs).sort(),['de','fr']);
+ assert.equal(catalogs.de.rows.length,2);
+ assert.equal(catalogs.fr.rows.length,2);
+ assert.deepEqual(catalogs.fr.rows.find(row=>row.key===two.key),prior.fr.rows[0]);
+ for(const variant of first.readings){
+  const row=catalogs[variant.locale].rows.find(row=>row.key===one.key);
+  assert.equal(row.title,variant.title);assert.equal(row.summary,variant.summary);
+  assert.equal(row.evidenceSha256,first.evidenceSha256);
+  assert.equal(row.revision.startsWith(variant.locale+'-'),true);
+ }
+ assert.deepEqual(await buildMultilingualCatalogs([page],[first,second],locale=>catalogs[locale]),catalogs);
+ await assert.rejects(buildMultilingualCatalogs([page],[first,first],readPrior),/Repeated multilingual story/);
+ await assert.rejects(buildMultilingualCatalogs([page],[{...first,evidenceSha256:'e'.repeat(64)}],readPrior),/exact current/);
+ await assert.rejects(buildMultilingualCatalogs([page],[{...first,readings:[first.readings[0],first.readings[0]]}],readPrior),/Repeated language/);
+ await assert.rejects(buildMultilingualCatalogs([page],[{...first,evidence:[]}],readPrior),/each reviewed original/);
+ await assert.rejects(buildMultilingualCatalogs([page],[{...first,readings:[{...first.readings[0],locale:'../../foo'}]}],readPrior),/Invalid reading language/);
+ await assert.rejects(buildMultilingualCatalogs([page],[first],()=>undefined),/Missing previous/);
+ const partial=structuredClone(page);partial.items[0].card.contentHash='e'.repeat(64);
+ await assert.rejects(buildMultilingualCatalogs([partial],[first],readPrior),/exact current/);
+});
+
+test('multilingual CLI writes all reviewed locales together and writes nothing if a later catalog is invalid',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'dlkt-multilingual-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const page=await capture([article(80)]), item=page.items[0], draft=review(item);
+ const story={url:draft.url,evidenceSha256:await reviewedEvidenceDigest([item]),evidence:draft.evidence,readings:[
+  {locale:'ro',title:draft.title,summary:draft.summary},
+  {locale:'en',title:'The report is available',summary:'The authors explain the new results in detail.'}]};
+ const pages=join(dir,'pages.json'), copy=join(dir,'copy.json');
+ writeFileSync(pages,JSON.stringify(page));writeFileSync(copy,JSON.stringify([story]));
+ for(const locale of ['ro','en'])writeFileSync(join(dir,locale+'.json'),JSON.stringify({version:1,locale,rows:[]}));
+ const run=()=>spawnSync(process.execPath,[program,'--multilingual',pages,copy,dir],{encoding:'utf8'});
+ const valid=run();assert.equal(valid.status,0,valid.stderr);
+ const output=JSON.parse(valid.stdout);assert.equal(output.en.rows[0].summary,story.readings[1].summary);
+ assert.deepEqual(output.ro,await buildReviewedCatalog([page],[draft]));
+ const invalid={...output.en,rows:[{...output.en.rows[0],title:'Stale revision'}]};
+ writeFileSync(join(dir,'en.json'),JSON.stringify(invalid));
+ const rejected=run();assert.notEqual(rejected.status,0);assert.equal(rejected.stdout,'');assert.match(rejected.stderr,/Invalid catalog revision/);
+ assert.equal(JSON.parse(readFileSync(join(dir,'ro.json'))).rows.length,0);
 });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 /** Loopback transport only; never reads an external IP, publisher or location API. */
 export function countryHintFixture(city){
- let active=false,code=null,hold=false,pending=null,serial=0;
+ let active=false,code=null,hold=false,pending=null,serial=0,catalogLocale=null,region=null;
  const pages=[],hints=[],attempts=[];
  const release=()=>{hold=false;const resolve=pending;pending=null;resolve?.();};
  return {
@@ -10,8 +10,10 @@ export function countryHintFixture(city){
   get pages(){return [...pages];},
   get hints(){return [...hints];},
   get attempts(){return [...attempts];},
-  configure(countryCode,{pendingHint=false}={}){
-   release();active=true;code=countryCode;hold=pendingHint;pages.splice(0);hints.splice(0);attempts.splice(0);
+  get catalogLocale(){return catalogLocale;},
+  recordCatalog(reply){if(active&&reply.status===200)catalogLocale=reply.value.locale;},
+  configure(countryCode,{pendingHint=false,languageRegion=null}={}){
+   release();active=true;catalogLocale=null;code=countryCode;region=languageRegion;hold=pendingHint;pages.splice(0);hints.splice(0);attempts.splice(0);
   },
   reset(){release();active=false;code=null;pages.splice(0);hints.splice(0);attempts.splice(0);},
   release,
@@ -20,7 +22,7 @@ export function countryHintFixture(city){
    const countryCode=code;
    hints.push({countryCode,held:hold});
    if(hold)await new Promise(resolve=>{pending=resolve;});
-   return {city:null,countryCode,estimated:true};
+   return {city:null,countryCode,estimated:true,...(region?{languageRegion:region}:{})};
   },
   attempt(url){
    if(!active)return null;
@@ -34,6 +36,7 @@ export function countryHintFixture(city){
     sequence:pages.length+1,attempt:attempt.sequence,query:Object.fromEntries(url.searchParams),language:page.language,cityId:page.cityId,countryCode:page.countryCode,
     coverage:page.coverage,selection:page.selection??'browse',day:page.day,
     ids:page.items?.map(item=>item.card.id)??[],
+    sources:page.items?.map(item=>[item.card.sourceUrl,...(item.story?.related??[]).map(source=>source.card.sourceUrl)].sort())??[],
    });
   },
   candidates(url){
@@ -50,13 +53,14 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
   const root=document.querySelector('#discovery-cards'),glance=document.querySelector('#today-glance');
   const weather=document.querySelector('#glance-weather-quick');
   return {
-   locale:document.documentElement.lang,stored:localStorage.getItem('dlkt-reader-language-v1'),
+   locale:document.documentElement.lang,newsroom:root?.dataset.newsroomReadings,stored:localStorage.getItem('dlkt-reader-language-v1'),
    locationSettled:window.__dlktCountryQa?.settled??0,countryEvents:window.__dlktCountryQa?.countries??[],
    basis:glance?.dataset.locationBasis,city:document.querySelector('#glance-city-label')?.textContent,
    zone:document.querySelector('#glance-zone')?.textContent,weatherVisible:Boolean(weather&&!weather.hidden&&weather.getClientRects().length),
    busy:root?.getAttribute('aria-busy'),sourceScope:root?.dataset.sourceScope,selection:root?.dataset.newsSelection,
    ids:[...document.querySelectorAll('#discovery-cards article[data-news-stream-key]:not([data-knowledge-id])')].map(node=>node.dataset.cardId),
    localCount:document.querySelectorAll('#home-local-cards article[data-local-id]').length,
+   pendingCardNodes:document.querySelectorAll('#discovery-cards article, #home-local-cards > *, #home-local-extras > *').length,
   };
  })()`);
  async function wait(call,{countryCode,cityId=null,locale='ro',basis='estimated-country',after=0}){
@@ -66,6 +70,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    last=transport.pages.at(-1);
    if(last&&last.attempt>after&&last.language===locale&&last.cityId===cityId&&last.countryCode===countryCode
     &&state.locale===locale&&state.basis===basis&&state.busy==='false'
+    &&state.newsroom==='ready'&&transport.catalogLocale===locale
     &&last.ids.length>0&&state.ids.length===last.ids.length&&last.ids.every(id=>state.ids.includes(id)))return {state,page:last};
    await pause(100);
   }
@@ -86,13 +91,27 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
   assert.equal(await evaluate(call,'(()=>{const picker=document.querySelector("#reader-language");if(!picker)return false;picker.value='+JSON.stringify(locale)+';picker.dispatchEvent(new Event("change",{bubbles:true}));return true;})()'),true);
   await keyboard(call,'Escape');
  }
- async function session(countryCode,work,{pendingHint=false}={}){
-  transport.configure(countryCode,{pendingHint});
+ async function chooseCity(call){
+  await focusSelector(call,'#glance-city');await keyboard(call,'Enter');
+  assert.equal(await evaluate(call,'document.querySelector("#place-dialog").open'),true);
+  await focusSelector(call,'#place-query');await call('Input.insertText',{text:'Bucharest'});
+  const selector='#place-results button[data-city-id="'+fixture.city.id+'"]';
+  for(let i=0;i<60;i++){
+   if(await evaluate(call,'Boolean(document.querySelector('+JSON.stringify(selector)+'))'))break;
+   if(i===59)throw Error('DLKT_COUNTRY_CONTEXT_CITY_RESULT_MISSING');
+   await pause(100);
+  }
+  await focusSelector(call,selector);await keyboard(call,'Enter');
+ }
+ async function session(countryCode,work,{pendingHint=false,path='/?lang=ro',languageRegion=null}={}){
+  transport.configure(countryCode,{pendingHint,languageRegion});
   const isolated=await openIsolated(),call=isolated.call;
   try{
    await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true,scale:1});
+   const userAgent=await evaluate(call,'navigator.userAgent');
+   await call('Network.setUserAgentOverride',{userAgent,acceptLanguage:'en-US,en;q=0.9'});
    await call('Page.addScriptToEvaluateOnNewDocument',{source:'window.__dlktCountryQa={settled:0,countries:[]};document.addEventListener("dlkt:country-detected",event=>window.__dlktCountryQa.countries.push(event.detail?.countryCode));document.addEventListener("dlkt:location-settled",()=>window.__dlktCountryQa.settled++);'});
-   await call('Page.navigate',{url:origin+'/?lang=ro'});
+   await call('Page.navigate',{url:origin+path});
    await loaded(call);
    return await work(call);
   }finally{transport.release();await isolated.close();}
@@ -101,6 +120,9 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
   await session('RO',async call=>{
    await settleHint(call);
    const initial=await wait(call,{countryCode:'RO'});
+   assert.equal(initial.state.stored,null,'the country chooses the initial card language without storing a manual preference');
+   assert.ok(transport.attempts.length>0);
+   assert.ok(transport.attempts.every(attempt=>attempt.query.lang==='ro'&&attempt.query.country==='RO'),'the first and subsequent automatic news requests match the detected IP context');
    assert.equal(initial.page.query.country,'RO');assert.equal(initial.page.query.city,undefined);
    assert.equal(initial.page.cityId,null);assert.equal(initial.page.coverage.local,0);
    assert.ok(initial.page.coverage.national>0,'registered Romanian publisher evidence survives a country-only hint');
@@ -123,22 +145,41 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    const reloaded=await wait(call,{countryCode:'RO',after:beforeReload});
    assert.notEqual(await evaluate(call,'performance.timeOrigin'),before);
    assert.equal(reloaded.state.stored,'ro');assert.equal(reloaded.state.weatherVisible,false);
-   observations.push({case:'country-only-and-language-reload',initial,english,reloaded,hints:transport.hints.length});
-  });
+   const offered=await evaluate(call,"Array.from(document.querySelector('#reader-language').options, option=>option.value)");
+   assert.equal(new Set(offered).size,30);
+   const selected=[];
+   for(const locale of offered){
+    if(locale==='ro'){selected.push(locale);continue;}
+    const previous=transport.attempts.at(-1).sequence;
+    await chooseLanguage(call,locale);
+    const actual=await wait(call,{countryCode:'RO',locale,after:previous});
+    assert.equal(actual.state.stored,locale);
+    assert.equal(actual.page.query.lang,locale);
+    assert.deepEqual(actual.page.ids,initial.page.ids,locale+' retains the edition order');
+    assert.deepEqual(actual.page.sources,initial.page.sources,locale+' retains all original URLs');
+    selected.push(locale);
+   }
+   observations.push({case:'country-only-and-language-reload',initial,english,reloaded,hints:transport.hints.length,selected});
+  },{path:'/'});
+  await session('CA',async call=>{
+   await settleHint(call);
+   const reading=await wait(call,{countryCode:'CA',locale:'fr'});
+   assert.equal(reading.state.stored,null);
+   assert.equal(reading.page.query.lang,'fr');
+   observations.push({case:'regional-reading-language',country:'CA',region:'QC',locale:'fr'});
+  },{path:'/',languageRegion:'QC'});
   await session('FR',async call=>{
    for(let i=0;i<60&&!transport.hints.length;i++)await pause(100);
    assert.equal(transport.hints.length,1,'one controlled connection hint is pending');
+   assert.equal(transport.attempts.length,0,'automatic reading must resolve the IP hint before requesting news');
+   assert.equal(transport.catalogLocale,null,'no speculative catalog for the browser language');
+   const pending=await inspect(call);
+   assert.equal(pending.ids.length,0,'no news card appears in a speculative reading language');
    await chooseLanguage(call,'ro');
-   await focusSelector(call,'#glance-city');await keyboard(call,'Enter');
-   assert.equal(await evaluate(call,'document.querySelector("#place-dialog").open'),true);
-   await focusSelector(call,'#place-query');await call('Input.insertText',{text:'Bucharest'});
-   const selector='#place-results button[data-city-id="'+fixture.city.id+'"]';
-   for(let i=0;i<60;i++){
-    if(await evaluate(call,'Boolean(document.querySelector('+JSON.stringify(selector)+'))'))break;
-    if(i===59)throw Error('DLKT_COUNTRY_CONTEXT_CITY_RESULT_MISSING');
-    await pause(100);
-   }
-   await focusSelector(call,selector);await keyboard(call,'Enter');
+   const chosen=await wait(call,{countryCode:null,locale:'ro',basis:'unresolved'});
+   assert.equal(chosen.state.stored,'ro','a manual choice can read while the location hint is pending');
+   assert.ok(transport.attempts.every(attempt=>attempt.query.lang==='ro'),'the first page requested while the hint is pending uses the explicit choice');
+   await chooseCity(call);
    const selected=await wait(call,{countryCode:'RO',cityId:fixture.city.id,basis:'selected-city'});
    transport.release();await settleHint(call);
    const settled=await wait(call,{countryCode:'RO',cityId:fixture.city.id,basis:'selected-city'});
@@ -148,7 +189,22 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    assert.equal(transport.attempts.some(attempt=>attempt.query.country==='FR'),false,'late IP country cannot issue even a rejected conflicting request');
    assert.equal(transport.pages.some(page=>page.countryCode==='FR'),false,'late IP country cannot replace the explicitly selected city');
    observations.push({case:'manual-city-before-late-country',selected,settled});
-  },{pendingHint:true});
+  },{pendingHint:true,path:'/'});
+  await session('FR',async call=>{
+   await chooseCity(call);
+   const pending=await inspect(call);
+   assert.equal(pending.basis,'selected-city');
+   assert.equal(pending.stored,null);
+   assert.equal(pending.locationSettled,0,'the explicit content city precedes the actual connection hint');
+   assert.equal(pending.pendingCardNodes,0,'the entire home stream, local support and extras await an automatic reading language');
+   assert.equal(transport.attempts.length,0);
+   assert.equal(transport.catalogLocale,null);
+   transport.release();await settleHint(call);
+   const reading=await wait(call,{countryCode:'RO',cityId:fixture.city.id,locale:'fr',basis:'selected-city'});
+   assert.deepEqual(reading.state.countryEvents,['FR']);
+   assert.ok(transport.attempts.every(attempt=>attempt.query.lang==='fr'&&attempt.query.country==='RO'));
+   observations.push({case:'manual-content-city-pending-automatic-language',pending,reading});
+  },{pendingHint:true,path:'/'});
   await session('ZZ',async call=>{
    await settleHint(call);
    const unknown=await wait(call,{countryCode:null,basis:'unresolved'});

@@ -27,7 +27,8 @@ export type CurrentCityStartupResult='selected'|'unavailable'|'superseded';
  * It remains visit-only and cannot establish a city, coordinates or timezone.
  */
 export function currentCountryHint(value:unknown,city:City|null,explicit=false):string|null {
-  if(city!==null||explicit||!object(value)||Reflect.ownKeys(value).length!==2
+  if(city!==null||explicit||!object(value)||Reflect.ownKeys(value).length!==(Object.hasOwn(value,'languageRegion')?3:2)
+    ||Object.hasOwn(value,'languageRegion')&&(typeof value.languageRegion!=='string'||!/^[A-Z0-9]{1,3}$/u.test(value.languageRegion))
     ||!Object.hasOwn(value,'countryCode')||!Object.hasOwn(value,'estimated')||value.estimated!==true
     ||typeof value.countryCode!=='string'||!/^[A-Z]{2}$/u.test(value.countryCode)||value.countryCode==='ZZ')return null;
   return value.countryCode;

@@ -228,12 +228,12 @@ test('a manual English preference or explicit URL wins over a new Italian home-c
   assert.deepEqual(saved.storageCalls,[['get',preferenceKey]]);assert.deepEqual(saved.sideEffects,[]);
 });
 
-test('browser reading preferences stay ahead of multilingual and foreign country hints',t=>{
+test('browser preferences choose among local languages and fall back when the country language is unavailable',t=>{
   const h=harness(t,'https://www.dlkt.info/',{languages:['fr-CA','en-CA']});
   h.country('CA');assert.equal(h.doc.documentElement.lang,'fr');
   h.browser.languages=['en-CA','fr-CA'];h.win.dispatchEvent(new Event('languagechange'));
   assert.equal(h.doc.documentElement.lang,'en');
-  h.country('RO');assert.equal(h.doc.documentElement.lang,'en');
+  h.country('RO');assert.equal(h.doc.documentElement.lang,'ro');
   h.browser.languages=['ro-RO','en-GB'];h.country('EE');assert.equal(h.doc.documentElement.lang,'ro');
   h.browser.languages=['zz-ZZ'];h.win.dispatchEvent(new Event('languagechange'));assert.equal(h.doc.documentElement.lang,'en');
   assert.deepEqual(h.storageCalls,[['get',preferenceKey]]);assert.equal(h.historyCalls.length,0);
@@ -243,9 +243,9 @@ test('invalid stored data is ignored, explicit URLs win, and URL choices are nev
   const stored=new Map([[preferenceKey,'{"locale":"ar"}']]);
   const h=harness(t,'https://www.dlkt.info/?lang=fr',{stored});
   h.country('RO');assert.equal(h.doc.documentElement.lang,'fr');
-  h.pop('https://www.dlkt.info/?lang=ro&lang=ar');assert.equal(h.doc.documentElement.lang,'en');
-  h.pop('https://www.dlkt.info/');assert.equal(h.doc.documentElement.lang,'en');
-  h.choose('__proto__');assert.equal(h.doc.documentElement.lang,'en');assert.equal(h.historyCalls.length,0);
+  h.pop('https://www.dlkt.info/?lang=ro&lang=ar');assert.equal(h.doc.documentElement.lang,'ro');
+  h.pop('https://www.dlkt.info/');assert.equal(h.doc.documentElement.lang,'ro');
+  h.choose('__proto__');assert.equal(h.doc.documentElement.lang,'ro');assert.equal(h.historyCalls.length,0);
   assert.equal(stored.get(preferenceKey),'{"locale":"ar"}');assert.deepEqual(h.storageCalls,[['get',preferenceKey]]);
   assert.deepEqual(h.sideEffects,[]);
 });
@@ -300,23 +300,33 @@ test('a saved manual English preference wins over a late country-only Romanian h
   assert.deepEqual(h.storageCalls,[['get',preferenceKey]]);assert.equal(h.historyCalls.length,0);assert.deepEqual(h.sideEffects,[]);
 });
 
-test('late country hints cannot replace a supported browser language or reset the reader locale event',t=>{
+test('confirmed connection geography updates automatic reading while preserving sources, focus and history',t=>{
   const href='https://www.dlkt.info/?city=1850147&country=JP&category=culture#reading';
   const h=harness(t,href,{languages:['ro-RO','en-GB']});
   assert.equal(h.doc.documentElement.lang,'ro');
   const original=h.original.textContent,sourceNode=h.original,focus=h.doc.activeElement;
-  for(const countryCode of ['DE','FR','JP','CA','US']){
+  for(const [countryCode,locale] of [['DE','de'],['FR','fr'],['JP','ja'],['CA','en'],['US','en']]){
     h.country(countryCode);
     h.doc.dispatchEvent(new CustomEventFixture('dlkt:country-detected',{detail:{countryCode,estimated:true}}));
     h.country(countryCode,{estimated:false,restored:false});
     h.country(countryCode,{estimated:true,restored:true});
-    assert.equal(h.doc.documentElement.lang,'ro');assert.equal(h.picker.value,'ro');
+    assert.equal(h.doc.documentElement.lang,locale);assert.equal(h.picker.value,locale);
     assert.equal(h.original,sourceNode);assert.equal(h.original.textContent,original);assert.equal(h.original.lang,'ja');
     assert.equal(h.doc.activeElement,focus);assert.equal(h.win.location.href,href);
   }
-  assert.deepEqual(h.localeEvents,['ro']);assert.deepEqual(h.historyCalls,[]);
+  assert.deepEqual(h.localeEvents,['ro','de','fr','ja','en']);assert.deepEqual(h.historyCalls,[]);
   assert.deepEqual(h.storageCalls,[['get',preferenceKey]]);assert.equal(h.stored.size,0);assert.deepEqual(h.sideEffects,[]);
   h.browser.languages=['ar','en'];h.win.dispatchEvent(new Event('languagechange'));
-  assert.equal(h.doc.documentElement.lang,'ar');assert.equal(h.doc.documentElement.dir,'rtl');
-  h.country('RO');assert.deepEqual(h.localeEvents,['ro','ar']);
+  assert.equal(h.doc.documentElement.lang,'en');assert.equal(h.doc.documentElement.dir,'ltr');
+  h.country('EG');assert.equal(h.doc.documentElement.lang,'ar');assert.equal(h.doc.documentElement.dir,'rtl');
+});
+
+test('the regional reading default survives a same-country city event and an explicit language survives travel',t=>{
+  const h=harness(t,'https://www.dlkt.info/',{languages:['en-US']});
+  const region=(countryCode,languageRegion)=>h.doc.dispatchEvent(new CustomEventFixture('dlkt:country-detected',{detail:{countryCode,languageRegion,estimated:true}}));
+  region('CA','QC');h.country('CA');assert.equal(h.doc.documentElement.lang,'fr');
+  h.country('RO',{estimated:false,restored:false});assert.equal(h.picker.value,'fr');
+  region('IN','TN');h.country('IN');assert.equal(h.picker.value,'ta');
+  h.choose('it');region('IN','AP');h.country('CA');assert.equal(h.picker.value,'it');
+  assert.equal(h.stored.get(preferenceKey),'it');
 });

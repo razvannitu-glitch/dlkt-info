@@ -55,7 +55,7 @@ class ElementFixture extends EventTarget{
 }
 
 async function harness(t,{places=false}={}){
- const previous=new Map(),timers=new Set(),requests=[],unexpected=[],events=[],selections=[],positions=[],waiters=new Set();
+ const previous=new Map(),timers=new Set(),requests=[],connectionHints=[],unexpected=[],events=[],selections=[],positions=[],waiters=new Set();
  const install=(key,value)=>{previous.set(key,Object.getOwnPropertyDescriptor(globalThis,key));Object.defineProperty(globalThis,key,{configurable:true,value});};
  const elements=new Map(),get=id=>{if(!elements.has(id)){const element=new ElementFixture(id==='place-dialog'?'dialog':'div');element.id=id;elements.set(id,element);}return elements.get(id);};
  const document=new EventTarget();document.body=new ElementFixture('body');document.body.dataset.entryView='local';
@@ -78,7 +78,14 @@ async function harness(t,{places=false}={}){
  install('setTimeout',(...args)=>{const timer=realSetTimeout(...args);timer.unref?.();timers.add(timer);return timer;});
  install('fetch',(url,init={})=>{
   const parsed=new URL(url,'https://www.dlkt.info');
-  const method=init.method??'GET',placeRequest=places&&parsed.pathname==='/api/places'&&(method==='POST'&&!parsed.search||method==='GET'&&parsed.searchParams.has('q'));
+  const method=init.method??'GET';
+  if(parsed.origin==='https://www.dlkt.info'&&parsed.pathname==='/api/places'&&parsed.search==='?hint=1'&&method==='GET'){
+   connectionHints.push(parsed.href);
+   assert.equal(init.credentials,'omit');assert.equal(init.cache,'no-store');
+   assert.ok(init.signal instanceof AbortSignal);
+   return Promise.resolve(Response.json({countryCode:'RO',estimated:true}));
+  }
+  const placeRequest=places&&parsed.pathname==='/api/places'&&(method==='POST'&&!parsed.search||method==='GET'&&parsed.searchParams.has('q'));
   if(parsed.pathname!=='/api/local'&&!placeRequest){unexpected.push(parsed.pathname);return Promise.reject(Error('UNEXPECTED_TEST_TRANSPORT'));}
   const pending=deferred(),request={url,init,resolve:pending.resolve,reject:pending.reject,aborts:0};requests.push(request);
   assert.ok(init.signal instanceof AbortSignal,'the real JSON transport supplies a bounded signal');
@@ -95,6 +102,7 @@ async function harness(t,{places=false}={}){
   for(const timer of timers)clearTimeout(timer);
   for(const waiter of waiters)clearTimeout(waiter.timer);
   for(const [key,descriptor]of previous)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];
+  assert.equal(connectionHints.length,1,'each entry resolves its anonymous IP hint once, independently of city selection');
   assert.deepEqual(unexpected,[],'the controlled reader never requests an endpoint outside this test or a provider');
   assert.equal(waiters.size,0,'every awaited controlled request settled within its test');
  });
