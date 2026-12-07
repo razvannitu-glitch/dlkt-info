@@ -21,20 +21,6 @@
       ]
     },
     {
-      "key": "article:0e100010ce1f0f273583f5b3",
-      "url": "https://www.digi24.ro/stiri/parchetul-a-anuntat-cauza-probabila-a-izbucnirii-incendiului-de-la-hotelul-alpin-din-poiana-brasov-4069141",
-      "evidenceSha256": "ab49cfddcdd66bdc7ad75e1c6b36cda47615258a5bd8c889fd5539d463fbfc07",
-      "revision": "ro-6990bc42a8343502233f4fe4",
-      "title": "Anchetatorii indică o cauză electrică probabilă pentru incendiul de la Hotelul Alpin",
-      "summary": "Potrivit Parchetului din Brașov, focul din 22 noiembrie ar fi pornit de la un cablu defect de la nivelul superior al hotelului din Poiana Brașov. Incendiul s-a extins la ultimele trei etaje.",
-      "evidence": [
-        {
-          "url": "https://www.digi24.ro/stiri/parchetul-a-anuntat-cauza-probabila-a-izbucnirii-incendiului-de-la-hotelul-alpin-din-poiana-brasov-4069141",
-          "note": "The report quotes the prosecutor’s preliminary finding on the cable and dates the fire and spread."
-        }
-      ]
-    },
-    {
       "key": "article:17067bbd18db769390daf6dd",
       "url": "https://www.space.com/space-exploration/satellites/pollution-and-collision-risks-opponents-look-to-overturn-approval-of-1-million-spacex-data-center-satellites",
       "evidenceSha256": "8ca9e4acc8e0aa0b3c1f035c8533b99ed4da2386de8204dce65bd84339bcf096",
@@ -163,20 +149,6 @@
       ]
     },
     {
-      "key": "article:a6f7df708d0bcd75d12cd953",
-      "url": "https://spotmedia.ro/stiri/social/operatii-amanate-si-pacienti-care-cer-externarea-din-cauza-frigului-la-fundeni-se-cere-interventia-presedintelui-si-a-premierului",
-      "evidenceSha256": "93c0b4e8880a17902140617a9390b789516c96b26770da2578e3e6837dd60338",
-      "revision": "ro-d751b69aeffa31b9a10c3be3",
-      "title": "Asociația pacienților cere restabilirea căldurii pe platforma medicală Fundeni",
-      "summary": "În scrisoarea trimisă președintelui, premierului și ministrului Sănătății, organizația spune că frigul a dus la amânarea unor operații și că unii pacienți au cerut externarea.",
-      "evidence": [
-        {
-          "url": "https://spotmedia.ro/stiri/social/operatii-amanate-si-pacienti-care-cer-externarea-din-cauza-frigului-la-fundeni-se-cere-interventia-presedintelui-si-a-premierului",
-          "note": "The article identifies the letter’s addressees and attributes patient and procedure reports to the association."
-        }
-      ]
-    },
-    {
       "key": "article:aeb6f9d1bad89de276184f5f",
       "url": "https://hotnews.ro/studentii-ies-in-strada-toate-demersurile-noastre-au-fost-ignorate-care-sunt-revendicarile-2424489",
       "evidenceSha256": "a3f7720d6c580952700c9856e5e277ad0e79a28836de41d8a27cf608fdbb1be5",
@@ -191,24 +163,6 @@
         {
           "url": "https://agerpres.ro/educatie-stiinta/2026/12/07/protest-al-studentilor---luni-la-sediul-ministerului-educatiei--1619786",
           "note": "AGERPRES redă anunțul ANOSR cu data, locul și motivul protestului."
-        }
-      ]
-    },
-    {
-      "key": "article:bdd0c54f755355a02119abeb",
-      "url": "https://hotnews.ro/cauza-incendiului-de-la-hotelul-alpin-din-poiana-brasov-primele-concluzii-ale-anchetatorilor-2424686",
-      "evidenceSha256": "5f78a42b411e8d405c2c0a3f62f6480518baee1fc2d007e1e983976cf279d6b4",
-      "revision": "ro-daec5f0b5f8563110eb5bdd8",
-      "title": "Procurorii indică o cauză electrică probabilă în incendiul de la Hotelul Alpin",
-      "summary": "Incendiul din 22 noiembrie a afectat ultimele trei etaje ale hotelului din Poiana Brașov. Potrivit Parchetului, primele verificări indică un cablu cu izolație defectuoasă. Ancheta continuă.",
-      "evidence": [
-        {
-          "url": "https://hotnews.ro/cauza-incendiului-de-la-hotelul-alpin-din-poiana-brasov-primele-concluzii-ale-anchetatorilor-2424686",
-          "note": "Relatarea din ediția DLKT identifică subiectul."
-        },
-        {
-          "url": "https://www.radiobrasovfm.ro/stiri-din-brasov/un-cablu-neizolat-a-dus-la-incendiul-de-la-alpin-id221267.html",
-          "note": "Radio Brașov FM prezintă concluzia preliminară a Parchetului și amploarea incendiului."
         }
       ]
     },
@@ -417,20 +371,6 @@
       ]
     },
     {
-      "key": "local:local-news:683506:bucharest-buletin:7e1efd0f16a3c2c623ab0a48",
-      "url": "https://buletin.de/bucuresti/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-de-mai-multe-zile-alianta-pacientilor-cronici-pacientii-sunt-disperati-cer-acasa-hotnews/",
-      "evidenceSha256": "0b4f87232b4338c3f151f327d5e39b847dd44fbd638d1af1bc86e7ba062f076c",
-      "revision": "ro-45a599251857e43e120e9adb",
-      "title": "Lipsa căldurii a afectat intervențiile la trei spitale din București",
-      "summary": "Alianța Pacienților Cronici semnalează amânări în complexul Fundeni. Sunt afectate Institutul Clinic Fundeni, institutul cardiovascular C.C. Iliescu și institutul oncologic Alexandru Trestioreanu.",
-      "evidence": [
-        {
-          "url": "https://buletin.de/bucuresti/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-de-mai-multe-zile-alianta-pacientilor-cronici-pacientii-sunt-disperati-cer-acasa-hotnews/",
-          "note": "The report identifies the three Fundeni institutions and attributes postponed procedures to the patient association."
-        }
-      ]
-    },
-    {
       "key": "local:local-news:683506:bucharest-buletin:f17b7758a4cb2dd990ecbc35",
       "url": "https://buletin.de/bucuresti/meteo-vremea-in-bucuresti-ramane-rece-in-urmatoarele-zile-de-miercuri-temperaturile-cresc-usor/",
       "evidenceSha256": "ac735fbf92e9509ee044094935aa8755b2e44d7823daf1c775390254445da2da",
@@ -441,6 +381,42 @@
         {
           "url": "https://buletin.de/bucuresti/meteo-vremea-in-bucuresti-ramane-rece-in-urmatoarele-zile-de-miercuri-temperaturile-cresc-usor/",
           "note": "The published ANM forecast specifies Tuesday and Wednesday daytime highs and below-freezing nighttime lows."
+        }
+      ]
+    },
+    {
+      "key": "story:0028de68c575a438a5d3f65790a323d00f924eb1794df6691b93bc560e222dc9",
+      "url": "https://spotmedia.ro/stiri/social/operatii-amanate-si-pacienti-care-cer-externarea-din-cauza-frigului-la-fundeni-se-cere-interventia-presedintelui-si-a-premierului",
+      "evidenceSha256": "77a5ea52e522b9051dcdff53a9f003be5f633898a5e615379c4f6657db11d2ea",
+      "revision": "ro-982e19b7cb8d5e0b3d6e9076",
+      "title": "Alianța Pacienților Cronici cere căldură și apă caldă pentru trei spitale de pe platforma Fundeni",
+      "summary": "În scrisoarea către autorități, asociația spune că frigul a dus la amânarea unor operații și că unii pacienți au cerut externarea. Doi manageri au confirmat că spitalele lor primesc prea puțină căldură, dar au spus că activitatea medicală a continuat normal.",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-de-mai-multe-zile-alianta-pacientilor-cronici-pacientii-sunt-disperati-cer-acasa-hotnews/",
+          "note": "Buletin de București cites HotNews on the association's letter and the accounts of two hospital managers. The managers acknowledged insufficient heating and said medical activity continued."
+        },
+        {
+          "url": "https://spotmedia.ro/stiri/social/operatii-amanate-si-pacienti-care-cer-externarea-din-cauza-frigului-la-fundeni-se-cere-interventia-presedintelui-si-a-premierului",
+          "note": "SpotMedia names the three Fundeni institutions and the addressees of the association's letter. It attributes reports of postponed surgery and requests for discharge to the association."
+        }
+      ]
+    },
+    {
+      "key": "story:554fbde188a987cdec187f473e622c3abfa7211ded156996e096a389144d4e1a",
+      "url": "https://www.digi24.ro/stiri/parchetul-a-anuntat-cauza-probabila-a-izbucnirii-incendiului-de-la-hotelul-alpin-din-poiana-brasov-4069141",
+      "evidenceSha256": "ad079fb0d92a55f7f41d113808c8dad317350502288d05d9404bbbf6432d3fec",
+      "revision": "ro-be552a6acb70391a88305c49",
+      "title": "Parchetul din Brașov indică un cablu electric drept cauză probabilă a incendiului de la Hotelul Alpin",
+      "summary": "Anchetatorii spun că focul din 22 noiembrie ar fi pornit de la un cablu din partea superioară a hotelului din Poiana Brașov. Flăcările s-au extins la ultimele trei etaje.",
+      "evidence": [
+        {
+          "url": "https://www.digi24.ro/stiri/parchetul-a-anuntat-cauza-probabila-a-izbucnirii-incendiului-de-la-hotelul-alpin-din-poiana-brasov-4069141",
+          "note": "Digi24 attributes the preliminary electrical origin to the Brașov prosecutor, via News.ro. The quoted statement dates the fire to November 22 and identifies the upper levels it reached."
+        },
+        {
+          "url": "https://hotnews.ro/cauza-incendiului-de-la-hotelul-alpin-din-poiana-brasov-primele-concluzii-ale-anchetatorilor-2424686",
+          "note": "HotNews also reports the prosecutor's findings via News.ro: the investigators consider a damaged or poorly insulated cable in the upper part of the hotel the probable source of ignition."
         }
       ]
     }

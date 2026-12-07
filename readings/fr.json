@@ -17,20 +17,6 @@
       ]
     },
     {
-      "key": "article:0e100010ce1f0f273583f5b3",
-      "url": "https://www.digi24.ro/stiri/parchetul-a-anuntat-cauza-probabila-a-izbucnirii-incendiului-de-la-hotelul-alpin-din-poiana-brasov-4069141",
-      "evidenceSha256": "ab49cfddcdd66bdc7ad75e1c6b36cda47615258a5bd8c889fd5539d463fbfc07",
-      "revision": "fr-0dad98956f480af1e2f535ab",
-      "title": "À Poiana Brașov, les enquêteurs privilégient une piste électrique pour l’incendie de l’hôtel Alpin",
-      "summary": "D’après le parquet de Brașov, le sinistre du 22 novembre aurait pris naissance dans un câble défectueux en hauteur. Les flammes se sont propagées aux trois derniers étages de l’hôtel.",
-      "evidence": [
-        {
-          "url": "https://www.digi24.ro/stiri/parchetul-a-anuntat-cauza-probabila-a-izbucnirii-incendiului-de-la-hotelul-alpin-din-poiana-brasov-4069141",
-          "note": "The report quotes the prosecutor’s preliminary finding on the cable and dates the fire and spread."
-        }
-      ]
-    },
-    {
       "key": "article:1577fe0fc5c3689ac9bef8b7",
       "url": "https://www.theguardian.com/football/2026/dec/07/harry-kane-favourite-to-win-bbc-sports-personality-of-the-year-as-shortlist-revealed",
       "evidenceSha256": "186c0c05cb9ce63aab620b21dc9be39e211e71ce81330d561807fe5b2f2e5537",
@@ -289,20 +275,6 @@
       ]
     },
     {
-      "key": "article:a6f7df708d0bcd75d12cd953",
-      "url": "https://spotmedia.ro/stiri/social/operatii-amanate-si-pacienti-care-cer-externarea-din-cauza-frigului-la-fundeni-se-cere-interventia-presedintelui-si-a-premierului",
-      "evidenceSha256": "93c0b4e8880a17902140617a9390b789516c96b26770da2578e3e6837dd60338",
-      "revision": "fr-d4c816dfe40f7b107ae897f7",
-      "title": "Une association de patients réclame le rétablissement du chauffage à Fundeni",
-      "summary": "Dans une lettre au président roumain, au premier ministre et au ministre de la santé, l’association signale des opérations reportées. Selon elle, des patients ont demandé à quitter l’hôpital en raison du froid.",
-      "evidence": [
-        {
-          "url": "https://spotmedia.ro/stiri/social/operatii-amanate-si-pacienti-care-cer-externarea-din-cauza-frigului-la-fundeni-se-cere-interventia-presedintelui-si-a-premierului",
-          "note": "The article identifies the letter’s addressees and attributes patient and procedure reports to the association."
-        }
-      ]
-    },
-    {
       "key": "article:b011a7ab82b93928a2c530c2",
       "url": "https://stirileprotv.ro/stiri/politic/fostul-ministru-al-energiei-despre-demisia-lui-chisalita-un-moment-greu-pentru-sistemul-energetic-din-romania.html",
       "evidenceSha256": "37f1f540147f4caf045894da488f06113d6715a55152756431e1373253b07745",
@@ -375,20 +347,6 @@
         {
           "url": "https://www.justice.gov/usao-cdca/pr/illegal-alien-romania-and-mma-fighter-turned-atm-skimmer-sentenced-more-8-12-years",
           "note": "Parchet federal, 4 decembrie: 103 luni, restituire 30.400 USD, doua capete de acuzare recunoscute; sentinta judecatorului Fred W. Slaughter."
-        }
-      ]
-    },
-    {
-      "key": "article:bdd0c54f755355a02119abeb",
-      "url": "https://hotnews.ro/cauza-incendiului-de-la-hotelul-alpin-din-poiana-brasov-primele-concluzii-ale-anchetatorilor-2424686",
-      "evidenceSha256": "5f78a42b411e8d405c2c0a3f62f6480518baee1fc2d007e1e983976cf279d6b4",
-      "revision": "fr-b86931f1a0ed714b5f33011f",
-      "title": "Un câble défectueux pourrait être à l’origine de l’incendie de l’hôtel Alpin",
-      "summary": "Selon le parquet de Brașov, le feu du 22 novembre a touché les trois niveaux supérieurs de l’hôtel de Poiana Brașov. La cause électrique reste une conclusion provisoire de l’enquête.",
-      "evidence": [
-        {
-          "url": "https://hotnews.ro/cauza-incendiului-de-la-hotelul-alpin-din-poiana-brasov-primele-concluzii-ale-anchetatorilor-2424686",
-          "note": "HotNews quotes the prosecutor’s probable cause, date, location and affected levels."
         }
       ]
     },
@@ -693,20 +651,6 @@
       ]
     },
     {
-      "key": "local:local-news:683506:bucharest-buletin:7e1efd0f16a3c2c623ab0a48",
-      "url": "https://buletin.de/bucuresti/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-de-mai-multe-zile-alianta-pacientilor-cronici-pacientii-sunt-disperati-cer-acasa-hotnews/",
-      "evidenceSha256": "0b4f87232b4338c3f151f327d5e39b847dd44fbd638d1af1bc86e7ba062f076c",
-      "revision": "fr-986bbf8acf49dcf6c36e8be2",
-      "title": "À Bucarest, une panne de chauffage perturbe les soins dans trois hôpitaux",
-      "summary": "Selon une association de patients, des interventions ont été reportées sur le site de Fundeni. La panne touche l’institut clinique ainsi que les établissements spécialisés en cardiologie et en cancérologie.",
-      "evidence": [
-        {
-          "url": "https://buletin.de/bucuresti/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-de-mai-multe-zile-alianta-pacientilor-cronici-pacientii-sunt-disperati-cer-acasa-hotnews/",
-          "note": "The report identifies the three Fundeni institutions and attributes postponed procedures to the patient association."
-        }
-      ]
-    },
-    {
       "key": "local:local-news:683506:bucharest-buletin:d44c84df6ff863dec3a76656",
       "url": "https://buletin.de/bucuresti/doua-accidente-intre-masini-si-tramvaie-duminica-in-bucuresti-unul-dintre-incidente-a-blocat-mai-multe-linii-stb/",
       "evidenceSha256": "9066885ebe37e3c3f6788211ff1ab359adce93c363ab399755dc18af75762195",
@@ -749,6 +693,42 @@
         {
           "url": "https://clubferoviar.ro/trenul-bucuresti-satu-mare-locomotiva-defecta/",
           "note": "Original reporting cited by Buletin, with train number, journey timeline and the two defects."
+        }
+      ]
+    },
+    {
+      "key": "story:0028de68c575a438a5d3f65790a323d00f924eb1794df6691b93bc560e222dc9",
+      "url": "https://spotmedia.ro/stiri/social/operatii-amanate-si-pacienti-care-cer-externarea-din-cauza-frigului-la-fundeni-se-cere-interventia-presedintelui-si-a-premierului",
+      "evidenceSha256": "77a5ea52e522b9051dcdff53a9f003be5f633898a5e615379c4f6657db11d2ea",
+      "revision": "fr-fd3a73b39ac89321532b4e2d",
+      "title": "Une association de patients demande le rétablissement du chauffage dans trois hôpitaux de Bucarest",
+      "summary": "Dans une lettre aux autorités, l’association fait état d’opérations reportées et de patients qui ont demandé à quitter l’hôpital à cause du froid. Deux directeurs ont reconnu que leurs établissements étaient mal chauffés tout en affirmant que les soins s’y poursuivaient normalement.",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-de-mai-multe-zile-alianta-pacientilor-cronici-pacientii-sunt-disperati-cer-acasa-hotnews/",
+          "note": "Buletin de București cites HotNews on the association's letter and the accounts of two hospital managers. The managers acknowledged insufficient heating and said medical activity continued."
+        },
+        {
+          "url": "https://spotmedia.ro/stiri/social/operatii-amanate-si-pacienti-care-cer-externarea-din-cauza-frigului-la-fundeni-se-cere-interventia-presedintelui-si-a-premierului",
+          "note": "SpotMedia names the three Fundeni institutions and the addressees of the association's letter. It attributes reports of postponed surgery and requests for discharge to the association."
+        }
+      ]
+    },
+    {
+      "key": "story:554fbde188a987cdec187f473e622c3abfa7211ded156996e096a389144d4e1a",
+      "url": "https://www.digi24.ro/stiri/parchetul-a-anuntat-cauza-probabila-a-izbucnirii-incendiului-de-la-hotelul-alpin-din-poiana-brasov-4069141",
+      "evidenceSha256": "ad079fb0d92a55f7f41d113808c8dad317350502288d05d9404bbbf6432d3fec",
+      "revision": "fr-268e11359119a3461b338859",
+      "title": "Pour les enquêteurs, un câble électrique serait à l’origine de l’incendie de l’hôtel Alpin en Roumanie",
+      "summary": "Le parquet indique que le feu du 22 novembre serait parti d’un câble électrique situé dans la partie haute du bâtiment. Les flammes se sont ensuite propagées aux trois derniers étages de l’hôtel.",
+      "evidence": [
+        {
+          "url": "https://www.digi24.ro/stiri/parchetul-a-anuntat-cauza-probabila-a-izbucnirii-incendiului-de-la-hotelul-alpin-din-poiana-brasov-4069141",
+          "note": "Digi24 attributes the preliminary electrical origin to the Brașov prosecutor, via News.ro. The quoted statement dates the fire to November 22 and identifies the upper levels it reached."
+        },
+        {
+          "url": "https://hotnews.ro/cauza-incendiului-de-la-hotelul-alpin-din-poiana-brasov-primele-concluzii-ale-anchetatorilor-2424686",
+          "note": "HotNews also reports the prosecutor's findings via News.ro: the investigators consider a damaged or poorly insulated cable in the upper part of the hotel the probable source of ignition."
         }
       ]
     },
