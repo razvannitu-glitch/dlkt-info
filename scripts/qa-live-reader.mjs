@@ -250,7 +250,7 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
 }
 
 /** Observe only requests the normal homepage makes; never request a publisher or add a browse API fetch. */
-function observeBrowseTraffic(ws,call,contract,validCity){
+function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPage=false){
  let batch=0,overBudget=false;const entries=[],byId=new Map(),pending=new Set(),cities=new Map();
  const listener=event=>{
   let payload;try{payload=JSON.parse(String(event.data));}catch{return;}
@@ -301,6 +301,7 @@ function observeBrowseTraffic(ws,call,contract,validCity){
     const original=JSON.stringify(page);
     assert.ok(contract.validNewsPage(page,Date.now(),city),'LIVE_BROWSE_PAGE_INVALID');
     assert.equal(page.selection??'browse','browse','LIVE_BROWSE_WRONG_SELECTION');
+    if(captureReadingPage)entry.readingPage=page;
     const items=page.items.map(item=>{
      const identity=contract.newsSelectionIdentity(item,item.story?.key??item.key);assert.ok(identity,'LIVE_BROWSE_IDENTITY_MISSING');
      return {key:item.key,id:item.card.id,apiStory:identity.story,
@@ -753,6 +754,10 @@ export async function installReadOnlyTranslationBoundary(ws,cdp,origin=ORIGIN){
 
 async function main(){
   assert.equal(typeof WebSocket,'function','Node 22 WebSocket required');
+  const args=process.argv.slice(2);
+  if(args.length&&args[0]!=='--reading-languages')throw Error('LIVE_READER_ARGUMENT');
+  const semantic=args.length?await import('./qa-reading-language.mjs'):null;
+  const locales=semantic?.readingLocales(args.slice(1));
   const bin=process.env.DLKT_CHROME_BIN??'/usr/bin/google-chrome';
   if(!existsSync(bin))throw Error('LIVE_BROWSER_CHROME_MISSING');
   const profile=mkdtempSync(join(process.env.RUNNER_TEMP??tmpdir(),'dlkt-live-browser-'));
@@ -766,9 +771,9 @@ async function main(){
     const receipt=await releaseResponse.json();
     assert.ok(receipt.product==='dlkt-info'&&/^[a-f0-9]{64}$/u.test(receipt.manifestSha256),'LIVE_RELEASE_RECEIPT_INVALID');
     const legacy=PRE_DISCOVERY_MANIFESTS.has(receipt.manifestSha256);
-    const finiteEdition=await inspectPublicFiniteEdition();
-    const countryContext=await inspectPublicCountryContext();
-    writeFileSync(join(destination,'finite-edition.json'),JSON.stringify(finiteEdition,null,2)+'\n',{mode:0o600});
+    const finiteEdition=semantic?null:await inspectPublicFiniteEdition();
+    const countryContext=semantic?null:await inspectPublicCountryContext();
+    if(!semantic)writeFileSync(join(destination,'finite-edition.json'),JSON.stringify(finiteEdition,null,2)+'\n',{mode:0o600});
     chrome=spawn(bin,[
       '--headless=new','--no-sandbox','--disable-dev-shm-usage',
       '--disable-background-networking','--disable-sync',
@@ -792,8 +797,22 @@ async function main(){
     translationBoundary=await installReadOnlyTranslationBoundary(ws,cdp);
     const [browseContract,{validCity}]=await Promise.all([import('../source/public/news-page-contracts.js'),import('../source/public/local-contracts.js')]);
     assert.equal(browseContract.NEWS_MAX_RESPONSE_BYTES,1_572_864);
-    traffic=observeBrowseTraffic(ws,cdp,browseContract,validCity);
+    traffic=observeBrowseTraffic(ws,cdp,browseContract,validCity,Boolean(semantic));
     await cdp('Network.enable');await cdp('Page.bringToFront');await cdp('Emulation.setFocusEmulationEnabled',{enabled:true});
+    if(semantic){
+      await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+      const report={version:'reader-language-acceptance-1',origin:ORIGIN,release:receipt.manifestSha256,
+        scope:'Mobile Bucharest first page, all categories and sources, recent period. Provider POSTs are blocked before delivery. Exact source text requires independent field-language confirmation or an exact revision-bound reviewed brief. No publisher prose stored.'};
+      try{Object.assign(report,await semantic.observeReadingJourney({origin:ORIGIN,cdp,traffic,evaluate,pause,locales}));}
+      catch(error){report.pass=false;report.status='READING_NOT_MEASURED';report.error=String(error.message).slice(0,180);}
+      const boundary=await translationBoundary.flush();
+      Object.assign(report,boundary);
+      if(boundary.mutatingFirstPartyRequests||boundary.translationBlockingErrors||traffic.exceeded()){report.pass=false;report.status='READING_BOUNDARY_FAILED';}
+      writeFileSync(join(destination,'reading-language.json'),JSON.stringify(report,null,2)+'\n',{mode:0o600});
+      console.log('DLKT_READING_LANGUAGE_ACCEPTANCE '+JSON.stringify(report));
+      if(!report.pass)process.exitCode=1;
+      return;
+    }
     for(const view of VIEWPORTS){
       const failures=[];
       await cdp('Emulation.setDeviceMetricsOverride',{
