@@ -1,4 +1,4 @@
-import {mountPushControls} from './reminders-push.js';
+import {hasPhoneBinding, mountPushControls} from './reminders-push.js';
 import {getLocale} from '../i18n/browser.js';
 import {EMPTY_REMINDER_BOOK, parseReminderBook, previewReminder, removeReminderCase, upsertReminderCase, type ReminderBook, type ReminderCase, type ReminderKind, type ReminderRule} from './reminders.js';
 import {reminderEnglish, reminderRomanian, type ReminderCopyKey} from './reminders-copy.js';
@@ -89,7 +89,7 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
     host.classList.add('reminder-panel');
     const head=node('h2','trackHeading'); head.id='reminder-heading';host.setAttribute('aria-labelledby',head.id);
     host.append(head,status,body);
-    if(pushAvailable)host.append(deviceHost);
+    if(pushAvailable || (owner && hasPhoneBinding(owner)))host.append(deviceHost);
   }
   function valid(ticket:number,id:string):boolean{
     return owner===id && version===ticket && !document.hidden && document.hasFocus();
@@ -264,13 +264,13 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
   return {clear,refreshLanguage,show(id,timezone,enablePush=false){
     if(owner===id&&zone===timezone&&pushAvailable===enablePush)return;
     clear();owner=id;zone=timezone;pushAvailable=enablePush;header();
-    if(enablePush){
+    if(enablePush || hasPhoneBinding(id)){
       push=mountPushControls(deviceHost,id,requireOwner,activeOnDevice=>{
         if(owner!==id)return;
         deviceActive=activeOnDevice;
         if(current && overviewVisible)render();
         else body.querySelector('#reminder-case-form')?.dispatchEvent(new CustomEvent('dlkt-device-state',{detail:activeOnDevice}));
-      });
+      },enablePush);
     }
     void synchronize();
   }};

@@ -8,8 +8,8 @@ export async function availableDevicePush(call:PushCall):Promise<boolean> {
   try {return typeof await call('status',{})==='boolean';} catch { return false; }
 }
 export async function devicePush(req:IncomingMessage,res:ServerResponse,config:PushConfig|null,call:PushCall|null):Promise<void> {
-  function reply(available:boolean,enabled:boolean):void {
-    respond(res,200,{version:PUSH_VERSION,available,publicKey:available&&config?config.transport.publicKey:null,enabled});
+  function reply(available:boolean,enabled:boolean,ended=false):void {
+    respond(res,200,{version:PUSH_VERSION,available,publicKey:available&&config?config.transport.publicKey:null,enabled,...(ended?{ended:true}:{})});
   }
   if (!config || !call) {
     if(req.method==='GET')reply(false,false);
@@ -20,6 +20,7 @@ export async function devicePush(req:IncomingMessage,res:ServerResponse,config:P
     const id=req.headers['x-dlkt-push-device'];
     if (id!==undefined&&!isUuid(id)) {respond(res,400,{error:'PUSH_DEVICE_INVALID'});return;}
     const enabled=await call('status',id?{id}:{});
+    if(enabled==='ended'){reply(false,false,true);return;}
     if(typeof enabled!=='boolean')throw Error('PUSH_STORE_UNAVAILABLE');
     reply(true,enabled);
     return;

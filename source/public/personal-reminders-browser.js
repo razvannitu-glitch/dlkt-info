@@ -1,4 +1,4 @@
-import { mountPushControls } from './personal-reminders-push.js';
+import { hasPhoneBinding, mountPushControls } from './personal-reminders-push.js';
 import { getLocale } from './i18n-browser.js';
 import { EMPTY_REMINDER_BOOK, parseReminderBook, previewReminder, removeReminderCase, upsertReminderCase } from './personal-reminders.js';
 import { reminderEnglish, reminderRomanian } from './personal-reminders-copy.js';
@@ -135,7 +135,7 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
         head.id = 'reminder-heading';
         host.setAttribute('aria-labelledby', head.id);
         host.append(head, status, body);
-        if (pushAvailable)
+        if (pushAvailable || (owner && hasPhoneBinding(owner)))
             host.append(deviceHost);
     }
     function valid(ticket, id) {
@@ -405,7 +405,7 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
             zone = timezone;
             pushAvailable = enablePush;
             header();
-            if (enablePush) {
+            if (enablePush || hasPhoneBinding(id)) {
                 push = mountPushControls(deviceHost, id, requireOwner, activeOnDevice => {
                     if (owner !== id)
                         return;
@@ -414,7 +414,7 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
                         render();
                     else
                         body.querySelector('#reminder-case-form')?.dispatchEvent(new CustomEvent('dlkt-device-state', { detail: activeOnDevice }));
-                });
+                }, enablePush);
             }
             void synchronize();
         } };

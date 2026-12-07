@@ -1,6 +1,6 @@
 import { DEVICE_BINDING_KEY as STORAGE } from './personal-device-session.js';
 import { getLocale } from './i18n-browser.js';
-import { devicePushCopy } from './personal-reminders-push-copy.js';
+import { devicePilotCopy, devicePushCopy } from './personal-reminders-push-copy.js';
 const VERSION = 'wallet-push-v1';
 const SCOPE = '/wallet';
 const WORKER = '/dlkt-notification-worker.js';
@@ -11,11 +11,15 @@ function binding() {
         if (data && typeof data === 'object' && 'owner' in data && typeof data.owner === 'string' &&
             'deviceId' in data && typeof data.deviceId === 'string' && ID.test(data.deviceId) &&
             'endpointHash' in data && typeof data.endpointHash === 'string' && /^[a-f0-9]{64}$/u.test(data.endpointHash)) {
-            return { owner: data.owner, deviceId: data.deviceId, endpointHash: data.endpointHash };
+            return { owner: data.owner, deviceId: data.deviceId, endpointHash: data.endpointHash,
+                ...('pendingRemoval' in data && data.pendingRemoval === true ? { pendingRemoval: true } : {}) };
         }
     }
     catch { /* A privacy setting may disable storage. */ }
     return null;
+}
+export function hasPhoneBinding(owner) {
+    return binding()?.owner === owner;
 }
 function forget(saved) {
     if (binding()?.deviceId === saved.deviceId)
@@ -50,6 +54,22 @@ function capabilities() {
         typeof ServiceWorkerRegistration.prototype.showNotification === 'function' ? 'off' : 'unsupported';
 }
 async function request(owner, method, signal, deviceId, payload) {
+    const timeout = new AbortController();
+    const abort = () => timeout.abort();
+    const timer = setTimeout(abort, 8000);
+    if (signal.aborted)
+        abort();
+    else
+        signal.addEventListener('abort', abort, { once: true });
+    try {
+        return await requestStatus(owner, method, timeout.signal, deviceId, payload);
+    }
+    finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+    }
+}
+async function requestStatus(owner, method, signal, deviceId, payload) {
     const headers = { 'X-DLKT-Info-Request': VERSION, 'X-DLKT-Info-Owner': owner, Accept: 'application/json' };
     if (deviceId)
         headers['X-DLKT-Push-Device'] = deviceId;
@@ -68,7 +88,10 @@ async function request(owner, method, signal, deviceId, payload) {
         throw Error('PUSH_PROTOCOL');
     if (typeof data.publicKey === 'string')
         keyBytes(data.publicKey);
-    return { available: data.available, enabled: data.enabled, publicKey: typeof data.publicKey === 'string' ? data.publicKey : null };
+    if ('ended' in data && (typeof data.ended !== 'boolean' || (data.ended && (data.available || data.enabled))))
+        throw Error('PUSH_PROTOCOL');
+    return { available: data.available, enabled: data.enabled, ended: 'ended' in data && data.ended === true,
+        publicKey: typeof data.publicKey === 'string' ? data.publicKey : null };
 }
 async function ownRegistration() {
     if (!('serviceWorker' in navigator))
@@ -105,6 +128,8 @@ async function activate() {
     return registration;
 }
 async function localUnsubscribe(saved) {
+    if (!('serviceWorker' in navigator))
+        throw Error('PUSH_WORKER_UNAVAILABLE');
     const reg = await ownRegistration();
     const sub = await reg?.pushManager.getSubscription();
     if (sub && await fingerprint(sub.endpoint) === saved.endpointHash) {
@@ -115,9 +140,15 @@ async function localUnsubscribe(saved) {
 async function removeDevice(saved, signal) {
     const [local, remote] = await Promise.allSettled([localUnsubscribe(saved),
         request(saved.owner, 'DELETE', signal, saved.deviceId, { deviceId: saved.deviceId })]);
-    if (local.status !== 'fulfilled' || remote.status !== 'fulfilled' || remote.value.enabled)
+    if (local.status !== 'fulfilled')
         throw Error('PUSH_REVOKE');
+    if (remote.status !== 'fulfilled' || remote.value.enabled) {
+        if (binding()?.deviceId === saved.deviceId)
+            localStorage.setItem(STORAGE, JSON.stringify({ ...saved, pendingRemoval: true }));
+        return 'pending';
+    }
     forget(saved);
+    return 'removed';
 }
 // Kept across panel disposal (e.g. an iOS permission prompt blurs the tab).
 // Each session change is checked again server-side before an enrollment is written.
@@ -204,7 +235,9 @@ export async function clearPhonePushOnSignOut(owner) {
         clearTimeout(timer);
     }
 }
-export function mountPushControls(host, owner, requireOwner, onState = () => { }) {
+export function mountPushControls(host, owner, requireOwner, onState = () => { }, advertised = true) {
+    let expiryTimer = null;
+    let timerUsed = false;
     let alive = true, busy = false, generation = 0, view = 'checking', publicKey = null;
     const status = document.createElement('p');
     status.className = 'privacy-note';
@@ -215,13 +248,16 @@ export function mountPushControls(host, owner, requireOwner, onState = () => { }
     button.id = 'reminder-device-push';
     const controller = new AbortController();
     function paint() {
-        const copy = devicePushCopy[getLocale()];
-        const statusIndex = { on: 2, denied: 3, install: 4, unsupported: 5 };
-        status.textContent = view in statusIndex ? copy[statusIndex[view]] : '';
+        const locale = getLocale(), copy = devicePushCopy[locale], pilot = devicePilotCopy[locale];
+        const messages = {
+            checking: '', off: pilot[0], on: pilot[0] + ' ' + copy[2], denied: copy[3],
+            install: copy[4], unsupported: copy[5], retry: '', cleanup: copy[5], pending: pilot[2], ended: pilot[1],
+        };
+        status.textContent = messages[view];
         status.hidden = !status.textContent;
-        button.hidden = !['off', 'on', 'retry'].includes(view);
+        button.hidden = !['off', 'on', 'retry', 'cleanup', 'pending'].includes(view);
         button.disabled = busy;
-        button.textContent = view === 'on' ? copy[1] : view === 'retry' ? copy[6] : copy[0];
+        button.textContent = view === 'on' || view === 'cleanup' ? copy[1] : view === 'retry' || view === 'pending' ? copy[6] : copy[0];
         host.hidden = view === 'checking';
     }
     function show(next) {
@@ -230,12 +266,17 @@ export function mountPushControls(host, owner, requireOwner, onState = () => { }
         view = next;
         onState(view === 'on');
         paint();
+        if (next === 'on' && !timerUsed) {
+            timerUsed = true;
+            // One status readback for a foreground pilot. A subsequent visit checks status afresh.
+            expiryTimer = setTimeout(() => { expiryTimer = null; void refresh(); }, 300_000);
+        }
     }
     async function refresh() {
         const ticket = ++generation;
         try {
             const supported = capabilities();
-            if (supported !== 'off') {
+            if (supported !== 'off' && !hasPhoneBinding(owner)) {
                 show(supported);
                 return;
             }
@@ -246,16 +287,38 @@ export function mountPushControls(host, owner, requireOwner, onState = () => { }
                 return;
             const saved = binding();
             const known = saved?.owner === owner ? saved : null;
+            if (known?.pendingRemoval) {
+                show('pending');
+                return;
+            }
+            if (!advertised && !known) {
+                show('unsupported');
+                return;
+            }
             const remote = await request(owner, 'GET', controller.signal, known?.deviceId);
             if (!alive || ticket !== generation)
                 return;
             publicKey = remote.publicKey;
-            if (!remote.available || !publicKey) {
-                show('unsupported');
+            if (remote.ended) {
+                if (known) {
+                    // Only a definitive, same-owner expiry can clean up automatically; transient outages never do.
+                    await requireOwner(owner, controller.signal);
+                    if (!alive || ticket !== generation)
+                        return;
+                    const outcome = await removeDevice(known, controller.signal);
+                    if (alive && ticket === generation)
+                        show(outcome === 'removed' ? 'ended' : 'pending');
+                }
+                else
+                    show('ended');
+                return;
+            }
+            if (!advertised || !remote.available || !publicKey || supported !== 'off') {
+                show(known ? 'cleanup' : 'unsupported');
                 return;
             }
             if (Notification.permission === 'denied') {
-                show('denied');
+                show(known ? 'cleanup' : 'denied');
                 return;
             }
             const registration = await ownRegistration();
@@ -268,7 +331,7 @@ export function mountPushControls(host, owner, requireOwner, onState = () => { }
         }
         catch {
             if (alive && ticket === generation)
-                show('retry');
+                show(hasPhoneBinding(owner) ? 'cleanup' : 'retry');
         }
     }
     button.addEventListener('click', () => {
@@ -277,7 +340,7 @@ export function mountPushControls(host, owner, requireOwner, onState = () => { }
         busy = true;
         paint();
         let operation;
-        if (view === 'on') {
+        if (view === 'on' || view === 'cleanup' || view === 'pending') {
             const saved = binding();
             operation = saved?.owner === owner ? removeDevice(saved, controller.signal) : Promise.resolve();
         }
@@ -294,7 +357,8 @@ export function mountPushControls(host, owner, requireOwner, onState = () => { }
     paint();
     void refresh();
     return {
-        clear() { alive = false; generation++; controller.abort(); host.replaceChildren(); host.hidden = true; },
+        clear() { alive = false; generation++; if (expiryTimer !== null)
+            clearTimeout(expiryTimer); controller.abort(); host.replaceChildren(); host.hidden = true; },
         refreshLanguage() { if (alive)
             paint(); },
     };
