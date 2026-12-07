@@ -19,6 +19,20 @@
           "note": "FIA document 63, final classification, page 2: the race covered 58 laps; Verstappen won, Piastri finished 1.672 seconds behind, and Antonelli took third for Mercedes."
         }
       ]
+    },
+    {
+      "key": "article:9ad88d32cbc8b741c6ece93c",
+      "url": "https://www.digi24.ro/stiri/actualitate/politica/robert-negoita-despre-majorarea-taxelor-si-impozitelor-fix-cu-noi-nu-s-a-discutat-si-anul-trecut-am-incasat-mai-putin-4069345",
+      "evidenceSha256": "d8dd6988a5a4195ae3570354c0cec3678d6879fc0e38656d48fe0bc756e20d1e",
+      "revision": "pt-23adb00d54db01fba36a67f3",
+      "title": "O presidente do Setor 3 de Bucareste diz que a sua administração não foi consultada sobre o aumento dos impostos locais",
+      "summary": "Robert Negoiță disse à Digi24 que as receitas do setor diminuíram após o aumento do ano passado. Atribuiu a queda aos cortes noutras fontes de financiamento.",
+      "evidence": [
+        {
+          "url": "https://www.digi24.ro/stiri/actualitate/politica/robert-negoita-despre-majorarea-taxelor-si-impozitelor-fix-cu-noi-nu-s-a-discutat-si-anul-trecut-am-incasat-mai-putin-4069345",
+          "note": "In an on-record interview with Digi24, the sector mayor says the administration was not consulted, and attributes lower revenues after the previous increase to other funding cuts."
+        }
+      ]
     }
   ]
 }

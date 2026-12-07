@@ -19,6 +19,20 @@
           "note": "FIA document 63, final classification, page 2: the race covered 58 laps; Verstappen won, Piastri finished 1.672 seconds behind, and Antonelli took third for Mercedes."
         }
       ]
+    },
+    {
+      "key": "article:9ad88d32cbc8b741c6ece93c",
+      "url": "https://www.digi24.ro/stiri/actualitate/politica/robert-negoita-despre-majorarea-taxelor-si-impozitelor-fix-cu-noi-nu-s-a-discutat-si-anul-trecut-am-incasat-mai-putin-4069345",
+      "evidenceSha256": "d8dd6988a5a4195ae3570354c0cec3678d6879fc0e38656d48fe0bc756e20d1e",
+      "revision": "hi-810c5b2f2fc7bf16686abcbd",
+      "title": "बुखारेस्ट के सेक्टर तीन के मेयर का कहना है कि स्थानीय कर बढ़ाने पर उनके प्रशासन से राय नहीं ली गई",
+      "summary": "रॉबर्ट नेगोइता ने डिजी24 से कहा कि पिछले साल कर बढ़ने के बाद भी सेक्टर की आय घट गई थी। उन्होंने इसके लिए वित्तपोषण के अन्य स्रोतों में कटौती को जिम्मेदार ठहराया।",
+      "evidence": [
+        {
+          "url": "https://www.digi24.ro/stiri/actualitate/politica/robert-negoita-despre-majorarea-taxelor-si-impozitelor-fix-cu-noi-nu-s-a-discutat-si-anul-trecut-am-incasat-mai-putin-4069345",
+          "note": "In an on-record interview with Digi24, the sector mayor says the administration was not consulted, and attributes lower revenues after the previous increase to other funding cuts."
+        }
+      ]
     }
   ]
 }

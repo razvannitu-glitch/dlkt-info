@@ -19,6 +19,20 @@
           "note": "FIA document 63, final classification, page 2: the race covered 58 laps; Verstappen won, Piastri finished 1.672 seconds behind, and Antonelli took third for Mercedes."
         }
       ]
+    },
+    {
+      "key": "article:9ad88d32cbc8b741c6ece93c",
+      "url": "https://www.digi24.ro/stiri/actualitate/politica/robert-negoita-despre-majorarea-taxelor-si-impozitelor-fix-cu-noi-nu-s-a-discutat-si-anul-trecut-am-incasat-mai-putin-4069345",
+      "evidenceSha256": "d8dd6988a5a4195ae3570354c0cec3678d6879fc0e38656d48fe0bc756e20d1e",
+      "revision": "ta-a3502282c51c8370e209060a",
+      "title": "உள்ளூர் வரி உயர்வு குறித்து தங்கள் நிர்வாகத்திடம் ஆலோசிக்கவில்லை என புக்கரெஸ்ட் மூன்றாம் பகுதி மேயர் தெரிவித்தார்",
+      "summary": "கடந்த ஆண்டு வரி உயர்த்தப்பட்ட பிறகு பகுதியின் வருவாய் குறைந்ததாக ராபர்ட் நெகோயிட்சா டிஜி24 தொலைக்காட்சியிடம் கூறினார். பிற நிதி ஆதாரங்களில் செய்யப்பட்ட வெட்டுகளே இதற்குக் காரணம் என்று அவர் தெரிவித்தார்.",
+      "evidence": [
+        {
+          "url": "https://www.digi24.ro/stiri/actualitate/politica/robert-negoita-despre-majorarea-taxelor-si-impozitelor-fix-cu-noi-nu-s-a-discutat-si-anul-trecut-am-incasat-mai-putin-4069345",
+          "note": "In an on-record interview with Digi24, the sector mayor says the administration was not consulted, and attributes lower revenues after the previous increase to other funding cuts."
+        }
+      ]
     }
   ]
 }

@@ -19,6 +19,20 @@
           "note": "FIA document 63, final classification, page 2: the race covered 58 laps; Verstappen won, Piastri finished 1.672 seconds behind, and Antonelli took third for Mercedes."
         }
       ]
+    },
+    {
+      "key": "article:9ad88d32cbc8b741c6ece93c",
+      "url": "https://www.digi24.ro/stiri/actualitate/politica/robert-negoita-despre-majorarea-taxelor-si-impozitelor-fix-cu-noi-nu-s-a-discutat-si-anul-trecut-am-incasat-mai-putin-4069345",
+      "evidenceSha256": "d8dd6988a5a4195ae3570354c0cec3678d6879fc0e38656d48fe0bc756e20d1e",
+      "revision": "ko-377b1b6786e023d44e712e99",
+      "title": "부쿠레슈티 제3구 구청장, 지방세 인상 앞두고 구청과 협의 없었다고 밝혀",
+      "summary": "로베르트 네고이처 구청장은 Digi24 인터뷰에서 지난해 세금 인상 이후 구 수입이 오히려 줄었다고 말했다. 그는 다른 재원에서 지원금이 삭감된 것을 이유로 들었다.",
+      "evidence": [
+        {
+          "url": "https://www.digi24.ro/stiri/actualitate/politica/robert-negoita-despre-majorarea-taxelor-si-impozitelor-fix-cu-noi-nu-s-a-discutat-si-anul-trecut-am-incasat-mai-putin-4069345",
+          "note": "In an on-record interview with Digi24, the sector mayor says the administration was not consulted, and attributes lower revenues after the previous increase to other funding cuts."
+        }
+      ]
     }
   ]
 }

@@ -261,6 +261,20 @@
       ]
     },
     {
+      "key": "article:9ad88d32cbc8b741c6ece93c",
+      "url": "https://www.digi24.ro/stiri/actualitate/politica/robert-negoita-despre-majorarea-taxelor-si-impozitelor-fix-cu-noi-nu-s-a-discutat-si-anul-trecut-am-incasat-mai-putin-4069345",
+      "evidenceSha256": "d8dd6988a5a4195ae3570354c0cec3678d6879fc0e38656d48fe0bc756e20d1e",
+      "revision": "fr-d77fafd37dd34c4d9b1a2d6e",
+      "title": "À Bucarest, le maire du secteur 3 dit que sa municipalité n’a pas été consultée sur la hausse des taxes locales",
+      "summary": "Robert Negoiță a déclaré à Digi24 que les recettes du secteur avaient baissé après la hausse de l’an dernier. Il attribue cette baisse à la réduction d’autres financements.",
+      "evidence": [
+        {
+          "url": "https://www.digi24.ro/stiri/actualitate/politica/robert-negoita-despre-majorarea-taxelor-si-impozitelor-fix-cu-noi-nu-s-a-discutat-si-anul-trecut-am-incasat-mai-putin-4069345",
+          "note": "In an on-record interview with Digi24, the sector mayor says the administration was not consulted, and attributes lower revenues after the previous increase to other funding cuts."
+        }
+      ]
+    },
+    {
       "key": "article:9d273857381fd3f3f2f26d29",
       "url": "https://hotnews.ro/dosarul-care-il-vizeaza-pe-procurorul-care-a-intrat-cu-pistolul-intr-un-local-clasat-expertiza-medico-legala-arata-ca-magistratul-avea-discernamantul-abolit-2424823",
       "evidenceSha256": "6aa37818f898aa57757136d0c6f82820ce6781b063f9f754992b45aea6fdc474",
