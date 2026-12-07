@@ -2,6 +2,7 @@ import {getLocale, setupLanguage} from '../i18n/browser.js';
 import {initializeCountryLanguage} from '../i18n/country-hint.js';
 import {walletCopy, walletNode, applyWalletPresentation, presentWalletProfileLabels} from './presentation.js';
 import {parseWalletProfile, parseWalletSnapshot, type WalletProfile, type WalletSnapshot, walletSnapshot} from './contracts.js';
+import type {createReminderPanel} from '../personal/reminders-browser.js';
 import {createPersonalProfileFields} from '../personal/profile-fields.js';
 import {createPersonalReader} from '../personal/browser.js';
 import {parsePersonalSession} from '../personal/session.js';
@@ -25,6 +26,32 @@ const connections = createConnectionsWallet(() => {
 const personalReader = createPersonalReader(() => {
   invalidate('Your saved profile or session changed. Reload your Wallet before reading personal cards.');
 });
+let reminders: ReturnType<typeof createReminderPanel> | null = null;
+async function showReminders(id: string, zone: string): Promise<void> {
+  const ticket = generation;
+  const host = el('wallet-reminders');
+  const current = (): boolean => ownerId === id && generation === ticket && foreground();
+  try {
+    if (!reminders) {
+      const module = await import('../personal/reminders-browser.js');
+      if (!current()) return;
+      reminders = module.createReminderPanel(host, requireOwner, () => {
+        invalidate('Your session ended. Sign in again to check your private profile.');
+        void refresh();
+      });
+    }
+    if (current()) reminders.show(id, zone);
+  } catch {
+    if (!current()) return;
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'secondary';
+    walletCopy(retry, 'Reload Wallet');
+    retry.addEventListener('click', () => void refresh());
+    host.replaceChildren(retry);
+    host.hidden = false;
+  }
+}
 const personalFields = createPersonalProfileFields('wallet');
 const status = el('wallet-status');
 const account = el('wallet-account');
@@ -96,6 +123,8 @@ function closeConfirmation(): void {
 /** Clear private fields before checking a session, leaving the page, or starting a mutation. */
 function clearPrivate(): void {
   snapshot = null; ownerId = null;
+  reminders?.clear();
+  el('wallet-reminders').hidden = true;
   personalReader.clear(); personalFields.clear();
   panel.hidden = true;
   document.getElementById('wallet-preferences-link')?.setAttribute('href', '#wallet-account');
@@ -139,7 +168,7 @@ function foreground(): boolean {
   return !document.hidden && focused && document.hasFocus();
 }
 
-async function request(path: string, marker: string, method: 'GET' | 'PUT' | 'DELETE', signal: AbortSignal, body?: unknown, expectedOwner?: string): Promise<unknown> {
+async function request(path: string, marker: string, method: 'GET' | 'PUT' | 'DELETE', signal: AbortSignal, body?: unknown, expectedOwner?: string): Promise<{body: unknown; reminderPreview: boolean}> {
   const timeout = new AbortController();
   const abort = (): void => timeout.abort();
   signal.addEventListener('abort', abort, {once: true});
@@ -158,7 +187,7 @@ async function request(path: string, marker: string, method: 'GET' | 'PUT' | 'DE
     if (!response.ok) throw new WalletRequestError(response.status);
     const value: unknown = await response.json();
     if (signal.aborted || timeout.signal.aborted) throw new Error('WALLET_REQUEST_ABORTED');
-    return value;
+    return {body: value, reminderPreview: path === '/api/wallet' && response.headers.get('X-DLKT-Reminder-Preview') === '1'};
   } finally {
     window.clearTimeout(timer);
     signal.removeEventListener('abort', abort);
@@ -173,11 +202,11 @@ function defaults(): WalletProfile {
 }
 
 async function requireOwner(id: string, signal: AbortSignal): Promise<void> {
-  const session = parsePersonalSession(await request('/api/account-session', 'identity-v1', 'GET', signal));
+  const session = parsePersonalSession((await request('/api/account-session', 'identity-v1', 'GET', signal)).body);
   if (session.status !== 'signed-in' || session.userId !== id) throw new Error('WALLET_SESSION_CHANGED');
 }
 
-function render(value: WalletSnapshot, message?: string, verifiedOwner?: string): void {
+function render(value: WalletSnapshot, message?: string, verifiedOwner?: string, reminderPreview = false): void {
   if (value.account === 'signed-in' && !verifiedOwner) throw new Error('WALLET_OWNER_NOT_VERIFIED');
   snapshot = value; ownerId = value.account === 'signed-in' ? verifiedOwner ?? null : null;
   connections.setAccount(value.account);
@@ -194,6 +223,7 @@ function render(value: WalletSnapshot, message?: string, verifiedOwner?: string)
     return;
   }
   const profile = value.profile?.value ?? defaults();
+  if (ownerId !== null && reminderPreview) void showReminders(ownerId, profile.timezone);
   personalFields.render(profile);
   presentWalletProfileLabels();
   displayName.value = profile.displayName ?? '';
@@ -233,7 +263,7 @@ function failure(error: unknown, operation: 'load' | 'save' | 'delete' | 'sign-o
 }
 
 async function perform(kind: 'load' | 'save' | 'delete' | 'sign-out', message: string,
-  work: (signal: AbortSignal) => Promise<{value: WalletSnapshot; message?: string; ownerId?: string}>): Promise<void> {
+  work: (signal: AbortSignal) => Promise<{value: WalletSnapshot; message?: string; ownerId?: string; reminderPreview?: boolean}>): Promise<void> {
   const operation = begin(message);
   try {
     const result = await work(operation.controller.signal);
@@ -244,7 +274,7 @@ async function perform(kind: 'load' | 'save' | 'delete' | 'sign-out', message: s
       if (!result.ownerId) throw new Error('WALLET_OWNER_NOT_VERIFIED');
       await requireOwner(result.ownerId, operation.controller.signal);
     }
-    if (isCurrent(operation)) render(result.value, result.message, result.ownerId);
+    if (isCurrent(operation)) render(result.value, result.message, result.ownerId, result.reminderPreview);
   } catch (error) {
     if (isCurrent(operation)) failure(error, kind);
   } finally {
@@ -261,12 +291,13 @@ async function perform(kind: 'load' | 'save' | 'delete' | 'sign-out', message: s
 async function refresh(): Promise<void> {
   if (!foreground()) return;
   await perform('load', 'Checking private profile availability…', async signal => {
-    const session = parsePersonalSession(await request('/api/account-session', 'identity-v1', 'GET', signal));
+    const session = parsePersonalSession((await request('/api/account-session', 'identity-v1', 'GET', signal)).body);
     if (session.status !== 'signed-in') return {value: walletSnapshot(session.status)};
-    const value = parseWalletSnapshot(await request('/api/wallet', 'wallet-v1', 'GET', signal, undefined, session.userId));
+    const receipt = await request('/api/wallet', 'wallet-v1', 'GET', signal, undefined, session.userId);
+    const value = parseWalletSnapshot(receipt.body);
     if (value.account !== 'signed-in') return {value};
     await requireOwner(session.userId, signal);
-    return {value, ownerId: session.userId};
+    return {value, ownerId: session.userId, reminderPreview: receipt.reminderPreview};
   });
 }
 
@@ -291,11 +322,12 @@ form.addEventListener('submit', event => {
   }
   const expectedRevision = snapshot.profile?.revision ?? null;
   void perform('save', 'Saving your private profile…', async signal => {
-    const value = parseWalletSnapshot(await request('/api/wallet', 'wallet-v1', 'PUT', signal, {expectedRevision, value: profile}, expectedOwner));
+    const receipt = await request('/api/wallet', 'wallet-v1', 'PUT', signal, {expectedRevision, value: profile}, expectedOwner);
+    const value = parseWalletSnapshot(receipt.body);
     if (value.account !== 'signed-in' || value.profile === null
       || JSON.stringify(value.profile.value) !== JSON.stringify(profile)) throw new Error('WALLET_WRITE_NOT_CONFIRMED');
     await requireOwner(expectedOwner, signal);
-    return {value, ownerId: expectedOwner, message: 'Your private profile is saved. Your personal selection uses these confirmed preferences. Automatic delivery is not active.'};
+    return {value, ownerId: expectedOwner, reminderPreview: receipt.reminderPreview, message: 'Your private profile is saved. Your personal selection uses these confirmed preferences. Automatic delivery is not active.'};
   });
 });
 
@@ -317,10 +349,11 @@ deleteConfirm.addEventListener('click', () => {
   if (busy || !expectedRevision || snapshot?.profile?.revision !== expectedRevision || ownerId === null) return;
   const expectedOwner = ownerId;
   void perform('delete', 'Deleting your Wallet preferences…', async signal => {
-    const value = parseWalletSnapshot(await request('/api/wallet', 'wallet-v1', 'DELETE', signal, {expectedRevision}, expectedOwner));
+    const receipt = await request('/api/wallet', 'wallet-v1', 'DELETE', signal, {expectedRevision}, expectedOwner);
+    const value = parseWalletSnapshot(receipt.body);
     if (value.account !== 'signed-in' || value.profile !== null) throw new Error('WALLET_DELETE_NOT_CONFIRMED');
     await requireOwner(expectedOwner, signal);
-    return {value, ownerId: expectedOwner, message: 'Your Wallet preferences were deleted. Your sign-in account and browser briefing are unchanged.'};
+    return {value, ownerId: expectedOwner, reminderPreview: receipt.reminderPreview, message: 'Your Wallet preferences were deleted. Your sign-in account and browser briefing are unchanged.'};
   });
 });
 
@@ -337,7 +370,7 @@ try {
 signOut.addEventListener('click', () => {
   if (busy || snapshot?.account !== 'signed-in') return;
   void perform('sign-out', 'Signing out and clearing private details…', async signal => {
-    const result = await request('/api/account-session', 'identity-v1', 'DELETE', signal);
+    const {body: result} = await request('/api/account-session', 'identity-v1', 'DELETE', signal);
     if (typeof result !== 'object' || result === null || Array.isArray(result)
       || !('version' in result) || result.version !== 'dlkt-info-identity-1'
       || !('configured' in result) || result.configured !== true
@@ -345,7 +378,7 @@ signOut.addEventListener('click', () => {
       || !('authenticated' in result) || result.authenticated !== false
       || !('user' in result) || result.user !== null
       || !('blocker' in result) || result.blocker !== null) throw new Error('WALLET_SIGNOUT_NOT_CONFIRMED');
-    const value = parseWalletSnapshot(await request('/api/wallet', 'wallet-v1', 'GET', signal));
+    const value = parseWalletSnapshot((await request('/api/wallet', 'wallet-v1', 'GET', signal)).body);
     if (value.account !== 'signed-out') throw new Error('WALLET_SIGNOUT_NOT_CONFIRMED');
     try { sessionChannel?.postMessage('signed-out'); } catch { /* The signed-out readback is already verified. */ }
     return {value, message: 'You are signed out. Your private details have been cleared from this page.'};
@@ -361,6 +394,9 @@ window.addEventListener('pagehide', () => invalidate('Private details are hidden
 window.addEventListener('pageshow', event => { if (event.persisted) void refresh(); });
 window.addEventListener('blur', () => { focused = false; invalidate('Private details are hidden. Return to reload your Wallet.'); });
 window.addEventListener('focus', () => { focused = true; if (!active) void refresh(); });
-document.addEventListener('dlkt:language-changed', () => applyWalletPresentation());
+document.addEventListener('dlkt:language-changed', () => {
+  applyWalletPresentation();
+  reminders?.refreshLanguage();
+});
 applyWalletPresentation();
 void refresh();

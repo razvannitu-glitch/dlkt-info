@@ -300,6 +300,37 @@ test('Email editing while code request is pending cancels it and ignores its lat
   await requestChallenge(ui, 'second@example.test'); assert.equal(ui.get('account-code').hidden, false);
 });
 
+test('Signed-out readers can discover account creation in English and Romanian', async () => {
+  for (const [locale, expected] of [['en', /Create an account or sign in/u], ['ro', /Creeaza un cont sau conecteaza-te/u]]) {
+    const ui = harness('', {locale});
+    await ui.answer(0, OUT);
+    assert.equal(ui.get('account-login').hidden, false);
+    assert.match(ui.get('account-message').textContent, expected);
+  }
+});
+
+test('A rejected code request permits an explicit retry without authorizing a code or resending automatically', async () => {
+  for (const [status, feedback] of [[400, /could not confirm/u], [429, /Wait before trying again/u], [502, /could not confirm/u]]) {
+    const ui = harness();
+    await ui.answer(0, OUT);
+    ui.input('Reader@Example.test');
+    ui.get('account-login').dispatch('submit');
+    await tick();
+    await ui.answer(1, {}, status);
+    assert.match(ui.get('account-message').textContent, feedback);
+    assert.equal(ui.get('account-login').hidden, false);
+    assert.equal(ui.get('account-email').value, 'reader@example.test');
+    assert.equal(ui.get('account-code').hidden, true);
+    verify(ui);
+    assert.equal(ui.requests.length, 2);
+    ui.get('account-login').dispatch('submit');
+    await tick();
+    assert.equal(JSON.parse(ui.requests[2].init.body).email, 'reader@example.test');
+    await ui.answer(2, challenge(), 202);
+    assert.equal(ui.get('account-code').hidden, false);
+  }
+});
+
 test('Wrong OTP and rate limits retain the acknowledged challenge for retry while clearing entered code', async () => {
   const ui = harness(); await ui.answer(0, OUT); await requestChallenge(ui); verify(ui);
   await ui.answer(2, {error: 'IDENTITY_VERIFICATION_FAILED'}, 400);

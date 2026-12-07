@@ -2,6 +2,7 @@ import {before, beforeEach, after, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
+import {EMPTY_REMINDER_BOOK} from '../../.build/src/personal/reminders.js';
 
 let db;
 const A = '11111111-1111-4111-8111-111111111111';
@@ -44,6 +45,26 @@ beforeEach(async () => {
 });
 
 after(async () => {if (db) await db.close();});
+
+test('private reminder keys coexist with both owners profiles and respect RLS and compare-and-swap deletion', async () => {
+  const key = 'wallet-reminders-v1';
+  const state = {version: key, revision: REV, updatedAt: base.updatedAt, value: EMPTY_REMINDER_BOOK};
+  const insert = "insert into public.dlkt_info_user_memory(owner_id,memory_key,memory_type,state) values ($1,$2,'preference',$3::jsonb)";
+  const remove = "delete from public.dlkt_info_user_memory where owner_id=$1 and memory_key=$2 and state->>'revision'=$3 returning owner_id";
+  for (const id of [A, B]) await user(id, () => db.query(insert, [id, key, JSON.stringify(state)]));
+  await user(A, async () => {
+    assert.deepEqual((await db.query('select owner_id from public.dlkt_info_user_memory where memory_key=$1', [key])).rows, [{owner_id: A}]);
+    assert.deepEqual((await db.query(remove, [B, key, REV])).rows, []);
+    assert.deepEqual((await db.query(remove, [A, key, NEXT])).rows, []);
+    assert.deepEqual((await db.query(remove, [A, key, REV])).rows, [{owner_id: A}]);
+    const profile = await db.query('select state from public.dlkt_info_user_memory where memory_key=$1', ['wallet-profile-v1']);
+    assert.deepEqual(profile.rows, [{state: ownedState(A)}]);
+  });
+  await user(B, async () => {
+    const own = await db.query('select state from public.dlkt_info_user_memory where memory_key=$1', [key]);
+    assert.deepEqual(own.rows, [{state}]);
+  });
+});
 
 test('wallet profiles remain owner-private under the actual SQL RLS policies', async () => {
   for (const id of [A, B]) {

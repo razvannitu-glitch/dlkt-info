@@ -4,10 +4,47 @@ import {accountReadiness} from '../src/account/readiness.js';
 import {isRecord, isUuid} from '../src/data/guards.js';
 import {resolveIdentitySession} from '../src/identity/session.js';
 import type {ProvisioningProjection} from '../src/provisioning/index.js';
-import {
-  WALLET_PROFILE_MAX_BYTES, isWalletRevision, parseWalletProfile, walletSnapshot,
-} from '../src/wallet/contracts.js';
-import {WalletProfileStore} from '../src/wallet/store.js';
+import {WALLET_PROFILE_MAX_BYTES, isWalletRevision, walletSnapshot} from '../src/wallet/contracts.js';
+import {REMINDER_WALLET_MAX_BYTES, REMINDER_WALLET_VERSION, WalletReminderStore, reminderSnapshot} from '../src/wallet/reminder-store.js';
+import {type WalletPreferenceStore, WalletProfileStore} from '../src/wallet/store.js';
+
+function reminderPreviewEligible(environment: Environment, ownerId: string): boolean {
+  if (environment.DLKT_INFO_REMINDERS_PREVIEW === 'all') return true;
+  const list = environment.DLKT_INFO_REMINDERS_PREVIEW_OWNER_IDS;
+  if (!list || list.length > 4096) return false;
+  const owners = list.split(',');
+  return owners.length <= 50 && owners.every(isUuid) && owners.some(id => id.toLowerCase() === ownerId.toLowerCase());
+}
+
+async function respondWithPreference<Value, State extends {readonly revision: string}>(
+  req: IncomingMessage, res: ServerResponse, store: WalletPreferenceStore<Value, State>,
+  maxBodyBytes: number, snapshot: (state: State | null) => unknown, advertiseReminderPreview = false,
+): Promise<void> {
+  function success(state: State | null): void {
+    const payload = snapshot(state);
+    if (advertiseReminderPreview) res.setHeader('X-DLKT-Reminder-Preview', '1');
+    respond(res, 200, payload);
+  }
+  if (req.method === 'GET') {
+    success(await store.read());
+    return;
+  }
+  const body = await bodyJson(req, maxBodyBytes);
+  if (!isRecord(body)) throw new Error('WALLET_INPUT_INVALID');
+  if (req.method === 'DELETE') {
+    if (Object.keys(body).join(',') !== 'expectedRevision' || !isWalletRevision(body.expectedRevision)) {
+      throw new Error('WALLET_INPUT_INVALID');
+    }
+    await store.remove(body.expectedRevision);
+    success(null);
+    return;
+  }
+  if (Object.keys(body).sort().join(',') !== 'expectedRevision,value'
+    || (body.expectedRevision !== null && !isWalletRevision(body.expectedRevision))) {
+    throw new Error('WALLET_INPUT_INVALID');
+  }
+  success(await store.save(body.value, body.expectedRevision));
+}
 
 export async function handleWallet(
   req: IncomingMessage,
@@ -23,54 +60,46 @@ export async function handleWallet(
     respond(res, 400, {error: 'QUERY_NOT_ALLOWED'});
     return;
   }
-  if (!sameOrigin(req, 'wallet-v1', environment)) {
+  const reminders = req.headers['x-dlkt-info-request'] === REMINDER_WALLET_VERSION;
+  if (!sameOrigin(req, reminders ? REMINDER_WALLET_VERSION : 'wallet-v1', environment)) {
     respond(res, 403, {error: 'ORIGIN_REJECTED'});
     return;
   }
   try {
     const expectedOwner = req.headers['x-dlkt-info-owner'];
-    if (expectedOwner !== undefined && !isUuid(expectedOwner)) throw new Error('WALLET_OWNER_INVALID');
+    if ((reminders || expectedOwner !== undefined) && !isUuid(expectedOwner)) throw new Error('WALLET_OWNER_INVALID');
     const request = deps.fetch ?? fetch;
     const readiness = await accountReadiness(environment, request, deps.provisioning);
     if (!readiness.enabled || readiness.configuration.state !== 'ready') {
-      respond(res, req.method === 'GET' ? 200 : 503,
-        req.method === 'GET' ? walletSnapshot('unavailable') : {error: 'WALLET_UNAVAILABLE'});
+      if (req.method === 'GET' && !reminders) respond(res, 200, walletSnapshot('unavailable'));
+      else respond(res, 503, {error: 'WALLET_UNAVAILABLE'});
       return;
     }
     const session = await resolveIdentitySession(req, res, readiness.configuration, request);
     if (!session) {
-      respond(res, req.method === 'GET' ? 200 : 401,
-        req.method === 'GET' ? walletSnapshot('signed-out') : {error: 'AUTHENTICATION_REQUIRED'});
+      if (req.method === 'GET' && !reminders) respond(res, 200, walletSnapshot('signed-out'));
+      else respond(res, 401, {error: 'AUTHENTICATION_REQUIRED'});
       return;
     }
     // Bind a new client's operation to the account it verified; a silent cookie change must not retarget it.
     if (expectedOwner !== undefined && expectedOwner.toLowerCase() !== session.user.id.toLowerCase()) {
       throw new Error('WALLET_OWNER_CHANGED');
     }
-    const store = new WalletProfileStore(readiness.configuration, session.user.id, session.accessToken, request);
-    if (req.method === 'GET') {
-      respond(res, 200, walletSnapshot('signed-in', await store.read()));
-      return;
-    }
-    const body = await bodyJson(req, WALLET_PROFILE_MAX_BYTES);
-    if (!isRecord(body)) throw new Error('WALLET_INPUT_INVALID');
-    if (req.method === 'DELETE') {
-      if (Object.keys(body).join(',') !== 'expectedRevision' || !isWalletRevision(body.expectedRevision)) {
-        throw new Error('WALLET_INPUT_INVALID');
+    const eligible = reminderPreviewEligible(environment, session.user.id);
+    if (reminders) {
+      if (!eligible) {
+        respond(res, 403, {error: 'WALLET_FORBIDDEN'});
+        return;
       }
-      await store.remove(body.expectedRevision);
-      respond(res, 200, walletSnapshot('signed-in'));
-      return;
+      const store = new WalletReminderStore(readiness.configuration, session.user.id, session.accessToken, request);
+      await respondWithPreference(req, res, store, REMINDER_WALLET_MAX_BYTES, reminderSnapshot);
+    } else {
+      const store = new WalletProfileStore(readiness.configuration, session.user.id, session.accessToken, request);
+      await respondWithPreference(req, res, store, WALLET_PROFILE_MAX_BYTES, state => walletSnapshot('signed-in', state), eligible);
     }
-    if (Object.keys(body).sort().join(',') !== 'expectedRevision,value'
-      || (body.expectedRevision !== null && !isWalletRevision(body.expectedRevision))) {
-      throw new Error('WALLET_INPUT_INVALID');
-    }
-    const profile = await store.save(parseWalletProfile(body.value), body.expectedRevision);
-    respond(res, 200, walletSnapshot('signed-in', profile));
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    const invalidInput = ['WALLET_INPUT_INVALID', 'WALLET_PROFILE_INVALID', 'WALLET_REVISION_INVALID', 'WALLET_OWNER_INVALID', 'BODY_EMPTY'].includes(message);
+    const invalidInput = ['WALLET_INPUT_INVALID', 'WALLET_PROFILE_INVALID', 'WALLET_REMINDERS_INVALID', 'WALLET_REVISION_INVALID', 'WALLET_OWNER_INVALID', 'BODY_EMPTY'].includes(message);
     const status = message === 'WALLET_CONFLICT' || message === 'WALLET_OWNER_CHANGED' ? 409
       : message === 'WALLET_SESSION_INVALID' ? 401
         : message === 'WALLET_FORBIDDEN' ? 403

@@ -18,6 +18,7 @@ const romanian: Readonly<Record<string, string>> = {
   "Your account": "Contul tau",
   "Checking private profile availability…": "Se verifica disponibilitatea profilului privat…",
   "Sign in to DLKT": "Conecteaza-te la DLKT",
+  "Create an account or sign in with email": "Creeaza un cont sau conecteaza-te cu adresa de email",
   "Reload Wallet": "Reincarca Info Wallet",
   "Signing in to DLKT and authorizing an email or social account are separate choices. Your profile does not grant access to messages, comments or other private activity.": "Conectarea la DLKT si autorizarea unui cont de email sau social sunt alegeri separate. Profilul tau nu acorda acces la mesaje, comentarii sau alte activitati private.",
   "Your private profile": "Profilul tau privat",

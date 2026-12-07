@@ -22,9 +22,18 @@ function belongsToAuthenticatedUser(token: unknown, userId: string): token is st
   }
 }
 
-/** Every query retains user-token RLS and the verified owner's private profile namespace. */
-export class WalletProfileStore {
+interface PreferenceFormat<Value, State> {
+  readonly key: string;
+  readonly version: string;
+  readonly maxBytes: number;
+  parseValue(value: unknown): Value;
+  parseState(state: unknown): State;
+}
+
+/** Writes and readbacks are bound to a server-selected key and the verified user's token. */
+export class WalletPreferenceStore<Value, State extends {readonly revision: string}> {
   constructor(
+    private readonly format: PreferenceFormat<Value, State>,
     private readonly config: ReadyPersistenceConfiguration,
     private readonly userId: string,
     private readonly token: string,
@@ -41,7 +50,7 @@ export class WalletProfileStore {
     const url = new URL('/rest/v1/dlkt_info_user_memory', this.config.url);
     url.searchParams.set('select', 'owner_id,memory_key,memory_type,state');
     url.searchParams.set('owner_id', `eq.${this.userId}`);
-    url.searchParams.set('memory_key', `eq.${WALLET_PROFILE_MEMORY_KEY}`);
+    url.searchParams.set('memory_key', `eq.${this.format.key}`);
     url.searchParams.set('memory_type', 'eq.preference');
     if (revision !== undefined) {
       if (!isWalletRevision(revision)) throw new Error('WALLET_REVISION_INVALID');
@@ -50,7 +59,7 @@ export class WalletProfileStore {
     return url.href;
   }
 
-  private async call(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, data?: unknown): Promise<readonly WalletProfileState[]> {
+  private async call(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, data?: unknown): Promise<readonly State[]> {
     const response = await this.request(url, {
       method,
       headers: {
@@ -73,38 +82,38 @@ export class WalletProfileStore {
     }
     let rows: unknown;
     try {
-      rows = await boundedJson(response, WALLET_PROFILE_MAX_BYTES + 1_024);
+      rows = await boundedJson(response, this.format.maxBytes + 1_024);
     } catch {
       throw new Error('WALLET_UPSTREAM_INVALID');
     }
     if (!Array.isArray(rows) || rows.length > 1) throw new Error('WALLET_UPSTREAM_INVALID');
     return rows.map((row: unknown) => {
       if (!isRecord(row) || row.owner_id !== this.userId
-        || row.memory_key !== WALLET_PROFILE_MEMORY_KEY || row.memory_type !== 'preference') {
+        || row.memory_key !== this.format.key || row.memory_type !== 'preference') {
         throw new Error('WALLET_OWNER_MISMATCH');
       }
       if ((method === 'POST' || method === 'PATCH')
-        && (!isRecord(row.state) || row.state.version !== WALLET_PROFILE_VERSION)) {
+        && (!isRecord(row.state) || row.state.version !== this.format.version)) {
         throw new Error('WALLET_WRITE_NOT_CONFIRMED');
       }
       try {
-        return parseWalletProfileState(row.state);
+        return this.format.parseState(row.state);
       } catch {
         throw new Error('WALLET_UPSTREAM_INVALID');
       }
     });
   }
 
-  async read(): Promise<WalletProfileState | null> {
+  async read(): Promise<State | null> {
     const rows = await this.call('GET', this.url());
     return rows[0] ?? null;
   }
 
-  async save(value: WalletProfile, expectedRevision: string | null): Promise<WalletProfileState> {
-    const canonical = parseWalletProfile(value);
+  async save(value: unknown, expectedRevision: string | null): Promise<State> {
+    const canonical = this.format.parseValue(value);
     if (expectedRevision !== null && !isWalletRevision(expectedRevision)) throw new Error('WALLET_REVISION_INVALID');
-    const state: WalletProfileState = parseWalletProfileState({
-      version: WALLET_PROFILE_VERSION,
+    const state = this.format.parseState({
+      version: this.format.version,
       revision: randomUUID(),
       updatedAt: new Date(this.clock()).toISOString(),
       value: canonical,
@@ -112,7 +121,7 @@ export class WalletProfileStore {
     const rows = await this.call(expectedRevision === null ? 'POST' : 'PATCH', this.url(expectedRevision ?? undefined),
       expectedRevision === null ? {
         owner_id: this.userId,
-        memory_key: WALLET_PROFILE_MEMORY_KEY,
+        memory_key: this.format.key,
         memory_type: 'preference',
         state,
       } : {state});
@@ -125,5 +134,12 @@ export class WalletProfileStore {
     const rows = await this.call('DELETE', this.url(expectedRevision));
     if (rows.length !== 1) throw new Error('WALLET_CONFLICT');
     if (rows[0]?.revision !== expectedRevision) throw new Error('WALLET_WRITE_NOT_CONFIRMED');
+  }
+}
+
+export class WalletProfileStore extends WalletPreferenceStore<WalletProfile, WalletProfileState> {
+  constructor(config: ReadyPersistenceConfiguration, userId: string, token: string, request = fetch, clock = Date.now) {
+    super({key: WALLET_PROFILE_MEMORY_KEY, version: WALLET_PROFILE_VERSION, maxBytes: WALLET_PROFILE_MAX_BYTES,
+      parseValue: parseWalletProfile, parseState: parseWalletProfileState}, config, userId, token, request, clock);
   }
 }

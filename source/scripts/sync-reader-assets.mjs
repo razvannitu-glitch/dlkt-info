@@ -117,8 +117,14 @@ for(const name of ['iceo','explore-browser','follow-browser','daily-browser','gl
 }
 
 // Browser-safe personal preferences, identity receipt and ephemeral reader only.
-for(const name of ['contracts','session','profile-fields','browser']){
+for(const name of ['contracts','session','profile-fields','browser','reminders','reminders-browser','reminders-agenda','reminders-form','reminders-copy','reminders-languages']){
  const compiled=readFileSync('.build/src/personal/'+name+'.js','utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'')
+  .replaceAll("'./reminders.js'","'./personal-reminders.js'")
+  .replaceAll("'./reminders-agenda.js'","'./personal-reminders-agenda.js'")
+  .replaceAll("'./reminders-copy.js'","'./personal-reminders-copy.js'")
+  .replaceAll("'./reminders-form.js'","'./personal-reminders-form.js'")
+  .replaceAll("'./reminders-languages.js'","'./personal-reminders-languages.js'")
+  .replaceAll("'../i18n/browser.js'","'./i18n-browser.js'")
   .replaceAll("'./contracts.js'","'./personal-contracts.js'")
   .replaceAll("'./session.js'","'./personal-session.js'")
   .replaceAll("'../data/guards.js'","'./data-guards.js'")
@@ -135,6 +141,7 @@ for(const name of ['wallet-contracts','wallet-browser','account-browser','person
  const compiled=readFileSync('public/'+name+'.js','utf8')
   .replaceAll("'../personal/contracts.js'","'./personal-contracts.js'")
   .replaceAll("'../personal/session.js'","'./personal-session.js'")
+  .replaceAll("'../personal/reminders-browser.js'","'./personal-reminders-browser.js'")
   .replaceAll("'../personal/profile-fields.js'","'./personal-profile-fields.js'")
   .replaceAll("'../personal/browser.js'","'./personal-browser.js'");
  writeFileSync('public/'+name+'.js',compiled);
