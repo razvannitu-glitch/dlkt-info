@@ -151,6 +151,28 @@
       ]
     },
     {
+      "key": "article:cd20490e37872af0f6da0cf6",
+      "url": "https://www.theguardian.com/world/2026/dec/07/israel-extends-detention-of-palestinian-hebrew-university-student",
+      "evidenceSha256": "fce8e058dd6e2dcd3bbd35f7728f02d18a122bc23a4cc1964a33483b30b79e01",
+      "revision": "ro-50123a7789ecd518e942d996",
+      "title": "Ierusalim. Instanța a aprobat șase luni de detenție administrativă pentru studentul palestinian Mahdi Tounsi",
+      "summary": "Avocatul studentului de la Universitatea Ebraică a anunțat că va contesta decizia. În Camera Comunelor de la Londra a fost depusă o moțiune care cere eliberarea lui Tounsi.",
+      "evidence": [
+        {
+          "url": "https://www.theguardian.com/world/2026/dec/07/israel-extends-detention-of-palestinian-hebrew-university-student",
+          "note": "The Guardian relatează decizia instanței din Ierusalim, durata detenției administrative și calitatea de student a lui Mahdi Tounsi."
+        },
+        {
+          "url": "https://www.timesofisrael.com/court-approves-6-month-administrative-detention-for-palestinian-hebrew-u-student/",
+          "note": "Publicația israeliană confirmă durata măsurii și citează intenția avocatului Nasser Odeh de a contesta hotărârea."
+        },
+        {
+          "url": "https://edm.parliament.uk/early-day-motion/67120/detention-of-standing-together-supporter-in-israel",
+          "note": "Textul oficial al moțiunii parlamentare cere eliberarea studentului. Documentul nu este hotărârea instanței israeliene."
+        }
+      ]
+    },
+    {
       "key": "article:d1314624b533e60dc02e551a",
       "url": "https://www.bbc.com/news/articles/cmq5v9qpz638o",
       "evidenceSha256": "9878e9b669fdb65c428853032439aaabd07e0fe85a74a1cd4e66ccf11766cc0c",
