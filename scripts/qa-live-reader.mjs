@@ -6,6 +6,8 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {EDITORIAL_TRANSLATION_ROUTE,editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
 
+import {assertBucharestLanguageJourney,assertReaderLanguageLeg} from './reader-language-evidence.mjs';
+
 const ORIGIN = 'https://www.dlkt.info';
 const HOST = '127.0.0.1';
 const MAX_WAIT_MS = 18_000;
@@ -76,6 +78,7 @@ function browserProbe() {
   const get=id=>document.getElementById(id);
   const visible=n=>Boolean(n)&&!n.hidden&&getComputedStyle(n).display!=='none'
     &&n.getBoundingClientRect().width>0;
+  const copyVisible=n=>visible(n)&&getComputedStyle(n).visibility==='visible'&&n.getBoundingClientRect().height>0;
   const cards=[...document.querySelectorAll('#discovery-cards article')],root=get('discovery-cards');
   const stream=cards.filter(node=>node.hasAttribute('data-news-stream-key')&&!node.hasAttribute('data-knowledge-id'));
   let newsBefore=0;
@@ -83,7 +86,8 @@ function browserProbe() {
   for(const card of cards){
     if(card.hasAttribute('data-knowledge-id')){
       const source=card.querySelector('a.knowledge-source');
-      discoveries.push({id:card.dataset.knowledgeId,afterNews:newsBefore,format:card.dataset.knowledgeFormat,
+      const title=card.querySelector('h3'),summary=card.querySelector('.knowledge-explanation');
+      discoveries.push({kind:'discovery',summary:summary?.textContent,copyVisible:copyVisible(card)&&copyVisible(title)&&copyVisible(summary)&&copyVisible(source),id:card.dataset.knowledgeId,afterNews:newsBefore,format:card.dataset.knowledgeFormat,
         title:card.querySelector('h3')?.textContent,source:source?.href,visible:visible(card)&&visible(source),
         label:card.querySelector('.knowledge-category-tag')?.textContent,part:card.dataset.editionPart});
     }else if(card.hasAttribute('data-news-stream-key'))newsBefore++;
@@ -109,14 +113,18 @@ function browserProbe() {
     innerWidth,
     cards:cards.length,
     sourceLinks:sourceLinks.length,
-    locale:document.documentElement?.lang??null,selection:root?.dataset.newsSelection,filter:get('home-news-category')?.value,
+    locale:document.documentElement?.lang??null,pickerLocale:get('reader-language')?.value,selection:root?.dataset.newsSelection,filter:get('home-news-category')?.value,
     sourceScope:root?.dataset.sourceScope,period:get('home-news-period')?.value,scroll:scrollY,
     more:Boolean(more),restart:Boolean(document.querySelector('[data-news-restart]')),
     discoveries,extraDiscoveries:document.querySelectorAll('#home-local-extras article[data-knowledge-id]').length,
-    stream:stream.map(node=>({key:node.dataset.newsStreamKey,id:node.dataset.cardId??node.dataset.homeLocalId??node.dataset.localId,domStory:node.dataset.storyKey??node.dataset.newsStreamKey,
+    stream:stream.map(node=>{
+      const title=node.querySelector('h3'),context=node.querySelector('.card-context'),summary=context?.querySelector('[data-editorial-original-field="summary"]')??context;
+      const source=node.querySelector('.card-title-link[href]')??node.querySelector('.source-link[href]');
+      return {kind:'news',summary:summary?.textContent,copyVisible:copyVisible(node)&&copyVisible(title)&&copyVisible(context)&&copyVisible(summary)&&copyVisible(source),
+      source:source?.href,key:node.dataset.newsStreamKey,id:node.dataset.cardId??node.dataset.homeLocalId??node.dataset.localId,domStory:node.dataset.storyKey??node.dataset.newsStreamKey,
       category:node.dataset.newsCategory,title:node.querySelector('h3')?.textContent,
       dates:[...node.querySelectorAll('time')].map(time=>time.dateTime),
-      urls:[...new Set([...node.querySelectorAll('a.source-link[href],a.news-story-source-link[href]')].filter(link=>!link.closest('[data-news-updates],.local-card details.evidence')).map(link=>link.href))]})),
+      urls:[...new Set([...node.querySelectorAll('a.source-link[href],a.news-story-source-link[href]')].filter(link=>!link.closest('[data-news-updates],.local-card details.evidence')).map(link=>link.href))]};}),
     editionState:get('discovery-cards')?.dataset.editionState??null,
     busy:get('discovery-cards')?.getAttribute('aria-busy')??null,
     loadingState:get('discovery')?.dataset.loading??null,
@@ -515,7 +523,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    paginationEvidence:recoveries>0?'OBSERVED_DEFAULT_SCROLL_WITH_EXPIRY_RECOVERY':follows>0?'OBSERVED_DEFAULT_SCROLL':doScroll?'NOT_OBSERVED_NO_NEXT_CURSOR':'NOT_REQUESTED_VIEWPORT_SMOKE',
    serverExhausted:exhausted,boundedStop:doScroll&&!exhausted&&follows===2,
    observations,originalPrefixRetained:true,originalLinksRetained:true,
-   editorial:{status:legacy?'PRE_CADENCE_PUBLIC_BUILD':'VERIFIED',eligibleUnseen:legacy?null:eligible.length,
+   editorial:{status:legacy?'PRE_CADENCE_PUBLIC_BUILD':'CADENCE_AND_SOURCE_ONLY',eligibleUnseen:legacy?null:eligible.length,
     positions:prior.discoveries.map(card=>card.afterNews),formats:prior.discoveries.map(card=>card.format)},screenshot,
    anchorScope:'Live checks actual anchor DOM identity, original prefix, native progress and no reset; exact pixel anchoring is checked offline with controlled transport.',
    limitation:exhausted?'Only the eligible delivered corpus was exhausted; this does not establish worldwide completeness.':doScroll?'Stopped after two continuations; unvisited pages and worldwide source coverage are not verified.':'This viewport checks the first default page; continuation is observed separately at390px and1440px.'};
@@ -741,6 +749,62 @@ export async function installReadOnlyTranslationBoundary(ws,cdp,origin=ORIGIN){
   });
 }
 
+// Opt-in focused release proof; ordinary smoke remains read-only and does not
+// assert a complete localized edition. No sample fixture is accepted as public evidence.
+async function inspectBucharestLanguage(call,traffic,manifest,receipt){
+ assert.equal(manifest.commit,receipt.gitCommitSha,'LIVE_LANGUAGE_COMMIT');
+ const observations=[],legs=[];
+ await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true,scale:1});
+ await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+ await call('Page.navigate',{url:ORIGIN+'/'});
+ await waitForEdition(call);
+ assert.equal(await evaluate(call,`(()=>{
+  const button=document.getElementById('home-city');
+  if(!button)return false;
+  button.click();
+  const input=document.getElementById('place-query');
+  if(!input||!document.getElementById('place-dialog')?.open)return false;
+  input.value='Bucuresti';input.dispatchEvent(new Event('input',{bubbles:true}));return true;
+ })()`),true,'LIVE_LANGUAGE_CITY_PICKER');
+ const deadline=Date.now()+MAX_WAIT_MS;
+ let citySelected=false;
+ while(Date.now()<deadline&&!citySelected){
+  citySelected=await evaluate(call,`(()=>{const b=document.querySelector('#place-results [data-city-id="683506"]');if(!b)return false;b.click();return true;})()`);
+  if(!citySelected)await pause(150);
+ }
+ assert.ok(citySelected,'LIVE_LANGUAGE_CITY_NOT_FOUND');
+ for(const locale of ['ro','fr','ro']){
+  const batch=traffic.next();
+  assert.equal(await evaluate(call,`(locale=>{
+   const picker=document.getElementById('reader-language');
+   if(!picker||![...picker.options].some(option=>option.value===locale))return false;
+   picker.value=locale;picker.dispatchEvent(new Event('change',{bubbles:true}));return true;
+  })(${JSON.stringify(locale)})`),true,'LIVE_LANGUAGE_PICKER');
+  const stop=Date.now()+MAX_WAIT_MS;
+  let lastReason='LIVE_LANGUAGE_READER_NOT_READY',matched=false;
+  while(Date.now()<stop){
+   await traffic.settle();
+   const state=await evaluate(call,PROBE);
+   // The first leg can already be Romanian after choosing Bucharest. Subsequent
+   // legs must observe responses following the manual picker interaction.
+   const entries=traffic.entries(batch);
+   const entry=(locale==='ro'&&legs.length===0?[...traffic.entries(batch-1),...entries]:entries)
+    .filter(item=>!item.canceled&&item.page?.context.cityId==='683506'&&item.page.context.language===locale).at(-1);
+   if(entry&&state.busy==='false'&&state.ready==='complete'){
+    const page=entry.page;
+    try{
+     observations.push(assertReaderLanguageLeg(state,page,manifest,locale));
+     legs.push({state,page});matched=true;break;
+    }catch(error){lastReason=String(error?.message??'LIVE_LANGUAGE_FAILED').split('\n')[0];}
+   }
+   await pause(250);
+  }
+  if(!matched)return {status:'LIVE_LANGUAGE_BLOCKED',failedLocale:locale,reason:lastReason,observations};
+ }
+ assertBucharestLanguageJourney(legs,manifest,receipt);
+ return {status:'LIVE_LANGUAGE_BUCHAREST_PASS',viewport:390,commit:receipt.gitCommitSha,epoch:manifest.epoch,revision:manifest.revision,observations};
+}
+
 async function main(){
   assert.equal(typeof WebSocket,'function','Node 22 WebSocket required');
   const bin=process.env.DLKT_CHROME_BIN??'/usr/bin/google-chrome';
@@ -750,6 +814,9 @@ async function main(){
   mkdirSync(destination,{recursive:true});
   let chrome=null,ws=null,traffic=null,translationBoundary=null;
   const results=[];
+  const languagePath=process.env.DLKT_REVIEWED_READER_LANGUAGE_EVIDENCE;
+  const languageManifest=languagePath?JSON.parse(readFileSync(languagePath,'utf8')):null;
+  let languageAcceptance={status:'NOT_RUN',reason:'No independently reviewed pinned Bucharest edition comparison was supplied.'};
   try{
     const releaseResponse=await fetch(ORIGIN+'/release.json',{redirect:'error',signal:AbortSignal.timeout(10_000)});
     assert.ok(releaseResponse.ok,'LIVE_RELEASE_RECEIPT_MISSING');
@@ -784,7 +851,18 @@ async function main(){
     assert.equal(browseContract.NEWS_MAX_RESPONSE_BYTES,1_572_864);
     traffic=observeBrowseTraffic(ws,cdp,browseContract,validCity);
     await cdp('Network.enable');await cdp('Page.bringToFront');await cdp('Emulation.setFocusEmulationEnabled',{enabled:true});
-    for(const view of VIEWPORTS){
+    if(languageManifest!==null){
+     try{
+      languageAcceptance=await inspectBucharestLanguage(cdp,traffic,languageManifest,receipt);
+      const current=await fetch(ORIGIN+'/release.json',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10_000)});
+      assert.ok(current.ok,'LIVE_LANGUAGE_RELEASE_READBACK');
+      const readback=await current.json();
+      assert.equal(readback.manifestSha256,receipt.manifestSha256,'LIVE_LANGUAGE_RELEASE_CHANGED');
+      assert.equal(readback.gitCommitSha,receipt.gitCommitSha,'LIVE_LANGUAGE_RELEASE_CHANGED');
+     }
+     catch(error){languageAcceptance={status:'LIVE_LANGUAGE_BLOCKED',reason:String(error?.message??error).split('\n')[0].slice(0,200)};}
+    }
+    for(const view of languageManifest===null?VIEWPORTS:[]){
       const failures=[];
       await cdp('Emulation.setDeviceMetricsOverride',{
         width:view.width,height:view.height,deviceScaleFactor:1,mobile:view.mobile,scale:1,
@@ -828,12 +906,16 @@ async function main(){
       });
     }
     const {mutatingFirstPartyRequests,blockedTranslationRequests,translationBlockingErrors}=await translationBoundary.flush();
-    const status=results.every(item=>item.failures.length===0)&&mutatingFirstPartyRequests===0&&translationBlockingErrors===0&&finiteEdition.status==='LIVE_NF_PASS'&&countryContext.status==='LIVE_COUNTRY_CONTEXT_PASS'
-      ?'LIVE_READER_PASS':'LIVE_READER_BLOCKED';
+    const boundaryPass=mutatingFirstPartyRequests===0&&translationBlockingErrors===0;
+    const status=languageManifest!==null
+      ?boundaryPass&&blockedTranslationRequests===0&&languageAcceptance.status==='LIVE_LANGUAGE_BUCHAREST_PASS'
+        ?'LIVE_LANGUAGE_BUCHAREST_PASS':'LIVE_LANGUAGE_BLOCKED'
+      :results.every(item=>item.failures.length===0)&&boundaryPass&&finiteEdition.status==='LIVE_NF_PASS'&&countryContext.status==='LIVE_COUNTRY_CONTEXT_PASS'
+        ?'LIVE_READER_PASS':'LIVE_READER_BLOCKED';
     const report={
       version:'dlkt-info-live-browser-smoke-1',status,origin:ORIGIN,
       anonymous:true,mutatingFirstPartyRequests,blockedTranslationRequests,translationBlockingErrors,defaultReader:{selection:'browse',filter:'all',sourceScope:'all',continuationViewports:[390,1440],maxContinuationActionsPerViewport:2},
-      finiteEditionScope:'legacy-explicit-nf-service-contract',finiteEdition,countryContext,viewports:results,
+      finiteEditionScope:'legacy-explicit-nf-service-contract',finiteEdition,countryContext,viewports:results,languageAcceptance,
       limitations:[
         'Anonymous public homepage only; no OTP, wallet, payments, precise geolocation or third-party article accuracy checked.',
         'Same-origin POST /api/news-translate is intercepted at the request stage and receives a synthetic TRANSLATION_DISABLED response. Blocked attempts are counted separately; this QA does not verify real translation, provider or storage behavior. Other first-party mutations remain a failing gate.',
@@ -845,7 +927,7 @@ async function main(){
     };
     writeFileSync(join(destination,'report.json'),JSON.stringify(report,null,2)+'\n',{mode:0o600});
     console.log('DLKT_LIVE_BROWSER_QA '+JSON.stringify(report));
-    if(status!=='LIVE_READER_PASS')process.exitCode=1;
+    if(!['LIVE_READER_PASS','LIVE_LANGUAGE_BUCHAREST_PASS'].includes(status))process.exitCode=1;
   }finally{
     traffic?.close();
     translationBoundary?.close();
