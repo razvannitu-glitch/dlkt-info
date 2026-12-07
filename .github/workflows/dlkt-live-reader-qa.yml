@@ -21,15 +21,25 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     steps:
-      - name: Checkout exact tested source
+      - name: Checkout the QA observer and main history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
       - name: Set up Node.js 22
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
           package-manager-cache: false
+      - name: Bind the public contracts to the release on the official site
+        shell: bash
+        run: |
+          set -euo pipefail
+          deployed="$(node scripts/qa-live-reader.mjs --official-sha)"
+          git merge-base --is-ancestor "$deployed" refs/remotes/origin/main
+          git restore --source="$deployed" --worktree -- source/public ':(glob)source/RELEASE-*.json'
+          printf 'DLKT_QA_DEPLOYED_SHA=%s\n' "$deployed" >> "$GITHUB_ENV"
       - name: Resolve installed Chrome executable
         shell: bash
         run: |

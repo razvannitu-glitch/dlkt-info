@@ -766,6 +766,25 @@ export async function installReadOnlyTranslationBoundary(ws,cdp,origin=ORIGIN){
   });
 }
 
+export function checkedOfficialRelease(value,expectedSha){
+  assert.ok(value?.format==='dlkt-info-public-build-1'&&value.product==='dlkt-info'
+    &&typeof value.version==='string'&&/^\d+\.\d+\.\d+$/u.test(value.version)
+    &&typeof value.gitCommitSha==='string'&&/^[a-f0-9]{40}$/u.test(value.gitCommitSha)
+    &&typeof value.manifestSha256==='string'&&/^[a-f0-9]{64}$/u.test(value.manifestSha256),'LIVE_RELEASE_RECEIPT_INVALID');
+  if(expectedSha!==undefined)assert.equal(value.gitCommitSha,expectedSha,'LIVE_RELEASE_CHANGED');
+  return value;
+}
+
+async function readOfficialRelease(expectedSha){
+  const response=await fetch(ORIGIN+'/release.json',{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10_000)});
+  assert.ok(response.ok,'LIVE_RELEASE_RECEIPT_MISSING');
+  return checkedOfficialRelease(await response.json(),expectedSha);
+}
+
+export function verifyProducerManifest(release,manifestBytes){
+  assert.equal(createHash('sha256').update(manifestBytes).digest('hex'),release.manifestSha256,'LIVE_PRODUCER_MANIFEST_MISMATCH');
+}
+
 async function main(){
   assert.equal(typeof WebSocket,'function','Node 22 WebSocket required');
   const args=process.argv.slice(2);
@@ -780,10 +799,10 @@ async function main(){
   let chrome=null,ws=null,traffic=null,translationBoundary=null;
   const results=[];
   try{
-    const releaseResponse=await fetch(ORIGIN+'/release.json',{redirect:'error',signal:AbortSignal.timeout(10_000)});
-    assert.ok(releaseResponse.ok,'LIVE_RELEASE_RECEIPT_MISSING');
-    const receipt=await releaseResponse.json();
-    assert.ok(receipt.product==='dlkt-info'&&/^[a-f0-9]{64}$/u.test(receipt.manifestSha256),'LIVE_RELEASE_RECEIPT_INVALID');
+    const receipt=await readOfficialRelease(process.env.DLKT_QA_DEPLOYED_SHA);
+    const manifestBytes=readFileSync(new URL('../source/RELEASE-'+receipt.version+'.json',import.meta.url));
+    verifyProducerManifest(receipt,manifestBytes);
+    const verifySameRelease=async()=>verifyProducerManifest(await readOfficialRelease(receipt.gitCommitSha),manifestBytes);
     const legacy=PRE_DISCOVERY_MANIFESTS.has(receipt.manifestSha256);
     const finiteEdition=semantic?null:await inspectPublicFiniteEdition();
     const countryContext=semantic?null:await inspectPublicCountryContext();
@@ -815,7 +834,7 @@ async function main(){
     await cdp('Network.enable');await cdp('Page.bringToFront');await cdp('Emulation.setFocusEmulationEnabled',{enabled:true});
     if(semantic){
       await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
-      const report={version:'reader-language-acceptance-1',origin:ORIGIN,release:receipt.manifestSha256,
+      const report={version:'reader-language-acceptance-1',origin:ORIGIN,release:receipt.manifestSha256,gitCommitSha:receipt.gitCommitSha,
         scope:'Mobile Bucharest first page, all categories and sources, recent period. Provider POSTs are blocked before delivery. Exact source text requires independent field-language confirmation or an exact revision-bound reviewed brief. The report and editorial queues exclude publisher prose.'};
       const inputs=join(process.env.RUNNER_TEMP??profile,'dlkt-newsroom-inputs');
       mkdirSync(inputs,{recursive:true,mode:0o700});
@@ -829,6 +848,7 @@ async function main(){
       const boundary=await translationBoundary.flush();
       Object.assign(report,boundary);
       if(boundary.mutatingFirstPartyRequests||boundary.translationBlockingErrors||traffic.exceeded()){report.pass=false;report.status='READING_BOUNDARY_FAILED';}
+      await verifySameRelease();
       writeFileSync(join(destination,'reading-language.json'),JSON.stringify(report,null,2)+'\n',{mode:0o600});
       console.log('DLKT_READING_LANGUAGE_ACCEPTANCE '+JSON.stringify(report));
       if(!report.pass)process.exitCode=1;
@@ -881,7 +901,7 @@ async function main(){
     const status=results.every(item=>item.failures.length===0)&&mutatingFirstPartyRequests===0&&translationBlockingErrors===0&&finiteEdition.status==='LIVE_NF_PASS'&&countryContext.status==='LIVE_COUNTRY_CONTEXT_PASS'
       ?'LIVE_READER_PASS':'LIVE_READER_BLOCKED';
     const report={
-      version:'dlkt-info-live-browser-smoke-1',status,origin:ORIGIN,
+      version:'dlkt-info-live-browser-smoke-1',status,origin:ORIGIN,release:receipt.manifestSha256,gitCommitSha:receipt.gitCommitSha,
       anonymous:true,mutatingFirstPartyRequests,blockedTranslationRequests,translationBlockingErrors,defaultReader:{selection:'browse',filter:'all',sourceScope:'all',continuationViewports:[390,1440],maxContinuationActionsPerViewport:2},
       finiteEditionScope:'legacy-explicit-nf-service-contract',finiteEdition,countryContext,viewports:results,
       limitations:[
@@ -893,6 +913,7 @@ async function main(){
         'Screenshots and browser DOM checks do not replace human visual review.',
       ],
     };
+    await verifySameRelease();
     writeFileSync(join(destination,'report.json'),JSON.stringify(report,null,2)+'\n',{mode:0o600});
     console.log('DLKT_LIVE_BROWSER_QA '+JSON.stringify(report));
     if(status!=='LIVE_READER_PASS')process.exitCode=1;
@@ -907,4 +928,7 @@ async function main(){
     catch(error){if(!['ENOTEMPTY','EBUSY'].includes(error?.code))throw error;}
   }
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await main();
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+  if(process.argv.length===3&&process.argv[2]==='--official-sha')console.log((await readOfficialRelease()).gitCommitSha);
+  else await main();
+}

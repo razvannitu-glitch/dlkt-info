@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {assertDefaultDiscoveries,defaultContinuationChain,installReadOnlyTranslationBoundary} from '../scripts/qa-live-reader.mjs';
+import {createHash} from 'node:crypto';
+import {assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
 import {editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
 
 const ORIGIN='https://www.dlkt.info';
@@ -149,4 +150,18 @@ test('public browse QA requires distinct sourced discoveries at the occupied cad
   }
   assert.throws(()=>assertDefaultDiscoveries({...snapshot(7,[discoveries[0]]),cards:7},eligible,false),/ARTICLE_COUNT/);
   assert.throws(()=>assertDefaultDiscoveries({...snapshot(7,[]),extraDiscoveries:1},eligible,false),/EDITORIAL_TAIL/);
+});
+
+
+test('official QA binds its producer to a full commit and the matching manifest across the browser session',()=>{
+ const bytes=Buffer.from('release fixtures'),sha='a'.repeat(40);
+ const receipt={format:'dlkt-info-public-build-1',product:'dlkt-info',version:'0.9.46',gitCommitSha:sha,
+  manifestSha256:createHash('sha256').update(bytes).digest('hex')};
+ assert.equal(checkedOfficialRelease(receipt,sha),receipt);
+ assert.doesNotThrow(()=>verifyProducerManifest(receipt,bytes));
+ for(const invalid of [null,{...receipt,product:'other'},{...receipt,gitCommitSha:'ab1'},{...receipt,gitCommitSha:'main'},
+   {...receipt,gitCommitSha:'-'+sha},{...receipt,version:'../../other'},{...receipt,manifestSha256:null}])
+  assert.throws(()=>checkedOfficialRelease(invalid),/LIVE_RELEASE_RECEIPT_INVALID/u);
+ assert.throws(()=>checkedOfficialRelease(receipt,'b'.repeat(40)),/LIVE_RELEASE_CHANGED/u);
+ assert.throws(()=>verifyProducerManifest(receipt,Buffer.from('different source')),/LIVE_PRODUCER_MANIFEST_MISMATCH/u);
 });
