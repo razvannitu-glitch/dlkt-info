@@ -26,6 +26,8 @@ Production credentials belong in the existing Vercel project's protected environ
 
 ## Reading language
 
+After `npm run setup`, run `node scripts/qa-live-reader.mjs --reading-languages ro fr` with Node 22 and Chrome (`DLKT_CHROME_BIN`). The existing scheduled and manually dispatched live-reader workflow runs this check on the published edition. The reader test switches languages on the Bucharest homepage and checks the visible title and summary against their source or reviewed reading. For native copy the audit also checks the text of each field with an offline language detector. Short or ambiguous fields can remain unconfirmed. A missing field or a foreign original remains in the sample and prevents a complete-reading result. The check blocks translation requests before transmission and reports reading available without an external provider call. A passing sample covers the pages, languages and edition in its report. The separate interface and layout checks continue to run on pull requests.
+
 A saved manual language always wins, including over a conflicting entry URL. Without a manual preference or explicit language link, the current approximate IP-country language is the starting point; unsupported national languages fall back through browser preferences to English. Changing the information city does not change the language. English remains available. The homepage continuation keeps eligible originals across source languages; edition-filtered endpoints and an explicit source-language filter can narrow them. No automatic article translation service is enabled. See `source/CONTEXTUAL-EDITION.md` for coverage limits, local-news promotion and acquisition rules.
 
 ## Prelaunch control and production identity
