@@ -1,0 +1,251 @@
+import {DEVICE_BINDING_KEY as STORAGE} from './device-session.js';
+import {getLocale} from '../i18n/browser.js';
+import {devicePushCopy} from './reminders-push-copy.js';
+
+const VERSION = 'wallet-push-v1';
+const SCOPE = '/wallet';
+const WORKER = '/dlkt-notification-worker.js';
+const ID = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/iu;
+type OwnerCheck = (owner: string, signal: AbortSignal) => Promise<void>;
+interface Binding {owner: string; deviceId: string; endpointHash: string}
+interface Status {available: boolean; publicKey: string | null; enabled: boolean}
+type View = 'checking' | 'off' | 'on' | 'denied' | 'install' | 'unsupported' | 'retry';
+
+function binding(): Binding | null {
+  try {
+    const data: unknown = JSON.parse(localStorage.getItem(STORAGE) ?? 'null');
+    if (data && typeof data === 'object' && 'owner' in data && typeof data.owner === 'string' &&
+        'deviceId' in data && typeof data.deviceId === 'string' && ID.test(data.deviceId) &&
+        'endpointHash' in data && typeof data.endpointHash === 'string' && /^[a-f0-9]{64}$/u.test(data.endpointHash)) {
+      return {owner: data.owner, deviceId: data.deviceId, endpointHash: data.endpointHash};
+    }
+  } catch { /* A privacy setting may disable storage. */ }
+  return null;
+}
+function forget(saved: Binding): void {
+  if (binding()?.deviceId === saved.deviceId) localStorage.removeItem(STORAGE);
+}
+async function fingerprint(endpoint: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+function keyBytes(value: string): Uint8Array<ArrayBuffer> {
+  if (!/^[A-Za-z0-9_-]{87}$/u.test(value)) throw Error('PUSH_KEY');
+  const bytes = Uint8Array.from(atob(value.replace(/-/gu, '+').replace(/_/gu, '/') + '='), c => c.charCodeAt(0));
+  if (bytes.length !== 65 || bytes[0] !== 4) throw Error('PUSH_KEY');
+  return bytes;
+}
+function keyMatches(subscription: PushSubscription, key: Uint8Array): boolean {
+  const actual = subscription.options.applicationServerKey;
+  return actual !== null && actual.byteLength === key.length &&
+    new Uint8Array(actual).every((byte, index) => byte === key[index]);
+}
+function capabilities(): 'off' | 'install' | 'unsupported' {
+  const apple = /iPad|iPhone|iPod/u.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = window.matchMedia('(display-mode: standalone)').matches ||
+    ('standalone' in navigator && navigator.standalone === true);
+  if (apple && !standalone) return 'install';
+  return window.isSecureContext && typeof Notification !== 'undefined' && 'serviceWorker' in navigator &&
+    typeof PushManager !== 'undefined' && typeof ServiceWorkerRegistration !== 'undefined' &&
+    typeof ServiceWorkerRegistration.prototype.showNotification === 'function' ? 'off' : 'unsupported';
+}
+async function request(owner: string, method: 'GET' | 'PUT' | 'DELETE', signal: AbortSignal,
+  deviceId?: string, payload?: object): Promise<Status> {
+  const headers: Record<string,string> = {'X-DLKT-Info-Request': VERSION, 'X-DLKT-Info-Owner': owner, Accept: 'application/json'};
+  if (deviceId) headers['X-DLKT-Push-Device'] = deviceId;
+  if (payload) headers['Content-Type'] = 'application/json';
+  const response = await fetch('/api/wallet', {method, headers, signal, cache: 'no-store', credentials: 'same-origin',
+    redirect: 'error', ...(payload ? {body: JSON.stringify(payload)} : {})});
+  if (!response.ok || !/^application\/json(?:;|$)/iu.test(response.headers.get('Content-Type') ?? '')) {
+    await response.body?.cancel();
+    throw Error('PUSH_SERVER_UNAVAILABLE');
+  }
+  const data: unknown = await response.json();
+  if (!data || typeof data !== 'object' || !('version' in data) || data.version !== VERSION ||
+      !('available' in data) || typeof data.available !== 'boolean' || !('enabled' in data) || typeof data.enabled !== 'boolean' ||
+      !('publicKey' in data) || (data.available ? typeof data.publicKey !== 'string' : data.publicKey !== null)) throw Error('PUSH_PROTOCOL');
+  if (typeof data.publicKey === 'string') keyBytes(data.publicKey);
+  return {available: data.available, enabled: data.enabled, publicKey: typeof data.publicKey === 'string' ? data.publicKey : null};
+}
+async function ownRegistration(): Promise<ServiceWorkerRegistration | null> {
+  if (!('serviceWorker' in navigator)) return null;
+  const registration = await navigator.serviceWorker.getRegistration(SCOPE);
+  const script = registration?.active ?? registration?.installing ?? registration?.waiting;
+  return registration?.scope === new URL(SCOPE, location.origin).href && script?.scriptURL === new URL(WORKER, location.origin).href
+    ? registration : null;
+}
+async function activate(): Promise<ServiceWorkerRegistration> {
+  const registration = await navigator.serviceWorker.register(WORKER, {scope: SCOPE, type: 'module', updateViaCache: 'none'});
+  if (registration.active) return registration;
+  const worker = registration.installing ?? registration.waiting;
+  if (!worker) throw Error('PUSH_WORKER_UNAVAILABLE');
+  await new Promise<void>((resolve, reject) => {
+    const finish = (): void => {
+      clearTimeout(timer);
+      worker.removeEventListener('statechange', observe);
+      if (worker.state === 'activated') resolve();
+      else reject(Error('PUSH_WORKER_UNAVAILABLE'));
+    };
+    const observe = (): void => {
+      if (worker.state === 'activated' || worker.state === 'redundant') finish();
+    };
+    const timer = setTimeout(finish, 12_000);
+    worker.addEventListener('statechange', observe);
+    observe();
+  });
+  return registration;
+}
+async function localUnsubscribe(saved: Binding): Promise<void> {
+  const reg = await ownRegistration();
+  const sub = await reg?.pushManager.getSubscription();
+  if (sub && await fingerprint(sub.endpoint) === saved.endpointHash) {
+    if (!await sub.unsubscribe() && await reg?.pushManager.getSubscription()) throw Error('PUSH_UNSUBSCRIBE');
+  }
+}
+async function removeDevice(saved: Binding, signal: AbortSignal): Promise<void> {
+  const [local, remote] = await Promise.allSettled([localUnsubscribe(saved),
+    request(saved.owner, 'DELETE', signal, saved.deviceId, {deviceId: saved.deviceId})]);
+  if (local.status !== 'fulfilled' || remote.status !== 'fulfilled' || remote.value.enabled) throw Error('PUSH_REVOKE');
+  forget(saved);
+}
+
+// Kept across panel disposal (e.g. an iOS permission prompt blurs the tab).
+// Each session change is checked again server-side before an enrollment is written.
+const enrolling = new Map<string, Promise<void>>();
+const leaving = new Set<string>();
+function runEnrollment(owner: string, key: string, check: OwnerCheck): Promise<void> {
+  const current = enrolling.get(owner);
+  if (current) return current;
+  // Must call from the click handler before the first await, including on iOS.
+  const permission = Notification.permission === 'default'
+    ? Notification.requestPermission() : Promise.resolve(Notification.permission);
+  const task = (async () => {
+    if (await permission !== 'granted' || leaving.has(owner)) return;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25_000);
+    let created: PushSubscription | null = null;
+    let recorded = false;
+    try {
+      await check(owner, controller.signal);
+      const reg = await activate();
+      const bytes = keyBytes(key);
+      let sub = await reg.pushManager.getSubscription();
+      const previous = binding();
+      if (sub && (!previous || previous.owner !== owner || !keyMatches(sub, bytes))) {
+        if (!await sub.unsubscribe()) throw Error('PUSH_REPLACE');
+        sub = null;
+      }
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: bytes});
+        created = sub;
+      }
+      const serialized = sub.toJSON();
+      const p256dh = serialized.keys?.p256dh, auth = serialized.keys?.auth;
+      if (!p256dh || !auth) throw Error('PUSH_SUBSCRIPTION');
+      const endpointHash = await fingerprint(sub.endpoint);
+      const deviceId = previous?.owner === owner ? previous.deviceId : crypto.randomUUID();
+      const saved = {owner, deviceId, endpointHash};
+      await check(owner, controller.signal);
+      controller.signal.throwIfAborted();
+      if (leaving.has(owner)) throw Error('PUSH_SIGNED_OUT');
+      // Record the identity first so even an ambiguous write can be revoked on this device.
+      localStorage.setItem(STORAGE, JSON.stringify(saved));
+      recorded = true;
+      const result = await request(owner, 'PUT', controller.signal, deviceId, {
+        deviceId, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        subscription: {endpoint: sub.endpoint, keys: {p256dh, auth}},
+      });
+      if (!result.available || !result.enabled || result.publicKey !== key) throw Error('PUSH_CONFIRM');
+    } catch (error) {
+      if (created && !recorded) await created.unsubscribe().catch(() => false);
+      throw error;
+    } finally { clearTimeout(timeout); }
+  })().finally(() => { if (enrolling.get(owner) === task) enrolling.delete(owner); });
+  enrolling.set(owner, task);
+  return task;
+}
+
+export async function clearPhonePushOnSignOut(owner: string): Promise<void> {
+  leaving.add(owner);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3_000);
+  try {
+    const saved = binding();
+    if (saved?.owner === owner) {
+      await Promise.race([
+        removeDevice(saved, controller.signal),
+        new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(Error('PUSH_TIMEOUT')), {once:true})),
+      ]);
+    }
+  } catch { /* Signing out must remain possible when the device or the network is unavailable. */ }
+  finally { clearTimeout(timer); }
+}
+
+export function mountPushControls(host: HTMLElement, owner: string, requireOwner: OwnerCheck,
+  onState: (active: boolean) => void = () => {}): {clear(): void; refreshLanguage(): void} {
+  let alive = true, busy = false, generation = 0, view: View = 'checking', publicKey: string | null = null;
+  const status = document.createElement('p');
+  status.className = 'privacy-note';
+  status.setAttribute('role', 'status');
+  const button = document.createElement('button');
+  button.type = 'button'; button.className = 'secondary'; button.id = 'reminder-device-push';
+  const controller = new AbortController();
+  function paint(): void {
+    const copy = devicePushCopy[getLocale()];
+    const statusIndex = {on: 2, denied: 3, install: 4, unsupported: 5} as const;
+    status.textContent = view in statusIndex ? copy[statusIndex[view as keyof typeof statusIndex]] : '';
+    status.hidden = !status.textContent;
+    button.hidden = !['off','on','retry'].includes(view);
+    button.disabled = busy;
+    button.textContent = view === 'on' ? copy[1] : view === 'retry' ? copy[6] : copy[0];
+    host.hidden = view === 'checking';
+  }
+  function show(next: View): void {
+    if (!alive) return;
+    view = next; onState(view === 'on'); paint();
+  }
+  async function refresh(): Promise<void> {
+    const ticket = ++generation;
+    try {
+      const supported = capabilities();
+      if (supported !== 'off') {show(supported);return;}
+      const pending = enrolling.get(owner);
+      if (pending) await pending;
+      if (!alive || ticket !== generation) return;
+      const saved = binding();
+      const known = saved?.owner === owner ? saved : null;
+      const remote = await request(owner, 'GET', controller.signal, known?.deviceId);
+      if (!alive || ticket !== generation) return;
+      publicKey = remote.publicKey;
+      if (!remote.available || !publicKey) {show('unsupported');return;}
+      if (Notification.permission === 'denied') {show('denied');return;}
+      const registration = await ownRegistration();
+      const subscription = await registration?.pushManager.getSubscription();
+      const active = remote.enabled && known !== null && !!subscription &&
+        Notification.permission === 'granted' && keyMatches(subscription,keyBytes(publicKey)) &&
+        known.endpointHash === await fingerprint(subscription.endpoint);
+      if (alive && ticket === generation) show(active ? 'on' : 'off');
+    } catch { if (alive && ticket === generation) show('retry'); }
+  }
+  button.addEventListener('click', () => {
+    if (busy || !alive) return;
+    busy = true; paint();
+    let operation: Promise<void>;
+    if (view === 'on') {
+      const saved = binding();
+      operation = saved?.owner === owner ? removeDevice(saved, controller.signal) : Promise.resolve();
+    } else if (view === 'off' && publicKey) {
+      leaving.delete(owner);
+      operation = runEnrollment(owner, publicKey, requireOwner);
+    } else operation = Promise.resolve();
+    void operation.then(refresh, () => show('retry')).finally(() => {busy=false; if(alive)paint();});
+  });
+  host.replaceChildren(status,button);
+  paint();
+  void refresh();
+  return {
+    clear() { alive=false; generation++; controller.abort(); host.replaceChildren(); host.hidden=true; },
+    refreshLanguage() { if(alive)paint(); },
+  };
+}

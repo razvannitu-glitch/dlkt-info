@@ -117,9 +117,12 @@ for(const name of ['iceo','explore-browser','follow-browser','daily-browser','gl
 }
 
 // Browser-safe personal preferences, identity receipt and ephemeral reader only.
-for(const name of ['contracts','session','profile-fields','browser','reminders','reminders-browser','reminders-agenda','reminders-form','reminders-copy','reminders-languages']){
+for(const name of ['contracts','session','device-session','profile-fields','browser','reminders','reminders-browser','reminders-agenda','reminders-form','reminders-copy','reminders-languages','reminders-push','reminders-push-copy']){
  const compiled=readFileSync('.build/src/personal/'+name+'.js','utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'')
   .replaceAll("'./reminders.js'","'./personal-reminders.js'")
+  .replaceAll("'./device-session.js'","'./personal-device-session.js'")
+  .replaceAll("'./reminders-push.js'","'./personal-reminders-push.js'")
+  .replaceAll("'./reminders-push-copy.js'","'./personal-reminders-push-copy.js'")
   .replaceAll("'./reminders-agenda.js'","'./personal-reminders-agenda.js'")
   .replaceAll("'./reminders-copy.js'","'./personal-reminders-copy.js'")
   .replaceAll("'./reminders-form.js'","'./personal-reminders-form.js'")
@@ -137,10 +140,16 @@ for(const name of ['contracts','session','profile-fields','browser','reminders',
   .replaceAll('../iceo/','./');
  writeFileSync('public/personal-'+name+'.js',compiled);
 }
+const notificationWorker=readFileSync('.build/src/personal/notification-worker.js','utf8')
+  .replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'')
+  .replaceAll("'./reminders-push-copy.js'","'./personal-reminders-push-copy.js'");
+writeFileSync('public/dlkt-notification-worker.js',notificationWorker);
 for(const name of ['wallet-contracts','wallet-browser','account-browser','personal-relevance']){
  const compiled=readFileSync('public/'+name+'.js','utf8')
   .replaceAll("'../personal/contracts.js'","'./personal-contracts.js'")
   .replaceAll("'../personal/session.js'","'./personal-session.js'")
+  .replaceAll("'../personal/device-session.js'","'./personal-device-session.js'")
+  .replaceAll("'../personal/reminders-push.js'","'./personal-reminders-push.js'")
   .replaceAll("'../personal/reminders-browser.js'","'./personal-reminders-browser.js'")
   .replaceAll("'../personal/profile-fields.js'","'./personal-profile-fields.js'")
   .replaceAll("'../personal/browser.js'","'./personal-browser.js'");

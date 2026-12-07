@@ -641,3 +641,44 @@ html:has(#reader-primary-nav){scroll-padding-block-end:calc(var(--reader-nav-spa
 @media(prefers-reduced-motion:reduce){
  html:is([data-reader-theme=prism],[data-reader-theme=night]) :is(#discovery-cards,#home-local-cards,#world-cards,#cards) .info-card{transition:none;transform:none}
 }
+
+/* Private tracking card shared by Account and Wallet. */
+.reminder-panel {
+  padding:clamp(16px,3vw,26px);
+  border:1px solid var(--reader-rule);
+  border-radius:16px;
+  background:var(--reader-story-paper,var(--white));
+  color:var(--reader-ink);
+  scroll-margin-block:16px;
+  min-inline-size:0;
+}
+.reminder-panel[hidden], .reminder-panel [hidden] { display:none !important; }
+.reminder-panel * { box-sizing:border-box; }
+.reminder-panel h2 { margin:0 0 12px; }
+.reminder-panel h3 { margin:0 0 10px; font-size:1rem; }
+.reminder-panel button, .reminder-panel summary { min-height:44px; max-inline-size:100%; overflow-wrap:anywhere; }
+.reminder-panel summary { display:list-item; padding-block:12px; cursor:pointer; font-weight:650; }
+.reminder-panel details { border-block-start:1px solid var(--reader-rule); margin-block-start:12px; }
+.reminder-panel input:not([type=checkbox]), .reminder-panel select { max-inline-size:100%; min-inline-size:0; }
+.reminder-panel #reminder-content, .reminder-panel #reminder-content form { display:grid; gap:10px; min-inline-size:0; }
+.reminder-panel #reminder-status:empty, .reminder-panel #reminder-live-preview:empty { display:none; }
+.reminder-panel .reminder-choices { display:grid; }
+.reminder-panel .reminder-choices button {
+  display:grid;grid-template-columns:2.25rem minmax(0,1fr) auto;align-items:center;gap:12px;
+  padding:8px 2px;min-height:54px;border:0;border-block-end:1px solid var(--reader-hairline);
+  border-radius:0;text-align:start;color:var(--reader-ink);background:transparent;line-height:1.35;white-space:normal;
+}
+.reminder-panel .reminder-choices button:hover, .reminder-panel .reminder-choices button:focus-visible { background:var(--reader-utility-paper); }
+.reminder-panel .reminder-symbol { display:grid;place-items:center;width:2.25rem;height:2.25rem;border-radius:9px;background:var(--reader-utility-paper);color:var(--reader-ink);font-size:1.2rem;font-weight:700; }
+.reminder-panel #reminder-add-parking .reminder-symbol { background:#f66061;color:#121416; }
+.reminder-panel .reminder-arrow { font-size:1.35rem;color:var(--reader-muted); }
+[dir=rtl] .reminder-panel .reminder-arrow { transform:rotate(180deg); }
+.reminder-panel button.primary { background:#f66061; color:#121416; border-color:#121416; }
+.reminder-panel .reminder-next { border-inline-start:3px solid #f66061; padding-inline-start:14px; }
+.reminder-panel .reminder-next>time { display:block; font-size:clamp(1.4rem,4.5vw,2rem); font-weight:700; line-height:1.15; }
+.reminder-panel .reminder-due-item { margin-block-start:6px; overflow-wrap:anywhere; }
+.reminder-panel .reminder-due-item button { display:block; margin-block-start:8px; }
+.reminder-panel #reminder-live-preview ul { list-style:none; padding:0; margin:4px 0; }
+.reminder-panel #reminder-live-preview time { font-weight:700; }
+.reminder-panel .privacy-note { font-size:.83rem; line-height:1.45; color:var(--reader-muted); }
+.reminder-panel:focus-within { scroll-margin-block:16px; }

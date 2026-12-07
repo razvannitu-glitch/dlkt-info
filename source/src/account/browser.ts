@@ -3,6 +3,8 @@ import {LOCALES} from '../i18n/locale.js';
 import {initializeCountryLanguage} from '../i18n/country-hint.js';
 import {accountText,topicName,applyAccountPresentation} from './presentation.js';
 import {ACCOUNT_VERSION, ACCOUNT_MAX_BYTES, parseAccountState, parseAccountValue, isObject, type AccountState, type AccountValue} from './contracts.js';
+import {hasStoredDeviceBinding} from '../personal/device-session.js';
+import type {createReminderPanel} from '../personal/reminders-browser.js';
 import {DeviceMemory} from '../iceo/device-memory.js';
 import {safeLink} from '../iceo/card-validation.js';
 import {DAILY_TOPICS} from '../daily/contracts.js';
@@ -25,6 +27,8 @@ const otpInput = el<HTMLInputElement>('account-otp');
 const panel = el('account-data');
 const signOut = el<HTMLButtonElement>('account-signout');
 const device = new DeviceMemory();
+const reminderHost = el('account-reminders');
+let reminders: ReturnType<typeof createReminderPanel> | null = null;
 const profilePanel = el('account-profile');
 const profileForm = el<HTMLFormElement>('account-profile-form');
 const profileName = el<HTMLInputElement>('account-profile-name');
@@ -39,7 +43,10 @@ for (const topic of DAILY_TOPICS) {
   label.append(input,name);
   el('account-profile-interests').append(label); profileInterests.set(topic, input);
 }
-document.addEventListener('dlkt:language-changed',applyAccountPresentation);
+document.addEventListener('dlkt:language-changed', () => {
+  applyAccountPresentation();
+  reminders?.refreshLanguage();
+});
 applyAccountPresentation();
 function setProfileLocale(value:string):void{
   profileLocale.replaceChildren();
@@ -63,7 +70,7 @@ type Session = {readonly status: 'unavailable'; readonly userId: null}
   | {readonly status: 'signed-in'; readonly userId: string};
 type Operation = {readonly generation: number; readonly controller: AbortController};
 type ActionKind = 'load' | 'request-code' | 'verify-code' | 'prepare-import' | 'upload' | 'restore' | 'delete' | 'sign-out' | 'save-profile';
-type ProfileView = {readonly status: 'unavailable'} | {readonly status: 'ready'; readonly profile: WalletProfileState | null};
+type ProfileView = {readonly status: 'unavailable'} | {readonly status: 'ready'; readonly profile: WalletProfileState | null; readonly reminders?: boolean; readonly devicePush?: boolean};
 type Pending = {readonly kind: 'upload'; readonly ownerId: string; readonly copy: AccountState | null; readonly value: AccountValue; readonly profile: ProfileView}
   | {readonly kind: 'restore' | 'delete'; readonly ownerId: string; readonly copy: AccountState; readonly profile: ProfileView};
 let state: AccountState | null = null;
@@ -105,7 +112,7 @@ function setBusy(value: boolean): void {
   for (const element of [panel, login, code, profileForm]) element.setAttribute('aria-busy', String(value));
   for (const input of profileInterests.values()) input.disabled = value;
   personalFields.setBusy(value);
-  document.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>('input, button, select').forEach(control => { control.disabled = value; });
+  document.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>('input, button, select').forEach(control => { if (!control.closest?.('#account-reminders')) control.disabled = value; });
 }
 function closeConfirmation(): void {
   pending = null;
@@ -114,6 +121,8 @@ function closeConfirmation(): void {
 }
 /** Only the acknowledged email challenge survives an email-app round trip in page memory. */
 function clearPrivate(): void {
+  reminders?.clear();
+  reminderHost.hidden = true;
   state = null; ownerId = null; sessionStatus = 'unknown';
   profileView = {status: 'unavailable'}; profilePanel.hidden = true; profileForm.hidden = true;
   profileName.value = ''; setProfileLocale(''); profileTimezone.value = '';
@@ -173,7 +182,7 @@ async function readResponse(response: Response, signal: AbortSignal, maximum: nu
     reader.releaseLock();
   }
 }
-async function request(path: '/api/account' | '/api/account-session' | '/api/wallet', method: 'GET' | 'POST' | 'PUT' | 'DELETE', signal: AbortSignal, body?: unknown, expectedOwner?: string): Promise<unknown> {
+async function request(path: '/api/account' | '/api/account-session' | '/api/wallet', method: 'GET' | 'POST' | 'PUT' | 'DELETE', signal: AbortSignal, body?: unknown, expectedOwner?: string, readHeaders?: (headers: Headers) => void): Promise<unknown> {
   const timeout = new AbortController(); const abort = (): void => timeout.abort();
   signal.addEventListener('abort', abort, {once: true}); if (signal.aborted) timeout.abort();
   const timer = window.setTimeout(abort, 25_000);
@@ -185,6 +194,7 @@ async function request(path: '/api/account' | '/api/account-session' | '/api/wal
       cache: 'no-store', redirect: 'error', signal: timeout.signal,
     }), timeout.signal);
     if (!response.ok) { void response.body?.cancel().catch(() => undefined); throw new AccountRequestError(response.status); }
+    readHeaders?.(response.headers);
     return await readResponse(response, timeout.signal, path === '/api/account' ? ACCOUNT_MAX_BYTES + 65_536 : path === '/api/wallet' ? WALLET_PROFILE_MAX_BYTES + 16_384 : 16_384);
   } finally { window.clearTimeout(timer); signal.removeEventListener('abort', abort); }
 }
@@ -262,8 +272,13 @@ function renderProfile(): void {
 }
 async function readProfile(operation: Operation, id: string): Promise<ProfileView> {
   let snapshot: ReturnType<typeof parseWalletSnapshot>;
+  let reminders = false;
+  let devicePush = false;
   try {
-    snapshot = parseWalletSnapshot(await request('/api/wallet', 'GET', operation.controller.signal, undefined, id));
+    snapshot = parseWalletSnapshot(await request('/api/wallet', 'GET', operation.controller.signal, undefined, id, headers => {
+      reminders = headers.get('X-DLKT-Reminder-Preview') === '1';
+      devicePush = headers.get('X-DLKT-Device-Push') === '1';
+    }));
   } catch (error) {
     requireCurrent(operation);
     if (error instanceof AccountRequestError && (error.statusCode === 401 || error.statusCode === 403)) throw error;
@@ -278,16 +293,41 @@ async function readProfile(operation: Operation, id: string): Promise<ProfileVie
   // The reader copy is private too: null or unavailable profiles must not bypass owner revalidation.
   await requireOwner(operation, id);
   if (snapshot.account !== 'signed-in') return {status: 'unavailable'};
-  return {status: 'ready', profile: snapshot.profile};
+  return {status: 'ready', profile: snapshot.profile, reminders, devicePush};
 }
 
 function showSignedOut(email = challengeEmail ?? ''): void {
   sessionStatus = 'signed-out'; login.hidden = false; code.hidden = challengeEmail === null; setEmail(email);
 }
+async function showAccountReminders(id: string, zone: string, devicePush: boolean): Promise<void> {
+  const ticket = generation;
+  const isVisibleOwner = (): boolean => ticket === generation && ownerId === id && foreground();
+  try {
+    const {createReminderPanel} = await import('../personal/reminders-browser.js');
+    if (!isVisibleOwner()) return;
+    reminders ??= createReminderPanel(reminderHost, async (expectedOwner, signal) => {
+      const next = parseSession(await request('/api/account-session', 'GET', signal));
+      if (next.status !== 'signed-in' || next.userId !== expectedOwner) throw new Error('ACCOUNT_SESSION_CHANGED');
+    }, () => { void refresh(); });
+    reminders.show(id, zone, devicePush);
+  } catch {
+    if (!isVisibleOwner()) return;
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'secondary';
+    setCopy(retry, 'Check account');
+    retry.addEventListener('click', () => void refresh());
+    reminderHost.replaceChildren(retry);
+    reminderHost.hidden = false;
+  }
+}
 function showAccount(id: string, copy: AccountState | null, profile: ProfileView): void {
   challengeEmail = null; ownerId = id; state = copy; profileView = profile; sessionStatus = 'signed-in';
   setEmail(''); otpInput.value = '';
   login.hidden = true; code.hidden = true; panel.hidden = false; signOut.hidden = false; renderCopy(); renderProfile();
+  if (profile.status === 'ready' && profile.reminders) {
+    void showAccountReminders(id, profile.profile?.value.timezone ?? newProfile().timezone, profile.devicePush === true);
+  }
 }
 async function showSession(session: Session, operation: Operation): Promise<void> {
   requireCurrent(operation);
@@ -417,8 +457,17 @@ code.addEventListener('submit', event => {
 });
 signOut.addEventListener('click', () => {
   if (busy || sessionStatus !== 'signed-in' || !ownerId) return;
+  const leavingOwner = ownerId;
+  const cleanupDevice = (profileView.status === 'ready' && profileView.devicePush === true) || hasStoredDeviceBinding();
   challengeEmail = null;
   void perform('sign-out', 'Signing out and clearing private details.', async operation => {
+    try {
+      if (cleanupDevice) {
+        const {clearPhonePushOnSignOut} = await import('../personal/reminders-push.js');
+        await clearPhonePushOnSignOut(leavingOwner);
+      }
+    } catch { /* A missing local registration or offline push service must never block sign-out. */ }
+    requireCurrent(operation);
     const result = parseSession(await request('/api/account-session', 'DELETE', operation.controller.signal));
     requireCurrent(operation);
     if (result.status !== 'signed-out') throw new Error('ACCOUNT_SIGNOUT_NOT_CONFIRMED');
@@ -497,6 +546,8 @@ profileForm.addEventListener('submit', event => {
     el('account-profile-message').textContent = accountText('Check the name, language tag, timezone and interests before saving.');
     return;
   }
+  const pilotReminders = profileView.status === 'ready' && profileView.reminders === true;
+  const pilotPush = profileView.status === 'ready' && profileView.devicePush === true;
   void perform('save-profile', 'Checking your session before saving the profile.', async operation => {
     await requireOwner(operation, id);
     const snapshot = parseWalletSnapshot(await request('/api/wallet', 'PUT', operation.controller.signal,
@@ -505,7 +556,7 @@ profileForm.addEventListener('submit', event => {
     if (snapshot.account !== 'signed-in' || snapshot.profile === null
       || JSON.stringify(snapshot.profile.value) !== JSON.stringify(value)) throw new Error('ACCOUNT_PROFILE_WRITE_NOT_CONFIRMED');
     await requireOwner(operation, id);
-    showAccount(id, copy, {status: 'ready', profile: snapshot.profile});
+    showAccount(id, copy, {status: 'ready', profile: snapshot.profile, reminders: pilotReminders, devicePush: pilotPush});
     message.textContent = accountText('Profile saved to your account. Open Info Wallet to read your personal selection. Your saved reader copy and this browser’s reading preferences are unchanged.');
   });
 });

@@ -21,6 +21,8 @@ export interface ReminderCase {
   readonly actionable: boolean;
   readonly override: ReminderRule | null;
   readonly allowDuringQuiet: boolean;
+  /** An explicit opt-in for this case. Older cases are in-profile only. */
+  readonly phone?: true;
   readonly busy?: {readonly startAt: string; readonly endAt: string} | null;
 }
 export interface ReminderBook {
@@ -76,7 +78,8 @@ function parseRule(input: unknown, kind: ReminderKind): ReminderRule {
     minRefundCents: threshold, actionableOnly: v.actionableOnly, overlapLeadMinutes: lead});
 }
 function parseCase(input: unknown): ReminderCase {
-  const v = fields(input, ['id', 'kind', 'title', 'dueAt', 'resolved', 'amountCents', 'actionable', 'override', 'allowDuringQuiet'], ['busy']);
+  const v = fields(input, ['id', 'kind', 'title', 'dueAt', 'resolved', 'amountCents', 'actionable', 'override', 'allowDuringQuiet'], ['busy', 'phone']);
+  if (Object.hasOwn(v, 'phone') && v.phone !== true) invalid();
   if (!isUuid(v.id) || v.kind !== 'parking' && v.kind !== 'refund' && v.kind !== 'file') invalid();
   if (typeof v.title !== 'string' || v.title.length > 320 || /[\p{Cc}\p{Cf}]/u.test(v.title)) invalid();
   const title = v.title.trim().normalize('NFC');
@@ -93,7 +96,7 @@ function parseCase(input: unknown): ReminderCase {
   }
   return Object.freeze({id: v.id.toLowerCase(), kind: v.kind, title, dueAt: instant(v.dueAt), resolved: v.resolved,
     amountCents: amount, actionable: v.actionable, override: v.override === null ? null : parseRule(v.override, v.kind),
-    allowDuringQuiet: v.allowDuringQuiet, busy});
+    allowDuringQuiet: v.allowDuringQuiet, busy, ...(v.phone === true ? {phone: true as const} : {})});
 }
 export function parseReminderBook(input: unknown): ReminderBook {
   const v = fields(input, ['version', 'rules', 'quiet', 'digestAt', 'cases']);

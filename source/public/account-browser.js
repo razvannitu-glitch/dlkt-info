@@ -3,6 +3,7 @@ import { LOCALES } from './i18n-locale.js';
 import { initializeCountryLanguage } from './i18n-country-hint.js';
 import { accountText, topicName, applyAccountPresentation } from './account-presentation.js';
 import { ACCOUNT_VERSION, ACCOUNT_MAX_BYTES, parseAccountState, parseAccountValue, isObject } from './account-contracts.js';
+import { hasStoredDeviceBinding } from './personal-device-session.js';
 import { DeviceMemory } from './device-memory.js';
 import { safeLink } from './card-validation.js';
 import { DAILY_TOPICS } from './daily-contracts.js';
@@ -24,6 +25,8 @@ const otpInput = el('account-otp');
 const panel = el('account-data');
 const signOut = el('account-signout');
 const device = new DeviceMemory();
+const reminderHost = el('account-reminders');
+let reminders = null;
 const profilePanel = el('account-profile');
 const profileForm = el('account-profile-form');
 const profileName = el('account-profile-name');
@@ -42,7 +45,10 @@ for (const topic of DAILY_TOPICS) {
     el('account-profile-interests').append(label);
     profileInterests.set(topic, input);
 }
-document.addEventListener('dlkt:language-changed', applyAccountPresentation);
+document.addEventListener('dlkt:language-changed', () => {
+    applyAccountPresentation();
+    reminders?.refreshLanguage();
+});
 applyAccountPresentation();
 function setProfileLocale(value) {
     profileLocale.replaceChildren();
@@ -122,7 +128,8 @@ function setBusy(value) {
     for (const input of profileInterests.values())
         input.disabled = value;
     personalFields.setBusy(value);
-    document.querySelectorAll('input, button, select').forEach(control => { control.disabled = value; });
+    document.querySelectorAll('input, button, select').forEach(control => { if (!control.closest?.('#account-reminders'))
+        control.disabled = value; });
 }
 function closeConfirmation() {
     pending = null;
@@ -131,6 +138,8 @@ function closeConfirmation() {
 }
 /** Only the acknowledged email challenge survives an email-app round trip in page memory. */
 function clearPrivate() {
+    reminders?.clear();
+    reminderHost.hidden = true;
     state = null;
     ownerId = null;
     sessionStatus = 'unknown';
@@ -222,7 +231,7 @@ async function readResponse(response, signal, maximum) {
         reader.releaseLock();
     }
 }
-async function request(path, method, signal, body, expectedOwner) {
+async function request(path, method, signal, body, expectedOwner, readHeaders) {
     const timeout = new AbortController();
     const abort = () => timeout.abort();
     signal.addEventListener('abort', abort, { once: true });
@@ -240,6 +249,7 @@ async function request(path, method, signal, body, expectedOwner) {
             void response.body?.cancel().catch(() => undefined);
             throw new AccountRequestError(response.status);
         }
+        readHeaders?.(response.headers);
         return await readResponse(response, timeout.signal, path === '/api/account' ? ACCOUNT_MAX_BYTES + 65_536 : path === '/api/wallet' ? WALLET_PROFILE_MAX_BYTES + 16_384 : 16_384);
     }
     finally {
@@ -342,8 +352,13 @@ function renderProfile() {
 }
 async function readProfile(operation, id) {
     let snapshot;
+    let reminders = false;
+    let devicePush = false;
     try {
-        snapshot = parseWalletSnapshot(await request('/api/wallet', 'GET', operation.controller.signal, undefined, id));
+        snapshot = parseWalletSnapshot(await request('/api/wallet', 'GET', operation.controller.signal, undefined, id, headers => {
+            reminders = headers.get('X-DLKT-Reminder-Preview') === '1';
+            devicePush = headers.get('X-DLKT-Device-Push') === '1';
+        }));
     }
     catch (error) {
         requireCurrent(operation);
@@ -366,13 +381,39 @@ async function readProfile(operation, id) {
     await requireOwner(operation, id);
     if (snapshot.account !== 'signed-in')
         return { status: 'unavailable' };
-    return { status: 'ready', profile: snapshot.profile };
+    return { status: 'ready', profile: snapshot.profile, reminders, devicePush };
 }
 function showSignedOut(email = challengeEmail ?? '') {
     sessionStatus = 'signed-out';
     login.hidden = false;
     code.hidden = challengeEmail === null;
     setEmail(email);
+}
+async function showAccountReminders(id, zone, devicePush) {
+    const ticket = generation;
+    const isVisibleOwner = () => ticket === generation && ownerId === id && foreground();
+    try {
+        const { createReminderPanel } = await import('./personal-reminders-browser.js');
+        if (!isVisibleOwner())
+            return;
+        reminders ??= createReminderPanel(reminderHost, async (expectedOwner, signal) => {
+            const next = parseSession(await request('/api/account-session', 'GET', signal));
+            if (next.status !== 'signed-in' || next.userId !== expectedOwner)
+                throw new Error('ACCOUNT_SESSION_CHANGED');
+        }, () => { void refresh(); });
+        reminders.show(id, zone, devicePush);
+    }
+    catch {
+        if (!isVisibleOwner())
+            return;
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'secondary';
+        setCopy(retry, 'Check account');
+        retry.addEventListener('click', () => void refresh());
+        reminderHost.replaceChildren(retry);
+        reminderHost.hidden = false;
+    }
 }
 function showAccount(id, copy, profile) {
     challengeEmail = null;
@@ -388,6 +429,9 @@ function showAccount(id, copy, profile) {
     signOut.hidden = false;
     renderCopy();
     renderProfile();
+    if (profile.status === 'ready' && profile.reminders) {
+        void showAccountReminders(id, profile.profile?.value.timezone ?? newProfile().timezone, profile.devicePush === true);
+    }
 }
 async function showSession(session, operation) {
     requireCurrent(operation);
@@ -573,8 +617,18 @@ code.addEventListener('submit', event => {
 signOut.addEventListener('click', () => {
     if (busy || sessionStatus !== 'signed-in' || !ownerId)
         return;
+    const leavingOwner = ownerId;
+    const cleanupDevice = (profileView.status === 'ready' && profileView.devicePush === true) || hasStoredDeviceBinding();
     challengeEmail = null;
     void perform('sign-out', 'Signing out and clearing private details.', async (operation) => {
+        try {
+            if (cleanupDevice) {
+                const { clearPhonePushOnSignOut } = await import('./personal-reminders-push.js');
+                await clearPhonePushOnSignOut(leavingOwner);
+            }
+        }
+        catch { /* A missing local registration or offline push service must never block sign-out. */ }
+        requireCurrent(operation);
         const result = parseSession(await request('/api/account-session', 'DELETE', operation.controller.signal));
         requireCurrent(operation);
         if (result.status !== 'signed-out')
@@ -682,6 +736,8 @@ profileForm.addEventListener('submit', event => {
         el('account-profile-message').textContent = accountText('Check the name, language tag, timezone and interests before saving.');
         return;
     }
+    const pilotReminders = profileView.status === 'ready' && profileView.reminders === true;
+    const pilotPush = profileView.status === 'ready' && profileView.devicePush === true;
     void perform('save-profile', 'Checking your session before saving the profile.', async (operation) => {
         await requireOwner(operation, id);
         const snapshot = parseWalletSnapshot(await request('/api/wallet', 'PUT', operation.controller.signal, { expectedRevision: prior?.revision ?? null, value }, id));
@@ -690,7 +746,7 @@ profileForm.addEventListener('submit', event => {
             || JSON.stringify(snapshot.profile.value) !== JSON.stringify(value))
             throw new Error('ACCOUNT_PROFILE_WRITE_NOT_CONFIRMED');
         await requireOwner(operation, id);
-        showAccount(id, copy, { status: 'ready', profile: snapshot.profile });
+        showAccount(id, copy, { status: 'ready', profile: snapshot.profile, reminders: pilotReminders, devicePush: pilotPush });
         message.textContent = accountText('Profile saved to your account. Open Info Wallet to read your personal selection. Your saved reader copy and this browser’s reading preferences are unchanged.');
     });
 });

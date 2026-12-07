@@ -1,9 +1,10 @@
+import {mountPushControls} from './reminders-push.js';
 import {getLocale} from '../i18n/browser.js';
-import {EMPTY_REMINDER_BOOK, parseReminderBook, previewReminder, removeReminderCase, upsertReminderCase, type ReminderBook, type ReminderRule} from './reminders.js';
+import {EMPTY_REMINDER_BOOK, parseReminderBook, previewReminder, removeReminderCase, upsertReminderCase, type ReminderBook, type ReminderCase, type ReminderKind, type ReminderRule} from './reminders.js';
 import {reminderEnglish, reminderRomanian, type ReminderCopyKey} from './reminders-copy.js';
 import {additionalReminderCopy} from './reminders-languages.js';
 import {upcomingReminderGroups} from './reminders-agenda.js';
-import {button, dateNode, editCase, editHours, editRule, element, labelNode, reminderKinds, times} from './reminders-form.js';
+import {button, channelLabel, dateNode, editCase, editHours, editRule, element, labelNode, reminderKinds, times, updateDate} from './reminders-form.js';
 
 interface Snapshot {revision:string|null;value:ReminderBook}
 const VERSION='wallet-reminders-v1';
@@ -49,9 +50,13 @@ async function request(owner:string,signal:AbortSignal,put?:{expectedRevision:st
 }
 
 export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,signal:AbortSignal)=>Promise<void>,onOwnerLost:()=>void):{
-  clear():void; show(ownerId:string,timezone:string):void; refreshLanguage():void;
+  clear():void; show(ownerId:string,timezone:string,pushAvailable?:boolean):void; refreshLanguage():void;
 } {
-  let owner:string|null=null,zone='UTC',opened=false,version=0,active:AbortController|null=null,current:Snapshot|null=null;
+  let owner:string|null=null,zone='UTC',pushAvailable=false,deviceActive=false,version=0,active:AbortController|null=null,current:Snapshot|null=null;
+  let overviewVisible=false;
+  let push:ReturnType<typeof mountPushControls>|null=null;
+  const deviceHost=element('div');
+  deviceHost.id='reminder-device';
   const translate=(key:ReminderCopyKey):string=>{
     const locale=getLocale(); return locale==='ro'?reminderRomanian[key]:locale==='en'?reminderEnglish[key]:additionalReminderCopy(locale,key)??reminderEnglish[key];
   };
@@ -65,14 +70,15 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
     else {delete status.dataset.reminderCopy;status.textContent='';}
   }
   function cancel():void{
-    version++;active?.abort();active=null;current=null;body.replaceChildren();message(null);host.setAttribute('aria-busy','false');
+    overviewVisible=false;version++;active?.abort();active=null;current=null;body.replaceChildren();message(null);host.setAttribute('aria-busy','false');
   }
   function clear():void{
-    cancel();opened=false;owner=null;host.hidden=true;host.replaceChildren();
+    owner=null;cancel();push?.clear();push=null;deviceActive=false;pushAvailable=false;deviceHost.replaceChildren();host.hidden=true;host.replaceChildren();
   }
   function refreshLanguage():void{
     if(!owner)return;
-    host.lang=getLocale();
+    host.lang=getLocale();push?.refreshLanguage();
+    for (const time of host.querySelectorAll<HTMLTimeElement>('time[datetime]')) updateDate(time,zone,getLocale());
     for(const text of host.querySelectorAll<HTMLElement>('[data-reminder-copy]')){
       const key=text.dataset.reminderCopy;
       if(key && Object.prototype.hasOwnProperty.call(reminderEnglish,key))text.textContent=translate(key as ReminderCopyKey);
@@ -80,26 +86,17 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
   }
   function header():void{
     host.replaceChildren();host.lang=getLocale();host.hidden=false;
-    const head=node('h2','heading'); head.id='reminder-heading';host.setAttribute('aria-labelledby',head.id);
-    const toggle=action(opened?'close':'open',()=>{
-      if(opened){cancel();opened=false;header();}
-      else{opened=true;header();void synchronize();}
-    });
-    toggle.id='reminder-toggle';toggle.setAttribute('aria-expanded',String(opened));toggle.setAttribute('aria-controls',body.id);
-    body.hidden=!opened;
-    host.append(head,toggle,status,body);
-    if(opened){
-      const note=node('p','previewOnly');note.className='privacy-note';head.after(note);
-      const timezone=node('span','fromZone');const noteZone=element('p');noteZone.append(timezone,' · ',zone);
-      note.after(noteZone);
-    }
+    host.classList.add('reminder-panel');
+    const head=node('h2','trackHeading'); head.id='reminder-heading';host.setAttribute('aria-labelledby',head.id);
+    host.append(head,status,body);
+    if(pushAvailable)host.append(deviceHost);
   }
   function valid(ticket:number,id:string):boolean{
-    return owner===id && version===ticket && opened && !document.hidden && document.hasFocus();
+    return owner===id && version===ticket && !document.hidden && document.hasFocus();
   }
   async function synchronize(next?:ReminderBook):Promise<void>{
     const id=owner,expected=current?.revision??null;
-    if(!id||!opened||active||document.hidden||!document.hasFocus()||(next!==undefined&&!current))return;
+    if(!id||active||document.hidden||!document.hasFocus()||(next!==undefined&&!current))return;
     cancel();const ticket=version,controller=new AbortController();active=controller;
     const timeout=window.setTimeout(()=>controller.abort(),25_000);
     let checkingOwner=false;
@@ -122,6 +119,10 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
       if(!valid(ticket,id))return;
       controller.signal.throwIfAborted();
       current=result;render();message(next?'saved':null);
+      if(next){
+        const heading=host.querySelector<HTMLElement>('h2');
+        if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});heading.scrollIntoView?.({block:'nearest'});}
+      }
     }catch(error){
       if(!valid(ticket,id))return;
       if(error instanceof ReminderHttpError && error.status===409){
@@ -161,30 +162,60 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
     const snapshot=current,id=owner,ticket=version;
     if(!snapshot||!id||!valid(ticket,id))return;
     const book=snapshot.value;body.replaceChildren();
-    const agenda=element('section');agenda.id='reminder-agenda';
-    agenda.append(node('h3','upcoming'));
-    const groups=upcomingReminderGroups(book,zone,new Date());
-    if(!groups.length){agenda.append(node('p','zero'));}
-    else {
-      const list=element('ol');
-      for(const group of groups.slice(0,5)){
-        const row=element('li');
-        row.append(dateNode(group.at,zone),' · ',node('span',group.mode));
-        for(const item of group.cases){
-          const title=element('bdi',item.title);row.append(' · ',title);
-        }
-        list.append(row);
-      }
-      agenda.append(list);
+    const now=new Date();overviewVisible=true;
+    function editItem(kind:ReminderKind, item:ReminderCase|null):void {
+      screen(editCase(book,kind,item,zone,translate,stage,report,candidate=>void synchronize(candidate),deviceActive));
     }
-    body.append(agenda,node('h3','rules'));
+    function resolveItem(item:ReminderCase):void{
+      const key=item.resolved?'reopen':'resolve';
+      stage(upsertReminderCase(book,{...item,resolved:!item.resolved}),translate(key)+' · '+item.title);
+    }
+    const groups=upcomingReminderGroups(book,zone,now,true);
+    const next=groups[0];
+    if(next){
+      const agenda=element('section');agenda.id='reminder-agenda';agenda.className='reminder-next';
+      const time=dateNode(next.at,zone);
+      agenda.append(node('h3','upcoming'),time);
+      for(const item of next.cases){
+        const line=element('div');
+        line.className='reminder-due-item';
+        const label=element('bdi',item.title);
+        line.append(label,' · ',node('span',channelLabel(item,next.mode,deviceActive)));
+        if((item.override??book.rules[item.kind]).overlapLeadMinutes!=null) line.append(' · ',node('span','overlap'));
+        if(next.cases.length===1){
+          const control=item.kind==='refund'?action('refundReceived',()=>resolveItem(item)):
+            action(item.kind==='parking'?'parkingTime':'edit',()=>editItem(item.kind,item));
+          line.append(control);
+        }
+        agenda.append(line);
+      }
+      body.append(agenda);
+    }
+    const start=element('div');start.id='reminder-start';
+    if(book.cases.length<24){
+      const label=node('h3','chooseKind');
+      const choices=element('div');choices.className='reminder-choices';
+      const labels={parking:'startParking',refund:'startRefund',file:'startFile'} as const;
+      const symbols={parking:'P',refund:'↩',file:'◷'};
+      for(const kind of reminderKinds){
+        const add=element('button');add.type='button';add.id='reminder-add-'+kind;
+        const symbol=element('span',symbols[kind]);symbol.className='reminder-symbol';symbol.setAttribute('aria-hidden','true');
+        const arrow=element('span','›');arrow.className='reminder-arrow';arrow.setAttribute('aria-hidden','true');
+        add.append(symbol,node('span',labels[kind]),arrow);
+        add.addEventListener('click',()=>editItem(kind,null));choices.append(add);
+      }
+      start.append(label,choices);
+    }else start.append(node('p','casesLimit'));
+    body.append(start);
+
     function screen(form:HTMLFormElement):void{
-      message(null);body.replaceChildren(form,action('cancel',()=>{message(null);render();}));
+      overviewVisible=false;message(null);body.replaceChildren(form,action('cancel',()=>{message(null);render();}));
+      const heading=form.querySelector<HTMLElement>('h3');if(heading){heading.tabIndex=-1;heading.focus();}
     }
     function stage(candidate:ReminderBook,description:string):void{
       if(!valid(ticket,id as string)||current!==snapshot)return;
       const normalized=parseReminderBook(candidate),previous=Array.from(body.childNodes);
-      message('confirm');body.replaceChildren(element('h3',description));
+      const wasOverview=overviewVisible;overviewVisible=false;message('confirm');body.replaceChildren(element('h3',description));
       if(book.digestAt!==normalized.digestAt||JSON.stringify(book.quiet)!==JSON.stringify(normalized.quiet)){
         const hours=node('span','summaryAt');body.append(hours,' ',normalized.digestAt,' · ',node('span','quiet'));
         body.append(normalized.quiet?' '+normalized.quiet.start+'–'+normalized.quiet.end:' —');
@@ -199,39 +230,48 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
           || JSON.stringify(previewReminder(book,old,zone,now))!==JSON.stringify(previewReminder(normalized,item,zone,now));
         if(changed){
           const entry=element('div');entry.dataset.reminderImpact=item.id;
-          entry.append(element('strong',item.title),' · ',dateNode(item.dueAt,zone),times(normalized,item,zone,translate));
+          entry.append(element('strong',item.title),' · ',dateNode(item.dueAt,zone),times(normalized,item,zone,translate,deviceActive));
           body.append(entry);
         }
       }
-      body.append(action('save',()=>void synchronize(normalized),true),action('discard',()=>{message(null);body.replaceChildren(...previous);refreshLanguage();}));
+      body.append(action('save',()=>void synchronize(normalized),true),action('discard',()=>{message(null);overviewVisible=wasOverview;body.replaceChildren(...previous);refreshLanguage();}));
     }
+    const preferences=element('details');preferences.id='reminder-preferences';preferences.append(node('summary','preferences'));
     for(const kind of reminderKinds){
       const entry=element('div');entry.className='device-options';
       const edit=action('edit',()=>screen(editRule(book,kind,translate,stage,report)));edit.id='reminder-rule-'+kind;
-      entry.append(node('strong',kind),ruleSummary(book.rules[kind]),edit);body.append(entry);
+      entry.append(node('strong',kind),ruleSummary(book.rules[kind]),edit);preferences.append(entry);
     }
     const hours=action('edit',()=>screen(editHours(book,translate,stage,report)));hours.id='reminder-edit-hours';
     const timePrefs=element('div');timePrefs.append(node('strong','quiet'),' ',book.quiet?book.quiet.start+'–'+book.quiet.end:'—',' · ',node('span','summaryAt'),' ',book.digestAt,' ',hours);
-    body.append(timePrefs,node('h3','cases'));
-    if(!book.cases.length)body.append(node('p','empty'));
+    preferences.append(timePrefs);
+    if(!pushAvailable){const preview=node('small','previewOnly');preview.className='privacy-note';preferences.append(preview);}
+    const cases=element('details');cases.id='reminder-cases';cases.append(node('summary','cases'));
     for(const item of book.cases){
       const card=element('article');card.className='device-options';card.dataset.reminderId=item.id;
       const title=element('h4',item.title);title.dir='auto';card.append(title,node('span',item.kind),' · ',dateNode(item.dueAt,zone));
       if(item.resolved)card.append(' · ',node('strong','resolved'));
-      card.append(times(book,item,zone,translate));
+      card.append(times(book,item,zone,translate,deviceActive));
       const controls=element('div');controls.className='memory-controls';
-      controls.append(action('edit',()=>screen(editCase(book,item.kind,item,zone,translate,stage,report))),
-        action(item.resolved?'reopen':'resolve',()=>stage(upsertReminderCase(book,{...item,resolved:!item.resolved}),translate(item.resolved?'reopen':'resolve')+' · '+item.title)),
+      controls.append(action('edit',()=>editItem(item.kind,item)),
+        action(item.resolved?'reopen':'resolve',()=>resolveItem(item)),
         action('remove',()=>stage(removeReminderCase(book,item.id),translate('remove')+' · '+item.title)));
-      card.append(controls);body.append(card);
+      card.append(controls);cases.append(card);
     }
-    if(book.cases.length>=24){body.append(node('p','casesLimit'));return;}
-    const newCases=element('fieldset');newCases.append(node('legend','add'));
-    for(const kind of reminderKinds){const add=action(kind,()=>screen(editCase(book,kind,null,zone,translate,stage,report)));add.id='reminder-add-'+kind;newCases.append(add);}
-    body.append(newCases);
+    if(book.cases.length)body.append(cases);
+    body.append(preferences);
   }
-  return {clear,refreshLanguage,show(id,timezone){
-    if(owner===id&&zone===timezone)return;
-    clear();owner=id;zone=timezone;header();
+  return {clear,refreshLanguage,show(id,timezone,enablePush=false){
+    if(owner===id&&zone===timezone&&pushAvailable===enablePush)return;
+    clear();owner=id;zone=timezone;pushAvailable=enablePush;header();
+    if(enablePush){
+      push=mountPushControls(deviceHost,id,requireOwner,activeOnDevice=>{
+        if(owner!==id)return;
+        deviceActive=activeOnDevice;
+        if(current && overviewVisible)render();
+        else body.querySelector('#reminder-case-form')?.dispatchEvent(new CustomEvent('dlkt-device-state',{detail:activeOnDevice}));
+      });
+    }
+    void synchronize();
   }};
 }
