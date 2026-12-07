@@ -45,6 +45,10 @@ test('the round trip requires same edition, order, source membership and complet
     assert.equal(assessReadingJourney([stage,{...alternate,...change},stage]).pass,false);
   assert.equal(assessReadingJourney([]).pass,false);
   assert.deepEqual(readingLocales(['ro','fr']),['ro','fr','ro']);
-  for(const invalid of [[],['ro'],['ro','ro'],['ro','made-up'],['ro','fr','de']])
+  const all=readingLocales(['all']);
+  assert.equal(new Set(all).size,30); assert.equal(all.length,31);
+  assert.equal(assessReadingJourney(all.map(locale=>({...stage,locale}))).pass,true);
+  assert.equal(assessReadingJourney([stage,alternate,{...stage,locale:'it',pass:false},stage]).pass,false);
+  for(const invalid of [[],['ro'],['ro','ro'],['ro','made-up'],['ro','fr','ro']])
     assert.throws(()=>readingLocales(invalid));
 });

@@ -43,7 +43,13 @@ test('reading language selects a whole same-story report without changing the re
  assert.equal(french.publisher,translatedEdition.publisher);
  assert.equal(french.publishedAt,translatedEdition.date);
  assert.deepEqual(french.view.related.map(card=>card.id),[first.card.id]);
- for(const [language,countryCode] of [['en','RO'],['it','RO'],['fr','GB'],['fr','FR']]){
+ for(const countryCode of ['GB','FR']){
+  const [native]=continuationItems([grouped],now,{language:'fr',countryCode});
+  assert.equal(native.key,first.key);assert.equal(native.view.card,translatedEdition);
+  const weaker={...grouped,story:{...grouped.story,basis:'matching-headlines'}};
+  assert.equal(continuationItems([weaker],now,{language:'fr',countryCode})[0].view.card,first.card);
+ }
+ for(const [language,countryCode] of [['en','RO'],['it','RO']]){
   const [other]=continuationItems([grouped],now,{language,countryCode});
   assert.equal(other.view.card,first.card);
  }
@@ -234,7 +240,7 @@ test('all-category and category header and footer updates keep the reading prefi
   const selected={...context,sourceScope:'all',selection:'browse',geographicHome:true,filter,cityId:city.id,city,period:'recent'};
   let time=now,release;
   const requests=[];
-  const edition=(offset,total,extra={})=>page(offset,total,{sourceScope:selected.sourceScope,filter:selected.filter,cityId:city.id,countryCode:city.countryCode,...extra});
+  const edition=(offset,total,extra={})=>page(offset,total,{geographicPackages:{local:[],national:[],international:Array.from({length:Math.ceil(total/2)},(_,i)=>Math.min(2,total-i*2))},sourceScope:selected.sourceScope,filter:selected.filter,cityId:city.id,countryCode:city.countryCode,...extra});
   const model=new NewsContinuation(async(url,init)=>{
    requests.push({url,init});
    if(requests.length<=2)return response(edition(requests.length===1?0:20,31));
@@ -273,7 +279,7 @@ test('compiled homepage updates and an error-footer retry preserve originals whi
   const old=item(0),fresh=item(101);
   fresh.card.date=new Date(now+1000).toISOString();fresh.card.observedAt=new Date(now+1000).toISOString();
   fresh.card.contentHash=hash(cardContent(fresh.card));fresh.nf.publishedAt=fresh.card.date;
-  const edition=(original,extra={})=>page(0,1,{selection:'browse',sourceScope:'all',cityId:city.id,countryCode:city.countryCode,items:[original],...extra});
+  const edition=(original,extra={})=>page(0,1,{geographicPackages:{local:[],national:[],international:[1]},selection:'browse',sourceScope:'all',cityId:city.id,countryCode:city.countryCode,items:[original],...extra});
   const first=edition(old),updated=edition(fresh,{epoch:'102',revision:4,generatedAt:new Date(now+1000).toISOString(),
    startedAt:new Date(now+1000).toISOString(),expiresAt:new Date(now+901000).toISOString()});
   const model=new NewsContinuation(async(url,init)=>{
@@ -446,7 +452,7 @@ test('compiled homepage sends city confirmation only for an explicitly selected 
   const selected={...context,language:'ro',sourceScope:'all',cityId:city.id,city,locationOrigin},requests=[],confirmed=locationOrigin==='selected'||locationOrigin==='saved';
   const model=new NewsContinuation(async url=>{
    requests.push(new URL(url,'https://www.dlkt.info'));
-   return response(page(0,0,{language:'ro',sourceScope:'all',cityId:city.id,countryCode:'RO',...(confirmed?{cityConfirmed:true}:{})}));
+   return response(page(0,0,{language:'ro',sourceScope:'all',cityId:city.id,countryCode:'RO',geographicPackages:{local:[],national:[],international:[]},...(confirmed?{cityConfirmed:true}:{})}));
   },()=>now);
   const actions=continuationActions(model,selected);actions.clickHeader();await actions.finish();
   assert.equal(requests.length,1);assert.equal(requests[0].searchParams.get('cityConfirmed'),confirmed?'1':null,locationOrigin);

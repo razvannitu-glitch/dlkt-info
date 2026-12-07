@@ -98,3 +98,15 @@ test('precise publisher sections and correctly bound metadata retain priority',(
   assert.equal(api.classifyEvidenceCard(unbound)?.category,expected.get(original.id));
  }
 });
+
+test('the future of a political career is a politics subject across publishers and stale discovery hints',()=>{
+ const cases=['After three decades and two comebacks, is this the end of Netanyahu’s political career?',
+  'After three terms, the senator’s political career is over', 'Este acesta sfarsitul carierei politice a primarului?'];
+ for(const api of modules)for(const sourceUrl of [url,'https://www.theguardian.com/world/2026/dec/06/analysis']){
+  for(const title of cases){
+   assert.equal(category(api,title,sourceUrl),'11000000');
+   assert.equal(api.classifyEvidenceCard({...card(title,['news-work']),sourceUrl})?.category,'11000000');
+  }
+  assert.equal(category(api,'The factory announces 200 new jobs',sourceUrl),'09000000');
+ }
+});

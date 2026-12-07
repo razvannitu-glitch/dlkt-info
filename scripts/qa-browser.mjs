@@ -369,7 +369,7 @@ async function newsFixture(){
  assert.equal(observedNf.items.length,1);assert.equal(observedNf.nextCursor,null);activeNf=observedNf;activeBrowse=selected;activeStoryCount=selected.items.length;
  const {newsroomRevisionPayload,parseNewsroomReadings}=await import('../source/.build/src/iceo/newsroom-readings.js');
  const {reviewedEvidenceDigest}=await import('../source/.build/src/iceo/reviewed-event-briefs.js');
- let newsroomRows=[],releaseNewsroom;
+ let newsroomRows=[],releaseNewsroom,heldNewsroomLocale=null;
  const newsroom={
   async activate(){
    const targets=[selected.items.find(item=>item.card.id===english.id),grouped];
@@ -382,20 +382,35 @@ async function newsFixture(){
      evidence:sources.map(source=>({url:source.card.sourceUrl,note:'Controlled loopback fixture.'}))};
     return {...row,revision:'ro-'+createHash('sha256').update(newsroomRevisionPayload(row)).digest('hex').slice(0,24)};
    }));
-   this.pending=new Promise(resolve=>{releaseNewsroom=resolve;});
+   this.hold('ro');
    return targets.map((item,index)=>({...newsroomRows[index],cardKey:item.key,applicable:!item.story,
     sources:[...new Set([item,...(item.story?.related??[])].map(source=>source.card.sourceUrl))].sort()}));
   },
-  release(){releaseNewsroom?.();this.pending=null;},
+  hold(locale){this.release();heldNewsroomLocale=locale;this.pending=new Promise(resolve=>{releaseNewsroom=resolve;});},
+  release(){releaseNewsroom?.();heldNewsroomLocale=null;this.pending=null;},
   reset(){this.release();newsroomRows=[];},
   async response(url){
    const locale=url.searchParams.get('lang');
-   if(locale==='ro')await this.pending;
+   if(locale===heldNewsroomLocale)await this.pending;
    const value=parseNewsroomReadings({version:1,locale,rows:locale==='ro'?newsroomRows:[]},locale);
    return url.searchParams.size===2&&value?{status:200,value}:{status:400,value:{error:'NEWSROOM_INVALID'}};
   },
  };
  const observedBrowse={
+  activateGeography(){
+   updates.reset();
+   const located=(index,title)=>{
+    const card={...article(index,{now,language:'en',category:'03000000'}),title,
+     boundary:'Synthetic event-location evidence for offline browser QA.'};
+    card.contentHash=hash(cardContent(card));return card;
+   };
+   const cityReport=located(961,'Floods in Bucharest close several roads');
+   const countryReport=located(962,'Floods in Romania close roads in several counties');
+   activeCards=[...cards,cityReport,countryReport];
+   const revision=++updateRevision,edition=epoch(activeCards,[],{now,id:String(revision),revision});
+   memory.epochs.set(edition.epoch,edition);memory.latest=edition.epoch;
+   return {cityId:cityReport.id,nationalId:countryReport.id};
+  },
   async activate(category='all'){
    updates.reset();
    const page=await service.read({language:'ro',cityId:city.id,filter:category,cursor:null,period:'today',sourceScope:'all',selection:'browse'});
@@ -680,8 +695,8 @@ async function verifyNewsroomEdition(call,origin,fixture){
   const deadline=Date.now()+12_000;
   do{
    const snapshot=await read();
-   if(snapshot.locale===locale&&snapshot.newsroom===reader&&snapshot.busy==='false'
-    &&expected.every(row=>snapshot.cards.some(card=>card.key===row.cardKey)))return snapshot;
+   if(snapshot.locale===locale&&snapshot.newsroom===reader
+    &&(reader==='pending'||snapshot.busy==='false'&&expected.every(row=>snapshot.cards.some(card=>card.key===row.cardKey))))return snapshot;
    await pause(50);
   }while(Date.now()<deadline);
   throw Error('DLKT_QA_NEWSROOM_'+locale+'_'+reader+'_TIMEOUT');
@@ -691,20 +706,31 @@ async function verifyNewsroomEdition(call,origin,fixture){
  try{
   await call('Page.navigate',{url:origin+'/?lang=ro'});
   const initial=await waitFor('ro','pending');
-  const identities=initial.cards.map(card=>[card.key,card.sources]);
-  assert.ok(initial.cards.every(card=>!expected.some(row=>row.revision===card.reviewed)));
+  assert.equal(initial.cards.length,0,'first paint waits for the selected language catalog');
+  assert.equal(initial.busy,'true');
+  fixture.newsroom.release();
+  const first=await waitFor('ro','ready');
+  const identities=first.cards.map(card=>[card.key,card.sources]);
   const key=expected.find(row=>row.applicable).cardKey;
   const sourceSelector='article[data-news-stream-key="'+key+'"] > details.evidence > summary';
-  const open=await evaluate(call,'(()=>{const summary=document.querySelector('+JSON.stringify(sourceSelector)+');summary.focus();summary.click();return summary.parentNode.open&&document.activeElement===summary;})()');
-  assert.ok(open,'the reader opens the original before the editorial response arrives');
+  const open=await evaluate(call,'(()=>{const summary=document.querySelector('+JSON.stringify(sourceSelector)+');summary.focus();summary.click();window.__qaSourceDisclosure=summary;return summary.parentNode.open&&document.activeElement===summary;})()');
+  assert.ok(open,'the reviewed card retains access to its original');
+  fixture.newsroom.hold('ro');
+  await evaluate(call,"document.querySelector('#discovery-refresh').click();true");
+  const refreshing=await waitFor('ro','pending');
+  assert.deepEqual(refreshing.cards.map(card=>[card.key,card.sources]),identities,'already presented cards remain available during revalidation');
+  assert.ok(await evaluate(call,'window.__qaSourceDisclosure.isConnected && window.__qaSourceDisclosure.parentNode.open && document.activeElement===window.__qaSourceDisclosure'));
   fixture.newsroom.release();
   for(const [index,locale] of ['ro','fr','ro'].entries()){
-   if(index>0)await switchLanguage(locale);
-   const state=await waitFor(locale,'ready');
-   if(index===0){
-    const kept=await evaluate(call,'(()=>{const summary=document.querySelector('+JSON.stringify(sourceSelector)+');return summary.parentNode.open&&document.activeElement===summary;})()');
-    assert.ok(kept,'a late reviewed reading preserves the open source and keyboard focus');
+   if(index>0){
+    fixture.newsroom.hold(locale);
+    await switchLanguage(locale);
+    const pending=await waitFor(locale,'pending');
+    assert.equal(pending.cards.length,0,'switching language clears the previous reading while the target catalog is pending');
+    assert.equal(pending.busy,'true');
+    fixture.newsroom.release();
    }
+   const state=await waitFor(locale,'ready');
    assert.deepEqual(state.cards.map(card=>[card.key,card.sources]),identities);
    for(const row of expected){
     const card=state.cards.find(card=>card.key===row.cardKey);
@@ -715,7 +741,7 @@ async function verifyNewsroomEdition(call,origin,fixture){
    }
   }
   return {locales:['ro','fr','ro'],drawnReviewedCards:expected.filter(row=>row.applicable).length,
-   matchingHeadlinesExcluded:true,lateRepaint:true,sourceDisclosurePreserved:true,sameOrderAndOriginals:true};
+   matchingHeadlinesExcluded:true,firstPaintChecked:true,sourceDisclosurePreserved:true,sameOrderAndOriginals:true};
  }finally{fixture.newsroom.reset();}
 }
 /** Run inside Chrome: actual layout and computed styles, without replacing production DOM. */
@@ -2393,7 +2419,7 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
    assert.equal(receipt.query.selection??'browse','browse','the first request and every continuation use the actual browse contract');
    assert.equal(receipt.query.category,'all');assert.equal(receipt.query.lang,'ro');
    assert.equal(receipt.query.period,'recent');assert.equal(receipt.query.sourceScope,'all');
-   if(receipt.query.city===fixture.city.id)assert.equal(receipt.query.geographicHome,'2','the estimated city Home requests the geographic edition on every page');
+   if(receipt.query.city===fixture.city.id)assert.equal(receipt.query.geographicHome,'3','the estimated city Home requests the geographic edition on every page');
    if(receipt.status===200){
     assert.equal(receipt.selection,'browse');assert.equal(receipt.filter,'all');assert.equal(receipt.language,'ro');
     assert.equal(receipt.sourceScope,'all');assert.equal(receipt.period,'recent');

@@ -3,7 +3,7 @@ import {readFileSync,statSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {prepareReviewedEventBriefs,reviewedEventBrief,reviewedEvidenceDigest} from '../source/.build/src/iceo/reviewed-event-briefs.js';
-import {newsOriginalLanguage,readingOriginal,validNewsPage} from '../source/.build/src/iceo/news-page-contracts.js';
+import {newsOriginalLanguage,eventReadingOriginal,validNewsPage} from '../source/.build/src/iceo/news-page-contracts.js';
 import {isWithdrawnNewsUrl,newsLanguageMatches} from '../source/.build/src/iceo/news-sources.js';
 
 import {findCity} from '../source/.build/src/local/cities.js';
@@ -229,7 +229,7 @@ export async function pendingReviewedReadings(pages, current) {
  for (const {key, digest, sources, item, now, countryCode, withdrawn} of occurrences) {
   if (withdrawn) continue;
   if (reviewedEventBrief(item, locale, now)) continue;
-  const reading = readingOriginal(item, item.story?.related ?? [], locale, countryCode);
+  const reading = eventReadingOriginal(item, locale, countryCode);
   const language = newsOriginalLanguage(reading);
   const title = reading.card.title, summary = reading.kind === 'local' ? reading.card.news?.summary : reading.card.summary;
   if (newsLanguageMatches(language, locale) && typeof summary === 'string' && title.trim() !== summary.trim()

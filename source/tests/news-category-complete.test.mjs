@@ -41,7 +41,7 @@ function catalogue(){
  for(const row of localEdition.snapshot.articles)add(row,'other');
  for(let i=0;i<2;i++){
   const base=article(number++,{category:'other'});
-  const card=fromPublisher(base,'HotNews.ro','https://hotnews.ro/buletin-public-'+number);
+  const card=fromPublisher(base,'HotNews.ro','https://hotnews.ro/buletin-public-'+number,{title:'Offices reopen in Romania '+number});
   cards.push(card);add(card,'other');
  }
  // Two publishers carry the same informative headline. The original editions

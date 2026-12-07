@@ -1,5 +1,6 @@
 import {parseNewsroomReadings,NEWSROOM_MAX_BYTES,type NewsroomReadings} from './newsroom-readings.js';
-import {validNewsPage,validNewsStorySourcesPage,validNewsCountryCode,newsPresentationCategory,readingOriginal,newsSelectionIdentity,geographicHomeAvailable,geographicReadingTiers,newsBrowseProjection,newsCoverageTier,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
+import {newsEventTier} from './news-event-geography.js';
+import {validNewsPage,validNewsStorySourcesPage,validNewsCountryCode,newsPresentationCategory,eventReadingOriginal,newsSelectionIdentity,geographicHomeAvailable,geographicPackageTiers,newsBrowseProjection,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
 import type {NewsStreamFilter,NewsStreamItem} from './news-stream.js';
 import {validCity,type City} from '../local/contracts.js';
 import {currentNewsDayWindow,type NewsDayWindow,type NewsPeriod} from './news-day.js';
@@ -455,7 +456,7 @@ export class NewsContinuation {
      const query=new URLSearchParams({lang:context.language,category:context.filter,period:context.period??'recent',sourceScope:context.sourceScope??'edition'});
      if(context.selection==='nf')query.set('selection','nf');
      if(context.cityConfirmed===true)query.set('cityConfirmed','1');
-     if(context.geographicHome===true)query.set('geographicHome','2');
+     if(context.geographicHome===true)query.set('geographicHome','3');
      if(context.cityId!==null)query.set('city',context.cityId);if(context.countryCode!==undefined&&context.countryCode!==null)query.set('country',context.countryCode);if(cursor!==null)query.set('cursor',cursor);
      const fetcher=this.fetcher;
      const response=await fetcher('/api/news-page?'+query.toString(),{method:'GET',credentials:'omit',cache:cursor===null&&!this.freshStart?'default':'no-store',
@@ -486,16 +487,18 @@ export class NewsContinuation {
       if(needsPositions!==(positions!==undefined))throw Error('NEWS_PAGE_INVALID');
       const previous=this.activePage?.geographicPositions?.at(-1)??-1;
       if(positions?.[0]!==undefined&&positions[0]<=previous)throw Error('NEWS_PAGE_INVALID');
-      const slots=Array.from(geographicReadingTiers(value.coverage));
+      if(!value.geographicPackages)throw Error('NEWS_PAGE_INVALID');
+      const slots=Array.from(geographicPackageTiers(value.geographicPackages));
       for(const [index,item] of value.items.entries()){
        const position=positions?.[index]??this.activeItems.length+index;
-       if(slots[position]!==newsCoverageTier(item,value.countryCode))throw Error('NEWS_PAGE_INVALID');
+       if(slots[position]!==newsEventTier([item,...(item.story?.related??[])],context.city??null,value.countryCode))throw Error('NEWS_PAGE_INVALID');
       }
      }
      const prior=this.activePage;
      if(prior&&(value.epoch!==prior.epoch||value.revision!==prior.revision||value.generatedAt!==prior.generatedAt||value.startedAt!==prior.startedAt
        ||value.period!==prior.period||(value.cityConfirmed===true)!==(prior.cityConfirmed===true)||(value.sourceScope??'edition')!==(prior.sourceScope??'edition')||(value.selection??'browse')!==(prior.selection??'browse')||JSON.stringify(value.day)!==JSON.stringify(prior.day)
        ||value.expiresAt!==prior.expiresAt||value.total!==prior.total||value.articleTotal!==prior.articleTotal||value.filteredTotal!==prior.filteredTotal||value.countryCode!==prior.countryCode
+       ||JSON.stringify(value.geographicPackages)!==JSON.stringify(prior.geographicPackages)
        ||value.coverage.national!==prior.coverage.national||value.coverage.local!==prior.coverage.local||value.coverage.international!==prior.coverage.international
        ||Object.keys(prior.counts).some(key=>value.counts[key]!==prior.counts[key]||(value.primaryCounts??value.counts)[key] !== (prior.primaryCounts??prior.counts)[key])))throw Error('NEWS_PAGE_INVALID');
      if(value.nextCursor!==null&&(value.nextCursor===cursor||this.usedCursors.has(value.nextCursor)||value.items.length===0))throw Error('NEWS_PAGE_INVALID');
@@ -586,7 +589,7 @@ interface ReadingEdition {
  readonly countryCode:string|null;
 }
 function readingSource(item:NewsPageItem,edition:ReadingEdition|undefined):NewsStorySource {
- return edition&&item.story?readingOriginal(item,item.story.related,edition.language,edition.countryCode):item;
+ return edition&&item.story?eventReadingOriginal(item,edition.language,edition.countryCode):item;
 }
 
 /** Convert views only; the server already fixed categories and sequence for the entire edition. */

@@ -35,7 +35,7 @@ function printedLocalPlace(item:Extract<NewsPageOriginal,{kind:'local'}>):boolea
  * headline with compatible excerpts. Crossing into global reporting needs a printed
  * place. Missing incident details resolve only to one complete identity in a fixed window.
  */
-export function groupNewsStories(items:readonly NewsPageOriginal[]):readonly NewsStoryGroup[] {
+export function groupNewsStories(items:readonly NewsPageOriginal[],preferLocalEvidence=false):readonly NewsStoryGroup[] {
  if(!Array.isArray(items)||items.length>5000)throw Error('NEWS_STORY_INPUT_INVALID');
  const positions=new Map(items.map((item,index)=>[item.key,index]));
  const global=items.filter((item):item is Extract<NewsPageOriginal,{kind:'global'}>=>item.kind==='global');
@@ -50,12 +50,14 @@ export function groupNewsStories(items:readonly NewsPageOriginal[]):readonly New
   add(idVariants,item.card.id,signature);add(urlVariants,item.card.sourceUrl,signature);
  }
  const uniqueLocal=new Map<string,Extract<NewsPageOriginal,{kind:'local'}>>();
+ const canonicalLocalCopies=new Map<string,Extract<NewsPageOriginal,{kind:'local'}>>();
  for(const item of locals){
-  if(globalUrls.has(item.card.sourceUrl)||idVariants.get(item.card.id)?.size!==1||urlVariants.get(item.card.sourceUrl)?.size!==1)continue;
-  const prior=uniqueLocal.get(item.card.sourceUrl);
-  if(!prior||Date.parse(item.card.checkedAt)>Date.parse(prior.card.checkedAt)||item.card.checkedAt===prior.card.checkedAt&&lexical(item.card.id,prior.card.id)<0)uniqueLocal.set(item.card.sourceUrl,item);
+  if(idVariants.get(item.card.id)?.size!==1||urlVariants.get(item.card.sourceUrl)?.size!==1)continue;
+  const hasGlobal=globalUrls.has(item.card.sourceUrl);if(hasGlobal&&!preferLocalEvidence)continue;
+  const originals=hasGlobal?canonicalLocalCopies:uniqueLocal,prior=originals.get(item.card.sourceUrl);
+  if(!prior||Date.parse(item.card.checkedAt)>Date.parse(prior.card.checkedAt)||item.card.checkedAt===prior.card.checkedAt&&lexical(item.card.id,prior.card.id)<0)originals.set(item.card.sourceUrl,item);
  }
- // A local feed copy of any global URL was excluded above, including a conflicting global.
+ // Duplicate URLs cannot create grouping candidates or resurrect a rejected global original.
  // Only a printed local place can contribute a complete target to cross-origin inference.
  const incidentLocals:readonly RomanianIncidentRecord[]=[...uniqueLocal.values()].filter(printedLocalPlace).map(item=>({
   recordKey:'local:'+item.card.id,title:item.card.title,date:published(item),countries:'',...(item.card.news!.summary?{summary:item.card.news!.summary}:{}),
@@ -103,10 +105,19 @@ export function groupNewsStories(items:readonly NewsPageOriginal[]):readonly New
    const bucket:Bucket={primary:item,thread,basis:'single',members:[item],hasGlobal:false};buckets.push(bucket);urls.set(item.card.sourceUrl,bucket);
   }
  }
+ // In the geographic edition a checked city-feed copy can witness an existing
+ // canonical original. Retain one URL, the event identity and the category proof.
+ const geographicOriginal=(item:NewsPageOriginal):NewsPageOriginal=>{
+  if(!preferLocalEvidence||item.kind!=='global')return item;
+  const local=canonicalLocalCopies.get(item.card.sourceUrl);
+  if(!local||local.category!==item.category||normalized(local.card.title)!==normalized(item.card.title)
+    ||Date.parse(published(local))!==Date.parse(published(item)))return item;
+  return local;
+ };
  return Object.freeze(buckets.map(bucket=>Object.freeze({
   categories:Object.freeze([...new Set(bucket.members.flatMap(member=>member.category===null?[]:[member.category]))].sort()),
-  primary:bucket.primary,storyKey:'story:'+createHash('sha256').update(bucket.thread).digest('hex'),
+  primary:geographicOriginal(bucket.primary),storyKey:'story:'+createHash('sha256').update(bucket.thread).digest('hex'),
   basis:bucket.members.length>1?bucket.basis:'single' as const,
-  sources:Object.freeze(bucket.members.map(source)),
+  sources:Object.freeze(bucket.members.map(member=>source(geographicOriginal(member)))),
  })).sort((a,b)=>(positions.get(a.primary.key)??5000)-(positions.get(b.primary.key)??5000)||lexical(a.storyKey,b.storyKey)));
 }

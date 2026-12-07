@@ -29,6 +29,11 @@ if (args[0] === '--check') {
     copyVerifiedSource(source, stage, pin);
     symlinkSync(resolve(root, 'node_modules'), join(stage, 'node_modules'), 'dir');
     execFileSync('npm', ['run', 'build'], {cwd: stage, stdio: 'inherit'});
+    // Build the release only after exercising the same staged reader and edition code shipped below.
+    execFileSync(process.execPath, ['--test', 'tests/news-country-edition.test.mjs',
+      'tests/news-event-geography.test.mjs', 'tests/news-home-continuation.test.mjs', 'tests/news-continuation.test.mjs',
+      'tests/news-taxonomy-context.test.mjs', 'tests/newsroom-reader.test.mjs',
+      'tests/knowledge-stream.test.mjs'], {cwd: stage, stdio: 'inherit'});
     if (args[0] !== '--local' && process.env.DLKT_INFO_AUDIENCE_CONNECTION_CHECK === '1') {
       const storage = await import(pathToFileURL(join(stage, '.build', 'src', 'audience', 'storage.js')).href);
       await attestAudienceConnection(process.env, storage);

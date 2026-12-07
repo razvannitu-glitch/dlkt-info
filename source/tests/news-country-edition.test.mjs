@@ -407,17 +407,20 @@ test('page and related-source cursors bind selected-city preference and explicit
 
 test('geographic Home opts in independently of location confirmation and binds only its own page offsets',async()=>{
  const selected=city('Bucharest','RO'),base='/api/news-page?lang=ro&sourceScope=all&city='+selected.id+'&country=RO';
- const home=parseNewsPageRequest(base+'&geographicHome=2'),legacy=parseNewsPageRequest(base+'&geographicHome=1'),neutral=parseNewsPageRequest(base);
+ const home=parseNewsPageRequest(base+'&geographicHome=3'),single=parseNewsPageRequest(base+'&geographicHome=2'),legacy=parseNewsPageRequest(base+'&geographicHome=1'),neutral=parseNewsPageRequest(base);
  assert.equal(legacy.geographicHome,'legacy');
  assert.equal(home.cityConfirmed,undefined);assert.equal(home.geographicHome,true);assert.equal(neutral.geographicHome,undefined);
- for(const url of [base+'&geographicHome=0',base+'&geographicHome=3',base+'&geographicHome=1&geographicHome=1',base+'&geographicHome=1&category=invalid','/api/news-page?lang=ro&geographicHome=1']){
+ for(const url of [base+'&geographicHome=0',base+'&geographicHome=4',base+'&geographicHome=1&geographicHome=1',base+'&geographicHome=1&category=invalid','/api/news-page?lang=ro&geographicHome=1']){
   assert.throws(()=>parseNewsPageRequest(url),/NEWS_PAGE_QUERY_INVALID/);
  }
  const cards=Array.from({length:44},(_,i)=>article(48000+i));
  const store=new CorpusMemoryStore([epoch(cards)]),service=new NewsPageService(store,KEY,()=>NOW+1000);
  const geo=await service.read(home),old=await service.read(neutral),priorHome=await service.read(legacy);
  const meta=page=>JSON.parse(Buffer.from(page.nextCursor.split('.')[0],'base64url'));
- assert.equal(meta(geo).orderVersion,'dlkt-geographic-home-20261207-r26');
+ assert.equal(meta(geo).orderVersion,'dlkt-home-packages-20261207-r27');
+ const one=await service.read(single);assert.equal(meta(one).orderVersion,'dlkt-geographic-home-20261207-r26');
+ await assert.rejects(service.read({...home,cursor:one.nextCursor}),/NEWS_EDITION_EXPIRED/);
+ assert.equal((await service.read({...single,cursor:one.nextCursor})).items.length,20);
  assert.equal(meta(old).orderVersion,'dlkt-nf-v2-finite-selection-20261206-r24');
  assert.equal(meta(priorHome).orderVersion,'dlkt-geographic-home-20261206-r25');
  const initialReads=store.reads.length;
@@ -431,7 +434,7 @@ test('geographic Home opts in independently of location confirmation and binds o
  assert.equal((await service.read({...neutral,cursor:old.nextCursor})).items.length,20);
 });
 
-test('geographic Home rotates every available tier across pages, uses the strongest eligible category in each tier and exhausts all stories',async()=>{
+test('v2 geographic Home retains its single-card rounds and rotates every available tier across pages, uses the strongest eligible category in each tier and exhausts all stories',async()=>{
  const localEdition=local(12),city=localEdition.city;
  const categories=['13000000','04000000','03000000'];
  const national=Array.from({length:26},(_,i)=>publication(70001+i,'HotNews.ro','https://hotnews.ro/stire-'+(123400+i),
@@ -443,7 +446,7 @@ test('geographic Home rotates every available tier across pages, uses the strong
  const plain=await allPages(service,context.language,city.id,'all','all');
  const pages=[];let cursor=null;
  do{
-  const page=await service.read({...context,geographicHome:true,cursor});
+  const page=await service.read({...context,geographicHome:'single',cursor});
   assert.ok(validNewsPage(page,NOW+1000,city));pages.push(page);cursor=page.nextCursor;
  }while(cursor);
  const items=pages.flatMap(page=>page.items);
@@ -466,29 +469,59 @@ test('geographic Home rotates every available tier across pages, uses the strong
  assert.ok(avoided>0,'the fixture exercises adjacent repeats with an alternative in the scheduled tier');
  const legacy=await service.read({...context,geographicHome:'legacy',cursor:null});
  assert.deepEqual(legacy.items.map(tier),[...Array(12).fill('local'),...Array(8).fill('national')]);
- for(const reorder of [false,true]){
-  let reads=0;
-  const model=new NewsContinuation(async url=>{
-   const query=parseNewsPageRequest(url);const page=await service.read(query);reads++;
-   if(reorder&&reads===2){
-    const [first,second,...rest]=page.items;
-    return Response.json({...page,items:[second,first,...rest]});
-   }
-   return Response.json(page);
-  },()=>NOW+1000);
-  await model.start({...context,city,geographicHome:true});
-  const before=model.view().items.map(item=>item.key);
-  assert.deepEqual(before,items.slice(0,20).map(item=>item.key));
-  await model.next();
-  if(reorder){
-   assert.ok(model.view().error);assert.deepEqual(model.view().items.map(item=>item.key),before);
-  }else{
-   while(model.view().canContinue&&reads<6)await model.next();
-   assert.equal(model.view().error,null);assert.deepEqual(model.view().items.map(item=>item.key),items.map(item=>item.key));
-  }
- }
 });
 
+test('the ordinary Romanian Home places Oxfordshire after the nearby packages, keeps original URLs and admits a Guardian report about Romania nationally',async()=>{
+ const entry=local(4),city=entry.city;
+ const ox=publication(60101,'The Guardian','https://www.theguardian.com/uk-news/2026/dec/07/bomb-disposal-team-called-after-suspicious-package-sent-to-oxfordshire-barracks',
+  'Counter-terrorism police investigate posting of suspicious package to Oxfordshire barracks');
+ const ro=publication(60102,'The Guardian','https://www.theguardian.com/world/2026/dec/07/romanian-scholarships',
+  'Schools reopen in Romania');
+ const second=publication(60103,'DW','https://www.dw.com/en/rail/a-12560103','Rail workers strike across Romania');
+ const foreign=publication(60104,'HotNews.ro','https://hotnews.ro/chelsea-city-60104','Football team wins championship in London');
+ const intl=Array.from({length:24},(_,i)=>article(60900+i));
+ const originals=[ox,ro,second,foreign,...intl];
+ const service=new NewsPageService(new CorpusMemoryStore([epoch(originals,[entry])]),KEY,()=>NOW+1000);
+ const query={language:'ro',cityId:city.id,countryCode:'RO',filter:'all',period:'recent',sourceScope:'all',geographicHome:true,cursor:null};
+ const page=await service.read(query);
+ assert.ok(validNewsPage(page,NOW+1000,city));
+ assert.deepEqual(page.coverage,{local:4,national:2,international:26});
+ assert.deepEqual(page.geographicPackages.local,[2,2]);assert.deepEqual(page.geographicPackages.national,[2]);
+ assert.deepEqual(page.items.slice(0,2).map(item=>item.kind),['local','local']);
+ assert.deepEqual(new Set(page.items.slice(2,4).map(item=>item.card.sourceUrl)),new Set([ro.sourceUrl,second.sourceUrl]));
+ const all=[...page.items,...(await service.read({...query,cursor:page.nextCursor})).items];
+ assert.deepEqual(new Set(all.map(item=>item.card.sourceUrl)),new Set([...originals.map(item=>item.sourceUrl),...entry.snapshot.articles.map(item=>item.url)]));
+ assert.ok(all.findIndex(item=>item.card.id===ox.id)>=4);assert.ok(all.findIndex(item=>item.card.id===foreign.id)>=4);
+ const withoutCity=await service.read({...query,cityId:null});
+ assert.deepEqual(new Set(withoutCity.items.slice(0,2).map(item=>item.card.id)),new Set([ro.id,second.id]));
+ assert.deepEqual(withoutCity.geographicPackages.local,[]);
+ const sparse=await new NewsPageService(new CorpusMemoryStore([epoch([ox])]),KEY,()=>NOW+1000).read({...query,cityId:null});
+ assert.equal(sparse.items[0].card.id,ox.id);assert.deepEqual(sparse.geographicPackages.international,[1]);
+ const fabricated={...page,geographicPackages:{...page.geographicPackages,local:[1,1,2]}};
+ assert.equal(validNewsPage(fabricated,NOW+1000,city),false);
+});
+
+test('v3 keeps a deep native report on the shared-event card and follows its signed source order',async()=>{
+ const records=Array.from({length:9},(_,i)=>{
+  const base=article(61000+i,{language:i===8?'de':'en'});
+  const card={...base,title:'Hotelul '+(i===1?'':'Meridian ')+'din Bucuresti arde.',date:iso(NOW-(i+1)*1000),
+   articleSubject:{basis:'publisher-jsonld',articleUrl:base.sourceUrl,sections:[i===8?'Science':'Education'],keywords:[]}};
+  card.contentHash=hash(cardContent(card));return card;
+ });
+ const reader=new NewsPageService(new CorpusMemoryStore([epoch(records)]),KEY,()=>NOW+1000);
+ const query={language:'de',cityId:null,countryCode:'RO',filter:'all',sourceScope:'all',geographicHome:true,cursor:null};
+ const page=await reader.read(query),item=page.items[0];
+ assert.equal(item.story.basis,'shared-event');assert.equal(item.story.sourceTotal,9);
+ assert.notEqual(item.card.id,records[8].id);
+ assert.ok(item.story.related.some(source=>source.card.id===records[8].id));
+ const ids=[item.card.id,...item.story.related.map(source=>source.card.id)];let cursor=item.story.nextSourcesCursor;
+ assert.equal(JSON.parse(Buffer.from(cursor.split('.')[0],'base64url')).orderVersion,'dlkt-home-packages-20261207-r27');
+ while(cursor){
+  const next=await reader.readSources(cursor);
+  assert.equal(next.offset,ids.length);ids.push(...next.sources.map(source=>source.card.id));cursor=next.nextCursor;
+ }
+ assert.equal(ids.length,9);assert.deepEqual(new Set(ids),new Set(records.map(card=>card.id)));
+});
 test('geographic rounds skip absent tiers and reject incorrect coverage counts',()=>{
  assert.deepEqual([...geographicReadingTiers({local:0,national:2,international:3})],['national','international','national','international','international']);
  assert.deepEqual([...geographicReadingTiers({local:0,national:0,international:0})],[]);

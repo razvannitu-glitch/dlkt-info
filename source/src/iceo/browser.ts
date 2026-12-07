@@ -95,6 +95,8 @@ let publicRefreshFailures=0,publicEtag:string|null=null,automaticPublicLoad=fals
 const liveEdition=new LiveEdition();
 const newsReading=new NewsReadingState();
 let newsMasonry:NewsMasonry|null=null;
+let displayedNewsReadingId:number|null=null;
+let focusAfterNewsroomPresentation:(()=>void)|null=null;
 const newsContinuation=new NewsContinuation(fetch,Date.now,()=>queueMicrotask(renderDiscovery));
 const newsroomEdition=new NewsroomEditionReadings(fetchNewsroomReadings,()=>queueMicrotask(renderDiscovery));
 let restartNewsEdition=false;
@@ -658,14 +660,19 @@ function renderDiscovery():void {
   button.disabled=loading;
   target.setAttribute('aria-busy',String(loading||newsContinuation.view().loading));
   const homeVisible=document.body.dataset.entryView==='start';
-  if(!homeVisible||(!connectionHintSettled&&!hasReadingLanguageContext(contextualCity!==null))){
+  const editionContextReady=connectionHintSettled||(contextualCity!==null&&hasReadingLanguageContext());
+  const showInitialLoading=():void=>{
+    displayedNewsReadingId=null;focusAfterNewsroomPresentation=null;
     const phase=homeVisible?'initial':'hidden';
-    newsroomEdition.reset();section.dataset.loading=phase;
+    section.dataset.loading=phase;
     renderDiscoveryLoading(discoveryLoadingElements,phase,tr);
     if(homeVisible)target.setAttribute('aria-busy','true');
     newsMasonry?.disconnect();newsMasonry=null;
     target.replaceChildren();support.replaceChildren();extras.replaceChildren();controls.replaceChildren();
-    toolbar.hidden=true;filterTrigger.hidden=true;pruneInsights();editorialTranslations.afterRender();return;
+    toolbar.hidden=true;filterTrigger.hidden=true;pruneInsights();editorialTranslations.afterRender();
+  };
+  if(!homeVisible||!editionContextReady){
+    newsroomEdition.reset();showInitialLoading();return;
   }
   // At the top, late local data must not move the reader to a previously visible card.
   // Preserve a visible reading anchor only when the viewport is already scrolled.
@@ -696,6 +703,16 @@ function renderDiscovery():void {
   const newsroomState=newsroomEdition.sync(server.page,[...checkedItems]);
   target.dataset.newsroomReadings=newsroomState;
   const deferAutomatic=newsroomState==='pending';
+  if(deferAutomatic){
+    if(displayedNewsReadingId!==server.readingId)showInitialLoading();
+    else{
+      // Preserve the already presented reading and its focused element while new evidence is checked.
+      target.setAttribute('aria-busy','true');
+      const next=controls.querySelector<HTMLButtonElement>('#home-more-button');
+      if(next)next.disabled=true;
+    }
+    return;
+  }
   const sourcePresentation=deferAutomatic?presentEditorialSourceOnRequest:presentEditorialSource;
   const pageItemByKey=new Map(server.items.map(item=>[item.key,item]));
   const stream={total:server.page?.total??0,counts:server.page?.counts??Object.fromEntries(['other',...NEWS_CATEGORIES.map(category=>category.id)].map(id=>[id,0]))};
@@ -960,6 +977,7 @@ function renderDiscovery():void {
     details.append(make('p','privacy-note','City-level coverage only; your address and neighbourhood are not known. Only connected sources are included.'));
     extrasHost.append(details);
   }
+  displayedNewsReadingId=server.page&&visible.length?server.readingId:null;
   reconcileDiscovery(target,host);reconcileDiscovery(support,supportHost);reconcileDiscovery(extras,extrasHost);pruneInsights();editorialTranslations.afterRender();
   if(newsMasonry===null)newsMasonry=new NewsMasonry(target);newsMasonry.update();
   const sentinel=controls.querySelector<HTMLElement>('#home-more-button');
@@ -1029,6 +1047,7 @@ function renderDiscovery():void {
     inlineKnowledgeSeen.add(id);writeKnowledgeSeen(inlineKnowledgeSeen);
   },{isActive:()=>document.body.dataset.entryView==='start'&&!document.body.dataset.worldExplore&&!document.querySelector('dialog[open]')});
   memoryControls();
+  const focusAdded=focusAfterNewsroomPresentation;focusAfterNewsroomPresentation=null;focusAdded?.();
 }
 /** Refresh the paginated edition while preserving every already visible original. */
 function refreshNewsEdition():void {
@@ -1047,9 +1066,14 @@ async function showNewsPage(focus:boolean):Promise<void> {
   if(revision!==newsInteractionRevision||sourceScope!==newsSourceScope||period!==newsPeriod||language!==getLocale()||filter!==newsFilter||cityId!==(contextualCity?.id??null)||countryCode!==(contextualCity?.countryCode??contextualCountry)||document.body.dataset.entryView!=='start'||document.body.dataset.worldExplore)return;
   renderDiscovery();
   if(focus&&newsContinuation.view().items.length>previousCount){
-    const added=[...target.querySelectorAll<HTMLElement>('[data-news-stream-key]')].find(node=>!before.has(node.dataset.newsStreamKey));
-    const title=added?.querySelector<HTMLElement>('h3');if(title){title.tabIndex=-1;title.focus({preventScroll:true});const rect=title.getBoundingClientRect();if(rect.top<0||rect.bottom>innerHeight)title.scrollIntoView({block:'nearest',behavior:'auto'});}
-    announcement.textContent=tr('homeMoreReportsAvailable');
+    const focusAdded=():void=>{
+      if(revision!==newsInteractionRevision||document.visibilityState!=='visible')return;
+      const added=[...target.querySelectorAll<HTMLElement>('[data-news-stream-key]')].find(node=>!before.has(node.dataset.newsStreamKey));
+      const title=added?.querySelector<HTMLElement>('h3');if(title){title.tabIndex=-1;title.focus({preventScroll:true});const rect=title.getBoundingClientRect();if(rect.top<0||rect.bottom>innerHeight)title.scrollIntoView({block:'nearest',behavior:'auto'});}
+      announcement.textContent=tr('homeMoreReportsAvailable');
+    };
+    if(target.dataset?.newsroomReadings==='pending')focusAfterNewsroomPresentation=focusAdded;
+    else focusAdded();
   }
 }
 required<HTMLElement>('#discovery').addEventListener('click',event=>{

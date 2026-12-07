@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 /** Loopback transport only; never reads an external IP, publisher or location API. */
 export function countryHintFixture(city){
- let active=false,code=null,hold=false,pending=null,serial=0,catalogLocale=null,region=null;
+ let active=false,code=null,hold=false,pending=null,serial=0,catalogLocale=null,region=null,estimatedCity=null;
  const pages=[],hints=[],attempts=[];
  const release=()=>{hold=false;const resolve=pending;pending=null;resolve?.();};
  return {
@@ -12,17 +12,17 @@ export function countryHintFixture(city){
   get attempts(){return [...attempts];},
   get catalogLocale(){return catalogLocale;},
   recordCatalog(reply){if(active&&reply.status===200)catalogLocale=reply.value.locale;},
-  configure(countryCode,{pendingHint=false,languageRegion=null}={}){
-   release();active=true;catalogLocale=null;code=countryCode;region=languageRegion;hold=pendingHint;pages.splice(0);hints.splice(0);attempts.splice(0);
+  configure(countryCode,{pendingHint=false,languageRegion=null,includeCity=false}={}){
+   release();active=true;catalogLocale=null;code=countryCode;region=languageRegion;estimatedCity=includeCity?city:null;hold=pendingHint;pages.splice(0);hints.splice(0);attempts.splice(0);
   },
   reset(){release();active=false;code=null;pages.splice(0);hints.splice(0);attempts.splice(0);},
   release,
   async hint(){
    assert.equal(active,true);
-   const countryCode=code;
+   const countryCode=code,location=estimatedCity,languageRegion=region;
    hints.push({countryCode,held:hold,startedAt:performance.now()});
    if(hold)await new Promise(resolve=>{pending=resolve;});
-   return {city:null,countryCode,estimated:true,...(region?{languageRegion:region}:{})};
+   return {city:location,countryCode,estimated:true,...(languageRegion?{languageRegion}:{})};
   },
   attempt(url){
    if(!active)return null;
@@ -48,7 +48,7 @@ export function countryHintFixture(city){
 
 export async function verifyCountryContext({openIsolated,origin,fixture,evaluate,loaded,focusSelector,keyboard,pause}){
  const transport=fixture.countryHint,observations=[];
- await fixture.observedBrowse.activate();
+ const reports=fixture.observedBrowse.activateGeography();
  const inspect=call=>evaluate(call,String.raw`(() => {
   const root=document.querySelector('#discovery-cards'),glance=document.querySelector('#today-glance');
   const weather=document.querySelector('#glance-weather-quick');
@@ -91,6 +91,16 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
   assert.equal(transport.hints.length,1,'each visit starts one connection hint');
   assert.equal(transport.hints[0].held,true);
   return transport.hints[0];
+ }
+ async function expectPendingGeography(call,locale,stored){
+  const state=await inspect(call);
+  assert.equal(state.locationSettled,0);
+  assert.equal(state.locale,locale,'the reading choice applies immediately to the interface');
+  assert.equal(state.stored,stored);
+  assert.equal(state.pendingCardNodes,0,'a reading preference cannot display an edition without its geography');
+  assert.equal(transport.attempts.length,0,'no global first page or cursor before the geographic hint');
+  assert.equal(transport.catalogLocale,null);
+  return state;
  }
  async function chooseLanguage(call,locale){
   await focusSelector(call,'#reader-language');
@@ -141,7 +151,8 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    assert.ok(transport.attempts.every(attempt=>attempt.query.lang==='ro'&&attempt.query.country==='RO'),'the first and subsequent automatic news requests match the detected IP context');
    assert.equal(initial.page.query.country,'RO');assert.equal(initial.page.query.city,undefined);
    assert.equal(initial.page.cityId,null);assert.equal(initial.page.coverage.local,0);
-   assert.ok(initial.page.coverage.national>0,'registered Romanian publisher evidence survives a country-only hint');
+   assert.equal(initial.page.coverage.national,1,'only the event explicitly located in Romania enters the national package');
+   assert.equal(initial.page.ids[0],reports.nationalId);
    assert.equal(initial.state.localCount,0);assert.equal(initial.state.weatherVisible,false);
    assert.equal(initial.state.sourceScope,'all');assert.equal(initial.state.selection,'browse');
    assert.notEqual(initial.state.city,fixture.city.name,'unknown IP city is not replaced with the fixture city');
@@ -191,11 +202,11 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    const pending=await inspect(call);
    assert.equal(pending.ids.length,0,'no news card appears in a speculative reading language');
    await chooseLanguage(call,'ro');
-   const chosen=await wait(call,{countryCode:null,locale:'ro',basis:'unresolved'});
-   assert.equal(chosen.state.stored,'ro','a manual choice can read while the location hint is pending');
-   assert.ok(transport.attempts.every(attempt=>attempt.query.lang==='ro'),'the first page requested while the hint is pending uses the explicit choice');
+   await expectPendingGeography(call,'ro','ro');
    await chooseCity(call);
    const selected=await wait(call,{countryCode:'RO',cityId:fixture.city.id,basis:'selected-city'});
+   assert.equal(selected.state.locationSettled,0,'an explicit city and reading language are sufficient while the hint is pending');
+   assert.ok(transport.attempts.every(attempt=>attempt.query.city===fixture.city.id&&attempt.query.country==='RO'&&attempt.query.lang==='ro'));
    transport.release();await settleHint(call);
    const settled=await wait(call,{countryCode:'RO',cityId:fixture.city.id,basis:'selected-city'});
    assert.equal(settled.state.city,'Bucuresti');assert.equal(settled.state.stored,'ro');
@@ -235,20 +246,36 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    assert.equal(transport.hints.length,1);
    assert.equal(automatic.state.stored,null);
    assert.ok(transport.attempts.every(attempt=>attempt.query.lang==='fr'&&attempt.query.country==='FR'));
-   await chooseLanguage(call,'it');
-   await wait(call,{countryCode:'FR',locale:'it'});
+   await chooseLanguage(call,'ro');
+   await wait(call,{countryCode:'FR',locale:'ro'});
 
+   transport.configure('RO',{pendingHint:true,includeCity:true});
+   await call('Page.navigate',{url:origin+'/'});await loaded(call);await pendingHint();
+   const saved=await expectPendingGeography(call,'ro','ro');
+   assert.equal(await evaluate(call,'window.__dlktEarlyCards'),false);
+   transport.release();await settleHint(call);
+   const bucharest=await wait(call,{countryCode:'RO',cityId:fixture.city.id,locale:'ro',basis:'estimated-city'});
+   assert.equal(transport.hints.length,1);
+   assert.ok(transport.attempts.every(attempt=>attempt.query.lang==='ro'&&attempt.query.city===fixture.city.id&&attempt.query.country==='RO'));
+   assert.equal(transport.attempts[0].query.cursor,undefined);
+   assert.equal(bucharest.page.ids[0],reports.cityId,'the saved-language arrival starts with the event located in the resolved city');
    transport.configure('JP',{pendingHint:true});
    await call('Page.navigate',{url:origin+'/'});await loaded(call);await pendingHint();
-   const saved=await wait(call,{countryCode:null,locale:'it',basis:'unresolved'});
-   assert.equal(saved.state.locationSettled,0,'the saved language can be read before the held IP response');
-   assert.equal(saved.state.stored,'it');
+   await expectPendingGeography(call,'ro','ro');
    transport.release();await settleHint(call);
-   const travel=await wait(call,{countryCode:'JP',locale:'it'});
+   const travel=await wait(call,{countryCode:'JP',locale:'ro'});
    assert.equal(transport.hints.length,1);
-   assert.ok(transport.attempts.every(attempt=>attempt.query.lang==='it'));
-   observations.push({case:'slow-first-connection-and-saved-language-on-travel',heldMs,automatic,saved,travel});
+   assert.ok(transport.attempts.every(attempt=>attempt.query.lang==='ro'&&attempt.query.country==='JP'));
+   observations.push({case:'slow-first-connection-and-saved-language-on-travel',heldMs,automatic,saved,bucharest,travel});
   },{pendingHint:true,path:'/',watchCards:true});
+  await session('JP',async call=>{
+   await pendingHint();await expectPendingGeography(call,'it',null);
+   transport.release();await settleHint(call);
+   const explicit=await wait(call,{countryCode:'JP',locale:'it'});
+   assert.equal(explicit.state.stored,null);
+   assert.ok(transport.attempts.every(attempt=>attempt.query.lang==='it'&&attempt.query.country==='JP'));
+   observations.push({case:'entry-language-awaits-edition-geography',explicit});
+  },{pendingHint:true,path:'/?lang=it',watchCards:true});
   await session('ZZ',async call=>{
    await settleHint(call);
    const unknown=await wait(call,{countryCode:null,basis:'unresolved'});

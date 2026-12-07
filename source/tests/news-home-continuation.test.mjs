@@ -153,13 +153,17 @@ test('estimated and selected city Home preserve the complete city, national-edit
  const entry=local(3),national=Array.from({length:24},(_,index)=>{
   const sourceUrl='https://hotnews.ro/geo-fixture-'+(33010+index),publisher='HotNews.ro';
   const card={...article(33010+index),id:hash(sourceUrl).slice(0,24),identity:sourceUrl,sourceUrl,publisher,
-   title:'Parlamentul dezbate proiectul economic '+index,attribution:'Source: '+publisher+'. Open the original publication.'};
+   title:'Parlamentul aproba proiectul economic in Romania '+index,attribution:'Source: '+publisher+'. Open the original publication.'};
   card.contentHash=hash(cardContent(card));return card;
  });
  const international=Array.from({length:21},(_,index)=>article(33500+index,{category:'03000000'}));
  const tier=item=>item.kind==='local'?'city':sourceEditionCountryCode(item.card)==='RO'?'national':'international';
- const expected=[...Array.from({length:3},()=>['city','national','international']).flat(),
-  ...Array.from({length:18},()=>['national','international']).flat(),...Array(3).fill('national')];
+ const expected=[];
+ for(let round=0;round<12;round++){
+  expected.push(...Array(Math.min(2,Math.max(0,3-2*round))).fill('city'));
+  expected.push('national','national');
+  expected.push(...Array(Math.min(2,Math.max(0,21-2*round))).fill('international'));
+ }
  const allUrls=[...entry.snapshot.articles.map(article=>article.url),...[...national,...international].map(card=>card.sourceUrl)].sort();
  for(const Controller of [NewsContinuation,PublicContinuation]){
   for(const location of ['estimated','selected']){
@@ -198,7 +202,7 @@ test('a named category keeps national and international stories in geographic or
  const category='03000000',entry=local(2);
  const national=Array.from({length:23},(_,index)=>{
   const sourceUrl='https://hotnews.ro/geo-category-fixture-'+index,publisher='HotNews.ro';
-  const card={...article(38000+index,{category}),sourceUrl,identity:sourceUrl,id:hash(sourceUrl).slice(0,24),publisher,
+  const card={...article(38000+index,{category}),title:'Earthquake damages coastal town in Romania '+index,sourceUrl,identity:sourceUrl,id:hash(sourceUrl).slice(0,24),publisher,
    attribution:'Source: '+publisher+'. Open the original publication.'};
   card.contentHash=hash(cardContent(card));return card;
  });

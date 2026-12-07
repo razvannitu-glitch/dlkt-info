@@ -11,10 +11,10 @@ export function getLocale():Locale {
   return resolveLocale(typeof window==='undefined'?null:window.location.href,typeof navigator==='undefined'?[]:navigator.languages??[navigator.language],state);
 }
 
-// Home can render an explicit choice immediately, even while the IP hint is in flight.
-export function hasReadingLanguageContext(cityKnown:boolean):boolean {
+// An explicit selection or a current country can resolve the reading language before fallback.
+export function hasReadingLanguageContext():boolean {
   const state=languageStates.get(document);
-  return Boolean(state?.manualLocale||localeFromUrl(window.location.href)||(cityKnown&&state?.countryCode));
+  return Boolean(state?.manualLocale||localeFromUrl(window.location.href)||state?.countryCode);
 }
 
 /** Only a current estimated city can supply the automatic language context. */

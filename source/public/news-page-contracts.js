@@ -1,3 +1,4 @@
+import { newsEventTier } from './news-event-geography.js';
 import { validCard, safeLink } from './card-validation.js';
 import { validNewsOrderEvidence } from './news-order-evidence.js';
 import { NEWS_CATEGORIES, isNewsCategoryId, newsCategory } from './news-taxonomy.js';
@@ -39,6 +40,32 @@ export function newsPresentationCategory(item, filter = 'all') {
 }
 function namedStoryCategories(item) {
     return item.story?.categories ?? (item.category === null ? [] : [item.category]);
+}
+export const NEWS_GEOGRAPHIC_SCOPES = ['local', 'national', 'international'];
+function validGeographicPackages(value, coverage) {
+    if (!object(value) || !exact(value, NEWS_GEOGRAPHIC_SCOPES))
+        return false;
+    return NEWS_GEOGRAPHIC_SCOPES.every(scope => {
+        const lengths = value[scope];
+        if (!Array.isArray(lengths) || lengths.length > coverage[scope])
+            return false;
+        let remaining = coverage[scope];
+        for (const length of lengths) {
+            if (!Number.isInteger(length) || length < Math.min(2, remaining) || length < 1 || length > Math.min(NEWS_CATEGORIES.length + 1, remaining))
+                return false;
+            remaining -= length;
+        }
+        return remaining === 0;
+    });
+}
+export function* geographicPackageTiers(packages) {
+    const rounds = Math.max(...NEWS_GEOGRAPHIC_SCOPES.map(scope => packages[scope].length));
+    for (let round = 0; round < rounds; round++)
+        for (const scope of NEWS_GEOGRAPHIC_SCOPES) {
+            const length = packages[scope][round] ?? 0;
+            for (let index = 0; index < length; index++)
+                yield scope;
+        }
 }
 /** One slot per available coverage tier per round, in increasing geographic scope. */
 export function* geographicReadingTiers(coverage) {
@@ -147,7 +174,7 @@ export function validStoryCategories(named, originals, sourceTotal) {
     const evidenced = new Set(originals.map(source => newsCategory(source.card)).filter(isNewsCategoryId));
     return [...evidenced].every(category => named.includes(category)) && named.length - evidenced.size <= sourceTotal - originals.length;
 }
-export function validNewsPageItem(value, now, city) {
+export function validNewsPageItem(value, now, city, packages = false) {
     if (!object(value) || !fields(value, ['kind', 'key', 'category', 'card'], ['story', 'nf']) || (value.category !== null && !isNewsCategoryId(value.category))
         || value.nf !== undefined && !validNewsOrderEvidence(value.nf))
         return false;
@@ -163,7 +190,7 @@ export function validNewsPageItem(value, now, city) {
     const story = value.story;
     if (!object(story) || !fields(story, ['key', 'basis', 'related', 'sourceTotal', 'nextSourcesCursor'], ['categories']) || typeof story.key !== 'string' || !STORY_KEY.test(story.key)
         || typeof story.basis !== 'string' || !['matching-headlines', 'shared-event'].includes(story.basis) || !integer(story.sourceTotal) || story.sourceTotal < 2
-        || !Array.isArray(story.related) || story.related.length > NEWS_STORY_PREVIEW_SIZE || story.related.length >= story.sourceTotal
+        || !Array.isArray(story.related) || story.related.length > NEWS_STORY_PREVIEW_SIZE + Number(packages) || story.related.length >= story.sourceTotal
         || (story.nextSourcesCursor !== null && !cursor(story.nextSourcesCursor))
         || (story.nextSourcesCursor === null) !== (story.related.length + 1 === story.sourceTotal))
         return false;
@@ -200,6 +227,19 @@ export function readingOriginal(primary, related, language, countryCode) {
             : newsCoverageTier(source, countryCode) === tier;
     }) ?? primary;
 }
+/** Pick a single attributed report for an established event. Reading never moves the event in the edition. */
+export function eventReadingOriginal(item, language, countryCode, story = item.story) {
+    if (!story)
+        return item;
+    if (story.basis !== 'shared-event')
+        return readingOriginal(item, story.related, language, countryCode);
+    const originals = [item, ...story.related];
+    const native = originals.filter(source => newsLanguageMatches(newsOriginalLanguage(source), language));
+    return native.find(source => {
+        const summary = source.kind === 'local' ? source.card.news?.summary : source.card.summary;
+        return Boolean(summary?.trim() && summary.trim() !== source.card.title.trim());
+    }) ?? native[0] ?? item;
+}
 function sourceInContext(source, language, cityId, expiresAt, day, sourceScope = 'edition') {
     if (source.kind === 'global')
         return (sourceScope === 'all' || newsLanguageMatches(sourceLanguage(source.card), language))
@@ -212,7 +252,7 @@ function sourceInContext(source, language, cityId, expiresAt, day, sourceScope =
 }
 /** Browser-safe boundary. Context continuity and cross-page duplicates are checked by the reader controller. */
 export function validNewsPage(value, now = Date.now(), city) {
-    if (!Number.isFinite(now) || !object(value) || !fields(value, ['version', 'epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'coverage', 'period', 'day', 'filter', 'items', 'total', 'articleTotal', 'filteredTotal', 'counts', 'nextCursor'], ['sourceScope', 'selection', 'cityConfirmed', 'primaryCounts', 'geographicPositions'])
+    if (!Number.isFinite(now) || !object(value) || !fields(value, ['version', 'epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'coverage', 'period', 'day', 'filter', 'items', 'total', 'articleTotal', 'filteredTotal', 'counts', 'nextCursor'], ['sourceScope', 'selection', 'cityConfirmed', 'primaryCounts', 'geographicPositions', 'geographicPackages'])
         || value.cityConfirmed !== undefined && typeof value.cityConfirmed !== 'boolean' || value.cityConfirmed === true && (value.cityId === null || city === undefined)
         || value.sourceScope !== undefined && !validNewsSourceScope(value.sourceScope)
         || value.selection !== undefined && !validNewsSelection(value.selection) || value.selection === 'nf' && value.filter !== 'all'
@@ -234,6 +274,9 @@ export function validNewsPage(value, now = Date.now(), city) {
         || (value.nextCursor !== null && (!cursor(value.nextCursor) || value.items.length === 0))
         || (value.filteredTotal === 0 && (value.items.length !== 0 || value.nextCursor !== null)))
         return false;
+    const coverage = value.coverage;
+    if (value.geographicPackages !== undefined && !validGeographicPackages(value.geographicPackages, coverage))
+        return false;
     const positions = value.geographicPositions, totalCount = value.total;
     if (positions !== undefined && (value.filter === 'all' || value.filteredTotal === totalCount || !Array.isArray(positions)
         || positions.length !== value.items.length || positions.some((position, index) => !integer(position, totalCount - 1) || index > 0 && position <= positions[index - 1])))
@@ -241,7 +284,7 @@ export function validNewsPage(value, now = Date.now(), city) {
     // A short nonterminal browse page is legal only when another maximum-size story could exceed the wire limit.
     // Four verified originals at <=32 KiB each, plus the bounded story metadata and signed cursor.
     if (value.nextCursor !== null && value.items.length < NEWS_SERVER_PAGE_SIZE) {
-        const maxStoryBytes = (1 + NEWS_STORY_PREVIEW_SIZE) * 32_768 + 8_192;
+        const maxStoryBytes = (1 + NEWS_STORY_PREVIEW_SIZE + Number(value.geographicPackages !== undefined)) * 32_768 + 8_192;
         const size = new TextEncoder().encode(JSON.stringify(value)).length;
         if (size <= NEWS_MAX_RESPONSE_BYTES - maxStoryBytes || size > NEWS_MAX_RESPONSE_BYTES)
             return false;
@@ -268,7 +311,7 @@ export function validNewsPage(value, now = Date.now(), city) {
     const observed = { national: 0, local: 0, international: 0 }, facetsSeen = new Map(), primariesSeen = new Map();
     let declaredSources = 0;
     for (const item of value.items) {
-        if (!validNewsPageItem(item, now, city) || item.nf === undefined || item.nf.relevance >= 8 && value.cityConfirmed !== true)
+        if (!validNewsPageItem(item, now, city, value.geographicPackages !== undefined) || item.nf === undefined || item.nf.relevance >= 8 && value.cityConfirmed !== true)
             return false;
         const named = namedStoryCategories(item), members = named.length ? named : ['other'];
         if (value.filter !== 'all' && !members.includes(value.filter))
@@ -305,7 +348,9 @@ export function validNewsPage(value, now = Date.now(), city) {
             urls.add(source.card.sourceUrl);
             identities.add(identity);
         }
-        observed[newsCoverageTier(primary, value.countryCode)]++;
+        const country = value.countryCode;
+        const tier = value.geographicPackages === undefined ? newsCoverageTier(primary, country) : newsEventTier([primary, ...(item.story?.related ?? [])], city ?? null, country);
+        observed[tier]++;
     }
     const complete = value.items.length === total;
     if (Object.keys(counts).some(category => (facetsSeen.get(category) ?? 0) > Number(counts[category]) || (primariesSeen.get(category) ?? 0) > Number(primaryCounts[category])

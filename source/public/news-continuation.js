@@ -1,5 +1,6 @@
 import { parseNewsroomReadings, NEWSROOM_MAX_BYTES } from './newsroom-readings.js';
-import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsPresentationCategory, readingOriginal, newsSelectionIdentity, geographicHomeAvailable, geographicReadingTiers, newsBrowseProjection, newsCoverageTier, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
+import { newsEventTier } from './news-event-geography.js';
+import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsPresentationCategory, eventReadingOriginal, newsSelectionIdentity, geographicHomeAvailable, geographicPackageTiers, newsBrowseProjection, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
 import { validCity } from './local-contracts.js';
 import { currentNewsDayWindow } from './news-day.js';
 import { readingCard } from './reader.js';
@@ -616,7 +617,7 @@ export class NewsContinuation {
                     if (context.cityConfirmed === true)
                         query.set('cityConfirmed', '1');
                     if (context.geographicHome === true)
-                        query.set('geographicHome', '2');
+                        query.set('geographicHome', '3');
                     if (context.cityId !== null)
                         query.set('city', context.cityId);
                     if (context.countryCode !== undefined && context.countryCode !== null)
@@ -676,10 +677,12 @@ export class NewsContinuation {
                         const previous = this.activePage?.geographicPositions?.at(-1) ?? -1;
                         if (positions?.[0] !== undefined && positions[0] <= previous)
                             throw Error('NEWS_PAGE_INVALID');
-                        const slots = Array.from(geographicReadingTiers(value.coverage));
+                        if (!value.geographicPackages)
+                            throw Error('NEWS_PAGE_INVALID');
+                        const slots = Array.from(geographicPackageTiers(value.geographicPackages));
                         for (const [index, item] of value.items.entries()) {
                             const position = positions?.[index] ?? this.activeItems.length + index;
-                            if (slots[position] !== newsCoverageTier(item, value.countryCode))
+                            if (slots[position] !== newsEventTier([item, ...(item.story?.related ?? [])], context.city ?? null, value.countryCode))
                                 throw Error('NEWS_PAGE_INVALID');
                         }
                     }
@@ -687,6 +690,7 @@ export class NewsContinuation {
                     if (prior && (value.epoch !== prior.epoch || value.revision !== prior.revision || value.generatedAt !== prior.generatedAt || value.startedAt !== prior.startedAt
                         || value.period !== prior.period || (value.cityConfirmed === true) !== (prior.cityConfirmed === true) || (value.sourceScope ?? 'edition') !== (prior.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (prior.selection ?? 'browse') || JSON.stringify(value.day) !== JSON.stringify(prior.day)
                         || value.expiresAt !== prior.expiresAt || value.total !== prior.total || value.articleTotal !== prior.articleTotal || value.filteredTotal !== prior.filteredTotal || value.countryCode !== prior.countryCode
+                        || JSON.stringify(value.geographicPackages) !== JSON.stringify(prior.geographicPackages)
                         || value.coverage.national !== prior.coverage.national || value.coverage.local !== prior.coverage.local || value.coverage.international !== prior.coverage.international
                         || Object.keys(prior.counts).some(key => value.counts[key] !== prior.counts[key] || (value.primaryCounts ?? value.counts)[key] !== (prior.primaryCounts ?? prior.counts)[key])))
                         throw Error('NEWS_PAGE_INVALID');
@@ -837,7 +841,7 @@ export async function fetchNewsStorySources(cursor, signal, city, fetcher = fetc
     }
 }
 function readingSource(item, edition) {
-    return edition && item.story ? readingOriginal(item, item.story.related, edition.language, edition.countryCode) : item;
+    return edition && item.story ? eventReadingOriginal(item, edition.language, edition.countryCode) : item;
 }
 /** Convert views only; the server already fixed categories and sequence for the entire edition. */
 export function continuationItems(items, now, edition) {

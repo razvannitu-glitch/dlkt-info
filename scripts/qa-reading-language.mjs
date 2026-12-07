@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {NEWS_SERVER_PAGE_SIZE, newsOriginalLanguage, readingOriginal} from '../source/public/news-page-contracts.js';
+import {NEWS_SERVER_PAGE_SIZE, newsOriginalLanguage, eventReadingOriginal} from '../source/public/news-page-contracts.js';
 import {prepareReviewedEventBriefs, reviewedEventBrief, reviewedEvidenceDigest} from '../source/public/reviewed-event-briefs.js';
 import {LOCALES} from '../source/public/i18n-locale.js';
 import {confirmsFieldLanguage} from './qa-field-language.mjs';
@@ -9,9 +9,11 @@ const successful = new Set(['source', 'reviewed']);
 const signature = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 export function readingLocales(args) {
-  if (args.length !== 2 || args[0] === args[1] || !args.every(code => LOCALES.some(locale => locale.code === code)))
-    throw Error('Expected two different supported language codes after --reading-languages');
-  return [args[0], args[1], args[0]];
+  const selected = args.length === 1 && args[0] === 'all' ? LOCALES.map(locale => locale.code) : args;
+  if (selected.length < 2 || selected.length > LOCALES.length || new Set(selected).size !== selected.length
+      || !selected.every(code => LOCALES.some(locale => locale.code === code)))
+    throw Error('Expected all or at least two distinct supported language codes after --reading-languages');
+  return [...selected, selected[0]];
 }
 
 // Executed in the browser. Only the main face of the card is eligible; source details are separate.
@@ -85,7 +87,7 @@ export async function expectedReadings(page, catalog) {
   await prepareReviewedEventBriefs(page.items, page.language, 300, catalog);
   return page.items.map(item => {
     const sources = [item, ...(item.story?.related ?? [])];
-    const original = item.story ? readingOriginal(item, item.story.related, page.language, page.countryCode) : item;
+    const original = eventReadingOriginal(item, page.language, page.countryCode);
     const text = original.kind === 'local' ? original.card.news : original.card;
     return {
       key:item.key, title:original.card.title, summary:text?.summary, language:newsOriginalLanguage(original),
@@ -112,8 +114,10 @@ export async function newsroomQueue(page, assessment) {
 
 export function assessReadingJourney(stages) {
   const first = stages[0];
-  const roundTrip = stages.length === 3 && typeof first.locale === 'string' && first.locale !== stages[1].locale && first.locale === stages[2].locale;
-  const sameEdition = stages.length === 3 && stages.every(stage => stage.epoch === first.epoch
+  const visited = stages.slice(0,-1).map(stage => stage.locale);
+  const roundTrip = visited.length >= 2 && new Set(visited).size === visited.length
+    && visited.every(code => LOCALES.some(locale => locale.code === code)) && first.locale === stages.at(-1).locale;
+  const sameEdition = roundTrip && stages.every(stage => stage.epoch === first.epoch
     && stage.revision === first.revision && stage.context === first.context);
   const sameOrderAndSources = sameEdition && stages.every(stage => stage.identity === first.identity);
   const pass=roundTrip && sameOrderAndSources && stages.every(stage => stage.pass);
