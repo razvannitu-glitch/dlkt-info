@@ -62,7 +62,7 @@
   "expectedSchemaFingerprint": "602faa7fff15ce376eeab49f9fdaf5df23f3c909dd23bd238bf5bbf957fd9c58",
   "reviewPublicationMode": "human-review-private-no-auto-publication",
   "revision": "iceo-primary-mesh-1",
-  "createdAt": "2026-12-07T20:32:49.274Z",
+  "createdAt": "2026-12-07T20:35:40.464Z",
   "palette": {
     "black": "#000000",
     "white": "#FFFFFF",
@@ -1207,7 +1207,7 @@
     "tests/real-companion-ui.test.mjs": "387388e1d53a897041682c5667496627324ad349b5396f474e8e5b1650565049",
     "tests/real-companion.test.mjs": "978ad29d2a653c90fe66a47af946523df364f3a187448675e96d69e7b98dc034",
     "tests/reminder-agenda.test.mjs": "ba0883050b2ea54a2d5de3dd4659af28335bab9709b3c07a0c66450b054fda9b",
-    "tests/reminder-device-browser.test.mjs": "a799ac61eae4a60361d66e2ac448610ded1c16cae2606573b2fbab880d7d3a6a",
+    "tests/reminder-device-browser.test.mjs": "27e83218ba7dbff201372f2c54a2bd2bc429c235c486991ca218e95e540996c3",
     "tests/reminder-notification-worker.test.mjs": "78346d4837cc34d8a2286b8ff8ec7397fdf5029e74e88615ce271b3b9ef3526a",
     "tests/repubblica-discovery.test.mjs": "31a629a1fdbfe5db3c7a0aaa3c7972bc4bba366f9b1668f410d48060d846b096",
     "tests/review-console.test.mjs": "424edc03dea997601a955ec1584865cc4f19b723cd6a62301a90db0c846e7fdf",

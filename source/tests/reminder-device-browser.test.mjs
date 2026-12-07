@@ -9,7 +9,14 @@ const other='22222222-2222-4222-8222-222222222222';
 const origin='https://www.dlkt.info',path='/wallet';
 const publicKey=Buffer.concat([Buffer.from([4]), Buffer.alloc(64,18)]).toString('base64url');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-async function until(check) {for(let i=0;i<100;i++){if(check())return;await tick();}assert.ok(check());}
+async function until(check) {
+  // Enrollment uses Web Crypto on the thread pool; event-loop turns do not bound its completion.
+  const deadline = performance.now() + 3000;
+  while (!check()) {
+    if (performance.now() >= deadline) assert.fail('Device operation did not reach its expected state');
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+}
 class Element {
   children=[]; handlers={}; textContent=''; hidden=false; disabled=false;
   setAttribute(){} replaceChildren(...children){this.children=children;}
