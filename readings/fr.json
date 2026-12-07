@@ -57,6 +57,24 @@
       ]
     },
     {
+      "key": "article:2f59781197e6bff6781bbccc",
+      "url": "https://www.theguardian.com/sport/2026/dec/06/max-verstappen-wins-abu-dhabi-f1-grand-prix-oscar-piastri-kimi-antonelli",
+      "evidenceSha256": "a0b1cdcab82cbf7287e725658c254cf20fba0693cd961875a63f1b4df453152c",
+      "revision": "fr-f394b13137e5df234a1fe863",
+      "title": "Max Verstappen remporte le Grand Prix d’Abou Dhabi",
+      "summary": "Au terme des 58 tours du circuit de Yas Marina, Oscar Piastri a franchi la ligne avec 1,672 seconde de retard sur Verstappen. Kimi Antonelli a pris la troisième place pour Mercedes.",
+      "evidence": [
+        {
+          "url": "https://www.theguardian.com/sport/2026/dec/06/max-verstappen-wins-abu-dhabi-f1-grand-prix-oscar-piastri-kimi-antonelli",
+          "note": "The Guardian race report identifies the Abu Dhabi Grand Prix and its winner."
+        },
+        {
+          "url": "https://www.fia.com/system/files/decision-document/2026_abu_dhabi_grand_prix_-_final_race_classification.pdf",
+          "note": "FIA document 63, final classification, page 2: the race covered 58 laps; Verstappen won, Piastri finished 1.672 seconds behind, and Antonelli took third for Mercedes."
+        }
+      ]
+    },
+    {
       "key": "article:31db2ae458d1400e84d15db9",
       "url": "https://hotnews.ro/tigrul-alb-barbatul-care-a-ingrozit-germania-prin-faptele-sale-din-mediul-online-a-fost-condamnat-la-aproape-10-ani-de-inchisoare-2424442",
       "evidenceSha256": "61fc09d8f7ca7ab33a196a3f2e808d75bc6876261d3ae4caeaf6252d13b05d42",

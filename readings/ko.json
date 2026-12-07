@@ -1,5 +1,24 @@
 {
   "version": 1,
   "locale": "ko",
-  "rows": []
+  "rows": [
+    {
+      "key": "article:2f59781197e6bff6781bbccc",
+      "url": "https://www.theguardian.com/sport/2026/dec/06/max-verstappen-wins-abu-dhabi-f1-grand-prix-oscar-piastri-kimi-antonelli",
+      "evidenceSha256": "a0b1cdcab82cbf7287e725658c254cf20fba0693cd961875a63f1b4df453152c",
+      "revision": "ko-7dbc00a953d5d455e8b5acee",
+      "title": "막스 페르스타펜, 아부다비 그랑프리 우승",
+      "summary": "야스 마리나 서킷에서 58바퀴를 달린 오스카 피아스트리는 페르스타펜보다 1.672초 늦게 결승선을 통과해 2위를 차지했다. 메르세데스의 키미 안토넬리가 3위에 올랐다.",
+      "evidence": [
+        {
+          "url": "https://www.theguardian.com/sport/2026/dec/06/max-verstappen-wins-abu-dhabi-f1-grand-prix-oscar-piastri-kimi-antonelli",
+          "note": "The Guardian race report identifies the Abu Dhabi Grand Prix and its winner."
+        },
+        {
+          "url": "https://www.fia.com/system/files/decision-document/2026_abu_dhabi_grand_prix_-_final_race_classification.pdf",
+          "note": "FIA document 63, final classification, page 2: the race covered 58 laps; Verstappen won, Piastri finished 1.672 seconds behind, and Antonelli took third for Mercedes."
+        }
+      ]
+    }
+  ]
 }

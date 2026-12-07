@@ -1,5 +1,24 @@
 {
   "version": 1,
   "locale": "he",
-  "rows": []
+  "rows": [
+    {
+      "key": "article:2f59781197e6bff6781bbccc",
+      "url": "https://www.theguardian.com/sport/2026/dec/06/max-verstappen-wins-abu-dhabi-f1-grand-prix-oscar-piastri-kimi-antonelli",
+      "evidenceSha256": "a0b1cdcab82cbf7287e725658c254cf20fba0693cd961875a63f1b4df453152c",
+      "revision": "he-f2d6bf3e83c3611a0b3bd6d4",
+      "title": "מקס ורסטאפן ניצח בגרנד פרי של אבו דאבי",
+      "summary": "בתום 58 הקפות במסלול יאס מרינה חצה אוסקר פיאסטרי את קו הסיום 1.672 שניות אחרי ורסטאפן. קימי אנטונלי מקבוצת מרצדס סיים במקום השלישי.",
+      "evidence": [
+        {
+          "url": "https://www.theguardian.com/sport/2026/dec/06/max-verstappen-wins-abu-dhabi-f1-grand-prix-oscar-piastri-kimi-antonelli",
+          "note": "The Guardian race report identifies the Abu Dhabi Grand Prix and its winner."
+        },
+        {
+          "url": "https://www.fia.com/system/files/decision-document/2026_abu_dhabi_grand_prix_-_final_race_classification.pdf",
+          "note": "FIA document 63, final classification, page 2: the race covered 58 laps; Verstappen won, Piastri finished 1.672 seconds behind, and Antonelli took third for Mercedes."
+        }
+      ]
+    }
+  ]
 }

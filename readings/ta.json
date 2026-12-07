@@ -1,5 +1,24 @@
 {
   "version": 1,
   "locale": "ta",
-  "rows": []
+  "rows": [
+    {
+      "key": "article:2f59781197e6bff6781bbccc",
+      "url": "https://www.theguardian.com/sport/2026/dec/06/max-verstappen-wins-abu-dhabi-f1-grand-prix-oscar-piastri-kimi-antonelli",
+      "evidenceSha256": "a0b1cdcab82cbf7287e725658c254cf20fba0693cd961875a63f1b4df453152c",
+      "revision": "ta-8bb5461c2350da45b3ab6703",
+      "title": "அபுதாபி கிராண்ட் பிரியில் மேக்ஸ் வெர்ஸ்டாப்பன் வெற்றி",
+      "summary": "யாஸ் மெரினா பந்தயத் தடத்தில் 58 சுற்றுகள் முடிவில், வெர்ஸ்டாப்பனை விட 1.672 வினாடிகள் பின்தங்கி ஆஸ்கர் பியாஸ்ட்ரி இரண்டாம் இடத்தைப் பிடித்தார். மெர்சிடீஸ் அணியின் கிமி அன்டோனெல்லி மூன்றாம் இடம் பெற்றார்.",
+      "evidence": [
+        {
+          "url": "https://www.theguardian.com/sport/2026/dec/06/max-verstappen-wins-abu-dhabi-f1-grand-prix-oscar-piastri-kimi-antonelli",
+          "note": "The Guardian race report identifies the Abu Dhabi Grand Prix and its winner."
+        },
+        {
+          "url": "https://www.fia.com/system/files/decision-document/2026_abu_dhabi_grand_prix_-_final_race_classification.pdf",
+          "note": "FIA document 63, final classification, page 2: the race covered 58 laps; Verstappen won, Piastri finished 1.672 seconds behind, and Antonelli took third for Mercedes."
+        }
+      ]
+    }
+  ]
 }

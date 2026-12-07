@@ -1,5 +1,24 @@
 {
   "version": 1,
   "locale": "th",
-  "rows": []
+  "rows": [
+    {
+      "key": "article:2f59781197e6bff6781bbccc",
+      "url": "https://www.theguardian.com/sport/2026/dec/06/max-verstappen-wins-abu-dhabi-f1-grand-prix-oscar-piastri-kimi-antonelli",
+      "evidenceSha256": "a0b1cdcab82cbf7287e725658c254cf20fba0693cd961875a63f1b4df453152c",
+      "revision": "th-3ddcbc23b8bbaa52bc5168f6",
+      "title": "แม็กซ์ เวอร์สแตพเพน คว้าแชมป์อาบูดาบี กรังด์ปรีซ์",
+      "summary": "หลังแข่งขันครบ 58 รอบที่สนามยาส มารีนา ออสการ์ ปิอัสตรี เข้าเส้นชัยเป็นอันดับสอง ตามหลังเวอร์สแตพเพน 1.672 วินาที ส่วนคิมี อันโตเนลลี จากทีมเมอร์เซเดส จบอันดับสาม",
+      "evidence": [
+        {
+          "url": "https://www.theguardian.com/sport/2026/dec/06/max-verstappen-wins-abu-dhabi-f1-grand-prix-oscar-piastri-kimi-antonelli",
+          "note": "The Guardian race report identifies the Abu Dhabi Grand Prix and its winner."
+        },
+        {
+          "url": "https://www.fia.com/system/files/decision-document/2026_abu_dhabi_grand_prix_-_final_race_classification.pdf",
+          "note": "FIA document 63, final classification, page 2: the race covered 58 laps; Verstappen won, Piastri finished 1.672 seconds behind, and Antonelli took third for Mercedes."
+        }
+      ]
+    }
+  ]
 }
