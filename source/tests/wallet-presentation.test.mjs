@@ -59,6 +59,21 @@ test('Wallet copy translates owned status semantics and declares English fallbac
   assert.equal(ui.root.dir, 'ltr');
 });
 
+test('Wallet account entry offers registration and sign-in in both interface languages', () => {
+  const ui = harness();
+  const html = readFileSync('public/wallet.html', 'utf8');
+  const entry = html.match(/<a\b[^>]*\bid="wallet-signin"[^>]*\bdata-wallet-copy="([^"]+)">([^<]+)<\/a>/u);
+  assert.ok(entry);
+  assert.match(entry[0], /\bhref="\/account\?returnTo=wallet"/u);
+  assert.equal(entry[2], 'Create an account or sign in with email');
+  const link = ui.create('a');
+  link.dataset.walletCopy = entry[1];
+  ui.setLocale('ro'); ui.applyWalletPresentation();
+  assert.equal(link.textContent, 'Creeaza un cont sau conecteaza-te cu adresa de email');
+  ui.setLocale('en'); ui.applyWalletPresentation();
+  assert.equal(link.textContent, entry[2]);
+});
+
 test('Wallet locale changes owned leaves in place without touching unbound source or private payload', () => {
   const ui = harness(), title = ui.create('h3'), actor = ui.create('p');
   title.textContent = 'Connected'; actor.textContent = 'Save profile';

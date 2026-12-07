@@ -298,7 +298,7 @@ async function showSession(session: Session, operation: Operation): Promise<void
   }
   if (session.status === 'signed-out') {
     showSignedOut();
-    message.textContent = accountText(challengeEmail ? 'Enter the sign-in code sent to your email. You can request another code if needed.' : 'Sign in to access your reader copy across devices.');
+    message.textContent = accountText(challengeEmail ? 'Enter the sign-in code sent to your email. You can request another code if needed.' : 'Create an account or sign in with a one-time email code.');
     return;
   }
   challengeEmail = null;
@@ -312,11 +312,15 @@ async function showSession(session: Session, operation: Operation): Promise<void
   message.textContent = accountText('Signed in. Local data is not uploaded automatically.');
 }
 function failure(error: unknown, kind: ActionKind): void {
+  const submittedEmail = kind === 'request-code' ? displayedEmail : undefined;
   clearPrivate();
   if (error instanceof AccountRequestError && error.statusCode === 400 && kind === 'verify-code' && challengeEmail) {
     showSignedOut(); message.textContent = accountText('The code was not accepted. Try the code from your email or request a new code.');
   } else if (error instanceof AccountRequestError && error.statusCode === 429 && (kind === 'verify-code' || kind === 'request-code')) {
-    showSignedOut(); message.textContent = accountText('Too many sign-in attempts. Wait before trying again.');
+    showSignedOut(submittedEmail); message.textContent = accountText('Too many sign-in attempts. Wait before trying again.');
+  } else if (kind === 'request-code' && error instanceof AccountRequestError && [400, 502].includes(error.statusCode)) {
+    showSignedOut(submittedEmail);
+    message.textContent = accountText('We could not confirm that your code was sent. Try again in a moment.');
   } else if (error instanceof AccountRequestError && error.statusCode === 401) {
     challengeEmail = null; message.textContent = accountText('Your session ended. Check account to sign in again. Private account details and pending actions have been cleared.');
   } else if (error instanceof Error && error.message === 'ACCOUNT_SESSION_CHANGED') {
