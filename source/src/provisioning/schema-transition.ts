@@ -8,7 +8,7 @@ export const PREVIOUS_SCHEMA_COUNTS=Object.freeze({relations:37,functions:84,rls
 export type SupportedSchemaFingerprint=typeof EXPECTED_SCHEMA_FINGERPRINT|typeof PREVIOUS_SCHEMA_FINGERPRINT;
 export type SupportedSchemaRevision=typeof DATABASE_READINESS_MIGRATION|typeof PREVIOUS_SCHEMA_MIGRATION;
 export const schemaTransitionEnabled=(env:Readonly<Record<string,string|undefined>>):boolean=>
- env.DLKT_INFO_SCHEMA_TRANSITION_V10==='1'&&env.DLKT_INFO_PUSH_ENABLED!=='1'&&!env.DLKT_INFO_PUSH_WORKER_KEY;
+ env.DLKT_INFO_SCHEMA_TRANSITION_V10==='1'&&env.DLKT_INFO_PUSH_ENABLED!=='1'&&!env.DLKT_INFO_PUSH_WORKER_KEY&&env.DLKT_INFO_PUSH_PILOT_KEY===undefined;
 export function supportedSchema(revision:unknown,fingerprint:unknown,allowPrevious=false){
  if(revision===DATABASE_READINESS_MIGRATION&&fingerprint===EXPECTED_SCHEMA_FINGERPRINT)
   return {revision:DATABASE_READINESS_MIGRATION,fingerprint:EXPECTED_SCHEMA_FINGERPRINT,counts:EXPECTED_SCHEMA_COUNTS} as const;

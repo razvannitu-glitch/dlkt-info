@@ -97,7 +97,7 @@ export async function handleWallet(
       throw new Error('WALLET_OWNER_CHANGED');
     }
     const eligible = reminderPreviewEligible(environment, session.user.id);
-    const config=eligible && environment.DLKT_INFO_PUSH_ENABLED==='1' ? readPushConfig(environment) : null;
+    const config=eligible && (environment.DLKT_INFO_PUSH_ENABLED==='1'||environment.DLKT_INFO_PUSH_PILOT_KEY!==undefined) ? readPushConfig(environment) : null;
     const pushConfig=config?.owner===session.user.id.toLowerCase()?config:null;
     const pushCall=pushConfig?createPushCall(readiness.configuration,pushConfig,request,session.accessToken):null;
     if (push) {

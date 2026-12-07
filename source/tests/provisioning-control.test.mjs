@@ -292,3 +292,10 @@ test('temporary v10 schema bridge validates only the exact old attestation while
  assert.equal((await project(bridge,READINESS)).schemaVerified,true);
  assert.equal((await project(READY_ENV,READINESS)).schemaVerified,true);
 });
+
+
+test('presence of any compact pilot key excludes the v10 transition',async()=>{
+  const {schemaTransitionEnabled}=await import('../.build/src/provisioning/schema-transition.js');
+  assert.equal(schemaTransitionEnabled({DLKT_INFO_SCHEMA_TRANSITION_V10:'1'}),true);
+  for(const key of ['', 'malformed', 'x'.repeat(43)])assert.equal(schemaTransitionEnabled({DLKT_INFO_SCHEMA_TRANSITION_V10:'1',DLKT_INFO_PUSH_PILOT_KEY:key}),false);
+});
