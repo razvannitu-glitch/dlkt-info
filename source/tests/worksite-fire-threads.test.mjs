@@ -87,3 +87,46 @@ test('distinct named neighborhoods, conflicting municipalities and a denied fire
  const same=variant(city,'c',{summary:'Foc in cartierul Titan.'});
  assert.deepEqual(members(groupStories([one,same])[0]),new Set(['a','c']));
 });
+
+test('a reviewed French event brief follows the verified originals across an edition and expires with its evidence',async()=>{
+ const {prepareReviewedEventBriefs,reviewedEventBrief}=await import('../.build/src/iceo/reviewed-event-briefs.js');
+ const page=await edition().read({language:'fr',cityId:evidence.local.city.id,countryCode:'RO',sourceScope:'all',filter:'03000000',cursor:null});
+ const item=page.items.find(row=>row.card.id===local.id);
+ assert.ok(item?.story);
+ const now=Date.parse(item.card.checkedAt)+1000;
+ assert.equal(reviewedEventBrief(item,'fr',now),null);
+ await prepareReviewedEventBriefs(page.items,'fr');
+ const brief=reviewedEventBrief(item,'fr',now);
+ assert.ok(brief);
+ assert.match(brief.title,/secteur 3 de Bucarest/);
+ assert.match(brief.summary,/Drumul Gura Caliței/);
+ assert.equal(brief.credit,'Synthèse DLKT');
+ assert.equal(reviewedEventBrief(item,'ro',now),null);
+ assert.equal(reviewedEventBrief(item,'fr',Date.parse(local.validUntil)),null);
+ for(const other of page.items.filter(row=>row!==item))assert.equal(reviewedEventBrief(other,'fr',now),null);
+
+ // Primary order and an unrelated change in the RSS document are immaterial.
+ const reordered=structuredClone(item);
+ reordered.card.news.documentHash='d'.repeat(64);
+ const [first,second]=reordered.story.related;
+ const globalFirst={...first,key:'article:'+first.card.id,category:item.category,
+  story:{...reordered.story,related:[second,{kind:'local',card:reordered.card}]}};
+ await prepareReviewedEventBriefs([globalFirst],'fr');
+ assert.deepEqual(reviewedEventBrief(globalFirst,'fr',now),brief);
+
+ const changes=[
+  row=>{row.card.news.summary+=' Correction.';row.card.text=row.card.news.summary;},
+  row=>{row.story.key='story:'+'a'.repeat(64);},
+  row=>{row.story.related.pop();row.story.sourceTotal--;},
+  row=>{row.story.related[1]={kind:'global',card:otherFire};},
+  row=>{row.story.related[0].card.contentHash='1'.repeat(64);},
+  row=>{row.story.related[0].card.title+=' Update';},
+  row=>{row.story.related[0].card.sourceUrl+='?revision=2';},
+  row=>{row.story.nextSourcesCursor='continuation';row.story.sourceTotal++;},
+ ];
+ for(const change of changes){
+  const changed=structuredClone(item);change(changed);
+  await prepareReviewedEventBriefs([changed],'fr');
+  assert.equal(reviewedEventBrief(changed,'fr',now),null);
+ }
+});

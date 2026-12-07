@@ -1,9 +1,41 @@
 import {validStoryCategories,newsBrowseProjection,validNewsPage,validNewsStorySourcesPage,newsOriginalLanguage,NEWS_SOURCE_PAGE_SIZE,type NewsPage,type NewsPageItem,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
-import {fetchNewsStorySources,NewsStorySourcesError,type NewsReadingUpdate} from './news-continuation.js';
+import {fetchNewsStorySources,NewsStorySourcesError,type NewsReadingUpdate,type NewsReadingSourceContext} from './news-continuation.js';
 import {resolveLocale,t,type Locale} from '../i18n/locale.js';
 import type {City} from '../local/contracts.js';
 import {localNewsPublisherTerms} from '../local/news-policy.js';
 import {pressReviewCitation} from './source-links.js';
+
+import {reviewedEventBrief} from './reviewed-event-briefs.js';
+
+/** A later check can renew the same evidence. A different original or a correction cannot inherit its brief. */
+export function reviewedBriefForCurrentSources(item:NewsPageItem|undefined,edition:NewsPage|null,current:NewsReadingSourceContext|null,locale:Locale,now:number) {
+ if(!item?.story||!edition||!current||current.edition.language!==locale||current.item.story?.key!==item.story.key||!(Date.parse(current.edition.expiresAt)>now))return null;
+ const brief=reviewedEventBrief(current.item,locale,now);
+ if(!brief||current.item===item)return brief;
+ // The original receipt establishes what the reader saw. Freshness comes from the new receipt.
+ const original=reviewedEventBrief(item,locale,Date.parse(edition.generatedAt));
+ return original?.revision===brief.revision?brief:null;
+}
+
+/** Keep the source wording and its attribution together inside the original's disclosure. */
+export function presentReviewedEventBrief(card:HTMLElement,brief:NonNullable<ReturnType<typeof reviewedEventBrief>>,locale:Locale):void {
+ const content=card.querySelector<HTMLElement>('.card-content'),originalTitle=card.querySelector<HTMLElement>('h3'),evidence=card.querySelector<HTMLElement>(':scope > .evidence');
+ if(!content||!originalTitle||!evidence)return;
+ const doc=card.ownerDocument,heading=doc.createElement('h3'),credit=doc.createElement('p'),summary=doc.createElement('p');
+ heading.textContent=brief.title;heading.dataset.eventBriefField='title';
+ summary.className='card-context';summary.textContent=brief.summary;summary.dataset.eventBriefField='summary';
+ credit.className='card-boundary';credit.textContent=brief.credit;credit.dataset.eventBriefCredit='true';
+ for(const element of [heading,credit,summary]){element.lang=locale;element.dir='auto';}
+ // The main headline can sit over a photograph. Leave the source image, credits and actions in place.
+ originalTitle.replaceWith(heading);
+ if(heading.parentElement===content)heading.after(credit,summary);
+ else content.prepend(credit,summary);
+ const originalWording=content.querySelectorAll<HTMLElement>(
+  ':scope > .card-context:not([data-event-brief-field]), :scope > .publisher-citation, :scope > .card-credits, :scope > .card-boundary:not([data-event-brief-credit]), :scope > .card-meta > .card-publisher'
+ );
+ evidence.append(originalTitle,...originalWording);
+ card.dataset.eventBriefRevision=brief.revision;
+}
 
 /** Optional presentation receives the exact original and its own fixed edition, never URL-derived identity. */
 export type NewsStorySourcePresentation=(row:HTMLLIElement,source:NewsStorySource,edition:NewsPage)=>void;

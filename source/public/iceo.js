@@ -11,7 +11,7 @@ import { LiveEdition, editionCardSignature, editionStorySignature, editionUpdate
 import { publicEditionState } from './home-edition.js';
 import { observeNewsStream, NEWS_PAGE_SIZE } from './news-stream.js';
 import { NewsContinuation, continuationItems } from './news-continuation.js';
-import { newsStorySourcesNode, newsReadingUpdatesNode, syncNewsReadingUpdates } from './news-story-browser.js';
+import { newsStorySourcesNode, newsReadingUpdatesNode, syncNewsReadingUpdates, presentReviewedEventBrief, reviewedBriefForCurrentSources } from './news-story-browser.js';
 import { createEditorialTranslationReader, EDITORIAL_TRANSLATION_READER_ENABLED } from './editorial-translation-reader.js';
 import { countryEditionProfile } from './country-editions.js';
 import { commercialCardNode } from './commercial-browser.js';
@@ -727,7 +727,7 @@ async function shareSource(card, button, fallback) {
         announcement.textContent = 'Copy the original source link from the selected field.';
     }
 }
-function cardNode(view, index, total, saved, automaticInsights = true, followPresentation = 'category', publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null) {
+function cardNode(view, index, total, saved, automaticInsights = true, followPresentation = 'category', publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null, registerMainSource = true) {
     const fragment = template.content.cloneNode(true);
     const node = fragment.querySelector('article');
     if (!node)
@@ -826,7 +826,7 @@ function cardNode(view, index, total, saved, automaticInsights = true, followPre
             const countries = new Intl.ListFormat(getLocale(), { style: 'short', type: 'conjunction' }).format(provenance.coverage.countries.map(country => countryLabel(country.code, country.name)));
             context.append(make('p', '', tr(provenance.coverage.basis === 'publisher-category' ? 'publisherCountryTags' : 'publisherScopeCountries', { countries })));
         }
-        if (showOriginalLanguage) {
+        if (showOriginalLanguage && registerMainSource) {
             const original = context.querySelector('[data-original-language]');
             if (original) {
                 const badge = make('span', 'card-language', provenance.editionLanguage ? languageLabel(provenance.editionLanguage) : original.textContent ?? '');
@@ -998,7 +998,8 @@ function cardNode(view, index, total, saved, automaticInsights = true, followPre
         if (photograph.querySelector('img[data-article-photo]'))
             photograph.querySelector('.card-photo-caption')?.remove();
     }
-    editorialTranslations.register(node, { kind: 'global', card }, editionEpoch);
+    if (registerMainSource)
+        editorialTranslations.register(node, { kind: 'global', card }, editionEpoch);
     return node;
 }
 function render() {
@@ -1464,11 +1465,15 @@ function renderDiscovery() {
             continue;
         }
         const item = entry.item, index = newsIndex++, originalItem = pageItemByKey.get(item.key), originalPage = newsContinuation.editionFor(item.key);
+        const currentSources = newsContinuation.currentSourcesFor(item.key);
+        const reviewed = reviewedBriefForCurrentSources(originalItem, originalPage, currentSources, language, now);
+        const reviewedSources = reviewed && currentSources ? newsStorySourcesNode(currentSources.item, currentSources.edition, language, contextualCity ?? undefined, presentEditorialSource) : null;
+        const brief = reviewedSources ? reviewed : null;
         if (server.retainedCount > 0 && index === server.retainedCount)
             host.append(make('p', 'discovery-section-label', tr('homeUnseenUpdatedStories')));
         let node;
         if (item.kind === 'global') {
-            node = cardNode(item.view, index, readingTotal, undefined, false, 'related', originalPage?.day?.timeZone ?? contextualCity?.timezone ?? 'UTC', newsSourceScope === 'all', originalPage?.epoch ?? null);
+            node = cardNode(item.view, index, readingTotal, undefined, false, 'related', originalPage?.day?.timeZone ?? contextualCity?.timezone ?? 'UTC', newsSourceScope === 'all', originalPage?.epoch ?? null, brief === null);
             node.dataset.liveSignature = JSON.stringify([language, newsSourceScope, editionCardSignature(item.view.card), editionStorySignature(item.view)]);
         }
         else {
@@ -1478,7 +1483,8 @@ function renderDiscovery() {
             node.dataset.homeLocalId = item.card.id;
             node.dataset.cityId = contextualCity.id;
             node.dataset.liveSignature = JSON.stringify([language, newsSourceScope, item.card]);
-            editorialTranslations.register(node, { kind: 'local', card: item.card }, originalPage?.epoch ?? null);
+            if (!brief)
+                editorialTranslations.register(node, { kind: 'local', card: item.card }, originalPage?.epoch ?? null);
             const originalLanguage = newsOriginalLanguage({ kind: 'local', card: item.card });
             const title = node.querySelector('h3');
             if (title) {
@@ -1486,7 +1492,7 @@ function renderDiscovery() {
                 title.dir = 'auto';
                 title.setAttribute('translate', 'no');
             }
-            if (newsSourceScope === 'all') {
+            if (newsSourceScope === 'all' && !brief) {
                 const sourceLanguageNote = make('p', 'card-date', originalLanguage ? languageLabel(originalLanguage) : tr('homeUnknownSourceLanguage'));
                 sourceLanguageNote.dataset.originalLanguage = originalLanguage ?? 'unknown';
                 title?.after(sourceLanguageNote);
@@ -1500,10 +1506,12 @@ function renderDiscovery() {
         }
         if (originalItem?.story && originalPage) {
             node.dataset.storyKey = originalItem.story.key;
-            node.dataset.liveSignature = JSON.stringify([node.dataset.liveSignature, originalItem.story, originalPage.epoch, originalPage.revision, originalPage.startedAt]);
-            const sources = newsStorySourcesNode(originalItem, originalPage, language, contextualCity ?? undefined, presentEditorialSource) ?? retainedNewsSourcesNode(originalItem, originalPage, language);
+            node.dataset.liveSignature = JSON.stringify([node.dataset.liveSignature, originalItem.story, originalPage.epoch, originalPage.revision, originalPage.startedAt, brief?.revision ?? null, brief ? currentSources?.edition.revision : null, brief ? currentSources?.edition.generatedAt : null]);
+            const sources = reviewedSources ?? newsStorySourcesNode(originalItem, originalPage, language, contextualCity ?? undefined, presentEditorialSource) ?? retainedNewsSourcesNode(originalItem, originalPage, language);
             if (sources) {
                 node.querySelector('.related')?.remove();
+                if (brief)
+                    presentReviewedEventBrief(node, brief, language);
                 const evidence = node.querySelector('.evidence');
                 if (evidence)
                     evidence.before(sources);

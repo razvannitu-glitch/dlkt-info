@@ -203,7 +203,7 @@ test('the renderer threads exact epochs through global, local, related, retained
  assert.match(browser,/editorialTranslations\.register\(node,\{kind:'global',card\},editionEpoch\)/u);
  assert.match(browser,/editorialTranslations\.register\(row,\{kind:'global',card:item\},editionEpoch\)/u);
  assert.match(browser,/editorialTranslations\.register\(node,\{kind:'local',card:item\.card\},originalPage\?\.epoch\?\?null\)/u);
- assert.match(browser,/newsSourceScope==='all',originalPage\?\.epoch\?\?null\)/u);
+ assert.match(browser,/newsSourceScope==='all',originalPage\?\.epoch\?\?null,brief===null\)/u);
  assert.match(browser,/presentEditorialSource\(row,source,page\)/u);
  assert.match(browser,/newsStorySourcesNode\(originalItem,originalPage,language,contextualCity\?\?undefined,presentEditorialSource\)/u);
  assert.match(browser,/currentSourcesFor\(item\.key\),presentEditorialSource\)/u);

@@ -1,3 +1,4 @@
+import {prepareReviewedEventBriefs} from './reviewed-event-briefs.js';
 import {validNewsPage,validNewsStorySourcesPage,validNewsCountryCode,newsPresentationCategory,readingOriginal,newsSelectionIdentity,geographicHomeAvailable,geographicReadingTiers,newsBrowseProjection,newsCoverageTier,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
 import type {NewsStreamFilter,NewsStreamItem} from './news-stream.js';
 import {validCity,type City} from '../local/contracts.js';
@@ -467,6 +468,9 @@ export class NewsContinuation {
       this.error='expired';this.manualContinuation=true;return;
      }
      if(!validNewsPage(value,this.clock(),context.city)||value.language!==context.language||value.cityId!==context.cityId||(value.cityConfirmed===true)!==(context.cityConfirmed===true)||value.countryCode!==(context.city?.countryCode??context.countryCode??null)||value.filter!==context.filter||value.period!==(context.period??'recent')||(value.sourceScope??'edition')!==(context.sourceScope??'edition')||(value.selection??'browse')!==(context.selection??'browse'))throw Error('NEWS_PAGE_INVALID');
+     await prepareReviewedEventBriefs(value.items,context.language);
+     if(generation!==this.generation)return;
+     if(controller.signal.aborted)throw Error('NEWS_PAGE_UNAVAILABLE');
      if(this.dayWindow!==null&&(value.day?.date!==this.dayWindow.date||value.day.timeZone!==this.dayWindow.timeZone||this.dayChanged(this.clock())))throw Error('NEWS_PAGE_INVALID');
      if(Date.parse(value.expiresAt)<=this.clock()){this.error='expired';this.manualContinuation=true;return;}
      const geographicHome=context.geographicHome===true;

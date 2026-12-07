@@ -3,6 +3,46 @@ import { fetchNewsStorySources, NewsStorySourcesError } from './news-continuatio
 import { resolveLocale, t } from './i18n-locale.js';
 import { localNewsPublisherTerms } from './local-news-policy.js';
 import { pressReviewCitation } from './source-links.js';
+import { reviewedEventBrief } from './reviewed-event-briefs.js';
+/** A later check can renew the same evidence. A different original or a correction cannot inherit its brief. */
+export function reviewedBriefForCurrentSources(item, edition, current, locale, now) {
+    if (!item?.story || !edition || !current || current.edition.language !== locale || current.item.story?.key !== item.story.key || !(Date.parse(current.edition.expiresAt) > now))
+        return null;
+    const brief = reviewedEventBrief(current.item, locale, now);
+    if (!brief || current.item === item)
+        return brief;
+    // The original receipt establishes what the reader saw. Freshness comes from the new receipt.
+    const original = reviewedEventBrief(item, locale, Date.parse(edition.generatedAt));
+    return original?.revision === brief.revision ? brief : null;
+}
+/** Keep the source wording and its attribution together inside the original's disclosure. */
+export function presentReviewedEventBrief(card, brief, locale) {
+    const content = card.querySelector('.card-content'), originalTitle = card.querySelector('h3'), evidence = card.querySelector(':scope > .evidence');
+    if (!content || !originalTitle || !evidence)
+        return;
+    const doc = card.ownerDocument, heading = doc.createElement('h3'), credit = doc.createElement('p'), summary = doc.createElement('p');
+    heading.textContent = brief.title;
+    heading.dataset.eventBriefField = 'title';
+    summary.className = 'card-context';
+    summary.textContent = brief.summary;
+    summary.dataset.eventBriefField = 'summary';
+    credit.className = 'card-boundary';
+    credit.textContent = brief.credit;
+    credit.dataset.eventBriefCredit = 'true';
+    for (const element of [heading, credit, summary]) {
+        element.lang = locale;
+        element.dir = 'auto';
+    }
+    // The main headline can sit over a photograph. Leave the source image, credits and actions in place.
+    originalTitle.replaceWith(heading);
+    if (heading.parentElement === content)
+        heading.after(credit, summary);
+    else
+        content.prepend(credit, summary);
+    const originalWording = content.querySelectorAll(':scope > .card-context:not([data-event-brief-field]), :scope > .publisher-citation, :scope > .card-credits, :scope > .card-boundary:not([data-event-brief-credit]), :scope > .card-meta > .card-publisher');
+    evidence.append(originalTitle, ...originalWording);
+    card.dataset.eventBriefRevision = brief.revision;
+}
 const CONTEXT_FIELDS = ['epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'period', 'filter'];
 function original(item) {
     return item.kind === 'global' ? { kind: 'global', card: item.card } : { kind: 'local', card: item.card };
