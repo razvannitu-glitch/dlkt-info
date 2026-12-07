@@ -11,6 +11,24 @@ const city=findCity('683506'),oxford='Counter-terrorism police investigate posti
 const global=(title,extra={})=>({kind:'global',card:{...article(54),title,...extra}});
 const cityTier=(title,extra)=>newsSourceEventTier(global(title,extra),city,'RO');
 
+test('an incident explicitly located by the original uses the city across four European languages',()=>{
+ for(const title of ['Incendio en Bucarest','Incendio a Bucarest','Incendie à Bucarest','Brand in Bukarest',
+    'Terremoto en Bucarest','Alluvione a Bucarest','Inondation à Bucarest','Erdbeben in Bukarest']){
+  assert.equal(cityTier(title),'local',title);
+ }
+ for(const title of ['Terremoto en Rumanía','Alluvione in Romania','Inondation en Roumanie','Erdbeben in Rumänien']){
+  assert.equal(cityTier(title),'national',title);
+ }
+ for(const title of ['Lectores en Bucarest siguen un incendio en Madrid','I turisti a Bucarest seguono un incendio a Roma',
+    'Des témoins à Bucarest commentent un incendie à Paris','Zuschauer in Bukarest verfolgen einen Brand in Berlin',
+    'La prensa de Bucarest informa de un terremoto en Madrid','Incendio en la sede de la empresa Bucarest',
+    'Un brand italiano a Bucarest presenta la collezione','Fire near Bucharest','Fire outside Bucharest','Incendiu lângă București']){
+  assert.equal(cityTier(title),'international',title);
+ }
+ const paris=findCity('2988507');
+ assert.equal(newsSourceEventTier(global('Incendio en Paris, Texas'),paris,'FR'),'international');
+});
+
 test('one directly located development works across publishers and reading languages',()=>{
  for(const title of ['Hospital reopens in Bucharest','Floods hit Bucharest','VIDEO | Incendiu în București','Bucharest City Council approves new road repairs']){
   assert.equal(cityTier(title), 'local', title);
@@ -67,4 +85,110 @@ test('a compatible canonical original can use its verified city evidence exactly
  assert.equal(current[0].primary.card,localCard);assert.equal(current[0].sources[0].card.sourceUrl,card.sourceUrl);
  const conflicting={...localRow,card:{...localCard,title:'A different corrected report'}};
  assert.equal(groupNewsStories([row,localRow,conflicting],true)[0].primary.kind,'global');
+});
+
+test('an explicit neighborhood needs both the event location and the selected city',()=>{
+ const tier=(title,area='Drumul Taberei')=>newsSourceEventTier(global(title),city,'RO',area);
+ const localPlace='Incendiu în cartierul Drumul Taberei din București';
+ assert.equal(tier(localPlace),'neighborhood');
+ assert.equal(tier(localPlace,'Pajura'),'local');
+ assert.equal(cityTier(localPlace),'local','the reader who only knows the city starts there');
+ assert.equal(tier('Fire in Drumul Taberei, London'),'international');
+ assert.equal(tier('Bucharest: Fire in London'),'international','dateline alone is not an event');
+ assert.equal(tier('Floods in London worry tourists from Drumul Taberei, Bucharest'),'international');
+ assert.equal(tier('Spitalul se redeschide în București'),'local');
+ assert.equal(tier('Storms hit Romania'),'national');
+ assert.equal(newsSourceEventTier(global(localPlace),null,'RO','Drumul Taberei'),'international');
+});
+
+test('a local outlet covering another city cannot lend its home city to the event',()=>{
+ const here=local(1),stored=here.snapshot.articles[0];
+ const report=(title,geoAnchors)=>({kind:'local',card:newsCard({...stored,title,geoAnchors},here.city)});
+ assert.equal(newsSourceEventTier(report('Fire in London alarms tourists from Bucharest',['Bucharest']),city,'RO'),'international');
+ assert.equal(newsSourceEventTier(report('Incendiu în Drumul Taberei',['Drumul Taberei']),city,'RO','Drumul Taberei'),'neighborhood');
+ assert.equal(newsSourceEventTier(report('Incendiu în Drumul Taberei',['Drumul Taberei']),city,'RO'),'local');
+ assert.equal(newsSourceEventTier(report('Incendiu în Drumul Taberei, London',['Drumul Taberei']),city,'RO','Drumul Taberei'),'international');
+});
+
+test('the public page binds the four package levels, their counts and its cursor to the selected area',async()=>{
+ const {NewsPageService}=await import('../.build/src/iceo/news-page.js');
+ const {validNewsPage,geographicPackageTiers}=await import('../.build/src/iceo/news-page-contracts.js');
+ const {epoch,CorpusMemoryStore,NOW}=await import('./fixtures/news-corpus.mjs');
+ const report=(id,title)=>{
+  const card={...article(id),title};
+  card.contentHash=hash(cardContent(card));return card;
+ };
+ const records=[report(1,'Incendiu în cartierul Drumul Taberei din București'),report(2,'Spitalul se redeschide în București'),
+  report(3,'Storms hit Romania'),...Array.from({length:22},(_,i)=>article(10+i))];
+ const service=new NewsPageService(new CorpusMemoryStore([epoch(records)]),'test-only-news-cursor-writer-123456789012345678901234567890',()=>NOW+1000);
+ const query={language:'ro',sourceScope:'all',geographicHome:true,filter:'all',cityId:city.id,cityConfirmed:true,countryCode:'RO',cursor:null};
+ const neighborhood='Drumul Taberei';
+ const first=await service.read({...query,neighborhood});
+ assert.deepEqual(first.coverage,{neighborhood:1,local:1,national:1,international:22});
+ assert.equal(first.items[0].card.title,records[0].title);
+ assert.equal(first.neighborhood,neighborhood);assert.ok(first.nextCursor);
+ assert.ok(validNewsPage(first,NOW+1000,city));
+ assert.equal(validNewsPage({...first,neighborhood:'Pajura'},NOW+1000,city),false);
+ const slots=[...geographicPackageTiers(first.geographicPackages)];
+ assert.deepEqual([...new Set(slots)],['neighborhood','local','national','international']);
+ await assert.rejects(service.read({...query,neighborhood:'Pajura',cursor:first.nextCursor}),/NEWS_CONTEXT_MISMATCH/);
+ await assert.rejects(service.read({...query,cursor:first.nextCursor}),/NEWS_CONTEXT_MISMATCH/);
+ const continuation=await service.read({...query,neighborhood,cursor:first.nextCursor});
+ assert.equal(continuation.neighborhood,neighborhood);assert.ok(validNewsPage(continuation,NOW+1000,city));
+ const estimated=await service.read({...query,cityConfirmed:false});
+ assert.deepEqual(estimated.coverage,{local:2,national:1,international:22});
+ assert.equal('neighborhood' in estimated.geographicPackages,false);
+ await assert.rejects(service.read({...query,cityConfirmed:false,neighborhood}),/NEWS_PAGE_QUERY_INVALID/);
+});
+
+test('a host or title alone cannot certify a complete Romanian reading',async()=>{
+ const {completeNativeOriginal}=await import('../.build/src/iceo/news-original-language.js');
+ const en='The council approved a new budget for the schools.';
+ const ro='Ședința consiliului începe luni dimineață.';
+ const source=(title,summary)=>global(title,{sourceUrl:'https://hotnews.ro/controlled-story-12123',summary});
+ for(const [title,summary] of [[en,en],[ro,en],[en,ro],[ro,ro],[ro,undefined]]){
+  assert.equal(completeNativeOriginal(source(title,summary),'ro'),false);
+ }
+ assert.equal(completeNativeOriginal(source(ro,'Primăria va publica mâine toate documentele aprobate.'),'ro'),true);
+});
+
+test('the server locates an unambiguous third city and the reader verifies the national story against its original',async()=>{
+ const {unambiguousEventCity}=await import('../.build/src/local/cities.js');
+ const {NewsPageService,parseNewsPageRequest}=await import('../.build/src/iceo/news-page.js');
+ const {validNewsPage}=await import('../.build/src/iceo/news-page-contracts.js');
+ const {NewsContinuation}=await import('../.build/src/iceo/news-continuation.js');
+ const {epoch,CorpusMemoryStore,NOW}=await import('./fixtures/news-corpus.mjs');
+ const make=(id,title)=>{
+  const card={...article(id,{published:NOW-1000*id}),title};
+  card.contentHash=hash(cardContent(card));return card;
+ };
+ assert.equal(unambiguousEventCity('Lyon')?.countryCode,'FR');
+ assert.equal(unambiguousEventCity('Alexandria'),null);
+ const cards=[
+  make(1,'Incident bulletin CVE-2026-49051'),
+  make(2,'Incendiu la Craiova: comunicat CVE-2026-49051'),
+  make(3,'Incendiu la Cluj-Napoca'),
+  make(4,'Incendiu la Alexandria'),
+  make(5,'Incendiu la Cluj-Napoca, Texas'),
+  make(6,'Locuitorii din Craiova urmăresc un incendiu la Madrid')
+ ];
+ const service=new NewsPageService(new CorpusMemoryStore([epoch(cards)]),'test-only-catalog-city-global-writer-123456789012345678901234567890',()=>NOW+1000);
+ const context={language:'ro',sourceScope:'all',geographicHome:true,filter:'all',cityId:city.id,countryCode:city.countryCode,city,period:'recent'};
+ let page;
+ const model=new NewsContinuation(async url=>{
+  page=await service.read(parseNewsPageRequest(url));
+  return new Response(JSON.stringify(page),{headers:{'content-type':'application/json'}});
+ },()=>NOW+1000);
+ await model.start(context);
+ assert.equal(model.view().error,null);assert.ok(validNewsPage(page,NOW+1000,city));
+ assert.deepEqual(page.coverage,{local:0,national:2,international:3});
+ const group=page.items.find(i=>i.story);
+ assert.equal(group.story.sourceTotal,2);assert.equal(group.catalogCity.name,'Craiova');
+ assert.equal(group.catalogCity.sourceId,cards[1].id);
+ const standalone=page.items.find(i=>i.card.id===cards[2].id);assert.equal(standalone.catalogCity.name,'Cluj-Napoca');
+ assert.ok(model.view().items.some(i=>i.key===standalone.key));
+ for(const changed of [{countryCode:'IT'},{name:'Timișoara'},{revision:'0'.repeat(64)},{sourceId:cards[0].id},{id:city.id}]){
+  const items=page.items.map(i=>i===standalone?{...i,catalogCity:{...i.catalogCity,...changed}}:i);
+  assert.equal(validNewsPage({...page,items},NOW+1000,city),false);
+ }
 });

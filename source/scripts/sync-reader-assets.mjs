@@ -38,7 +38,7 @@ for(const name of ['home-local','personal-relevance','news-reading-state','news-
  const localImports=readFileSync(`public/${name}.js`,'utf8').replaceAll("'../local/contracts.js'","'./local-contracts.js'").replaceAll("'../local/news-policy.js'","'./local-news-policy.js'").replaceAll("'../local/photo-reference.js'","'./local-photo-reference.js'");writeFileSync(`public/${name}.js`,localImports);
 }
 
-for(const name of ['browser','contracts','memory','presentation','reading-paragraph','card-node','photo-reference','event-calendar','places','discovery','reference-places','news-policy','startup']){
+for(const name of ['browser','contracts','memory','presentation','reading-paragraph','card-node','photo-reference','event-calendar','places','discovery','reference-places','news-policy','startup','edition-area']){
  const compiled=readFileSync(`.build/src/local/${name}.js`,'utf8').replaceAll("'../i18n/country-hint.js'","'./i18n-country-hint.js'").replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'').replaceAll("'./contracts.js'","'./local-contracts.js'").replaceAll("'./news-policy.js'","'./local-news-policy.js'").replaceAll("'./startup.js'","'./local-startup.js'").replaceAll("'./memory.js'","'./local-memory.js'").replaceAll("'./presentation.js'","'./local-presentation.js'").replaceAll("'./places.js'","'./local-places.js'").replaceAll("'./reference-places.js'","'./local-reference-places.js'").replaceAll("'./discovery.js'","'./local-discovery.js'").replaceAll("'./card-node.js'","'./local-card-node.js'").replaceAll("'../i18n/locale.js'","'./i18n-locale.js'").replaceAll("'./reading-paragraph.js'","'./local-reading-paragraph.js'").replaceAll("'./photo-reference.js'","'./local-photo-reference.js'").replaceAll("'./event-calendar.js'","'./local-event-calendar.js'").replaceAll('../iceo/','./').replaceAll("'../glance/weather-motion.js'","'./glance-weather-motion.js'").replaceAll("'../i18n/browser.js'","'./i18n-browser.js'").replaceAll("'../media/browser.js'","'./card-photo-browser.js'");
  writeFileSync(`public/local-${name}.js`,compiled);
 }
@@ -79,6 +79,11 @@ for(const name of ['setup','browser']){
 for(const name of ['entry-browser','iceo']){
  const compiled=readFileSync(`public/${name}.js`,'utf8').replaceAll("'../organizations/setup.js'","'./organization-setup.js'");
  writeFileSync(`public/${name}.js`,compiled);
+}
+for (const name of ['local-edition-area','local-browser','entry-browser','iceo','news-event-geography','news-continuation','news-page-contracts']) {
+ const file='public/'+name+'.js';
+ const js=readFileSync(file,'utf8').replaceAll("'../explore/geography.js'","'./explore-geography.js'").replaceAll("'../local/edition-area.js'", "'./local-edition-area.js'").replaceAll("'./edition-area.js'","'./local-edition-area.js'");
+ writeFileSync(file,js);
 }
 await import('./generate-legal-pages.mjs');
 

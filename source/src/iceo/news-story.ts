@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {groupStories,normalizeStoryText,romanianIncidentRecord,romanianIncidentThreadKey,resolvedRomanianIncidentKeys,printedLocalIncidentPlace,type RomanianIncidentRecord} from './story-grouping.js';
+import {groupStories,normalizeStoryText,romanianIncidentRecord,romanianLocalIncidentRecord,romanianIncidentThreadKey,resolvedRomanianIncidentKeys,printedLocalIncidentPlace,type RomanianIncidentRecord} from './story-grouping.js';
 import type {NewsPageOriginal,NewsStorySource} from './news-page-contracts.js';
 
 import type {NewsCategoryId} from './news-taxonomy.js';
@@ -59,9 +59,7 @@ export function groupNewsStories(items:readonly NewsPageOriginal[],preferLocalEv
  }
  // Duplicate URLs cannot create grouping candidates or resurrect a rejected global original.
  // Only a printed local place can contribute a complete target to cross-origin inference.
- const incidentLocals:readonly RomanianIncidentRecord[]=[...uniqueLocal.values()].filter(printedLocalPlace).map(item=>({
-  recordKey:'local:'+item.card.id,title:item.card.title,date:published(item),countries:'',...(item.card.news!.summary?{summary:item.card.news!.summary}:{}),
- }));
+ const incidentLocals:readonly RomanianIncidentRecord[]=[...uniqueLocal.values()].filter(printedLocalPlace).map(item=>romanianLocalIncidentRecord(item.card.news!));
  for(const group of groupStories(global.map(item=>item.card),(a,b)=>(positions.get('article:'+a.id)??5000)-(positions.get('article:'+b.id)??5000),incidentLocals)){
   const members=[group.card,...group.related].flatMap(card=>{const item=globals.get(card.id);return item?[{...item,card}]:[];});
   const primary=members[0];if(!primary)continue;
@@ -92,8 +90,8 @@ export function groupNewsStories(items:readonly NewsPageOriginal[],preferLocalEv
    if(incident!==undefined){
     bucket.basis='shared-event';
     const primary=bucket.primary,primaryIncident=primary.kind==='global'?romanianIncidentThreadKey(romanianIncidentRecord(primary.card))
-     :romanianIncidentThreadKey({recordKey:'local:'+primary.card.id,title:primary.card.title,date:published(primary),countries:''});
-    const localComplete=romanianIncidentThreadKey({recordKey:'local:'+item.card.id,title:item.card.title,date:published(item),countries:''});
+     :romanianIncidentThreadKey(romanianLocalIncidentRecord(primary.card.news!));
+    const localComplete=romanianIncidentThreadKey(romanianLocalIncidentRecord(item.card.news!));
     // A verified local worksite report keeps the shared event in its city tier. Other incidents retain their explicit identity.
     const localWorksite=primary.kind==='global'&&incident.startsWith('worksite:');
     if((primaryIncident!==incident&&localComplete===incident)||localWorksite){bucket.primary=item;bucket.members=[item,...bucket.members.filter(member=>member!==item)];}

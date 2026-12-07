@@ -1,3 +1,4 @@
+import { editionPlaceSearch, validNewsNeighborhood } from './local-edition-area.js';
 import { setupHeader } from './entry-header.js';
 import { organizationSetupFromHash } from './organization-setup.js';
 import { sharedTopic } from './shared-card-link.js';
@@ -26,6 +27,7 @@ let pending = null;
 let timer;
 let composition = false;
 let selectedCity = null;
+let selectedNeighborhood;
 function cancelSearch() {
     ++ticket;
     pending?.abort();
@@ -70,7 +72,7 @@ function chooseMode(mode, focus = false) {
     query.value = '';
     message.textContent = '';
     document.querySelectorAll('[data-entry-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.entryMode === mode)));
-    query.placeholder = mode === 'city' ? 'Type your city' : 'A product, name or topic';
+    query.placeholder = mode === 'city' ? 'City or city / neighborhood' : 'A product, name or topic';
     query.setAttribute('aria-label', mode === 'city' ? 'Find your city' : 'Search connected topics');
     description.textContent = mode === 'city'
         ? 'Your local day from connected sources. Coverage is shown for each city.'
@@ -86,17 +88,18 @@ function requestTopics(text, topic = 'all') {
     query.value = text;
     document.dispatchEvent(new CustomEvent('dlkt:topic-request', { detail: { query: text, topic } }));
 }
-function selectCity(city) {
+function selectCity(city, neighborhood) {
     selectedCity = city;
+    selectedNeighborhood = neighborhood;
     openToday();
     if (searchMode !== 'city')
         chooseMode('city');
-    query.value = city.name;
-    document.dispatchEvent(new CustomEvent('dlkt:city-request', { detail: city }));
+    query.value = neighborhood ? city.name + ' / ' + neighborhood : city.name;
+    document.dispatchEvent(new CustomEvent('dlkt:city-request', { detail: neighborhood ? { city, neighborhood } : city }));
 }
 function openCityBriefing() {
     if (selectedCity) {
-        selectCity(selectedCity);
+        selectCity(selectedCity, selectedNeighborhood);
         return;
     }
     required('choose-place').click();
@@ -108,11 +111,16 @@ async function lookupCities() {
         message.textContent = '';
         return;
     }
+    const area = editionPlaceSearch(text);
+    if (!area) {
+        message.textContent = 'Enter a city, or a city / neighborhood.';
+        return;
+    }
     const current = ticket;
     pending = new AbortController();
     message.textContent = 'Finding cities…';
     try {
-        const response = await fetch('/api/places?q=' + encodeURIComponent(text), {
+        const response = await fetch('/api/places?q=' + encodeURIComponent(area.cityQuery), {
             credentials: 'omit', headers: { Accept: 'application/json' },
             signal: AbortSignal.any([pending.signal, AbortSignal.timeout(12000)])
         });
@@ -126,24 +134,26 @@ async function lookupCities() {
             return;
         if (!object(value) || !Array.isArray(value.cities) || value.cities.length > 8 || !value.cities.every(validCity))
             throw new Error('CITY_RESPONSE_INVALID');
-        for (const city of value.cities) {
+        const cities = value.cities.filter(city => !area.cityId || area.cityId === city.id);
+        for (const city of cities) {
             const item = document.createElement('li');
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'entry-city';
             button.dataset.entryCity = city.id;
+            const neighborhood = validNewsNeighborhood(area.neighborhood, city) ? area.neighborhood : undefined;
             const name = document.createElement('strong');
-            name.textContent = city.name;
+            name.textContent = neighborhood ? neighborhood + ' · ' + city.name : city.name;
             const context = document.createElement('span');
             context.textContent = `${city.region} · ${city.country}`;
             button.append(name, context);
-            button.addEventListener('click', () => selectCity(city));
+            button.addEventListener('click', () => selectCity(city, neighborhood));
             item.append(button);
             results.append(item);
         }
-        results.hidden = value.cities.length === 0;
+        results.hidden = cities.length === 0;
         query.setAttribute('aria-expanded', String(!results.hidden));
-        message.textContent = value.cities.length ? 'Choose your city and country.' : 'No city found in the current catalog. Try another spelling or a nearby city.';
+        message.textContent = cities.length ? 'Choose your city and country.' : 'No city found in the current catalog. Try another spelling or a nearby city.';
     }
     catch (error) {
         if (current !== ticket || error instanceof DOMException && error.name === 'AbortError')
@@ -237,6 +247,7 @@ document.addEventListener('dlkt:city-selected', event => {
     if (!(event instanceof CustomEvent) || !object(event.detail) || !validCity(event.detail.city))
         return;
     selectedCity = event.detail.city;
+    selectedNeighborhood = typeof event.detail.neighborhood === 'string' ? event.detail.neighborhood : undefined;
     const dailyPick = document.body.dataset.dailyPicking === 'true';
     state = reduceEntry(state, dailyPick ? { type: 'choose', view: 'daily' } : event.detail.estimated === true ? { type: 'suggest', view: 'local' } : event.detail.restored === true ? { type: 'restore', view: 'local' } : { type: 'choose', view: 'start' });
     if (dailyPick) {
@@ -248,7 +259,7 @@ document.addEventListener('dlkt:city-selected', event => {
         present();
         if (searchMode !== 'city')
             chooseMode('city');
-        query.value = selectedCity.name;
+        query.value = typeof event.detail.neighborhood === 'string' ? selectedCity.name + ' / ' + event.detail.neighborhood : selectedCity.name;
         required('entry-title').focus();
         required('discovery').scrollIntoView({ block: 'start' });
     }

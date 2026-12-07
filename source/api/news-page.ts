@@ -74,8 +74,8 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   response.setHeader('X-DLKT-News-Expires-At',page.expiresAt);
   const headers=request.headers??{},ttl=Math.min(10,Math.floor(remaining/1000));
   // This route is public and never personalizes from credentials. Cache only
-  // anonymous initial editions; no stale serving, source pages or cursor pages.
-  if(sourcesCursor===null&&query?.cursor===null&&headers.authorization===undefined&&headers.cookie===undefined&&ttl>=1){
+  // anonymous initial editions keyed by a catalog place. A typed area stays out of shared caches.
+  if(sourcesCursor===null&&query?.cursor===null&&query.neighborhood===undefined&&headers.authorization===undefined&&headers.cookie===undefined&&ttl>=1){
    response.setHeader('Cache-Control','public, max-age=0, s-maxage='+ttl+', must-revalidate');
    const etag='"'+createHash('sha256').update(body,'utf8').digest('hex')+'"';response.setHeader('ETag',etag);
    const condition=headers['if-none-match'],values=(Array.isArray(condition)?condition.join(','):condition??'').split(',').map(value=>value.trim());

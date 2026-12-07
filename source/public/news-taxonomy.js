@@ -3,7 +3,7 @@ import { NEWS_CATEGORY_LABELS } from './i18n-news-category-labels.js';
 import { analyzeSubjectContext, withoutIncidentalTopicModifiers, resolveSubjectEvidence } from './news-subject-context.js';
 import { withoutTemporalWeatherPhrases } from './editorial-subject-semantics.js';
 import { validArticleSubject } from './article-subject.js';
-import { classifyNewsHeadline, newsCategoryFromSourceId, contradictedHeadlineHints, headlineSubjectText } from './editorial-categories.js';
+import { classifyNewsHeadline, headlineSubjectText } from './editorial-categories.js';
 /**
  * IPTC Media Topics, 17 top-level concepts, checked 2026-11-22.
  * Source: https://www.iptc.org/std/NewsCodes/treeview/mediatopic/mediatopic-en-US.html
@@ -30,7 +30,7 @@ const DEFINITIONS = [
     ['16000000', 'conflict, war and peace', 'War & peace', 'Razboi si pace'],
     ['17000000', 'weather', 'Weather', 'Vreme'],
 ];
-export const NEWS_TAXONOMY_VERSION = 'iptc-media-topics-top-level-2026-10-16-dlkt-8';
+export const NEWS_TAXONOMY_VERSION = 'iptc-media-topics-top-level-2026-10-16-dlkt-9';
 export const NEWS_CATEGORIES = Object.freeze(DEFINITIONS.map(([id, iptcLabel, label, labelRo]) => Object.freeze({ id, qcode: ('medtop:' + id), uri: 'http://cv.iptc.org/newscodes/mediatopic/' + id, iptcLabel, label, labelRo })));
 const ids = new Set(NEWS_CATEGORIES.map(category => category.id));
 export function isNewsCategoryId(value) { return typeof value === 'string' && ids.has(value); }
@@ -248,27 +248,14 @@ function analyzeHeadline(title, sourceUrl) {
     semanticUrl.pathname = language ? '/' + language + '/' : '/';
     semanticUrl.search = '';
     semanticUrl.hash = '';
-    const legacy = classifyNewsHeadline(headline, semanticUrl.href, { publisherFallback: headlineSubjectText(title) === title });
+    const legacy = classifyNewsHeadline(headline, semanticUrl.href, { publisherFallback: false });
     const category = legacy === null || legacy === 'housing' || legacy === 'travel' && !LEISURE_TRAVEL.test(normalized) ? null : legacyCategoryToNewsCategory(legacy);
     return { context, narrative: category === null ? null : result(category, 'headline'), section, invalid: false };
 }
 const explanation = (classification, reason, evidence, ambiguous = false) => Object.freeze({ state: classification ? 'resolved' : ambiguous ? 'ambiguous' : 'insufficient', classification, reason, evidence });
 /** DLKT classification over IPTC, not an IPTC-provided classifier. */
 export function explainNewsSubject(title, sourceUrl) {
-    const analysis = analyzeHeadline(title, sourceUrl), { context, narrative, section } = analysis;
-    if (analysis.invalid)
-        return explanation(null, 'invalid-input', context.evidence);
-    if (section === 'conflict')
-        return explanation(null, 'conflicting-sections', context.evidence, true);
-    if (context.state === 'ambiguous')
-        return explanation(null, 'competing-subjects', context.evidence, true);
-    if (context.category !== null)
-        return explanation(section === context.category ? result(section, 'publisher-section') : result(context.category, 'headline'), 'reported-development', context.evidence);
-    if (retailCare(fold(literalHeadline(title))))
-        return explanation(result('07000000', 'headline'), 'reported-development', context.evidence);
-    if (section !== null)
-        return explanation(result(section, 'publisher-section'), 'publisher-section', context.evidence);
-    return explanation(narrative, narrative ? 'headline' : 'insufficient-evidence', context.evidence);
+    return resolveOriginalSubject(title, sourceUrl);
 }
 export function classifyNewsSubject(title, sourceUrl) {
     return explainNewsSubject(title, sourceUrl).classification;
@@ -320,40 +307,34 @@ function publisherSubject(card) {
     const category = choices.size === 1 ? [...choices][0] : undefined;
     return { classification: category ? result(category, 'publisher-metadata') : null, conflict: false, keywords: corroborated };
 }
-export function explainEvidenceSubject(card) {
-    const analysis = analyzeHeadline(card.title, card.sourceUrl), provided = publisherSubject(card), { context, narrative, section } = analysis;
-    if (analysis.invalid)
+/** All original types use one evidence precedence. Feed IDs and a publisher's
+ * general specialty do not describe the subject of an individual article. */
+function resolveOriginalSubject(title, sourceUrl, card) {
+    const { invalid, context, narrative, section } = analyzeHeadline(title, sourceUrl);
+    if (invalid)
         return explanation(null, 'invalid-input', context.evidence);
-    if (provided.conflict || section === 'conflict')
+    const provided = card?.articleSubject ? publisherSubject(card) : null;
+    if (provided?.conflict || section === 'conflict')
         return explanation(null, 'conflicting-sections', context.evidence, true);
     if (context.state === 'ambiguous')
         return explanation(null, 'competing-subjects', context.evidence, true);
-    if (context.category !== null)
-        return explanation(provided.classification?.category === context.category ? provided.classification : result(context.category, 'headline'), 'reported-development', context.evidence);
-    if (retailCare(fold(literalHeadline(card.title))))
+    if (context.category !== null) {
+        const supported = provided?.classification?.category === context.category ? provided.classification :
+            result(context.category, section === context.category ? 'publisher-section' : 'headline');
+        return explanation(supported, 'reported-development', context.evidence);
+    }
+    if (retailCare(fold(literalHeadline(title))))
         return explanation(result('07000000', 'headline'), 'reported-development', context.evidence);
-    // A desk does not assert primary-subject relevance. Agreement between the narrative and a bound
-    // subject keyword can identify a more relevant topic without rewriting the publisher's evidence.
-    if (narrative && provided.keywords.has(narrative.category))
+    if (narrative && provided?.keywords.has(narrative.category))
         return explanation(provided.classification?.category === narrative.category ? provided.classification : narrative, 'corroborated-subject', context.evidence);
-    if (provided.classification)
+    if (provided?.classification)
         return explanation(provided.classification, 'publisher-metadata', context.evidence);
     if (section !== null)
         return explanation(result(section, 'publisher-section'), 'publisher-section', context.evidence);
-    if (narrative)
-        return explanation(narrative, 'headline', context.evidence);
-    if (card.sourceIds.includes('news-unclassified') || headlineSubjectText(card.title) !== card.title || context.evidence.length)
-        return explanation(null, 'insufficient-evidence', context.evidence);
-    const contradicted = contradictedHeadlineHints(card.title, card.sourceUrl), leisure = LEISURE_TRAVEL.test(fold(card.title)), metaphor = literalHeadline(card.title) !== card.title;
-    const hints = new Set(card.sourceIds.map(newsCategoryFromSourceId)
-        .filter(value => value !== null && value !== 'world' && value !== 'housing' && !contradicted.includes(value) && !(value === 'travel' && !leisure) && !(value === 'weather' && metaphor))
-        .map(value => value === null ? null : legacyCategoryToNewsCategory(value)).filter(isNewsCategoryId));
-    if (hints.size === 1) {
-        const category = [...hints][0];
-        if (category)
-            return explanation(result(category, 'legacy-topic'), 'legacy-topic', context.evidence);
-    }
-    return explanation(null, hints.size > 1 ? 'competing-subjects' : 'insufficient-evidence', context.evidence, hints.size > 1);
+    return explanation(narrative, narrative ? 'headline' : 'insufficient-evidence', context.evidence);
+}
+export function explainEvidenceSubject(card) {
+    return resolveOriginalSubject(card.title, card.sourceUrl, card);
 }
 export function classifyEvidenceCard(card) {
     return explainEvidenceSubject(card).classification;

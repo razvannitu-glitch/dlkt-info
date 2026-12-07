@@ -130,3 +130,14 @@ test('a reviewed French event brief follows the verified originals across an edi
   assert.equal(reviewedEventBrief(changed,'fr',now),null);
  }
 });
+
+test('the Romanian event keeps its source links when independent field evidence is ambiguous or absent',async()=>{
+ const {eventReadingOriginal}=await import('../.build/src/iceo/news-page-contracts.js');
+ for(const cityId of [evidence.local.city.id,null]){
+  const pages=await readAll(edition(),cityId),page=pages.find(page=>page.items.some(item=>item.story?.basis==='shared-event'));
+  const item=page.items.find(item=>item.story?.basis==='shared-event');
+  assert.equal(item.story.nativeReading,null);
+  assert.equal(item.story.sourceTotal,cityId?3:2);
+  assert.equal(eventReadingOriginal(item,'ro','RO'),item);
+ }
+});

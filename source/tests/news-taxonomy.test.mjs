@@ -90,7 +90,7 @@ test('unknown and geographic-only subjects remain unclassified without an Econom
   {sourceIds:['news-world'],topic:'world'},
   {sourceIds:['general-feed'],topic:'business'},
  ])assert.equal(classifyEvidenceCard(evidence('A new chapter for this city',overrides)),null);
- assert.equal(classifyEvidenceCard(evidence('A new chapter',{sourceIds:['news-health'],topic:'health'})).category,'07000000');
+ assert.equal(classifyEvidenceCard(evidence('A new chapter',{sourceIds:['news-health'],topic:'health'})),null);
  assert.equal(classifyEvidenceCard(evidence('A new chapter',{sourceIds:['news-health','news-culture'],topic:'health'})),null);
 });
 
@@ -303,4 +303,17 @@ test('West Bank preserves existing budget-cut evidence with multiple discovery h
  assert.equal(contradictedHeadlineHints(title.toLowerCase()).includes('business'),false);
  const original=Object.freeze(evidence(title,{sourceUrl,sourceIds:['news-business','news-travel'],topic:'business'})),before=JSON.stringify(original);
  assert.equal(classifyEditorialCard(original)?.category,'business');assert.equal(JSON.stringify(original),before);
+});
+
+test('the same original gets one subject decision across publishers, feeds, and local/global acquisition',()=>{
+ for(const sourceUrl of ['https://www.pcgamer.com/news/original','https://www.bbc.com/news/articles/original']){
+  for(const [title,expected] of [['A new announcement',null],['Schools introduce new courses','05000000']]){
+   const subject=classifyNewsSubject(title,sourceUrl);
+   assert.equal(subject?.category??null,expected);
+   for(const sourceIds of [['news-health'],['news-culture'],['news-unclassified']]){
+    assert.deepEqual(classifyEvidenceCard(evidence(title,{sourceUrl,sourceIds})),subject);
+    assert.deepEqual(classifyLocalCard({kind:'local-news',title,sourceUrl,news:{title,url:sourceUrl}}),subject);
+   }
+  }
+ }
 });

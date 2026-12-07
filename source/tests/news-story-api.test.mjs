@@ -44,6 +44,13 @@ test('the cache TTL is measured after serialization and never extends past the e
  const elapsed=response();let clockCalls=0;await handleNewsPage(request(),elapsed,{read:async()=>page},()=>clockCalls++===0?NOW:Date.parse(page.expiresAt));
  assert.equal(elapsed.statusCode,410);assert.equal(elapsed.headers['Cache-Control'],'no-store');assert.equal(elapsed.headers.ETag,undefined);
 });
+test('a reader-selected neighborhood has no shared cache or conditional response',async()=>{
+ const result=response();
+ const url='/api/news-page?lang=ro&city=683506&cityConfirmed=1&geographicHome=3&sourceScope=all&neighborhood=Drumul+Taberei';
+ await handleNewsPage(request(url,{'if-none-match':'*'}),result,reader(),()=>NOW);
+ assert.equal(result.statusCode,200);assert.equal(JSON.parse(result.body).neighborhood,'Drumul Taberei');
+ assert.equal(result.headers['Cache-Control'],'no-store');assert.equal(result.headers.ETag,undefined);
+});
 test('credential-bearing first pages, cursor pages and source-detail pages keep no-store and never emit304',async()=>{
  const real=reader(Array.from({length:25},(_,index)=>article(100+index))),first=await real.read(query);
  for(const headers of [{authorization:'Bearer controlled-fixture'},{cookie:'controlled=fixture'}]){

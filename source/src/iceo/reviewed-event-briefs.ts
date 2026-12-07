@@ -173,7 +173,7 @@ export class NewsroomEditionReadings {
   sync(page: NewsPage | null, items: readonly NewsPageItem[]): ReadingsState {
     if (!page) { this.reset(); return 'unavailable'; }
     const key = JSON.stringify([page.language, page.epoch, page.revision, page.generatedAt, page.startedAt, page.expiresAt,
-      page.cityId, page.cityConfirmed, page.countryCode, page.period, page.filter, page.selection, page.sourceScope, page.day]);
+      page.cityId, page.cityConfirmed, page.neighborhood, page.countryCode, page.period, page.filter, page.selection, page.sourceScope, page.day]);
     if (this.edition?.key !== key) {
       this.reset();
       const edition: EditionReadings = {key, locale: page.language, controller: new AbortController(), items,

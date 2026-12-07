@@ -200,6 +200,7 @@ export function mountEditorialTranslationView(container, controller, options) {
     root.setAttribute('data-editorial-translation', '');
     root.lang = options.locale;
     root.dir = locale.direction;
+    status.tabIndex = -1;
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
     result.setAttribute('aria-live', 'polite');
@@ -231,7 +232,12 @@ export function mountEditorialTranslationView(container, controller, options) {
             translate.focus({ preventScroll: true });
     };
     const unsubscribe = controller.subscribe(state => {
-        const displaced = result.contains(document.activeElement) || (state.status !== 'ready' && original.contains(document.activeElement));
+        // A focused retry button loses native focus as soon as it becomes disabled.
+        // Keep focus in the dialog through the request, unless the reader moves it.
+        if (state.status === 'loading' && document.activeElement === translate)
+            status.focus({ preventScroll: true });
+        const displaced = result.contains(document.activeElement) || (state.status !== 'ready' && original.contains(document.activeElement))
+            || (state.status !== 'loading' && document.activeElement === status);
         try {
             currentBadge = null;
             result.replaceChildren();

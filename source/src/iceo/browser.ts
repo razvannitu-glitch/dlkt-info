@@ -1,3 +1,4 @@
+import {validNewsNeighborhood} from '../local/edition-area.js';
 import {currentCountryHint} from '../local/startup.js';
 import {getLocale,hasReadingLanguageContext,translate as tr,translatedCategory,countryLabel,cityLabel,languageLabel,setupLanguage,applyInterfaceLanguage} from '../i18n/browser.js';
 import {sourceLanguage,selectNewsLanguage} from './news-sources.js';
@@ -131,6 +132,7 @@ let dailyPresent=false;
 let contextualCity:City|null=null;
 let contextualCountry:string|null=null;
 let contextualCityExplicit=false;
+let contextualNeighborhood:string|undefined;
 let contextualLocation:'estimated'|'saved'|'selected'|null=null;
 let contextualLocationPending=true;
 let connectionHintSettled=false;
@@ -651,7 +653,7 @@ function renderDiscovery():void {
   const newsSelection='browse',categoryBrowsing=newsFilter!=='all';
   clearTimeout(discoveryExpiry);stopNewsObserver();stopKnowledgeObserver();
   worldExplorer?.update();
-  const interactionKey=JSON.stringify([getLocale(),newsSourceScope,newsSelection,newsFilter,newsPeriod,contextualCity?.id??null,contextualLocation==='selected'||contextualLocation==='saved',contextualCity?.countryCode??contextualCountry,document.body.dataset.entryView,document.body.dataset.worldExplore??null]);
+  const interactionKey=JSON.stringify([getLocale(),newsSourceScope,newsSelection,newsFilter,newsPeriod,contextualCity?.id??null,contextualNeighborhood??null,contextualLocation==='selected'||contextualLocation==='saved',contextualCity?.countryCode??contextualCountry,document.body.dataset.entryView,document.body.dataset.worldExplore??null]);
   editorialTranslations.setLocale(getLocale());editorialTranslations.setContext(interactionKey);if(restartNewsEdition)editorialTranslations.reset();
   if(interactionKey!==newsInteractionKey||restartNewsEdition){newsInteractionKey=interactionKey;newsInteractionRevision++;}
   renderReturnBrief();
@@ -690,10 +692,10 @@ function renderDiscovery():void {
   const local=selectHomeLanguage(contextualLocal,contextualCity,now,language,homeDayWindow,newsSourceScope);
   const awaitingLocal=contextualLocationPending||contextualCity!==null&&contextualLocalState==='loading';
   const candidate=snapshot?selectContextualToday((newsSourceScope==='all'?consistentCards(snapshot.cards):selectNewsLanguage(snapshot.cards,language)).filter(card=>homeDayWindow===null||newsPublishedInDay(card.date,homeDayWindow)),globalContext,now):{first:[],more:[]};
-  const contextKey=JSON.stringify([language,newsSourceScope,context.countryCode,city?.id??null,contextualLocation==='selected'||contextualLocation==='saved',newsPeriod,homeDayWindow?.date??null,[...interests].sort()]);
+  const contextKey=JSON.stringify([language,newsSourceScope,context.countryCode,city?.id??null,contextualNeighborhood??null,contextualLocation==='selected'||contextualLocation==='saved',newsPeriod,homeDayWindow?.date??null,[...interests].sort()]);
   const live=liveEdition.present(candidate,contextKey,now,applyPublicUpdate,newsReading.hasVisibleLocal(now));
   const today=live.selection,reading=newsReading.present(today,local.cards,contextKey,language,now,applyPublicUpdate);
-  void newsContinuation.start({language,sourceScope:newsSourceScope,selection:newsSelection,cityId:contextualCity?.id??null,cityConfirmed:contextualCity!==null&&(contextualLocation==='selected'||contextualLocation==='saved'),countryCode:context.countryCode,filter:newsFilter,period:newsPeriod,geographicHome:contextualCity!==null||context.countryCode!==null,...(contextualCity?{city:contextualCity}:{})},restartNewsEdition);restartNewsEdition=false;applyPublicUpdate=false;
+  void newsContinuation.start({language,sourceScope:newsSourceScope,selection:newsSelection,cityId:contextualCity?.id??null,cityConfirmed:contextualCity!==null&&(contextualLocation==='selected'||contextualLocation==='saved'),countryCode:context.countryCode,filter:newsFilter,period:newsPeriod,geographicHome:true,...(contextualNeighborhood?{neighborhood:contextualNeighborhood}:{}),...(contextualCity?{city:contextualCity}:{})},restartNewsEdition);restartNewsEdition=false;applyPublicUpdate=false;
   const server=newsContinuation.view(),visible=continuationItems(server.items,now,{language,countryCode:context.countryCode,filter:newsFilter});
   const checkedItems=new Set(server.items);
   for(const item of server.items){
@@ -736,14 +738,14 @@ function renderDiscovery():void {
   const editionCountry=server.page?.countryCode?countryLabel(server.page.countryCode):null,coverage=server.page?.coverage;
   const countryProfile=newsSourceScope==='edition'&&contextualCity&&contextualCity.countryCode!=='ZZ'?countryEditionProfile(
     {code:contextualCity.countryCode,name:contextualCity.country},language,
-    server.page?.countryCode===contextualCity.countryCode&&server.page.language===language?coverage:undefined,
+    server.page?.countryCode===contextualCity.countryCode&&server.page.language===language&&!server.page.geographicPackages?coverage:undefined,
   ):null;
   section.dataset.countryEditionState=countryProfile?.state??'unknown';
   const nationalLabel=tr('homeNationalSources');
   const internationalLabel=tr('homeInternationalSources');
   const originalSourcesLabel=tr('homeOriginalSources');
   required<HTMLElement>('#home-location').textContent=server.page&&coverage
-    ?[editionCountry,...(contextualCity===null&&contextualCountry?[tr('homeApproximate')]:[]),...(newsSourceScope==='all'?[]:[coverage.national>0?nationalLabel:internationalLabel])].filter(Boolean).join(' · ')
+    ?[contextualNeighborhood,contextualNeighborhood&&contextualCity?cityLabel(contextualCity):null,editionCountry,...(contextualCity===null&&contextualCountry?[tr('homeApproximate')]:[]),...(newsSourceScope==='all'||server.page.geographicPackages?[]:[coverage.national>0?nationalLabel:internationalLabel])].filter(Boolean).join(' · ')
     :contextualCity?`${cityLabel(contextualCity)} · ${countryLabel(contextualCity.countryCode,contextualCity.country)}${contextualLocation==='estimated'?' · '+tr('homeApproximate'):''}`
     :contextualCountry?countryLabel(contextualCountry)+' · '+tr('homeApproximate')
     :contextualLocationPending?tr('lookupLoading'):tr('chooseCity');
@@ -974,7 +976,7 @@ function renderDiscovery():void {
     const details=make('details','selection-details discovery-section-label');details.id='home-coverage';details.append(make('summary','','Local sources & coverage'));
     if(contextualLocal){for(const item of localCoverageReading(contextualLocal,now))details.append(make('p','privacy-note',item.text));details.append(make('p','privacy-note',`Local check: ${formatted(contextualLocal.checkedAt)}. Each card keeps its own event date, area and source.`));}
     else details.append(make('p','privacy-note',contextualLocalState==='loading'?'Local sources are being checked.':'Local sources could not be verified. This does not mean there are no disruptions or events.'));
-    details.append(make('p','privacy-note','City-level coverage only; your address and neighbourhood are not known. Only connected sources are included.'));
+    details.append(make('p','privacy-note',contextualNeighborhood?contextualNeighborhood+' · '+cityLabel(contextualCity):'City-level coverage only; your address and neighbourhood are not known. Only connected sources are included.'));
     extrasHost.append(details);
   }
   displayedNewsReadingId=server.page&&visible.length?server.readingId:null;
@@ -1027,9 +1029,18 @@ function renderDiscovery():void {
   languages.replaceChildren();
   if(server.page){
     languages.append(make('p','privacy-note',((server.page.sourceScope??'edition')==='all'?originalSourcesLabel:languageLabel(server.page.language))+' · '+tr('matchingStories',{count:server.page.total})+' · '+tr('partialCoverage')));
-    if(coverage){
-      languages.append(make('p','privacy-note',tr('homeCoverageBreakdown',{national:coverage.national,local:coverage.local,international:coverage.international})));
-      if(coverage.local===0)languages.append(make('p','privacy-note',tr('homeNoVerifiedLocal')));
+    if(coverage&&server.page.geographicPackages){
+      const counts:[string|null,number][]=[
+        [contextualNeighborhood??null,coverage.neighborhood??0],
+        [contextualCity?cityLabel(contextualCity):null,coverage.local],
+        [editionCountry,coverage.national],
+        [new Intl.DisplayNames([language],{type:'region'}).of('001')??'World',coverage.international],
+      ];
+      const geographicCounts=counts.filter(([name])=>name).map(([name,count])=>name+' · '+new Intl.NumberFormat(language).format(count));
+      languages.append(make('p','privacy-note',geographicCounts.join(' | ')));
+    }else if(coverage){
+      languages.append(make('p','privacy-note',tr('homeCoverageBreakdown',{national:coverage.national,local:coverage.local+(coverage.neighborhood??0),international:coverage.international})));
+      if(coverage.local+(coverage.neighborhood??0)===0)languages.append(make('p','privacy-note',tr('homeNoVerifiedLocal')));
       if(countryProfile&&coverage.national===0){
         const unconnected=countryProfile.state==='unconnected';
         languages.append(make('p','privacy-note',unconnected?tr('homeNationalNotConnected',{country:countryLabel(countryProfile.countryCode,countryProfile.countryName)}):tr('homeNationalNoEligible')));
@@ -1111,6 +1122,7 @@ document.addEventListener('dlkt:city-selected',event=>{
   const automatic=event.detail.restored===true||event.detail.estimated===true;
   if(automatic&&contextualCityExplicit)return;
   if(!automatic)contextualCityExplicit=true;
+  contextualNeighborhood=!automatic&&validNewsNeighborhood(event.detail.neighborhood,event.detail.city)?event.detail.neighborhood:undefined;
   contextualCity=event.detail.city;contextualCountry=contextualCity.countryCode;contextualLocationPending=false;
   contextualLocation=event.detail.estimated===true?'estimated':event.detail.restored===true?'saved':'selected';
   contextualLocal=null;contextualLocalState='loading';lastLocalLanguageRefresh=Date.now();renderDiscovery();

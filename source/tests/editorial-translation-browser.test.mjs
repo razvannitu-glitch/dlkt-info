@@ -281,3 +281,16 @@ test('badge failure recovers removed-link focus while preserving unrelated contr
   assert.equal(view.document.activeElement,focused==='notice'?view.translate:view[focused]);
  }
 });
+
+
+test('keyboard retry keeps focus in the reading dialog while the request disables its button',async t=>{
+ const view=await focusViewFixture(t);
+ view.controller.showOriginal();
+ view.translate.focus();
+ const retry=view.controller.load();
+ assert.equal(view.translate.disabled,true);
+ assert.equal(view.document.activeElement.getAttribute('role'),'status');
+ await retry;
+ assert.equal(view.document.activeElement,view.translate);
+ assert.equal(view.translate.disabled,false);
+});

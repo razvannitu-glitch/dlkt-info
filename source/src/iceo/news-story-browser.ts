@@ -58,7 +58,7 @@ export function presentReviewedEventBrief(card:HTMLElement,brief:NonNullable<Ret
 export type NewsStorySourcePresentation=(row:HTMLLIElement,source:NewsStorySource,edition:NewsPage)=>void;
 
 const CONTEXT_FIELDS=['epoch','revision','generatedAt','startedAt','expiresAt','language','cityId','countryCode','period','filter'] as const;
-type NewsStoryContext=Pick<NewsPage,typeof CONTEXT_FIELDS[number]|'day'|'sourceScope'|'selection'|'cityConfirmed'>;
+type NewsStoryContext=Pick<NewsPage,typeof CONTEXT_FIELDS[number]|'day'|'sourceScope'|'selection'|'cityConfirmed'|'neighborhood'>;
 export interface NewsStorySourcesState {
  readonly categories?:readonly string[];
  readonly context:NewsStoryContext;readonly storyKey:string;readonly sourceTotal:number;
@@ -69,11 +69,11 @@ function original(item:NewsPageItem):NewsStorySource {
 }
 function contextOf(page:NewsPage):NewsStoryContext {
  return Object.freeze({epoch:page.epoch,revision:page.revision,generatedAt:page.generatedAt,startedAt:page.startedAt,expiresAt:page.expiresAt,
-  language:page.language,cityId:page.cityId,cityConfirmed:page.cityConfirmed===true,countryCode:page.countryCode,period:page.period,filter:page.filter,sourceScope:page.sourceScope??'edition',selection:page.selection??'browse',
+  language:page.language,cityId:page.cityId,...(page.neighborhood?{neighborhood:page.neighborhood}:{}),cityConfirmed:page.cityConfirmed===true,countryCode:page.countryCode,period:page.period,filter:page.filter,sourceScope:page.sourceScope??'edition',selection:page.selection??'browse',
   day:page.day===null?null:Object.freeze({...page.day})});
 }
 function sameContext(expected:NewsStoryContext,page:NewsStorySourcesPage):boolean {
- if((expected.cityConfirmed===true)!==(page.cityConfirmed===true)||(expected.sourceScope??'edition')!==(page.sourceScope??'edition')||(expected.selection??'browse')!==(page.selection??'browse')||CONTEXT_FIELDS.some(key=>expected[key]!==page[key]))return false;
+ if(expected.neighborhood!==page.neighborhood||(expected.cityConfirmed===true)!==(page.cityConfirmed===true)||(expected.sourceScope??'edition')!==(page.sourceScope??'edition')||(expected.selection??'browse')!==(page.selection??'browse')||CONTEXT_FIELDS.some(key=>expected[key]!==page[key]))return false;
  const a=expected.day,b=page.day;
  return a===null?b===null:b!==null&&a.date===b.date&&a.timeZone===b.timeZone&&a.start===b.start&&a.end===b.end;
 }

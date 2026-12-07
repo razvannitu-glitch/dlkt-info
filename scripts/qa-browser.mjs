@@ -404,7 +404,7 @@ async function newsFixture(){
      boundary:'Synthetic event-location evidence for offline browser QA.'};
     card.contentHash=hash(cardContent(card));return card;
    };
-   const cityReport=located(961,'Floods in Bucharest close several roads');
+   const cityReport=located(961,'Incendiu în cartierul Drumul Taberei din București');
    const countryReport=located(962,'Floods in Romania close roads in several counties');
    activeCards=[...cards,cityReport,countryReport];
    const revision=++updateRevision,edition=epoch(activeCards,[],{now,id:String(revision),revision});

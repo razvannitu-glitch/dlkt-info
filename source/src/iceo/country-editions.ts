@@ -1,5 +1,5 @@
 import {localeFromCountry,localeFromPreference,resolveLocale,type Locale} from '../i18n/locale.js';
-import {NEWS_DISCOVERY_INDEXES,NEWS_PUBLICATION_SCOPES,NEWS_PUBLISHERS,REVIEWED_FEED_PUBLICATION_SCOPES,newsLanguageMatches,sourceLanguage,sourcePublicationContext,type NewsSourceLanguage} from './news-sources.js';
+import {NEWS_DISCOVERY_INDEXES,NEWS_PUBLICATION_SCOPES,reviewedPublishers,REVIEWED_FEED_PUBLICATION_SCOPES,newsLanguageMatches,sourceLanguage,sourcePublicationContext,type NewsSourceLanguage} from './news-sources.js';
 
 /** Country identities come from the existing validated City or /api/places?countries=1.
  * GeoNames reference: https://www.geonames.org/countries/
@@ -35,7 +35,7 @@ const configured:readonly ConfiguredEdition[]=Object.freeze([
   // The existing NYT rule declares a dated English path instead of a broad '/' edition.
   // This is a resolver probe, not an article, network request or new publisher rule.
   if(languages.length===0){
-   const origin=NEWS_PUBLISHERS.find(publisher=>publisher.id===scope.publisherId)?.origins[0];
+   const origin=reviewedPublishers.forId(scope.publisherId)?.origins[0];
    const context=origin?sourcePublicationContext(origin+'/2000/'):null;
    if(context?.publisherCountryCode===scope.countryCode&&context.language)languages.push(context.language);
   }

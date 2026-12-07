@@ -172,7 +172,7 @@ export function mountEditorialTranslationView(container:HTMLElement,controller:E
  const root=document.createElement('section'),status=document.createElement('p'),result=document.createElement('div'),actions=document.createElement('div');
  const translate=document.createElement('button'),original=document.createElement('button');
  root.setAttribute('data-editorial-translation','');root.lang=options.locale;root.dir=locale.direction;
- status.setAttribute('role','status');status.setAttribute('aria-live','polite');result.setAttribute('aria-live','polite');
+ status.tabIndex=-1;status.setAttribute('role','status');status.setAttribute('aria-live','polite');result.setAttribute('aria-live','polite');
  translate.type='button';translate.className='text-button';translate.textContent=messages.translate;
  original.type='button';original.className='text-button';original.textContent=messages.showOriginal;
  actions.append(translate,original);root.append(status,result,actions);container.append(root);
@@ -190,7 +190,11 @@ export function mountEditorialTranslationView(container:HTMLElement,controller:E
   if(displaced&&!translate.disabled&&!translate.hidden)translate.focus({preventScroll:true});
  };
  const unsubscribe=controller.subscribe(state=>{
-  const displaced=result.contains(document.activeElement)||(state.status!=='ready'&&original.contains(document.activeElement));
+  // A focused retry button loses native focus as soon as it becomes disabled.
+  // Keep focus in the dialog through the request, unless the reader moves it.
+  if(state.status==='loading'&&document.activeElement===translate)status.focus({preventScroll:true});
+  const displaced=result.contains(document.activeElement)||(state.status!=='ready'&&original.contains(document.activeElement))
+   ||(state.status!=='loading'&&document.activeElement===status);
   try{
    currentBadge=null;result.replaceChildren();root.setAttribute('aria-busy',String(state.status==='loading'));
    translate.disabled=!brandingReady||state.query===null||state.status==='loading'||state.reply?.status==='unavailable'&&state.reply.code==='TRANSLATION_DISABLED';

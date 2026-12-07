@@ -211,7 +211,7 @@ function continuationActions(model,selected){
  }
  const controls=new Element('div');
  const environment={Element,language:selected.language,getLocale:()=>selected.language,tr:(key,params)=>t(selected.language,key,params),newsInteractionRevision:0,announcement:{textContent:''},newsSourceScope:selected.sourceScope??'edition',newsFilter:selected.filter,newsPeriod:selected.period??'recent',
-  contextualCity:selected.city??null,contextualLocation:Object.hasOwn(selected,'locationOrigin')?selected.locationOrigin:'estimated',contextualCountry:selected.countryCode??null,context:{countryCode:selected.city?.countryCode??selected.countryCode??null},contextualLocalState:'loaded',restartNewsEdition:false,applyPublicUpdate:false,
+  contextualNeighborhood:selected.neighborhood,contextualCity:selected.city??null,contextualLocation:Object.hasOwn(selected,'locationOrigin')?selected.locationOrigin:'estimated',contextualCountry:selected.countryCode??null,context:{countryCode:selected.city?.countryCode??selected.countryCode??null},contextualLocalState:'loaded',restartNewsEdition:false,applyPublicUpdate:false,
   document:{visibilityState:'visible',body:{dataset:{entryView:'start'}},createElement:tag=>new Element(tag)},
   controls,make:(tag,_class,text)=>Object.assign(new Element(tag),{textContent:text}),
   required:selector=>({querySelectorAll:()=>[],addEventListener:(type,callback)=>listeners.set(selector+':'+type,callback),click:()=>{assert.equal(selector,'#refresh-local');localChecks++;}}),

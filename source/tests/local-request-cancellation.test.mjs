@@ -112,7 +112,7 @@ async function harness(t,{places=false}={}){
   open:()=>get('choose-place').dispatchEvent(new Event('click')),
   locate:()=>{get('locate-place').dispatchEvent(new Event('click'));return positions.at(-1);},
   queueSearch:value=>{get('place-query').value=value;get('place-query').dispatchEvent(new Event('input'));},
-  search:value=>nextRequest(request=>new URL(request.url,'https://www.dlkt.info').searchParams.get('q')===value,()=>{get('place-query').value=value;get('place-query').dispatchEvent(new Event('input'));}),
+  search:(value,cityQuery=value)=>nextRequest(request=>new URL(request.url,'https://www.dlkt.info').searchParams.get('q')===cityQuery,()=>{get('place-query').value=value;get('place-query').dispatchEvent(new Event('input'));}),
   debounceTurn:()=>new Promise(resolve=>realSetTimeout(resolve,125)),
   select:city=>document.dispatchEvent(new CustomEvent('dlkt:city-request',{detail:city})),
   refresh:()=>get('refresh-local').dispatchEvent(new Event('click')),
@@ -191,6 +191,32 @@ for(const outcome of ['wrong-city','invalid','network']){
 
 const position=(coords={},timestamp=now)=>({coords:{latitude:44.43234567,longitude:26.10634567,accuracy:75,...coords},timestamp});
 const nearby=city=>({nearby:[{city,distanceKm:1}],estimated:true,scope:'Nearby city centres, not proof that you are inside a city.'});
+
+test('choosing a neighborhood binds it to the selected city for this visit only',async t=>{
+ const h=await harness(t,{places:true});h.open();
+ const request=await h.search('Drumul Taberei','Bucuresti');
+ await h.reply(request,{cities:[tokyo,bucharest]});
+ assert.deepEqual(h.state().candidates,[bucharest.id]);
+ const choice=h.get('place-results').querySelector('button');
+ assert.match(choice.textContent,/Drumul Taberei/u);
+ assert.deepEqual(h.selections,[]);
+ choice.dispatchEvent(new Event('click'));
+ assert.deepEqual(h.selections[0],{city:bucharest,restored:false,estimated:false,neighborhood:'Drumul Taberei'});
+ h.open();
+ const other=await h.search('Tokyo / Shibuya','Tokyo');
+ await h.reply(other,{cities:[tokyo]});
+ h.get('place-results').querySelector('button').dispatchEvent(new Event('click'));
+ assert.equal(h.selections.at(-1).neighborhood,'Shibuya');
+ h.open();
+ const parent=await h.search('Bucharest / Bucuresti','Bucharest');
+ await h.reply(parent,{cities:[bucharest]});
+ const sameCity=h.get('place-results').querySelector('button');
+ assert.equal(sameCity.textContent,[bucharest.name,bucharest.region,bucharest.country].join(' · '));
+ sameCity.dispatchEvent(new Event('click'));
+ assert.deepEqual(h.selections.at(-1),{city:bucharest,restored:false,estimated:false});
+ h.select(bucharest);
+ assert.equal(h.selections.at(-1).neighborhood,undefined);
+});
 
 test('device permission denial leaves manual city search usable and preserves the reading language',async t=>{
  const h=await harness(t,{places:true});h.open();assert.equal(h.positions.length,0);

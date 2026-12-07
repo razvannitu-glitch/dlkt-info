@@ -40,7 +40,7 @@ export function countryHintFixture(city){
    });
   },
   candidates(url){
-   return active&&url.searchParams.get('q')?.toLowerCase().includes('buch')
+   return active&&url.searchParams.get('q')?.toLowerCase().match(/buch|bucur/u)
     ?{cities:[city],cityAliases:[]}:null;
   },
  };
@@ -107,10 +107,10 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
   assert.equal(await evaluate(call,'(()=>{const picker=document.querySelector("#reader-language");if(!picker)return false;picker.value='+JSON.stringify(locale)+';picker.dispatchEvent(new Event("change",{bubbles:true}));return true;})()'),true);
   await keyboard(call,'Escape');
  }
- async function chooseCity(call){
+ async function chooseCity(call,text='Bucharest'){
   await focusSelector(call,'#glance-city');await keyboard(call,'Enter');
   assert.equal(await evaluate(call,'document.querySelector("#place-dialog").open'),true);
-  await focusSelector(call,'#place-query');await call('Input.insertText',{text:'Bucharest'});
+  await focusSelector(call,'#place-query');await evaluate(call,'document.querySelector("#place-query").select()');await call('Input.insertText',{text});
   const selector='#place-results button[data-city-id="'+fixture.city.id+'"]';
   for(let i=0;i<60;i++){
    if(await evaluate(call,'Boolean(document.querySelector('+JSON.stringify(selector)+'))'))break;
@@ -229,6 +229,19 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    const reading=await wait(call,{countryCode:'RO',cityId:fixture.city.id,locale:'fr',basis:'selected-city'});
    assert.deepEqual(reading.state.countryEvents,['FR']);
    assert.ok(transport.attempts.every(attempt=>attempt.query.lang==='fr'&&attempt.query.country==='RO'));
+   await chooseCity(call,'Drumul Taberei');
+   const district=await wait(call,{countryCode:'RO',cityId:fixture.city.id,locale:'fr',basis:'selected-city',after:reading.page.attempt});
+   assert.equal(district.page.query.neighborhood,'Drumul Taberei');
+   assert.equal(district.page.coverage.neighborhood,1);
+   assert.equal(district.state.ids[0],reports.cityId);
+   await chooseLanguage(call,'ro');
+   const switched=await wait(call,{countryCode:'RO',cityId:fixture.city.id,locale:'ro',basis:'selected-city',after:district.page.attempt});
+   assert.equal(switched.page.query.neighborhood,'Drumul Taberei');
+   assert.deepEqual(switched.page.ids,district.page.ids);
+   await chooseCity(call);
+   const cityOnly=await wait(call,{countryCode:'RO',cityId:fixture.city.id,locale:'ro',basis:'selected-city',after:switched.page.attempt});
+   assert.equal(cityOnly.page.query.neighborhood,undefined);
+   assert.equal(cityOnly.page.coverage.neighborhood,undefined);
    observations.push({case:'manual-content-city-pending-automatic-language',pending,reading});
   },{pendingHint:true,path:'/'});
   await session('FR',async call=>{

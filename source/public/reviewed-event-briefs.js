@@ -144,7 +144,7 @@ export class NewsroomEditionReadings {
             return 'unavailable';
         }
         const key = JSON.stringify([page.language, page.epoch, page.revision, page.generatedAt, page.startedAt, page.expiresAt,
-            page.cityId, page.cityConfirmed, page.countryCode, page.period, page.filter, page.selection, page.sourceScope, page.day]);
+            page.cityId, page.cityConfirmed, page.neighborhood, page.countryCode, page.period, page.filter, page.selection, page.sourceScope, page.day]);
         if (this.edition?.key !== key) {
             this.reset();
             const edition = { key, locale: page.language, controller: new AbortController(), items,

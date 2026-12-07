@@ -4,7 +4,7 @@ import {createHmac} from 'node:crypto';
 import {NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page.js';
 import {NewsContinuation} from '../.build/src/iceo/news-continuation.js';
 import {geographicReadingTiers,validNewsPage,validNewsStorySourcesPage} from '../.build/src/iceo/news-page-contracts.js';
-import {sourceEditionCountryCode,sourceLanguage} from '../.build/src/iceo/news-sources.js';
+import {NEWS_SOURCES,sourceEditionCountryCode,sourceLanguage} from '../.build/src/iceo/news-sources.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {editorialRelevance} from '../.build/src/iceo/editorial-relevance.js';
 import {contextFromPublisherCategories} from '../.build/src/iceo/context.js';
@@ -15,8 +15,12 @@ import {NOW,iso,hash,article,local,epoch,CorpusMemoryStore,CATEGORIES} from './f
 const KEY='test-only-news-cursor-writer-123456789012345678901234567890';
 const request=(language,cityId=null,filter='all',cursor=null,sourceScope)=>({language,cityId,filter,cursor,...(sourceScope===undefined?{}:{sourceScope})});
 const city=(name,country)=>{const found=searchCities(name,country,12).find(row=>row.countryCode===country);assert.ok(found);return found;};
-function publication(index,publisher,sourceUrl,title){
+function publication(index,publisher,sourceUrl,title,topic){
  const record={...article(index),id:hash(sourceUrl).slice(0,24),identity:sourceUrl,sourceUrl,publisher,title,attribution:'Source: '+publisher+'. Open the original publication.'};
+ if(topic){
+  const binding=NEWS_SOURCES.find(source=>source.topic===topic&&source.id!=='editorial-frontpage');
+  assert.ok(binding);record.topic=topic;record.sourceIds=[binding.id];
+ }
  record.contentHash=hash(cardContent(record));return record;
 }
 async function allPages(service,language,cityId,filter='all',sourceScope){
@@ -122,7 +126,7 @@ test('the signed cursor binds national context and old cursor versions expire wi
  const service=new NewsPageService(new CorpusMemoryStore([edition]),KEY,()=>NOW+1000),page=await service.read(request('en',london.id));
  const [encoded]=page.nextCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));
  assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261206-r24');
- assert.equal(payload.version,'news-cursor-9');assert.equal(payload.selection,'browse');assert.equal(payload.sourceScope,'edition');assert.equal(payload.countryCode,'GB');assert.equal(payload.kind,'page');assert.equal(payload.storyKey,null);
+ assert.equal(payload.version,'news-cursor-10');assert.equal(payload.selection,'browse');assert.equal(payload.sourceScope,'edition');assert.equal(payload.countryCode,'GB');assert.equal(payload.kind,'page');assert.equal(payload.storyKey,null);
  const sign=value=>{const body=Buffer.from(JSON.stringify(value)).toString('base64url'),key=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
   return body+'.'+createHmac('sha256',key).update('dlkt-info/news-page/cursor/v1:'+body).digest('base64url');};
  const changed=sign({...payload,countryCode:'IT'});
@@ -272,7 +276,7 @@ test('country-only page cursors bind the country and preserve legacy unlocated c
  const service=new NewsPageService(new CorpusMemoryStore([epoch(Array.from({length:45},(_,i)=>article(i+1501)))]),KEY,()=>NOW+1000);
  const query={...request('ro',null,'all',null,'all'),countryCode:'RO'},first=await service.read(query);
  assert.ok(first.nextCursor);const [encoded]=first.nextCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url'));
- assert.equal(payload.version,'news-cursor-9');assert.equal(payload.cityId,null);assert.equal(payload.countryCode,'RO');
+ assert.equal(payload.version,'news-cursor-10');assert.equal(payload.cityId,null);assert.equal(payload.countryCode,'RO');
  const next=await service.read({...query,cursor:first.nextCursor});assert.equal(next.countryCode,'RO');assert.equal(next.language,'ro');
  assert.equal(new Set([...first.items,...next.items].map(item=>item.key)).size,40);
  for(const countryCode of ['GB','DE',null,undefined])await assert.rejects(service.read({...query,countryCode,cursor:first.nextCursor}),/NEWS_CONTEXT_MISMATCH/);
@@ -417,7 +421,7 @@ test('geographic Home opts in independently of location confirmation and binds o
  const store=new CorpusMemoryStore([epoch(cards)]),service=new NewsPageService(store,KEY,()=>NOW+1000);
  const geo=await service.read(home),old=await service.read(neutral),priorHome=await service.read(legacy);
  const meta=page=>JSON.parse(Buffer.from(page.nextCursor.split('.')[0],'base64url'));
- assert.equal(meta(geo).orderVersion,'dlkt-home-packages-20261207-r27');
+ assert.equal(meta(geo).orderVersion,'dlkt-home-diversity-20261207-r28');
  const one=await service.read(single);assert.equal(meta(one).orderVersion,'dlkt-geographic-home-20261207-r26');
  await assert.rejects(service.read({...home,cursor:one.nextCursor}),/NEWS_EDITION_EXPIRED/);
  assert.equal((await service.read({...single,cursor:one.nextCursor})).items.length,20);
@@ -471,13 +475,67 @@ test('v2 geographic Home retains its single-card rounds and rotates every availa
  assert.deepEqual(legacy.items.map(tier),[...Array(12).fill('local'),...Array(8).fill('national')]);
 });
 
+function unpackRounds(packages){
+ const scopes=['neighborhood','local','national','international'];
+ return Array.from({length:Math.max(...Object.values(packages).map(visits=>visits.length))},(_,round)=>
+  scopes.flatMap(scope=>Array(packages[scope]?.[round]??0).fill(scope)));
+}
+
+test('geographic rounds defer publisher, category and topic conflicts across scopes and pages and retain every grouped original',async()=>{
+ const cityEdition=local(3),city=cityEdition.city;
+ const papers=[['DW','https://www.dw.com/en/science/a-12516001'],['BBC','https://www.bbc.com/news/articles/controlled-16002'],
+  ['Reuters','https://www.reuters.com/technology/research-16003/'],['The Guardian','https://www.theguardian.com/science/2026/nov/22/research-16004'],
+  ['CNBC','https://www.cnbc.com/2026/11/22/research-16005.html']];
+ const group=papers.map(([publisher,url],index)=>publication(16001+index,publisher,url,
+  'Researchers disclose CVE-2026-43111 in a browser security report '+index,'technology'));
+ const others=[
+  publication(16008,'Reuters','https://www.reuters.com/world/health-16008/','Hospitals reopen in Romania','health'),
+  publication(16009,'CNBC','https://www.cnbc.com/2026/11/22/romanian-schools.html','Schools reopen in Bucharest','work-education'),
+  publication(16010,'RTE','https://www.rte.ie/news/2026/1122/controlled-result/','Quantum computing research in a laboratory','science'),
+  publication(16011,'CNN','https://edition.cnn.com/2026/11/22/controlled-match/','Football team wins the European championship','technology'),
+  ...Array.from({length:24},(_,index)=>article(16100+index,{category:'04000000'})),
+ ];
+ const reader=new NewsPageService(new CorpusMemoryStore([epoch([...group,...others],[cityEdition])]),KEY,()=>NOW+1000);
+ const query={language:'ro',cityId:city.id,countryCode:'RO',filter:'all',sourceScope:'all',geographicHome:true,cursor:null};
+ const pages=[];let cursor=null;
+ do{const page=await reader.read({...query,cursor});pages.push(page);cursor=page.nextCursor;}while(cursor);
+ const items=pages.flatMap(page=>page.items),rounds=unpackRounds(pages[0].geographicPackages);
+ assert.ok(pages.length>1);assert.ok(rounds.some(round=>new Set(round).size>1),'exercise a round containing multiple scopes');
+ const urls=[],expectedEnds=[];let offset=0;
+ for(const round of rounds){
+  const categories=new Set(),publishers=new Set(),topics=new Set();
+  for(const item of items.slice(offset,offset+round.length)){
+   const category=item.category??item.story?.categories?.[0]??'other';
+   assert.ok(!categories.has(category),'category repeated within the same round '+category);categories.add(category);
+   const originals=[item,...(item.story?.related??[])];let after=item.story?.nextSourcesCursor;
+   while(after){const page=await reader.readSources(after);originals.push(...page.sources);after=page.nextCursor;}
+   const eventPublishers=new Set(),eventTopics=new Set();
+   for(const original of originals){
+    urls.push(original.card.sourceUrl);eventPublishers.add(original.card.publisher);
+    eventTopics.add(original.kind==='local'?original.card.news.topic:original.card.topic);
+   }
+   for(const publisher of eventPublishers){assert.ok(!publishers.has(publisher),'publisher repeated within the same round '+publisher);publishers.add(publisher);}
+   for(const topic of eventTopics){assert.ok(!topics.has(topic),'topic repeated within the same round '+topic);topics.add(topic);}
+  }
+  offset+=round.length;expectedEnds.push(offset);
+ }
+ assert.equal(items.filter(item=>item.story?.sourceTotal===5).length,1);
+ const expected=[...group,...others].map(card=>card.sourceUrl).concat(cityEdition.snapshot.articles.map(card=>card.url));
+ assert.equal(urls.length,expected.length);assert.deepEqual(new Set(urls),new Set(expected));
+ const model=new NewsContinuation(async url=>new Response(JSON.stringify(await reader.read(parseNewsPageRequest(url))),{headers:{'Content-Type':'application/json'}}),()=>NOW+1000);
+ await model.start({...query,city});while(model.view().canContinue&&model.view().error===null)await model.next();
+ assert.equal(model.view().error,null);assert.deepEqual(model.view().items.map(item=>item.key),items.map(item=>item.key));
+ assert.deepEqual(model.view().rounds.map(round=>round.end),expectedEnds,'reader preserves server round boundaries across page 20');
+ assert.ok(model.view().rounds.every(round=>round.complete));
+});
+
 test('the ordinary Romanian Home places Oxfordshire after the nearby packages, keeps original URLs and admits a Guardian report about Romania nationally',async()=>{
  const entry=local(4),city=entry.city;
  const ox=publication(60101,'The Guardian','https://www.theguardian.com/uk-news/2026/dec/07/bomb-disposal-team-called-after-suspicious-package-sent-to-oxfordshire-barracks',
   'Counter-terrorism police investigate posting of suspicious package to Oxfordshire barracks');
  const ro=publication(60102,'The Guardian','https://www.theguardian.com/world/2026/dec/07/romanian-scholarships',
-  'Schools reopen in Romania');
- const second=publication(60103,'DW','https://www.dw.com/en/rail/a-12560103','Rail workers strike across Romania');
+  'Schools reopen in Romania','work-education');
+ const second=publication(60103,'DW','https://www.dw.com/en/rail/a-12560103','Rail workers strike across Romania','travel');
  const foreign=publication(60104,'HotNews.ro','https://hotnews.ro/chelsea-city-60104','Football team wins championship in London');
  const intl=Array.from({length:24},(_,i)=>article(60900+i));
  const originals=[ox,ro,second,foreign,...intl];
@@ -486,36 +544,73 @@ test('the ordinary Romanian Home places Oxfordshire after the nearby packages, k
  const page=await service.read(query);
  assert.ok(validNewsPage(page,NOW+1000,city));
  assert.deepEqual(page.coverage,{local:4,national:2,international:26});
- assert.deepEqual(page.geographicPackages.local,[2,2]);assert.deepEqual(page.geographicPackages.national,[2]);
- assert.deepEqual(page.items.slice(0,2).map(item=>item.kind),['local','local']);
- assert.deepEqual(new Set(page.items.slice(2,4).map(item=>item.card.sourceUrl)),new Set([ro.sourceUrl,second.sourceUrl]));
+ assert.deepEqual(page.geographicPackages.local,[1,1,1,1],'each Metrorex report is carried into a different round');
+ assert.equal(page.items[0].kind,'local');assert.ok(page.geographicPackages.national[0]>=1);
  const all=[...page.items,...(await service.read({...query,cursor:page.nextCursor})).items];
  assert.deepEqual(new Set(all.map(item=>item.card.sourceUrl)),new Set([...originals.map(item=>item.sourceUrl),...entry.snapshot.articles.map(item=>item.url)]));
- assert.ok(all.findIndex(item=>item.card.id===ox.id)>=4);assert.ok(all.findIndex(item=>item.card.id===foreign.id)>=4);
+ const scopes=unpackRounds(page.geographicPackages).flat();
+ for(const card of [ro,second])assert.equal(scopes[all.findIndex(item=>item.card.id===card.id)],'national');
+ for(const card of [ox,foreign])assert.equal(scopes[all.findIndex(item=>item.card.id===card.id)],'international');
+ assert.ok(all.findIndex(item=>item.card.id===ox.id)>1);
  const withoutCity=await service.read({...query,cityId:null});
- assert.deepEqual(new Set(withoutCity.items.slice(0,2).map(item=>item.card.id)),new Set([ro.id,second.id]));
+ assert.ok([ro.id,second.id].includes(withoutCity.items[0].card.id));
  assert.deepEqual(withoutCity.geographicPackages.local,[]);
  const sparse=await new NewsPageService(new CorpusMemoryStore([epoch([ox])]),KEY,()=>NOW+1000).read({...query,cityId:null});
  assert.equal(sparse.items[0].card.id,ox.id);assert.deepEqual(sparse.geographicPackages.international,[1]);
- const fabricated={...page,geographicPackages:{...page.geographicPackages,local:[1,1,2]}};
+ const fabricated={...page,geographicPackages:{...page.geographicPackages,local:[1,0,0,4]}};
  assert.equal(validNewsPage(fabricated,NOW+1000,city),false);
 });
 
+test('a city or country alias cannot become its own neighborhood and numbered sectors keep their identity',async()=>{
+ const selected=city('Bucharest','RO');
+ const titles=['București: incendiu în București','Incendiu în Sectorul 6, București','Accident în sectorul 3, București'];
+ const cards=titles.map((title,index)=>publication(71060+index,'DW','https://www.dw.com/ro/test/a-'+(12571060+index),title));
+ const reader=new NewsPageService(new CorpusMemoryStore([epoch(cards)]),KEY,()=>NOW+1000);
+ const query={language:'ro',sourceScope:'all',geographicHome:true,cityId:selected.id,cityConfirmed:true,countryCode:'RO',filter:'all',cursor:null};
+ const plain=await reader.read(query);
+ for(const name of ['Bucuresti','București','Bukarest',selected.name,'România','RO']){
+  const page=await reader.read({...query,neighborhood:name});
+  assert.deepEqual(page,plain,name);assert.equal(Object.hasOwn(page,'neighborhood'),false);
+ }
+ for(const label of ['Sector 6','Sectorul 6','sectorului 6']){
+  const page=await reader.read({...query,neighborhood:label});
+  assert.equal(page.neighborhood,label);assert.equal(page.coverage.neighborhood,1);
+  assert.equal(page.items[0].card.title,titles[1]);assert.ok(validNewsPage(page,NOW+1000,selected));
+  assert.equal(validNewsPage({...page,neighborhood:'București'},NOW+1000,selected),false);
+ }
+ const third=await reader.read({...query,neighborhood:'Sector 3'});
+ assert.equal(third.coverage.neighborhood,1);assert.equal(third.items[0].card.title,titles[2]);
+ const other=await reader.read({...query,neighborhood:'Sector 4'});
+ assert.equal(other.coverage.neighborhood,0);assert.equal(other.coverage.local,3);
+});
+
 test('v3 keeps a deep native report on the shared-event card and follows its signed source order',async()=>{
+ const {ICEO_SOURCES}=await import('../.build/src/iceo/registry.js');
+ const feed=ICEO_SOURCES.find(source=>source.id==='nist-news'),url='https://www.nist.gov/news-events/news/controlled-security-notice/';
  const records=Array.from({length:9},(_,i)=>{
-  const base=article(61000+i,{language:i===8?'de':'en'});
-  const card={...base,title:'Hotelul '+(i===1?'':'Meridian ')+'din Bucuresti arde.',date:iso(NOW-(i+1)*1000),
-   articleSubject:{basis:'publisher-jsonld',articleUrl:base.sourceUrl,sections:[i===8?'Science':'Education'],keywords:[]}};
-  card.contentHash=hash(cardContent(card));return card;
+  const base=article(61000+i,{language:'de'});
+  const title='Researchers published report '+i+' on the newly identified issue CVE-2026-60101';
+  const card=i===8?{...base,title,sourceUrl:url,identity:url,id:hash(url).slice(0,24),sourceIds:[feed.id],topic:feed.topic,publisher:feed.publisher,
+   boundary:feed.feed.boundary,attribution:feed.attribution,summary:'The company released an update for affected devices today.'}:
+   {...base,title,date:iso(NOW-(i+1)*1000),articleSubject:{basis:'publisher-jsonld',articleUrl:base.sourceUrl,sections:['Education'],keywords:[]}};
+  card.date=iso(NOW-(i+1)*1000);card.contentHash=hash(cardContent(card));return card;
  });
  const reader=new NewsPageService(new CorpusMemoryStore([epoch(records)]),KEY,()=>NOW+1000);
- const query={language:'de',cityId:null,countryCode:'RO',filter:'all',sourceScope:'all',geographicHome:true,cursor:null};
+ const query={language:'en',cityId:null,countryCode:'RO',filter:'all',sourceScope:'all',geographicHome:true,cursor:null};
+ const world=await reader.read({...query,countryCode:null});
+ assert.deepEqual(world.coverage,{local:0,national:0,international:1});assert.ok(validNewsPage(world,NOW+1000));
+ assert.deepEqual(world.items[0].story.nativeReading,{locale:'en',sourceId:records[8].id,revision:records[8].contentHash});
+ const nextWorld=await reader.readSources(world.items[0].story.nextSourcesCursor);
+ assert.equal(nextWorld.countryCode,null);assert.ok(nextWorld.sources.length);
  const page=await reader.read(query),item=page.items[0];
  assert.equal(item.story.basis,'shared-event');assert.equal(item.story.sourceTotal,9);
  assert.notEqual(item.card.id,records[8].id);
  assert.ok(item.story.related.some(source=>source.card.id===records[8].id));
+ assert.deepEqual(item.story.nativeReading,{locale:'en',sourceId:records[8].id,revision:records[8].contentHash});
+ const forged={...item,story:{...item.story,nativeReading:{...item.story.nativeReading,revision:'0'.repeat(64)}}};
+ assert.equal(validNewsPage({...page,items:[forged]},NOW+1000),false);
  const ids=[item.card.id,...item.story.related.map(source=>source.card.id)];let cursor=item.story.nextSourcesCursor;
- assert.equal(JSON.parse(Buffer.from(cursor.split('.')[0],'base64url')).orderVersion,'dlkt-home-packages-20261207-r27');
+ assert.equal(JSON.parse(Buffer.from(cursor.split('.')[0],'base64url')).orderVersion,'dlkt-home-diversity-20261207-r28');
  while(cursor){
   const next=await reader.readSources(cursor);
   assert.equal(next.offset,ids.length);ids.push(...next.sources.map(source=>source.card.id));cursor=next.nextCursor;
