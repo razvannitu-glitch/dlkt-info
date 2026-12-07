@@ -215,11 +215,16 @@ export function sourceEditionCountryCode(value:PublicationSource):string|null{
   const context=sourcePublicationContext(value);
   return context?.language?context.publisherCountryCode:null;
 }
-/** Editorial withdrawal, verified 2026-12-07. The publisher credits this
- * specific original to its Advertorial desk. Earlier corpus records omitted
- * its byline. Keep the durable record intact while excluding it from news. */
+/** Existing snapshots retain their integrity; these originals were explicitly
+ * labelled as paid by the publishers on 2026-12-07. */
+const withdrawnNewsUrls:ReadonlySet<string>=new Set([
+ // The publisher identifies its in-house Advertorial desk as the author.
+ 'https://spotmedia.ro/stiri/sanatate/suplimente-pentru-imunitate-in-sezonul-rece-alege-dupa-nevoi-nu-dupa-numarul-de-produse',
+ // Digi24's headline image carries its SANADOR sponsorship disclosure.
+ 'https://www.digi24.ro/stiri/actualitate/sanatate/tanar-cu-dureri-severe-de-umar-tratat-printr-o-procedura-minim-invaziva-4068325',
+]);
 export function isWithdrawnNewsUrl(canonicalUrl:string):boolean {
- return canonicalUrl==='https://spotmedia.ro/stiri/sanatate/suplimente-pentru-imunitate-in-sezonul-rece-alege-dupa-nevoi-nu-dupa-numarul-de-produse';
+ return withdrawnNewsUrls.has(canonicalUrl);
 }
 
 /** Strip only known tracking fields; preserve URL parameters that identify the article. */

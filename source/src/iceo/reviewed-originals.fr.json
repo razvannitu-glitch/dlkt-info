@@ -108,6 +108,32 @@
     ]
   },
   {
+    "key": "article:5e141672ebd8dcfa6faf9a05",
+    "url": "https://spotmedia.ro/stiri/opinii-si-analize/conductele-nato-romania-si-alte-5-state-cer-ue-investitii-in-extindere-si-depozite-militare-de-carburanti-mizele-retelei-si-cum-va-functiona",
+    "evidenceSha256": "18a6dffe2add7c982cfb04f0e93cd1cb9a228badd26458be53b011d6e4eee251",
+    "revision": "fr-1ff1f3123c2876bac38e5997",
+    "title": "La Roumanie et cinq autres pays demandent à l’UE de financer l’approvisionnement militaire en carburant",
+    "summary": "Selon l’agence slovaque TASR, leurs ministres de la Défense ont adressé cette demande à Kaja Kallas et à Andrius Kubilius le 24 novembre. Le budget européen visé, celui de 2028 à 2034, est encore en négociation.",
+    "evidence": [
+      {
+        "url": "https://spotmedia.ro/stiri/opinii-si-analize/conductele-nato-romania-si-alte-5-state-cer-ue-investitii-in-extindere-si-depozite-militare-de-carburanti-mizele-retelei-si-cum-va-functiona",
+        "note": "Spotmedia credits Rapporteur for the joint letter of 24 November and the request for funding in the next EU budget."
+      },
+      {
+        "url": "https://www.tasr.sk/tasr-clanok/TASR%3A2026112600000532",
+        "note": "TASR identified the six signatories, the addressees and the letter date on 26 November; it also cites Rapporteur."
+      },
+      {
+        "url": "https://www.consilium.europa.eu/en/meetings/european-council/2026/11/26-27/",
+        "note": "The European Council reports negotiations on the 2028–2034 long-term budget on 26 November."
+      },
+      {
+        "url": "https://research.europarl.europa.eu/EPRS_BRI%282026%29799336?locale=EN",
+        "note": "European Parliament Research Service says a December agreement was still being sought at its 4 December briefing."
+      }
+    ]
+  },
+  {
     "key": "article:7bfca8ce9d469afea6688b8e",
     "url": "https://www.dw.com/pt-br/cientistas-do-brasil-revelam-maior-floresta-marinha-tropical-do-mundo/a-80122264",
     "evidenceSha256": "41bb346fc6c9322025cb55fa13ef42efa4036239387cf6a8c930109610f429b1",
@@ -252,6 +278,24 @@
       {
         "url": "https://apnews.com/article/7b8a0feab90305813016c9265ea93165",
         "note": "AP distinguishes the coalition announcement from the pending parliamentary vote."
+      }
+    ]
+  },
+  {
+    "key": "article:e9d04afe5a58241ce90867d0",
+    "url": "https://www.theguardian.com/global-development/2026/dec/07/anti-sex-education-rights-attack-comprehensive-sexuality-education",
+    "evidenceSha256": "80cfc5a4362d8a24c8e04be3151b1c7bbf6d93c3fd0e91f664a9fff8a48e5d8a",
+    "revision": "fr-f11233ba141051168cb28fcb",
+    "title": "Aux Pays-Bas, des éducateurs témoignent de menaces contre les cours d’éducation à la sexualité",
+    "summary": "En 2023, l’équipe de Rutgers a reçu des menaces de mort, rapporte le Guardian. Dans une enquête de l’Unesco menée dans 100 pays, 78 % des jeunes interrogés préfèrent aborder ces questions à l’école.",
+    "evidence": [
+      {
+        "url": "https://www.theguardian.com/global-development/2026/dec/07/anti-sex-education-rights-attack-comprehensive-sexuality-education",
+        "note": "The Guardian reports the account of Rutgers deputy director Luc Lauwers about threats during the 2023 Dutch Spring Fever campaign."
+      },
+      {
+        "url": "https://www.unesco.org/en/articles/new-unesco-report-8-out-10-young-people-prefer-learn-about-sexuality-school",
+        "note": "UNESCO youth survey covered over 9,000 young people in 100 countries; 78% of respondents preferred school as the setting for sexuality education."
       }
     ]
   },

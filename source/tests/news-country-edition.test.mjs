@@ -122,7 +122,7 @@ test('the signed cursor binds national context and old cursor versions expire wi
  const service=new NewsPageService(new CorpusMemoryStore([edition]),KEY,()=>NOW+1000),page=await service.read(request('en',london.id));
  const [encoded]=page.nextCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));
  assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261206-r24');
- assert.equal(payload.version,'news-cursor-8');assert.equal(payload.selection,'browse');assert.equal(payload.sourceScope,'edition');assert.equal(payload.countryCode,'GB');assert.equal(payload.kind,'page');assert.equal(payload.storyKey,null);
+ assert.equal(payload.version,'news-cursor-9');assert.equal(payload.selection,'browse');assert.equal(payload.sourceScope,'edition');assert.equal(payload.countryCode,'GB');assert.equal(payload.kind,'page');assert.equal(payload.storyKey,null);
  const sign=value=>{const body=Buffer.from(JSON.stringify(value)).toString('base64url'),key=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
   return body+'.'+createHmac('sha256',key).update('dlkt-info/news-page/cursor/v1:'+body).digest('base64url');};
  const changed=sign({...payload,countryCode:'IT'});
@@ -272,7 +272,7 @@ test('country-only page cursors bind the country and preserve legacy unlocated c
  const service=new NewsPageService(new CorpusMemoryStore([epoch(Array.from({length:45},(_,i)=>article(i+1501)))]),KEY,()=>NOW+1000);
  const query={...request('ro',null,'all',null,'all'),countryCode:'RO'},first=await service.read(query);
  assert.ok(first.nextCursor);const [encoded]=first.nextCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url'));
- assert.equal(payload.version,'news-cursor-8');assert.equal(payload.cityId,null);assert.equal(payload.countryCode,'RO');
+ assert.equal(payload.version,'news-cursor-9');assert.equal(payload.cityId,null);assert.equal(payload.countryCode,'RO');
  const next=await service.read({...query,cursor:first.nextCursor});assert.equal(next.countryCode,'RO');assert.equal(next.language,'ro');
  assert.equal(new Set([...first.items,...next.items].map(item=>item.key)).size,40);
  for(const countryCode of ['GB','DE',null,undefined])await assert.rejects(service.read({...query,countryCode,cursor:first.nextCursor}),/NEWS_CONTEXT_MISMATCH/);
@@ -501,14 +501,15 @@ test('an editorial withdrawal excludes the exact paid original from a previously
  const paidUrl='https://spotmedia.ro/stiri/sanatate/suplimente-pentru-imunitate-in-sezonul-rece-alege-dupa-nevoi-nu-dupa-numarul-de-produse';
  const title='Suplimente pentru imunitate în sezonul rece';
  const paid=publication(700,'Spotmedia.ro',paidUrl,title),editorial=publication(701,'Spotmedia.ro','https://spotmedia.ro/stiri/sanatate/editorial-de-control',title);
- const records=[paid,editorial,...Array.from({length:20},(_,i)=>article(702+i,{language:'ro'}))];
+ const digiPaid=publication(724,'Digi24','https://www.digi24.ro/stiri/actualitate/sanatate/tanar-cu-dureri-severe-de-umar-tratat-printr-o-procedura-minim-invaziva-4068325','Tânăr cu dureri severe de umăr');
+ const records=[paid,digiPaid,editorial,...Array.from({length:20},(_,i)=>article(702+i,{language:'ro'}))];
  const committed=epoch(records),before=JSON.stringify(committed);
- assert.equal(committed.corpus.cards.length,22);
+ assert.equal(committed.corpus.cards.length,23);
  const service=new NewsPageService(new CorpusMemoryStore([committed]),KEY,()=>NOW+1000);
  const {pages,items}=await allPages(service,'ro',null);
  assert.equal(pages.length,2);assert.equal(items.length,21);assert.equal(new Set(items.map(item=>item.key)).size,21);
  assert.ok(pages.every(page=>page.total===21&&page.articleTotal===21));
- assert.equal(items.some(item=>item.card.sourceUrl===paidUrl),false);
+ assert.equal(items.some(item=>item.card.sourceUrl===paidUrl||item.card.sourceUrl===digiPaid.sourceUrl),false);
  assert.ok(items.some(item=>item.card.sourceUrl===editorial.sourceUrl));
  assert.equal(JSON.stringify(committed),before);
 });

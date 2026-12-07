@@ -116,3 +116,19 @@ test('truncated headline completion is restricted to Digi24 and never creates a 
     {candidateTitle:row.title+'!'},
   ])assert.equal(completeDigi24TruncatedHeadline({...evidence,...patch}),null,JSON.stringify(patch));
 });
+
+test('Digi24 sponsorship requires its own headline figure and an explicit marked sponsor',()=>{
+ const row=originals[0],headline='<h1>'+attr(row.title)+'</h1>',label='<span class="caption-tag"> Articol susținut de SANADOR </span>';
+ const figure='<figure class="article-thumb"><img>'+label+'<figcaption>Fotografie</figcaption></figure>';
+ const page=extraBody=>read(row,{extraBody:'<main><article><div>'+extraBody+'</div></article></main>'});
+ assert.equal(page(headline+figure),null);
+ assert.equal(page(headline+figure.replace('SANADOR','Un sponsor diferit')),null);
+ for(const ordinary of [headline+figure.replace(label,''),
+  headline+figure.replace(label,'<figcaption>'+label+'</figcaption>'),
+  headline+figure.replace('Articol susținut de SANADOR','Foto SANADOR'),
+  headline+figure.replace('Articol susținut de SANADOR','Articol susținut de '),
+  headline+'<aside>'+figure+'</aside>',headline+'<p>Articol susținut de SANADOR</p>',
+  '<h1>Recomandări</h1>'+figure, headline+'<p>Editor : <a href="/autor/a-d-v">A.D.V.</a></p>']){
+  assert.ok(page(ordinary));
+ }
+});
