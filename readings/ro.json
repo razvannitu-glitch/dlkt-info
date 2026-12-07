@@ -1,0 +1,230 @@
+{
+  "version": 1,
+  "locale": "ro",
+  "rows": [
+    {
+      "key": "article:08edf81d75d883a8e11661f2",
+      "url": "https://spotmedia.ro/stiri/social/raport-despre-justitia-din-romania-cum-stau-salariile-magistratilor-si-cat-dureaza-procesele-in-raport-cu-media-europeana-infografice",
+      "evidenceSha256": "aac54ab12a96f9675c0d289c8bf41ecec35eb11ad6d8668141e03ee5d0f3db05",
+      "revision": "ro-59bcb1837f67e05cd516e020",
+      "title": "Raport al Consiliului Europei: cum se compară salariile magistraților din România",
+      "summary": "Raportate la salariul mediu brut din fiecare țară, veniturile judecătorilor și procurorilor români sunt sub mediana europeană la început de carieră și peste ea la final. România a cheltuit în 2025 câte 54,3 euro pe locuitor pentru sistemul judiciar.",
+      "evidence": [
+        {
+          "url": "https://spotmedia.ro/stiri/social/raport-despre-justitia-din-romania-cum-stau-salariile-magistratilor-si-cat-dureaza-procesele-in-raport-cu-media-europeana-infografice",
+          "note": "Spotmedia reports the release of the Romanian country data and the comparison of judicial remuneration."
+        },
+        {
+          "url": "https://www.coe.int/en/web/cepej-report/romania",
+          "note": "The CEPEJ Romania profile gives the career-stage pay comparison as a ratio to average gross annual earnings, the 2025 per-capita outturn and a notice that figures are provisional."
+        }
+      ]
+    },
+    {
+      "key": "article:2daa1eed0eb5a55a5da87f60",
+      "url": "https://www.theguardian.com/sport/2026/dec/06/nfl-roundup-football-scores-sunday",
+      "evidenceSha256": "a5d638554b3d272a3b27adbd673dca4516b2d07008162126c7b4c362d66d17ed",
+      "revision": "ro-54c16c5ce5ec6bbce6d52c55",
+      "title": "New England Patriots a învins Buffalo Bills la două puncte",
+      "summary": "În meciul de pe 6 decembrie, încheiat cu 26–24, Tommy DeVito a completat 19 din 25 de pase. Două dintre ele au adus touchdownuri pentru Patriots.",
+      "evidence": [
+        {
+          "url": "https://www.theguardian.com/sport/2026/dec/06/nfl-roundup-football-scores-sunday",
+          "note": "Relatarea din ediția DLKT identifică subiectul."
+        },
+        {
+          "url": "https://www.nfl.com/players/tommy-devito/stats/logs/",
+          "note": "Statistica oficială NFL consemnează rezultatul, pasele și cele două touchdownuri din pase."
+        }
+      ]
+    },
+    {
+      "key": "article:75705c5a97b31dc8dd076c2d",
+      "url": "https://stirileprotv.ro/stiri/international/moldova-cere-interpol-sa-l-dea-in-urmarire-pe-fostul-premier-condamnat-iurie-leanca-aflat-la-bucuresti-e-si-cetatean-roman.html",
+      "evidenceSha256": "155d95278c2cc964439df05be6cab5af932427be1b125a00c1758d715ad28931",
+      "revision": "ro-f239d0483cd7e26046345f7a",
+      "title": "Chișinăul a trimis la Interpol dosarul fostului premier Iurie Leancă",
+      "summary": "Ministra de interne a Republicii Moldova a anunțat pe 7 decembrie că autoritățile au transmis actele după condamnarea în dosarul concesionării aeroportului din Chișinău. Interpol urmează să decidă dacă emite o notificare roșie.",
+      "evidence": [
+        {
+          "url": "https://stirileprotv.ro/stiri/international/moldova-cere-interpol-sa-l-dea-in-urmarire-pe-fostul-premier-condamnat-iurie-leanca-aflat-la-bucuresti-e-si-cetatean-roman.html",
+          "note": "Relatarea din ediția DLKT identifică subiectul."
+        },
+        {
+          "url": "https://moldova1.md/p/92070/republica-moldova-a-transmis-interpolului-dosarul-pentru-darea-in-urmarire-internationala-a-lui-iurie-leanca",
+          "note": "Moldova 1 redă declarația ministrei și distinge cererea transmisă de decizia Interpol."
+        }
+      ]
+    },
+    {
+      "key": "article:82cfd82cd9b3f7f1e6cc4592",
+      "url": "https://hotnews.ro/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-in-cele-mai-geroase-zile-din-acest-sezon-2424677",
+      "evidenceSha256": "66e24fa5e3b78d19802d2fdbbd7f8208aa564276ab31df9e30560f13e19c0c97",
+      "revision": "ro-82b6075523c1e4539fcd8503",
+      "title": "Probleme cu încălzirea la cele trei institute medicale de pe platforma Fundeni",
+      "summary": "Alianța Pacienților Cronici semnalează amânări ale unor intervenții. Managerii Institutului Clinic Fundeni și ai Institutului „C.C. Iliescu” au confirmat pentru HotNews că primesc mai puțină căldură decât ar trebui, dar spun că activitatea continuă în condiții normale.",
+      "evidence": [
+        {
+          "url": "https://hotnews.ro/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-in-cele-mai-geroase-zile-din-acest-sezon-2424677",
+          "note": "HotNews interviewed the patient association and two hospital managers. Their accounts differ on the effect on treatment."
+        },
+        {
+          "url": "https://stirileprotv.ro/stiri/actualitate/zeci-de-blocuri-din-bucuresti-au-probleme-cu-apa-calda-si-caldura-care-sunt-zonele-afectate.html",
+          "note": "Prior reporting quotes the Sector 2 mayor on the heating problem at the three Fundeni institutions."
+        }
+      ]
+    },
+    {
+      "key": "article:aeb6f9d1bad89de276184f5f",
+      "url": "https://hotnews.ro/studentii-ies-in-strada-toate-demersurile-noastre-au-fost-ignorate-care-sunt-revendicarile-2424489",
+      "evidenceSha256": "a3f7720d6c580952700c9856e5e277ad0e79a28836de41d8a27cf608fdbb1be5",
+      "revision": "ro-3d333fce9d1c7046e198e65b",
+      "title": "Organizațiile studențești au anunțat un protest în fața Ministerului Educației",
+      "summary": "ANOSR a chemat asociațiile studențești din țară la București pe 7 decembrie, de la ora 16. Protestul vizează efectele măsurilor de austeritate asupra studenților.",
+      "evidence": [
+        {
+          "url": "https://hotnews.ro/studentii-ies-in-strada-toate-demersurile-noastre-au-fost-ignorate-care-sunt-revendicarile-2424489",
+          "note": "Relatarea din ediția DLKT identifică subiectul."
+        },
+        {
+          "url": "https://agerpres.ro/educatie-stiinta/2026/12/07/protest-al-studentilor---luni-la-sediul-ministerului-educatiei--1619786",
+          "note": "AGERPRES redă anunțul ANOSR cu data, locul și motivul protestului."
+        }
+      ]
+    },
+    {
+      "key": "article:bdd0c54f755355a02119abeb",
+      "url": "https://hotnews.ro/cauza-incendiului-de-la-hotelul-alpin-din-poiana-brasov-primele-concluzii-ale-anchetatorilor-2424686",
+      "evidenceSha256": "5f78a42b411e8d405c2c0a3f62f6480518baee1fc2d007e1e983976cf279d6b4",
+      "revision": "ro-daec5f0b5f8563110eb5bdd8",
+      "title": "Procurorii indică o cauză electrică probabilă în incendiul de la Hotelul Alpin",
+      "summary": "Incendiul din 22 noiembrie a afectat ultimele trei etaje ale hotelului din Poiana Brașov. Potrivit Parchetului, primele verificări indică un cablu cu izolație defectuoasă. Ancheta continuă.",
+      "evidence": [
+        {
+          "url": "https://hotnews.ro/cauza-incendiului-de-la-hotelul-alpin-din-poiana-brasov-primele-concluzii-ale-anchetatorilor-2424686",
+          "note": "Relatarea din ediția DLKT identifică subiectul."
+        },
+        {
+          "url": "https://www.radiobrasovfm.ro/stiri-din-brasov/un-cablu-neizolat-a-dus-la-incendiul-de-la-alpin-id221267.html",
+          "note": "Radio Brașov FM prezintă concluzia preliminară a Parchetului și amploarea incendiului."
+        }
+      ]
+    },
+    {
+      "key": "article:c55bc518395c35769e912295",
+      "url": "https://www.theguardian.com/technology/2026/dec/07/elon-musk-tesla-spacex-end-merger-talks",
+      "evidenceSha256": "d50754fef2bb2138f1123abcd12fa42e59d2c57c19aee95662d2370d38ffd346",
+      "revision": "ro-e9d87f63caa166021a36d1bc",
+      "title": "Tesla și SpaceX au încheiat discuțiile privind fuziunea",
+      "summary": "În raportul depus pe 7 decembrie, Tesla arată că printre punctele rămase în dispută s-a numărat evaluarea companiilor. Constructorul auto a dizolvat comitetul care a purtat negocierile.",
+      "evidence": [
+        {
+          "url": "https://www.theguardian.com/technology/2026/dec/07/elon-musk-tesla-spacex-end-merger-talks",
+          "note": "Relatarea din ediția DLKT identifică subiectul."
+        },
+        {
+          "url": "https://www.sec.gov/Archives/edgar/data/1318605/000162828026077532/tsla-20261207.htm",
+          "note": "Raportul Tesla către SEC consemnează încetarea negocierilor și dizolvarea comitetului."
+        }
+      ]
+    },
+    {
+      "key": "article:c63c052a26d555b40386de5b",
+      "url": "https://stirileprotv.ro/stiri/international/germania-devine-parte-din-razboiul-de-aparare-al-ucrainei-agenti-sai-secreti-vor-cauta-tinte-militare-pe-teritoriul-rusiei.html",
+      "evidenceSha256": "516f136e76f85123ddd0bf9bff9c954be83f10532058bad7bc66fc0df961daba",
+      "revision": "ro-4a8ec1701af09ccdd3543124",
+      "title": "Serviciul german de informații externe se pregătește să extindă sprijinul pentru Ucraina, relatează WDR",
+      "summary": "Bundestagul a votat în noiembrie o reformă care lărgește atribuțiile BND. Potrivit postului public german WDR, intrarea în vigoare este prevăzută pentru 1 ianuarie 2027.",
+      "evidence": [
+        {
+          "url": "https://stirileprotv.ro/stiri/international/germania-devine-parte-din-razboiul-de-aparare-al-ucrainei-agenti-sai-secreti-vor-cauta-tinte-militare-pe-teritoriul-rusiei.html",
+          "note": "Știrile ProTV credits Agerpres and WDR for the plans and reform timetable."
+        },
+        {
+          "url": "https://www.tagesschau.de/investigativ/wdr/bnd-ukraine-108.html",
+          "note": "WDR reports preparations for a wider role and the expected effective date of the legislation."
+        },
+        {
+          "url": "https://www.bundestag.de/dokumente/textarchiv/2026/kw46-de-nachrichtendienste-1231530",
+          "note": "The Bundestag records the November vote on reforming the German intelligence services."
+        }
+      ]
+    },
+    {
+      "key": "article:d1314624b533e60dc02e551a",
+      "url": "https://www.bbc.com/news/articles/cmq5v9qpz638o",
+      "evidenceSha256": "9878e9b669fdb65c428853032439aaabd07e0fe85a74a1cd4e66ccf11766cc0c",
+      "revision": "ro-4a514e665c4e2bdf1a8901de",
+      "title": "Tesla și SpaceX au oprit negocierile pentru o fuziune",
+      "summary": "În raportul depus la autoritatea americană de supraveghere a pieței, Tesla spune că cele două companii nu au convenit asupra condițiilor, inclusiv asupra evaluării lor. Tesla a dizolvat comitetul care a condus negocierile.",
+      "evidence": [
+        {
+          "url": "https://www.bbc.com/news/articles/cmq5v9qpz638o",
+          "note": "BBC reports that Tesla and SpaceX have ended their merger discussions."
+        },
+        {
+          "url": "https://www.sec.gov/Archives/edgar/data/1318605/000162828026077532/tsla-20261207.htm",
+          "note": "Tesla Form 8-K, 7 December 2026, Item 8.01, confirms the reason and dissolution of Tesla’s special committee."
+        }
+      ]
+    },
+    {
+      "key": "article:ef4c97c32cfa124b9fdf54b3",
+      "url": "https://www.thehindu.com/news/international/taiwan-mulls-tighter-chip-export-controls-amid-us-efforts-to-curb-shipments-to-china/article71786466.ece",
+      "evidenceSha256": "6b59dd2f65c164a7c4caf811765fa6abab40191032323308a17fbe5ebe7b81c7",
+      "revision": "ro-0aa91dc3a725b982cdcf7257",
+      "title": "Taiwan ia în calcul controale mai stricte la exportul de cipuri avansate",
+      "summary": "Ministerul Economiei de la Taipei discută cu producătorii despre extinderea controalelor. Separat, autoritățile taiwaneze cooperează cu cele americane în anchete privind posibile livrări ilegale de servere pentru inteligență artificială către China.",
+      "evidence": [
+        {
+          "url": "https://www.thehindu.com/news/international/taiwan-mulls-tighter-chip-export-controls-amid-us-efforts-to-curb-shipments-to-china/article71786466.ece",
+          "note": "The Hindu reports the Taiwan ministry is reviewing an expansion and consulting industry, describing a proposal rather than a new ban."
+        },
+        {
+          "url": "https://www.reuters.com/world/china/taiwan-working-with-us-investigate-transshipment-ai-servers-china-2026-12-06/",
+          "note": "Reuters quotes the ministry on its collaboration with US authorities regarding suspected unlawful transfers."
+        },
+        {
+          "url": "https://www.taipeitimes.com/News/front/archives/2026/12/07/2003869007",
+          "note": "Taipei Times reports the ministry is considering broader controls on advanced chips."
+        }
+      ]
+    },
+    {
+      "key": "article:f019ae446a10416ec8cfe845",
+      "url": "https://www.theguardian.com/uk-news/2026/dec/07/bomb-disposal-team-called-after-suspicious-package-sent-to-oxfordshire-barracks",
+      "evidenceSha256": "393a959d082880aadcc33d8452bea967286d36c0ca4aebd58d9a6bf71845a9b9",
+      "revision": "ro-c065f18f7eac8cd1b3e8669a",
+      "title": "Poliția britanică investighează un colet suspect primit la o cazarmă din Oxfordshire",
+      "summary": "Locuitorii evacuați preventiv duminică la Didcot au putut reveni acasă în aceeași seară. Poliția antiteroristă a preluat ancheta, iar specialiștii examinează coletul.",
+      "evidence": [
+        {
+          "url": "https://www.theguardian.com/uk-news/2026/dec/07/bomb-disposal-team-called-after-suspicious-package-sent-to-oxfordshire-barracks",
+          "note": "The Guardian reports the transfer of the investigation and the forensic examination."
+        },
+        {
+          "url": "https://apnews.com/article/ee905ab05cf7ececa3bcaab19300d8ae",
+          "note": "Associated Press quotes Thames Valley Police on the precautionary evacuation and residents returning on Sunday evening."
+        }
+      ]
+    },
+    {
+      "key": "local:local-news:683506:bucharest-b365:bbbe9285f3f996004b1b006a",
+      "url": "https://b365.ro/dupa-fulguiala-primaria-sectorului-6-anunta-ca-distribuie-material-antiderapant-gratuit-de-unde-pot-lua-sacii-asociatiile-de-proprietari-631669/",
+      "evidenceSha256": "bb0d4cc6896eafd7975de05dc84598a241018d225adcf1b53367596bc504c8a4",
+      "revision": "ro-ccf0fa9df19c4f6b50043923",
+      "title": "Sectorul 6 oferă asociațiilor de proprietari material antiderapant pentru fiecare scară de bloc",
+      "summary": "Reprezentantul asociației poate ridica gratuit câte un sac pe scară de pe Aleea Valea Boteni nr. 2A. Programul este de luni până vineri, între 08:00 și 18:00, iar primăria cere o cerere ștampilată de asociație.",
+      "evidence": [
+        {
+          "url": "https://b365.ro/dupa-fulguiala-primaria-sectorului-6-anunta-ca-distribuie-material-antiderapant-gratuit-de-unde-pot-lua-sacii-asociatiile-de-proprietari-631669/",
+          "note": "B365 reports the new Sector 6 winter distribution for homeowners associations."
+        },
+        {
+          "url": "https://agerpres.ro/comunicate/2026/12/07/comunicat-de-presa---primaria-sectorului-6--1619962",
+          "note": "The Sector 6 press office publishes the allocation, pickup address, opening hours and stamped request requirement."
+        }
+      ]
+    }
+  ]
+}
