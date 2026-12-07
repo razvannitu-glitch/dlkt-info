@@ -20,7 +20,7 @@ export function countryHintFixture(city){
   async hint(){
    assert.equal(active,true);
    const countryCode=code;
-   hints.push({countryCode,held:hold});
+   hints.push({countryCode,held:hold,startedAt:performance.now()});
    if(hold)await new Promise(resolve=>{pending=resolve;});
    return {city:null,countryCode,estimated:true,...(region?{languageRegion:region}:{})};
   },
@@ -86,6 +86,12 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
   }
   throw Error('DLKT_COUNTRY_HINT_NOT_SETTLED');
  }
+ async function pendingHint(){
+  for(let i=0;i<60&&!transport.hints.length;i++)await pause(100);
+  assert.equal(transport.hints.length,1,'each visit starts one connection hint');
+  assert.equal(transport.hints[0].held,true);
+  return transport.hints[0];
+ }
  async function chooseLanguage(call,locale){
   await focusSelector(call,'#reader-language');
   assert.equal(await evaluate(call,'(()=>{const picker=document.querySelector("#reader-language");if(!picker)return false;picker.value='+JSON.stringify(locale)+';picker.dispatchEvent(new Event("change",{bubbles:true}));return true;})()'),true);
@@ -103,7 +109,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
   }
   await focusSelector(call,selector);await keyboard(call,'Enter');
  }
- async function session(countryCode,work,{pendingHint=false,path='/?lang=ro',languageRegion=null}={}){
+ async function session(countryCode,work,{pendingHint=false,path='/?lang=ro',languageRegion=null,watchCards=false}={}){
   transport.configure(countryCode,{pendingHint,languageRegion});
   const isolated=await openIsolated(),call=isolated.call;
   try{
@@ -111,6 +117,16 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    const userAgent=await evaluate(call,'navigator.userAgent');
    await call('Network.setUserAgentOverride',{userAgent,acceptLanguage:'en-US,en;q=0.9'});
    await call('Page.addScriptToEvaluateOnNewDocument',{source:'window.__dlktCountryQa={settled:0,countries:[]};document.addEventListener("dlkt:country-detected",event=>window.__dlktCountryQa.countries.push(event.detail?.countryCode));document.addEventListener("dlkt:location-settled",()=>window.__dlktCountryQa.settled++);'});
+   if(watchCards)await call('Page.addScriptToEvaluateOnNewDocument',{source:`
+    window.__dlktEarlyCards=false;
+    const watched=new MutationObserver(()=>{
+     if(document.querySelector('#discovery-cards article, #home-local-cards > *, #home-local-extras > *')){
+      window.__dlktEarlyCards=true;watched.disconnect();
+     }
+    });
+    watched.observe(document,{childList:true,subtree:true});
+    document.addEventListener('dlkt:location-settled',()=>watched.disconnect(),{once:true});
+   `});
    await call('Page.navigate',{url:origin+path});
    await loaded(call);
    return await work(call);
@@ -169,8 +185,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    observations.push({case:'regional-reading-language',country:'CA',region:'QC',locale:'fr'});
   },{path:'/',languageRegion:'QC'});
   await session('FR',async call=>{
-   for(let i=0;i<60&&!transport.hints.length;i++)await pause(100);
-   assert.equal(transport.hints.length,1,'one controlled connection hint is pending');
+   await pendingHint();
    assert.equal(transport.attempts.length,0,'automatic reading must resolve the IP hint before requesting news');
    assert.equal(transport.catalogLocale,null,'no speculative catalog for the browser language');
    const pending=await inspect(call);
@@ -205,6 +220,35 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    assert.ok(transport.attempts.every(attempt=>attempt.query.lang==='fr'&&attempt.query.country==='RO'));
    observations.push({case:'manual-content-city-pending-automatic-language',pending,reading});
   },{pendingHint:true,path:'/'});
+  await session('FR',async call=>{
+   const hint=await pendingHint(),holdMs=6000;
+   await pause(Math.max(0,Math.ceil(holdMs-(performance.now()-hint.startedAt))));
+   const heldMs=Math.round(performance.now()-hint.startedAt),pending=await inspect(call);
+   assert.ok(heldMs>=holdMs,'the controlled response crosses the former five-second abort');
+   assert.equal(pending.locationSettled,0,'a slow connection hint is still pending after five seconds');
+   assert.equal(pending.pendingCardNodes,0);
+   assert.equal(await evaluate(call,'window.__dlktEarlyCards'),false,'no article, local item or extra appeared during the entire wait');
+   assert.equal(transport.attempts.length,0,'the browser language never started a speculative edition');
+   assert.equal(transport.catalogLocale,null);
+   transport.release();await settleHint(call);
+   const automatic=await wait(call,{countryCode:'FR',locale:'fr'});
+   assert.equal(transport.hints.length,1);
+   assert.equal(automatic.state.stored,null);
+   assert.ok(transport.attempts.every(attempt=>attempt.query.lang==='fr'&&attempt.query.country==='FR'));
+   await chooseLanguage(call,'it');
+   await wait(call,{countryCode:'FR',locale:'it'});
+
+   transport.configure('JP',{pendingHint:true});
+   await call('Page.navigate',{url:origin+'/'});await loaded(call);await pendingHint();
+   const saved=await wait(call,{countryCode:null,locale:'it',basis:'unresolved'});
+   assert.equal(saved.state.locationSettled,0,'the saved language can be read before the held IP response');
+   assert.equal(saved.state.stored,'it');
+   transport.release();await settleHint(call);
+   const travel=await wait(call,{countryCode:'JP',locale:'it'});
+   assert.equal(transport.hints.length,1);
+   assert.ok(transport.attempts.every(attempt=>attempt.query.lang==='it'));
+   observations.push({case:'slow-first-connection-and-saved-language-on-travel',heldMs,automatic,saved,travel});
+  },{pendingHint:true,path:'/',watchCards:true});
   await session('ZZ',async call=>{
    await settleHint(call);
    const unknown=await wait(call,{countryCode:null,basis:'unresolved'});
