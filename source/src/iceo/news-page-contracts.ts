@@ -62,6 +62,18 @@ function namedStoryCategories(item:NewsPageItem):readonly NewsCategoryId[] {
 /** Full edition counts. National means reviewed publisher-edition provenance, not a story's event location. */
 export interface NewsCountryCoverage {readonly national:number;readonly local:number;readonly international:number}
 
+/** One slot per available coverage tier per round, in increasing geographic scope. */
+export function* geographicReadingTiers(coverage:NewsCountryCoverage):Generator<keyof NewsCountryCoverage> {
+ const tiers=['local','national','international'] as const;
+ const counts=tiers.map(tier=>coverage[tier]);
+ if(counts.some(count=>!Number.isSafeInteger(count)||count<0)||counts.reduce((sum,count)=>sum+count,0)>5000)
+  throw Error('NEWS_COVERAGE_INVALID');
+ const rounds=Math.max(...counts);
+ for(let round=0;round<rounds;round++){
+  for(const tier of tiers)if(round<coverage[tier])yield tier;
+ }
+}
+
 /** Geography can order verified public coverage for a known area without confirming a reader's location. */
 export function geographicHomeAvailable(filter:unknown,cityId:unknown,countryCode:unknown):boolean {
  return validNewsStreamFilter(filter)&&(typeof cityId==='string'||typeof countryCode==='string');
@@ -81,7 +93,14 @@ export interface NewsPage {
  readonly total:number;readonly articleTotal:number;readonly filteredTotal:number;readonly counts:Readonly<Record<string,number>>;
  /** Disjoint counts for balancing the all-news reading when category facets overlap. */
  readonly primaryCounts?:Readonly<Record<string,number>>;
+ /** Ordinals of category members in the full geographic rounds, when that filter excludes events. */
+ readonly geographicPositions?:readonly number[];
  readonly nextCursor:string|null;
+}
+/** Browse projections retain edition context; ordinals and the page cursor belong to the original batch. */
+export function newsBrowseProjection(page:NewsPage,items:readonly NewsPageItem[]):NewsPage {
+ const {geographicPositions:_positions,...edition}=page;
+ return Object.freeze({...edition,items:Object.freeze(items),nextCursor:null});
 }
 export interface NewsStorySourcesPage {
  readonly version:typeof NEWS_STORY_SOURCES_VERSION;readonly epoch:string;readonly revision:number;
@@ -217,7 +236,7 @@ function sourceInContext(source:NewsStorySource,language:Locale,cityId:string|nu
 }
 /** Browser-safe boundary. Context continuity and cross-page duplicates are checked by the reader controller. */
 export function validNewsPage(value:unknown,now=Date.now(),city?:City):value is NewsPage {
- if(!Number.isFinite(now)||!object(value)||!fields(value,['version','epoch','revision','generatedAt','startedAt','expiresAt','language','cityId','countryCode','coverage','period','day','filter','items','total','articleTotal','filteredTotal','counts','nextCursor'],['sourceScope','selection','cityConfirmed','primaryCounts'])
+ if(!Number.isFinite(now)||!object(value)||!fields(value,['version','epoch','revision','generatedAt','startedAt','expiresAt','language','cityId','countryCode','coverage','period','day','filter','items','total','articleTotal','filteredTotal','counts','nextCursor'],['sourceScope','selection','cityConfirmed','primaryCounts','geographicPositions'])
   ||value.cityConfirmed!==undefined&&typeof value.cityConfirmed!=='boolean'||value.cityConfirmed===true&&(value.cityId===null||city===undefined)
   ||value.sourceScope!==undefined&&!validNewsSourceScope(value.sourceScope)
   ||value.selection!==undefined&&!validNewsSelection(value.selection)||value.selection==='nf'&&value.filter!=='all'
@@ -238,6 +257,9 @@ export function validNewsPage(value:unknown,now=Date.now(),city?:City):value is 
   ||!Array.isArray(value.items)||value.items.length>NEWS_SERVER_PAGE_SIZE||value.items.length>value.filteredTotal
   ||(value.nextCursor!==null&&(!cursor(value.nextCursor)||value.items.length===0))
   ||(value.filteredTotal===0&&(value.items.length!==0||value.nextCursor!==null)))return false;
+ const positions=value.geographicPositions,totalCount=value.total;
+ if(positions!==undefined&&(value.filter==='all'||value.filteredTotal===totalCount||!Array.isArray(positions)
+  ||positions.length!==value.items.length||positions.some((position,index)=>!integer(position,totalCount-1)||index>0&&position<=positions[index-1])))return false;
  // A short nonterminal browse page is legal only when another maximum-size story could exceed the wire limit.
  // Four verified originals at <=32 KiB each, plus the bounded story metadata and signed cursor.
  if(value.nextCursor!==null&&value.items.length<NEWS_SERVER_PAGE_SIZE){

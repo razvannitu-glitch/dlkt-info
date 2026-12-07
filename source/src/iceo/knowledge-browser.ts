@@ -1,10 +1,11 @@
 import {getLocale} from '../i18n/browser.js';
-import {knowledgeLanguage,knowledgeRightsForCard,type KnowledgeCard,type KnowledgeFormat} from './knowledge.js';
+import {knowledgeReadingLanguage,knowledgeReading,knowledgeRightsForCard,type KnowledgeCard,type KnowledgeFormat} from './knowledge.js';
 import type {KnowledgeScope} from './knowledge-stream.js';
 
 const labels={
  en:{discover:'Useful discoveries',know:'Did you know?',history:'On this day',recipe:'Recipe idea',care:'Together for good',useful:'One useful thing',elsewhere:'Works elsewhere',context:'The useful bit',source:'Open source',careSource:'See official initiative',careNotice:'Independent information. No DLKT partnership or fundraising is implied.',checked:'Checked',global:'General knowledge',adapted:'Original DLKT synthesis and translations',terms:'Source terms'},
  ro:{discover:'Descoperiri utile',know:'Stiati ca?',history:'S-a intamplat azi',recipe:'Idee de reteta',care:'Impreuna pentru bine',useful:'Un lucru util',elsewhere:'Functioneaza in alta parte',context:'Ce merita retinut',source:'Deschide sursa',careSource:'Vezi initiativa oficiala',careNotice:'Informare independenta. Nu este anuntat un parteneriat si DLKT nu colecteaza donatii.',checked:'Verificat',global:'Fapt general',adapted:'Sinteza originala si traduceri DLKT',terms:'Termenii sursei'},
+ fr:{discover:'Découvertes utiles',know:'Le saviez-vous ?',history:'Ce jour-là',recipe:'Idée de recette',care:'Agir ensemble',useful:'Conseil pratique',elsewhere:'Ailleurs dans le monde',context:'À retenir',source:'Consulter la source',careSource:'Consulter le site de l’organisme',careNotice:'Information indépendante. DLKT ne mène pas de collecte de fonds et ne revendique aucun partenariat avec cet organisme.',checked:'Source vérifiée le',global:'Culture générale',adapted:'Synthèse et traductions de DLKT',terms:'Conditions de la source'},
  it:{discover:'Scoperte utili',know:'Lo sapevi?',history:'Accadde oggi',recipe:'Idea ricetta',care:'Insieme per il bene',useful:'Una cosa utile',elsewhere:'Funziona altrove',context:'Da ricordare',source:'Apri la fonte',careSource:'Vedi iniziativa ufficiale',careNotice:'Informazione indipendente. Nessuna partnership DLKT o raccolta fondi e implicata.',checked:'Verificato',global:'Conoscenza generale',adapted:'Sintesi originale e traduzioni DLKT',terms:'Condizioni della fonte'},
 } as const;
 function make<K extends keyof HTMLElementTagNameMap>(tag:K,className:string,text=''):HTMLElementTagNameMap[K]{
@@ -12,7 +13,7 @@ function make<K extends keyof HTMLElementTagNameMap>(tag:K,className:string,text
 }
 /** The heading is separate from Today's news and uses the actual card language. */
 export function independentKnowledgeHeading():HTMLElement {
- const language=knowledgeLanguage(getLocale());
+ const language=knowledgeReadingLanguage(getLocale());
  const node=make('div','discovery-section-label');
  node.id='home-knowledge-heading';node.lang=language;
  node.append(make('h2','',labels[language].discover));
@@ -21,14 +22,14 @@ export function independentKnowledgeHeading():HTMLElement {
 /** Reuse the reviewed knowledge card presentation in both reading lanes. */
 export function knowledgeCardNode(card:KnowledgeCard,scope:KnowledgeScope):HTMLElement {
  const rights=knowledgeRightsForCard(card);
- const language=knowledgeLanguage(getLocale()),copy=labels[language],value=card.copy[language];
+ const {language,copy:value,geographyLabel}=knowledgeReading(card,getLocale()),copy=labels[language];
  const article=make('article','knowledge-card knowledge-card-inline');
  article.id='news-know-'+card.id;article.dataset.knowledgeId=card.id;article.dataset.newsStreamKey='knowledge:'+card.id;
  article.dataset.newsCategory=card.category;article.dataset.knowledgeScope=scope;article.dataset.knowledgeFormat=card.format??'did-you-know';
  article.dataset.liveSignature=JSON.stringify([card.id,card.revision,language,scope]);article.dataset.editionPart='stream';
  article.lang=language;article.dir='auto';article.tabIndex=-1;
  const formatLabels:Record<KnowledgeFormat,string>={'did-you-know':copy.know,'on-this-day':copy.history,recipe:copy.recipe,care:copy.care,useful:copy.useful,elsewhere:copy.elsewhere};
- const originLabel=scope==='global'&&card.distribution!=='cross-border'?copy.global:(card.geography?.label[language]??copy.global);
+ const originLabel=scope==='global'&&card.distribution!=='cross-border'?copy.global:(geographyLabel??copy.global);
  const meta=make('div','knowledge-card-meta');meta.append(make('span','knowledge-category-tag',formatLabels[card.format??'did-you-know']),make('span','knowledge-topic',originLabel));
  const title=make('h3','knowledge-card-title',value.title);title.id='news-know-title-'+card.id;article.setAttribute('aria-labelledby',title.id);
  const detail=make('details','knowledge-context');detail.append(make('summary','',copy.context),make('p','',value.connection));

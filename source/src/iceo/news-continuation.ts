@@ -1,4 +1,4 @@
-import {validNewsPage,validNewsStorySourcesPage,validNewsCountryCode,newsPresentationCategory,readingOriginal,newsSelectionIdentity,geographicHomeAvailable,newsCoverageTier,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
+import {validNewsPage,validNewsStorySourcesPage,validNewsCountryCode,newsPresentationCategory,readingOriginal,newsSelectionIdentity,geographicHomeAvailable,geographicReadingTiers,newsBrowseProjection,newsCoverageTier,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
 import type {NewsStreamFilter,NewsStreamItem} from './news-stream.js';
 import {validCity,type City} from '../local/contracts.js';
 import {currentNewsDayWindow,type NewsDayWindow,type NewsPeriod} from './news-day.js';
@@ -446,7 +446,7 @@ export class NewsContinuation {
      const query=new URLSearchParams({lang:context.language,category:context.filter,period:context.period??'recent',sourceScope:context.sourceScope??'edition'});
      if(context.selection==='nf')query.set('selection','nf');
      if(context.cityConfirmed===true)query.set('cityConfirmed','1');
-     if(context.geographicHome===true)query.set('geographicHome','1');
+     if(context.geographicHome===true)query.set('geographicHome','2');
      if(context.cityId!==null)query.set('city',context.cityId);if(context.countryCode!==undefined&&context.countryCode!==null)query.set('country',context.countryCode);if(cursor!==null)query.set('cursor',cursor);
      const fetcher=this.fetcher;
      const response=await fetcher('/api/news-page?'+query.toString(),{method:'GET',credentials:'omit',cache:cursor===null&&!this.freshStart?'default':'no-store',
@@ -470,22 +470,16 @@ export class NewsContinuation {
      if(this.dayWindow!==null&&(value.day?.date!==this.dayWindow.date||value.day.timeZone!==this.dayWindow.timeZone||this.dayChanged(this.clock())))throw Error('NEWS_PAGE_INVALID');
      if(Date.parse(value.expiresAt)<=this.clock()){this.error='expired';this.manualContinuation=true;return;}
      const geographicHome=context.geographicHome===true;
-     if(geographicHome&&value.filter!=='all'){
-      // Coverage totals describe the full edition. A category can have fewer stories
-      // in any tier, including zero. Validate its actual sequence across page boundaries.
-      const remaining={...value.coverage};
-      const tierOrder={local:0,national:1,international:2} as const;
-      let previous=-1;
-      for(const item of [...this.activeItems,...value.items]){
-       const tier=newsCoverageTier(item,value.countryCode);
-       if(tierOrder[tier]<previous||--remaining[tier]<0)throw Error('NEWS_PAGE_INVALID');
-       previous=tierOrder[tier];
-      }
-     }else if(geographicHome){
-      for(const [offset,item] of value.items.entries()){
-       const index=this.activeItems.length+offset;
-       const tier=index<value.coverage.local?'local':index<value.coverage.local+value.coverage.national?'national':'international';
-       if(newsCoverageTier(item,value.countryCode)!==tier)throw Error('NEWS_PAGE_INVALID');
+     if(geographicHome){
+      const positions=value.geographicPositions;
+      const needsPositions=value.filter!=='all'&&value.filteredTotal!==value.total;
+      if(needsPositions!==(positions!==undefined))throw Error('NEWS_PAGE_INVALID');
+      const previous=this.activePage?.geographicPositions?.at(-1)??-1;
+      if(positions?.[0]!==undefined&&positions[0]<=previous)throw Error('NEWS_PAGE_INVALID');
+      const slots=Array.from(geographicReadingTiers(value.coverage));
+      for(const [index,item] of value.items.entries()){
+       const position=positions?.[index]??this.activeItems.length+index;
+       if(slots[position]!==newsCoverageTier(item,value.countryCode))throw Error('NEWS_PAGE_INVALID');
       }
      }
      const prior=this.activePage;
@@ -515,7 +509,7 @@ export class NewsContinuation {
      const queued=[...this.unseen],rounds=this.rounds.map(round=>({...round,categories:[...round.categories]}));
      // Browsing stores only an envelope. A finite NF page has at most18 items and is shared
      // by its source contexts so every source disclosure can validate the complete NF contract.
-     const edition=context.selection==='nf'?Object.freeze(value):Object.freeze({...value,items:Object.freeze([]),nextCursor:null});
+     const edition=context.selection==='nf'?Object.freeze(value):newsBrowseProjection(value,[]);
      for(const item of value.items){
       const entry=Object.freeze({item,edition});
       if(knownReadingKeys(draft.seen,readingKeys(item)))acceptReadingEntry(draft,entry);else queued.push(entry);

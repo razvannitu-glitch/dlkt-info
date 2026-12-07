@@ -66,6 +66,15 @@ export function safeKnowledgeSource(input) {
         return false;
     }
 }
+function validReadingEditions(value) {
+    if (value === undefined)
+        return true;
+    if (!object(value) || Object.keys(value).length !== 1 || !Object.hasOwn(value, 'fr'))
+        return false;
+    const edition = value.fr;
+    return object(edition) && text(edition.topic, 60) && text(edition.title, 160) && text(edition.explanation, 600) &&
+        text(edition.connection, 240) && (edition.geographyLabel === undefined || text(edition.geographyLabel, 100));
+}
 export function validKnowledgeCard(value) {
     if (!object(value) || value.kind !== 'knowledge' || typeof value.id !== 'string' || !/^[a-z][a-z0-9-]{2,79}$/u.test(value.id) ||
         !Number.isSafeInteger(value.revision) || Number(value.revision) < 1 || !isNewsCategoryId(value.category) ||
@@ -77,7 +86,7 @@ export function validKnowledgeCard(value) {
         value.format !== 'on-this-day' && value.calendarDay !== undefined ||
         !instant(value.reviewedAt) || !instant(value.reviewBy) || Date.parse(value.reviewBy) <= Date.parse(value.reviewedAt) ||
         value.publishAt !== undefined && (!instant(value.publishAt) || Date.parse(value.publishAt) < Date.parse(value.reviewedAt) || Date.parse(value.publishAt) >= Date.parse(value.reviewBy)) ||
-        Date.parse(value.reviewBy) - Date.parse(value.reviewedAt) > 366 * 86400000 || !object(value.copy) || !object(value.topic))
+        Date.parse(value.reviewBy) - Date.parse(value.reviewedAt) > 366 * 86400000 || !object(value.copy) || !object(value.topic) || !validReadingEditions(value.readingEditions))
         return false;
     return languages.every(language => {
         const copy = value.copy, topic = value.topic, entry = copy[language];
@@ -99,14 +108,15 @@ export function knowledgeRightsForCard(card) {
 export function knowledgeEditorialPayload(card) {
     if (!validKnowledgeCard(card))
         throw Error('KNOWLEDGE_EDITORIAL_PAYLOAD_INVALID');
-    const rights = knowledgeRightsForCard(card), geography = card.geography;
+    const rights = knowledgeRightsForCard(card), geography = card.geography, french = card.readingEditions?.fr;
     return JSON.stringify(['dlkt-knowledge-editorial-v1', card.kind, card.id, card.revision, card.category,
         card.format ?? null, card.calendarDay ?? null, card.distribution ?? null,
         [card.source.publisher, card.source.url],
         geography === undefined ? null : [geography.countryCode, [...geography.cityIds], languages.map(language => geography.label[language])],
         languages.map(language => [language, card.topic[language], card.copy[language].title, card.copy[language].explanation, card.copy[language].connection]),
         card.reviewedAt, card.publishAt ?? null, card.reviewBy,
-        rights === null ? null : [rights.credit, rights.licenseUrl, rights.policyUrl]]);
+        rights === null ? null : [rights.credit, rights.licenseUrl, rights.policyUrl],
+        ...(french ? [['fr', french.topic, french.title, french.explanation, french.connection, french.geographyLabel ?? null]] : [])]);
 }
 // Explicit exact-content decisions only. NSW pilot evidence and scope decision:
 // tests/evidence/nsw-fuelcheck-admission-20261126.json. The lab copy and NZ remain denied.
@@ -144,6 +154,25 @@ export function validateKnowledgeCatalog(input) {
 export function knowledgeLanguage(locale) {
     const root = locale.toLowerCase().split(/[-_]/u)[0];
     return root === 'ro' || root === 'it' ? root : 'en';
+}
+export function knowledgeReadingLanguage(locale) {
+    return locale.toLowerCase().split(/[-_]/u)[0] === 'fr' ? 'fr' : knowledgeLanguage(locale);
+}
+function frenchKnowledgeEdition(card) {
+    const edition = card.readingEditions?.fr;
+    return card.geography && !edition?.geographyLabel ? undefined : edition;
+}
+export function knowledgeCatalogForReading(cards, locale) {
+    if (knowledgeReadingLanguage(locale) !== 'fr')
+        return cards;
+    return cards.filter(card => frenchKnowledgeEdition(card) !== undefined);
+}
+export function knowledgeReading(card, locale) {
+    const requested = knowledgeReadingLanguage(locale), edition = frenchKnowledgeEdition(card);
+    if (requested === 'fr' && edition)
+        return { language: 'fr', copy: edition, geographyLabel: edition.geographyLabel };
+    const language = knowledgeLanguage(locale);
+    return { language, copy: card.copy[language], geographyLabel: card.geography?.label[language] };
 }
 function score(value) { let hash = 2166136261; for (const c of value) {
     hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);

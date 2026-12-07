@@ -1,8 +1,9 @@
 import { getLocale } from './i18n-browser.js';
-import { knowledgeLanguage, knowledgeRightsForCard } from './knowledge.js';
+import { knowledgeReadingLanguage, knowledgeReading, knowledgeRightsForCard } from './knowledge.js';
 const labels = {
     en: { discover: 'Useful discoveries', know: 'Did you know?', history: 'On this day', recipe: 'Recipe idea', care: 'Together for good', useful: 'One useful thing', elsewhere: 'Works elsewhere', context: 'The useful bit', source: 'Open source', careSource: 'See official initiative', careNotice: 'Independent information. No DLKT partnership or fundraising is implied.', checked: 'Checked', global: 'General knowledge', adapted: 'Original DLKT synthesis and translations', terms: 'Source terms' },
     ro: { discover: 'Descoperiri utile', know: 'Stiati ca?', history: 'S-a intamplat azi', recipe: 'Idee de reteta', care: 'Impreuna pentru bine', useful: 'Un lucru util', elsewhere: 'Functioneaza in alta parte', context: 'Ce merita retinut', source: 'Deschide sursa', careSource: 'Vezi initiativa oficiala', careNotice: 'Informare independenta. Nu este anuntat un parteneriat si DLKT nu colecteaza donatii.', checked: 'Verificat', global: 'Fapt general', adapted: 'Sinteza originala si traduceri DLKT', terms: 'Termenii sursei' },
+    fr: { discover: 'Découvertes utiles', know: 'Le saviez-vous ?', history: 'Ce jour-là', recipe: 'Idée de recette', care: 'Agir ensemble', useful: 'Conseil pratique', elsewhere: 'Ailleurs dans le monde', context: 'À retenir', source: 'Consulter la source', careSource: 'Consulter le site de l’organisme', careNotice: 'Information indépendante. DLKT ne mène pas de collecte de fonds et ne revendique aucun partenariat avec cet organisme.', checked: 'Source vérifiée le', global: 'Culture générale', adapted: 'Synthèse et traductions de DLKT', terms: 'Conditions de la source' },
     it: { discover: 'Scoperte utili', know: 'Lo sapevi?', history: 'Accadde oggi', recipe: 'Idea ricetta', care: 'Insieme per il bene', useful: 'Una cosa utile', elsewhere: 'Funziona altrove', context: 'Da ricordare', source: 'Apri la fonte', careSource: 'Vedi iniziativa ufficiale', careNotice: 'Informazione indipendente. Nessuna partnership DLKT o raccolta fondi e implicata.', checked: 'Verificato', global: 'Conoscenza generale', adapted: 'Sintesi originale e traduzioni DLKT', terms: 'Condizioni della fonte' },
 };
 function make(tag, className, text = '') {
@@ -13,7 +14,7 @@ function make(tag, className, text = '') {
 }
 /** The heading is separate from Today's news and uses the actual card language. */
 export function independentKnowledgeHeading() {
-    const language = knowledgeLanguage(getLocale());
+    const language = knowledgeReadingLanguage(getLocale());
     const node = make('div', 'discovery-section-label');
     node.id = 'home-knowledge-heading';
     node.lang = language;
@@ -23,7 +24,7 @@ export function independentKnowledgeHeading() {
 /** Reuse the reviewed knowledge card presentation in both reading lanes. */
 export function knowledgeCardNode(card, scope) {
     const rights = knowledgeRightsForCard(card);
-    const language = knowledgeLanguage(getLocale()), copy = labels[language], value = card.copy[language];
+    const { language, copy: value, geographyLabel } = knowledgeReading(card, getLocale()), copy = labels[language];
     const article = make('article', 'knowledge-card knowledge-card-inline');
     article.id = 'news-know-' + card.id;
     article.dataset.knowledgeId = card.id;
@@ -37,7 +38,7 @@ export function knowledgeCardNode(card, scope) {
     article.dir = 'auto';
     article.tabIndex = -1;
     const formatLabels = { 'did-you-know': copy.know, 'on-this-day': copy.history, recipe: copy.recipe, care: copy.care, useful: copy.useful, elsewhere: copy.elsewhere };
-    const originLabel = scope === 'global' && card.distribution !== 'cross-border' ? copy.global : (card.geography?.label[language] ?? copy.global);
+    const originLabel = scope === 'global' && card.distribution !== 'cross-border' ? copy.global : (geographyLabel ?? copy.global);
     const meta = make('div', 'knowledge-card-meta');
     meta.append(make('span', 'knowledge-category-tag', formatLabels[card.format ?? 'did-you-know']), make('span', 'knowledge-topic', originLabel));
     const title = make('h3', 'knowledge-card-title', value.title);

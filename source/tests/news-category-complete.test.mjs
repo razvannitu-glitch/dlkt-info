@@ -132,10 +132,9 @@ test('the reader scrolls a named geographic category and starts a fresh selectio
   assert.equal(result.error,null);
   assert.equal(result.newsExhausted,true);
   assert.deepEqual(eventsShown(result.items,events),expected.get(category));
-  if(category==='other'){
-   const tiers=result.items.map(item=>item.kind==='local'?0:item.card.publisher==='HotNews.ro'?1:2);
-   assert.deepEqual(tiers,[...tiers].sort((a,b)=>a-b));
-  }
+  const full=await browse(reader,{cityId:city.id,countryCode:'RO',geographicHome:true,filter:'all'},city);
+  const eligible=expected.get(category);
+  assert.deepEqual(result.items.map(item=>item.key),full.items.filter(item=>eligible.has(events.get(item.card.id))).map(item=>item.key));
  }
  assert.ok(requests.every(query=>query.geographicHome&&query.cityId===city.id&&query.period==='today'));
  assert.ok(requests.some(query=>query.filter===science&&query.cursor!==null));

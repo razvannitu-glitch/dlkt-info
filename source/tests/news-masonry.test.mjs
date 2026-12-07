@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {parseDocument,DomUtils} from 'htmlparser2';
 import {NewsMasonry,newsMasonryPositions} from '../.build/src/iceo/news-masonry.js';
+import {knowledgeCatalogForReading} from '../.build/src/iceo/knowledge.js';
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
 import {newsReadingUpdatesNode} from '../.build/src/iceo/news-story-browser.js';
 import {selectInlineKnowledge,orderGeneralKnowledge,GeneralKnowledgeReadingOrder,KnowledgeReadingOrder,appendEligibleKnowledge,isInlineKnowledgeCurrent} from '../.build/src/iceo/knowledge-stream.js';
@@ -226,7 +227,7 @@ test('the mixed reader keeps category rounds and inserts separate general-intere
    newsContinuation:{editionFor:key=>{assert.ok(context.pageItemByKey.has(key));return context.server.page;},updatesFor:key=>{assert.ok(context.pageItemByKey.has(key));return [];},currentSourcesFor:key=>{assert.ok(context.pageItemByKey.has(key));return null;},setVisibleTailCategory:category=>{context.actualTailCategory=category;}},
    newsReadingUpdatesNode,editorialTranslations:{register(){}},presentEditorialSource(){},
    newsStorySourcesNode(){throw Error('Ungrouped originals must not create a source-group disclosure');},
-   KNOWLEDGE_CARDS:catalog,selectInlineKnowledge,orderGeneralKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent,newsPublishedInDay,historyWrites:0,
+   readingCatalog:knowledgeCatalogForReading(catalog,'en'),selectInlineKnowledge,orderGeneralKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent,newsPublishedInDay,historyWrites:0,
    writeKnowledgeSeen:seen=>{assert.ok(seen instanceof Set);context.historyWrites++;return true;},
    knowledgeCardNode:(card,scope)=>({fixtureKind:'knowledge',card,scope,dataset:{newsCategory:card.category}}),
    cardNode:view=>newsNode(view.card),localCardNode:card=>newsNode(card),

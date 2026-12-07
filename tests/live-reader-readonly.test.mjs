@@ -128,7 +128,7 @@ test('live pagination verifies a fresh lease for the same immutable epoch and an
 
 test('public browse QA requires distinct sourced discoveries at the occupied cadence positions without counting them as news',()=>{
   const eligible=['recipe','useful','did-you-know'].map((format,index)=>({
-    id:'test-card-'+index,title:'Reviewed title '+index,format,source:'https://example.com/'+index,
+    id:'test-card-'+index,language:'fr',title:'Titre '+index,explanation:'Explication '+index,format,source:'https://example.com/'+index,
   }));
   const discoveries=eligible.map((card,index)=>({...card,afterNews:[7,16,27][index],visible:true,label:card.format,part:'knowledge'}));
   function snapshot(news,shown){
@@ -143,7 +143,8 @@ test('public browse QA requires distinct sourced discoveries at the occupied cad
   assert.throws(()=>assertDefaultDiscoveries(snapshot(40,[...discoveries.slice(0,2),{...discoveries[2],afterNews:26}]),eligible,false),/CADENCE/);
   assert.throws(()=>assertDefaultDiscoveries(snapshot(40,[discoveries[0],{...discoveries[0],afterNews:16},discoveries[2]]),eligible,false),/REPEATED/);
   for(const [change,error] of [[{visible:false},/PRESENTATION/],[{part:'stream'},/PRESENTATION/],
-    [{source:'https://invalid.example/'},/SOURCE/],[{title:'Different title'},/TITLE/]]){
+    [{source:'https://invalid.example/'},/SOURCE/],[{title:'Different title'},/TITLE/],
+    [{language:'en'},/LANGUAGE/],[{explanation:'English text'},/EXPLANATION/]]){
     assert.throws(()=>assertDefaultDiscoveries(snapshot(7,[{...discoveries[0],...change}]),eligible,false),error);
   }
   assert.throws(()=>assertDefaultDiscoveries({...snapshot(7,[discoveries[0]]),cards:7},eligible,false),/ARTICLE_COUNT/);

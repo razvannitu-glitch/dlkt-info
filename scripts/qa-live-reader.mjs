@@ -82,9 +82,10 @@ function browserProbe() {
   const discoveries=[];
   for(const card of cards){
     if(card.hasAttribute('data-knowledge-id')){
-      const source=card.querySelector('a.knowledge-source');
+      const source=card.querySelector('a.knowledge-source'),explanation=card.querySelector('.knowledge-explanation');
       discoveries.push({id:card.dataset.knowledgeId,afterNews:newsBefore,format:card.dataset.knowledgeFormat,
-        title:card.querySelector('h3')?.textContent,source:source?.href,visible:visible(card)&&visible(source),
+        title:card.querySelector('h3')?.textContent,language:card.lang,explanation:explanation?.textContent,source:source?.href,
+        visible:visible(card)&&visible(source)&&visible(explanation),
         label:card.querySelector('.knowledge-category-tag')?.textContent,part:card.dataset.editionPart});
     }else if(card.hasAttribute('data-news-stream-key'))newsBefore++;
   }
@@ -378,15 +379,22 @@ const PRE_DISCOVERY_MANIFESTS=new Set([
  'f68970b0198220d9a3a841b927863faa52c1c3182068a358b11614b409e97b5e',
 ]);
 async function deliveredDiscoveries(context,seenIds){
- const [{KNOWLEDGE_CARDS},{selectInlineKnowledge},{knowledgeLanguage}]=await Promise.all([
+ const [{KNOWLEDGE_CARDS},{selectInlineKnowledge},knowledge]=await Promise.all([
   import('/knowledge-catalog.js'),import('/knowledge-stream.js'),import('/knowledge.js'),
  ]);
  const seen=new Set(seenIds),now=Date.now();
- const eligible=selectInlineKnowledge(KNOWLEDGE_CARDS,{cityId:context.cityId,countryCode:context.countryCode,
+ // Pull requests exercise the published reader, which can precede the new editorial translations.
+ const hasReadingVariants=typeof knowledge.knowledgeReading==='function';
+ const catalogue=hasReadingVariants?knowledge.knowledgeCatalogForReading(KNOWLEDGE_CARDS,context.language):KNOWLEDGE_CARDS;
+ const eligible=selectInlineKnowledge(catalogue,{cityId:context.cityId,countryCode:context.countryCode,
   timeZone:context.day?.timeZone??context.timeZone},now,'qa-catalogue');
- return eligible.filter(entry=>!seen.has(entry.card.id)).map(({card})=>({
-  id:card.id,format:card.format??'did-you-know',title:card.copy[knowledgeLanguage(context.language)].title,source:card.source.url,
- }));
+ return eligible.filter(entry=>!seen.has(entry.card.id)).map(({card})=>{
+  const language=knowledge.knowledgeLanguage(context.language);
+  const reading=hasReadingVariants?knowledge.knowledgeReading(card,context.language):{language,copy:card.copy[language]};
+  if(hasReadingVariants&&context.language==='fr'&&reading.language!=='fr')throw Error('LIVE_DEFAULT_FRENCH_DISCOVERY_UNAVAILABLE');
+  return {id:card.id,format:card.format??'did-you-know',language:reading.language,title:reading.copy.title,
+   explanation:reading.copy.explanation,source:card.source.url};
+ });
 }
 export function assertDefaultDiscoveries(state,eligible,legacy){
  assert.equal(state.extraDiscoveries,0,'LIVE_DEFAULT_UNEXPECTED_EDITORIAL_TAIL');
@@ -408,6 +416,8 @@ export function assertDefaultDiscoveries(state,eligible,legacy){
   assert.ok(original&&card.visible&&card.part==='knowledge'&&card.label?.trim(),'LIVE_DEFAULT_DISCOVERY_PRESENTATION');
   assert.equal(card.format,original.format,'LIVE_DEFAULT_DISCOVERY_FORMAT');
   assert.equal(card.title,original.title,'LIVE_DEFAULT_DISCOVERY_TITLE');
+  assert.ok(original.language&&card.language===original.language,'LIVE_DEFAULT_DISCOVERY_LANGUAGE');
+  assert.ok(original.explanation&&card.explanation===original.explanation,'LIVE_DEFAULT_DISCOVERY_EXPLANATION');
   assert.equal(card.source,original.source,'LIVE_DEFAULT_DISCOVERY_SOURCE');
   assert.equal(new URL(card.source).protocol,'https:','LIVE_DEFAULT_DISCOVERY_SOURCE');
  }
