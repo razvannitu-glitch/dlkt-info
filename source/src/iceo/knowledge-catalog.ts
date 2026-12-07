@@ -4,6 +4,14 @@ import {validateKnowledgeCatalog,type KnowledgeCard} from './knowledge.js';
 const reviewed=[
   {
     "id": "venus-rotation",
+    "readingEditions": {
+      "fr": {
+        "topic": "Espace",
+        "title": "Sur Vénus, une année s’achève avant un tour complet sur elle-même.",
+        "explanation": "Vénus met environ 243 jours terrestres à tourner sur elle-même et 225 à faire le tour du Soleil. Les 243 jours correspondent à sa rotation mesurée par rapport aux étoiles.",
+        "connection": "La durée d’une rotation et le temps qui sépare deux levers de soleil se mesurent différemment."
+      }
+    },
     "category": "13000000",
     "topic": {
       "en": "Space",
@@ -38,6 +46,14 @@ const reviewed=[
   },
   {
     "id": "web-public-domain",
+    "readingEditions": {
+      "fr": {
+        "topic": "Technologies",
+        "title": "En 1993, le CERN a ouvert son logiciel du Web à tous.",
+        "explanation": "Le 30 avril, le CERN a placé dans le domaine public son client Web de base, son serveur et leur code commun. Chacun pouvait dès lors les utiliser et les modifier.",
+        "connection": "Cette décision portait sur ces logiciels. Les contenus publiés sur le Web conservent leurs propres conditions d’utilisation."
+      }
+    },
     "category": "13000000",
     "topic": {
       "en": "Technology",
@@ -72,6 +88,14 @@ const reviewed=[
   },
   {
     "id": "banana-berry",
+    "readingEditions": {
+      "fr": {
+        "topic": "Botanique",
+        "title": "En botanique, la banane est une baie.",
+        "explanation": "Les botanistes de Kew classent la banane parmi les baies. Cette catégorie décrit la manière dont le fruit se forme à partir de la fleur.",
+        "connection": "En cuisine, on classe souvent les fruits selon leur goût ou leur usage. En botanique, on observe leur développement."
+      }
+    },
     "category": "10000000",
     "topic": {
       "en": "Food",
@@ -106,6 +130,14 @@ const reviewed=[
   },
   {
     "id": "ocean-oxygen",
+    "readingEditions": {
+      "fr": {
+        "topic": "Océans",
+        "title": "L’océan produit environ la moitié de l’oxygène de la planète.",
+        "explanation": "Cette production vient surtout du plancton qui pratique la photosynthèse. Les organismes marins consomment à peu près autant d’oxygène. Celui de l’atmosphère s’est accumulé sur de très longues périodes.",
+        "connection": "Pour comprendre le bilan de l’oxygène, il faut tenir compte de sa production et de sa consommation."
+      }
+    },
     "category": "06000000",
     "topic": {
       "en": "Oceans",
@@ -140,6 +172,14 @@ const reviewed=[
   },
   {
     "id": "snowflake-six",
+    "readingEditions": {
+      "fr": {
+        "topic": "Météo",
+        "title": "La symétrie des flocons de neige naît dans la glace.",
+        "explanation": "Dans un cristal de glace, les molécules d’eau s’organisent selon une structure hexagonale. Pendant sa croissance, les variations de température et d’humidité façonnent les détails du flocon.",
+        "connection": "La forme d’un flocon porte la trace de la structure de la glace et des conditions rencontrées en chemin."
+      }
+    },
     "category": "17000000",
     "topic": {
       "en": "Weather",
@@ -174,6 +214,14 @@ const reviewed=[
   },
   {
     "id": "qr-recovery",
+    "readingEditions": {
+      "fr": {
+        "topic": "Vie numérique",
+        "title": "Un code QR peut rester lisible malgré des dégâts.",
+        "explanation": "Les codes QR contiennent des données de correction d’erreurs. Quatre niveaux permettent de choisir un compromis entre redondance, capacité et taille du symbole. Un code abîmé peut tout de même devenir illisible.",
+        "connection": "Avant d’imprimer un code QR en série, testez-le dans ses conditions réelles d’utilisation."
+      }
+    },
     "category": "13000000",
     "topic": {
       "en": "Digital life",
@@ -208,6 +256,14 @@ const reviewed=[
   },
   {
     "id": "liberty-patina",
+    "readingEditions": {
+      "fr": {
+        "topic": "Architecture",
+        "title": "La statue de la Liberté était brune à l’origine.",
+        "explanation": "Son enveloppe est en cuivre. Au fil du temps, une patine verte s’est formée à sa surface. Cette couche contribue aussi à protéger le cuivre qu’elle recouvre.",
+        "connection": "La couleur que l’on associe aujourd’hui à la statue est une trace de son exposition aux éléments."
+      }
+    },
     "category": "01000000",
     "topic": {
       "en": "Architecture",
@@ -242,6 +298,14 @@ const reviewed=[
   },
   {
     "id": "inflation-basket",
+    "readingEditions": {
+      "fr": {
+        "topic": "Économie",
+        "title": "Pourquoi certains achats pèsent-ils plus que d’autres dans le calcul de l’inflation ?",
+        "explanation": "Un indice des prix combine de nombreux biens et services. Les catégories auxquelles les ménages consacrent le plus d’argent pèsent davantage dans le calcul. Votre panier personnel peut différer du panier moyen.",
+        "connection": "Pour comprendre l’évolution générale des prix, il faut regarder au-delà du prix d’un seul produit."
+      }
+    },
     "category": "04000000",
     "topic": {
       "en": "Economics",
@@ -276,6 +340,14 @@ const reviewed=[
   },
   {
     "id": "olympic-rings",
+    "readingEditions": {
+      "fr": {
+        "topic": "Sport",
+        "title": "À quoi correspondent les couleurs des anneaux olympiques ?",
+        "explanation": "Les cinq anneaux symbolisent l’union des cinq continents et la rencontre des athlètes du monde entier. Le Comité international olympique ne donne à aucune couleur le sens d’un continent précis.",
+        "connection": "Une explication souvent répétée peut différer de la signification officielle d’un symbole."
+      }
+    },
     "category": "15000000",
     "topic": {
       "en": "Sport",
@@ -310,6 +382,14 @@ const reviewed=[
   },
   {
     "id": "coral-partnership",
+    "readingEditions": {
+      "fr": {
+        "topic": "Nature",
+        "title": "Les coraux sont des animaux, même quand ils ressemblent à des plantes.",
+        "explanation": "Beaucoup de coraux vivent en association avec des algues microscopiques. Sous l’effet du stress, ils peuvent les expulser et blanchir. Un corail blanchi peut être encore vivant.",
+        "connection": "Le blanchissement est un signe de stress du récif. Il faut le distinguer de la mort du corail."
+      }
+    },
     "category": "06000000",
     "topic": {
       "en": "Nature",
@@ -344,6 +424,14 @@ const reviewed=[
   },
   {
     "id": "braille-code",
+    "readingEditions": {
+      "fr": {
+        "topic": "Accessibilité",
+        "title": "Le braille permet de lire différentes langues au toucher.",
+        "explanation": "Des combinaisons de points en relief représentent des lettres, des chiffres et d’autres signes. La cellule classique compte six positions, réparties en deux colonnes de trois.",
+        "connection": "Le choix de la langue et celui du système de lecture sont deux décisions distinctes."
+      }
+    },
     "category": "05000000",
     "topic": {
       "en": "Accessibility",
@@ -378,6 +466,15 @@ const reviewed=[
   },
   {
     "id": "torino-museo-egizio-1824",
+    "readingEditions": {
+      "fr": {
+        "topic": "Histoire",
+        "title": "Le musée égyptien de Turin remonte à 1824.",
+        "explanation": "Fondé en 1824, le Museo Egizio se présente comme le plus ancien musée au monde entièrement consacré à la civilisation de l’Égypte ancienne.",
+        "connection": "Cette institution turinoise relie le patrimoine culturel de la ville à l’Égypte ancienne.",
+        "geographyLabel": "Turin, Italie"
+      }
+    },
     "category": "01000000",
     "topic": {
       "en": "History",
@@ -423,6 +520,15 @@ const reviewed=[
   },
   {
     "id": "bucharest-athenaeum-circular-foundations",
+    "readingEditions": {
+      "fr": {
+        "topic": "Histoire",
+        "title": "Pourquoi l’Athénée roumain de Bucarest est-il rond ?",
+        "explanation": "L’Athénée roumain a été construit sur des fondations destinées à un manège équestre. Sa forme circulaire vient de ce premier projet.",
+        "connection": "Les plans d’un lieu d’équitation ont ainsi donné sa forme à une salle de concert de Bucarest.",
+        "geographyLabel": "Bucarest, Roumanie"
+      }
+    },
     "category": "01000000",
     "topic": {
       "en": "History",
@@ -468,6 +574,14 @@ const reviewed=[
   },
 {
   "id": "computer-industry-1992-nov-23",
+  "readingEditions": {
+    "fr": {
+      "topic": "Histoire de l’informatique",
+      "title": "Le 23 novembre 1992, la presse décrivait une industrie informatique en crise.",
+      "explanation": "Business Week faisait état de fortes pressions sur les constructeurs, de pertes attendues chez IBM et de suppressions d’emplois dans le secteur. Le Computer History Museum revient sur cet épisode dans sa chronologie du 23 novembre.",
+      "connection": "Pour relire une prévision ancienne, comparez-la à ce qui s’est passé ensuite."
+    }
+  },
   "category": "13000000",
   "format": "on-this-day",
   "calendarDay": "11-23",
@@ -504,6 +618,14 @@ const reviewed=[
 },
 {
   "id": "apple-cinnamon-oats",
+  "readingEditions": {
+    "fr": {
+      "topic": "Cuisine du quotidien",
+      "title": "Porridge chaud à la pomme et à la cannelle",
+      "explanation": "Faites cuire des flocons d’avoine et des morceaux de pomme dans de l’eau ou du lait. Ajoutez de la cannelle et ajustez le sucre à votre goût. La cuisson dépend du type de flocons. La recette de Food Hero précise les quantités et les étapes testées.",
+      "connection": "Pour conserver ce qui reste du petit-déjeuner, placez-le au réfrigérateur dans les deux heures."
+    }
+  },
   "category": "10000000",
   "format": "recipe",
   "topic": {
@@ -539,6 +661,14 @@ const reviewed=[
 },
 {
   "id": "care-breast-cancer-global",
+  "readingEditions": {
+    "fr": {
+      "topic": "Information sur le cancer du sein",
+      "title": "Cancer du sein : où trouver des informations fiables ?",
+      "explanation": "L’Organisation mondiale de la Santé explique l’importance d’un diagnostic en temps utile et de l’accès au traitement et aux soins. Sa page officielle présente la maladie et les services de santé concernés.",
+      "connection": "Pour savoir quel dépistage ou quels soins correspondent à votre situation, adressez-vous à un service de santé qualifié près de chez vous."
+    }
+  },
   "category": "07000000",
   "format": "care",
   "topic": {
@@ -574,6 +704,15 @@ const reviewed=[
 },
 {
   "id": "care-breast-screening-romania",
+  "readingEditions": {
+    "fr": {
+      "topic": "Dépistage en Roumanie",
+      "title": "En Roumanie, le programme DARIA informe sur le dépistage du cancer du sein.",
+      "explanation": "La fondation Renașterea participe à ce programme d’information. Les coordonnées et les précisions publiées par l’organisateur permettent de savoir où une aide peut être disponible.",
+      "connection": "Les lieux, rendez-vous et critères d’accès peuvent changer. Contactez l’organisateur avant de vous déplacer.",
+      "geographyLabel": "Roumanie"
+    }
+  },
   "category": "07000000",
   "format": "care",
   "topic": {
@@ -618,6 +757,15 @@ const reviewed=[
 },
 {
   "id": "care-palliative-romania",
+  "readingEditions": {
+    "fr": {
+      "topic": "Soins palliatifs et bénévolat",
+      "title": "En Roumanie, des bénévoles peuvent soutenir les personnes gravement malades.",
+      "explanation": "HOSPICE Casa Speranței présente des possibilités de bénévolat et d’autres façons de s’engager auprès des patients. Son site officiel indique les possibilités proposées actuellement.",
+      "connection": "Les démarches de soutien et les dons éventuels se font directement auprès de l’organisme.",
+      "geographyLabel": "Roumanie"
+    }
+  },
   "category": "07000000",
   "format": "care",
   "topic": {
@@ -662,6 +810,14 @@ const reviewed=[
 },
 {
   "id": "care-blood-donation-global",
+  "readingEditions": {
+    "fr": {
+      "topic": "Don de sang bénévole",
+      "title": "Comment se renseigner sur le don de sang ?",
+      "explanation": "Pour la Journée mondiale du donneur de sang 2026, l’Organisation mondiale de la Santé explique l’importance du don volontaire. Un service de transfusion reconnu près de chez vous pourra vous informer sur les conditions à remplir.",
+      "connection": "Vérifiez votre admissibilité et les possibilités de rendez-vous directement auprès du service local."
+    }
+  },
   "category": "07000000",
   "format": "care",
   "topic": {
@@ -697,6 +853,14 @@ const reviewed=[
 },
 {
   "id": "dlkt-useful-offline-map",
+  "readingEditions": {
+    "fr": {
+      "topic": "Navigation hors connexion",
+      "title": "Téléchargez votre carte avant de perdre le réseau.",
+      "explanation": "Google Maps permet de télécharger certaines zones. La disponibilité varie. Hors connexion, les itinéraires à pied, à vélo et en transports en commun, ainsi que le trafic en temps réel, sont indisponibles.",
+      "connection": "Tant que vous êtes en ligne, téléchargez une zone qui couvre tout le trajet."
+    }
+  },
   "format": "useful",
   "category": "10000000",
   "topic": {
@@ -733,6 +897,14 @@ const reviewed=[
 },
 {
   "id": "dlkt-useful-email-second-step",
+  "readingEditions": {
+    "fr": {
+      "topic": "Sécurité des comptes",
+      "title": "Activez la validation en deux étapes pour votre messagerie.",
+      "explanation": "La validation en deux étapes rend l’accès à votre compte plus difficile même si quelqu’un vole votre mot de passe. Vérifiez vos paramètres de sécurité et conservez les codes de secours en lieu sûr si votre service en fournit.",
+      "connection": "Commencez par l’adresse qui vous sert à récupérer l’accès à vos autres comptes."
+    }
+  },
   "format": "useful",
   "category": "13000000",
   "topic": {
@@ -769,6 +941,14 @@ const reviewed=[
 },
 {
   "id": "dlkt-useful-repair-before-replace",
+  "readingEditions": {
+    "fr": {
+      "topic": "Réparation et réemploi",
+      "title": "Avant de remplacer un objet, renseignez-vous sur sa réparation.",
+      "explanation": "Dans un Repair Café, les visiteurs réparent leurs objets avec l’aide de bénévoles expérimentés. Vérifiez les dates près de chez vous et les objets acceptés. Certaines pannes ne pourront pas être réparées.",
+      "connection": "Choisissez un objet en panne et cherchez un atelier à proximité."
+    }
+  },
   "format": "useful",
   "category": "06000000",
   "topic": {
@@ -805,6 +985,15 @@ const reviewed=[
 },
 {
   "id": "dlkt-elsewhere-helsinki-shared-workshop",
+  "readingEditions": {
+    "fr": {
+      "topic": "Ateliers municipaux",
+      "title": "À Helsinki, la bibliothèque Oodi abrite aussi un atelier.",
+      "explanation": "On peut y utiliser sur place des machines à coudre et d’autres équipements de création. L’utilisation des machines est gratuite, les fournitures sont payantes et les modalités de réservation varient.",
+      "connection": "Votre bibliothèque propose peut-être aussi un espace pour des projets pratiques.",
+      "geographyLabel": "Helsinki, Finlande"
+    }
+  },
   "format": "elsewhere",
   "distribution": "cross-border",
   "geography": {
@@ -851,6 +1040,15 @@ const reviewed=[
 },
 {
   "id": "dlkt-elsewhere-paris-schoolyard-oasis",
+  "readingEditions": {
+    "fr": {
+      "topic": "Espaces de quartier",
+      "title": "À Paris, les cours d’école Oasis s’ouvrent au quartier.",
+      "explanation": "Les cours rénovées dans le cadre du programme Oasis intègrent davantage de végétation, d’ombre et une meilleure gestion des eaux de pluie. Certaines accueillent les habitants en dehors des heures de classe, selon les modalités locales.",
+      "connection": "Une piste à discuter pour les espaces qui existent déjà dans votre quartier.",
+      "geographyLabel": "Paris, France"
+    }
+  },
   "format": "elsewhere",
   "distribution": "cross-border",
   "geography": {
@@ -897,6 +1095,14 @@ const reviewed=[
 },
 {
   "id": "dlkt-care-contribute-to-research",
+  "readingEditions": {
+    "fr": {
+      "topic": "Sciences participatives",
+      "title": "Vous pouvez participer à la recherche sans être spécialiste.",
+      "explanation": "Sur Zooniverse, des bénévoles classent des images, des archives et d’autres données issues de recherches réelles. Aucune expérience spécialisée n’est nécessaire. Chaque projet fournit ses propres consignes.",
+      "connection": "Choisissez un projet qui vous intéresse et essayez une première tâche."
+    }
+  },
   "format": "care",
   "category": "13000000",
   "topic": {

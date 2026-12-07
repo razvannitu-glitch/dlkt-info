@@ -1,4 +1,4 @@
-import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsPresentationCategory, readingOriginal, newsSelectionIdentity, geographicHomeAvailable, newsCoverageTier, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
+import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsPresentationCategory, readingOriginal, newsSelectionIdentity, geographicHomeAvailable, geographicReadingTiers, newsCoverageTier, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
 import { validCity } from './local-contracts.js';
 import { currentNewsDayWindow } from './news-day.js';
 import { readingCard } from './reader.js';
@@ -603,7 +603,7 @@ export class NewsContinuation {
                     if (context.cityConfirmed === true)
                         query.set('cityConfirmed', '1');
                     if (context.geographicHome === true)
-                        query.set('geographicHome', '1');
+                        query.set('geographicHome', '2');
                     if (context.cityId !== null)
                         query.set('city', context.cityId);
                     if (context.countryCode !== undefined && context.countryCode !== null)
@@ -653,24 +653,18 @@ export class NewsContinuation {
                         return;
                     }
                     const geographicHome = context.geographicHome === true;
-                    if (geographicHome && value.filter !== 'all') {
-                        // Coverage totals describe the full edition. A category can have fewer stories
-                        // in any tier, including zero. Validate its actual sequence across page boundaries.
-                        const remaining = { ...value.coverage };
-                        const tierOrder = { local: 0, national: 1, international: 2 };
-                        let previous = -1;
-                        for (const item of [...this.activeItems, ...value.items]) {
-                            const tier = newsCoverageTier(item, value.countryCode);
-                            if (tierOrder[tier] < previous || --remaining[tier] < 0)
-                                throw Error('NEWS_PAGE_INVALID');
-                            previous = tierOrder[tier];
-                        }
-                    }
-                    else if (geographicHome) {
-                        for (const [offset, item] of value.items.entries()) {
-                            const index = this.activeItems.length + offset;
-                            const tier = index < value.coverage.local ? 'local' : index < value.coverage.local + value.coverage.national ? 'national' : 'international';
-                            if (newsCoverageTier(item, value.countryCode) !== tier)
+                    if (geographicHome) {
+                        const positions = value.geographicPositions;
+                        const needsPositions = value.filter !== 'all' && value.filteredTotal !== value.total;
+                        if (needsPositions !== (positions !== undefined))
+                            throw Error('NEWS_PAGE_INVALID');
+                        const previous = this.activePage?.geographicPositions?.at(-1) ?? -1;
+                        if (positions?.[0] !== undefined && positions[0] <= previous)
+                            throw Error('NEWS_PAGE_INVALID');
+                        const slots = Array.from(geographicReadingTiers(value.coverage));
+                        for (const [index, item] of value.items.entries()) {
+                            const position = positions?.[index] ?? this.activeItems.length + index;
+                            if (slots[position] !== newsCoverageTier(item, value.countryCode))
                                 throw Error('NEWS_PAGE_INVALID');
                         }
                     }

@@ -40,6 +40,19 @@ export function newsPresentationCategory(item, filter = 'all') {
 function namedStoryCategories(item) {
     return item.story?.categories ?? (item.category === null ? [] : [item.category]);
 }
+/** One slot per available coverage tier per round, in increasing geographic scope. */
+export function* geographicReadingTiers(coverage) {
+    const tiers = ['local', 'national', 'international'];
+    const counts = tiers.map(tier => coverage[tier]);
+    if (counts.some(count => !Number.isSafeInteger(count) || count < 0) || counts.reduce((sum, count) => sum + count, 0) > 5000)
+        throw Error('NEWS_COVERAGE_INVALID');
+    const rounds = Math.max(...counts);
+    for (let round = 0; round < rounds; round++) {
+        for (const tier of tiers)
+            if (round < coverage[tier])
+                yield tier;
+    }
+}
 /** Geography can order verified public coverage for a known area without confirming a reader's location. */
 export function geographicHomeAvailable(filter, cityId, countryCode) {
     return validNewsStreamFilter(filter) && (typeof cityId === 'string' || typeof countryCode === 'string');
@@ -194,7 +207,7 @@ function sourceInContext(source, language, cityId, expiresAt, day, sourceScope =
 }
 /** Browser-safe boundary. Context continuity and cross-page duplicates are checked by the reader controller. */
 export function validNewsPage(value, now = Date.now(), city) {
-    if (!Number.isFinite(now) || !object(value) || !fields(value, ['version', 'epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'coverage', 'period', 'day', 'filter', 'items', 'total', 'articleTotal', 'filteredTotal', 'counts', 'nextCursor'], ['sourceScope', 'selection', 'cityConfirmed', 'primaryCounts'])
+    if (!Number.isFinite(now) || !object(value) || !fields(value, ['version', 'epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'coverage', 'period', 'day', 'filter', 'items', 'total', 'articleTotal', 'filteredTotal', 'counts', 'nextCursor'], ['sourceScope', 'selection', 'cityConfirmed', 'primaryCounts', 'geographicPositions'])
         || value.cityConfirmed !== undefined && typeof value.cityConfirmed !== 'boolean' || value.cityConfirmed === true && (value.cityId === null || city === undefined)
         || value.sourceScope !== undefined && !validNewsSourceScope(value.sourceScope)
         || value.selection !== undefined && !validNewsSelection(value.selection) || value.selection === 'nf' && value.filter !== 'all'
@@ -215,6 +228,10 @@ export function validNewsPage(value, now = Date.now(), city) {
         || !Array.isArray(value.items) || value.items.length > NEWS_SERVER_PAGE_SIZE || value.items.length > value.filteredTotal
         || (value.nextCursor !== null && (!cursor(value.nextCursor) || value.items.length === 0))
         || (value.filteredTotal === 0 && (value.items.length !== 0 || value.nextCursor !== null)))
+        return false;
+    const positions = value.geographicPositions, totalCount = value.total;
+    if (positions !== undefined && (value.filter === 'all' || value.filteredTotal === totalCount || !Array.isArray(positions)
+        || positions.length !== value.items.length || positions.some((position, index) => !integer(position, totalCount - 1) || index > 0 && position <= positions[index - 1])))
         return false;
     // A short nonterminal browse page is legal only when another maximum-size story could exceed the wire limit.
     // Four verified originals at <=32 KiB each, plus the bounded story metadata and signed cursor.

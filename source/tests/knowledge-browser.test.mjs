@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
-import {knowledgeLanguage,knowledgeRightsForCard} from '../.build/src/iceo/knowledge.js';
+import {knowledgeCatalogForReading,knowledgeReading,knowledgeReadingLanguage,knowledgeRightsForCard,knowledgeEditorialPayload,validateKnowledgeCatalog} from '../.build/src/iceo/knowledge.js';
 import {knowledgeRightsCandidates} from './fixtures/knowledge-rights-candidates.mjs';
 import {newsCategoryLabel} from '../.build/src/iceo/news-taxonomy.js';
 
@@ -16,7 +16,7 @@ const compiled=readFileSync('.build/src/iceo/knowledge-browser.js','utf8');
 const shared=compiled.replace(/^import .+;\r?\n/gmu,'').replace(/^export function /gmu,'function ');
 function renderer(language){
  const document={createElement:tag=>new Node(tag),createElementNS:(_namespace,tag)=>new Node(tag),createTextNode:text=>({textContent:text})};
- const context={document,getLocale:()=>language,knowledgeLanguage,knowledgeRightsForCard,newsCategoryLabel};
+ const context={document,getLocale:()=>language,knowledgeReading,knowledgeReadingLanguage,knowledgeRightsForCard,newsCategoryLabel};
  runInNewContext(shared+'\nthis.render=knowledgeCardNode;',context);
  return context.render;
 }
@@ -110,4 +110,40 @@ test('licensed laboratory and release-candidate cards render exact credits and s
 test('the renderer refuses mismatched rights bindings rather than silently dropping their credit',()=>{
  const card=structuredClone(knowledgeRightsCandidates[0]);card.source.publisher='Unverified publisher';
  assert.throws(()=>renderer('en')(card,'global'),/KNOWLEDGE_RIGHTS_BINDING_INVALID/);
+});
+
+test('French reading uses complete editorial copy, translated controls and unchanged sources and review dates',()=>{
+ const editions=knowledgeCatalogForReading(KNOWLEDGE_CARDS,'fr-CA');
+ const restricted=KNOWLEDGE_CARDS.find(card=>knowledgeRightsForCard(card)!==null);
+ assert.deepEqual(editions.map(card=>card.id),KNOWLEDGE_CARDS.filter(card=>card!==restricted).map(card=>card.id));
+ for(const locale of ['en','ro','it','ja'])assert.strictEqual(knowledgeCatalogForReading(KNOWLEDGE_CARDS,locale),KNOWLEDGE_CARDS);
+ const formats={recipe:'Idée de recette',care:'Agir ensemble',elsewhere:'Ailleurs dans le monde',useful:'Conseil pratique','on-this-day':'Ce jour-là','did-you-know':'Le saviez-vous ?'};
+ const render=renderer('fr-FR');
+ for(const card of editions){
+  const edition=card.readingEditions.fr,article=render(card,card.geography?'city':'global'),nodes=descendants(article);
+  assert.equal(article.lang,'fr');
+  assert.equal(nodes.find(node=>node.tagName==='h3').textContent,edition.title);
+  assert.equal(nodes.find(node=>node.className==='knowledge-explanation').textContent,edition.explanation);
+  assert.equal(nodes.find(node=>node.tagName==='summary').textContent,'À retenir');
+  assert.ok(nodes.some(node=>node.textContent===edition.connection));
+  assert.equal(nodes.find(node=>node.className==='knowledge-topic').textContent,card.geography?edition.geographyLabel:'Culture générale');
+  assert.equal(nodes.find(node=>node.className==='knowledge-category-tag').textContent,formats[card.format??'did-you-know']);
+  assert.equal(nodes.find(node=>node.className==='knowledge-source').href,card.source.url);
+  assert.equal(nodes.find(node=>node.tagName==='time').dateTime,card.reviewedAt);
+  assert.ok(nodes.some(node=>node.textContent?.includes('Source vérifiée le')));
+  for(const field of ['title','explanation','connection'])assert.notEqual(edition[field],card.copy.en[field]);
+ }
+ assert.equal(knowledgeReading(editions.find(card=>card.id==='apple-cinnamon-oats'),'fr').copy.title,'Porridge chaud à la pomme et à la cannelle');
+ assert.equal(knowledgeReading(editions.find(card=>card.id==='bucharest-athenaeum-circular-foundations'),'fr').geographyLabel,'Bucarest, Roumanie');
+ assert.equal(knowledgeReading(restricted,'fr').language,'en');
+ const withoutPlace=structuredClone(editions.find(card=>card.geography));
+ delete withoutPlace.readingEditions.fr.geographyLabel;
+ assert.equal(knowledgeCatalogForReading([withoutPlace],'fr').length,0);
+ assert.equal(knowledgeReading(withoutPlace,'fr').language,'en');
+ const amended=structuredClone(restricted);
+ amended.readingEditions=structuredClone(editions[0].readingEditions);
+ assert.notEqual(knowledgeEditorialPayload(amended),knowledgeEditorialPayload(restricted));
+ assert.throws(()=>validateKnowledgeCatalog([amended]),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
+ amended.readingEditions.fr.explanation='';
+ assert.throws(()=>validateKnowledgeCatalog([amended]),/KNOWLEDGE_CARD_INVALID/);
 });

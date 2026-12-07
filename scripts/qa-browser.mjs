@@ -2314,7 +2314,7 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
    assert.equal(receipt.query.selection??'browse','browse','the first request and every continuation use the actual browse contract');
    assert.equal(receipt.query.category,'all');assert.equal(receipt.query.lang,'ro');
    assert.equal(receipt.query.period,'recent');assert.equal(receipt.query.sourceScope,'all');
-   if(receipt.query.city===fixture.city.id)assert.equal(receipt.query.geographicHome,'1','the estimated city Home requests the geographic edition on every page');
+   if(receipt.query.city===fixture.city.id)assert.equal(receipt.query.geographicHome,'2','the estimated city Home requests the geographic edition on every page');
    if(receipt.status===200){
     assert.equal(receipt.selection,'browse');assert.equal(receipt.filter,'all');assert.equal(receipt.language,'ro');
     assert.equal(receipt.sourceScope,'all');assert.equal(receipt.period,'recent');

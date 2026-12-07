@@ -22,7 +22,7 @@ import { ReaderCardMotion } from './card-motion.js';
 import { knowledgeCardNode, independentKnowledgeHeading } from './knowledge-browser.js';
 import { KNOWLEDGE_CARDS } from './knowledge-catalog.js';
 import { selectInlineKnowledge, isInlineKnowledgeCurrent, appendEligibleKnowledge, selectIndependentKnowledge, orderGeneralKnowledge, GeneralKnowledgeReadingOrder, KnowledgeReadingOrder, readKnowledgeSeen, writeKnowledgeSeen } from './knowledge-stream.js';
-import { nextKnowledgeBoundary } from './knowledge.js';
+import { knowledgeCatalogForReading, nextKnowledgeBoundary } from './knowledge.js';
 import { observeKnowledgeExposure, KNOWLEDGE_EXPOSURE_LIMIT } from './knowledge-exposure.js';
 import { currentNewsDayWindow, newsPublishedInDay } from './news-day.js';
 import { NewsReadingState } from './news-reading-state.js';
@@ -1414,13 +1414,14 @@ function renderDiscovery() {
     // Named categories keep their independent discovery area. On the general
     // feed the editorial cards have reserved positions between news stories.
     const independentContext = { cityId: contextualCity?.id ?? null, countryCode: contextualCity?.countryCode ?? contextualCountry, timeZone: contextualCity?.timezone ?? 'UTC' };
+    const readingCatalog = knowledgeCatalogForReading(KNOWLEDGE_CARDS, language);
     const independentDay = homeDayWindow ?? currentNewsDayWindow(now, independentContext.timeZone, null);
     const independentKey = JSON.stringify([language, independentContext, newsSelection, newsFilter, newsPeriod, independentDay?.date ?? null]);
     if (independentKey !== independentKnowledgeContext) {
         independentKnowledgeContext = independentKey;
         independentKnowledgeSelection = [];
     }
-    const independentCatalog = !categoryBrowsing ? [] : KNOWLEDGE_CARDS.filter(card => (newsFilter === 'all' || card.category === newsFilter) &&
+    const independentCatalog = !categoryBrowsing ? [] : readingCatalog.filter(card => (newsFilter === 'all' || card.category === newsFilter) &&
         (card.publishAt === undefined || !newsPublishedInDay(card.publishAt, independentDay)));
     independentKnowledgeSelection = !categoryBrowsing ? [] : selectIndependentKnowledge(independentCatalog, independentContext, now, 'discovery:' + String(independentDay?.date ?? ''), inlineKnowledgeSeen, independentKnowledgeSelection);
     const independentIds = new Set(independentKnowledgeSelection.map(item => item.card.id));
@@ -1430,12 +1431,12 @@ function renderDiscovery() {
     // retain their own review/calendar rules and do not enter news totals.
     const knowledgeDay = inlinePage?.period === 'today' ? inlinePage.day : null;
     const inlineCatalog = !categoryBrowsing ? [] : (inlinePage?.period === 'today'
-        ? (knowledgeDay === null ? [] : KNOWLEDGE_CARDS.filter(card => card.publishAt !== undefined && newsPublishedInDay(card.publishAt, knowledgeDay)))
-        : KNOWLEDGE_CARDS).filter(card => !independentIds.has(card.id) && (inlinePage?.filter === 'all' || card.category === inlinePage?.filter));
-    const inlineContext = inlinePage ? JSON.stringify([server.readingId, inlinePage.language, inlinePage.sourceScope ?? 'edition', inlinePage.selection ?? 'browse', inlinePage.cityId, inlinePage.countryCode, inlinePage.filter, inlinePage.period, inlinePage.day?.date ?? null, inlinePage.day?.timeZone ?? null]) : '';
+        ? (knowledgeDay === null ? [] : readingCatalog.filter(card => card.publishAt !== undefined && newsPublishedInDay(card.publishAt, knowledgeDay)))
+        : readingCatalog).filter(card => !independentIds.has(card.id) && (inlinePage?.filter === 'all' || card.category === inlinePage?.filter));
+    const inlineContext = inlinePage ? JSON.stringify([server.readingId, language, inlinePage.language, inlinePage.sourceScope ?? 'edition', inlinePage.selection ?? 'browse', inlinePage.cityId, inlinePage.countryCode, inlinePage.filter, inlinePage.period, inlinePage.day?.date ?? null, inlinePage.day?.timeZone ?? null]) : '';
     if (!categoryBrowsing) {
         inlineKnowledgeContext = inlineContext;
-        inlineKnowledgeSelection = inlinePage ? orderGeneralKnowledge(selectInlineKnowledge(KNOWLEDGE_CARDS, knowledgeLocation, now, 'general-home')) : [];
+        inlineKnowledgeSelection = inlinePage ? orderGeneralKnowledge(selectInlineKnowledge(readingCatalog, knowledgeLocation, now, 'general-home')) : [];
     }
     else if (inlineContext !== inlineKnowledgeContext) {
         inlineKnowledgeContext = inlineContext;

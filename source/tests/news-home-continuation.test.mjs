@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {NewsContinuation} from '../.build/src/iceo/news-continuation.js';
+import {knowledgeCatalogForReading} from '../.build/src/iceo/knowledge.js';
 import {GeneralKnowledgeReadingOrder} from '../.build/src/iceo/knowledge-stream.js';
 import {NewsContinuation as PublicContinuation} from '../public/news-continuation.js';
 import {NewsPageService,parseNewsPageRequest,NewsPageError} from '../.build/src/iceo/news-page.js';
@@ -118,7 +119,7 @@ test('without a public edition the general feed cannot insert stale editorial se
   contextualCity:null,contextualCountry:'RO',homeDayWindow:null,now:NOW,currentNewsDayWindow:()=>({date:'2026-11-22'}),
   independentKnowledgeContext:'previous-category',independentKnowledgeSelection:[{card:{id:'stale-independent'}}],
   inlineKnowledgeContext:'previous-category',inlineKnowledgeSelection:[{card:{id:'stale-inline'}}],inlineKnowledgeSeen:new Set(),
-  KNOWLEDGE_CARDS:[{id:'controlled-knowledge',category:'13000000'}],server:{page:null,retainedCount:0,rounds:[],newsExhausted:true},visible,
+  knowledgeCatalogForReading,KNOWLEDGE_CARDS:[{id:'controlled-knowledge',category:'13000000'}],server:{page:null,retainedCount:0,rounds:[],newsExhausted:true},visible,
   selectIndependentKnowledge(){throw Error('All-category reading must not select independent Knowledge');},
   selectInlineKnowledge(){throw Error('A missing edition cannot admit an inline selection');},
   appendEligibleKnowledge(){throw Error('All-category reading must not append Knowledge');},
@@ -157,7 +158,8 @@ test('estimated and selected city Home preserve the complete city, national-edit
  });
  const international=Array.from({length:21},(_,index)=>article(33500+index,{category:'03000000'}));
  const tier=item=>item.kind==='local'?'city':sourceEditionCountryCode(item.card)==='RO'?'national':'international';
- const expected=[...Array(3).fill('city'),...Array(24).fill('national'),...Array(21).fill('international')];
+ const expected=[...Array.from({length:3},()=>['city','national','international']).flat(),
+  ...Array.from({length:18},()=>['national','international']).flat(),...Array(3).fill('national')];
  const allUrls=[...entry.snapshot.articles.map(article=>article.url),...[...national,...international].map(card=>card.sourceUrl)].sort();
  for(const Controller of [NewsContinuation,PublicContinuation]){
   for(const location of ['estimated','selected']){
@@ -178,7 +180,7 @@ test('estimated and selected city Home preserve the complete city, national-edit
   }
   const country=reading([...international,...national],Controller,[entry]);
   await homeStart(country.model,{countryCode:'RO'});await exhaust(country.model);
-  assert.deepEqual(country.model.view().items.map(tier),expected.slice(3));
+  assert.deepEqual(country.model.view().items.map(tier),expected.filter(label=>label!=='city'));
   assert.ok(country.requests.every(({query})=>query.geographicHome===true&&query.cityId===null&&query.cityConfirmed===undefined));
   const sparse=reading(international,Controller);
   await homeStart(sparse.model,{selectedCity:entry.city});await exhaust(sparse.model);
@@ -208,7 +210,9 @@ test('a named category keeps national and international stories in geographic or
   await exhaust(state.model);
   const view=state.model.view();
   assert.equal(view.page.filteredTotal,45);
-  assert.deepEqual(view.items.map(item=>item.card.publisher),[...Array(23).fill('HotNews.ro'),...Array(22).fill('DW')]);
+  const all=reading([...international,...others,...national],Controller,[entry]);
+  await homeStart(all.model,{selectedCity:entry.city});await exhaust(all.model);
+  assert.deepEqual(view.items.map(item=>item.key),all.model.view().items.filter(item=>item.category===category).map(item=>item.key));
   assert.deepEqual(new Set(view.items.map(item=>item.card.sourceUrl)),new Set([...national,...international].map(card=>card.sourceUrl)));
   assert.equal(state.requests.length,3);
   assert.ok(state.requests.every(({query})=>query.geographicHome&&query.filter===category));
