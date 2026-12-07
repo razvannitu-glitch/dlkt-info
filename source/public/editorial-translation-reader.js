@@ -51,7 +51,11 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
     let cancelScreenWake = null;
     let mutations = null;
     const connected = (node) => node.isConnected && host.contains(node);
-    const valid = (entry) => connected(entry.node) && originals.get(entry.node)?.fingerprint === entry.fingerprint;
+    const eligible = (record) => record?.activation === 'automatic' && !nativeOriginal(record, currentLocale());
+    const valid = (entry) => {
+        const record = originals.get(entry.node);
+        return connected(entry.node) && record?.fingerprint === entry.fingerprint && eligible(record);
+    };
     const owns = (entry, field) => entry.node.contains(field.element)
         && field.element.closest('[data-editorial-reference]') === entry.node
         && field.element.dataset.editorialOriginalField === field.field && field.element.childElementCount === 0;
@@ -271,7 +275,7 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
     };
     const attachVisible = (node) => {
         const record = originals.get(node);
-        if (!record || nativeOriginal(record, currentLocale()))
+        if (!record || !eligible(record))
             return undefined;
         const fields = [];
         for (const element of node.querySelectorAll('[data-editorial-original-field]')) {
@@ -374,13 +378,13 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             prune();
             // One browser observer covers every attached receipt. Heavier projection state is created only on intersection.
             for (const node of observedNodes)
-                if (!connected(node) || !originals.has(node)) {
+                if (!connected(node) || !eligible(originals.get(node))) {
                     observer.unobserve(node);
                     observedNodes.delete(node);
                 }
             for (const node of host.querySelectorAll('[data-editorial-reference]')) {
                 const record = originals.get(node);
-                if (record && !nativeOriginal(record, currentLocale()) && !observedNodes.has(node)) {
+                if (eligible(record) && !observedNodes.has(node)) {
                     observedNodes.add(node);
                     observer.observe(node);
                 }
@@ -597,7 +601,7 @@ export function createEditorialTranslationReader(options) {
     };
     host.addEventListener('click', click);
     const reader = {
-        register(node, source, epoch) {
+        register(node, source, epoch, activation = 'automatic') {
             if (disposed)
                 return;
             const context = editorialTranslationReaderContext(source, epoch, locale), article = source.kind === 'local' ? source.card.news : undefined;
@@ -629,7 +633,7 @@ export function createEditorialTranslationReader(options) {
             button.textContent = editorialTranslationMessages(locale).translate;
             if (!previous)
                 node.append(button);
-            const record = Object.freeze({ source, epoch, context, provenance, reference, fingerprint, button });
+            const record = Object.freeze({ source, epoch, context, provenance, reference, fingerprint, button, activation });
             button.hidden = nativeOriginal(record, locale);
             originals.set(node, record);
             owners.set(button, node);
@@ -642,7 +646,7 @@ export function createEditorialTranslationReader(options) {
                 return;
             const root = originals.get(incoming);
             if (root)
-                reader.register(current, root.source, root.epoch);
+                reader.register(current, root.source, root.epoch, root.activation);
             const fresh = new Map();
             for (const node of incoming.querySelectorAll('[data-editorial-reference]')) {
                 const value = originals.get(node);
@@ -653,7 +657,7 @@ export function createEditorialTranslationReader(options) {
             for (const node of current.querySelectorAll('[data-editorial-reference]')) {
                 const value = fresh.get(node.dataset.editorialReference ?? '');
                 if (value)
-                    reader.register(node, value.source, value.epoch);
+                    reader.register(node, value.source, value.epoch, value.activation);
             }
             refresh();
         },

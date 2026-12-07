@@ -12,7 +12,7 @@ import {consistentCards} from './evidence-consistency.js';
 import {collectFrontpageHighlights} from './news-frontpages.js';
 import {NewsDiagnosticsBuilder,type NewsDiagnostics} from './news-diagnostics.js';
 import {EDITORIAL_CATEGORY_TOPICS,classifyNewsHeadline,headlineDiscoveryPriority,type PublicEditorialCategory} from './editorial-categories.js';
-import {NEWS_INDEX_URL,NEWS_PUBLISHERS,NEWS_CATEGORY_SOURCES,NEWS_UNCLASSIFIED_SOURCE,NEWS_FEATURED_SOURCE,NEWS_DISCOVERY_INDEXES,NEWS_SOURCES,canonicalNewsUrl,publisherForNewsUrl,publisherComparisonHeadline,sourcePublicationContext,sourceLanguage,type NewsDiscoveryIndex,type NewsSourceLanguage} from './news-sources.js';
+import {NEWS_INDEX_URL,NEWS_PUBLISHERS,NEWS_CATEGORY_SOURCES,NEWS_UNCLASSIFIED_SOURCE,NEWS_FEATURED_SOURCE,NEWS_DISCOVERY_INDEXES,NEWS_SOURCES,canonicalNewsUrl,isWithdrawnNewsUrl,publisherForNewsUrl,publisherComparisonHeadline,sourcePublicationContext,sourceLanguage,type NewsDiscoveryIndex,type NewsSourceLanguage} from './news-sources.js';
 
 /** Untrusted discovery metadata. indexedAt is never a publisher publication date. */
 export interface NewsCandidate {readonly sourceUrl:string;readonly title:string;readonly publisher:string;readonly indexedAt:string;readonly category:PublicEditorialCategory|null}
@@ -39,6 +39,38 @@ function promotionalSection(value:unknown):boolean{
   return promotionalSections.has(normalized)||promotionMarker.test(normalized);
  });
 }
+/** Spotmedia publishes commissioned pieces under a dedicated author name. */
+function spotmediaAdvertorialAuthor(value:unknown):boolean {
+ const authors=Array.isArray(value)?value:[value];
+ return authors.some(author=>{
+  const name=typeof author==='string'?author:object(author)?author.name??author['#text']:null;
+  return typeof name==='string'&&name.trim().toLowerCase()==='advertorial';
+ });
+}
+/** Spotmedia's original masthead links the author's profile immediately before
+ * its publication date archive. Ignore links in recommendations or story copy. */
+function hasSpotmediaAdvertorialByline(document:ReturnType<typeof parseDocument>,canonical:string,title:string):boolean {
+ const heading=DomUtils.getElementsByTagName('h1',document,true)[0];
+ if(!heading||heading.endIndex===null||titleText(DomUtils.textContent(heading))!==title)return false;
+ const end=heading.endIndex;
+ const nodes=DomUtils.findAll(node=>node.startIndex!==null&&node.startIndex>end
+   &&['a','article','h1','h2','h3','aside','figure','p','footer'].includes(node.name),document.children);
+ let precedingAuthor=false;
+ for(const node of nodes){
+  if(node.name!=='a'){
+   if(node.name==='p'&&DomUtils.getElementsByTagName('a',node,true).length)continue;
+   break;
+  }
+  const label=DomUtils.textContent(node).trim().replace(/\s+/gu,' ');
+  let url:URL;
+  try{url=new URL(node.attribs.href??'',canonical);}catch{precedingAuthor=false;continue;}
+  const local=url.origin==='https://spotmedia.ro'&&!url.username&&!url.password&&!url.search&&!url.hash;
+  const date=/^(\d{2})\.(\d{2})\.(\d{4}), ora \d{2}:\d{2}$/u.exec(label);
+  if(date&&local&&url.pathname.replace(/\/$/u,'')===`/stiri/${date[3]}/${date[2]}/${date[1]}`)return precedingAuthor;
+  precedingAuthor=local&&url.pathname.replace(/\/$/u,'')==='/stiri/autor/advertorial'&&spotmediaAdvertorialAuthor(label);
+ }
+ return false;
+}
 function declaredSponsor(value:unknown):boolean{
  const values=Array.isArray(value)?value:[value];
  return values.some(entry=>typeof entry==='string'&&entry.trim().length>0
@@ -62,7 +94,7 @@ function eligibleRetainedNewsCards(values:readonly EvidenceCard[],now:number):re
  return consistentCards(values.slice(0,5000).filter(validCard)).filter(card=>{
   if(card.id!==digest(card.identity).slice(0,24)||card.contentHash!==digest(cardContent(card))
    ||Object.keys(card).some(key=>!['id','identity','title','topic','kind','sourceUrl','publisher','sourceIds','date','dateLabel','observedAt','contentHash','boundary','deadline','version','attribution','sourceState','summary','byline','licenseUrl','context','articleSubject'].includes(key))
-   ||card.kind!=='publication'||card.dateLabel!=='Published'||card.sourceState==='stale'||explicitlyPromotional(card.title)||promotionalSection(card.articleSubject?.sections))return false;
+   ||isWithdrawnNewsUrl(card.sourceUrl)||card.kind!=='publication'||card.dateLabel!=='Published'||card.sourceState==='stale'||explicitlyPromotional(card.title)||promotionalSection(card.articleSubject?.sections))return false;
   const published=Date.parse(card.date),observed=Date.parse(card.observedAt),publisher=publisherForNewsUrl(card.sourceUrl);
   const categoryIds=card.sourceIds.filter(id=>id===NEWS_UNCLASSIFIED_SOURCE.id||NEWS_CATEGORY_SOURCES.some(source=>source.id===id));
   return publisher?.label===card.publisher&&canonicalNewsUrl(card.sourceUrl)===card.sourceUrl&&card.identity===card.sourceUrl
@@ -460,7 +492,7 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
 }
 export function mergeNewsCandidates(values:readonly unknown[],now:number):readonly NewsCandidate[]{
   const byUrl=new Map<string,NewsCandidate>();
-  for(const raw of values.slice(0,MAX_CANDIDATES*(NEWS_DISCOVERY_INDEXES.length+2))){const row=validateNewsCandidate(raw,now);if(!row)continue;const old=byUrl.get(row.sourceUrl);if(!old||row.indexedAt>old.indexedAt)byUrl.set(row.sourceUrl,row);}
+  for(const raw of values.slice(0,MAX_CANDIDATES*(NEWS_DISCOVERY_INDEXES.length+2))){const row=validateNewsCandidate(raw,now);if(!row||isWithdrawnNewsUrl(row.sourceUrl))continue;const old=byUrl.get(row.sourceUrl);if(!old||row.indexedAt>old.indexedAt)byUrl.set(row.sourceUrl,row);}
   return Object.freeze(fairNewsOrder([...byUrl.values()],MAX_CANDIDATES));
 }
 /** The index's pubDate is deliberately ignored: GAL mixes publication and first-seen times. */
@@ -524,7 +556,7 @@ export function readPublisherNewsCandidates(xml:string,index:NewsDiscoveryIndex,
       const sourceUrl=canonicalNewsUrl(entry.link),publisher=publisherForNewsUrl(entry.link),title=titleText(entry.title),date=rssPublicationDate(entry.pubDate);
       if(!sourceUrl||!publisher||publisher.id!==registered.publisherId||!title||!date||Date.parse(date)<now-DAY||Date.parse(date)>now+300_000)continue;
       if(!registered.articlePath||!new URL(sourceUrl).pathname.startsWith(registered.articlePath))continue;
-      if(promotionalSection(entry.category)){onPromotionalOriginal?.(sourceUrl);continue;}
+      if(promotionalSection(entry.category)||registered.publisherId==='spotmedia'&&spotmediaAdvertorialAuthor(entry['dc:creator'])){onPromotionalOriginal?.(sourceUrl);continue;}
       candidates.push({sourceUrl,title,publisher:publisher.label,indexedAt:new Date(now).toISOString(),category:classifyNewsHeadline(title,sourceUrl)});
     }
     return mergeNewsCandidates(candidates,now);
@@ -609,11 +641,11 @@ export function readNewsArticleMetadata(html:string,candidate:NewsCandidate,fina
     const head=node.parent,html=head?.parent;
     return head?.type==='tag'&&head.name==='head'&&html?.type==='tag'&&html.name==='html'&&html.parent?.type==='root';
   };
-  let canonical=canonicalNewsUrl(finalUrl);if(!canonical)return null;
+  let canonical=canonicalNewsUrl(finalUrl);if(!canonical||isWithdrawnNewsUrl(canonical))return null;
   const canonicalLinks=links.filter(node=>(node.attribs.rel??'').toLowerCase().split(/\s+/u).includes('canonical')).map(node=>node.attribs.href).filter((value):value is string=>typeof value==='string');
   if(canonicalLinks.length>1&&new Set(canonicalLinks).size>1)return null;
   if(canonicalLinks[0]){
-    try{const declared=canonicalNewsUrl(new URL(canonicalLinks[0],finalUrl).href);if(!declared||publisherForNewsUrl(declared)?.id!==publisher.id)return null;canonical=declared;}catch{return null;}
+    try{const declared=canonicalNewsUrl(new URL(canonicalLinks[0],finalUrl).href);if(!declared||publisherForNewsUrl(declared)?.id!==publisher.id)return null;canonical=declared;if(isWithdrawnNewsUrl(canonical))return null;}catch{return null;}
   }
   const canonicalInHead=links.some(node=>{
     const href=node.attribs.href;
@@ -652,7 +684,8 @@ export function readNewsArticleMetadata(html:string,candidate:NewsCandidate,fina
       const explicitBinding=declared.length>0&&(entity===undefined||typeof entity==='string'||object(entity))
         &&bindings.every(binding=>binding===undefined||typeof binding==='string'&&binding.length>0&&!/[\u0000-\u0020\u007f<>\\]/u.test(binding));
       if(same&&explicitBinding&&canonicalNewsUrl(candidate.sourceUrl)===canonical
-        &&(promotionalSection(value.articleSection)||declaredSponsor(value.sponsor)))promotionalOriginal=true;
+        &&(promotionalSection(value.articleSection)||declaredSponsor(value.sponsor)
+         ||publisher.id==='spotmedia'&&spotmediaAdvertorialAuthor(value.author)))promotionalOriginal=true;
       // Digi24's reviewed page binds an Article with local date text and
       // publishes its explicit offset separately in head meta[name=publish-date].
       // Keep the two declarations bound; never infer a timezone from the publisher.
@@ -716,6 +749,8 @@ export function readNewsArticleMetadata(html:string,candidate:NewsCandidate,fina
   }
   if(!titles.length||!dates.length||new Set(dates).size!==1||boundTitleKeys.size>1)return null;
   const title=boundAlternativeTitles[0]??titles[0],date=dates[0];if(!title||explicitlyPromotional(title)||!date||Date.parse(date)<now-DAY||Date.parse(date)>now+300_000)return null;
+  if(publisher.id==='spotmedia'&&canonicalInHead&&canonicalNewsUrl(candidate.sourceUrl)===canonical
+    &&hasSpotmediaAdvertorialByline(document,canonical,title))return null;
   // The original bound headline determines presentation; an index category is not evidence of identity.
   const boundSubjects=subjectBindings.filter(binding=>binding.date===date&&titleKey(binding.headline)===titleKey(title));
   const subjects=new Set(boundSubjects.map(binding=>JSON.stringify(binding.subject))),subject=boundSubjects[0]?.subject;

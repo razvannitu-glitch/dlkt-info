@@ -1,5 +1,5 @@
 import {localCardLabel,type LocalCard,type City} from './contracts.js';
-import {localNewsPublisherTerms,type LocalNewsArticle} from './news-policy.js';
+import {localNewsPublisherTerms,newsFeed,type LocalNewsArticle} from './news-policy.js';
 import type {Locale} from '../i18n/locale.js';
 import {localReading,localReadingPreview,localCardCategory,forecastPresentation} from './presentation.js';
 import {localReadingParagraph} from './reading-paragraph.js';
@@ -43,7 +43,12 @@ export function localCardNode(card:LocalCard,c:City,now=Date.now(),options:{read
   const kindLabel=card.kind==='event'?translate('localEventLabel'):card.kind==='local-news'?translate('localNewsLabel'):ro?romanianKinds[card.kind]:localCardLabel(card);
   const head=node('header');head.append(node('span',kindLabel,'card-topic'),node('span',cityLabel(c),'card-index'));
   const body=node('div','','card-content'),title=node('h3',reading.title);
-  if(card.kind==='local-news'&&card.news?.title===reading.title)title.dataset.editorialOriginalField='title';body.append(title);
+  const originalLanguage=card.kind==='local-news'&&card.news?newsFeed(card.news.sourceId)?.language??'':'';
+  const markOriginal=(element:HTMLElement,field:'title'|'summary'):void=>{
+    element.dataset.editorialOriginalField=field;element.lang=originalLanguage;element.dir='auto';element.setAttribute('translate','no');
+  };
+  if(card.kind==='local-news'&&card.news?.title===reading.title)markOriginal(title,'title');
+  body.append(title);
   const expanded=compact?node('div','','local-reading-content'):body;
   if(card.kind==='forecast')body.append(weatherMotionNode(card,now));
   const temperatureRange=forecastPresentation(card,locale);
@@ -51,7 +56,8 @@ export function localCardNode(card:LocalCard,c:City,now=Date.now(),options:{read
   if(preview)body.append(localReadingParagraph(preview,'card-context local-summary',temperatureRange));
   for(const p of reading.paragraphs)if(!headlineOnly&&(!compact||p!==preview)){
     const paragraph=localReadingParagraph(p,'card-context',temperatureRange);
-    if(card.kind==='local-news'&&card.news?.summary===p)paragraph.dataset.editorialOriginalField='summary';expanded.append(paragraph);
+    if(card.kind==='local-news'&&card.news?.summary===p)markOriginal(paragraph,'summary');
+    expanded.append(paragraph);
   }
   if(reading.period)body.append(node('p',reading.period,'card-date'));
   if(reading.nextStep)body.append(node('p',reading.nextStep,'card-context'));

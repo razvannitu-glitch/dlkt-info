@@ -1,5 +1,5 @@
 import { localCardLabel } from './local-contracts.js';
-import { localNewsPublisherTerms } from './local-news-policy.js';
+import { localNewsPublisherTerms, newsFeed } from './local-news-policy.js';
 import { localReading, localReadingPreview, localCardCategory, forecastPresentation } from './local-presentation.js';
 import { localReadingParagraph } from './local-reading-paragraph.js';
 import { localEventCalendar } from './local-event-calendar.js';
@@ -51,8 +51,15 @@ export function localCardNode(card, c, now = Date.now(), options = {}) {
     const head = node('header');
     head.append(node('span', kindLabel, 'card-topic'), node('span', cityLabel(c), 'card-index'));
     const body = node('div', '', 'card-content'), title = node('h3', reading.title);
+    const originalLanguage = card.kind === 'local-news' && card.news ? newsFeed(card.news.sourceId)?.language ?? '' : '';
+    const markOriginal = (element, field) => {
+        element.dataset.editorialOriginalField = field;
+        element.lang = originalLanguage;
+        element.dir = 'auto';
+        element.setAttribute('translate', 'no');
+    };
     if (card.kind === 'local-news' && card.news?.title === reading.title)
-        title.dataset.editorialOriginalField = 'title';
+        markOriginal(title, 'title');
     body.append(title);
     const expanded = compact ? node('div', '', 'local-reading-content') : body;
     if (card.kind === 'forecast')
@@ -65,7 +72,7 @@ export function localCardNode(card, c, now = Date.now(), options = {}) {
         if (!headlineOnly && (!compact || p !== preview)) {
             const paragraph = localReadingParagraph(p, 'card-context', temperatureRange);
             if (card.kind === 'local-news' && card.news?.summary === p)
-                paragraph.dataset.editorialOriginalField = 'summary';
+                markOriginal(paragraph, 'summary');
             expanded.append(paragraph);
         }
     if (reading.period)

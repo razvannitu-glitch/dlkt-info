@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createNewsCorpusStore,validNewsCorpusEpoch} from '../.build/src/iceo/news-corpus-store.js';
 import {publicSnapshotDigest} from '../.build/src/iceo/refresh-ledger.js';
-import {NOW,iso,article,local,epoch} from './fixtures/news-corpus.mjs';
+import {cardContent} from '../.build/src/iceo/card-validation.js';
+import {NOW,iso,hash,article,local,epoch} from './fixtures/news-corpus.mjs';
 const writer='test-only-corpus-write-key-123456789012345678901234567890';
 const environment={DLKT_INFO_SUPABASE_PROJECT_REF:'a'.repeat(20),DLKT_INFO_SUPABASE_URL:'https://'+'a'.repeat(20)+'.supabase.co',DLKT_INFO_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_'+'b'.repeat(30),DLKT_INFO_SHARE_ARCHIVE_WRITE_KEY:writer};
 const claim={version:'iceo-refresh-claim-1',state:'claimed',slot:1,fence:1,leaseToken:'00000000-0000-4000-8000-000000000001',leaseExpiresAt:iso(NOW+90000),retryAt:null};
@@ -156,4 +157,15 @@ test('each waiter revalidates freshness when time advances after the shared RPC 
  assert.equal(calls,1);assert.equal(checks,3);
  assert.equal(results[0].status,'fulfilled');assert.equal(results[0].value.card.id,card.id);
  assert.equal(results[1].status,'rejected');assert.equal(results[1].reason.message,'NEWS_CORPUS_UNAVAILABLE');
+});
+
+test('an exact committed article lookup honors the withdrawal while a different article with the same headline resolves',async()=>{
+ const paid='https://spotmedia.ro/stiri/sanatate/suplimente-pentru-imunitate-in-sezonul-rece-alege-dupa-nevoi-nu-dupa-numarul-de-produse';
+ for(const url of [paid,'https://spotmedia.ro/stiri/sanatate/editorial-de-control']){
+  const card={...article(1),id:hash(url).slice(0,24),identity:url,sourceUrl:url,publisher:'Spotmedia.ro',title:'Suplimente pentru imunitate în sezonul rece'};
+  card.contentHash=hash(cardContent(card));
+  const store=createNewsCorpusStore(environment,async()=>json({kind:'global',card}),()=>NOW);
+  const result=await store.lookup(reference(card),'1');
+  assert.equal(result?.card.sourceUrl??null,url===paid?null:url);
+ }
 });

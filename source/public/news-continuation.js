@@ -1,4 +1,4 @@
-import { prepareReviewedEventBriefs } from './reviewed-event-briefs.js';
+import { preloadReviewedReadings, prepareReviewedEventBriefs } from './reviewed-event-briefs.js';
 import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsPresentationCategory, readingOriginal, newsSelectionIdentity, geographicHomeAvailable, geographicReadingTiers, newsBrowseProjection, newsCoverageTier, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
 import { validCity } from './local-contracts.js';
 import { currentNewsDayWindow } from './news-day.js';
@@ -565,6 +565,7 @@ export class NewsContinuation {
         if (!expired && this.activePage?.nextCursor === null)
             return;
         const generation = this.generation, context = this.context;
+        preloadReviewedReadings(context.language);
         const controller = new AbortController();
         this.controller = controller;
         this.loading = true;
@@ -646,7 +647,7 @@ export class NewsContinuation {
                     }
                     if (!validNewsPage(value, this.clock(), context.city) || value.language !== context.language || value.cityId !== context.cityId || (value.cityConfirmed === true) !== (context.cityConfirmed === true) || value.countryCode !== (context.city?.countryCode ?? context.countryCode ?? null) || value.filter !== context.filter || value.period !== (context.period ?? 'recent') || (value.sourceScope ?? 'edition') !== (context.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (context.selection ?? 'browse'))
                         throw Error('NEWS_PAGE_INVALID');
-                    await prepareReviewedEventBriefs(value.items, context.language);
+                    await prepareReviewedEventBriefs(value.items, context.language, Math.max(0, Date.parse(value.expiresAt) - this.clock() - 100));
                     if (generation !== this.generation)
                         return;
                     if (controller.signal.aborted)

@@ -138,3 +138,28 @@ test('reviewed feed admission prevents a promotion returning from unchanged cach
   assert.ok(validNewsDiagnostics(second.diagnostics,later));
  }
 });
+
+test('Spotmedia declares paid originals through its RSS author, bound author or linked author masthead',()=>{
+ const row={...rows.find(row=>row.publisherId==='spotmedia'),url:'https://spotmedia.ro/stiri/sanatate/articol-de-control',
+  title:'Cum sunt evaluate suplimentele pentru imunitate',sections:['Sănătate'],categories:['Sănătate']};
+ const config=index('spotmedia'),feed=specialistFeed('spotmedia',[row]),[item]=readPublisherNewsCandidates(feed,config,now),rejected=[];
+ assert.ok(item);
+ const creator=name=>feed.replace('<item>','<item><dc:creator>'+name+'</dc:creator>');
+ assert.deepEqual(readPublisherNewsCandidates(creator('Advertorial'),config,now,url=>rejected.push(url)),[]);
+ assert.deepEqual(rejected,[row.url]);
+ assert.equal(readPublisherNewsCandidates(creator('Redactia Spotmedia'),config,now).length,1);
+ const jsonld=author=>readNewsArticleMetadata(specialistDocument(row,{author}),item,row.url,now);
+ assert.equal(jsonld({'@type':'Person',name:'Advertorial'}),null);
+ assert.ok(jsonld({'@type':'Person',name:'Redactia Spotmedia'}));
+ const related='<script type="application/ld+json">'+JSON.stringify({'@type':'NewsArticle',url:row.url+'-related',author:{name:'Advertorial'}})+'</script>';
+ const original=specialistDocument(row,{}, {extra:related});
+ const author='<a href="/stiri/autor/advertorial">Advertorial</a>',date='<a href="/stiri/2026/11/24">24.11.2026, ora 19:51</a>';
+ const ordinary='<a href="/stiri/autor/redactia">Redactia Spotmedia</a>';
+ const header='<h1>'+row.title+'</h1><nav><a href="https://www.linkedin.com/">LinkedIn</a></nav>';
+ const metadata=markup=>readNewsArticleMetadata(original.replace('Article body not retained',markup),item,row.url,now);
+ assert.equal(metadata(header+author+date+'<p>Body</p>'),null);
+ for(const markup of [header+ordinary+date+author,header+ordinary+date+'<aside>'+author+date+'</aside>',
+  header+'<p>Body</p>'+author+date,header+author.replace('href="/stiri','href="https://other.example/stiri')+date,
+  header+ordinary+date+'<p>Un advertorial despre suplimente</p>',header+author,
+  '<h1>Alte recomandari</h1>'+author+date, header+author+date.replace('/2026/11/24','/2026/11/22')])assert.ok(metadata(markup),markup);
+});

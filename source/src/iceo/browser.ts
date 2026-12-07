@@ -115,6 +115,7 @@ const currentCardByNode=new WeakMap<HTMLElement,EvidenceCard>();
 const editorialTranslations=createEditorialTranslationReader({host:document.body,locale:getLocale(),enabled:EDITORIAL_TRANSLATION_READER_ENABLED,automatic:true,
  branding:{badgeUrl:'/google-translate-attribution.png',nightBadgeUrl:'/google-translate-attribution-night.png',noticeUrl:'/translation-notice.html'}});
 const presentEditorialSource:NewsStorySourcePresentation=(node,source,edition)=>editorialTranslations.register(node,source,edition.epoch);
+const presentEditorialSourceOnRequest:NewsStorySourcePresentation=(node,source,edition)=>editorialTranslations.register(node,source,edition.epoch,'on-request');
 function schedulePublicRefresh():void {
   clearTimeout(publicRefreshTimer);
   if(document.visibilityState!=='visible')return;
@@ -490,7 +491,7 @@ function cardNode(view:ReadingCard,index:number,total:number,saved?:SavedCard,au
       const credits=cardCreditsNode(item);if(credits)row.append(credits);
       const saveRelated=make('button','text-button',tr('saveCard'));saveRelated.type='button';saveRelated.dataset.saveCard=item.id;
       saveRelated.addEventListener('click',()=>{const exists=deviceState.cards.some(entry=>entry.id===item.id);void writeDevice(()=>exists?device.remove(item.id):device.save(currentCardByNode.get(row)??item),exists?'Card removed from this browser.':'Card saved in this browser only.');});
-      row.append(saveRelated);editorialTranslations.register(row,{kind:'global',card:item},editionEpoch);list?.append(row);
+      row.append(saveRelated);editorialTranslations.register(row,{kind:'global',card:item},editionEpoch,registerMainSource?'automatic':'on-request');list?.append(row);
     }
   }
   const button=node.querySelector<HTMLButtonElement>('.share-source'),fallback=node.querySelector<HTMLInputElement>('.share-fallback');
@@ -794,8 +795,8 @@ function renderDiscovery():void {
     const item=entry.item,index=newsIndex++,originalItem=pageItemByKey.get(item.key),originalPage=newsContinuation.editionFor(item.key);
     const currentSources=newsContinuation.currentSourcesFor(item.key);
     const reviewed=reviewedBriefForCurrentSources(originalItem,originalPage,currentSources,language,now);
-    const reviewedSources=reviewed&&currentSources?newsStorySourcesNode(currentSources.item,currentSources.edition,language,contextualCity??undefined,presentEditorialSource):null;
-    const brief=reviewedSources?reviewed:null;
+    const reviewedSources=reviewed&&originalItem?.story&&currentSources?newsStorySourcesNode(currentSources.item,currentSources.edition,language,contextualCity??undefined,presentEditorialSourceOnRequest):null;
+    const brief=originalItem?.story&&!reviewedSources?null:reviewed;
     if(server.retainedCount>0&&index===server.retainedCount)host.append(make('p','discovery-section-label',tr('homeUnseenUpdatedStories')));
     let node:HTMLElement;
     if(item.kind==='global'){
@@ -817,11 +818,14 @@ function renderDiscovery():void {
       const sources=reviewedSources??newsStorySourcesNode(originalItem,originalPage,language,contextualCity??undefined,presentEditorialSource)??retainedNewsSourcesNode(originalItem,originalPage,language);
       if(sources){
         node.querySelector('.related')?.remove();
-        if(brief)presentReviewedEventBrief(node,brief,language);
         const evidence=node.querySelector('.evidence');if(evidence)evidence.before(sources);else node.append(sources);
       }
     }
-    const updates=newsReadingUpdatesNode(newsContinuation.updatesFor(item.key),language,contextualCity??undefined,newsContinuation.currentSourcesFor(item.key),presentEditorialSource);
+    if(brief){
+      presentReviewedEventBrief(node,brief,language);
+      if(!originalItem?.story)node.dataset.liveSignature=JSON.stringify([node.dataset.liveSignature,brief.revision,currentSources?.edition.revision,currentSources?.edition.generatedAt]);
+    }
+    const updates=newsReadingUpdatesNode(newsContinuation.updatesFor(item.key),language,contextualCity??undefined,currentSources,brief?presentEditorialSourceOnRequest:presentEditorialSource);
     if(updates){const evidence=node.querySelector(':scope > .evidence');if(evidence)evidence.before(updates);else node.append(updates);}
     node.dataset.editionPart='stream';node.dataset.newsStreamKey=item.key;node.dataset.newsCategory=item.category??'other';visibleTailCategory=item.category??'other';
     const label=node.querySelector('.card-topic');if(label)label.textContent=item.category?newsCategoryLabel(item.category,language):tr('otherTopics');
