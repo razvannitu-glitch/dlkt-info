@@ -1,4 +1,4 @@
-import {validStoryCategories,validNewsPage,validNewsStorySourcesPage,newsOriginalLanguage,NEWS_SOURCE_PAGE_SIZE,type NewsPage,type NewsPageItem,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
+import {validStoryCategories,newsBrowseProjection,validNewsPage,validNewsStorySourcesPage,newsOriginalLanguage,NEWS_SOURCE_PAGE_SIZE,type NewsPage,type NewsPageItem,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
 import {fetchNewsStorySources,NewsStorySourcesError,type NewsReadingUpdate} from './news-continuation.js';
 import {resolveLocale,t,type Locale} from '../i18n/locale.js';
 import type {City} from '../local/contracts.js';
@@ -44,7 +44,10 @@ export function createNewsStorySourcesState(item:NewsPageItem,page:NewsPage,now=
  // every edition count/context guard without revalidating twenty other cards per panel.
  if(page.selection==='nf'){
   if(!validNewsPage(page,now,city)||!page.items.some(original=>original===item||JSON.stringify(original)===JSON.stringify(item)))return null;
- }else if(!validNewsPage({...page,items:[item],nextCursor:null},now,city))return null;
+ }else{
+  if(page.geographicPositions!==undefined&&!validNewsPage(page,now,city))return null;
+  if(!validNewsPage(newsBrowseProjection(page,[item]),now,city))return null;
+ }
  return Object.freeze({context:contextOf(page),storyKey:item.story.key,sourceTotal:item.story.sourceTotal,
   ...(item.story.categories?{categories:item.story.categories}:{}),
   sources:Object.freeze([original(item),...item.story.related]),nextCursor:item.story.nextSourcesCursor,usedCursors:Object.freeze([])});

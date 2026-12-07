@@ -63,6 +63,11 @@ export function newsCoverageTier(source, countryCode) {
         return 'local';
     return countryCode !== null && sourceEditionCountryCode(source.card) === countryCode ? 'national' : 'international';
 }
+/** Browse projections retain edition context; ordinals and the page cursor belong to the original batch. */
+export function newsBrowseProjection(page, items) {
+    const { geographicPositions: _positions, ...edition } = page;
+    return Object.freeze({ ...edition, items: Object.freeze(items), nextCursor: null });
+}
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const exact = (value, keys) => Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const fields = (value, required, optional = []) => required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));

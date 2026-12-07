@@ -97,6 +97,11 @@ export interface NewsPage {
  readonly geographicPositions?:readonly number[];
  readonly nextCursor:string|null;
 }
+/** Browse projections retain edition context; ordinals and the page cursor belong to the original batch. */
+export function newsBrowseProjection(page:NewsPage,items:readonly NewsPageItem[]):NewsPage {
+ const {geographicPositions:_positions,...edition}=page;
+ return Object.freeze({...edition,items:Object.freeze(items),nextCursor:null});
+}
 export interface NewsStorySourcesPage {
  readonly version:typeof NEWS_STORY_SOURCES_VERSION;readonly epoch:string;readonly revision:number;
  readonly generatedAt:string;readonly startedAt:string;readonly expiresAt:string;

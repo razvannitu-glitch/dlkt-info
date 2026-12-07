@@ -1,4 +1,4 @@
-import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsPresentationCategory, readingOriginal, newsSelectionIdentity, geographicHomeAvailable, geographicReadingTiers, newsCoverageTier, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
+import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsPresentationCategory, readingOriginal, newsSelectionIdentity, geographicHomeAvailable, geographicReadingTiers, newsBrowseProjection, newsCoverageTier, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
 import { validCity } from './local-contracts.js';
 import { currentNewsDayWindow } from './news-day.js';
 import { readingCard } from './reader.js';
@@ -705,7 +705,7 @@ export class NewsContinuation {
                     const queued = [...this.unseen], rounds = this.rounds.map(round => ({ ...round, categories: [...round.categories] }));
                     // Browsing stores only an envelope. A finite NF page has at most18 items and is shared
                     // by its source contexts so every source disclosure can validate the complete NF contract.
-                    const edition = context.selection === 'nf' ? Object.freeze(value) : Object.freeze({ ...value, items: Object.freeze([]), nextCursor: null });
+                    const edition = context.selection === 'nf' ? Object.freeze(value) : newsBrowseProjection(value, []);
                     for (const item of value.items) {
                         const entry = Object.freeze({ item, edition });
                         if (knownReadingKeys(draft.seen, readingKeys(item)))

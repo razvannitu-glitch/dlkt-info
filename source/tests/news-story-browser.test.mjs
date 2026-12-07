@@ -4,10 +4,12 @@ import {readFileSync} from 'node:fs';
 import {createNewsStorySourcesState,appendNewsStorySources,newsStorySourcesNode,newsReadingUpdatesNode} from '../.build/src/iceo/news-story-browser.js';
 import {validNewsPage,validNewsStorySourcesPage,NEWS_PAGE_VERSION,NEWS_STORY_SOURCES_VERSION} from '../.build/src/iceo/news-page-contracts.js';
 import {NEWS_CATEGORIES,newsCategory} from '../.build/src/iceo/news-taxonomy.js';
+import {NewsContinuation} from '../.build/src/iceo/news-continuation.js';
+import {NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page.js';
 import {LOCALES,t as translate} from '../.build/src/i18n/locale.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {newsCard} from '../.build/src/local/service.js';
-import {NOW,iso,hash,article,local,syntheticNF} from './fixtures/news-corpus.mjs';
+import {NOW,iso,hash,article,local,syntheticNF,epoch,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {pressReviewCitation} from '../.build/src/iceo/source-links.js';
 
@@ -448,4 +450,34 @@ test('local news updates render only the publisher-supplied summary in every rea
   assert.equal(summary?.textContent,originals[1].card.news.summary,code);
   assert.equal(summary.dataset.editorialOriginalField,'summary',code);
  }
+});
+
+test('grouped originals remain accessible on a real filtered geographic page and in the retained reading',async t=>{
+ const title='Researchers publish the first detailed results from the Fairbourne quantum computing project';
+ const pair=[['DW','https://www.dw.com/en/fairbourne-ab/a-12522301'],['HotNews.ro','https://hotnews.ro/raport-fairbourne-ab-12522302']].map(([publisher,url],index)=>{
+  const card={...article(22201+index),id:hash(url).slice(0,24),identity:url,publisher,sourceUrl:url,title,
+   articleSubject:{basis:'publisher-jsonld',articleUrl:url,sections:['Science'],keywords:[]}};
+  card.contentHash=hash(cardContent(card));return card;
+ });
+ const other=article(22204,{category:'05000000'}),science=article(22205);
+ const service=new NewsPageService(new CorpusMemoryStore([epoch([...pair,other,science])]),
+  'test-only-source-disclosure-key-12345678901234567890',()=>TIME);
+ const context={language:'en',filter:'13000000',countryCode:'RO',cityId:null,sourceScope:'all',geographicHome:true};
+ const model=new NewsContinuation(async url=>Response.json(await service.read(parseNewsPageRequest(url))),()=>TIME);
+ await model.start(context);const page=model.view().page;
+ assert.equal(model.view().error,null);
+ assert.equal(page.items.length,2);assert.equal(page.total,3);assert.equal(page.geographicPositions.length,2);
+ assert.ok(validNewsPage(page,TIME));
+ const grouped=model.view().items.find(item=>item.story);assert.equal(grouped.story.sourceTotal,2);
+ const retained=model.editionFor(grouped.key),contextForSources=model.currentSourcesFor(grouped.key);
+ const expectedLinks=pair.map(card=>card.sourceUrl).sort();
+ dom(t,()=>{throw Error('The complete source preview needs no request');});
+ for(const contextPage of [page,retained,contextForSources.edition]){
+  const state=createNewsStorySourcesState(grouped,contextPage,TIME);
+  assert.ok(state,'a filtered story keeps its source context');
+  const panel=newsStorySourcesNode(grouped,contextPage,'en');assert.ok(panel);
+  assert.deepEqual(panel.querySelectorAll('.news-story-source-link').map(link=>link.href).sort(),expectedLinks);
+ }
+ assert.equal(retained.geographicPositions,undefined);
+ assert.equal(createNewsStorySourcesState(grouped,{...page,geographicPositions:[1,1]},TIME),null);
 });
