@@ -110,7 +110,9 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
  async function chooseCity(call,text='Bucharest'){
   await focusSelector(call,'#glance-city');await keyboard(call,'Enter');
   assert.equal(await evaluate(call,'document.querySelector("#place-dialog").open'),true);
-  await focusSelector(call,'#place-query');await evaluate(call,'document.querySelector("#place-query").select()');await call('Input.insertText',{text});
+  await focusSelector(call,'#place-query');
+  assert.equal(await evaluate(call,'(()=>{document.querySelector("#place-query").select();return true;})()'),true);
+  await call('Input.insertText',{text});
   const selector='#place-results button[data-city-id="'+fixture.city.id+'"]';
   for(let i=0;i<60;i++){
    if(await evaluate(call,'Boolean(document.querySelector('+JSON.stringify(selector)+'))'))break;
