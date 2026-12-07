@@ -179,9 +179,9 @@ test('manual continuation awaits its page and focuses after final placement whil
  finishNext([...nodes,{dataset:{newsStreamKey:'late'},height:100}]);await context.changedContext;
  assert.equal(renders,2);assert.equal(focuses,1);assert.equal(scrolls,1);assert.equal(nodes.length,3);
  const render=source.slice(source.indexOf('function renderDiscovery()'),source.indexOf('async function showNewsPage(focus)'));
- assert.ok(render.indexOf('newsMasonry.update()')>=0);assert.ok(render.indexOf('observeNewsStream(sentinel')>=0);assert.ok(render.indexOf('const anchor = anchors.find')>=0);
+ assert.ok(render.indexOf('newsMasonry.update()')>=0);assert.ok(render.indexOf('observeNewsStream(sentinel')>=0);assert.ok(render.indexOf('for (const anchor of anchors)')>=0);
  assert.ok(render.indexOf('newsMasonry.update()')<render.indexOf('observeNewsStream(sentinel'));
- assert.ok(render.indexOf('newsMasonry.update()')<render.indexOf('const anchor = anchors.find'));
+ assert.ok(render.indexOf('newsMasonry.update()')<render.indexOf('for (const anchor of anchors)'));
 });
 
 test('the compiled source restriction applies without changing reader language and returns focus to the visible filter action',()=>{
@@ -225,7 +225,8 @@ test('the mixed reader keeps category rounds and inserts separate general-intere
    contextualCity:{id:'683506',name:'Bucharest',countryCode:'RO'},inlineKnowledgeSeen:new Set(),inlineKnowledgeContext:'',inlineKnowledgeSelection:[],inlineReadingOrder:new KnowledgeReadingOrder(),generalReadingOrder:new GeneralKnowledgeReadingOrder(),independentIds:new Set(),
    pageItemByKey:new Map(originals.map(item=>[item.key,{kind:item.kind,key:item.key,category:item.category,card:originalCard(item)}])),
    newsContinuation:{editionFor:key=>{assert.ok(context.pageItemByKey.has(key));return context.server.page;},updatesFor:key=>{assert.ok(context.pageItemByKey.has(key));return [];},currentSourcesFor:key=>{assert.ok(context.pageItemByKey.has(key));return null;},setVisibleTailCategory:category=>{context.actualTailCategory=category;}},
-   newsReadingUpdatesNode,reviewedBriefForCurrentSources,editorialTranslations:{register(){}},presentEditorialSource(){},
+   newsReadingUpdatesNode,reviewedBriefForCurrentSources,newsroomEdition:{reading(){throw Error('Missing source receipts must not claim an editorial reading');}},
+   deferAutomatic:false,sourcePresentation(){},editorialTranslations:{register(){}},presentEditorialSource(){},
    newsStorySourcesNode(){throw Error('Ungrouped originals must not create a source-group disclosure');},
    readingCatalog:knowledgeCatalogForReading(catalog,'en'),selectInlineKnowledge,orderGeneralKnowledge,appendEligibleKnowledge,isInlineKnowledgeCurrent,newsPublishedInDay,historyWrites:0,
    writeKnowledgeSeen:seen=>{assert.ok(seen instanceof Set);context.historyWrites++;return true;},

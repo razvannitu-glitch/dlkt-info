@@ -60,18 +60,18 @@ test('the compiled news renderer keeps the original edition zone and accumulated
  assert.ok(renderStart>=0&&renderEnd>renderStart);
  const call=source.slice(renderStart,renderEnd).match(/node = cardNode\([^;]+;/u)?.[0];
  assert.ok(call);
- assert.match(source,/function cardNode\([^)]*publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null, registerMainSource = true\)/u);
- for(const brief of [null,{revision:'reviewed-fr'}])for(const newsSourceScope of ['all','edition'])for(const [page,city,expected]of [
+ assert.match(source,/function cardNode\([^)]*publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null, registerMainSource = true, deferAutomatic = false\)/u);
+ for(const deferAutomatic of [false,true])for(const brief of [null,{revision:'reviewed-fr'}])for(const newsSourceScope of ['all','edition'])for(const [page,city,expected]of [
   [{day:{timeZone:'Europe/Rome'},epoch:'1796205600000'},{timezone:'America/New_York'},'Europe/Rome'],
   [{day:null},{timezone:'Europe/Bucharest'},'Europe/Bucharest'],
   [null,{timezone:'America/New_York'},'America/New_York'],
   [{day:null},null,'UTC'],
  ]){
   const view={card:{id:'original-publication'}},calls=[];
-  const context={server:{page:{day:{timeZone:'Pacific/Auckland'}}},originalPage:page,contextualCity:city,brief,newsSourceScope,item:{view},index:3,topCount:40,readingTotal:64,node:null,
+  const context={server:{page:{day:{timeZone:'Pacific/Auckland'}}},originalPage:page,contextualCity:city,brief,deferAutomatic,newsSourceScope,item:{view},index:3,topCount:40,readingTotal:64,node:null,
    cardNode:(...args)=>{calls.push(args);return {dataset:{}};}};
   runInNewContext(call,context);
   assert.equal(calls.length,1);assert.strictEqual(calls[0][0],view);
-  assert.deepEqual(calls[0].slice(1),[3,64,undefined,false,'related',expected,newsSourceScope==='all',page?.epoch??null,brief===null]);
+  assert.deepEqual(calls[0].slice(1),[3,64,undefined,false,'related',expected,newsSourceScope==='all',page?.epoch??null,brief===null,deferAutomatic]);
  }
 });
