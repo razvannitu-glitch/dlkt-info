@@ -1,10 +1,15 @@
 import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
+import {readFileSync,statSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {prepareReviewedEventBriefs,reviewedEventBrief,reviewedEvidenceDigest} from '../source/.build/src/iceo/reviewed-event-briefs.js';
-import {newsOriginalLanguage} from '../source/.build/src/iceo/news-page-contracts.js';
-import {isWithdrawnNewsUrl} from '../source/.build/src/iceo/news-sources.js';
+import {newsOriginalLanguage,readingOriginal,validNewsPage} from '../source/.build/src/iceo/news-page-contracts.js';
+import {isWithdrawnNewsUrl,newsLanguageMatches} from '../source/.build/src/iceo/news-sources.js';
+
+import {findCity} from '../source/.build/src/local/cities.js';
+import {localeFromPreference} from '../source/.build/src/i18n/locale.js';
+import {NEWSROOM_MAX_BYTES,newsroomRevisionPayload,parseNewsroomReadings} from '../source/.build/src/iceo/newsroom-readings.js';
+import {confirmsFieldLanguage} from './qa-field-language.mjs';
 
 // The editor supplies the wording and evidence. This tool binds that review to
 // the precise original fields in a captured edition. It never fetches or publishes.
@@ -66,13 +71,147 @@ export async function pendingFrenchOriginals(pages) {
  return [...result.values()];
 }
 
-if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
- const args=process.argv.slice(2);
- const help='Usage: node scripts/prepare-reviewed-readings.mjs [--pending captured-pages.json | captured-pages.json reviewed-copy.json]';
- if(args.length!==2)throw Error(help);
- const pending=args[0]==='--pending';
- const pageData=JSON.parse(readFileSync(pending?args[1]:args[0],'utf8'));
- const pages=Array.isArray(pageData)?pageData:[pageData];
- const result=pending?await pendingFrenchOriginals(pages):await bindReviewedReadings(pages,JSON.parse(readFileSync(args[1],'utf8')));
- process.stdout.write(JSON.stringify(result,null,2)+'\n');
+const maxPages = 512;
+const maxCatalogRows = 2048;
+const maxCaptureBytes = 32 * 1024 * 1024;
+const sha256 = value => createHash('sha256').update(value).digest('hex');
+const rowRevision = (row, locale) => locale + '-' + sha256(newsroomRevisionPayload(row)).slice(0, 24);
+
+function checkedCatalog(value, locale) {
+ const catalog = parseNewsroomReadings(value, locale);
+ if (!catalog || Buffer.byteLength(JSON.stringify(catalog)) > NEWSROOM_MAX_BYTES) throw Error('Invalid or oversized newsroom catalog');
+ const urls = new Set();
+ for (const row of catalog.rows) {
+  if (row.revision !== rowRevision(row, locale) || urls.has(row.url)) throw Error('Invalid catalog revision or repeated canonical URL');
+  urls.add(row.url);
+ }
+ return catalog;
+}
+
+async function captureIndex(pages) {
+ if (!Array.isArray(pages) || !pages.length || pages.length > maxPages) throw Error('Expected bounded edition pages');
+ const locale = localeFromPreference(pages[0]?.language);
+ const byKey = new Map(), byUrl = new Map(), sourceRevisions = new Map(), occurrences = [];
+ for (const page of pages) {
+  const now = Date.parse(page?.startedAt);
+  const city = page?.cityId ? findCity(page.cityId) ?? undefined : undefined;
+  if (!locale || page?.language !== locale || !validNewsPage(page, now, city)) throw Error('Invalid edition capture or mixed reading languages');
+  for (const item of page.items) {
+   const key = item.story?.key ?? item.key;
+   const sources = [item, ...(item.story?.related ?? [])];
+   for (const source of sources) {
+    const url = source.card.sourceUrl, digest = await reviewedEvidenceDigest([source]);
+    const previous = sourceRevisions.get(url);
+    if (previous && previous !== digest) throw Error('Conflicting source revisions: ' + url);
+    sourceRevisions.set(url, digest);
+   }
+   const complete = !item.story || (item.story.basis === 'shared-event' && item.story.nextSourcesCursor === null
+    && sources.length === item.story.sourceTotal);
+   const withdrawn = sources.some(source => isWithdrawnNewsUrl(source.card.sourceUrl));
+   const digest = complete && !withdrawn ? await reviewedEvidenceDigest(sources) : null;
+   const prior = byKey.get(key);
+   if (prior && (prior.digest !== digest || prior.sourceTotal !== (item.story?.sourceTotal ?? 1)))
+    throw Error('Conflicting story membership: ' + key);
+   const entry = {key, digest, sourceTotal: item.story?.sourceTotal ?? 1, sources, item, now, countryCode: page.countryCode, withdrawn};
+   occurrences.push(entry);
+   byKey.set(key, entry);
+   for (const source of sources) {
+    const url = source.card.sourceUrl;
+    if (!byUrl.has(url)) byUrl.set(url, new Set());
+    byUrl.get(url).add(key);
+   }
+  }
+ }
+ return {locale, byKey, byUrl, occurrences};
+}
+
+function checkedDraft(draft) {
+ if (!draft || typeof draft !== 'object' || Array.isArray(draft)
+  || !['url','title','summary','evidence'].every(key => Object.hasOwn(draft, key))
+  || Object.keys(draft).some(key => !['url','title','summary','evidence','evidenceSha256'].includes(key)))
+  throw Error('Invalid newsroom draft fields');
+ if (Object.hasOwn(draft,'evidenceSha256') && (typeof draft.evidenceSha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(draft.evidenceSha256)))
+  throw Error('Invalid reviewed evidence digest');
+ return draft;
+}
+
+/** Produce a bounded data-only catalog. Each upsert binds copy to the complete event as captured. */
+export async function buildReviewedCatalog(pages, drafts, previous) {
+ if (!Array.isArray(drafts) || !drafts.length || drafts.length > maxCatalogRows) throw Error('Expected bounded reviewed copy');
+ const {locale, byKey, byUrl} = await captureIndex(pages);
+ const retained = previous === undefined ? [] : checkedCatalog(previous, locale).rows;
+ const rows = new Map(retained.map(row => [row.key, row])), existingUrls = new Map(retained.map(row => [row.url, row]));
+ const amended = new Set();
+ for (const input of drafts) {
+  const draft = checkedDraft(input);
+  const candidates = byUrl.get(draft.url);
+  if (candidates?.size !== 1) throw Error('Missing or ambiguous original: ' + draft.url);
+  const [key] = candidates;
+  const entry = byKey.get(key);
+  if (!entry.digest || amended.has(key)) throw Error('Incomplete, withdrawn, or repeated story: ' + key);
+  amended.add(key);
+  const previousRows = [rows.get(key), ...entry.sources.map(source => existingUrls.get(source.card.sourceUrl))].filter(Boolean);
+  const changed = previousRows.some(row => row.evidenceSha256 !== entry.digest);
+  if ((changed || draft.evidenceSha256 !== undefined) && draft.evidenceSha256 !== entry.digest)
+   throw Error('Review the current source revision and include its evidenceSha256: ' + key);
+  if (!Array.isArray(draft.evidence) || draft.evidence.length > 32
+   || !entry.sources.every(source => draft.evidence.some(ref => ref?.url === source.card.sourceUrl)))
+   throw Error('Evidence must include each reviewed original: ' + key);
+  const row = {key, url: draft.url, evidenceSha256: entry.digest, revision: locale + '-' + '0'.repeat(24),
+   title: draft.title, summary: draft.summary, evidence: draft.evidence};
+  // The runtime validator owns the field, length, URL, and identity rules.
+  if (!parseNewsroomReadings({version:1, locale, rows:[row]}, locale)) throw Error('Invalid newsroom row: ' + key);
+  row.revision = rowRevision(row, locale);
+  // A regrouping can introduce a new story key for a URL with older copy.
+  for (const prior of previousRows) if (prior.key !== key) rows.delete(prior.key);
+  rows.set(key, row);
+ }
+ return checkedCatalog({version:1, locale, rows:[...rows.values()].sort((a,b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)}, locale);
+}
+
+/** List unique missing readings. Multiple appearances must all qualify before an item leaves the queue. */
+export async function pendingReviewedReadings(pages, current) {
+ const {locale, occurrences} = await captureIndex(pages);
+ const catalog = current === undefined ? undefined : checkedCatalog(current, locale);
+ const missing = new Map();
+ for (const page of pages) await prepareReviewedEventBriefs(page.items, locale, 300, catalog);
+ for (const {key, digest, sources, item, now, countryCode, withdrawn} of occurrences) {
+  if (withdrawn) continue;
+  if (reviewedEventBrief(item, locale, now)) continue;
+  const reading = readingOriginal(item, item.story?.related ?? [], locale, countryCode);
+  const language = newsOriginalLanguage(reading);
+  const title = reading.card.title, summary = reading.kind === 'local' ? reading.card.news?.summary : reading.card.summary;
+  if (newsLanguageMatches(language, locale) && typeof summary === 'string' && title.trim() !== summary.trim()
+   && confirmsFieldLanguage(title, locale) && confirmsFieldLanguage(summary, locale)) continue;
+  const entry = {url: item.card.sourceUrl, publisher: reading.card.publisher, sourceLanguage: language,
+   originalHasSummary: Boolean(summary), evidenceSha256: digest};
+  if (item.story) Object.assign(entry, {key, sourceUrls:sources.map(source => source.card.sourceUrl), sourceTotal:item.story.sourceTotal,
+   ...(digest === null ? {reason:item.story.basis === 'shared-event' ? 'incomplete-membership' : 'matching-headlines'} : {})});
+  if (!missing.has(key)) missing.set(key, entry);
+ }
+ return [...missing.values()];
+}
+
+function readJson(path, limit) {
+ const file = statSync(path);
+ if (!file.isFile() || file.size > limit) throw Error('Expected a bounded JSON file');
+ return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+ const args = process.argv.slice(2);
+ const [mode] = args;
+ const usage = 'Usage: node scripts/prepare-reviewed-readings.mjs [--pending pages.json [catalog.json] | --catalog pages.json drafts.json [previous-catalog.json] | french-pages.json reviewed-copy.json]';
+ const flagged = mode === '--pending' || mode === '--catalog';
+ if ((mode === '--pending' && ![2,3].includes(args.length)) || (mode === '--catalog' && ![3,4].includes(args.length))
+  || (!flagged && (args.length !== 2 || mode?.startsWith('--')))) throw Error(usage);
+ const pageData = readJson(args[flagged ? 1 : 0], maxCaptureBytes);
+ const pages = Array.isArray(pageData) ? pageData : [pageData];
+ let result;
+ if (mode === '--pending') result = await pendingReviewedReadings(pages, args[2] === undefined ? undefined : readJson(args[2], NEWSROOM_MAX_BYTES));
+ else if (mode === '--catalog') result = await buildReviewedCatalog(pages, readJson(args[2], maxCaptureBytes), args[3] === undefined ? undefined : readJson(args[3], NEWSROOM_MAX_BYTES));
+ else result = await bindReviewedReadings(pages, readJson(args[1], maxCaptureBytes));
+ const json = JSON.stringify(result, null, mode === '--catalog' ? 0 : 2) + '\n';
+ if (mode === '--catalog' && Buffer.byteLength(json) > NEWSROOM_MAX_BYTES) throw Error('Catalog exceeds the reader byte limit');
+ process.stdout.write(json);
 }

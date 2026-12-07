@@ -14,6 +14,7 @@ import {knowledgeDistributionFixture,verifyKnowledgeDistribution} from './qa-kno
 import {audienceChoiceFixture,verifyAudienceChoice} from './qa-audience-choice.mjs';
 import {editorialTranslationFixture,verifyEditorialTranslation} from './qa-editorial-translation.mjs';
 import {verifyReviewedEventBrief} from './qa-reviewed-event-brief.mjs';
+import {readVisibleNews} from './qa-reading-language.mjs';
 import {verifyCardMotion} from './qa-card-motion.mjs';
 import {countryHintFixture,verifyCountryContext} from './qa-country-context.mjs';
 import {localCancellationFixture,verifyLocalRequestCancellation} from './qa-local-request-cancellation.mjs';
@@ -366,6 +367,34 @@ async function newsFixture(){
  const observedNf=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'today',sourceScope:'all',selection:'nf'});
  assert.equal(observedNf.total,1,'unchanged observed raw topics allow only one finite NF story');
  assert.equal(observedNf.items.length,1);assert.equal(observedNf.nextCursor,null);activeNf=observedNf;activeBrowse=selected;activeStoryCount=selected.items.length;
+ const {newsroomRevisionPayload,parseNewsroomReadings}=await import('../source/.build/src/iceo/newsroom-readings.js');
+ const {reviewedEvidenceDigest}=await import('../source/.build/src/iceo/reviewed-event-briefs.js');
+ let newsroomRows=[],releaseNewsroom;
+ const newsroom={
+  async activate(){
+   const targets=[selected.items.find(item=>item.card.id===english.id),grouped];
+   assert.equal(grouped.story.basis,'matching-headlines','similar headlines alone cannot authorize a shared editorial reading');
+   newsroomRows=await Promise.all(targets.map(async(item,index)=>{
+    const sources=[item,...(item.story?.related??[])];
+    const row={key:item.story?.key??item.key,url:item.card.sourceUrl,evidenceSha256:await reviewedEvidenceDigest(sources),
+     title:index?'Trei surse descriu acelasi eveniment in scenariul de test':'Cititorul primeste versiunea in romana a articolului de test',
+     summary:'Acest rezumat controlat verifica textul afisat pe card si pastreaza accesul la publicatiile originale.',
+     evidence:sources.map(source=>({url:source.card.sourceUrl,note:'Controlled loopback fixture.'}))};
+    return {...row,revision:'ro-'+createHash('sha256').update(newsroomRevisionPayload(row)).digest('hex').slice(0,24)};
+   }));
+   this.pending=new Promise(resolve=>{releaseNewsroom=resolve;});
+   return targets.map((item,index)=>({...newsroomRows[index],cardKey:item.key,applicable:!item.story,
+    sources:[...new Set([item,...(item.story?.related??[])].map(source=>source.card.sourceUrl))].sort()}));
+  },
+  release(){releaseNewsroom?.();this.pending=null;},
+  reset(){this.release();newsroomRows=[];},
+  async response(url){
+   const locale=url.searchParams.get('lang');
+   if(locale==='ro')await this.pending;
+   const value=parseNewsroomReadings({version:1,locale,rows:locale==='ro'?newsroomRows:[]},locale);
+   return url.searchParams.size===2&&value?{status:200,value}:{status:400,value:{error:'NEWSROOM_INVALID'}};
+  },
+ };
  const observedBrowse={
   async activate(category='all'){
    updates.reset();
@@ -551,7 +580,7 @@ async function newsFixture(){
  };
  return {city,estimatedCity:true,groupKey:grouped.story.key,urls:reports.map(card=>card.sourceUrl),titles:reports.map(card=>card.title),get storyCount(){return activeStoryCount;},articleTotal:selected.articleTotal,
   get sourceOnly(){return layoutActive?[]:sourceOnly;},get finiteIdentities(){return activeNf?nfIdentities(activeNf):[];},get browseIdentities(){return activeBrowse?nfIdentities(activeBrowse):[];},layout,observedBrowse,observedNfStoryCount:observedNf.total,observedBrowseStoryCount:selected.total,
-  localIds,updates,owned,continuation,countryHint,loading:loadingTransport,get localExpected(){return localExpected();},get localRequests(){return localRequests;},
+  localIds,updates,owned,continuation,countryHint,newsroom,loading:loadingTransport,get localExpected(){return localExpected();},get localRequests(){return localRequests;},
   async activateLocalHeadline(){
    const {parseLocalNews}=await import('../source/.build/src/local/news-service.js');
    const checked=Date.now(),stamp=new Date(checked).toISOString();
@@ -586,6 +615,7 @@ async function newsFixture(){
     &&card.photoRevision===reference.revision&&card.photoRevision!==card.context?.documentHash?localPhotoPixels:null;
   },
   async response(url){
+   if(url.pathname==='/api/news-page'&&url.searchParams.get('view')==='readings')return newsroom.response(url);
    const countryAttempt=url.pathname==='/api/news-page'?countryHint.attempt(url):null;
    if(['/api/iceo','/api/news-page'].includes(url.pathname)&&await loadingTransport.gate(url)==='error'){
     const value={error:'DLKT_CONTROLLED_LOADING_FAILURE'};
@@ -639,6 +669,52 @@ async function selectControlledEdition(call,fixture,category='all',language='ro'
   if(current.period===period&&current.category===category&&current.scope==='all'&&current.busy==='false'&&current.count===fixture.storyCount&&current.city===expectedCity&&JSON.stringify(current.localIds)===JSON.stringify(fixture.localIds))return;
   if(attempt===79)throw Error('DLKT_UI_NEWS_FIXTURE_TIMEOUT_'+JSON.stringify(current));await pause(100);
  }
+}
+
+async function verifyNewsroomEdition(call,origin,fixture){
+ const expected=await fixture.newsroom.activate();
+ const read=()=>evaluate(call,'('+readVisibleNews.toString()+')()');
+ async function waitFor(locale,reader){
+  const deadline=Date.now()+12_000;
+  do{
+   const snapshot=await read();
+   if(snapshot.locale===locale&&snapshot.newsroom===reader&&snapshot.busy==='false'
+    &&expected.every(row=>snapshot.cards.some(card=>card.key===row.cardKey)))return snapshot;
+   await pause(50);
+  }while(Date.now()<deadline);
+  throw Error('DLKT_QA_NEWSROOM_'+locale+'_'+reader+'_TIMEOUT');
+ }
+ const switchLanguage=locale=>evaluate(call,'(()=>{const picker=document.querySelector("#reader-language");picker.value='
+  +JSON.stringify(locale)+';picker.dispatchEvent(new Event("change",{bubbles:true}));return picker.value;})()');
+ try{
+  await call('Page.navigate',{url:origin+'/?lang=ro'});
+  const initial=await waitFor('ro','pending');
+  const identities=initial.cards.map(card=>[card.key,card.sources]);
+  assert.ok(initial.cards.every(card=>!expected.some(row=>row.revision===card.reviewed)));
+  const key=expected.find(row=>row.applicable).cardKey;
+  const sourceSelector='article[data-news-stream-key="'+key+'"] > details.evidence > summary';
+  const open=await evaluate(call,'(()=>{const summary=document.querySelector('+JSON.stringify(sourceSelector)+');summary.focus();summary.click();return summary.parentNode.open&&document.activeElement===summary;})()');
+  assert.ok(open,'the reader opens the original before the editorial response arrives');
+  fixture.newsroom.release();
+  for(const [index,locale] of ['ro','fr','ro'].entries()){
+   if(index>0)await switchLanguage(locale);
+   const state=await waitFor(locale,'ready');
+   if(index===0){
+    const kept=await evaluate(call,'(()=>{const summary=document.querySelector('+JSON.stringify(sourceSelector)+');return summary.parentNode.open&&document.activeElement===summary;})()');
+    assert.ok(kept,'a late reviewed reading preserves the open source and keyboard focus');
+   }
+   assert.deepEqual(state.cards.map(card=>[card.key,card.sources]),identities);
+   for(const row of expected){
+    const card=state.cards.find(card=>card.key===row.cardKey);
+    if(locale==='fr'||!row.applicable){assert.notEqual(card.reviewed,row.revision);continue;}
+    assert.deepEqual([card.title.text,card.titleLang,card.summary?.text,card.summary?.lang,card.reviewed],
+     [row.title,locale,row.summary,locale,row.revision]);
+    assert.ok(card.credit.includes('DLKT'));assert.deepEqual(card.sources,row.sources);
+   }
+  }
+  return {locales:['ro','fr','ro'],drawnReviewedCards:expected.filter(row=>row.applicable).length,
+   matchingHeadlinesExcluded:true,lateRepaint:true,sourceDisclosurePreserved:true,sameOrderAndOriginals:true};
+ }finally{fixture.newsroom.reset();}
 }
 /** Run inside Chrome: actual layout and computed styles, without replacing production DOM. */
 function readerPresentationProbe(){
@@ -3228,6 +3304,10 @@ async function run(){
   ws=await connectChrome(port);
   const cdp=rpcClient(ws);
   await cdp('Page.enable');await cdp('Runtime.enable');
+  const newsroomSession=await openIsolatedChrome(port);
+  let newsroomEdition;
+  try{newsroomEdition=await verifyNewsroomEdition(newsroomSession.call,'http://'+HOST+':'+binding.port,fixture);}
+  finally{await newsroomSession.close();}
   const localizedLoading=await verifyLocalizedDiscoveryLoading({
    openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,outputDir,
   });
@@ -3336,7 +3416,7 @@ async function run(){
   const localRequestCancellation=await verifyLocalRequestCancellation({transport:localCancellation,openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,evaluate,loaded,focusSelector,keyboard,pause});
   const locationBoundaryResult=await verifyLocationBoundary({transport:locationBoundary,openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,evaluate,loaded,focusSelector,keyboard,pause});
   const result={version:'dlkt-info-offline-browser-smoke-3',status:'OFFLINE_BROWSER_PASS',
-   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',articleLayout:{selectedStories:7,selectedOriginals:9},legacyFiniteNf:{layoutStories:7,layoutOriginals:9,observedCorpusStories:fixture.observedNfStoryCount},viewports:observations,knowledgeDistribution,audienceChoice,editorialTranslation,localNewsHeadline,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,countryContext,localRequestCancellation,locationBoundary:locationBoundaryResult,localizedLoading,defaultContinuation,cardMotion,reviewedEventBrief,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
+   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',articleLayout:{selectedStories:7,selectedOriginals:9},legacyFiniteNf:{layoutStories:7,layoutOriginals:9,observedCorpusStories:fixture.observedNfStoryCount},viewports:observations,knowledgeDistribution,audienceChoice,editorialTranslation,localNewsHeadline,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,countryContext,localRequestCancellation,locationBoundary:locationBoundaryResult,localizedLoading,defaultContinuation,cardMotion,reviewedEventBrief,newsroomEdition,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
    limitations:['News pages use the actual service over controlled corpus fixtures. The additional private phase uses synthetic account identities; no external publisher request, hosted authentication, payment or production runtime availability is tested.',
     'The three grouped publisher headlines and four reviewed-source originals reproduce observed metadata and remain unchanged in an explicit browse scenario. Main article layout adds six explicitly synthetic stories with valid source/topic bindings; the separate legacy NF service contract remains checked; source-check and publication dates are controlled fixtures.',
     'Local weather and CMTEB records are synthetic controlled fixtures validated by the actual city/source contracts, not live operator or forecast checks.',

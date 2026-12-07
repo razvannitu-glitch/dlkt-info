@@ -8,15 +8,15 @@ import {pressReviewCitation} from './source-links.js';
 import {reviewedEventBrief} from './reviewed-event-briefs.js';
 
 /** A later check can renew the same evidence. A different original or a correction cannot inherit its brief. */
-export function reviewedBriefForCurrentSources(item:NewsPageItem|undefined,edition:NewsPage|null,current:NewsReadingSourceContext|null,locale:Locale,now:number) {
+export function reviewedBriefForCurrentSources(item:NewsPageItem|undefined,edition:NewsPage|null,current:NewsReadingSourceContext|null,locale:Locale,now:number,reading=reviewedEventBrief) {
  if(!item||!edition||!current||current.edition.language!==locale||!(Date.parse(current.edition.expiresAt)>now))return null;
  if(item.story){
   if(current.item.story?.key!==item.story.key)return null;
  }else if(current.item.story||current.item.key!==item.key||current.item.kind!==item.kind||current.item.card.sourceUrl!==item.card.sourceUrl)return null;
- const brief=reviewedEventBrief(current.item,locale,now);
+ const brief=reading(current.item,locale,now);
  if(!brief||current.item===item)return brief;
  // The original receipt establishes what the reader saw. Freshness comes from the new receipt.
- const original=reviewedEventBrief(item,locale,Date.parse(edition.generatedAt));
+ const original=reading(item,locale,Date.parse(edition.generatedAt));
  return original?.revision===brief.revision?brief:null;
 }
 
