@@ -96,6 +96,12 @@ function harness(home = false, readerLocale = 'en', languageReady = Promise.reso
   const connections = {states: [], clears: 0, clear() {this.clears += 1;}, setAccount(state) {this.states.push(state);}};
   const requests = [], identityRequests = [];
   let identityOwner = revision;
+  const reminderPanel = {
+    owner: null, timezone: null,
+    clear() { this.owner = null; this.timezone = null; },
+    show(owner, timezone) { this.owner = owner; this.timezone = timezone; },
+    refreshLanguage() {},
+  };
   const readers = {clears: 0, loads: [], clear() {this.clears++;}, async load(value, ownerId) {this.loads.push({value, ownerId});}};
   const fetch = (path, init) => {
     if (!home && path === '/api/account-session' && init.method === 'GET') {
@@ -108,6 +114,7 @@ function harness(home = false, readerLocale = 'en', languageReady = Promise.reso
   };
   const fieldsSource = home ? '' : read('.build/src/personal/profile-fields.js').replace(/^import [^\n]+\n/gmu, '').replace(/^export /gmu, '');
   const source = fieldsSource + '\n' + read(home ? '.build/src/wallet/home-browser.js' : '.build/src/wallet/browser.js')
+    .replace("import('../personal/reminders-browser.js')", "Promise.resolve({createReminderPanel})")
     .replace(/^import [^\n]+\n/gmu, '');
   runInNewContext(source, {document, window, navigator: {language: 'en'}, BroadcastChannel: Channel,
     fetch, AbortController, parseWalletProfile, parseWalletSnapshot, walletSnapshot, parsePersonalSession, LOCAL_NEEDS, DAILY_TOPICS, TOPIC_LABELS, TOPIC_DESCRIPTIONS,
@@ -115,17 +122,18 @@ function harness(home = false, readerLocale = 'en', languageReady = Promise.reso
     walletCopy: (node, value) => { node.textContent = value; },
     walletNode: (tag, value, className = '') => { const node = document.createElement(tag); node.textContent = value; node.className = className; return node; },
     applyWalletPresentation: () => {}, presentWalletProfileLabels: () => {},
+    createReminderPanel: () => reminderPanel,
     createPersonalReader: () => readers,
     loadPersonalInbox, personalInboxProviderName, personalInboxStatus, PersonalInboxError,
     createConnectionsWallet: onExpired => {connections.onExpired = onExpired; return connections;}, Intl, Date, JSON, Error}, {filename: home ? 'wallet-home-browser.js' : 'wallet-browser.js'});
   return {
-    document, window, requests, broadcasts, connections, readers, identityRequests, setOwner: value => { identityOwner = value; }, get: id => elements.get(id),
+    document, window, requests, broadcasts, connections, readers, reminderPanel, identityRequests, setOwner: value => { identityOwner = value; }, get: id => elements.get(id),
     sessionChanged(data) {channels.filter(channel => channel.name === 'dlkt-info-account-session-v1').forEach(channel => channel.dispatch('message', {data}));},
-    async answer(index, value, status = 200) {
+    async answer(index, value, status = 200, headers = {}) {
       await tick();
       const request = requests[index];
       assert.ok(request, `Expected request ${index}`);
-      request.resolve({ok: status >= 200 && status < 300, status, json: async () => value});
+      request.resolve({ok: status >= 200 && status < 300, status, headers: new Headers(headers), json: async () => value});
       await tick();
     },
   };
@@ -202,6 +210,27 @@ test('Profile details appear only after a validated signed-in response and are n
   assert.equal(ui.get('wallet-delete').hidden, false);
   assert.equal(ui.connections.states.at(-1), 'signed-in');
   assert.equal(ui.requests.length, 1);
+});
+
+test('Wallet mounts reminders for the verified owner and hides them on focus loss and sign out', async () => {
+  const ui = harness();
+  assert.equal(ui.get('wallet-reminders').hidden, true);
+  await ui.answer(0, walletSnapshot('signed-in', state()), 200, {'X-DLKT-Reminder-Preview':'1'});
+  assert.equal(ui.reminderPanel.owner, revision);
+  assert.equal(ui.reminderPanel.timezone, profile.timezone);
+  ui.window.dispatch('blur');
+  assert.equal(ui.reminderPanel.owner, null);
+  ui.setOwner(null);
+  ui.window.dispatch('focus');
+  await tick();
+  assert.equal(ui.reminderPanel.owner, null);
+});
+
+test('an authenticated Wallet without pilot access keeps the existing profile available', async () => {
+  const ui = harness();
+  await ui.answer(0, walletSnapshot('signed-in', state()));
+  assert.equal(ui.get('wallet-profile-panel').hidden, false);
+  assert.equal(ui.reminderPanel.owner, null);
 });
 
 test('Profile save uses the exact loaded revision and reports success only for an exact confirmed value', async () => {

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
 import {handleWallet} from '../.build/api/wallet.js';
+import {EMPTY_REMINDER_BOOK} from '../.build/src/personal/reminders.js';
+import {REMINDER_WALLET_VERSION, REMINDER_WALLET_MAX_BYTES} from '../.build/src/wallet/reminder-store.js';
 import {WALLET_PROFILE_VERSION, WALLET_PROFILE_MAX_BYTES, parseWalletSnapshot} from '../.build/src/wallet/contracts.js';
 
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -51,6 +53,161 @@ function authenticated(storage) {
     return storage(url, init);
   };
 }
+
+const pilotEnv = {...env, DLKT_INFO_REMINDERS_PREVIEW: 'all'};
+
+function reminderRequest(method, body, headers = {}) {
+  return request(method, body, {'x-dlkt-info-request': REMINDER_WALLET_VERSION, 'x-dlkt-info-owner': USER, ...headers});
+}
+
+test('private reminder book creates, rereads, edits and deletes its exact revision independently of the profile', async () => {
+  let stored = null;
+  const dependencies = {environment: pilotEnv, provisioning, fetch: authenticated(async (url, init) => {
+    const query = new URL(url);
+    assert.equal(query.pathname, '/rest/v1/dlkt_info_user_memory');
+    assert.equal(query.searchParams.get('owner_id'), 'eq.' + USER);
+    assert.equal(query.searchParams.get('memory_key'), 'eq.' + REMINDER_WALLET_VERSION);
+    assert.equal(query.searchParams.get('memory_type'), 'eq.preference');
+    assert.equal(init.headers.apikey, env.DLKT_INFO_SUPABASE_PUBLISHABLE_KEY);
+    assert.equal(init.headers.Authorization, 'Bearer ' + TOKEN);
+    if (init.method === 'POST') {
+      if (stored) return new Response('{}', {status: 409});
+      stored = JSON.parse(init.body);
+      assert.equal(stored.memory_key, REMINDER_WALLET_VERSION);
+      assert.equal(stored.owner_id, USER);
+    } else if (init.method !== 'GET') {
+      if (!stored || query.searchParams.get('state->>revision') !== 'eq.' + stored.state.revision) return response([]);
+      if (init.method === 'DELETE') {
+        const removed = stored;
+        stored = null;
+        return response([removed]);
+      }
+      assert.equal(init.method, 'PATCH');
+      stored = {...stored, state: JSON.parse(init.body).state};
+    }
+    return response(stored ? [stored] : []);
+  })};
+  const empty = {version: REMINDER_WALLET_VERSION, revision: null, value: EMPTY_REMINDER_BOOK};
+  assert.deepEqual((await run(reminderRequest('GET'), dependencies)).body, empty);
+  const edited = {...EMPTY_REMINDER_BOOK, digestAt: '11:02'};
+  const create = () => run(reminderRequest('PUT', {expectedRevision: null, value: edited}), dependencies);
+  const created = await create();
+  assert.equal(created.statusCode, 200);
+  assert.deepEqual(created.body.value, edited);
+  assert.equal((await create()).statusCode, 409);
+  assert.deepEqual((await run(reminderRequest('GET'), dependencies)).body, created.body);
+  const revision = created.body.revision;
+  const save = expectedRevision => run(reminderRequest('PUT', {expectedRevision, value: EMPTY_REMINDER_BOOK}), dependencies);
+  const updated = await save(revision);
+  assert.equal(updated.statusCode, 200);
+  assert.deepEqual(updated.body.value, EMPTY_REMINDER_BOOK);
+  assert.notEqual(updated.body.revision, revision);
+  assert.equal((await save(revision)).statusCode, 409);
+  const remove = expectedRevision => run(reminderRequest('DELETE', {expectedRevision}), dependencies);
+  assert.equal((await remove(revision)).statusCode, 409);
+  assert.deepEqual((await remove(updated.body.revision)).body, empty);
+  assert.deepEqual((await run(reminderRequest('GET'), dependencies)).body, empty);
+});
+
+test('reminder reads and writes require the verified owner, same origin, enabled account and a bounded body', async () => {
+  let storageCalls = 0;
+  const dependencies = {environment: pilotEnv, provisioning, fetch: authenticated(async () => {
+    storageCalls++;
+    throw Error('unexpected storage access');
+  })};
+  for (const method of ['GET', 'PUT', 'DELETE']) {
+    const body = method === 'GET' ? undefined : {expectedRevision: REV, value: EMPTY_REMINDER_BOOK};
+    const anon = await run(reminderRequest(method, body, {cookie: ''}), dependencies);
+    assert.equal(anon.statusCode, 401);
+    assert.equal((await run(reminderRequest(method, body, {'x-dlkt-info-owner': undefined}), dependencies)).statusCode, 400);
+    assert.equal((await run(reminderRequest(method, body, {'x-dlkt-info-owner': OTHER}), dependencies)).statusCode, 409);
+    assert.equal((await run(reminderRequest(method, body, {origin: 'https://other.example'}), dependencies)).statusCode, 403);
+    assert.equal((await run(reminderRequest(method, body), {...dependencies, environment: {}})).statusCode, 503);
+  }
+  assert.equal((await run(reminderRequest('PUT', {expectedRevision: '*', value: EMPTY_REMINDER_BOOK}), dependencies)).statusCode, 400);
+  assert.equal((await run(reminderRequest('PUT', {expectedRevision: null, value: {...EMPTY_REMINDER_BOOK, extra: true}}), dependencies)).statusCode, 400);
+  assert.equal((await run(reminderRequest('PUT', {expectedRevision: null, value: {}, owner_id: OTHER}), dependencies)).statusCode, 400);
+  assert.equal((await run(reminderRequest('PUT', {expectedRevision: null, value: 'a'.repeat(REMINDER_WALLET_MAX_BYTES)}), dependencies)).statusCode, 413);
+  assert.equal(storageCalls, 0);
+});
+
+test('reminder readback rejects different owners, profile rows, invalid books and unconfirmed writes', async () => {
+  const dependencies = provide => ({environment: pilotEnv, provisioning, fetch: authenticated(provide)});
+  const valid = {owner_id: USER, memory_key: REMINDER_WALLET_VERSION, memory_type: 'preference',
+    state: {...state, version: REMINDER_WALLET_VERSION, value: EMPTY_REMINDER_BOOK}};
+  for (const invalid of [{...valid, owner_id: OTHER}, row(state), {...valid, state: {...valid.state, value: {}}}]) {
+    const res = await run(reminderRequest('GET'), dependencies(async () => response([invalid])));
+    assert.equal(res.statusCode, 502);
+    assert.deepEqual(res.body, {error: 'WALLET_UPSTREAM_UNAVAILABLE'});
+  }
+  const changed = await run(reminderRequest('PUT', {expectedRevision: REV, value: EMPTY_REMINDER_BOOK}), dependencies(async () => response([valid])));
+  assert.equal(changed.statusCode, 502);
+  assert.deepEqual(changed.body, {error: 'WALLET_UPSTREAM_UNAVAILABLE'});
+});
+
+test('preview access is fail-closed and is advertised only on successful normal Wallet responses', async () => {
+  const header = 'X-DLKT-Reminder-Preview';
+  const ownerHeader = {'x-dlkt-info-owner': USER};
+  const scenarios = [
+    [{}, false],
+    [{DLKT_INFO_REMINDERS_PREVIEW: '1'}, false],
+    [{DLKT_INFO_REMINDERS_PREVIEW_OWNER_IDS: OTHER}, false],
+    [{DLKT_INFO_REMINDERS_PREVIEW_OWNER_IDS: USER + ',invalid'}, false],
+    [{DLKT_INFO_REMINDERS_PREVIEW_OWNER_IDS: USER + ','}, false],
+    [{DLKT_INFO_REMINDERS_PREVIEW_OWNER_IDS: USER + ', ' + OTHER}, false],
+    [{DLKT_INFO_REMINDERS_PREVIEW_OWNER_IDS: Array(51).fill(USER).join(',')}, false],
+    [{DLKT_INFO_REMINDERS_PREVIEW_OWNER_IDS: USER + ',' + 'x'.repeat(4096)}, false],
+    [{DLKT_INFO_REMINDERS_PREVIEW_OWNER_IDS: OTHER + ',' + USER}, true],
+    [{DLKT_INFO_REMINDERS_PREVIEW: 'all'}, true],
+  ];
+  for (const [flags, allowed] of scenarios) {
+    let storageCalls = 0;
+    const deps = {environment: {...env, ...flags}, provisioning, fetch: authenticated(async (_url, init) => {
+      storageCalls++;
+      if (init.method === 'PATCH') return response([row(JSON.parse(init.body).state)]);
+      if (init.method === 'DELETE') return response([row(state)]);
+      return response([]);
+    })};
+    for (const [method, body] of [['GET', undefined], ['PUT', {expectedRevision: REV, value: profile}], ['DELETE', {expectedRevision: REV}]]) {
+      const res = await run(request(method, body, ownerHeader), deps);
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.headers[header], allowed ? '1' : undefined);
+      assert.equal(parseWalletSnapshot(res.body).account, 'signed-in');
+    }
+    assert.equal(storageCalls, 3);
+    if (allowed) {
+      const res = await run(reminderRequest('GET'), deps);
+      assert.equal(res.statusCode, 200); assert.equal(res.headers[header], undefined);
+      assert.equal(storageCalls, 4);
+    } else {
+      for (const method of ['GET', 'PUT', 'DELETE']) {
+        const req = reminderRequest(method, {}, {'x-dlkt-reminder-preview':'1'});
+        req[Symbol.asyncIterator] = () => {throw new Error('ineligible reader body must remain unread');};
+        const res = await run(req, deps);
+        assert.equal(res.statusCode, 403); assert.deepEqual(res.body, {error:'WALLET_FORBIDDEN'});
+        assert.equal(res.headers[header], undefined);
+      }
+      assert.equal(storageCalls, 3);
+    }
+  }
+});
+
+test('preview availability stays private across missing sessions, changed owners, origin rejection and failed storage', async () => {
+  const header = 'X-DLKT-Reminder-Preview';
+  const deny = async () => {throw Error('unexpected storage access');};
+  const deps = {environment: pilotEnv, provisioning, fetch: authenticated(deny)};
+  for (const [headers, status] of [[{cookie:''}, 200], [{'x-dlkt-info-owner':OTHER}, 409],
+    [{'x-dlkt-info-owner':'invalid'}, 400], [{origin:'https://other.example'}, 403]]) {
+    const res = await run(request('GET', undefined, headers), deps);
+    assert.equal(res.statusCode, status); assert.equal(res.headers[header], undefined);
+  }
+  const anon = await run(reminderRequest('GET', undefined, {cookie:''}), deps);
+  assert.equal(anon.statusCode, 401); assert.equal(anon.headers[header], undefined);
+  const failed = await run(request('GET', undefined, {'x-dlkt-info-owner':USER}), {
+    ...deps, fetch: authenticated(async () => new Response(null, {status:401})),
+  });
+  assert.equal(failed.statusCode,401); assert.equal(failed.headers[header],undefined);
+});
 
 test('unconfigured wallet GET is an honest unavailable snapshot without I/O or PII', async () => {
   let calls = 0;
