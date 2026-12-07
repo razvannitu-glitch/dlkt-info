@@ -1,0 +1,438 @@
+[
+  {
+    "key": "article:1577fe0fc5c3689ac9bef8b7",
+    "url": "https://www.theguardian.com/football/2026/dec/07/harry-kane-favourite-to-win-bbc-sports-personality-of-the-year-as-shortlist-revealed",
+    "evidenceSha256": "186c0c05cb9ce63aab620b21dc9be39e211e71ce81330d561807fe5b2f2e5537",
+    "revision": "fr-3c0e0d845cd9ec102819f5f6",
+    "title": "Harry Kane parmi les six finalistes du prix sportif de la BBC",
+    "summary": "Le public désignera le lauréat le 13 décembre. Parmi les adversaires du capitaine anglais figurent les athlètes Amy Hunt et Josh Kerr ainsi que le golfeur Rory McIlroy.",
+    "evidence": [
+      {
+        "url": "https://www.theguardian.com/football/2026/dec/07/harry-kane-favourite-to-win-bbc-sports-personality-of-the-year-as-shortlist-revealed",
+        "note": "The Guardian names the footballer and five other finalists, and identifies the ceremony date."
+      },
+      {
+        "url": "https://www.bbc.com/sport/articles/cqn70kp7d331o",
+        "note": "BBC Sport names the six finalists and gives the date and public-vote procedure."
+      }
+    ]
+  },
+  {
+    "key": "article:19a84d6d16b31925250978a6",
+    "url": "https://www.thehindu.com/business/Economy/india-canada-set-to-finalise-ambitious-trade-deal-during-modi-carney-talks-this-week/article71786419.ece",
+    "evidenceSha256": "81f0e02af19eb2326d93d72c54a6709bf362173ca4014caf105ac84849b048c4",
+    "revision": "fr-3511a8ecc3c5da8d476634f0",
+    "title": "L’Inde et le Canada veulent conclure leurs négociations commerciales",
+    "summary": "Narendra Modi est attendu à Ottawa les 11 et 12 décembre. Mark Carney et lui doivent y discuter de l’accord de partenariat économique, mais aussi de coopération dans l’énergie et l’intelligence artificielle.",
+    "evidence": [
+      {
+        "url": "https://www.thehindu.com/business/Economy/india-canada-set-to-finalise-ambitious-trade-deal-during-modi-carney-talks-this-week/article71786419.ece",
+        "note": "The Hindu reports planned talks and an anticipated completion. No text has yet been signed in this account."
+      },
+      {
+        "url": "https://www.pm.gc.ca/en/news/news-releases/2026/12/04/prime-minister-carney-welcome-prime-minister-india-narendra-modi",
+        "note": "Official itinerary confirms Ottawa, December 11–12, and planned discussions on the CEPA, energy and AI."
+      }
+    ]
+  },
+  {
+    "key": "article:267065ed2b71cdc0a6d320f1",
+    "url": "https://stirileprotv.ro/stiri/actualitate/bancomat-spart-in-incinta-unei-scoli-din-constanta-politistii-fac-cercetari-pentru-identificarea-autorilor.html",
+    "evidenceSha256": "b005c92cce2692cfe179fc45b3ad369c0e2b43bc9cc29b7a3d2974b162b632e9",
+    "revision": "fr-987cc2c57769002b0f23521c",
+    "title": "À Corbu, une enquête après une effraction sur le distributeur de billets d’une école",
+    "summary": "La police du département de Constanța a été alertée le 7 décembre vers 6 h 25. Ses enquêteurs se sont rendus sur place pour identifier les responsables.",
+    "evidence": [
+      {
+        "url": "https://stirileprotv.ro/stiri/actualitate/bancomat-spart-in-incinta-unei-scoli-din-constanta-politistii-fac-cercetari-pentru-identificarea-autorilor.html",
+        "note": "ProTV cites IPJ Constanta via News.ro; no amount or suspect stated. Corbu is in the county, not the city of Constanta."
+      },
+      {
+        "url": "https://www.ziuaconstanta.ro/stiri/eveniment/stiri-constanta-bancomatul-din-incinta-unei-scoli-din-localitatea-corbu-a-fost-spart-politistii-au-intervenit-963101.html",
+        "note": "Ziua de Constanta relays the local police statement, which locates the school in Corbu and says the alert was received around 06:25 on 7 December."
+      }
+    ]
+  },
+  {
+    "key": "article:31db2ae458d1400e84d15db9",
+    "url": "https://hotnews.ro/tigrul-alb-barbatul-care-a-ingrozit-germania-prin-faptele-sale-din-mediul-online-a-fost-condamnat-la-aproape-10-ani-de-inchisoare-2424442",
+    "evidenceSha256": "61fc09d8f7ca7ab33a196a3f2e808d75bc6876261d3ae4caeaf6252d13b05d42",
+    "revision": "fr-9e37c668f44209935270fdfc",
+    "title": "À Hambourg, neuf ans et demi de prison dans une affaire de violences en ligne contre des mineurs",
+    "summary": "Le tribunal de Hambourg a condamné le 7 décembre un homme de 22 ans qui utilisait le pseudonyme « White Tiger ». La peine a été prononcée selon le droit pénal des mineurs.",
+    "evidence": [
+      {
+        "url": "https://hotnews.ro/tigrul-alb-barbatul-care-a-ingrozit-germania-prin-faptele-sale-din-mediul-online-a-fost-condamnat-la-aproape-10-ani-de-inchisoare-2424442",
+        "note": "HotNews reports the December 7 Hamburg sentence and online pseudonym, citing Reuters and Bild."
+      },
+      {
+        "url": "https://www.tagesschau.de/inland/regional/hamburg/white-tiger-prozess-offenbar-lange-haft-fuer-22-jaehrigen%2Cwhite-tiger-128.html",
+        "note": "NDR/Tagesschau reports a nine-and-a-half-year juvenile sentence by the Hamburg regional court. The defendant was 22 at sentencing."
+      }
+    ]
+  },
+  {
+    "key": "article:342c4e686706c958ca834406",
+    "url": "https://www.theguardian.com/world/2026/dec/07/parents-fear-children-future-french-school-protests",
+    "evidenceSha256": "7d8d9bce06dcf240873b83986b9474b5cc6582f6ce44273fcfc3de4c799deb4c",
+    "revision": "fr-69c29168d20402642d0e4a05",
+    "title": "Lycées bloqués à Paris : les familles demandent comment rattraper les cours",
+    "summary": "Des lycéens réclament des classes moins chargées et davantage de moyens. À Paris, la fédération de parents FCPE et la Ligue des droits de l’homme demandent des engagements écrits sur les heures perdues et les évaluations.",
+    "evidence": [
+      {
+        "url": "https://www.theguardian.com/world/2026/dec/07/parents-fear-children-future-french-school-protests",
+        "note": "The Guardian interviewed families and pupils, and reports demands for smaller classes and more funding."
+      },
+      {
+        "url": "https://site.ldh-france.org/paris/2026/12/02/eleves-blesses-devant-les-lycees-parisiens-la-fcpe-paris-et-la-ldh-paris-demandent-larret-de-lescalade-repressive/",
+        "note": "Joint statement by FCPE Paris and LDH Paris explicitly asks for written commitments on making up lessons and assessments."
+      }
+    ]
+  },
+  {
+    "key": "article:3bef9c1ec7c9414b2ee9e69b",
+    "url": "https://hotnews.ro/vremea-pana-miercuri-in-bucuresti-la-ce-sa-va-asteptati-in-orele-urmatoare-2424270",
+    "evidenceSha256": "31eaa58f921e668608e13f257b2c408f44f4ab90b1f0a7dd32d31847c589e3ba",
+    "revision": "fr-a72dab9f7158ec448285fe95",
+    "title": "Bucarest devrait repasser sous zéro dans la nuit de mardi à mercredi",
+    "summary": "Le bulletin de l’ANM couvre la période du 8 décembre à midi au 9 décembre à 10 h. Il prévoit environ 2 °C au plus chaud, puis une minimale comprise entre −3 et −1 °C.",
+    "evidence": [
+      {
+        "url": "https://hotnews.ro/vremea-pana-miercuri-in-bucuresti-la-ce-sa-va-asteptati-in-orele-urmatoare-2424270",
+        "note": "HotNews identifies the geographic area and reproduces the ANM temperatures and December forecast period."
+      },
+      {
+        "url": "https://www.meteoromania.ro/wp-content/uploads/prognoza/produse/prognoza-bucuresti.pdf",
+        "note": "ANM special bulletin for Bucharest, 8 December 12:00 to 9 December 10:00, max about 2 C and min -3 to -1 C. Rolling URL, checked 7 December 2026."
+      }
+    ]
+  },
+  {
+    "key": "article:7bfca8ce9d469afea6688b8e",
+    "url": "https://www.dw.com/pt-br/cientistas-do-brasil-revelam-maior-floresta-marinha-tropical-do-mundo/a-80122264",
+    "evidenceSha256": "41bb346fc6c9322025cb55fa13ef42efa4036239387cf6a8c930109610f429b1",
+    "revision": "fr-97957111f91ee371d1c1a44d",
+    "title": "Au large du Brésil, une forêt d’algues s’étend sur au moins 14 500 km²",
+    "summary": "Sur le banc des Abrolhos, des chercheurs brésiliens ont cartographié le fond marin au sonar et étudié 81 sites. Ils y ont notamment observé des algues brunes poussant sur des concrétions formées par des algues rouges.",
+    "evidence": [
+      {
+        "url": "https://www.dw.com/pt-br/cientistas-do-brasil-revelam-maior-floresta-marinha-tropical-do-mundo/a-80122264",
+        "note": "DW quotes research lead Rodrigo Moura on the Abrolhos study. It gives the minimum mapped area, sonar work, 81 sites and rhodolith substrate."
+      }
+    ]
+  },
+  {
+    "key": "article:87d19d17c818a59cffb713e0",
+    "url": "https://www.theguardian.com/environment/2026/dec/07/could-wild-beavers-be-reintroduced-to-a-post-industrial-landscape-in-wigan",
+    "evidenceSha256": "35b2fa8298e14d3304bcfff8d56ecb867edf3f43426bb0954b71663d23350c36",
+    "revision": "fr-3f90c3a13b7d63ca9961c3b9",
+    "title": "À Wigan, le retour des castors est à l’étude sur un ancien site minier",
+    "summary": "La municipalité et des associations étudient le secteur de Bickershaw. Elles veulent savoir si les barrages des castors pourraient ralentir les crues et recréer des zones humides.",
+    "evidence": [
+      {
+        "url": "https://www.theguardian.com/environment/2026/dec/07/could-wild-beavers-be-reintroduced-to-a-post-industrial-landscape-in-wigan",
+        "note": "The Guardian locates the proposal on the former Bickershaw colliery site in Wigan and discusses flood and habitat aims."
+      },
+      {
+        "url": "https://www.lancswt.org.uk/news/could-beavers-be-making-return-wigan",
+        "note": "Project partner confirms it is exploring feasibility, habitat suitability and the potential for beavers to slow floodwater."
+      }
+    ]
+  },
+  {
+    "key": "article:9615f2c7d07ac93bd4b5a67f",
+    "url": "https://www.digi24.ro/stiri/actualitate/evenimente/video-incendiu-puternic-la-o-scoala-din-buzau-flacarile-au-cuprins-acoperisul-cladirii-4068195",
+    "evidenceSha256": "ee69c052a70bb2ad8db4e3830a0651f1d4bd2f17473a84bb7df4829691a9836b",
+    "revision": "fr-5d922e42a2ab304aa8a9bc2c",
+    "title": "Un incendie atteint le toit d’une école du département de Buzău",
+    "summary": "Le feu s’est déclaré le 7 décembre avant le début des cours, dans la commune de Poșta Câlnău. Selon les secours, aucun élève ni enseignant ne se trouvait dans le bâtiment à ce moment-là.",
+    "evidence": [
+      {
+        "url": "https://www.digi24.ro/stiri/actualitate/evenimente/video-incendiu-puternic-la-o-scoala-din-buzau-flacarile-au-cuprins-acoperisul-cladirii-4068195",
+        "note": "Digi24 identifies the commune and the roof, and reports that the fire started before classes."
+      },
+      {
+        "url": "https://agerpres.ro/social/2026/12/07/buzau-acoperisul-unei-scoli-din-comuna-posta-calnau-cuprins-de-flacari-nu-au-fost-inregistrate-victi--1619751",
+        "note": "AGERPRES quotes ISU Buzau on the location and absence of students and teachers. No evacuation or final fire status is inferred."
+      }
+    ]
+  },
+  {
+    "key": "article:b011a7ab82b93928a2c530c2",
+    "url": "https://stirileprotv.ro/stiri/politic/fostul-ministru-al-energiei-despre-demisia-lui-chisalita-un-moment-greu-pentru-sistemul-energetic-din-romania.html",
+    "evidenceSha256": "37f1f540147f4caf045894da488f06113d6715a55152756431e1373253b07745",
+    "revision": "fr-7651347621310e9804ce5d4b",
+    "title": "Roumanie : Bogdan Ivan réagit au départ du ministre de l’Énergie",
+    "summary": "À Bistrița, le 6 décembre, l’ancien ministre a évoqué les hausses de prix de l’électricité et du gaz annoncées pour janvier. Il s’est dit prêt à conseiller la personne qui succédera à Dumitru Chisăliță, rapporte Agerpres.",
+    "evidence": [
+      {
+        "url": "https://stirileprotv.ro/stiri/politic/fostul-ministru-al-energiei-despre-demisia-lui-chisalita-un-moment-greu-pentru-sistemul-energetic-din-romania.html",
+        "note": "ProTV citeaza Agerpres pentru declaratiile lui Bogdan Ivan de la conferinta din Bistrita din 6 decembrie."
+      },
+      {
+        "url": "https://agerpres.ro/politic/2026/12/06/bogdan-ivan-demisia-lui-chisalita-intr-un-moment-greu-pentru-sistemul-energetic-din-romania--1619686",
+        "note": "Agerpres relateaza direct de la conferinta: preturile anuntate pentru 1 ianuarie si oferta lui Ivan de a consilia si succesorul."
+      }
+    ]
+  },
+  {
+    "key": "article:bb8f8e1df1954b89b7b315f7",
+    "url": "https://stirileprotv.ro/stiri/stiinta/un-fenomen-astronomic-spectaculos-va-avea-loc-in-ajunul-craciunului-va-fi-vizibil-si-din-romania.html",
+    "evidenceSha256": "3f64d1d02d30d4e2471d93b643d8650e04b7045e2d66f0eb928cee72949864bd",
+    "revision": "fr-561b2b3ca1d57883f7cb97ab",
+    "title": "À Bucarest, la Lune sera pleine à 3 h 28 le 24 décembre",
+    "summary": "La pleine lune tombe dans la nuit du 23 au 24 décembre. Elle coïncide à quelques heures près avec le périgée, le point de l’orbite où la Lune est au plus près de la Terre.",
+    "evidence": [
+      {
+        "url": "https://stirileprotv.ro/stiri/stiinta/un-fenomen-astronomic-spectaculos-va-avea-loc-in-ajunul-craciunului-va-fi-vizibil-si-din-romania.html",
+        "note": "ProTV records full Moon at 03:28 Romanian time and perigee at 10:30 on 24 December."
+      },
+      {
+        "url": "https://aa.usno.navy.mil/calculated/moon/phases?date=2026-12-01&format=t&nump=5&submit=Get+Data",
+        "note": "US Naval Observatory: full Moon at 01:28 UTC on 24 December 2026. Bucharest is UTC+2."
+      },
+      {
+        "url": "https://eclipse.gsfc.nasa.gov/SKYCAL/SKYCAL.html?cal=2026",
+        "note": "NASA Sky Events Calendar: December 2026 full Moon on the 24th at 01:28 UTC."
+      }
+    ]
+  },
+  {
+    "key": "article:bbcb5643d60ba4888f300fa9",
+    "url": "https://www.digi24.ro/stiri/actualitate/politica/fostul-ministru-bogdan-ivan-psd-demisia-lui-chisalita-intr-un-moment-greu-pentru-sistemul-energetic-din-romania-4067707",
+    "evidenceSha256": "58ea9b61d65f495a9f0951b236455b1c97ccc322b4962c8343b4a69389c60e58",
+    "revision": "fr-3569c2d5b4655949a4527964",
+    "title": "Roumanie : Bogdan Ivan réagit au départ du ministre de l’Énergie",
+    "summary": "À Bistrița, le 6 décembre, l’ancien ministre a évoqué les hausses de prix de l’électricité et du gaz annoncées pour janvier. Il s’est dit prêt à conseiller la personne qui succédera à Dumitru Chisăliță, rapporte Agerpres.",
+    "evidence": [
+      {
+        "url": "https://www.digi24.ro/stiri/actualitate/politica/fostul-ministru-bogdan-ivan-psd-demisia-lui-chisalita-intr-un-moment-greu-pentru-sistemul-energetic-din-romania-4067707",
+        "note": "Digi24 reda aceeasi declaratie a lui Ivan la Bistrita, in 6 decembrie. Conferinta, vorbitorul si demisia coincid cu relatarea ProTV."
+      },
+      {
+        "url": "https://agerpres.ro/politic/2026/12/06/bogdan-ivan-demisia-lui-chisalita-intr-un-moment-greu-pentru-sistemul-energetic-din-romania--1619686",
+        "note": "Agerpres a relatat de la conferinta preturile anuntate pentru ianuarie si disponibilitatea lui Ivan de a-l consilia pe viitorul ministru."
+      }
+    ]
+  },
+  {
+    "key": "article:bc92c9ebbf2c8abeceff43e8",
+    "url": "https://hotnews.ro/dacian-tudor-barbul-luptator-mma-condamnat-sua-frauda-bancara-2424285",
+    "evidenceSha256": "3aa24761f2e9cbd16031545f533361ef0beee46e0a6ebcf4bed76e821746fb4b",
+    "revision": "fr-37170cd9056ce9241a451816",
+    "title": "En Californie, Dacian Tudor Barbul condamné à 103 mois de prison",
+    "summary": "Selon le parquet fédéral, le combattant roumain de MMA avait plaidé coupable de complot en vue de commettre une fraude bancaire et d’entrée irrégulière aux États-Unis. Le juge lui a aussi ordonné de restituer 30 400 dollars.",
+    "evidence": [
+      {
+        "url": "https://hotnews.ro/dacian-tudor-barbul-luptator-mma-condamnat-sua-frauda-bancara-2424285",
+        "note": "Titlul si identitatea articolului in editia 9122; HotNews rotunjeste pedeapsa la opt ani si jumatate."
+      },
+      {
+        "url": "https://www.justice.gov/usao-cdca/pr/illegal-alien-romania-and-mma-fighter-turned-atm-skimmer-sentenced-more-8-12-years",
+        "note": "Parchet federal, 4 decembrie: 103 luni, restituire 30.400 USD, doua capete de acuzare recunoscute; sentinta judecatorului Fred W. Slaughter."
+      }
+    ]
+  },
+  {
+    "key": "article:d5558d3a276334c358277f6d",
+    "url": "https://www.theguardian.com/world/2026/dec/06/benjamin-netanyahu-israel-politics",
+    "evidenceSha256": "d029fee1de4e9bb05ec7314b138d054c1d07681f47e42a0b3543600341400ca7",
+    "revision": "fr-8b3302fde7ed9449fe9280ca",
+    "title": "En Israël, le projet de coalition d’Eisenkot pose la question de l’avenir de Nétanyahou",
+    "summary": "Le 6 décembre, Gadi Eisenkot a annoncé au président Isaac Herzog avoir formé un gouvernement qui doit encore obtenir la confiance de la Knesset. Dans son analyse, le Guardian envisage la possibilité que Benyamin Nétanyahou dirige l’opposition.",
+    "evidence": [
+      {
+        "url": "https://www.theguardian.com/world/2026/dec/06/benjamin-netanyahu-israel-politics",
+        "note": "The Guardian presents a possible future opposition role as analysis, not an announced decision."
+      },
+      {
+        "url": "https://www.president.gov.il/en/gadi-eisenkot-mk-informs-president-herzog-he-has-succeeded-in-forming-a-government/",
+        "note": "The Israeli presidency confirms the December 6 notification to Isaac Herzog."
+      },
+      {
+        "url": "https://apnews.com/article/7b8a0feab90305813016c9265ea93165",
+        "note": "AP distinguishes the coalition announcement from the pending parliamentary vote."
+      }
+    ]
+  },
+  {
+    "key": "article:ef35997cbc03e72afc3e2415",
+    "url": "https://www.bbc.com/news/articles/cr782l5pwg94o",
+    "evidenceSha256": "788458c3a4ba3b7611a8ce72818745ce75d5c6c11efa9cf12e70fde8b94a14a9",
+    "revision": "fr-dcabcbcda4369485d8edfe7c",
+    "title": "New York rend hommage au cuisinier Liang Jie Cai",
+    "summary": "Des manifestants ont traversé le pont de Brooklyn le 5 décembre pour réclamer justice. Âgé de 42 ans, Liang Jie Cai avait été agressé dans le métro alors qu’il rentrait du travail.",
+    "evidence": [
+      {
+        "url": "https://www.bbc.com/news/articles/cr782l5pwg94o",
+        "note": "BBC verifies the victim’s name, age and return from work. The brief does not infer a motive or repeat an earlier error about arrests."
+      },
+      {
+        "url": "https://apnews.com/article/16a45ae71f458404233451efbe35f29b",
+        "note": "AP reports the December 5 march across the Brooklyn Bridge and the call for justice."
+      }
+    ]
+  },
+  {
+    "key": "article:ef4c97c32cfa124b9fdf54b3",
+    "url": "https://www.thehindu.com/news/international/taiwan-mulls-tighter-chip-export-controls-amid-us-efforts-to-curb-shipments-to-china/article71786466.ece",
+    "evidenceSha256": "6b59dd2f65c164a7c4caf811765fa6abab40191032323308a17fbe5ebe7b81c7",
+    "revision": "fr-0262921012794c6879af077d",
+    "title": "Taïwan consulte son industrie sur les exportations de puces avancées",
+    "summary": "Le ministère taïwanais de l’Économie étudie un durcissement des règles. Il travaille avec les autorités américaines sur des soupçons de livraisons de serveurs d’IA à la Chine via des pays tiers.",
+    "evidence": [
+      {
+        "url": "https://www.thehindu.com/news/international/taiwan-mulls-tighter-chip-export-controls-amid-us-efforts-to-curb-shipments-to-china/article71786466.ece",
+        "note": "The Hindu reports the ministry’s December 6 statement. The measures are under consideration."
+      },
+      {
+        "url": "https://www.cna.com.tw/news/afe/202612060178.aspx",
+        "note": "CNA quotes the ministry on talks with industry and the proposed extension of chip export controls."
+      },
+      {
+        "url": "https://www.taipeitimes.com/News/front/archives/2026/12/07/2003869007",
+        "note": "The ministry confirmed cooperation with US authorities on suspected transshipments of AI servers."
+      }
+    ]
+  },
+  {
+    "key": "local:local-news:683506:bucharest-b365:66ab7cc31244230d7ed58665",
+    "url": "https://b365.ro/foto-unde-duci-hainele-vechi-in-sectorul-6-cele-7-containere-pentru-textile-din-drumul-taberei-pana-pe-bd-timisoara-unul-vandalizat-langa-auchan-a-fost-retras-631599/",
+    "evidenceSha256": "3f42a5536a4e33f8dc70fd29e6dcdce255150844ebf18bcb1b6476387230f39b",
+    "revision": "fr-cd66e23561535497e6e11f82",
+    "title": "Bucarest : un point de collecte de textiles retiré près d’Auchan dans le secteur 6",
+    "summary": "B365 signale que le conteneur a été retiré après avoir été vandalisé. Pour les autres points de collecte textile, la mairie précise que les habitants peuvent y déposer aussi des chaussures usées, des rideaux et des tapis.",
+    "evidence": [
+      {
+        "url": "https://b365.ro/foto-unde-duci-hainele-vechi-in-sectorul-6-cele-7-containere-pentru-textile-din-drumul-taberei-pana-pe-bd-timisoara-unul-vandalizat-langa-auchan-a-fost-retras-631599/",
+        "note": "Titlul RSS B365 publicat la 7 decembrie identifica un container pentru textile retras dupa vandalizare langa Auchan in Sectorul 6."
+      },
+      {
+        "url": "https://www.primarie6.ro/primarie_sector6/salubrizare",
+        "note": "Serviciul de salubrizare al Sectorului 6 enumera incaltaminte, draperii, covoare si covorase printre materialele acceptate la colectarea textilelor."
+      }
+    ]
+  },
+  {
+    "key": "local:local-news:683506:bucharest-b365:7e4d612091698ca055b72e48",
+    "url": "https://b365.ro/cetateanul-intreaba-primarul-raspunde-noua-serie-a-lui-tuta-problema-parcarilor-din-sectorul-1-si-plata-lor-au-deschis-discutiile-631591/",
+    "evidenceSha256": "56506f184a3629004c1e7809ed294f1781e2f3cf61247c30195dd99e3c313266",
+    "revision": "fr-431bd3a27bf8512b4a9243c5",
+    "title": "À Bucarest, le maire du secteur 1 ouvre le dialogue sur le stationnement",
+    "summary": "Selon B365, George Cristian Tuță a consacré le premier échange avec les habitants aux places de parking et à leur paiement. Pour 2026, la mairie indique que le stationnement résidentiel coûte de 397 à 796 lei par an, selon la zone.",
+    "evidence": [
+      {
+        "url": "https://b365.ro/cetateanul-intreaba-primarul-raspunde-noua-serie-a-lui-tuta-problema-parcarilor-din-sectorul-1-si-plata-lor-au-deschis-discutiile-631591/",
+        "note": "Titlul si descrierea publicate prin RSS B365 in editia 9122 confirma seria primarului si subiectul primei discutii; articolul integral nu a fost accesat."
+      },
+      {
+        "url": "https://primariasector1.ro/unde-primiti-sprijin-digital-pentru-parcarile-de-resedinta-si-cum-aflati-cat-va-costa-abonamentul/",
+        "note": "Primaria Sectorului 1 comunica tarifele anuale 2026: A 796, B 663, C 530, D 397 lei, hotararea CGMB 514/23.12.2025."
+      }
+    ]
+  },
+  {
+    "key": "local:local-news:683506:bucharest-b365:dbe45484aa4162183b9fb8a4",
+    "url": "https://b365.ro/video-continua-lucrarile-de-largire-pe-centura-bucuresti-intre-a2-si-dn2-afumati-glina-cativa-muncitori-si-utilaje-sunt-prezenti-pe-santier-631586/",
+    "evidenceSha256": "dd0b543f2dd67d0d8dd26f160ae3b7a92d4163154b7a85bc89aed6c88d01394d",
+    "revision": "fr-904aeb2305e864957c82ba38",
+    "title": "Les travaux d’élargissement se poursuivent sur la rocade est de Bucarest",
+    "summary": "Le chantier entre Afumați et Glina concerne environ 11 km. Le projet prévoit trois nouveaux ouvrages de franchissement, dont deux au-dessus de voies ferrées.",
+    "evidence": [
+      {
+        "url": "https://b365.ro/video-continua-lucrarile-de-largire-pe-centura-bucuresti-intre-a2-si-dn2-afumati-glina-cativa-muncitori-si-utilaje-sunt-prezenti-pe-santier-631586/",
+        "note": "B365 checked RSS original reports ongoing DNCB widening in the Afumati–Glina sector. No progress rate or estimated opening asserted."
+      },
+      {
+        "url": "https://agerpres.ro/economic/2024/08/30/pistol-cnair-astazi-am-desemnat-castigatorul-contractului-pentru-modernizarea-sectorului-centurii-bu--1347877",
+        "note": "AGERPRES quotes the CNAIR director: DNCB between DN2 and A2, 11 km, four lanes, three crossings including two rail lines. This is not the A0 motorway."
+      }
+    ]
+  },
+  {
+    "key": "local:local-news:683506:bucharest-buletin:66688bc9b88db79009459db0",
+    "url": "https://buletin.de/bucuresti/cs-rapid-bucuresti-inchiriaza-luminite-de-craciun-cu-aproape-un-milion-de-lei-firma-abonata-la-bugetul-de-sarbatori-al-institutiilor-din-capitala/",
+    "evidenceSha256": "6aaacb7ba1b71887b69a5d9bad029f84ca7e03c0b694373cdccf2dcfcd9df7bd",
+    "revision": "fr-51598d4ad551f2ecae8ab58b",
+    "title": "Le CS Rapid de Bucarest consacre près de 890 000 lei à son éclairage de fête",
+    "summary": "Le club sportif public a confié le marché à Corvin Design le 3 décembre. Le montant hors taxes couvre la location des décorations lumineuses, leur installation et leur dépose.",
+    "evidence": [
+      {
+        "url": "https://buletin.de/bucuresti/cs-rapid-bucuresti-inchiriaza-luminite-de-craciun-cu-aproape-un-milion-de-lei-firma-abonata-la-bugetul-de-sarbatori-al-institutiilor-din-capitala/",
+        "note": "Buletin identifies approx. 890,000 lei ex VAT, Corvin Design, the purchase on 3 December and the included rental/installation/removal."
+      },
+      {
+        "url": "https://monitor.redmoonlightexperts.ro/anunt/33825481",
+        "note": "SEAP Monitor mirrors notice DA41781480 of 3 December 2026: public club, estimated 890,003 RON, Corvin Design."
+      },
+      {
+        "url": "https://e-licitatie.ro/pub/direct-acquisition/view/123646870",
+        "note": "Official procurement record linked by Buletin de Bucuresti. JavaScript required; fields cross-checked against the published report and SEAP Monitor."
+      }
+    ]
+  },
+  {
+    "key": "local:local-news:683506:bucharest-buletin:756c3f6f14827918fde02169",
+    "url": "https://buletin.de/bucuresti/sectorul-6-plateste-aproape-50-000-de-euro-pentru-un-studiu-de-circulatie-intr-o-intersectie-de-pe-bulevardul-timisoara/",
+    "evidenceSha256": "66d941f6060f61da3ff21df4740230746c8e8a38c0f0995055893ad76e62ff12",
+    "revision": "fr-c51d72ba04f56c84e9340e47",
+    "title": "Bucarest étudie comment réaménager un carrefour du boulevard Timișoara",
+    "summary": "La mairie du secteur 6 a commandé une étude de circulation pour 260 000 lei. Elle comparera plusieurs solutions, dont un passage à deux niveaux, au croisement avec la rue Valea Cascadelor et Drumul Valea Largă.",
+    "evidence": [
+      {
+        "url": "https://buletin.de/bucuresti/sectorul-6-plateste-aproape-50-000-de-euro-pentru-un-studiu-de-circulatie-intr-o-intersectie-de-pe-bulevardul-timisoara/",
+        "note": "Buletin quotes the procurement specification, amount and three roads. This is a study, not construction approval."
+      },
+      {
+        "url": "https://e-licitatie.ro/pub/direct-acquisition/view/123598385",
+        "note": "Official SEAP notice linked by the publisher, direct acquisition 123598385. Amount and scope are quoted in the original."
+      }
+    ]
+  },
+  {
+    "key": "local:local-news:683506:bucharest-buletin:d44c84df6ff863dec3a76656",
+    "url": "https://buletin.de/bucuresti/doua-accidente-intre-masini-si-tramvaie-duminica-in-bucuresti-unul-dintre-incidente-a-blocat-mai-multe-linii-stb/",
+    "evidenceSha256": "9066885ebe37e3c3f6788211ff1ab359adce93c363ab399755dc18af75762195",
+    "revision": "fr-df4dd2e219b2aedb14f21d8a",
+    "title": "Deux collisions avec des tramways en quelques heures à Bucarest",
+    "summary": "À Obor, le trafic a repris à 13 h 20 sur les huit lignes interrompues le 6 décembre, selon la STB, citée par Buletin de București. Le journal signale aussi une collision entre un tramway et deux voitures sur Șoseaua Giurgiului.",
+    "evidence": [
+      {
+        "url": "https://buletin.de/bucuresti/doua-accidente-intre-masini-si-tramvaie-duminica-in-bucuresti-unul-dintre-incidente-a-blocat-mai-multe-linii-stb/",
+        "note": "Buletin de Bucuresti citeaza STB pentru opt linii reluate la 13:20 si descrie separat, pe baza imaginilor, celalalt incident din Sectorul 4."
+      }
+    ]
+  },
+  {
+    "key": "local:local-news:683506:bucharest-buletin:f17b7758a4cb2dd990ecbc35",
+    "url": "https://buletin.de/bucuresti/meteo-vremea-in-bucuresti-ramane-rece-in-urmatoarele-zile-de-miercuri-temperaturile-cresc-usor/",
+    "evidenceSha256": "ac735fbf92e9509ee044094935aa8755b2e44d7823daf1c775390254445da2da",
+    "revision": "fr-4cb747a13948eb8577b54f76",
+    "title": "À Bucarest, le gel nocturne devrait persister malgré un redoux mercredi",
+    "summary": "Selon les prévisions de l’ANM publiées par Buletin de București, la maximale devrait passer de 1 à 2 °C lundi 7 décembre à environ 6 °C mercredi 9. La nuit de lundi à mardi, le thermomètre pourrait descendre jusqu’à −7 °C.",
+    "evidence": [
+      {
+        "url": "https://buletin.de/bucuresti/meteo-vremea-in-bucuresti-ramane-rece-in-urmatoarele-zile-de-miercuri-temperaturile-cresc-usor/",
+        "note": "Buletin de Bucuresti citeaza ANM. Luni maxima 1–2, minima −7…−4, miercuri maxima circa 6 si minima −3…−1 grade."
+      }
+    ]
+  },
+  {
+    "key": "local:local-news:683506:bucharest-buletin:fb8307c85c5ce053ec898230",
+    "url": "https://buletin.de/bucuresti/trenul-bucuresti-satu-mare-a-ajuns-la-destinatie-cu-patru-ore-intarziere-sambata-dupa-ce-locomotiva-si-un-vagon-s-au-defectat-pe-traseu/",
+    "evidenceSha256": "793134e31c5a8c15d28b66e52b9bf9b98b114f13a7962c060f307a4e48b07a4a",
+    "revision": "fr-57ed69cc0a6c0dfea70aee42",
+    "title": "Deux pannes retardent le train de nuit de Bucarest à Satu Mare de plus de quatre heures",
+    "summary": "Parti à l’heure de Bucarest le 4 décembre, le train IRN 1641 est arrivé le lendemain avec 246 minutes de retard. Selon Club Feroviar, la locomotive puis une voiture ont rencontré des problèmes techniques.",
+    "evidence": [
+      {
+        "url": "https://buletin.de/bucuresti/trenul-bucuresti-satu-mare-a-ajuns-la-destinatie-cu-patru-ore-intarziere-sambata-dupa-ce-locomotiva-si-un-vagon-s-au-defectat-pe-traseu/",
+        "note": "Buletin identifies train, dates, 246-minute delay and locomotive and carriage defects."
+      },
+      {
+        "url": "https://clubferoviar.ro/trenul-bucuresti-satu-mare-locomotiva-defecta/",
+        "note": "Original reporting cited by Buletin, with train number, journey timeline and the two defects."
+      }
+    ]
+  }
+]

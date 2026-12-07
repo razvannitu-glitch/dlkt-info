@@ -14,6 +14,31 @@ const reviewedEvents = new Map([
             },
         }],
 ]);
+let frenchOriginals;
+let frenchRequest;
+/** Start loading the public language batch alongside the edition request. */
+export function preloadReviewedReadings(locale) {
+    if (locale !== 'fr' || frenchRequest)
+        return;
+    frenchRequest = import('./reviewed-originals-fr.js').then(({ default: rows }) => {
+        frenchOriginals = new Map(rows.map(row => [row.key, row]));
+        return frenchOriginals;
+    }).catch(() => { frenchRequest = undefined; return undefined; });
+}
+async function availableOriginals(locale, maxWaitMs) {
+    if (locale !== 'fr' || frenchOriginals || maxWaitMs <= 0)
+        return locale === 'fr' ? frenchOriginals : undefined;
+    preloadReviewedReadings(locale);
+    // Slow optional editorial assets must not consume the edition's reading lifetime.
+    let timer;
+    try {
+        const deadline = new Promise(resolve => { timer = setTimeout(resolve, Math.min(maxWaitMs, 300)); });
+        return await Promise.race([frenchRequest, deadline]);
+    }
+    finally {
+        clearTimeout(timer);
+    }
+}
 const verified = new WeakMap();
 function articleEvidence(source) {
     const fields = source.kind === 'local' ? source.card.news : source.card;
@@ -32,23 +57,51 @@ function evidenceExpiry(source) {
     const article = source.card.news;
     return article ? Date.parse(article.validUntil) : NaN;
 }
-/** Only validated news-page originals reach this stage. No provider or network calls. */
-export async function prepareReviewedEventBriefs(items, locale) {
+/**
+ * Canonical evidence input shared by the reader and the newsroom batch tool.
+ * Unsummarised articles have a distinct fingerprint from articles with an excerpt.
+ */
+export function reviewedEvidencePayload(sources) {
+    return JSON.stringify(sources.map(articleEvidence).sort());
+}
+export async function reviewedEvidenceDigest(sources) {
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(reviewedEvidencePayload(sources)));
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+/** Only validated news-page originals reach this stage. No translation provider is contacted. */
+export async function prepareReviewedEventBriefs(items, locale, maxWaitMs = 300) {
+    const originals = items.some(item => !item.story) ? await availableOriginals(locale, maxWaitMs) : undefined;
     for (const item of items) {
-        const story = item.story;
-        if (story?.basis !== 'shared-event' || story.nextSourcesCursor !== null || story.sourceTotal !== 1 + story.related.length)
-            continue;
-        const record = reviewedEvents.get(story.key);
-        if (!record?.readings[locale])
-            continue;
         verified.delete(item);
-        const sources = [item, ...story.related];
-        const evidence = JSON.stringify(sources.map(articleEvidence).sort());
+        const story = item.story;
+        let expected;
+        let brief;
+        if (story) {
+            if (story.basis !== 'shared-event' || story.nextSourcesCursor !== null || story.sourceTotal !== 1 + story.related.length)
+                continue;
+            const record = reviewedEvents.get(story.key);
+            const reading = record?.readings[locale];
+            if (!record || !reading)
+                continue;
+            expected = record.evidenceSha256;
+            brief = reading;
+        }
+        else {
+            const row = originals?.get(item.key);
+            if (!row || row.url !== item.card.sourceUrl)
+                continue;
+            expected = row.evidenceSha256;
+            brief = {
+                title: row.title, summary: row.summary, revision: row.revision,
+                credit: 'Synthèse DLKT · D’après ' + item.card.publisher,
+                references: row.evidence.map(ref => ref.url).filter(url => url !== row.url),
+            };
+        }
+        const sources = [item, ...(story?.related ?? [])];
         try {
-            const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(evidence));
-            const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-            if (hex === record.evidenceSha256)
-                verified.set(item, Math.min(...sources.map(evidenceExpiry)));
+            if (await reviewedEvidenceDigest(sources) === expected) {
+                verified.set(item, { locale, brief, expiry: Math.min(...sources.map(evidenceExpiry)) });
+            }
         }
         catch {
             // A reader without WebCrypto can still read every original normally.
@@ -56,8 +109,6 @@ export async function prepareReviewedEventBriefs(items, locale) {
     }
 }
 export function reviewedEventBrief(item, locale, asOf) {
-    const expiry = verified.get(item);
-    if (!item.story || expiry === undefined || !Number.isFinite(asOf) || !(asOf < expiry))
-        return null;
-    return reviewedEvents.get(item.story.key)?.readings[locale] ?? null;
+    const match = verified.get(item);
+    return match?.locale === locale && Number.isFinite(asOf) && asOf < match.expiry ? match.brief : null;
 }

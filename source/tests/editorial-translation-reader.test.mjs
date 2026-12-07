@@ -201,12 +201,14 @@ test('removing a refreshed original closes its dialog and ignores the late reply
 test('the renderer threads exact epochs through global, local, related, retained and updated source presentations',()=>{
  const browser=readFileSync(new URL('../src/iceo/browser.ts',import.meta.url),'utf8');
  assert.match(browser,/editorialTranslations\.register\(node,\{kind:'global',card\},editionEpoch\)/u);
- assert.match(browser,/editorialTranslations\.register\(row,\{kind:'global',card:item\},editionEpoch\)/u);
+ assert.match(browser,/editorialTranslations\.register\(row,\{kind:'global',card:item\},editionEpoch,registerMainSource\?'automatic':'on-request'\)/u);
  assert.match(browser,/editorialTranslations\.register\(node,\{kind:'local',card:item\.card\},originalPage\?\.epoch\?\?null\)/u);
  assert.match(browser,/newsSourceScope==='all',originalPage\?\.epoch\?\?null,brief===null\)/u);
  assert.match(browser,/presentEditorialSource\(row,source,page\)/u);
  assert.match(browser,/newsStorySourcesNode\(originalItem,originalPage,language,contextualCity\?\?undefined,presentEditorialSource\)/u);
- assert.match(browser,/currentSourcesFor\(item\.key\),presentEditorialSource\)/u);
+ assert.match(browser,/presentEditorialSourceOnRequest:NewsStorySourcePresentation=.*editorialTranslations\.register\(node,source,edition\.epoch,'on-request'\)/u);
+ assert.match(browser,/reviewed&&originalItem\?\.story&&currentSources\?newsStorySourcesNode\(currentSources\.item,currentSources\.edition,language,contextualCity\?\?undefined,presentEditorialSourceOnRequest\)/u);
+ assert.match(browser,/newsReadingUpdatesNode\(newsContinuation\.updatesFor\(item\.key\),language,contextualCity\?\?undefined,currentSources,brief\?presentEditorialSourceOnRequest:presentEditorialSource\)/u);
  assert.match(browser,/syncNewsReadingUpdates\(existing,node\);\s*editorialTranslations\.retain\(existing,node\)/u);
  assert.match(browser,/reconcileDiscovery\(extras,extrasHost\);pruneInsights\(\);editorialTranslations\.afterRender\(\)/u);
 });
@@ -220,6 +222,45 @@ test('automatic reading is opt-in and an unavailable visibility API leaves manua
   fetcher:async url=>{calls++;return response(parseEditorialTranslationQuery(url));}});
  t.after(()=>reader.dispose());const other=node(environment.document,original);reader.register(other,original,'30');reader.afterRender();assert.equal(calls,0);
  trigger(other).fire('click');await flush();assert.equal(calls,1);
+});
+
+test('opening three originals below a reviewed synthesis makes zero requests, an explicit click loads only the chosen original',async t=>{
+ const h=mounted(t,{locale:'fr',automatic:true}),drawer=h.document.createElement('details');
+ const originals=[source(41),source(42),source(43)];
+ h.document.body.append(drawer);
+ const rows=originals.map(original=>{
+  const row=node(h.document,original);drawer.append(row);h.reader.register(row,original,'41','on-request');return row;
+ });
+ h.reader.afterRender();drawer.open=true;
+ for(const row of rows)h.intersect(row);
+ await flush();
+ assert.equal(h.calls.length,0);assert.equal(h.document.body.querySelector('dialog'),null);
+ for(const [i,row] of rows.entries()){
+  assert.equal(trigger(row).hidden,false);assert.equal(row.querySelector('[data-editorial-reading-status-text]'),null);
+  assert.equal(row.querySelector('h3').textContent,originals[i].card.title);
+ }
+ trigger(rows[1]).fire('click');await flush();
+ assert.deepEqual(h.calls.map(call=>call.query),[{id:originals[1].card.id,revision:originals[1].card.contentHash,cityId:null,epoch:'41',targetLanguage:'fr'}]);
+ assert.equal(h.document.body.querySelector('dialog').open,true);
+ assert.equal(rows[1].querySelector('h3').textContent,originals[1].card.title);
+});
+
+test('retaining exact originals follows the current activation both for a root and for rows; uncovered originals still load on intersection',async t=>{
+ const h=mounted(t,{locale:'fr',automatic:true}),rootSource=source(44),rowSource=source(45);
+ const current=node(h.document,rootSource),row=node(h.document,rowSource);current.append(row);
+ h.reader.register(current,rootSource,'44');h.reader.register(row,rowSource,'44');h.reader.afterRender();
+ const incoming=node(h.document,rootSource),incomingRow=node(h.document,rowSource);incoming.append(incomingRow);incoming.remove();
+ h.reader.register(incoming,rootSource,'44','on-request');h.reader.register(incomingRow,rowSource,'44','on-request');
+ h.reader.retain(current,incoming);h.reader.afterRender();h.intersect(current);h.intersect(row);await flush();
+ assert.equal(h.calls.length,0);
+ h.reader.register(incoming,rootSource,'44');h.reader.register(incomingRow,rowSource,'44');
+ h.reader.retain(current,incoming);h.reader.afterRender();h.intersect(current);h.intersect(row);await flush();
+ assert.deepEqual(h.calls.map(x=>x.query.id),[rootSource.card.id,rowSource.card.id]);
+ h.reader.register(incoming,rootSource,'44','on-request');h.reader.register(incomingRow,rowSource,'44','on-request');
+ h.reader.retain(current,incoming);h.reader.afterRender();h.intersect(current);h.intersect(row);await flush();
+ assert.equal(h.calls.length,2);
+ assert.equal(current.querySelector('h3').textContent,rootSource.card.title);assert.equal(row.querySelector('h3').textContent,rowSource.card.title);
+ assert.equal(current.querySelector('[data-editorial-reading-status-text]'),null);
 });
 
 test('visible exact title and excerpt leaves translate automatically while canonical records and attribution stay intact',async t=>{

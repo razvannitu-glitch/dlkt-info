@@ -6,7 +6,7 @@ import {newsDayWindow,newsPublishedInDay,type NewsDayWindow} from './news-day.js
 import {validNewsCorpusEpoch} from './news-corpus-store.js';
 import {publicSnapshotDigest} from './refresh-ledger.js';
 import {ICEO_SOURCES} from './registry.js';
-import {sourceLanguage,publisherForNewsUrl,canonicalNewsUrl} from './news-sources.js';
+import {sourceLanguage,publisherForNewsUrl,canonicalNewsUrl,isWithdrawnNewsUrl} from './news-sources.js';
 import {safeLink} from './source-links.js';
 import {newsCategory,isNewsCategoryId,type NewsCategoryId} from './news-taxonomy.js';
 
@@ -154,7 +154,7 @@ function registry(grants:readonly HistoryRightsGrant[]):readonly HistoryRightsGr
  return grants;
 }
 function matchingGrant(original:HistoricalNewsPayload,grants:readonly HistoryRightsGrant[],now:number):HistoryRightsGrant|null{
- const url=https(original.sourceUrl);if(!url)return null;
+ const url=https(original.sourceUrl);if(!url||isWithdrawnNewsUrl(original.sourceUrl))return null;
  const matches=grants.filter(grant=>grant.kind===original.kind&&grant.publisher===original.publisher&&grant.origin===url.origin&&url.pathname.startsWith(grant.pathPrefix)
   &&original.sourceIds.every(id=>grant.sourceIds.includes(id))&&Date.parse(grant.reviewedAt)<=now&&now<Date.parse(grant.expiresAt));
  return matches.length===1?matches[0]??null:null;

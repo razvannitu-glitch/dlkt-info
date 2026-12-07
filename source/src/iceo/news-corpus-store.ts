@@ -18,6 +18,7 @@ import type {PersistenceFetch} from '../persistence/contracts.js';
 import {publicSnapshotDigest} from './refresh-ledger.js';
 import {validNewsCorpus,NEWS_CORPUS_MAX_BYTES,NEWS_CORPUS_MAX_AGE_MS} from './news-corpus.js';
 import {validNewsPageItem,validNewsEpochId,validNewsGlobalCard,validNewsLocalCard} from './news-page-contracts.js';
+import {isWithdrawnNewsUrl} from './news-sources.js';
 import {validNewsDiagnostics} from './news-diagnostics.js';
 import {validArchiveCard} from '../share/archive.js';
 import {findCity} from '../local/cities.js';
@@ -130,7 +131,7 @@ export function createNewsCorpusStore(environment:Readonly<Record<string,string|
     job=(async():Promise<string|null>=>{
      const value=await rpc('dlkt_info_find_news_corpus_article',{p_id:reference.id,p_revision:reference.revision,p_city_id:reference.cityId??null,p_epoch:epoch===undefined?null:Number(epoch)});
      if(value===null)return null;
-     validateLookup(value,reference,city,clock());
+     if(isWithdrawnNewsUrl(validateLookup(value,reference,city,clock()).card.sourceUrl))return null;
      // Share only this in-flight RPC. Completed results are never retained because
      // the database also checks committed-epoch validity, absent from its response.
      return JSON.stringify(value);

@@ -9,7 +9,10 @@ import {reviewedEventBrief} from './reviewed-event-briefs.js';
 
 /** A later check can renew the same evidence. A different original or a correction cannot inherit its brief. */
 export function reviewedBriefForCurrentSources(item:NewsPageItem|undefined,edition:NewsPage|null,current:NewsReadingSourceContext|null,locale:Locale,now:number) {
- if(!item?.story||!edition||!current||current.edition.language!==locale||current.item.story?.key!==item.story.key||!(Date.parse(current.edition.expiresAt)>now))return null;
+ if(!item||!edition||!current||current.edition.language!==locale||!(Date.parse(current.edition.expiresAt)>now))return null;
+ if(item.story){
+  if(current.item.story?.key!==item.story.key)return null;
+ }else if(current.item.story||current.item.key!==item.key||current.item.kind!==item.kind||current.item.card.sourceUrl!==item.card.sourceUrl)return null;
  const brief=reviewedEventBrief(current.item,locale,now);
  if(!brief||current.item===item)return brief;
  // The original receipt establishes what the reader saw. Freshness comes from the new receipt.
@@ -31,9 +34,23 @@ export function presentReviewedEventBrief(card:HTMLElement,brief:NonNullable<Ret
  if(heading.parentElement===content)heading.after(credit,summary);
  else content.prepend(credit,summary);
  const originalWording=content.querySelectorAll<HTMLElement>(
-  ':scope > .card-context:not([data-event-brief-field]), :scope > .publisher-citation, :scope > .card-credits, :scope > .card-boundary:not([data-event-brief-credit]), :scope > .card-meta > .card-publisher'
+  ':scope > .card-context:not([data-event-brief-field]), :scope > .card-credits, :scope > .card-boundary:not([data-event-brief-credit]), :scope > .card-meta > .card-publisher'
  );
  evidence.append(originalTitle,...originalWording);
+ if(brief.references?.length){
+  const linked=new Set(Array.from(card.querySelectorAll<HTMLAnchorElement>('a[href]'),link=>link.href));
+  const references=doc.createElement('ul');
+  for(const reference of brief.references){
+   if(!reference.startsWith('https://'))continue;
+   const link=doc.createElement('a');
+   link.href=reference;
+   if(link.protocol!=='https:'||link.username||link.password||link.port||linked.has(link.href))continue;
+   linked.add(link.href);
+   link.textContent=link.hostname;link.target='_blank';link.rel='noopener noreferrer';
+   const row=doc.createElement('li');row.append(link);references.append(row);
+  }
+  if(references.childElementCount){references.dataset.eventBriefReferences='true';evidence.append(references);}
+ }
  card.dataset.eventBriefRevision=brief.revision;
 }
 

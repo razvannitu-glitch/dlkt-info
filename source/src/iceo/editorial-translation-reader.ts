@@ -23,8 +23,9 @@ export interface EditorialTranslationReaderOptions {
  readonly now?:()=>number;
  readonly schedule?:EditorialTranslationBrowserOptions['schedule'];
 }
+type TranslationActivation='automatic'|'on-request';
 export interface EditorialTranslationReader {
- register(node:HTMLElement,source:NewsStorySource,epoch:string|null):void;
+ register(node:HTMLElement,source:NewsStorySource,epoch:string|null,activation?:TranslationActivation):void;
  retain(current:HTMLElement,incoming:HTMLElement):void;
  setLocale(locale:Locale):void;
  setContext(key:string):void;
@@ -53,6 +54,7 @@ interface OriginalProvenance {
  readonly byline:string|null;readonly licenseUrl:string|null;readonly publisherTermsUrl:string|null;readonly language:string;
 }
 interface RegisteredOriginal {
+ readonly activation:TranslationActivation;
  readonly source:NewsStorySource;readonly epoch:string|null;readonly context:EditorialTranslationBrowserContext;
  readonly provenance:OriginalProvenance;readonly reference:string;readonly fingerprint:string;readonly button:HTMLButtonElement;
 }
@@ -100,7 +102,11 @@ function createAutomaticReader(
  let cancelScreenWake:(()=>void)|null=null;
  let mutations:MutationObserver|null=null;
  const connected=(node:HTMLElement):boolean=>node.isConnected&&host.contains(node);
- const valid=(entry:AutomaticOriginal):boolean=>connected(entry.node)&&originals.get(entry.node)?.fingerprint===entry.fingerprint;
+ const eligible=(record:RegisteredOriginal|undefined):boolean=>record?.activation==='automatic'&&!nativeOriginal(record,currentLocale());
+ const valid=(entry:AutomaticOriginal):boolean=>{
+  const record=originals.get(entry.node);
+  return connected(entry.node)&&record?.fingerprint===entry.fingerprint&&eligible(record);
+ };
  const owns=(entry:AutomaticOriginal,field:AutomaticField):boolean=>entry.node.contains(field.element)
   &&field.element.closest('[data-editorial-reference]')===entry.node
   &&field.element.dataset.editorialOriginalField===field.field&&field.element.childElementCount===0;
@@ -231,7 +237,7 @@ function createAutomaticReader(
   pump();
  };
  const attachVisible=(node:HTMLElement):AutomaticOriginal|undefined=>{
-  const record=originals.get(node);if(!record||nativeOriginal(record,currentLocale()))return undefined;
+  const record=originals.get(node);if(!record||!eligible(record))return undefined;
   const fields:AutomaticField[]=[];
   for(const element of node.querySelectorAll<HTMLElement>('[data-editorial-original-field]')){
    const field=element.dataset.editorialOriginalField;
@@ -296,12 +302,12 @@ function createAutomaticReader(
   afterRender(){
    if(disposed)return;prune();
    // One browser observer covers every attached receipt. Heavier projection state is created only on intersection.
-   for(const node of observedNodes)if(!connected(node)||!originals.has(node)){
+   for(const node of observedNodes)if(!connected(node)||!eligible(originals.get(node))){
     observer.unobserve(node);observedNodes.delete(node);
    }
    for(const node of host.querySelectorAll<HTMLElement>('[data-editorial-reference]')){
     const record=originals.get(node);
-    if(record&&!nativeOriginal(record,currentLocale())&&!observedNodes.has(node)){observedNodes.add(node);observer.observe(node);}
+    if(eligible(record)&&!observedNodes.has(node)){observedNodes.add(node);observer.observe(node);}
    }
    for(const entry of nodes.values())if(entry.job!==null){const job=jobs.get(entry.job);if(job)show(entry,job.state);}
    pump();
@@ -427,7 +433,7 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
  };
  host.addEventListener('click',click);
  const reader:EditorialTranslationReader={
-  register(node,source,epoch){
+  register(node,source,epoch,activation='automatic'){
    if(disposed)return;
    const context=editorialTranslationReaderContext(source,epoch,locale),article=source.kind==='local'?source.card.news:undefined;
    const localFeed=article?newsSourceForUrl(source.card.sourceUrl):undefined;
@@ -448,20 +454,20 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
    const previous=originals.get(node),button=previous?.button??document.createElement('button');
    button.type='button';button.className='text-button';button.dataset.editorialTranslationOpen='true';button.textContent=editorialTranslationMessages(locale).translate;
    if(!previous)node.append(button);
-   const record=Object.freeze({source,epoch,context,provenance,reference,fingerprint,button});
+   const record=Object.freeze({source,epoch,context,provenance,reference,fingerprint,button,activation});
    button.hidden=nativeOriginal(record,locale);originals.set(node,record);owners.set(button,node);
    node.dataset.editorialReference=reference;automatic.refresh();refresh();
   },
   retain(current,incoming){
    if(disposed)return;
-   const root=originals.get(incoming);if(root)reader.register(current,root.source,root.epoch);
+   const root=originals.get(incoming);if(root)reader.register(current,root.source,root.epoch,root.activation);
    const fresh=new Map<string,RegisteredOriginal>();
    for(const node of incoming.querySelectorAll<HTMLElement>('[data-editorial-reference]')){
     const value=originals.get(node);if(value)fresh.set(value.reference,value);
    }
    // Extra source pages already open in the retained DOM keep their own exact receipt.
    for(const node of current.querySelectorAll<HTMLElement>('[data-editorial-reference]')){
-    const value=fresh.get(node.dataset.editorialReference??'');if(value)reader.register(node,value.source,value.epoch);
+    const value=fresh.get(node.dataset.editorialReference??'');if(value)reader.register(node,value.source,value.epoch,value.activation);
    }
    refresh();
   },

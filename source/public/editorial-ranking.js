@@ -1,4 +1,5 @@
 import { consistentCards } from './evidence-consistency.js';
+import { isWithdrawnNewsUrl } from './news-sources.js';
 import { COMPARISON_MAX_AGE_MS } from './comparison.js';
 import { contextForCard } from './context.js';
 import { readingCard, normalizeFocus } from './reader.js';
@@ -46,7 +47,7 @@ function current(card, now) {
     const published = Date.parse(card.date), observed = Date.parse(card.observedAt);
     // Updated alone does not establish an original publication or a material new
     // event. Professional records and software patches remain in the full reader.
-    return card.kind === 'publication' && card.dateLabel === 'Published' && card.sourceState !== 'stale'
+    return !isWithdrawnNewsUrl(card.sourceUrl) && card.kind === 'publication' && card.dateLabel === 'Published' && card.sourceState !== 'stale'
         && Number.isFinite(published) && published <= now && published > now - WINDOW_MS
         && Number.isFinite(observed) && observed <= now + 300_000 && now - observed < COMPARISON_MAX_AGE_MS;
 }

@@ -161,3 +161,7 @@ for(const name of ['wallet-browser','personal-browser','connections-browser']){
   .replaceAll("'../wallet/presentation.js'","'./wallet-presentation.js'");
  writeFileSync('public/'+name+'.js',compiled);
 }
+
+// Serve the reviewed JSON batch as an ordinary ES module, including on mobile browsers.
+const readings=JSON.parse(readFileSync('src/iceo/reviewed-originals.fr.json','utf8'));
+writeFileSync('public/reviewed-originals-fr.js','export default '+JSON.stringify(readings)+';\n');

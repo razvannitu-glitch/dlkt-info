@@ -205,6 +205,12 @@ export function sourceEditionCountryCode(value) {
     const context = sourcePublicationContext(value);
     return context?.language ? context.publisherCountryCode : null;
 }
+/** Editorial withdrawal, verified 2026-12-07. The publisher credits this
+ * specific original to its Advertorial desk. Earlier corpus records omitted
+ * its byline. Keep the durable record intact while excluding it from news. */
+export function isWithdrawnNewsUrl(canonicalUrl) {
+    return canonicalUrl === 'https://spotmedia.ro/stiri/sanatate/suplimente-pentru-imunitate-in-sezonul-rece-alege-dupa-nevoi-nu-dupa-numarul-de-produse';
+}
 /** Strip only known tracking fields; preserve URL parameters that identify the article. */
 export function canonicalNewsUrl(value) {
     const publisher = publisherForNewsUrl(value);
