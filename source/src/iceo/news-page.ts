@@ -22,7 +22,7 @@ import {newsDayWindow,newsPublishedInDay,validNewsDayWindow,validNewsPeriod,type
 export interface NewsPageRequest {readonly language:Locale;readonly cityId:string|null;readonly cityConfirmed?:boolean;readonly geographicHome?:boolean|'legacy';readonly countryCode?:string|null;readonly filter:NewsStreamFilter;readonly cursor:string|null;readonly period?:NewsPeriod;readonly sourceScope?:NewsSourceScope;readonly selection?:'nf'|'browse'}
 export interface NewsPageReader {read(query:NewsPageRequest):Promise<NewsPage>;readSources(cursor:string):Promise<NewsStorySourcesPage>}
 export class NewsPageError extends Error {constructor(readonly code:NewsPageErrorCode){super(code);this.name='NewsPageError';}}
-const NEWS_CURSOR_VERSION='news-cursor-8' as const;
+const NEWS_CURSOR_VERSION='news-cursor-9' as const;
 // Source cursors include the order of same-story originals shown for the chosen language.
 const NEWS_COUNTRY_ORDER_VERSION='dlkt-nf-v2-finite-selection-20261206-r24' as const;
 const LEGACY_HOME_ORDER_VERSION='dlkt-geographic-home-20261206-r25' as const;
@@ -178,7 +178,7 @@ export class NewsPageService implements NewsPageReader {
   if(actual.length!==expected.length||actual.toString('base64url')!==signature||!timingSafeEqual(actual,expected))throw new NewsPageError('NEWS_CURSOR_INVALID');
   let value:unknown;
   try{const bytes=Buffer.from(encoded,'base64url');if(bytes.toString('base64url')!==encoded)throw Error('base64');value=JSON.parse(bytes.toString('utf8')) as unknown;}catch{throw new NewsPageError('NEWS_CURSOR_INVALID');}
-  if(object(value)&&(value.version==='news-cursor-1'||value.version==='news-cursor-2'||value.version==='news-cursor-3'||value.version==='news-cursor-4'||value.version==='news-cursor-5'||value.version==='news-cursor-6'||value.version==='news-cursor-7'||value.version===NEWS_CURSOR_VERSION&&value.orderVersion!==NEWS_COUNTRY_ORDER_VERSION&&value.orderVersion!==NEWS_HOME_ORDER_VERSION&&value.orderVersion!==LEGACY_HOME_ORDER_VERSION))throw new NewsPageError('NEWS_EDITION_EXPIRED');
+  if(object(value)&&(value.version==='news-cursor-1'||value.version==='news-cursor-2'||value.version==='news-cursor-3'||value.version==='news-cursor-4'||value.version==='news-cursor-5'||value.version==='news-cursor-6'||value.version==='news-cursor-7'||value.version==='news-cursor-8'||value.version===NEWS_CURSOR_VERSION&&value.orderVersion!==NEWS_COUNTRY_ORDER_VERSION&&value.orderVersion!==NEWS_HOME_ORDER_VERSION&&value.orderVersion!==LEGACY_HOME_ORDER_VERSION))throw new NewsPageError('NEWS_EDITION_EXPIRED');
   if(!validCursor(value)||value.kind!==kind)throw new NewsPageError('NEWS_CURSOR_INVALID');
   return value;
  }

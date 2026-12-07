@@ -71,6 +71,16 @@ function hasSpotmediaAdvertorialByline(document:ReturnType<typeof parseDocument>
  }
  return false;
 }
+/** Digi24 places its explicit disclosure inside the lead figure beside the
+ * original headline. Teasers, captions and mentions of hospitals are separate. */
+function hasDigi24Sponsorship(document:ReturnType<typeof parseDocument>,title:string):boolean{
+ const headline=DomUtils.getElementsByTagName('h1',document,true)[0];
+ if(!headline?.parent||titleText(DomUtils.textContent(headline))!==title)return false;
+ return headline.parent.children.some(figure=>figure.type==='tag'&&figure.name==='figure'
+   &&figure.attribs.class?.split(/\s+/u).includes('article-thumb')&&figure.children.some(label=>label.type==='tag'&&label.name==='span'
+     &&label.attribs.class?.split(/\s+/u).includes('caption-tag')
+     &&/^Articol susținut de\s+\S/iu.test(DomUtils.textContent(label).normalize('NFC').trim())));
+}
 function declaredSponsor(value:unknown):boolean{
  const values=Array.isArray(value)?value:[value];
  return values.some(entry=>typeof entry==='string'&&entry.trim().length>0
@@ -749,8 +759,10 @@ export function readNewsArticleMetadata(html:string,candidate:NewsCandidate,fina
   }
   if(!titles.length||!dates.length||new Set(dates).size!==1||boundTitleKeys.size>1)return null;
   const title=boundAlternativeTitles[0]??titles[0],date=dates[0];if(!title||explicitlyPromotional(title)||!date||Date.parse(date)<now-DAY||Date.parse(date)>now+300_000)return null;
-  if(publisher.id==='spotmedia'&&canonicalInHead&&canonicalNewsUrl(candidate.sourceUrl)===canonical
-    &&hasSpotmediaAdvertorialByline(document,canonical,title))return null;
+  if(canonicalInHead&&canonicalNewsUrl(candidate.sourceUrl)===canonical){
+    if(publisher.id==='spotmedia'&&hasSpotmediaAdvertorialByline(document,canonical,title))return null;
+    if(publisher.id==='digi24'&&hasDigi24Sponsorship(document,title))return null;
+  }
   // The original bound headline determines presentation; an index category is not evidence of identity.
   const boundSubjects=subjectBindings.filter(binding=>binding.date===date&&titleKey(binding.headline)===titleKey(title));
   const subjects=new Set(boundSubjects.map(binding=>JSON.stringify(binding.subject))),subject=boundSubjects[0]?.subject;
