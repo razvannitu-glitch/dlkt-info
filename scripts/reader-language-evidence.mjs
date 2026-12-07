@@ -20,6 +20,11 @@ export function assertReaderLanguageLeg(state,page,manifest,locale){
  const actual=[...state.stream,...state.discoveries];
  assert.ok(expected.some(card=>card.kind==='news'),'LIVE_LANGUAGE_NO_REVIEWED_NEWS');
  assert.ok(actual.some(card=>card.kind==='news'),'LIVE_LANGUAGE_EMPTY');
+ const deliveredKeys=page.items.map(item=>item.key);
+ assert.ok(deliveredKeys.every(value=>typeof value==='string'&&value.length>0),'LIVE_LANGUAGE_DELIVERED_KEY');
+ assert.equal(new Set(deliveredKeys).size,deliveredKeys.length,'LIVE_LANGUAGE_DUPLICATE_DELIVERED_KEY');
+ assert.deepEqual(state.stream.map(card=>card.key),deliveredKeys,'LIVE_LANGUAGE_NEWS_ORDER_OR_COVERAGE');
+ const deliveredByKey=new Map(page.items.map(item=>[item.key,item]));
  assert.equal(state.extraDiscoveries,0,'LIVE_LANGUAGE_UNREVIEWED_DISCOVERY_TAIL');
  const expectedByKey=new Map(expected.map(card=>[key(card),card]));
  assert.equal(expectedByKey.size,expected.length,'LIVE_LANGUAGE_DUPLICATE_EVIDENCE');
@@ -36,7 +41,7 @@ export function assertReaderLanguageLeg(state,page,manifest,locale){
   assert.equal(card.source,wanted.source,'LIVE_LANGUAGE_SOURCE');
   assert.ok(new URL(wanted.source).protocol==='https:','LIVE_LANGUAGE_UNSAFE_SOURCE');
   if(card.kind==='news'){
-   const apiItem=page.items.find(item=>item.key===card.key);
+   const apiItem=deliveredByKey.get(card.key);
    assert.ok(apiItem&&apiItem.id===card.id&&apiItem.domStory===wanted.story&&
     apiItem.urls.includes(wanted.source),'LIVE_LANGUAGE_API_IDENTITY');
    assert.equal(card.domStory,wanted.story,'LIVE_LANGUAGE_STORY');
