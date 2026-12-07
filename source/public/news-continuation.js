@@ -1,4 +1,4 @@
-import { preloadReviewedReadings, prepareReviewedEventBriefs } from './reviewed-event-briefs.js';
+import { parseNewsroomReadings, NEWSROOM_MAX_BYTES } from './newsroom-readings.js';
 import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsPresentationCategory, readingOriginal, newsSelectionIdentity, geographicHomeAvailable, geographicReadingTiers, newsBrowseProjection, newsCoverageTier, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
 import { validCity } from './local-contracts.js';
 import { currentNewsDayWindow } from './news-day.js';
@@ -9,11 +9,11 @@ import { selectFiniteNewsEdition } from './news-edition-order.js';
 import { storyThreadKey, romanianIncidentRecord, romanianIncidentThreadKey, printedLocalIncidentPlace } from './story-grouping.js';
 const contextKey = (context, day) => JSON.stringify([context.language, context.cityId, context.cityConfirmed === true, context.geographicHome === true, context.city?.countryCode ?? context.countryCode ?? null, context.city?.timezone ?? 'UTC', context.filter, context.period ?? 'recent', context.sourceScope ?? 'edition', context.selection ?? 'browse', day?.date ?? null]);
 const MAX_PAGE_BYTES = NEWS_MAX_RESPONSE_BYTES;
-async function jsonBody(response, signal) {
+async function jsonBody(response, signal, limit = MAX_PAGE_BYTES) {
     if (!(response.headers.get('content-type') ?? '').toLowerCase().includes('application/json'))
         throw Error('NEWS_PAGE_INVALID');
     const length = response.headers.get('content-length');
-    if (length !== null && (!/^\d+$/u.test(length) || Number(length) > MAX_PAGE_BYTES))
+    if (length !== null && (!/^\d+$/u.test(length) || Number(length) > limit))
         throw Error('NEWS_PAGE_INVALID');
     const reader = response.body?.getReader();
     if (!reader)
@@ -29,7 +29,7 @@ async function jsonBody(response, signal) {
             if (entry.done)
                 break;
             size += entry.value.byteLength;
-            if (size > MAX_PAGE_BYTES) {
+            if (size > limit) {
                 await reader.cancel();
                 throw Error('NEWS_PAGE_INVALID');
             }
@@ -48,6 +48,18 @@ async function jsonBody(response, signal) {
         signal.removeEventListener('abort', cancel);
         reader.releaseLock();
     }
+}
+export async function fetchNewsroomReadings(locale, signal, fetcher = fetch) {
+    const query = new URLSearchParams({ view: 'readings', lang: locale });
+    const response = await fetcher('/api/news-page?' + query.toString(), { method: 'GET', credentials: 'omit', redirect: 'error', cache: 'no-store', headers: { Accept: 'application/json' }, signal });
+    if (!response.ok) {
+        await response.body?.cancel();
+        throw Error('NEWSROOM_UNAVAILABLE');
+    }
+    const catalog = parseNewsroomReadings(await jsonBody(response, signal, NEWSROOM_MAX_BYTES), locale);
+    if (!catalog)
+        throw Error('NEWSROOM_INVALID');
+    return catalog;
 }
 function itemIdentity(item) {
     return item.kind === 'global' ? [item.card.id, item.card.identity, item.card.sourceUrl] : [item.card.id, item.card.sourceUrl, item.card.sourceUrl];
@@ -565,7 +577,6 @@ export class NewsContinuation {
         if (!expired && this.activePage?.nextCursor === null)
             return;
         const generation = this.generation, context = this.context;
-        preloadReviewedReadings(context.language);
         const controller = new AbortController();
         this.controller = controller;
         this.loading = true;
@@ -647,9 +658,6 @@ export class NewsContinuation {
                     }
                     if (!validNewsPage(value, this.clock(), context.city) || value.language !== context.language || value.cityId !== context.cityId || (value.cityConfirmed === true) !== (context.cityConfirmed === true) || value.countryCode !== (context.city?.countryCode ?? context.countryCode ?? null) || value.filter !== context.filter || value.period !== (context.period ?? 'recent') || (value.sourceScope ?? 'edition') !== (context.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (context.selection ?? 'browse'))
                         throw Error('NEWS_PAGE_INVALID');
-                    await prepareReviewedEventBriefs(value.items, context.language, Math.max(0, Date.parse(value.expiresAt) - this.clock() - 100));
-                    if (generation !== this.generation)
-                        return;
                     if (controller.signal.aborted)
                         throw Error('NEWS_PAGE_UNAVAILABLE');
                     if (this.dayWindow !== null && (value.day?.date !== this.dayWindow.date || value.day.timeZone !== this.dayWindow.timeZone || this.dayChanged(this.clock())))

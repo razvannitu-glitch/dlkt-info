@@ -68,47 +68,143 @@ export async function reviewedEvidenceDigest(sources) {
     const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(reviewedEvidencePayload(sources)));
     return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
-/** Only validated news-page originals reach this stage. No translation provider is contacted. */
-export async function prepareReviewedEventBriefs(items, locale, maxWaitMs = 300) {
-    const originals = items.some(item => !item.story) ? await availableOriginals(locale, maxWaitMs) : undefined;
-    for (const item of items) {
-        verified.delete(item);
-        const story = item.story;
-        let expected;
-        let brief;
-        if (story) {
-            if (story.basis !== 'shared-event' || story.nextSourcesCursor !== null || story.sourceTotal !== 1 + story.related.length)
+function completeSources(item) {
+    const story = item.story;
+    if (story && (story.basis !== 'shared-event' || story.nextSourcesCursor !== null || story.sourceTotal !== 1 + story.related.length))
+        return null;
+    return [item, ...(story?.related ?? [])];
+}
+async function checkedBrief(item, locale, newsroom, bundled) {
+    const key = item.story?.key ?? item.key;
+    const active = newsroom?.get(key);
+    const original = newsroom || item.story ? undefined : bundled?.get(key);
+    const event = !newsroom && item.story ? reviewedEvents.get(key) : undefined;
+    const eventBrief = event?.readings[locale];
+    if (!active && !original && !eventBrief)
+        return;
+    const sources = completeSources(item);
+    if (!sources)
+        return;
+    try {
+        const digest = await reviewedEvidenceDigest(sources);
+        const expiry = Math.min(...sources.map(evidenceExpiry));
+        for (const row of [active, original]) {
+            if (!row || row.evidenceSha256 !== digest || !sources.some(source => source.card.sourceUrl === row.url))
                 continue;
-            const record = reviewedEvents.get(story.key);
-            const reading = record?.readings[locale];
-            if (!record || !reading)
+            const references = new Set(row.evidence.map(ref => ref.url));
+            if (sources.some(source => !references.has(source.card.sourceUrl)))
                 continue;
-            expected = record.evidenceSha256;
-            brief = reading;
+            const credit = item.story ? 'DLKT' : locale === 'fr' ? 'Synthèse DLKT · D’après ' + item.card.publisher : 'DLKT · ' + item.card.publisher;
+            return { locale, expiry, brief: { title: row.title, summary: row.summary, revision: row.revision, credit,
+                    references: row.evidence.map(ref => ref.url).filter(url => !sources.some(source => source.card.sourceUrl === url)) } };
         }
-        else {
-            const row = originals?.get(item.key);
-            if (!row || row.url !== item.card.sourceUrl)
-                continue;
-            expected = row.evidenceSha256;
-            brief = {
-                title: row.title, summary: row.summary, revision: row.revision,
-                credit: 'Synthèse DLKT · D’après ' + item.card.publisher,
-                references: row.evidence.map(ref => ref.url).filter(url => url !== row.url),
-            };
-        }
-        const sources = [item, ...(story?.related ?? [])];
-        try {
-            if (await reviewedEvidenceDigest(sources) === expected) {
-                verified.set(item, { locale, brief, expiry: Math.min(...sources.map(evidenceExpiry)) });
-            }
-        }
-        catch {
-            // A reader without WebCrypto can still read every original normally.
-        }
+        if (event && eventBrief && digest === event.evidenceSha256)
+            return { locale, expiry, brief: eventBrief };
+    }
+    catch {
+        // A reader without WebCrypto can still access the original reports.
     }
 }
-export function reviewedEventBrief(item, locale, asOf) {
-    const match = verified.get(item);
+/** Only validated news-page originals reach this stage. No translation provider is contacted. */
+export async function prepareReviewedEventBriefs(items, locale, maxWaitMs = 300, catalog) {
+    // Omitting the catalog explicitly selects the legacy bundled fixtures. A current
+    // reader with an unavailable catalog has no approved copy to present.
+    const rows = catalog === undefined ? undefined : new Map((catalog?.locale === locale ? catalog.rows : []).map(row => [row.key, row]));
+    const bundled = !rows && items.some(item => !item.story) ? await availableOriginals(locale, maxWaitMs) : undefined;
+    await Promise.all(items.map(async (item) => {
+        const value = await checkedBrief(item, locale, rows, bundled);
+        if (value)
+            verified.set(item, value);
+        else
+            verified.delete(item);
+    }));
+}
+function currentBrief(match, locale, asOf) {
     return match?.locale === locale && Number.isFinite(asOf) && asOf < match.expiry ? match.brief : null;
+}
+export function reviewedEventBrief(item, locale, asOf) {
+    return currentBrief(verified.get(item), locale, asOf);
+}
+/** The catalog is editorial presentation only. The page owns order, membership and original URLs. */
+export class NewsroomEditionReadings {
+    load;
+    changed;
+    edition = null;
+    constructor(load, changed) {
+        this.load = load;
+        this.changed = changed;
+    }
+    reset() {
+        this.edition?.controller.abort();
+        this.edition = null;
+    }
+    sync(page, items) {
+        if (!page) {
+            this.reset();
+            return 'unavailable';
+        }
+        const key = JSON.stringify([page.language, page.epoch, page.revision, page.generatedAt, page.startedAt, page.expiresAt,
+            page.cityId, page.cityConfirmed, page.countryCode, page.period, page.filter, page.selection, page.sourceScope, page.day]);
+        if (this.edition?.key !== key) {
+            this.reset();
+            const edition = { key, locale: page.language, controller: new AbortController(), items,
+                checked: new WeakSet(), verified: new WeakMap(), pendingBatches: 0, status: 'pending' };
+            this.edition = edition;
+            void this.loadEdition(edition);
+        }
+        else {
+            this.edition.items = items;
+            if (this.edition.status === 'ready')
+                this.verify(this.edition);
+        }
+        return this.edition.pendingBatches > 0 ? 'pending' : this.edition.status;
+    }
+    reading = (item, locale, asOf) => currentBrief(this.edition?.verified.get(item), locale, asOf);
+    async loadEdition(edition) {
+        const timeout = setTimeout(() => edition.controller.abort(), 5000);
+        try {
+            const catalog = await this.load(edition.locale, edition.controller.signal);
+            if (this.edition !== edition)
+                return;
+            edition.controller.signal.throwIfAborted();
+            if (catalog.locale !== edition.locale)
+                throw Error('NEWSROOM_LOCALE_INVALID');
+            edition.rows = new Map(catalog.rows.map(row => [row.key, row]));
+            edition.status = 'ready';
+        }
+        catch {
+            if (this.edition !== edition)
+                return;
+            edition.status = 'unavailable';
+        }
+        finally {
+            clearTimeout(timeout);
+        }
+        if (edition.status === 'ready')
+            this.verify(edition);
+        this.changed();
+    }
+    verify(edition) {
+        const candidates = [];
+        for (const item of edition.items) {
+            const key = item.story?.key ?? item.key;
+            if (edition.checked.has(item))
+                continue;
+            edition.checked.add(item);
+            if (edition.rows?.has(key))
+                candidates.push(item);
+        }
+        if (!candidates.length)
+            return;
+        edition.pendingBatches++;
+        void Promise.all(candidates.map(async (item) => {
+            const value = await checkedBrief(item, edition.locale, edition.rows);
+            if (value)
+                edition.verified.set(item, value);
+        })).finally(() => {
+            edition.pendingBatches--;
+            if (this.edition === edition)
+                this.changed();
+        });
+    }
 }

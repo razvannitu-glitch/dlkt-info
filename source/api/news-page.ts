@@ -3,16 +3,63 @@ import {createHash} from 'node:crypto';
 import {createNewsPageService,parseNewsPageRequest,parseNewsSourcesRequest,NewsPageError,type NewsPageReader} from '../src/iceo/news-page.js';
 import {validNewsPage,validNewsStorySourcesPage,NEWS_MAX_RESPONSE_BYTES} from '../src/iceo/news-page-contracts.js';
 import {findCity} from '../src/local/cities.js';
+import {localeFromPreference, type Locale} from '../src/i18n/locale.js';
+import {NEWSROOM_MAX_BYTES, newsroomRevisionPayload, parseNewsroomReadings, type NewsroomReadings} from '../src/iceo/newsroom-readings.js';
+import {readBounded} from '../src/iceo/transport.js';
+
+const NEWSROOM_ORIGIN = 'https://raw.githubusercontent.com/razvannitu-glitch/dlkt-info/refs/heads/dlkt-newsroom/readings/';
+
+function newsroomLocale(input: string): Locale | null {
+  let url: URL;
+  try { url = new URL(input, 'https://www.dlkt.info'); }
+  catch { throw new NewsPageError('NEWS_PAGE_QUERY_INVALID'); }
+  if (!url.searchParams.has('view')) return null;
+  const fields = [...url.searchParams];
+  const locale = localeFromPreference(url.searchParams.get('lang'));
+  if (url.href.length > 4096 || url.hash || url.pathname !== '/api/news-page'
+      || fields.length !== 2 || url.searchParams.get('view') !== 'readings' || !locale)
+    throw new NewsPageError('NEWS_PAGE_QUERY_INVALID');
+  return locale;
+}
+
+async function readNewsroom(locale: Locale, fetcher: typeof fetch): Promise<NewsroomReadings | null> {
+  const url = NEWSROOM_ORIGIN + encodeURIComponent(locale) + '.json';
+  try {
+    const response = await fetcher(url, {headers: {Accept:'application/json, text/plain'}, method:'GET',
+      credentials:'omit', redirect:'error', signal:AbortSignal.timeout(4000)});
+    const mime = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+    if (response.status !== 200 || response.redirected || !['text/plain','application/json'].includes(mime ?? '')) {
+      await response.body?.cancel();
+      return null;
+    }
+    const snapshot = parseNewsroomReadings(JSON.parse(await readBounded(response, NEWSROOM_MAX_BYTES)) as unknown, locale);
+    if (!snapshot || snapshot.rows.some(row => row.revision !== locale + '-' +
+        createHash('sha256').update(newsroomRevisionPayload(row)).digest('hex').slice(0,24))) return null;
+    return snapshot;
+  } catch { return null; }
+}
+
 
 let singleton:NewsPageReader|null|undefined;
 function publicReader():NewsPageReader|null {return singleton??=createNewsPageService(process.env);}
-/** Public reads consult the committed corpus only. Acquisition remains inside the authenticated refresh job. */
-export async function handleNewsPage(request:IncomingMessage,response:ServerResponse,reader?:NewsPageReader|null,clock:()=>number=Date.now):Promise<void> {
+/** News queries read the committed corpus. Reading queries serve only the vetted editorial feed. */
+export async function handleNewsPage(request:IncomingMessage,response:ServerResponse,reader?:NewsPageReader|null,clock:()=>number=Date.now,newsroomFetch:typeof fetch=fetch):Promise<void> {
  response.setHeader('Content-Type','application/json; charset=utf-8');response.setHeader('X-Content-Type-Options','nosniff');
  response.setHeader('Cache-Control','no-store');response.setHeader('Referrer-Policy','no-referrer');
  const send=(status:number,value:unknown):void=>{response.statusCode=status;response.end(request.method==='HEAD'?'':JSON.stringify(value));};
  if(!['GET','HEAD'].includes(request.method??'')){response.setHeader('Allow','GET, HEAD');send(405,{error:'METHOD_NOT_ALLOWED'});return;}
  try{
+  const language = newsroomLocale(request.url ?? '');
+  if (language) {
+   const snapshot = await readNewsroom(language, newsroomFetch);
+   if (!snapshot) {
+    response.setHeader('Retry-After','30');
+    send(503,{error:'NEWSROOM_READINGS_UNAVAILABLE'});return;
+   }
+   if (request.headers?.authorization === undefined && request.headers?.cookie === undefined)
+    response.setHeader('Cache-Control','public, max-age=0, s-maxage=30, must-revalidate');
+   send(200,snapshot);return;
+  }
   const sourcesCursor=parseNewsSourcesRequest(request.url??''),query=sourcesCursor===null?parseNewsPageRequest(request.url??''):null;
   const source=reader===undefined?publicReader():reader;
   if(!source)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');

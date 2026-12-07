@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {EDITORIAL_TRANSLATION_ROUTE,editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
+import {NEWSROOM_MAX_BYTES,newsroomRevisionPayload,parseNewsroomReadings} from '../source/public/newsroom-readings.js';
 
 const ORIGIN = 'https://www.dlkt.info';
 const HOST = '127.0.0.1';
@@ -250,7 +252,7 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
 }
 
 /** Observe only requests the normal homepage makes; never request a publisher or add a browse API fetch. */
-function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPage=false){
+export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPage=false){
  let batch=0,overBudget=false;const entries=[],byId=new Map(),pending=new Set(),cities=new Map();
  const listener=event=>{
   let payload;try{payload=JSON.parse(String(event.data));}catch{return;}
@@ -258,26 +260,37 @@ function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPage=fals
   if(payload.method==='Network.requestWillBeSent'){
    let url;try{url=new URL(params.request?.url);}catch{return;}
    if(url.origin!==ORIGIN||!['/api/news-page','/api/places'].includes(url.pathname))return;
-   const kind=url.pathname==='/api/news-page'?'news':'places';
-   if(entries.filter(entry=>entry.kind===kind).length>=(kind==='news'?48:16)){overBudget=true;return;}
+   const kind=url.pathname==='/api/places'?'places':url.searchParams.get('view')==='readings'?'readings':'news';
+   if(entries.filter(entry=>entry.kind===kind).length>=(kind==='places'?16:48)){overBudget=true;return;}
    const entry={batch,id:params.requestId,kind,query:Object.fromEntries(url.searchParams),observedAt:Date.now(),
     dispatchedAt:Number.isFinite(params.wallTime)?Math.floor(params.wallTime*1000):null,status:null,canceled:false,page:null,error:null};
+   if(kind==='readings'&&(params.request.method!=='GET'||url.searchParams.size!==2||!url.searchParams.has('lang')))
+    entry.error='LIVE_NEWSROOM_REQUEST_INVALID';
    entries.push(entry);byId.set(params.requestId,entry);return;
   }
   const entry=byId.get(params.requestId);if(!entry)return;
   if(payload.method==='Network.responseReceived'){entry.status=params.response?.status??null;entry.mime=params.response?.mimeType??null;}
   if(payload.method==='Network.loadingFailed'){entry.canceled=Boolean(params.canceled);entry.error=entry.canceled?'canceled':'LIVE_BROWSE_TRANSPORT_FAILED';}
-  if(payload.method!=='Network.loadingFinished'||entry.status!==200)return;
+  if(payload.method!=='Network.loadingFinished'||entry.status!==200||entry.error||entry.kind==='readings'&&!captureReadingPage)return;
   const job=(async()=>{
    try{
     assert.equal(entry.mime,'application/json','LIVE_BROWSE_CONTENT_TYPE');
-    const limit=entry.kind==='places'?16_384:contract.NEWS_MAX_RESPONSE_BYTES;
+    const limit=entry.kind==='places'?16_384:entry.kind==='readings'?NEWSROOM_MAX_BYTES:contract.NEWS_MAX_RESPONSE_BYTES;
     assert.ok(params.encodedDataLength<=limit+65_536,'LIVE_BROWSE_TRANSFER_LIMIT');
     const body=await call('Network.getResponseBody',{requestId:entry.id});
     assert.equal(typeof body.body,'string','LIVE_BROWSE_RESPONSE_MISSING');
     const bytes=Buffer.from(body.body,body.base64Encoded?'base64':'utf8');
     assert.ok(bytes.byteLength<=limit,'LIVE_BROWSE_RESPONSE_LIMIT');
     const page=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    if(entry.kind==='readings'){
+     const catalog=parseNewsroomReadings(page,entry.query.lang);
+     assert.ok(catalog,'LIVE_NEWSROOM_CATALOG_INVALID');
+     for(const row of catalog.rows){
+      const digest=createHash('sha256').update(newsroomRevisionPayload(row)).digest('hex').slice(0,24);
+      assert.equal(row.revision,catalog.locale+'-'+digest,'LIVE_NEWSROOM_REVISION_INVALID');
+     }
+     entry.catalog=catalog;return;
+    }
     if(entry.kind==='places'){
      assert.ok(page!==null&&typeof page==='object','LIVE_BROWSE_PLACES_INVALID');
      const observed=Array.isArray(page.cities)?page.cities:page.city===null?[]:[page.city];
@@ -320,6 +333,7 @@ function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPage=fals
  return {
   next(){return ++batch;},
   entries(value){return entries.filter(entry=>entry.batch===value&&entry.kind==='news');},
+  readings(value,locale){return entries.filter(entry=>entry.batch===value&&entry.kind==='readings'&&entry.query.lang===locale).at(-1);},
   cityTimeZone(id){return cities.get(id)?.timezone??'UTC';},
   cityEvidence(value){return entries.filter(entry=>entry.batch===value&&entry.kind==='places').map(entry=>({status:entry.status,canceled:entry.canceled,cityIds:entry.observedCities??[],error:entry.error}));},
   exceeded(){return overBudget;},
@@ -802,8 +816,15 @@ async function main(){
     if(semantic){
       await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
       const report={version:'reader-language-acceptance-1',origin:ORIGIN,release:receipt.manifestSha256,
-        scope:'Mobile Bucharest first page, all categories and sources, recent period. Provider POSTs are blocked before delivery. Exact source text requires independent field-language confirmation or an exact revision-bound reviewed brief. No publisher prose stored.'};
-      try{Object.assign(report,await semantic.observeReadingJourney({origin:ORIGIN,cdp,traffic,evaluate,pause,locales}));}
+        scope:'Mobile Bucharest first page, all categories and sources, recent period. Provider POSTs are blocked before delivery. Exact source text requires independent field-language confirmation or an exact revision-bound reviewed brief. The report and editorial queues exclude publisher prose.'};
+      const inputs=join(process.env.RUNNER_TEMP??profile,'dlkt-newsroom-inputs');
+      mkdirSync(inputs,{recursive:true,mode:0o700});
+      const saveStage=(page,queue)=>{
+        // Exact CLI input, including source evidence, stays outside the uploaded public report.
+        writeFileSync(join(inputs,page.language+'.json'),JSON.stringify(page)+'\n',{mode:0o600});
+        writeFileSync(join(destination,'queue-'+page.language+'.json'),JSON.stringify(queue,null,2)+'\n',{mode:0o600});
+      };
+      try{Object.assign(report,await semantic.observeReadingJourney({origin:ORIGIN,cdp,traffic,evaluate,pause,locales,saveStage}));}
       catch(error){report.pass=false;report.status='READING_NOT_MEASURED';report.error=String(error.message).slice(0,180);}
       const boundary=await translationBoundary.flush();
       Object.assign(report,boundary);

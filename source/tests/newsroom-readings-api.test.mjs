@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import {handleNewsPage} from '../.build/api/news-page.js';
+import {LOCALES} from '../.build/src/i18n/locale.js';
+import {NEWSROOM_MAX_BYTES, newsroomRevisionPayload, parseNewsroomReadings} from '../.build/src/iceo/newsroom-readings.js';
+
+const base = '/api/news-page?view=readings&lang=';
+const archived = JSON.parse(readFileSync(new URL('../src/iceo/reviewed-originals.fr.json',import.meta.url)));
+const french = {version:1,locale:'fr',rows:archived};
+const example = archived[0];
+const reply = (body,options={}) => new Response(body,{headers:{'Content-Type':'text/plain; charset=utf-8'},...options});
+const data = snapshot => reply(JSON.stringify(snapshot));
+function resign(row,locale='fr') {
+  return {...row,revision:locale+'-'+createHash('sha256').update(newsroomRevisionPayload(row)).digest('hex').slice(0,24)};
+}
+async function call(url,fetcher,{method='GET',headers={}}={}) {
+  const response = {statusCode:0,headers:{},setHeader(key,value){this.headers[key]=value;},end(body){this.body=body;}};
+  await handleNewsPage({url,method,headers},response,null,Date.now,fetcher);
+  return response;
+}
+
+test('all supported languages accept independently published empty snapshots',async()=>{
+  for(const {code:locale} of LOCALES){
+    const snapshot={version:1,locale,rows:[]};
+    const r=await call(base+locale,async (url,options)=>{
+      assert.equal(url,'https://raw.githubusercontent.com/razvannitu-glitch/dlkt-info/refs/heads/dlkt-newsroom/readings/'+locale+'.json');
+      assert.equal(options.credentials,'omit');
+      assert.equal(options.redirect,'error');
+      assert.ok(options.signal instanceof AbortSignal);
+      return data(snapshot);
+    });
+    assert.equal(r.statusCode,200);
+    assert.deepEqual(JSON.parse(r.body),snapshot);
+    assert.equal(r.headers['Cache-Control'],'public, max-age=0, s-maxage=30, must-revalidate');
+  }
+});
+
+test('published singleton batches and a complete story can use the same read service',async()=>{
+  const story=resign({...example,key:'story:'+'a'.repeat(64)});
+  const snapshot={...french,rows:[...archived,story]};
+  const r=await call(base+'fr',async()=>data(snapshot));
+  assert.equal(r.statusCode,200);
+  assert.deepEqual(JSON.parse(r.body),snapshot);
+  const head=await call(base+'fr',async(_url,options)=>{
+    assert.deepEqual(Object.keys(options.headers),['Accept']);
+    assert.equal(options.method,'GET');
+    return data(snapshot);
+  },{method:'HEAD',headers:{authorization:'Bearer test',cookie:'test=1'}});
+  assert.equal(head.statusCode,200); assert.equal(head.body,''); assert.equal(head.headers['Cache-Control'],'no-store');
+});
+
+test('caller-controlled addresses, selectors, mixed query modes and writes cannot choose an upstream',async()=>{
+  let calls=0;
+  const fetcher=async()=>{calls++;return data(french);};
+  for(const url of [base+'bad',base+'FR',base+'fr&city=123',base+'fr&sources=invalid',base+'fr&cursor=token',
+    base+'fr&lang=ro',base+'fr&view=readings',base+'fr&url=https://example.org','/api/news-page?view=readings',
+    '/api/news-page?view=other&lang=fr',base+'..%2Fprivate',base+'fr#fragment']){
+    const r=await call(url,fetcher);assert.equal(r.statusCode,400);assert.equal(r.headers['Cache-Control'],'no-store');
+  }
+  assert.equal((await call(base+'fr',fetcher,{method:'POST'})).statusCode,405);
+  assert.equal(calls,0);
+});
+
+test('refusals, timeout, malformed data, excessive payload and wrong language remain distinct from valid empty',async()=>{
+  const brokenFetch=async()=>{throw new DOMException('Deadline','TimeoutError');};
+  for(const fetcher of [brokenFetch,async()=>reply('missing',{status:404}),
+    async()=>reply('',{status:302,headers:{location:'https://example.org'}}),async()=>reply('{bad'),
+    async()=>reply('x',{headers:{'content-type':'text/plain','content-length':String(NEWSROOM_MAX_BYTES+1)}}),
+    async()=>reply(' '.repeat(NEWSROOM_MAX_BYTES+1)),async()=>reply(new Uint8Array([0xff])),
+    async()=>reply('{}',{headers:{'content-type':'text/html'}}),async()=>data({...french,locale:'en'}),
+    async()=>data({...french,rows:[{...example,summary:'Modified without a new review revision.'}]})]){
+    const r=await call(base+'fr',fetcher);
+    assert.equal(r.statusCode,503);assert.deepEqual(JSON.parse(r.body),{error:'NEWSROOM_READINGS_UNAVAILABLE'});
+    assert.equal(r.headers['Cache-Control'],'no-store');
+  }
+});
+
+test('every row must identify its exact original and unique editorial evidence',()=>{
+  for(const invalid of [null, {...french,rows:null}, {...french,version:2}, {...french,extra:true},
+    {...french,rows:[example,example]}, {...french,rows:[...Array(2049).fill(example)]}]){
+    assert.equal(parseNewsroomReadings(invalid,'fr'),null);
+  }
+  for(const change of [{key:'story:'+ '0'.repeat(63)}, {key:'unknown'}, {evidenceSha256:'x'},
+    {revision:'ro-'+ '1'.repeat(24)}, {revision:'fr-example'}, {summary:example.title},
+    {url:'https://example.org/#fragment'}, {evidence:[]}, {evidence:[{url:'https://other.example/a',note:'unbound'}]},
+    {evidence:[...example.evidence,example.evidence[0]]}, {evidence:[{url:'https://user:pwd@example.org/',note:'info'}]},
+    {evidence:[{url:'javascript:alert(0)',note:'info'}]}, {summary:'line\nbreak'}]) {
+    assert.equal(parseNewsroomReadings({...french,rows:[{...example,...change}]},'fr'),null);
+  }
+});
