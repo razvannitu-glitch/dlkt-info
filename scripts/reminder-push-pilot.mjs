@@ -20,7 +20,7 @@ export async function runPhonePilot({secret,request=fetch,now=Date.now,sleep=wai
 }
 if (process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
   const option=process.argv[2];
-  if (process.env.DLKT_INFO_RUN_PRIVATE_PUSH_PILOT!=='1'||process.argv.length!==3||option!=='--run') {
+  if (process.env.DLKT_INFO_RUN_PRIVATE_PUSH_PILOT!=='1'||process.env.DLKT_INFO_PUSH_PILOT_KEY!==undefined||process.argv.length!==3||option!=='--run') {
     throw new Error('PILOT_EXPLICIT_START_REQUIRED');
   }
   await runPhonePilot({secret:process.env.DLKT_INFO_PUSH_RUN_SECRET,report:(n,total)=>console.log('Private pilot request '+n+'/'+total+' completed')});

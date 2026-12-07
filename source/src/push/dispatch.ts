@@ -54,13 +54,14 @@ export async function dispatchReminders(config:PushConfig,call:PushCall,clock:()
   }
 }
 export async function dispatchRequest(req:IncomingMessage,res:ServerResponse,env:Environment,request:typeof fetch,provisioning?:ProvisioningProjection):Promise<void> {
-  const token=env.DLKT_INFO_PUSH_RUN_SECRET;
-  if(!token||!/^[A-Za-z0-9_-]{43}$/u.test(token)||typeof req.headers.authorization!=='string'
-    ||!timingSafeEqual(createHash('sha256').update(req.headers.authorization).digest(),createHash('sha256').update('Bearer '+token).digest())){
+  const authorization=req.headers.authorization;
+  if(typeof authorization!=='string'||!/^Bearer [A-Za-z0-9_-]{43}$/u.test(authorization)){respond(res,401,{error:'AUTHENTICATION_REQUIRED'});return;}
+  const config=readPushConfig(env),token=config?.runSecret;
+  if(!token
+    ||!timingSafeEqual(createHash('sha256').update(authorization).digest(),createHash('sha256').update('Bearer '+token).digest())){
     respond(res,401,{error:'AUTHENTICATION_REQUIRED'});return;
   }
   if(req.method!=='GET'){respond(res,405,{error:'METHOD_NOT_ALLOWED'});return;}
-  const config=readPushConfig(env);
   if(!config){respond(res,503,{error:'PUSH_UNAVAILABLE'});return;}
   try {
     const ready=await accountReadiness(env,request,provisioning);

@@ -47,3 +47,11 @@ delete from dlkt_info_private.reminder_push_pilot where owner_id=$1::uuid and ke
 ```
 
 Remove the private push flags and secrets in a new strict-v11 release after cleanup. Before the migration commits, the prior v10 app remains a valid rollback. After it commits, keep the bridge-capable binary or a strict v11 successor. An older v10-only application rejects the new database even if the push feature is switched off. A failed transactional post-check rolls back the database change. Any deliberate physical schema reversal after commit is a separate reviewed operation.
+
+## Compact production configuration
+
+For a deployment reaching its provider environment-size limit, set only `DLKT_INFO_PUSH_PILOT_KEY` for the entire private pilot. Generate 32 fresh random bytes in a privileged secret manager, encode as unpadded base64url (43 characters) and keep it persistent across deployments and sign-ins. Remove the eight dedicated legacy entries listed in step 4, including both activation flags and all dedicated key material. The existing single-owner allowlist, strict v11 receipt, official origin, production environment and three unrelated execution flags set to zero are still required. The independent scheduler secret used by other features stays untouched.
+
+The normalized lowercase owner UUID, canonical origin, capability version and separate HKDF purpose names bind the derived worker, storage, run and signing keys. Changing the master or owner starts a new cryptographic identity, so rotate it only after the authorized test is closed and existing enrollments have been cleaned up. There is no extra database migration. A master or a legacy key cannot authorize dispatch as the run-only bearer.
+
+A privileged one-time preparer can import `privatePhoneOperatorCredentials(master, verifiedOwnerUuid)` from `source/src/push/compact.mjs`. Store only the returned worker digest in the singleton database row; pass only the derived `runSecret` to a dedicated operator process through the secret manager. Never output either secret to the terminal. The runner rejects a process with `DLKT_INFO_PUSH_PILOT_KEY` present. Ensure its environment is scrubbed rather than adding the derived token to a shell that already contains the master.

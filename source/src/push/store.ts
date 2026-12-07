@@ -1,4 +1,5 @@
 import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
+import {privatePhoneEnvironment} from './compact.mjs';
 import {boundedJson,type Environment} from '../account/http.js';
 import {isRecord,isUuid} from '../data/guards.js';
 import type {ReadyPersistenceConfiguration} from '../persistence/contracts.js';
@@ -8,10 +9,13 @@ export const PUSH_VERSION = 'wallet-push-v1';
 export interface PushConfig {
   readonly owner: string;
   readonly workerKey: string;
+  readonly runSecret: string;
   readonly storageKey: Buffer;
   readonly transport: PushTransport;
 }
-export function readPushConfig(env: Environment): PushConfig|null {
+export function readPushConfig(input: Environment): PushConfig|null {
+  const env=privatePhoneEnvironment(input);
+  if(!env)return null;
   // Only the independently attested single-owner v11 pilot may run. All unrelated workers remain disabled.
   if (env.DLKT_INFO_PUSH_ENABLED!=='1'||env.DLKT_INFO_REMINDER_PUSH_CAPABILITY!=='phone-pilot-v1'
       ||env.DLKT_INFO_SCHEMA_TRANSITION_V10==='1'||env.DLKT_INFO_DELIVERY_WORKERS_ENABLED!=='0'
@@ -22,7 +26,7 @@ export function readPushConfig(env: Environment): PushConfig|null {
     || new Set([key,workerKey,env.DLKT_INFO_PUSH_RUN_SECRET]).size!==3 || env.DLKT_INFO_PUSH_RUN_SECRET===env.CRON_SECRET) return null;
   const storageKey=Buffer.from(key,'base64url'),transport=createPushTransport(env);
   if (!transport || storageKey.length !== 32 || storageKey.toString('base64url')!==key) return null;
-  return {owner:owner.toLowerCase(),workerKey,storageKey,transport};
+  return {owner:owner.toLowerCase(),workerKey,runSecret:env.DLKT_INFO_PUSH_RUN_SECRET,storageKey,transport};
 }
 
 function aad(owner:string,id:string):Buffer {
