@@ -3,6 +3,34 @@
   "locale": "fr",
   "rows": [
     {
+      "key": "article:08edf81d75d883a8e11661f2",
+      "url": "https://spotmedia.ro/stiri/social/raport-despre-justitia-din-romania-cum-stau-salariile-magistratilor-si-cat-dureaza-procesele-in-raport-cu-media-europeana-infografice",
+      "evidenceSha256": "aac54ab12a96f9675c0d289c8bf41ecec35eb11ad6d8668141e03ee5d0f3db05",
+      "revision": "fr-491a287b2dc87eaae23cad5e",
+      "title": "En Roumanie, les affaires administratives prennent en moyenne 434 jours en première instance",
+      "summary": "Selon les données de 2025 présentées par la CEPEJ, la Roumanie a consacré 54,3 euros par habitant à la justice, contre 94,3 euros en moyenne en Europe.",
+      "evidence": [
+        {
+          "url": "https://spotmedia.ro/stiri/social/raport-despre-justitia-din-romania-cum-stau-salariile-magistratilor-si-cat-dureaza-procesele-in-raport-cu-media-europeana-infografice",
+          "note": "The Spotmedia article states the reference year, per-capita expenditure comparison and first-instance administrative duration."
+        }
+      ]
+    },
+    {
+      "key": "article:0e100010ce1f0f273583f5b3",
+      "url": "https://www.digi24.ro/stiri/parchetul-a-anuntat-cauza-probabila-a-izbucnirii-incendiului-de-la-hotelul-alpin-din-poiana-brasov-4069141",
+      "evidenceSha256": "ab49cfddcdd66bdc7ad75e1c6b36cda47615258a5bd8c889fd5539d463fbfc07",
+      "revision": "fr-0dad98956f480af1e2f535ab",
+      "title": "À Poiana Brașov, les enquêteurs privilégient une piste électrique pour l’incendie de l’hôtel Alpin",
+      "summary": "D’après le parquet de Brașov, le sinistre du 22 novembre aurait pris naissance dans un câble défectueux en hauteur. Les flammes se sont propagées aux trois derniers étages de l’hôtel.",
+      "evidence": [
+        {
+          "url": "https://www.digi24.ro/stiri/parchetul-a-anuntat-cauza-probabila-a-izbucnirii-incendiului-de-la-hotelul-alpin-din-poiana-brasov-4069141",
+          "note": "The report quotes the prosecutor’s preliminary finding on the cable and dates the fire and spread."
+        }
+      ]
+    },
+    {
       "key": "article:1577fe0fc5c3689ac9bef8b7",
       "url": "https://www.theguardian.com/football/2026/dec/07/harry-kane-favourite-to-win-bbc-sports-personality-of-the-year-as-shortlist-revealed",
       "evidenceSha256": "186c0c05cb9ce63aab620b21dc9be39e211e71ce81330d561807fe5b2f2e5537",
@@ -17,6 +45,20 @@
         {
           "url": "https://www.bbc.com/sport/articles/cqn70kp7d331o",
           "note": "BBC Sport names the six finalists and gives the date and public-vote procedure."
+        }
+      ]
+    },
+    {
+      "key": "article:17067bbd18db769390daf6dd",
+      "url": "https://www.space.com/space-exploration/satellites/pollution-and-collision-risks-opponents-look-to-overturn-approval-of-1-million-spacex-data-center-satellites",
+      "evidenceSha256": "8ca9e4acc8e0aa0b3c1f035c8533b99ed4da2386de8204dce65bd84339bcf096",
+      "revision": "fr-940e16851f296489ea495cf0",
+      "title": "Des opposants étudient comment contester le projet de centres de données orbitaux de SpaceX",
+      "summary": "Le régulateur américain des communications a autorisé un réseau pouvant atteindre un million de satellites. Les opposants cités par Space.com s’inquiètent des collisions en orbite et des émissions des lancements.",
+      "evidence": [
+        {
+          "url": "https://www.space.com/space-exploration/satellites/pollution-and-collision-risks-opponents-look-to-overturn-approval-of-1-million-spacex-data-center-satellites",
+          "note": "Space.com distinguishes the FCC authorization from deployment and attributes the collision and emissions concerns to opponents."
         }
       ]
     },
@@ -129,6 +171,20 @@
       ]
     },
     {
+      "key": "article:5723c616c74a43e8a0e4b526",
+      "url": "https://hotnews.ro/filmul-care-a-pierdut-o-suma-colosala-i-a-adus-lui-tom-cruise-o-nominalizare-surpriza-la-globurile-de-aur-2424807",
+      "evidenceSha256": "a18b4e14f227da3e1c8db72b9fcab33f9b0dd7cba09a0a7074749dcf12ccb5da",
+      "revision": "fr-99431ba1554c1d958c24ebd3",
+      "title": "Tom Cruise est nommé aux Golden Globes pour la satire « Digger »",
+      "summary": "Malgré les mauvais résultats financiers du film, l’acteur figure dans la sélection pour le prix d’interprétation masculine dans une comédie ou un film musical. La cérémonie doit avoir lieu le 10 janvier.",
+      "evidence": [
+        {
+          "url": "https://hotnews.ro/filmul-care-a-pierdut-o-suma-colosala-i-a-adus-lui-tom-cruise-o-nominalizare-surpriza-la-globurile-de-aur-2424807",
+          "note": "The story specifies the film, acting category and ceremony date."
+        }
+      ]
+    },
+    {
       "key": "article:5e141672ebd8dcfa6faf9a05",
       "url": "https://spotmedia.ro/stiri/opinii-si-analize/conductele-nato-romania-si-alte-5-state-cer-ue-investitii-in-extindere-si-depozite-militare-de-carburanti-mizele-retelei-si-cum-va-functiona",
       "evidenceSha256": "18a6dffe2add7c982cfb04f0e93cd1cb9a228badd26458be53b011d6e4eee251",
@@ -201,6 +257,34 @@
         {
           "url": "https://agerpres.ro/social/2026/12/07/buzau-acoperisul-unei-scoli-din-comuna-posta-calnau-cuprins-de-flacari-nu-au-fost-inregistrate-victi--1619751",
           "note": "AGERPRES quotes ISU Buzau on the location and absence of students and teachers. No evacuation or final fire status is inferred."
+        }
+      ]
+    },
+    {
+      "key": "article:9d273857381fd3f3f2f26d29",
+      "url": "https://hotnews.ro/dosarul-care-il-vizeaza-pe-procurorul-care-a-intrat-cu-pistolul-intr-un-local-clasat-expertiza-medico-legala-arata-ca-magistratul-avea-discernamantul-abolit-2424823",
+      "evidenceSha256": "6aa37818f898aa57757136d0c6f82820ce6781b063f9f754992b45aea6fdc474",
+      "revision": "fr-a5972953126809a200c407ed",
+      "title": "En Roumanie, le parquet classe l’affaire du magistrat impliqué dans un incident avec une arme",
+      "summary": "Le parquet de la cour d’appel d’Alba Iulia a pris sa décision le 26 novembre. Selon HotNews, une expertise médico-légale a conclu que le magistrat était privé de discernement au moment des faits.",
+      "evidence": [
+        {
+          "url": "https://hotnews.ro/dosarul-care-il-vizeaza-pe-procurorul-care-a-intrat-cu-pistolul-intr-un-local-clasat-expertiza-medico-legala-arata-ca-magistratul-avea-discernamantul-abolit-2424823",
+          "note": "The report quotes the prosecutor’s order date and describes the conclusion of the forensic assessment."
+        }
+      ]
+    },
+    {
+      "key": "article:a6f7df708d0bcd75d12cd953",
+      "url": "https://spotmedia.ro/stiri/social/operatii-amanate-si-pacienti-care-cer-externarea-din-cauza-frigului-la-fundeni-se-cere-interventia-presedintelui-si-a-premierului",
+      "evidenceSha256": "93c0b4e8880a17902140617a9390b789516c96b26770da2578e3e6837dd60338",
+      "revision": "fr-d4c816dfe40f7b107ae897f7",
+      "title": "Une association de patients réclame le rétablissement du chauffage à Fundeni",
+      "summary": "Dans une lettre au président roumain, au premier ministre et au ministre de la santé, l’association signale des opérations reportées. Selon elle, des patients ont demandé à quitter l’hôpital en raison du froid.",
+      "evidence": [
+        {
+          "url": "https://spotmedia.ro/stiri/social/operatii-amanate-si-pacienti-care-cer-externarea-din-cauza-frigului-la-fundeni-se-cere-interventia-presedintelui-si-a-premierului",
+          "note": "The article identifies the letter’s addressees and attributes patient and procedure reports to the association."
         }
       ]
     },
@@ -281,6 +365,62 @@
       ]
     },
     {
+      "key": "article:bdd0c54f755355a02119abeb",
+      "url": "https://hotnews.ro/cauza-incendiului-de-la-hotelul-alpin-din-poiana-brasov-primele-concluzii-ale-anchetatorilor-2424686",
+      "evidenceSha256": "5f78a42b411e8d405c2c0a3f62f6480518baee1fc2d007e1e983976cf279d6b4",
+      "revision": "fr-b86931f1a0ed714b5f33011f",
+      "title": "Un câble défectueux pourrait être à l’origine de l’incendie de l’hôtel Alpin",
+      "summary": "Selon le parquet de Brașov, le feu du 22 novembre a touché les trois niveaux supérieurs de l’hôtel de Poiana Brașov. La cause électrique reste une conclusion provisoire de l’enquête.",
+      "evidence": [
+        {
+          "url": "https://hotnews.ro/cauza-incendiului-de-la-hotelul-alpin-din-poiana-brasov-primele-concluzii-ale-anchetatorilor-2424686",
+          "note": "HotNews quotes the prosecutor’s probable cause, date, location and affected levels."
+        }
+      ]
+    },
+    {
+      "key": "article:bf69f4c4ff3573feda84cab0",
+      "url": "https://www.digi24.ro/stiri/externe/ue/europa-este-pregatita-pentru-negocierile-de-pace-privind-razboiul-din-ucraina-este-randul-rusiei-sa-faca-primul-pas-4069125",
+      "evidenceSha256": "7d6afd2208175209ab3d4415e173f8ce4817e7532512e56973874f6644abd356",
+      "revision": "fr-dffc4ebc8fbeb7b22c9b426c",
+      "title": "La Commission européenne se dit prête à participer à des pourparlers sur l’Ukraine",
+      "summary": "Sa porte-parole, Paula Pinho, a déclaré que ses partenaires attendaient désormais un geste de Moscou. La Commission n’a pas précisé si un éventuel allègement des sanctions serait abordé.",
+      "evidence": [
+        {
+          "url": "https://www.digi24.ro/stiri/externe/ue/europa-este-pregatita-pentru-negocierile-de-pace-privind-razboiul-din-ucraina-este-randul-rusiei-sa-faca-primul-pas-4069125",
+          "note": "The report attributes the statement to Paula Pinho and explicitly leaves sanctions off the confirmed agenda."
+        }
+      ]
+    },
+    {
+      "key": "article:c55bc518395c35769e912295",
+      "url": "https://www.theguardian.com/technology/2026/dec/07/elon-musk-tesla-spacex-end-merger-talks",
+      "evidenceSha256": "3e8350eec501f0bc93ac5b0d9860cd512c8d3661c3bec814545f8cf0cd469fe2",
+      "revision": "fr-166dbb48d7e9578ee4a0a050",
+      "title": "Tesla et SpaceX mettent fin à leurs discussions sur une fusion",
+      "summary": "Dans une déclaration boursière, Tesla dit que les deux entreprises n’ont pas réussi à s’entendre sur les conditions de l’opération. La valorisation du groupe envisagé figurait parmi les points de désaccord.",
+      "evidence": [
+        {
+          "url": "https://www.theguardian.com/technology/2026/dec/07/elon-musk-tesla-spacex-end-merger-talks",
+          "note": "The Guardian reports the company filing and identifies the valuation disagreement."
+        }
+      ]
+    },
+    {
+      "key": "article:c72637266637f3b5ba88c767",
+      "url": "https://www.theguardian.com/football/2026/dec/06/european-football-real-madrid-borussia-dortmund-lazio-juventus",
+      "evidenceSha256": "ef5d7472ea02b6623c2eaf596d431d37249a6bc0bdc4cc9e32ac7466c4bf66d1",
+      "revision": "fr-f920fc29662376f75db3b0f5",
+      "title": "Le Betis s’impose 6 à 5 sur le terrain de l’Atlético de Madrid",
+      "summary": "Troy Parrott a égalisé à la 86e minute, puis Ez Abde a donné la victoire au Betis dans le temps additionnel. Les onze buts de la rencontre ont été marqués par onze joueurs différents.",
+      "evidence": [
+        {
+          "url": "https://www.theguardian.com/football/2026/dec/06/european-football-real-madrid-borussia-dortmund-lazio-juventus",
+          "note": "The Guardian gives the scorers and timing of the equalizer and winner and counts eleven different scorers."
+        }
+      ]
+    },
+    {
       "key": "article:d5558d3a276334c358277f6d",
       "url": "https://www.theguardian.com/world/2026/dec/06/benjamin-netanyahu-israel-politics",
       "evidenceSha256": "d029fee1de4e9bb05ec7314b138d054c1d07681f47e42a0b3543600341400ca7",
@@ -299,6 +439,20 @@
         {
           "url": "https://apnews.com/article/7b8a0feab90305813016c9265ea93165",
           "note": "AP distinguishes the coalition announcement from the pending parliamentary vote."
+        }
+      ]
+    },
+    {
+      "key": "article:e621962dc65f8bcf7a584e4d",
+      "url": "https://www.bbc.com/news/articles/cmvg2ljp9lrdo",
+      "evidenceSha256": "d3dc588284c0f3b123ceaa45f33b84dd99992a1d45a3086bc4657b15818902d3",
+      "revision": "fr-a69fb09588c28ba7b1c5db25",
+      "title": "Nvidia recule en Bourse après le report de son rapport trimestriel",
+      "summary": "Le fabricant de puces a signalé au régulateur américain des faiblesses dans ses contrôles financiers internes. Selon la BBC, le titre a perdu jusqu’à 7 % lundi avant de regagner une partie du terrain.",
+      "evidence": [
+        {
+          "url": "https://www.bbc.com/news/articles/cmvg2ljp9lrdo",
+          "note": "The BBC reports the delayed SEC filing, the internal control issue cited by the company and the intraday decline."
         }
       ]
     },
@@ -361,6 +515,34 @@
       ]
     },
     {
+      "key": "article:f019ae446a10416ec8cfe845",
+      "url": "https://www.theguardian.com/uk-news/2026/dec/07/bomb-disposal-team-called-after-suspicious-package-sent-to-oxfordshire-barracks",
+      "evidenceSha256": "393a959d082880aadcc33d8452bea967286d36c0ca4aebd58d9a6bf71845a9b9",
+      "revision": "fr-1ea659c8c234b67bf4d9e201",
+      "title": "Une enquête est ouverte après l’envoi d’un colis suspect à une caserne de Didcot",
+      "summary": "Des spécialistes sont intervenus à la caserne de Vauxhall, dans l’Oxfordshire. Les habitants évacués ont pu rentrer après que la police a écarté tout danger immédiat.",
+      "evidence": [
+        {
+          "url": "https://www.theguardian.com/uk-news/2026/dec/07/bomb-disposal-team-called-after-suspicious-package-sent-to-oxfordshire-barracks",
+          "note": "The report identifies Didcot and confirms that residents returned after the package was assessed."
+        }
+      ]
+    },
+    {
+      "key": "local:local-news:683506:bucharest-b365:506424691046820b57176957",
+      "url": "https://b365.ro/foto-lebada-captiva-in-apa-rece-de-la-podul-din-ior-pasarea-nu-poate-trece-de-gheata-formata-si-o-bucuresteanca-cere-interventie-imediata-631700/",
+      "evidenceSha256": "300e4124fef8d1bb218fc2bc57a4a7a8e8d708c5b685cb3ab30e80bda1684ac7",
+      "revision": "fr-45f5a4db96770f1e98444d92",
+      "title": "À Bucarest, une habitante demande de l’aide pour un cygne au parc IOR",
+      "summary": "Selon le signalement rapporté par B365, l’oiseau se trouve près du pont, dans une zone encore en eau libre. La glace l’empêcherait de passer.",
+      "evidence": [
+        {
+          "url": "https://b365.ro/foto-lebada-captiva-in-apa-rece-de-la-podul-din-ior-pasarea-nu-poate-trece-de-gheata-formata-si-o-bucuresteanca-cere-interventie-imediata-631700/",
+          "note": "The published headline and description locate the bird by the bridge and describe the resident’s request."
+        }
+      ]
+    },
+    {
       "key": "local:local-news:683506:bucharest-b365:66ab7cc31244230d7ed58665",
       "url": "https://b365.ro/foto-unde-duci-hainele-vechi-in-sectorul-6-cele-7-containere-pentru-textile-din-drumul-taberei-pana-pe-bd-timisoara-unul-vandalizat-langa-auchan-a-fost-retras-631599/",
       "evidenceSha256": "3f42a5536a4e33f8dc70fd29e6dcdce255150844ebf18bcb1b6476387230f39b",
@@ -415,6 +597,48 @@
       ]
     },
     {
+      "key": "local:local-news:683506:bucharest-buletin:198c79a61bbe5aa85ca8bb10",
+      "url": "https://buletin.de/bucuresti/campanie-gratuita-de-colectare-a-deseurilor-electronice-in-sectorul-5-cum-pot-scapa-bucurestenii-de-electrocasnicele-vechi/",
+      "evidenceSha256": "1db1517584da4035a055e0d1d2f978947feda3c2bca87ea59778fbb0ec4e705b",
+      "revision": "fr-e41f2caeed2d9d6e7fd93138",
+      "title": "Le secteur 5 de Bucarest organise une collecte gratuite des appareils électriques usagés",
+      "summary": "La campagne se déroule du 14 au 28 décembre. Les habitants du secteur peuvent demander un enlèvement gratuit à domicile sur rendez-vous.",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/campanie-gratuita-de-colectare-a-deseurilor-electronice-in-sectorul-5-cum-pot-scapa-bucurestenii-de-electrocasnicele-vechi/",
+          "note": "The source names the collection period, eligibility, free home pickup and booking requirement."
+        }
+      ]
+    },
+    {
+      "key": "local:local-news:683506:bucharest-buletin:4484412542ac56b78775efab",
+      "url": "https://buletin.de/bucuresti/material-antiderapant-gratuit-pentru-asociatiile-de-proprietari-din-sectorul-6-de-unde-poate-fi-ridicat/",
+      "evidenceSha256": "b77d8f5512b877bcc42961001c0d3741154b3b459e1e9533661991c31391e496",
+      "revision": "fr-8f5e77bf21c1df561a99a670",
+      "title": "À Bucarest, le secteur 6 distribue du matériau antidérapant aux copropriétés",
+      "summary": "Les associations peuvent retirer un sac par entrée d’immeuble, au 2A de l’allée Valea Boteni. La mairie demande une demande écrite portant le cachet de l’association.",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/material-antiderapant-gratuit-pentru-asociatiile-de-proprietari-din-sectorul-6-de-unde-poate-fi-ridicat/",
+          "note": "The source gives the pickup point, quantity per entrance and document required."
+        }
+      ]
+    },
+    {
+      "key": "local:local-news:683506:bucharest-buletin:4a683c8f2d1e43dd5240b536",
+      "url": "https://buletin.de/bucuresti/biroul-mobil-al-cetateanului-ajunge-in-cartierul-domenii-cetatenii-pot-plati-aici-taxele-si-impozitele/",
+      "evidenceSha256": "fc2a43ec1b34ddef10dac6cbae10295edd0b3f251d892da404f7d79b2842d47e",
+      "revision": "fr-aac178702722c975bea567d4",
+      "title": "Le guichet municipal mobile du secteur 1 se rend dans le quartier de Domenii",
+      "summary": "Les habitants pourront notamment y régler leurs taxes locales les 8 et 9 décembre. Le guichet sera ouvert de 8 h 30 à 16 h 30 près du complexe sportif Cireșarii.",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/biroul-mobil-al-cetateanului-ajunge-in-cartierul-domenii-cetatenii-pot-plati-aici-taxele-si-impozitele/",
+          "note": "The source sets the dates, hours, venue and tax-payment service."
+        }
+      ]
+    },
+    {
       "key": "local:local-news:683506:bucharest-buletin:66688bc9b88db79009459db0",
       "url": "https://buletin.de/bucuresti/cs-rapid-bucuresti-inchiriaza-luminite-de-craciun-cu-aproape-un-milion-de-lei-firma-abonata-la-bugetul-de-sarbatori-al-institutiilor-din-capitala/",
       "evidenceSha256": "6aaacb7ba1b71887b69a5d9bad029f84ca7e03c0b694373cdccf2dcfcd9df7bd",
@@ -451,6 +675,20 @@
         {
           "url": "https://e-licitatie.ro/pub/direct-acquisition/view/123598385",
           "note": "Official SEAP notice linked by the publisher, direct acquisition 123598385. Amount and scope are quoted in the original."
+        }
+      ]
+    },
+    {
+      "key": "local:local-news:683506:bucharest-buletin:7e1efd0f16a3c2c623ab0a48",
+      "url": "https://buletin.de/bucuresti/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-de-mai-multe-zile-alianta-pacientilor-cronici-pacientii-sunt-disperati-cer-acasa-hotnews/",
+      "evidenceSha256": "0b4f87232b4338c3f151f327d5e39b847dd44fbd638d1af1bc86e7ba062f076c",
+      "revision": "fr-986bbf8acf49dcf6c36e8be2",
+      "title": "À Bucarest, une panne de chauffage perturbe les soins dans trois hôpitaux",
+      "summary": "Selon une association de patients, des interventions ont été reportées sur le site de Fundeni. La panne touche l’institut clinique ainsi que les établissements spécialisés en cardiologie et en cancérologie.",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-de-mai-multe-zile-alianta-pacientilor-cronici-pacientii-sunt-disperati-cer-acasa-hotnews/",
+          "note": "The report identifies the three Fundeni institutions and attributes postponed procedures to the patient association."
         }
       ]
     },

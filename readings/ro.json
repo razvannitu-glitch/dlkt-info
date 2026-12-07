@@ -21,6 +21,34 @@
       ]
     },
     {
+      "key": "article:0e100010ce1f0f273583f5b3",
+      "url": "https://www.digi24.ro/stiri/parchetul-a-anuntat-cauza-probabila-a-izbucnirii-incendiului-de-la-hotelul-alpin-din-poiana-brasov-4069141",
+      "evidenceSha256": "ab49cfddcdd66bdc7ad75e1c6b36cda47615258a5bd8c889fd5539d463fbfc07",
+      "revision": "ro-6990bc42a8343502233f4fe4",
+      "title": "Anchetatorii indică o cauză electrică probabilă pentru incendiul de la Hotelul Alpin",
+      "summary": "Potrivit Parchetului din Brașov, focul din 22 noiembrie ar fi pornit de la un cablu defect de la nivelul superior al hotelului din Poiana Brașov. Incendiul s-a extins la ultimele trei etaje.",
+      "evidence": [
+        {
+          "url": "https://www.digi24.ro/stiri/parchetul-a-anuntat-cauza-probabila-a-izbucnirii-incendiului-de-la-hotelul-alpin-din-poiana-brasov-4069141",
+          "note": "The report quotes the prosecutor’s preliminary finding on the cable and dates the fire and spread."
+        }
+      ]
+    },
+    {
+      "key": "article:17067bbd18db769390daf6dd",
+      "url": "https://www.space.com/space-exploration/satellites/pollution-and-collision-risks-opponents-look-to-overturn-approval-of-1-million-spacex-data-center-satellites",
+      "evidenceSha256": "8ca9e4acc8e0aa0b3c1f035c8533b99ed4da2386de8204dce65bd84339bcf096",
+      "revision": "ro-3c7ccf467fbeae79ec0b3ea2",
+      "title": "Oponenții centrelor de date orbitale ale SpaceX analizează căi de contestare",
+      "summary": "Autoritatea americană de comunicații a autorizat proiectul pentru până la un milion de sateliți. Criticii citați de Space.com invocă riscul de coliziuni pe orbită și poluarea asociată lansărilor.",
+      "evidence": [
+        {
+          "url": "https://www.space.com/space-exploration/satellites/pollution-and-collision-risks-opponents-look-to-overturn-approval-of-1-million-spacex-data-center-satellites",
+          "note": "Space.com distinguishes the FCC authorization from deployment and attributes the collision and emissions concerns to opponents."
+        }
+      ]
+    },
+    {
       "key": "article:2daa1eed0eb5a55a5da87f60",
       "url": "https://www.theguardian.com/sport/2026/dec/06/nfl-roundup-football-scores-sunday",
       "evidenceSha256": "a5d638554b3d272a3b27adbd673dca4516b2d07008162126c7b4c362d66d17ed",
@@ -53,6 +81,20 @@
         {
           "url": "https://www.fia.com/system/files/decision-document/2026_abu_dhabi_grand_prix_-_final_race_classification.pdf",
           "note": "FIA document 63, final classification, page 2: the race covered 58 laps; Verstappen won, Piastri finished 1.672 seconds behind, and Antonelli took third for Mercedes."
+        }
+      ]
+    },
+    {
+      "key": "article:5723c616c74a43e8a0e4b526",
+      "url": "https://hotnews.ro/filmul-care-a-pierdut-o-suma-colosala-i-a-adus-lui-tom-cruise-o-nominalizare-surpriza-la-globurile-de-aur-2424807",
+      "evidenceSha256": "a18b4e14f227da3e1c8db72b9fcab33f9b0dd7cba09a0a7074749dcf12ccb5da",
+      "revision": "ro-cc59b87f62c95df0a23dd16b",
+      "title": "Tom Cruise este nominalizat la Globurile de Aur pentru satira „Digger”",
+      "summary": "Actorul concurează la categoria masculină pentru comedie sau musical, deși filmul a avut rezultate financiare slabe. Gala este programată pe 10 ianuarie.",
+      "evidence": [
+        {
+          "url": "https://hotnews.ro/filmul-care-a-pierdut-o-suma-colosala-i-a-adus-lui-tom-cruise-o-nominalizare-surpriza-la-globurile-de-aur-2424807",
+          "note": "The story specifies the film, acting category and ceremony date."
         }
       ]
     },
@@ -93,6 +135,34 @@
       ]
     },
     {
+      "key": "article:9d273857381fd3f3f2f26d29",
+      "url": "https://hotnews.ro/dosarul-care-il-vizeaza-pe-procurorul-care-a-intrat-cu-pistolul-intr-un-local-clasat-expertiza-medico-legala-arata-ca-magistratul-avea-discernamantul-abolit-2424823",
+      "evidenceSha256": "6aa37818f898aa57757136d0c6f82820ce6781b063f9f754992b45aea6fdc474",
+      "revision": "ro-83864a688be088850bf721a9",
+      "title": "Parchetul a clasat dosarul procurorului implicat într-un incident cu armă",
+      "summary": "Parchetul de pe lângă Curtea de Apel Alba Iulia a dispus clasarea pe 26 noiembrie. Potrivit HotNews, expertiza medico-legală a stabilit că magistratul nu avea discernământ în momentul incidentului.",
+      "evidence": [
+        {
+          "url": "https://hotnews.ro/dosarul-care-il-vizeaza-pe-procurorul-care-a-intrat-cu-pistolul-intr-un-local-clasat-expertiza-medico-legala-arata-ca-magistratul-avea-discernamantul-abolit-2424823",
+          "note": "The report quotes the prosecutor’s order date and describes the conclusion of the forensic assessment."
+        }
+      ]
+    },
+    {
+      "key": "article:a6f7df708d0bcd75d12cd953",
+      "url": "https://spotmedia.ro/stiri/social/operatii-amanate-si-pacienti-care-cer-externarea-din-cauza-frigului-la-fundeni-se-cere-interventia-presedintelui-si-a-premierului",
+      "evidenceSha256": "93c0b4e8880a17902140617a9390b789516c96b26770da2578e3e6837dd60338",
+      "revision": "ro-d751b69aeffa31b9a10c3be3",
+      "title": "Asociația pacienților cere restabilirea căldurii pe platforma medicală Fundeni",
+      "summary": "În scrisoarea trimisă președintelui, premierului și ministrului Sănătății, organizația spune că frigul a dus la amânarea unor operații și că unii pacienți au cerut externarea.",
+      "evidence": [
+        {
+          "url": "https://spotmedia.ro/stiri/social/operatii-amanate-si-pacienti-care-cer-externarea-din-cauza-frigului-la-fundeni-se-cere-interventia-presedintelui-si-a-premierului",
+          "note": "The article identifies the letter’s addressees and attributes patient and procedure reports to the association."
+        }
+      ]
+    },
+    {
       "key": "article:aeb6f9d1bad89de276184f5f",
       "url": "https://hotnews.ro/studentii-ies-in-strada-toate-demersurile-noastre-au-fost-ignorate-care-sunt-revendicarile-2424489",
       "evidenceSha256": "a3f7720d6c580952700c9856e5e277ad0e79a28836de41d8a27cf608fdbb1be5",
@@ -129,20 +199,30 @@
       ]
     },
     {
+      "key": "article:bf69f4c4ff3573feda84cab0",
+      "url": "https://www.digi24.ro/stiri/externe/ue/europa-este-pregatita-pentru-negocierile-de-pace-privind-razboiul-din-ucraina-este-randul-rusiei-sa-faca-primul-pas-4069125",
+      "evidenceSha256": "7d6afd2208175209ab3d4415e173f8ce4817e7532512e56973874f6644abd356",
+      "revision": "ro-2cc1a85522e73dc4484af5d2",
+      "title": "Comisia Europeană se declară pregătită pentru negocieri de pace privind Ucraina",
+      "summary": "Purtătoarea de cuvânt Paula Pinho a spus că partenerii europeni așteaptă acum un semn din partea Rusiei. Comisia nu a confirmat dacă discuțiile ar include relaxarea sancțiunilor.",
+      "evidence": [
+        {
+          "url": "https://www.digi24.ro/stiri/externe/ue/europa-este-pregatita-pentru-negocierile-de-pace-privind-razboiul-din-ucraina-este-randul-rusiei-sa-faca-primul-pas-4069125",
+          "note": "The report attributes the statement to Paula Pinho and explicitly leaves sanctions off the confirmed agenda."
+        }
+      ]
+    },
+    {
       "key": "article:c55bc518395c35769e912295",
       "url": "https://www.theguardian.com/technology/2026/dec/07/elon-musk-tesla-spacex-end-merger-talks",
-      "evidenceSha256": "d50754fef2bb2138f1123abcd12fa42e59d2c57c19aee95662d2370d38ffd346",
-      "revision": "ro-e9d87f63caa166021a36d1bc",
-      "title": "Tesla și SpaceX au încheiat discuțiile privind fuziunea",
-      "summary": "În raportul depus pe 7 decembrie, Tesla arată că printre punctele rămase în dispută s-a numărat evaluarea companiilor. Constructorul auto a dizolvat comitetul care a purtat negocierile.",
+      "evidenceSha256": "3e8350eec501f0bc93ac5b0d9860cd512c8d3661c3bec814545f8cf0cd469fe2",
+      "revision": "ro-f3ce150848b96a46037b2734",
+      "title": "Tesla și SpaceX au încheiat discuțiile despre fuziune",
+      "summary": "Tesla a comunicat bursei americane că firmele nu au ajuns la un acord asupra condițiilor. Unul dintre punctele de dezacord a fost valoarea pe care ar fi avut-o compania rezultată.",
       "evidence": [
         {
           "url": "https://www.theguardian.com/technology/2026/dec/07/elon-musk-tesla-spacex-end-merger-talks",
-          "note": "Relatarea din ediția DLKT identifică subiectul."
-        },
-        {
-          "url": "https://www.sec.gov/Archives/edgar/data/1318605/000162828026077532/tsla-20261207.htm",
-          "note": "Raportul Tesla către SEC consemnează încetarea negocierilor și dizolvarea comitetului."
+          "note": "The Guardian reports the company filing and identifies the valuation disagreement."
         }
       ]
     },
@@ -165,6 +245,20 @@
         {
           "url": "https://www.bundestag.de/dokumente/textarchiv/2026/kw46-de-nachrichtendienste-1231530",
           "note": "The Bundestag records the November vote on reforming the German intelligence services."
+        }
+      ]
+    },
+    {
+      "key": "article:c72637266637f3b5ba88c767",
+      "url": "https://www.theguardian.com/football/2026/dec/06/european-football-real-madrid-borussia-dortmund-lazio-juventus",
+      "evidenceSha256": "ef5d7472ea02b6623c2eaf596d431d37249a6bc0bdc4cc9e32ac7466c4bf66d1",
+      "revision": "ro-d885f7635be318f0aabf35af",
+      "title": "Betis a câștigat cu 6–5 pe terenul lui Atlético Madrid",
+      "summary": "Troy Parrott a egalat pentru Betis în minutul 86. Ez Abde a înscris în prelungiri golul decisiv al unui meci în care cei unsprezece marcatori au fost diferiți.",
+      "evidence": [
+        {
+          "url": "https://www.theguardian.com/football/2026/dec/06/european-football-real-madrid-borussia-dortmund-lazio-juventus",
+          "note": "The Guardian gives the scorers and timing of the equalizer and winner and counts eleven different scorers."
         }
       ]
     },
@@ -209,6 +303,20 @@
       ]
     },
     {
+      "key": "article:e621962dc65f8bcf7a584e4d",
+      "url": "https://www.bbc.com/news/articles/cmvg2ljp9lrdo",
+      "evidenceSha256": "d3dc588284c0f3b123ceaa45f33b84dd99992a1d45a3086bc4657b15818902d3",
+      "revision": "ro-5ace449ca4723705aba7bf2d",
+      "title": "Acțiunile Nvidia au scăzut după amânarea raportului trimestrial",
+      "summary": "Compania a informat autoritatea americană de supraveghere a pieței că a identificat deficiențe în controalele sale financiare interne. Potrivit BBC, acțiunile au pierdut până la 7% luni, apoi au recuperat parțial.",
+      "evidence": [
+        {
+          "url": "https://www.bbc.com/news/articles/cmvg2ljp9lrdo",
+          "note": "The BBC reports the delayed SEC filing, the internal control issue cited by the company and the intraday decline."
+        }
+      ]
+    },
+    {
       "key": "article:ef4c97c32cfa124b9fdf54b3",
       "url": "https://www.thehindu.com/news/international/taiwan-mulls-tighter-chip-export-controls-amid-us-efforts-to-curb-shipments-to-china/article71786466.ece",
       "evidenceSha256": "6b59dd2f65c164a7c4caf811765fa6abab40191032323308a17fbe5ebe7b81c7",
@@ -249,6 +357,20 @@
       ]
     },
     {
+      "key": "local:local-news:683506:bucharest-b365:506424691046820b57176957",
+      "url": "https://b365.ro/foto-lebada-captiva-in-apa-rece-de-la-podul-din-ior-pasarea-nu-poate-trece-de-gheata-formata-si-o-bucuresteanca-cere-interventie-imediata-631700/",
+      "evidenceSha256": "300e4124fef8d1bb218fc2bc57a4a7a8e8d708c5b685cb3ab30e80bda1684ac7",
+      "revision": "ro-236f927739cb5adc6754dd4b",
+      "title": "O bucureșteancă cere ajutor pentru o lebădă din Parcul IOR",
+      "summary": "Potrivit relatării B365, pasărea a rămas într-o porțiune de apă neînghețată, lângă pod. Cea care a semnalat situația spune că gheața o împiedică să treacă.",
+      "evidence": [
+        {
+          "url": "https://b365.ro/foto-lebada-captiva-in-apa-rece-de-la-podul-din-ior-pasarea-nu-poate-trece-de-gheata-formata-si-o-bucuresteanca-cere-interventie-imediata-631700/",
+          "note": "The published headline and description locate the bird by the bridge and describe the resident’s request."
+        }
+      ]
+    },
+    {
       "key": "local:local-news:683506:bucharest-b365:bbbe9285f3f996004b1b006a",
       "url": "https://b365.ro/dupa-fulguiala-primaria-sectorului-6-anunta-ca-distribuie-material-antiderapant-gratuit-de-unde-pot-lua-sacii-asociatiile-de-proprietari-631669/",
       "evidenceSha256": "bb0d4cc6896eafd7975de05dc84598a241018d225adcf1b53367596bc504c8a4",
@@ -263,6 +385,48 @@
         {
           "url": "https://agerpres.ro/comunicate/2026/12/07/comunicat-de-presa---primaria-sectorului-6--1619962",
           "note": "The Sector 6 press office publishes the allocation, pickup address, opening hours and stamped request requirement."
+        }
+      ]
+    },
+    {
+      "key": "local:local-news:683506:bucharest-buletin:66688bc9b88db79009459db0",
+      "url": "https://buletin.de/bucuresti/cs-rapid-bucuresti-inchiriaza-luminite-de-craciun-cu-aproape-un-milion-de-lei-firma-abonata-la-bugetul-de-sarbatori-al-institutiilor-din-capitala/",
+      "evidenceSha256": "6aaacb7ba1b71887b69a5d9bad029f84ca7e03c0b694373cdccf2dcfcd9df7bd",
+      "revision": "ro-8ae91274646dc73e12ef96d3",
+      "title": "CS Rapid București a atribuit un contract de 890.000 de lei pentru iluminat festiv",
+      "summary": "Potrivit achiziției descrise de Buletin de București, suma este fără TVA și acoperă închirierea, montarea și demontarea instalațiilor. Contractul a revenit pe 3 decembrie firmei Corvin Design.",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/cs-rapid-bucuresti-inchiriaza-luminite-de-craciun-cu-aproape-un-milion-de-lei-firma-abonata-la-bugetul-de-sarbatori-al-institutiilor-din-capitala/",
+          "note": "The source reports the pre-VAT amount, contractor, award date and covered services."
+        }
+      ]
+    },
+    {
+      "key": "local:local-news:683506:bucharest-buletin:7e1efd0f16a3c2c623ab0a48",
+      "url": "https://buletin.de/bucuresti/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-de-mai-multe-zile-alianta-pacientilor-cronici-pacientii-sunt-disperati-cer-acasa-hotnews/",
+      "evidenceSha256": "0b4f87232b4338c3f151f327d5e39b847dd44fbd638d1af1bc86e7ba062f076c",
+      "revision": "ro-45a599251857e43e120e9adb",
+      "title": "Lipsa căldurii a afectat intervențiile la trei spitale din București",
+      "summary": "Alianța Pacienților Cronici semnalează amânări în complexul Fundeni. Sunt afectate Institutul Clinic Fundeni, institutul cardiovascular C.C. Iliescu și institutul oncologic Alexandru Trestioreanu.",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-de-mai-multe-zile-alianta-pacientilor-cronici-pacientii-sunt-disperati-cer-acasa-hotnews/",
+          "note": "The report identifies the three Fundeni institutions and attributes postponed procedures to the patient association."
+        }
+      ]
+    },
+    {
+      "key": "local:local-news:683506:bucharest-buletin:f17b7758a4cb2dd990ecbc35",
+      "url": "https://buletin.de/bucuresti/meteo-vremea-in-bucuresti-ramane-rece-in-urmatoarele-zile-de-miercuri-temperaturile-cresc-usor/",
+      "evidenceSha256": "ac735fbf92e9509ee044094935aa8755b2e44d7823daf1c775390254445da2da",
+      "revision": "ro-1dac6f08df0854e5fe1cdd07",
+      "title": "Bucureștiul trece de la nopți geroase la temperaturi mai blânde miercuri",
+      "summary": "ANM prognozează pentru marți, 8 decembrie, o maximă de 2–3 °C în Capitală. Miercuri, maxima ar urma să ajungă la aproximativ 6 °C, dar noaptea va rămâne sub zero.",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/meteo-vremea-in-bucuresti-ramane-rece-in-urmatoarele-zile-de-miercuri-temperaturile-cresc-usor/",
+          "note": "The published ANM forecast specifies Tuesday and Wednesday daytime highs and below-freezing nighttime lows."
         }
       ]
     }
