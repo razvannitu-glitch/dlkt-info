@@ -17,6 +17,24 @@ test('first-letter candidates start with requested primary name and are bounded'
 test('local and international aliases resolve without selecting automatically',()=>{assert.equal(searchCities('București')[0].id,city.id);assert.equal(searchCities('Bucuresti')[0].id,city.id);assert.ok(searchCities('London').some(c=>c.countryCode==='CA'));});
 test('homonymous city can be disambiguated with region',()=>{assert.equal(searchCities('Paris Texas')[0].id,'4717560');assert.equal(searchCities('Paris')[0].countryCode,'FR');});
 test('empty, malformed and excessively long queries never guess a place',()=>{assert.deepEqual(searchCities(''),[]);assert.deepEqual(searchCities('<script>maliciousz983</script>'),[]);assert.throws(()=>searchCities('a'.repeat(101)));});
+test('a cold IP lookup indexes only its country aliases and reuses them on later visits',async()=>{
+ const cold=await import('../.build/src/local/cities.js?cold-hint');
+ const {cityJson}=await import('../.build/src/local/city-data.js');
+ const aliasCount=JSON.parse(cityJson).rows.filter(row=>row[2]==='RO').reduce((count,row)=>count+1+row[9].length,0);
+ const normalize=String.prototype.normalize;
+ let normalizations=0;
+ String.prototype.normalize=function(form){normalizations++;return normalize.call(this,form);};
+ try{
+  assert.ok(cold.listCountries().some(country=>country.code==='RO'));
+  assert.equal(cold.findCity('1850147').countryCode,'JP');
+  assert.equal(normalizations,0,'reference geography does not require the worldwide text-search index');
+  assert.equal(cold.suggestCity('București','RO')?.id,city.id);
+  assert.ok(normalizations<=aliasCount+1,'IP matching processes only the country aliases and the query');
+  const first=normalizations;
+  assert.equal(cold.suggestCity('Bucharest','RO')?.id,city.id);
+  assert.equal(normalizations-first,1,'a repeated country lookup normalizes only its new query');
+ }finally{String.prototype.normalize=normalize;}
+});
 test('IP suggestion requires an exact unambiguous city and country',()=>{assert.equal(suggestCity('Bucharest','RO').id,city.id);assert.equal(suggestCity('London','US'),null);assert.equal(suggestCity('Unknown','GB'),null);});
 test('nearby results are candidates, not containment; distant oceans yield no city',()=>{const near=nearbyCities(city.lat,city.lon);assert.equal(near[0].city.id,city.id);assert.equal(near[0].distanceKm,0);assert.deepEqual(nearbyCities(-55,-130),[]);assert.throws(()=>nearbyCities(NaN,12));});
 test('timezone poisoning and invalid coordinates are rejected',()=>{assert.equal(validCity({...city,timezone:'not/a/zone'}),false);assert.equal(validCity({...city,lat:200}),false);});

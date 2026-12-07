@@ -3,7 +3,7 @@ export async function initializeCountryLanguage(fetchImplementation = fetch, tim
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), timeoutMs);
     let reader;
     try {
-        const response = await fetchImplementation('/api/places?hint=1', { credentials: 'omit', cache: 'no-store', redirect: 'error',
+        const response = await fetchImplementation('/api/places?hint=1', { credentials: 'omit', cache: 'no-store', redirect: 'error', priority: 'high',
             headers: { Accept: 'application/json' }, signal: controller.signal });
         if (!response.ok || !/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type') ?? ''))
             return;

@@ -147,7 +147,7 @@ test('country hint accepts exactly16384 UTF8bytes, projects only country and use
  const split=bytes.findIndex(byte=>byte>=128)+1;assert.ok(split>0);
  const fixture=countryResponse(bytes,{contentType:'application/json; charset=utf-8',contentLength:'16384',chunks:[bytes.slice(0,split),bytes.slice(split)]});
  const calls=await runCountryFixture(fixture);assert.equal(calls.length,1);
- const {path,init}=calls[0];assert.equal(path,'/api/places?hint=1');assert.equal(init.method??'GET','GET');
+ const {path,init}=calls[0];assert.equal(path,'/api/places?hint=1');assert.equal(init.method??'GET','GET');assert.equal(init.priority,'high');
  assert.equal(init.credentials,'omit');assert.equal(init.cache,'no-store');assert.equal(init.redirect,'error');assert.equal(init.body,undefined);
  const headers=new Headers(init.headers);assert.equal(headers.get('accept'),'application/json');assert.deepEqual([...headers.keys()],['accept']);
  assert.ok(init.signal instanceof AbortSignal);assert.equal(init.signal.aborted,true);

@@ -1,12 +1,28 @@
 import {cityJson} from './city-data.js';
 import {object,validCity,finite,type City} from './contracts.js';
-interface IndexedCity {readonly city:City;readonly names:readonly string[];readonly originalNames:readonly string[];readonly context:string;readonly population:number}
+// IP hints match aliases within one country. Full-text search fills the same
+// lazy indexes when it first needs the other names and regional contexts.
+class IndexedCity {
+ readonly originalNames:readonly string[];
+ private normalizedNames:readonly string[]|undefined;
+ private normalizedContext:string|undefined;
+
+ constructor(readonly city:City,aliases:readonly string[],readonly population:number){
+  this.originalNames=[city.name,...aliases];
+ }
+ get names():readonly string[]{
+  return this.normalizedNames??=this.originalNames.map(normalizePlace);
+ }
+ get context():string{
+  return this.normalizedContext??=normalizePlace(this.city.country+' '+this.city.countryCode+' '+this.city.region);
+ }
+}
 export function normalizePlace(text:string):string{return text.normalize('NFKD').replace(/\p{M}/gu,'').toLocaleLowerCase('en').replace(/[^\p{L}\p{N}]+/gu,' ').trim();}
 let index:readonly IndexedCity[]|null=null;let byId:ReadonlyMap<string,City>|null=null;
 function catalog():readonly IndexedCity[]{
  if(index)return index;const data:unknown=JSON.parse(cityJson);if(!object(data)||data.version!=='dlkt-cities-1'||!Array.isArray(data.rows)||data.rows.length>100000)throw Error('CITY_CATALOG_INVALID');
- const zones=new Set<string>();const ids=new Set<string>();
- index=data.rows.map((row:unknown)=>{if(!Array.isArray(row)||row.length!==10||!Array.isArray(row[9])||row[9].some(n=>typeof n!=='string'))throw Error('CITY_CATALOG_INVALID');const c={id:row[0],name:row[1],countryCode:row[2],country:row[3],region:row[4],lat:row[5],lon:row[6],timezone:row[7]};if(!validCity(c)||!finite(row[8],0,1000000000)||ids.has(c.id))throw Error('CITY_CATALOG_INVALID');if(!zones.has(c.timezone)){new Intl.DateTimeFormat('en',{timeZone:c.timezone});zones.add(c.timezone);}ids.add(c.id);return{city:c,names:[c.name,...row[9] as string[]].map(normalizePlace),originalNames:[c.name,...row[9] as string[]],context:normalizePlace(c.country+' '+c.countryCode+' '+c.region),population:row[8]};});
+ const ids=new Set<string>();
+ index=data.rows.map((row:unknown)=>{if(!Array.isArray(row)||row.length!==10||!Array.isArray(row[9])||row[9].some(n=>typeof n!=='string'))throw Error('CITY_CATALOG_INVALID');const c={id:row[0],name:row[1],countryCode:row[2],country:row[3],region:row[4],lat:row[5],lon:row[6],timezone:row[7]};if(!validCity(c)||!finite(row[8],0,1000000000)||ids.has(c.id))throw Error('CITY_CATALOG_INVALID');ids.add(c.id);return new IndexedCity(c,row[9] as string[],row[8]);});
  byId=new Map(index.map(x=>[x.city.id,x.city]));return index;
 }
 export function findCity(id:string):City|null{catalog();return byId?.get(id)??null;}
@@ -20,9 +36,12 @@ export function cityAliases(id:string):readonly string[]{
  const priority=[names[0],...scripts.flatMap(script=>names.filter(name=>script.test(name)).slice(0,2)),...names].filter((name):name is string=>name!==undefined);
  return Object.freeze([...new Set(priority)].slice(0,32));
 }
-export function listCountries():readonly {readonly code:string;readonly name:string}[]{
+type CatalogCountry=Readonly<{code:string;name:string}>;
+let countryList:readonly CatalogCountry[]|undefined;
+export function listCountries():readonly CatalogCountry[]{
+ if(countryList)return countryList;
  const countries=new Map<string,string>();for(const item of catalog())countries.set(item.city.countryCode,item.city.country);
- return Object.freeze([...countries].map(([code,name])=>Object.freeze({code,name})).sort((a,b)=>a.name.localeCompare(b.name,'en')));
+ return countryList=Object.freeze([...countries].map(([code,name])=>Object.freeze({code,name})).sort((a,b)=>a.name.localeCompare(b.name,'en')));
 }
 export function searchCities(input:string,country:string|null=null,limit=8):readonly City[]{
  if(input.length>100||!Number.isInteger(limit)||limit<1||limit>12)throw Error('CITY_SEARCH_INVALID');const q=normalizePlace(input);if(!q)return[];const tokens=q.split(' ');

@@ -313,7 +313,7 @@ export function setupLocal() {
     void readLocalMemory().then(value => { memory = value; }, () => { storageFailed = true; feedback('Local storage is unavailable. City selection still works for this visit.'); }).finally(() => { storageLoaded = true; forget.hidden = !memory; if (city && snapshot)
         render(); });
     // Resolve reading geography even if a manual city or entry link preempts automatic city selection.
-    void initializeCountryLanguage(fetch, 5000).then(hint => initializeCurrentCity({
+    void initializeCountryLanguage(fetch, 15000).then(hint => initializeCurrentCity({
         readHint: async () => hint,
         maySelect: () => document.body.dataset.entryView === 'start' && !city && !manualSelection && !autoSuppressed && searchSequence === 0 && !input.value.trim(),
         select: current => select(current, false, true),
