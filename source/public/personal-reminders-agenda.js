@@ -1,12 +1,12 @@
 import { previewReminder } from './personal-reminders.js';
 /** Show a shared digest as a single interruption, while retaining each individually requested alert. */
-export function upcomingReminderGroups(book, timezone, now) {
+export function upcomingReminderGroups(book, timezone, now, includeProfile = false) {
     const groups = [];
     const digests = new Map();
     for (const item of book.cases) {
         for (const occurrence of previewReminder(book, item, timezone, now)) {
-            if (occurrence.mode === 'alert') {
-                groups.push({ at: occurrence.at, mode: 'alert', cases: [item] });
+            if (occurrence.mode === 'alert' || occurrence.mode === 'profile' && includeProfile) {
+                groups.push({ at: occurrence.at, mode: occurrence.mode, cases: [item] });
             }
             else if (occurrence.mode === 'digest') {
                 const cases = digests.get(occurrence.at);

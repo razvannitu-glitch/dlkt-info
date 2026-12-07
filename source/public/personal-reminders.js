@@ -49,7 +49,9 @@ function parseRule(input, kind) {
         minRefundCents: threshold, actionableOnly: v.actionableOnly, overlapLeadMinutes: lead });
 }
 function parseCase(input) {
-    const v = fields(input, ['id', 'kind', 'title', 'dueAt', 'resolved', 'amountCents', 'actionable', 'override', 'allowDuringQuiet'], ['busy']);
+    const v = fields(input, ['id', 'kind', 'title', 'dueAt', 'resolved', 'amountCents', 'actionable', 'override', 'allowDuringQuiet'], ['busy', 'phone']);
+    if (Object.hasOwn(v, 'phone') && v.phone !== true)
+        invalid();
     if (!isUuid(v.id) || v.kind !== 'parking' && v.kind !== 'refund' && v.kind !== 'file')
         invalid();
     if (typeof v.title !== 'string' || v.title.length > 320 || /[\p{Cc}\p{Cf}]/u.test(v.title))
@@ -71,7 +73,7 @@ function parseCase(input) {
     }
     return Object.freeze({ id: v.id.toLowerCase(), kind: v.kind, title, dueAt: instant(v.dueAt), resolved: v.resolved,
         amountCents: amount, actionable: v.actionable, override: v.override === null ? null : parseRule(v.override, v.kind),
-        allowDuringQuiet: v.allowDuringQuiet, busy });
+        allowDuringQuiet: v.allowDuringQuiet, busy, ...(v.phone === true ? { phone: true } : {}) });
 }
 export function parseReminderBook(input) {
     const v = fields(input, ['version', 'rules', 'quiet', 'digestAt', 'cases']);

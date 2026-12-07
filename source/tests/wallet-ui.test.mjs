@@ -94,7 +94,7 @@ function harness(home = false, readerLocale = 'en', languageReady = Promise.reso
     postMessage(data) {broadcasts.push({name: this.name, data});}
   }
   const connections = {states: [], clears: 0, clear() {this.clears += 1;}, setAccount(state) {this.states.push(state);}};
-  const requests = [], identityRequests = [];
+  const requests = [], identityRequests = [], disabledDeviceOwners = [];
   let identityOwner = revision;
   const reminderPanel = {
     owner: null, timezone: null,
@@ -115,6 +115,7 @@ function harness(home = false, readerLocale = 'en', languageReady = Promise.reso
   const fieldsSource = home ? '' : read('.build/src/personal/profile-fields.js').replace(/^import [^\n]+\n/gmu, '').replace(/^export /gmu, '');
   const source = fieldsSource + '\n' + read(home ? '.build/src/wallet/home-browser.js' : '.build/src/wallet/browser.js')
     .replace("import('../personal/reminders-browser.js')", "Promise.resolve({createReminderPanel})")
+    .replace("import('../personal/reminders-push.js')", "Promise.resolve({clearPhonePushOnSignOut})")
     .replace(/^import [^\n]+\n/gmu, '');
   runInNewContext(source, {document, window, navigator: {language: 'en'}, BroadcastChannel: Channel,
     fetch, AbortController, parseWalletProfile, parseWalletSnapshot, walletSnapshot, parsePersonalSession, LOCAL_NEEDS, DAILY_TOPICS, TOPIC_LABELS, TOPIC_DESCRIPTIONS,
@@ -122,12 +123,12 @@ function harness(home = false, readerLocale = 'en', languageReady = Promise.reso
     walletCopy: (node, value) => { node.textContent = value; },
     walletNode: (tag, value, className = '') => { const node = document.createElement(tag); node.textContent = value; node.className = className; return node; },
     applyWalletPresentation: () => {}, presentWalletProfileLabels: () => {},
-    createReminderPanel: () => reminderPanel,
+    createReminderPanel: () => reminderPanel, clearPhonePushOnSignOut: async owner=>{disabledDeviceOwners.push(owner);},
     createPersonalReader: () => readers,
     loadPersonalInbox, personalInboxProviderName, personalInboxStatus, PersonalInboxError,
     createConnectionsWallet: onExpired => {connections.onExpired = onExpired; return connections;}, Intl, Date, JSON, Error}, {filename: home ? 'wallet-home-browser.js' : 'wallet-browser.js'});
   return {
-    document, window, requests, broadcasts, connections, readers, reminderPanel, identityRequests, setOwner: value => { identityOwner = value; }, get: id => elements.get(id),
+    document, window, requests, broadcasts, connections, readers, reminderPanel, identityRequests, disabledDeviceOwners, setOwner: value => { identityOwner = value; }, get: id => elements.get(id),
     sessionChanged(data) {channels.filter(channel => channel.name === 'dlkt-info-account-session-v1').forEach(channel => channel.dispatch('message', {data}));},
     async answer(index, value, status = 200, headers = {}) {
       await tick();
@@ -385,6 +386,8 @@ test('Sign-out clears private DOM immediately and confirms the resulting Wallet 
   ui.get('wallet-signout').dispatch('click');
   assert.equal(ui.get('wallet-display-name').value, '');
   assert.equal(ui.get('wallet-profile-panel').hidden, true);
+  await tick();
+  assert.deepEqual(ui.disabledDeviceOwners,[revision]);
   assert.equal(ui.requests[1].path, '/api/account-session');
   assert.equal(ui.requests[1].init.headers['X-DLKT-Info-Request'], 'identity-v1');
   await ui.answer(1, signedOutSession);

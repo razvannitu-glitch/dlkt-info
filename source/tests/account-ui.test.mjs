@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {ACCOUNT_VERSION, ACCOUNT_MAX_BYTES, parseAccountState, parseAccountValue, isObject} from '../.build/src/account/contracts.js';
+import {hasStoredDeviceBinding} from '../.build/src/personal/device-session.js';
 import {safeLink} from '../.build/src/iceo/card-validation.js';
 import {LOCALES} from '../.build/src/i18n/locale.js';
 import {accountText as actualAccountText,topicName} from '../.build/src/account/presentation.js';
@@ -94,7 +95,7 @@ function harness(search = '', options = {}) {
   });
   const source = read('.build/src/personal/profile-fields.js').replace(/^import [^\n]+\n/gmu, '').replace(/^export /gmu, '')
     + '\n' + read('.build/src/account/browser.js').replace(/^import [^\n]+\n/gmu, '');
-  runInNewContext(source, {document, window, fetch, AbortController, TextDecoder, DeviceMemory: Memory,
+  runInNewContext(source, {document, window, fetch, hasStoredDeviceBinding, AbortController, TextDecoder, DeviceMemory: Memory,
     BroadcastChannel: Channel, ACCOUNT_VERSION, ACCOUNT_MAX_BYTES, parseAccountState, parseAccountValue, isObject, safeLink,
     DAILY_TOPICS, LOCAL_NEEDS, WALLET_PROFILE_MAX_BYTES, parseWalletProfile, parseWalletSnapshot,
     Error, Intl, JSON, LOCALES, topicName,
