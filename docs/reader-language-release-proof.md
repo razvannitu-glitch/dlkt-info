@@ -32,7 +32,8 @@ using them as expected results. Include:
 
 The probe uses the real city and language controls and observes normal GETs.
 It must match all visible news and discovery cards on the tested page for the
-RO → FR → RO journey. It keeps translation POSTs blocked, does not call any
+RO → FR → RO journey. Visible news must also match every delivered first-page
+news key in order, even if a missing card was omitted from the review input. It keeps translation POSTs blocked, does not call any
 provider and fails focused acceptance if the page tries to translate at read
 time. Original articles are not opened. A focused pass is not the 120-cell
 launch check, physical iPhone Safari evidence or an assertion about later pages.
