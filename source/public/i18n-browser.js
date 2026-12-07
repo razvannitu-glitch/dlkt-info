@@ -1,4 +1,4 @@
-import { LOCALES, resolveLocale, localeFromPreference, localeUrl, t, categoryLabel } from './i18n-locale.js';
+import { LOCALES, resolveLocale, localeFromUrl, localeFromPreference, localeUrl, t, categoryLabel } from './i18n-locale.js';
 import { PUBLIC_EDITORIAL_CATEGORIES } from './editorial-categories.js';
 const LANGUAGE_STORAGE_KEY = 'dlkt-reader-language-v1';
 const languageStates = new WeakMap();
@@ -6,6 +6,11 @@ const languageStates = new WeakMap();
 export function getLocale() {
     const state = typeof document === 'undefined' ? undefined : languageStates.get(document);
     return resolveLocale(typeof window === 'undefined' ? null : window.location.href, typeof navigator === 'undefined' ? [] : navigator.languages ?? [navigator.language], state);
+}
+// Home can render an explicit choice immediately, even while the IP hint is in flight.
+export function hasReadingLanguageContext(cityKnown) {
+    const state = languageStates.get(document);
+    return Boolean(state?.manualLocale || localeFromUrl(window.location.href) || (cityKnown && state?.countryCode));
 }
 /** Only a current estimated city can supply the automatic language context. */
 function detectedCountry(event) {
@@ -22,9 +27,13 @@ function detectedCountryHint(event) {
     if (!(event instanceof CustomEvent) || !event.detail || typeof event.detail !== 'object' || Array.isArray(event.detail))
         return null;
     const detail = event.detail;
-    if (Reflect.ownKeys(detail).length !== 2 || !Object.hasOwn(detail, 'countryCode') || !Object.hasOwn(detail, 'estimated'))
+    const hasRegion = Object.hasOwn(detail, 'languageRegion');
+    if (Reflect.ownKeys(detail).length !== (hasRegion ? 3 : 2) || !Object.hasOwn(detail, 'countryCode') || !Object.hasOwn(detail, 'estimated')
+        || detail.estimated !== true || typeof detail.countryCode !== 'string' || !/^[A-Z]{2}$/u.test(detail.countryCode) || detail.countryCode === 'ZZ')
         return null;
-    return detail.estimated === true && typeof detail.countryCode === 'string' && /^[A-Z]{2}$/u.test(detail.countryCode) ? detail.countryCode : null;
+    if (hasRegion && (typeof detail.languageRegion !== 'string' || !/^[A-Z0-9]{1,3}$/u.test(detail.languageRegion)))
+        return null;
+    return { countryCode: detail.countryCode, languageRegion: typeof detail.languageRegion === 'string' ? detail.languageRegion : null };
 }
 export function translate(key, params) { return t(getLocale(), key, params); }
 export function translatedCategory(category) { return categoryLabel(getLocale(), category); }
@@ -115,7 +124,7 @@ export function setupLanguage(options = {}) {
         manualLocale = localeFromPreference(window.localStorage.getItem(LANGUAGE_STORAGE_KEY));
     }
     catch { /* Unavailable storage leaves the picker usable. */ }
-    const state = { manualLocale, countryCode: null };
+    const state = { manualLocale, countryCode: null, languageRegion: null };
     languageStates.set(document, state);
     let applied = null;
     const apply = () => {
@@ -144,14 +153,23 @@ export function setupLanguage(options = {}) {
             history.pushState(null, '', localeUrl(window.location.href, locale));
         apply();
     });
-    const applyCountry = (country) => {
-        if (country === null || state.countryCode === country)
+    const applyCountry = (country, languageRegion) => {
+        if (state.countryCode === country && state.languageRegion === languageRegion)
             return;
         state.countryCode = country;
+        state.languageRegion = languageRegion;
         apply();
     };
-    document.addEventListener('dlkt:city-selected', event => applyCountry(detectedCountry(event)));
-    document.addEventListener('dlkt:country-detected', event => applyCountry(detectedCountryHint(event)));
+    document.addEventListener('dlkt:city-selected', event => {
+        const country = detectedCountry(event);
+        if (country !== null && country !== state.countryCode)
+            applyCountry(country, null);
+    });
+    document.addEventListener('dlkt:country-detected', event => {
+        const hint = detectedCountryHint(event);
+        if (hint)
+            applyCountry(hint.countryCode, hint.languageRegion);
+    });
     window.addEventListener('popstate', apply);
     window.addEventListener('languagechange', apply);
     // Entry controllers may update contextual labels, but never the source content.

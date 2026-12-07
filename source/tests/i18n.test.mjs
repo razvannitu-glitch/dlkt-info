@@ -66,7 +66,7 @@ test('canonical regional and script tags negotiate to the explicitly shipped loc
   ])assert.equal(resolveLocale(tag,['de']),locale,tag);
 });
 
-test('only an absent explicit choice negotiates browser preferences; unknown or invalid explicit choices use English',()=>{
+test('without a country hint an absent entry language uses the browser and a malformed entry uses English',()=>{
   assert.equal(resolveLocale(null,['zz-ZZ','uk-UA','fr']),'uk');
   assert.equal(resolveLocale(undefined,['zz-ZZ','zh-HK']),'zh-Hant');
   assert.equal(resolveLocale('https://www.dlkt.info/?city=1850147',['ja-JP','fr']),'ja');
@@ -167,22 +167,23 @@ test('current country defaults to its supported language while multilingual coun
   for(const invalid of [undefined,null,{},'','romania','ro','__proto__','RO?lang=ar'])assert.equal(localeFromCountry(invalid,['fr']),null);
 });
 
-test('reader locale priority is valid manual preference, entry URL, browser, then country fallback',()=>{
+test('reader locale priority is valid manual preference, entry URL, current country, then browser fallback',()=>{
   const url='https://www.dlkt.info/?explore=1&country=JP';
   assert.equal(resolveLocale(url+'&lang=fr',['ar'],{manualLocale:'en',countryCode:'RO'}),'en');
   assert.equal(resolveLocale(url+'&lang=fr',['ar'],{countryCode:'RO'}),'fr','an entry URL remains available before a manual choice');
   assert.equal(resolveLocale(url,['ar'],{manualLocale:'en',countryCode:'RO'}),'en');
-  assert.equal(resolveLocale(url,['en'],{countryCode:'RO'}),'en');
+  assert.equal(resolveLocale(url,['en'],{countryCode:'RO'}),'ro');
   assert.equal(resolveLocale(url,['ar'],{countryCode:'EE'}),'ar');
   assert.equal(resolveLocale(url,['ro-RO','en-GB'],{countryCode:'EE'}),'ro');
   assert.equal(resolveLocale(url,['ro-RO'],{countryCode:'ZZ'}),'ro');
   assert.equal(resolveLocale(url,['zz-ZZ'],{countryCode:'EE'}),'en');
   assert.equal(resolveLocale(url,['ar'],{manualLocale:'{"locale":"en"}'}),'ar');
-  assert.equal(resolveLocale(url,['ar'],{manualLocale:'unknown',countryCode:'RO'}),'ar');
+  assert.equal(resolveLocale(url,['ar'],{manualLocale:'unknown',countryCode:'RO'}),'ro');
   assert.equal(resolveLocale(url,['ar']), 'ar');
   for(const invalid of ['lang=unknown','lang=fr&lang=ar','lang=','lang=%3Cscript%3E']){
     assert.equal(resolveLocale(url+'&'+invalid,['fr'],{manualLocale:'ro',countryCode:'RO'}),'ro',invalid);
-    assert.equal(resolveLocale(url+'&'+invalid,['fr'],{countryCode:'RO'}),'en','invalid explicit entry still fails closed: '+invalid);
+    assert.equal(resolveLocale(url+'&'+invalid,['fr'],{countryCode:'RO'}),'ro','an invalid entry does not override the detected country: '+invalid);
+    assert.equal(resolveLocale(url+'&'+invalid,['en'],{countryCode:'CA',languageRegion:'QC'}),'fr','the verified IP region also survives malformed language links');
   }
 });
 
@@ -261,20 +262,34 @@ test('all-source scope uses concise source terminology without claiming universa
  assert.equal(t('en','homeOriginalSources'),'All sources');
 });
 
-test('all supported browser reading languages survive a different detected country',()=>{
+test('every explicit reader language survives travel and the automatic country language wins over unrelated browser preferences',()=>{
   const url='https://www.dlkt.info/?city=1850147&country=JP#reading';
-  for(const locale of expected)for(const countryCode of ['RO','DE','FR','JP','US','CA']){
-    assert.equal(resolveLocale(url,[locale],{countryCode}),locale,locale+':'+countryCode);
-    assert.equal(resolveLocale(url,['zz-ZZ',locale,'en'],{countryCode}),locale,'supported browser order '+locale+':'+countryCode);
+  for(const locale of expected)for(const [countryCode,automatic] of [['RO','ro'],['DE','de'],['FR','fr'],['JP','ja'],['US','en']]){
+    assert.equal(resolveLocale(url,[locale],{countryCode}),automatic,locale+':'+countryCode);
+    assert.equal(resolveLocale(url,['zz-ZZ',locale,'en'],{countryCode}),automatic,'automatic '+locale+':'+countryCode);
+    assert.equal(resolveLocale(url,['en'],{manualLocale:locale,countryCode}),locale,'manual '+locale+':'+countryCode);
   }
-  assert.equal(resolveLocale(url,['ro-RO','en-GB'],{countryCode:'DE'}),'ro');
-  assert.equal(resolveLocale(url,['ja-JP','en'],{countryCode:'RO'}),'ja');
-  assert.equal(resolveLocale(url,['zh-Hant-HK','en'],{countryCode:'CN'}),'zh-Hant');
+  assert.equal(resolveLocale(url,['de-DE','fr-CA'],{countryCode:'CA'}),'fr');
+  assert.equal(resolveLocale(url,['zh-Hant-HK','en'],{countryCode:'CN'}),'zh-Hans');
 });
 
-test('country is only a fallback when no supported browser language is available',()=>{
+test('unavailable country or browser data uses the next available language source',()=>{
   assert.equal(resolveLocale(null,[],{countryCode:'RO'}),'ro');
   assert.equal(resolveLocale(null,['zz-ZZ'],{countryCode:'JP'}),'ja');
   assert.equal(resolveLocale(null,['zz-ZZ'],{countryCode:'EE'}),'en');
   assert.equal(resolveLocale(null,['zz-ZZ'],{countryCode:'XX'}),'en');
+});
+
+
+test('each configured reading language can be selected by supported IP geography',()=>{
+  const cases=[
+    ['en','US'],['ro','RO'],['fr','FR'],['es','ES'],['pt','PT'],['de','DE'],['it','IT'],['nl','NL'],['pl','PL'],['tr','TR'],
+    ['ru','RU'],['uk','UA'],['ar','EG'],['he','IL'],['fa','IR'],['ur','PK'],['hi','IN'],['bn','BD'],['zh-Hans','CN'],['zh-Hant','TW'],
+    ['ja','JP'],['ko','KR'],['id','ID'],['ms','MY'],['vi','VN'],['th','TH'],['sw','TZ'],['ta','IN','TN'],['te','IN','AP'],['fil','PH'],
+  ];
+  assert.deepEqual(cases.map(([locale])=>locale),expected);
+  for(const [locale,countryCode,languageRegion] of cases){
+    const browser=locale==='ja'?'de-DE':'ja-JP';
+    assert.equal(resolveLocale('https://www.dlkt.info/',[browser],{countryCode,languageRegion}),locale,countryCode);
+  }
 });

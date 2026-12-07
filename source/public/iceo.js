@@ -1,5 +1,5 @@
 import { currentCountryHint } from './local-startup.js';
-import { getLocale, translate as tr, translatedCategory, countryLabel, cityLabel, languageLabel, setupLanguage, applyInterfaceLanguage } from './i18n-browser.js';
+import { getLocale, hasReadingLanguageContext, translate as tr, translatedCategory, countryLabel, cityLabel, languageLabel, setupLanguage, applyInterfaceLanguage } from './i18n-browser.js';
 import { sourceLanguage, selectNewsLanguage } from './news-sources.js';
 import { consistentCards } from './evidence-consistency.js';
 import { newsOriginalLanguage } from './news-page-contracts.js';
@@ -134,6 +134,7 @@ let contextualCountry = null;
 let contextualCityExplicit = false;
 let contextualLocation = null;
 let contextualLocationPending = true;
+let connectionHintSettled = false;
 let contextualLocal = null;
 let contextualLocalState = 'idle';
 let savedInterests = [];
@@ -1286,10 +1287,14 @@ function renderDiscovery() {
     const support = required('#home-local-cards'), supportHost = document.createElement('div'), extras = required('#home-local-extras'), extrasHost = document.createElement('div'), controls = required('#home-more-controls'), toolbar = required('#home-news-toolbar'), filterTrigger = required('#home-news-options-toggle');
     button.disabled = loading;
     target.setAttribute('aria-busy', String(loading || newsContinuation.view().loading));
-    if (document.body.dataset.entryView !== 'start') {
+    const homeVisible = document.body.dataset.entryView === 'start';
+    if (!homeVisible || (!connectionHintSettled && !hasReadingLanguageContext(contextualCity !== null))) {
+        const phase = homeVisible ? 'initial' : 'hidden';
         newsroomEdition.reset();
-        section.dataset.loading = 'hidden';
-        renderDiscoveryLoading(discoveryLoadingElements, 'hidden', tr);
+        section.dataset.loading = phase;
+        renderDiscoveryLoading(discoveryLoadingElements, phase, tr);
+        if (homeVisible)
+            target.setAttribute('aria-busy', 'true');
         newsMasonry?.disconnect();
         newsMasonry = null;
         target.replaceChildren();
@@ -1916,7 +1921,7 @@ document.addEventListener('dlkt:local-snapshot', event => {
     lastLocalLanguageRefresh = Date.now();
     renderDiscovery();
 });
-document.addEventListener('dlkt:location-settled', () => { contextualLocationPending = false; renderDiscovery(); });
+document.addEventListener('dlkt:location-settled', () => { connectionHintSettled = true; contextualLocationPending = false; renderDiscovery(); });
 required('#return-open').addEventListener('click', () => { if (deviceState.cards.length)
     openSavedCards();
 else if (checkpointInvalid)

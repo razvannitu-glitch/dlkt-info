@@ -138,16 +138,25 @@ function checkedDraft(draft) {
 /** Produce a bounded data-only catalog. Each upsert binds copy to the complete event as captured. */
 export async function buildReviewedCatalog(pages, drafts, previous) {
  if (!Array.isArray(drafts) || !drafts.length || drafts.length > maxCatalogRows) throw Error('Expected bounded reviewed copy');
- const {locale, byKey, byUrl} = await captureIndex(pages);
+ const index = await captureIndex(pages);
+ return mergeReviewedDrafts(index, index.locale, drafts, previous);
+}
+
+function recordedSource({byKey, byUrl}, url) {
+ const candidates = byUrl.get(url);
+ if (candidates?.size !== 1) throw Error('Missing or ambiguous original: ' + url);
+ const [key] = candidates;
+ return byKey.get(key);
+}
+
+function mergeReviewedDrafts(index, locale, drafts, previous) {
  const retained = previous === undefined ? [] : checkedCatalog(previous, locale).rows;
  const rows = new Map(retained.map(row => [row.key, row])), existingUrls = new Map(retained.map(row => [row.url, row]));
  const amended = new Set();
  for (const input of drafts) {
   const draft = checkedDraft(input);
-  const candidates = byUrl.get(draft.url);
-  if (candidates?.size !== 1) throw Error('Missing or ambiguous original: ' + draft.url);
-  const [key] = candidates;
-  const entry = byKey.get(key);
+  const entry = recordedSource(index, draft.url);
+  const {key} = entry;
   if (!entry.digest || amended.has(key)) throw Error('Incomplete, withdrawn, or repeated story: ' + key);
   amended.add(key);
   const previousRows = [rows.get(key), ...entry.sources.map(source => existingUrls.get(source.card.sourceUrl))].filter(Boolean);
@@ -167,6 +176,48 @@ export async function buildReviewedCatalog(pages, drafts, previous) {
   rows.set(key, row);
  }
  return checkedCatalog({version:1, locale, rows:[...rows.values()].sort((a,b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)}, locale);
+}
+
+/** Bind independently authored language variants to the same unchanged source evidence.
+ * The captured page keeps its original locale. Each destination uses its own previous catalog.
+ * A complete result is returned only after validating every story and destination.
+ */
+export async function buildMultilingualCatalogs(pages, stories, previousFor) {
+ if (!Array.isArray(stories) || !stories.length || stories.length > maxCatalogRows)
+  throw Error('Expected bounded multilingual stories');
+ const index = await captureIndex(pages), byLocale = new Map(), storyKeys = new Set();
+ for (const story of stories) {
+  if (!exactFields(story,['url','evidenceSha256','evidence','readings']) ||
+      !Array.isArray(story.readings) || !story.readings.length)
+   throw Error('Expected a source, its evidence digest, citations and language variants');
+  const source = recordedSource(index, story.url);
+  if (!source.digest || story.evidenceSha256 !== source.digest)
+   throw Error('Multilingual review requires the exact current evidence digest');
+  if (storyKeys.has(source.key)) throw Error('Repeated multilingual story: ' + source.key);
+  storyKeys.add(source.key);
+  const languages = new Set();
+  for (const variant of story.readings) {
+   if (!exactFields(variant,['locale','title','summary']) || !localeFromPreference(variant.locale))
+    throw Error('Invalid reading language or variant fields');
+   if (languages.has(variant.locale)) throw Error('Repeated language variant: ' + variant.locale);
+   languages.add(variant.locale);
+   if (!byLocale.has(variant.locale)) byLocale.set(variant.locale, []);
+   byLocale.get(variant.locale).push({url:story.url,evidenceSha256:source.digest,evidence:story.evidence,
+    title:variant.title,summary:variant.summary});
+  }
+ }
+ const catalogs = {};
+ for (const [locale, drafts] of byLocale) {
+  const prior = previousFor(locale);
+  if (!prior) throw Error('Missing previous catalog for ' + locale);
+  catalogs[locale] = mergeReviewedDrafts(index, locale, drafts, prior);
+ }
+ return catalogs;
+}
+
+function exactFields(object, fields) {
+ return object !== null && typeof object === 'object' && !Array.isArray(object)
+  && Object.keys(object).length === fields.length && fields.every(field => Object.hasOwn(object, field));
 }
 
 /** List unique missing readings. Multiple appearances must all qualify before an item leaves the queue. */
@@ -201,17 +252,19 @@ function readJson(path, limit) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
  const args = process.argv.slice(2);
  const [mode] = args;
- const usage = 'Usage: node scripts/prepare-reviewed-readings.mjs [--pending pages.json [catalog.json] | --catalog pages.json drafts.json [previous-catalog.json] | french-pages.json reviewed-copy.json]';
- const flagged = mode === '--pending' || mode === '--catalog';
+ const usage = 'Usage: node scripts/prepare-reviewed-readings.mjs [--pending pages.json [catalog.json] | --catalog pages.json drafts.json [previous-catalog.json] | --multilingual pages.json stories.json existing-readings-directory | french-pages.json reviewed-copy.json]';
+ const flagged = ['--pending','--catalog','--multilingual'].includes(mode);
  if ((mode === '--pending' && ![2,3].includes(args.length)) || (mode === '--catalog' && ![3,4].includes(args.length))
-  || (!flagged && (args.length !== 2 || mode?.startsWith('--')))) throw Error(usage);
+  || (mode === '--multilingual' && args.length !== 4) || (!flagged && (args.length !== 2 || mode?.startsWith('--')))) throw Error(usage);
  const pageData = readJson(args[flagged ? 1 : 0], maxCaptureBytes);
  const pages = Array.isArray(pageData) ? pageData : [pageData];
  let result;
  if (mode === '--pending') result = await pendingReviewedReadings(pages, args[2] === undefined ? undefined : readJson(args[2], NEWSROOM_MAX_BYTES));
  else if (mode === '--catalog') result = await buildReviewedCatalog(pages, readJson(args[2], maxCaptureBytes), args[3] === undefined ? undefined : readJson(args[3], NEWSROOM_MAX_BYTES));
+ else if (mode === '--multilingual') result = await buildMultilingualCatalogs(pages, readJson(args[2], maxCaptureBytes),
+  locale => readJson(resolve(args[3],locale+'.json'),NEWSROOM_MAX_BYTES));
  else result = await bindReviewedReadings(pages, readJson(args[1], maxCaptureBytes));
- const json = JSON.stringify(result, null, mode === '--catalog' ? 0 : 2) + '\n';
+ const json = JSON.stringify(result, null, mode === '--catalog' || mode === '--multilingual' ? 0 : 2) + '\n';
  if (mode === '--catalog' && Buffer.byteLength(json) > NEWSROOM_MAX_BYTES) throw Error('Catalog exceeds the reader byte limit');
  process.stdout.write(json);
 }

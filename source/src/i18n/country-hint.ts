@@ -1,6 +1,6 @@
 /** Public country context only: no profile, GPS permission or persisted city. */
-export async function initializeCountryLanguage(fetchImplementation:typeof fetch=fetch):Promise<void>{
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),1800);
+export async function initializeCountryLanguage(fetchImplementation:typeof fetch=fetch,timeoutMs=1800):Promise<unknown>{
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
   let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
   try{
     const response=await fetchImplementation('/api/places?hint=1',{credentials:'omit',cache:'no-store',redirect:'error',
@@ -20,8 +20,10 @@ export async function initializeCountryLanguage(fetchImplementation:typeof fetch
     if(value===null||typeof value!=='object'||Array.isArray(value))return;
     const hint=value as Record<string,unknown>;
     if(hint.estimated===true&&typeof hint.countryCode==='string'&&/^[A-Z]{2}$/u.test(hint.countryCode)){
-      document.dispatchEvent(new CustomEvent('dlkt:country-detected',{detail:{countryCode:hint.countryCode,estimated:true}}));
+      const region=typeof hint.languageRegion==='string'&&/^[A-Z0-9]{1,3}$/u.test(hint.languageRegion)?hint.languageRegion:null;
+      document.dispatchEvent(new CustomEvent('dlkt:country-detected',{detail:{countryCode:hint.countryCode,estimated:true,...(region?{languageRegion:region}:{})}}));
     }
+    return hint;
   }catch{/* A missing country hint leaves the existing browser/default language usable. */}
   finally{controller.abort();if(reader){void reader.cancel().catch(()=>undefined);reader.releaseLock();}clearTimeout(timer);}
 }

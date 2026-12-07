@@ -1,14 +1,20 @@
-import {LOCALES,resolveLocale,localeFromPreference,localeUrl,t,categoryLabel,type Locale,type MessageKey} from './locale.js';
+import {LOCALES,resolveLocale,localeFromUrl,localeFromPreference,localeUrl,t,categoryLabel,type Locale,type MessageKey} from './locale.js';
 import {PUBLIC_EDITORIAL_CATEGORIES,type PublicEditorialCategory} from '../iceo/editorial-categories.js';
 
 const LANGUAGE_STORAGE_KEY='dlkt-reader-language-v1';
-type LanguageState={manualLocale:Locale|null;countryCode:string|null};
+type LanguageState={manualLocale:Locale|null;countryCode:string|null;languageRegion:string|null};
 const languageStates=new WeakMap<Document,LanguageState>();
 
 /** Reader preference and automatic country context never rewrite a profile or a source record. */
 export function getLocale():Locale {
   const state=typeof document==='undefined'?undefined:languageStates.get(document);
   return resolveLocale(typeof window==='undefined'?null:window.location.href,typeof navigator==='undefined'?[]:navigator.languages??[navigator.language],state);
+}
+
+// Home can render an explicit choice immediately, even while the IP hint is in flight.
+export function hasReadingLanguageContext(cityKnown:boolean):boolean {
+  const state=languageStates.get(document);
+  return Boolean(state?.manualLocale||localeFromUrl(window.location.href)||(cityKnown&&state?.countryCode));
 }
 
 /** Only a current estimated city can supply the automatic language context. */
@@ -20,11 +26,14 @@ function detectedCountry(event:Event):string|null {
   return typeof city.countryCode==='string'&&/^[A-Z]{2}$/u.test(city.countryCode)?city.countryCode:null;
 }
 /** A country-only hint remains usable when the location service cannot match a city. */
-function detectedCountryHint(event:Event):string|null {
+function detectedCountryHint(event:Event):{countryCode:string;languageRegion:string|null}|null {
   if(!(event instanceof CustomEvent)||!event.detail||typeof event.detail!=='object'||Array.isArray(event.detail))return null;
   const detail=event.detail as Record<string,unknown>;
-  if(Reflect.ownKeys(detail).length!==2||!Object.hasOwn(detail,'countryCode')||!Object.hasOwn(detail,'estimated'))return null;
-  return detail.estimated===true&&typeof detail.countryCode==='string'&&/^[A-Z]{2}$/u.test(detail.countryCode)?detail.countryCode:null;
+  const hasRegion=Object.hasOwn(detail,'languageRegion');
+  if(Reflect.ownKeys(detail).length!==(hasRegion?3:2)||!Object.hasOwn(detail,'countryCode')||!Object.hasOwn(detail,'estimated')
+    ||detail.estimated!==true||typeof detail.countryCode!=='string'||!/^[A-Z]{2}$/u.test(detail.countryCode)||detail.countryCode==='ZZ')return null;
+  if(hasRegion&&(typeof detail.languageRegion!=='string'||!/^[A-Z0-9]{1,3}$/u.test(detail.languageRegion)))return null;
+  return {countryCode:detail.countryCode,languageRegion:typeof detail.languageRegion==='string'?detail.languageRegion:null};
 }
 export function translate(key:MessageKey,params?:Readonly<Record<string,string|number>>):string {return t(getLocale(),key,params);}
 export function translatedCategory(category:PublicEditorialCategory):string {return categoryLabel(getLocale(),category);}
@@ -79,7 +88,7 @@ export function setupLanguage(options:Readonly<{updateUrl?:boolean}>={}):void {
   }
   let manualLocale:Locale|null=null;
   try{manualLocale=localeFromPreference(window.localStorage.getItem(LANGUAGE_STORAGE_KEY));}catch{/* Unavailable storage leaves the picker usable. */}
-  const state:LanguageState={manualLocale,countryCode:null};languageStates.set(document,state);
+  const state:LanguageState={manualLocale,countryCode:null,languageRegion:null};languageStates.set(document,state);
   let applied:Locale|null=null;
   const apply=():void=>{
     const locale=getLocale(),definition=LOCALES.find(value=>value.code===locale);
@@ -94,12 +103,18 @@ export function setupLanguage(options:Readonly<{updateUrl?:boolean}>={}):void {
     try{window.localStorage.setItem(LANGUAGE_STORAGE_KEY,locale);}catch{/* The current visit still uses the manual choice. */}
     if(options.updateUrl!==false)history.pushState(null,'',localeUrl(window.location.href,locale));apply();
   });
-  const applyCountry=(country:string|null):void=>{
-    if(country===null||state.countryCode===country)return;
-    state.countryCode=country;apply();
+  const applyCountry=(country:string,languageRegion:string|null):void=>{
+    if(state.countryCode===country&&state.languageRegion===languageRegion)return;
+    state.countryCode=country;state.languageRegion=languageRegion;apply();
   };
-  document.addEventListener('dlkt:city-selected',event=>applyCountry(detectedCountry(event)));
-  document.addEventListener('dlkt:country-detected',event=>applyCountry(detectedCountryHint(event)));
+  document.addEventListener('dlkt:city-selected',event=>{
+    const country=detectedCountry(event);
+    if(country!==null&&country!==state.countryCode)applyCountry(country,null);
+  });
+  document.addEventListener('dlkt:country-detected',event=>{
+    const hint=detectedCountryHint(event);
+    if(hint)applyCountry(hint.countryCode,hint.languageRegion);
+  });
   window.addEventListener('popstate',apply);
   window.addEventListener('languagechange',apply);
   // Entry controllers may update contextual labels, but never the source content.

@@ -2,6 +2,7 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import {searchCities,findCity,suggestCity,nearbyCities,cityAliases,listCountries} from '../src/local/cities.js';
 import {object} from '../src/local/contracts.js';
 import {coarseLocationRequest} from '../src/local/startup.js';
+import {regionalReadingLocale} from '../src/i18n/region-language.js';
 import {bodyJson,sameOrigin} from '../src/account/http.js';
 function header(req:IncomingMessage,key:string):string{const v=req.headers[key];return typeof v==='string'&&v.length<=200?v:'';}
 export async function handlePlaces(req:IncomingMessage,res:ServerResponse):Promise<void>{
@@ -17,7 +18,10 @@ export async function handlePlaces(req:IncomingMessage,res:ServerResponse):Promi
   if(key==='hint'&&value==='1'){
    // These headers are only suggestions; they never authorize or select a location.
    const country=header(req,'x-vercel-ip-country');let name='';try{name=decodeURIComponent(header(req,'x-vercel-ip-city'));}catch{/* No guess on malformed data. */}
-   const city=suggestCity(name,country),countryCode=listCountries().some(value=>value.code===country)?country:null;send(200,{city,countryCode,estimated:true});return;
+   const city=suggestCity(name,country),countryCode=listCountries().some(value=>value.code===country)?country:null;
+   const region=header(req,'x-vercel-ip-country-region');
+   const regionalHint=regionalReadingLocale(countryCode,region)?{languageRegion:region}:{};
+   send(200,{city,countryCode,estimated:true,...regionalHint});return;
   }
   send(400,{error:'PLACE_QUERY_INVALID'});return;
  }

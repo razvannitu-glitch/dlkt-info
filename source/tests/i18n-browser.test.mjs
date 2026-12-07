@@ -39,8 +39,8 @@ test('every explicitly translated HTML interface binding exists and requires no 
 });
 
 test('all locale modules are compiled exactly and the curated public import graph resolves',()=>{
- for(const name of ['catalog','locale','browser','reading-messages','media-messages','country-hint']){
-  const compiled=read(`.build/src/i18n/${name}.js`).replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'').replaceAll('../iceo/','./').replaceAll("'./reading-messages.js'","'./i18n-reading-messages.js'").replaceAll("'./media-messages.js'","'./i18n-media-messages.js'").replaceAll("'./catalog.js'","'./i18n-catalog.js'").replaceAll("'./locale.js'","'./i18n-locale.js'");
+ for(const name of ['catalog','locale','browser','reading-messages','media-messages','country-hint','region-language']){
+  const compiled=read(`.build/src/i18n/${name}.js`).replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'').replaceAll('../iceo/','./').replaceAll("'./region-language.js'","'./i18n-region-language.js'").replaceAll("'./reading-messages.js'","'./i18n-reading-messages.js'").replaceAll("'./media-messages.js'","'./i18n-media-messages.js'").replaceAll("'./catalog.js'","'./i18n-catalog.js'").replaceAll("'./locale.js'","'./i18n-locale.js'");
   const js=read(`public/i18n-${name}.js`);assert.equal(js,compiled);
   assert.doesNotMatch(js,/from\s*['"](?:node:|\.\.\/)|innerHTML|outerHTML|eval\s*\(/u);
   for(const match of js.matchAll(/from\s*['"]\.\/([^'"]+\.js)['"]/gu))assert.ok(existsSync('public/'+match[1]));
@@ -124,7 +124,7 @@ test('real language controller retains an explicit URL language ahead of automat
 });
 test('account language changes retain the exact Wallet return URL without any history call',t=>{
  const href='https://www.dlkt.info/account?returnTo=wallet',ui=languageHarness(t,{href});
- setupLanguage({updateUrl:false});assert.equal(getLocale(),'en');ui.country('RO');assert.equal(getLocale(),'en');assert.deepEqual(ui.writes,[]);
+ setupLanguage({updateUrl:false});assert.equal(getLocale(),'en');ui.country('RO');assert.equal(getLocale(),'ro');assert.deepEqual(ui.writes,[]);
  ui.choose('ja');assert.equal(getLocale(),'ja');ui.country('FR');assert.equal(getLocale(),'ja');
  assert.equal(ui.window.location.href,href);assert.deepEqual(ui.historyCalls,[]);assert.equal(ui.stored.get('dlkt-reader-language-v1'),'ja');
 });
@@ -152,7 +152,7 @@ test('country hint accepts exactly16384 UTF8bytes, projects only country and use
  const headers=new Headers(init.headers);assert.equal(headers.get('accept'),'application/json');assert.deepEqual([...headers.keys()],['accept']);
  assert.ok(init.signal instanceof AbortSignal);assert.equal(init.signal.aborted,true);
  assert.deepEqual(ui.countryEvents().map(event=>event.detail),[{countryCode:'RO',estimated:true}]);
- assert.equal(getLocale(),'en');assert.deepEqual(ui.writes,[]);assert.deepEqual(ui.historyCalls,[]);
+ assert.equal(getLocale(),'ro');assert.deepEqual(ui.writes,[]);assert.deepEqual(ui.historyCalls,[]);
  assert.equal(fixture.stats.releases,1);assert.ok(fixture.stats.cancels>=1);assertCountryTimerFinished(clock);
 });
 test('country hint rejects failed HTTP, invalid media type and invalid or oversized declared lengths before reading',async t=>{

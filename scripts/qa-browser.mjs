@@ -615,7 +615,9 @@ async function newsFixture(){
     &&card.photoRevision===reference.revision&&card.photoRevision!==card.context?.documentHash?localPhotoPixels:null;
   },
   async response(url){
-   if(url.pathname==='/api/news-page'&&url.searchParams.get('view')==='readings')return newsroom.response(url);
+   if(url.pathname==='/api/news-page'&&url.searchParams.get('view')==='readings'){
+    const reply=await newsroom.response(url);countryHint.recordCatalog(reply);return reply;
+   }
    const countryAttempt=url.pathname==='/api/news-page'?countryHint.attempt(url):null;
    if(['/api/iceo','/api/news-page'].includes(url.pathname)&&await loadingTransport.gate(url)==='error'){
     const value={error:'DLKT_CONTROLLED_LOADING_FAILURE'};
@@ -3130,14 +3132,15 @@ async function verifyLocalePreference({openIsolated,origin,fixture,personal}) {
   })()`);
  }
  try {
+  const userAgent=await evaluate(call,'navigator.userAgent');
+  await call('Network.setUserAgentOverride',{userAgent,acceptLanguage:'en-US,en;q=0.9'});
+  await visit(origin+'/','ro',null);
   const browserLanguage=await evaluate(call,'navigator.languages[0]');
-  assert.equal(new Intl.Locale(browserLanguage).language,'en','the isolated runner supplies a supported English browser preference');
-  await visit(origin+'/','en',null);
-  await country('RO');await expect('en',null);
-  await country('FR');await expect('en',null);
-  await city();await expect('en',null);
-  await city(true);await expect('en',null);
-  await country('DE');await expect('en',null);
+  assert.equal(browserLanguage,'en-US','the browser preference differs from the IP default');
+  await country('FR');await expect('fr',null);
+  await city();await expect('fr',null);
+  await city(true);await expect('fr',null);
+  await country('DE');await expect('de',null);
 
   await choose('en');
   await visit(origin+'/?lang=ro&country=FR#reading','en','en');
@@ -3150,8 +3153,8 @@ async function verifyLocalePreference({openIsolated,origin,fixture,personal}) {
   await country('FR');await city(true);await expect('ro','ro');
   await visit(origin+'/?lang=fr&lang=ar#reading','ro','ro');
 
-  return {status:'LOCALE_PREFERENCE_BROWSER_PASS',browserLanguage,browserPreferenceBeforeCountry:true,
-   manualCityPreservesLanguage:true,restoredCityPreservesLanguage:true,lateCountryPreservesBrowserPreference:true,
+  return {status:'LOCALE_PREFERENCE_BROWSER_PASS',browserLanguage,countryDefaultBeforeBrowser:true,
+   manualCityPreservesLanguage:true,restoredCityPreservesLanguage:true,automaticCountryChangesReadingLanguage:true,
    manualEnglishOverridesConflictingUrl:true,manualRomanianOverridesConflictingUrl:true,
    malformedUrlCannotOverrideManual:true,realReloadPersistence:true,lateCountryCannotOverrideManual:true,
    scope:'Actual compiled locale controller and localStorage in an isolated Chromium context; country events are controlled fixtures. No translation, hosted account or live IP check.'};

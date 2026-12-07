@@ -65,3 +65,19 @@ test('browser-coarsened and server-coarsened positions yield the same bounded ca
  assert.ok(b.nearby.some(row=>row.city.id==='683506'));assert.equal(b.estimated,true);
  assert.match(rounded.headers.get('cache-control'),/private, no-store/);assert.equal(rounded.headers.get('set-cookie'),null);
 });
+
+test('the IP region hint is country-bound, optional, and works without a recognized city',async()=>{
+ for(const [country,region,wanted] of [
+  ['CA','QC','QC'],['CH','TI','TI'],['IN','TN','TN'],['IN','AP','AP'],['IN','WB','WB'],
+  ['RO','QC',undefined],['CA','TI',undefined],['CH','FR',undefined],['CA','qc',undefined],
+  ['CA','CA-QC',undefined],['ZZ','QC',undefined],
+ ]){
+  const response=await fetch(base+'/api/places?hint=1',{headers:{'x-vercel-ip-country':country,'x-vercel-ip-country-region':region}});
+  assert.equal(response.status,200);
+  const hint=await response.json();
+  assert.equal(hint.city,null);
+  assert.equal(hint.countryCode,country==='ZZ'?null:country);
+  assert.equal(hint.languageRegion,wanted);
+  assert.match(response.headers.get('cache-control'),/private, no-store/);
+ }
+});
