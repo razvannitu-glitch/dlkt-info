@@ -52,7 +52,8 @@
       "maxDuration": 25
     },
     "api/news-page.ts": {
-      "maxDuration": 15
+      "maxDuration": 15,
+      "includeFiles": "node_modules/tinyld/{package.json,dist/tinyld.heavy.node.js}"
     },
     "api/news-translate.ts": {
       "maxDuration": 60

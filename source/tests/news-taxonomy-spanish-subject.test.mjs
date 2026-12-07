@@ -72,7 +72,7 @@ test('Spanish actions need independent financial context before becoming economy
  assert.equal(contradictedHeadlineHints(economic.title).includes('business'),false);
  assert.equal(classifyEvidenceCard(economic)?.category,'04000000');
  assert.equal(classifyEditorialCard(economic)?.category,'business');
- assert.equal(classifyEvidenceCard({...retained,title:'Nueva actualización'})?.category,'04000000','unrelated hints stay untouched');
+ assert.equal(classifyEvidenceCard({...retained,title:'Nueva actualización'}),null,'a discovery feed alone cannot identify the subject of a generic update');
  assert.equal(classifyNewsSubject('La guerra comercial eleva los aranceles',url)?.category,'04000000');
  assert.equal(classifyNewsSubject('La guerra de precios continúa',url)?.category,'04000000');
 });

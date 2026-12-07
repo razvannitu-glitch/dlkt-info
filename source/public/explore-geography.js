@@ -12,7 +12,8 @@ const CITY_NAMES = Object.freeze({
     '2988507:FR': ['Paris', '巴黎', 'パリ', 'Париж'],
     '993800:ZA': ['Johannesburg', 'Johannesbourg', 'Jozi', 'ヨハネスブルグ', '约翰内斯堡'],
     '5128581:US': ['New York', 'New York City', 'NYC', '纽约', '紐約', 'ニューヨーク'],
-    '683506:RO': ['Bucharest', 'București', 'Bucureşti', 'Bucarest'],
+    // GeoNames cities15000 record 683506 in the pinned CITY-SOURCES.json snapshot.
+    '683506:RO': ['Bucharest', 'București', 'Bucureşti', 'Bucarest', 'Bukarest'],
     '2643743:GB': ['London', 'Londres', 'ロンドン', '伦敦', '倫敦'],
 });
 const COUNTRY_ALIASES = Object.freeze({
@@ -31,7 +32,7 @@ function namesForCountry(code) {
     const values = new Set(COUNTRY_ALIASES[code] ?? []);
     // Match the original wording of the verified acquisition editions. Interface
     // language and publisher headquarters never become geographical evidence.
-    for (const language of ['en', 'fr', 'ja', 'es', 'ar', 'de', 'pt']) {
+    for (const language of ['en', 'fr', 'ja', 'es', 'it', 'ar', 'de', 'pt']) {
         try {
             const value = new Intl.DisplayNames([language], { type: 'region', fallback: 'none' }).of(code);
             if (value && value !== code)
@@ -92,6 +93,12 @@ function countryCategory(card, code) {
 function cityNames(city, aliases) {
     return [...new Set([city.name, ...(CITY_NAMES[city.id + ':' + city.countryCode] ?? []), ...aliases].map(normalize).filter(value => value.length >= 2 && value.length <= 200))];
 }
+/** Exact parent labels cannot name a smaller area. Names containing the city
+ * (such as "West London") remain eligible as distinct neighborhood choices. */
+export function isEditionTerritoryName(value, city) {
+    const name = lower(value);
+    return [...cityNames(city, []), city.country, city.countryCode, ...namesForCountry(city.countryCode)].some(parent => lower(parent) === name);
+}
 function rejectedOccurrence(value, position, name, city) {
     const after = value.slice(position + name.length, position + name.length + 70);
     if (/^[\s,.'’-]*(?:times|herald|tribune|gazette|shimbun)(?:$|[^\p{L}\p{N}])/u.test(after) || /^(?:新聞|日报|日報|晚报|晚報|时报|時報|신문)/u.test(after))
@@ -139,6 +146,13 @@ function cityMention(text, city, aliases, hasCountry) {
             return true;
         });
     });
+}
+/** Interpret only words in an original when a caller already established their role as event place. */
+export function eventPlaceMention(value, city, code) {
+    const domestic = countryMention(value, code);
+    if (city && cityMention(value, city, [], domestic))
+        return 'city';
+    return domestic ? 'country' : null;
 }
 /** No publisher-scope label, source URL, publisher name or attribution can supply place evidence. */
 export function exploreGeography(card, city, countryCode, aliases = []) {

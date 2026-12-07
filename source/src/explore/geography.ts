@@ -23,7 +23,8 @@ const CITY_NAMES:Readonly<Record<string,readonly string[]>>=Object.freeze({
   '2988507:FR':['Paris','巴黎','パリ','Париж'],
   '993800:ZA':['Johannesburg','Johannesbourg','Jozi','ヨハネスブルグ','约翰内斯堡'],
   '5128581:US':['New York','New York City','NYC','纽约','紐約','ニューヨーク'],
-  '683506:RO':['Bucharest','București','Bucureşti','Bucarest'],
+  // GeoNames cities15000 record 683506 in the pinned CITY-SOURCES.json snapshot.
+  '683506:RO':['Bucharest','București','Bucureşti','Bucarest','Bukarest'],
   '2643743:GB':['London','Londres','ロンドン','伦敦','倫敦'],
 });
 const COUNTRY_ALIASES:Readonly<Record<string,readonly string[]>>=Object.freeze({
@@ -40,7 +41,7 @@ function namesForCountry(code:string):readonly string[] {
   const values=new Set<string>(COUNTRY_ALIASES[code]??[]);
   // Match the original wording of the verified acquisition editions. Interface
   // language and publisher headquarters never become geographical evidence.
-  for(const language of ['en','fr','ja','es','ar','de','pt']){
+  for(const language of ['en','fr','ja','es','it','ar','de','pt']){
     try{const value=new Intl.DisplayNames([language],{type:'region',fallback:'none'}).of(code);if(value&&value!==code)values.add(value);}catch{/* Unknown code has no name evidence. */}
   }
   const result=Object.freeze([...values]);countryNames.set(code,result);return result;
@@ -86,6 +87,12 @@ function countryCategory(card:EvidenceCard,code:string):boolean {
 function cityNames(city:City,aliases:readonly string[]):readonly string[] {
   return [...new Set([city.name,...(CITY_NAMES[city.id+':'+city.countryCode]??[]),...aliases].map(normalize).filter(value=>value.length>=2&&value.length<=200))];
 }
+/** Exact parent labels cannot name a smaller area. Names containing the city
+ * (such as "West London") remain eligible as distinct neighborhood choices. */
+export function isEditionTerritoryName(value:string,city:City):boolean {
+ const name=lower(value);
+ return [...cityNames(city,[]),city.country,city.countryCode,...namesForCountry(city.countryCode)].some(parent=>lower(parent)===name);
+}
 function rejectedOccurrence(value:string,position:number,name:string,city:City):boolean {
   const after=value.slice(position+name.length,position+name.length+70);
   if(/^[\s,.'’-]*(?:times|herald|tribune|gazette|shimbun)(?:$|[^\p{L}\p{N}])/u.test(after)||/^(?:新聞|日报|日報|晚报|晚報|时报|時報|신문)/u.test(after))return true;
@@ -123,6 +130,13 @@ function cityMention(text:string,city:City,aliases:readonly string[],hasCountry:
       return true;
     });
   });
+}
+
+/** Interpret only words in an original when a caller already established their role as event place. */
+export function eventPlaceMention(value:string,city:City|null,code:string):'city'|'country'|null {
+ const domestic=countryMention(value,code);
+ if(city&&cityMention(value,city,[],domestic))return 'city';
+ return domestic?'country':null;
 }
 
 /** No publisher-scope label, source URL, publisher name or attribution can supply place evidence. */

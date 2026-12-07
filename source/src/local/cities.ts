@@ -26,6 +26,25 @@ function catalog():readonly IndexedCity[]{
  byId=new Map(index.map(x=>[x.city.id,x.city]));return index;
 }
 export function findCity(id:string):City|null{catalog();return byId?.get(id)??null;}
+// This index is server-only. Exact canonical names are eligible; an alternate
+// spelling for a different city also makes that name ambiguous.
+let eventCityNames:Map<string,City|null>|undefined;
+export function unambiguousEventCity(name:string):City|null {
+ if(!name||name.length>100)return null;
+ if(!eventCityNames){
+  const candidates=new Map<string,City|null>(),cities=catalog();
+  for(const {city} of cities){
+   const key=normalizePlace(city.name);
+   candidates.set(key,candidates.has(key)?null:city);
+  }
+  for(const entry of cities)for(const alias of entry.originalNames.slice(1)){
+   const key=normalizePlace(alias),existing=candidates.get(key);
+   if(existing&&existing.id!==entry.city.id)candidates.set(key,null);
+  }
+  eventCityNames=candidates;
+ }
+ return eventCityNames.get(normalizePlace(name))??null;
+}
 /** Public reference metadata only; never a person's home or saved preferences. */
 export function cityAliases(id:string):readonly string[]{
  const item=catalog().find(value=>value.city.id===id);

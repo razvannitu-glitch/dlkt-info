@@ -16,7 +16,7 @@ function harness(){
  const title={tabIndex:0,focus(){focus++;},getBoundingClientRect(){return {top:100,bottom:140};},scrollIntoView(){}};
  const old={dataset:{newsStreamKey:'old'}},added={dataset:{newsStreamKey:'new'},querySelector(){return title;}};
  const root={querySelectorAll(){return state.items.length>1?[old,added]:[old];}};
- const context={language:'en',newsFilter:'all',newsPeriod:'today',newsSourceScope:'all',contextualCity:{id:'city'},contextualLocation:'estimated',contextualCountry:null,newsInteractionRevision:1,newsInteractionKey:'',restartNewsEdition:false,
+ const context={contextualNeighborhood:undefined,language:'en',newsFilter:'all',newsPeriod:'today',newsSourceScope:'all',contextualCity:{id:'city'},contextualLocation:'estimated',contextualCountry:null,newsInteractionRevision:1,newsInteractionKey:'',restartNewsEdition:false,
   document:{visibilityState:'visible',body:{dataset:{entryView:'start'}}},innerHeight:800,
   announcement:{textContent:''},required(){return root;},getLocale(){return context.language;},tr:(key,params)=>t(context.language,key,params),
   renderDiscovery(){renders++;},

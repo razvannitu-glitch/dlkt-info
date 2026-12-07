@@ -1,13 +1,15 @@
 import { parseNewsroomReadings, NEWSROOM_MAX_BYTES } from './newsroom-readings.js';
-import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsPresentationCategory, readingOriginal, newsSelectionIdentity, geographicHomeAvailable, geographicReadingTiers, newsBrowseProjection, newsCoverageTier, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
+import { pageItemEventTier } from './news-event-geography.js';
+import { validNewsNeighborhood } from './local-edition-area.js';
+import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsPresentationCategory, eventReadingOriginal, newsSelectionIdentity, geographicHomeAvailable, geographicPackageSlots, newsBrowseProjection, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
 import { validCity } from './local-contracts.js';
 import { currentNewsDayWindow } from './news-day.js';
 import { readingCard } from './reader.js';
 import { editorialCategory } from './editorial-categories.js';
 import { compareNewsOrderPriority, compareNewsOrderStable } from './news-order-evidence.js';
 import { selectFiniteNewsEdition } from './news-edition-order.js';
-import { storyThreadKey, romanianIncidentRecord, romanianIncidentThreadKey, printedLocalIncidentPlace } from './story-grouping.js';
-const contextKey = (context, day) => JSON.stringify([context.language, context.cityId, context.cityConfirmed === true, context.geographicHome === true, context.city?.countryCode ?? context.countryCode ?? null, context.city?.timezone ?? 'UTC', context.filter, context.period ?? 'recent', context.sourceScope ?? 'edition', context.selection ?? 'browse', day?.date ?? null]);
+import { storyThreadKey, romanianIncidentRecord, romanianLocalIncidentRecord, romanianIncidentThreadKey, printedLocalIncidentPlace } from './story-grouping.js';
+const contextKey = (context, day) => JSON.stringify([context.language, context.cityId, context.neighborhood ?? null, context.cityConfirmed === true, context.geographicHome === true, context.city?.countryCode ?? context.countryCode ?? null, context.city?.timezone ?? 'UTC', context.filter, context.period ?? 'recent', context.sourceScope ?? 'edition', context.selection ?? 'browse', day?.date ?? null]);
 const MAX_PAGE_BYTES = NEWS_MAX_RESPONSE_BYTES;
 async function jsonBody(response, signal, limit = MAX_PAGE_BYTES) {
     if (!(response.headers.get('content-type') ?? '').toLowerCase().includes('application/json'))
@@ -77,7 +79,7 @@ function completeIncidentThread(original) {
         return romanianIncidentThreadKey(romanianIncidentRecord(original.card));
     const article = original.card.news;
     return original.card.kind === 'local-news' && article !== undefined && printedLocalIncidentPlace(article.title, article.geoAnchors)
-        ? romanianIncidentThreadKey({ recordKey: 'local:' + original.card.id, title: article.title, date: article.publishedAt, countries: '' }) : null;
+        ? romanianIncidentThreadKey(romanianLocalIncidentRecord(article)) : null;
 }
 function originalReadingKeys(original) {
     const [id, identity, url] = itemIdentity(original), keys = ['id:' + id, 'identity:' + identity, 'url:' + url];
@@ -323,21 +325,30 @@ function emitReadingRounds(draft, queued, rounds, unscanned, baseLength, recompo
     const pending = queued.filter(entry => !consumed.has(entry));
     queued.splice(0, queued.length, ...pending);
 }
-/** Geography orders the unfiltered Home. Keep the server sequence, including a partial page after refresh. */
-function emitGeographicReading(draft, queued, rounds, baseLength, exhausted) {
+/** Follow the server's rounds across scopes and pages, including when earlier
+ * cards of a fresh edition are already visible in the retained reading. */
+function emitGeographicReading(draft, queued, rounds, baseLength, exhausted, boundaries) {
     for (const entry of queued) {
-        if (!acceptReadingEntry(draft, entry))
-            continue;
-        const category = entryCategory(entry), index = baseLength + draft.additions.length - 1;
+        const boundary = boundaries.get(entry.item.key);
+        if (!boundary)
+            throw Error('NEWS_PAGE_INVALID');
         let round = rounds.at(-1);
-        if (!round || round.complete || round.categories.includes(category)) {
-            if (round)
-                round.complete = true;
-            round = { start: index, end: index, categories: [], complete: false };
-            rounds.push(round);
+        if (round && boundary.starts)
+            round.complete = true;
+        if (acceptReadingEntry(draft, entry)) {
+            const category = entryCategory(entry), index = baseLength + draft.additions.length - 1;
+            // A category filter can project two differently classified primaries onto the same label.
+            if (!round || round.complete || round.categories.includes(category)) {
+                if (round)
+                    round.complete = true;
+                round = { start: index, end: index, categories: [], complete: false };
+                rounds.push(round);
+            }
+            round.categories.push(category);
+            round.end = index + 1;
         }
-        round.categories.push(category);
-        round.end = index + 1;
+        if (round && boundary.ends)
+            round.complete = true;
     }
     queued.length = 0;
     const final = rounds.at(-1);
@@ -441,12 +452,17 @@ export class NewsContinuation {
     /** Fresh source access is independent of a change's historical receipt and notice. */
     currentSourcesFor(key) { return this.currentSources.get(key) ?? null; }
     start(context, restart = false) {
-        if (context.geographicHome !== undefined && typeof context.geographicHome !== 'boolean' || context.geographicHome === true && !geographicHomeAvailable(context.filter, context.cityId, context.city?.countryCode ?? context.countryCode)
+        if (context.geographicHome !== undefined && typeof context.geographicHome !== 'boolean' || context.geographicHome === true && !geographicHomeAvailable(context.filter, context.cityId, context.city?.countryCode ?? context.countryCode, true)
+            || context.neighborhood !== undefined && (context.cityConfirmed !== true || context.geographicHome !== true || !validNewsNeighborhood(context.neighborhood))
             || context.cityConfirmed !== undefined && typeof context.cityConfirmed !== 'boolean' || context.cityConfirmed === true && (context.cityId === null || context.city === undefined)
             || context.countryCode !== undefined && context.countryCode !== null && !validNewsCountryCode(context.countryCode)
             || context.city !== undefined && (!validCity(context.city) || context.city.id !== context.cityId
                 || context.countryCode !== undefined && context.countryCode !== null && context.countryCode !== context.city.countryCode))
             return Promise.reject(Error('NEWS_CONTEXT_INVALID'));
+        if (context.city && context.neighborhood !== undefined && !validNewsNeighborhood(context.neighborhood, context.city)) {
+            const { neighborhood: _parentLabel, ...cityEdition } = context;
+            context = cityEdition;
+        }
         const day = context.period === 'today' ? currentNewsDayWindow(this.clock(), context.city?.timezone ?? 'UTC', this.dayWindow) : null;
         const rollover = this.dayWindow !== null && day !== null && this.dayWindow.date !== day.date;
         const key = contextKey(context, day), same = this.key === key && this.context !== null;
@@ -613,10 +629,12 @@ export class NewsContinuation {
                     const query = new URLSearchParams({ lang: context.language, category: context.filter, period: context.period ?? 'recent', sourceScope: context.sourceScope ?? 'edition' });
                     if (context.selection === 'nf')
                         query.set('selection', 'nf');
+                    if (context.neighborhood !== undefined)
+                        query.set('neighborhood', context.neighborhood);
                     if (context.cityConfirmed === true)
                         query.set('cityConfirmed', '1');
                     if (context.geographicHome === true)
-                        query.set('geographicHome', '2');
+                        query.set('geographicHome', '3');
                     if (context.cityId !== null)
                         query.set('city', context.cityId);
                     if (context.countryCode !== undefined && context.countryCode !== null)
@@ -656,7 +674,7 @@ export class NewsContinuation {
                         this.manualContinuation = true;
                         return;
                     }
-                    if (!validNewsPage(value, this.clock(), context.city) || value.language !== context.language || value.cityId !== context.cityId || (value.cityConfirmed === true) !== (context.cityConfirmed === true) || value.countryCode !== (context.city?.countryCode ?? context.countryCode ?? null) || value.filter !== context.filter || value.period !== (context.period ?? 'recent') || (value.sourceScope ?? 'edition') !== (context.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (context.selection ?? 'browse'))
+                    if (!validNewsPage(value, this.clock(), context.city) || value.language !== context.language || value.cityId !== context.cityId || value.neighborhood !== context.neighborhood || (value.cityConfirmed === true) !== (context.cityConfirmed === true) || value.countryCode !== (context.city?.countryCode ?? context.countryCode ?? null) || value.filter !== context.filter || value.period !== (context.period ?? 'recent') || (value.sourceScope ?? 'edition') !== (context.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (context.selection ?? 'browse'))
                         throw Error('NEWS_PAGE_INVALID');
                     if (controller.signal.aborted)
                         throw Error('NEWS_PAGE_UNAVAILABLE');
@@ -668,6 +686,7 @@ export class NewsContinuation {
                         return;
                     }
                     const geographicHome = context.geographicHome === true;
+                    const boundaries = new Map();
                     if (geographicHome) {
                         const positions = value.geographicPositions;
                         const needsPositions = value.filter !== 'all' && value.filteredTotal !== value.total;
@@ -676,17 +695,24 @@ export class NewsContinuation {
                         const previous = this.activePage?.geographicPositions?.at(-1) ?? -1;
                         if (positions?.[0] !== undefined && positions[0] <= previous)
                             throw Error('NEWS_PAGE_INVALID');
-                        const slots = Array.from(geographicReadingTiers(value.coverage));
+                        if (!value.geographicPackages)
+                            throw Error('NEWS_PAGE_INVALID');
+                        const slots = Array.from(geographicPackageSlots(value.geographicPackages));
+                        let previousRound = slots[positions ? previous : this.activeItems.length - 1]?.round;
                         for (const [index, item] of value.items.entries()) {
                             const position = positions?.[index] ?? this.activeItems.length + index;
-                            if (slots[position] !== newsCoverageTier(item, value.countryCode))
+                            const slot = slots[position];
+                            if (!slot || slot.scope !== pageItemEventTier(item, context.city ?? null, value.countryCode, value.neighborhood))
                                 throw Error('NEWS_PAGE_INVALID');
+                            boundaries.set(item.key, { starts: slot.round !== previousRound, ends: slot.round !== slots[position + 1]?.round });
+                            previousRound = slot.round;
                         }
                     }
                     const prior = this.activePage;
                     if (prior && (value.epoch !== prior.epoch || value.revision !== prior.revision || value.generatedAt !== prior.generatedAt || value.startedAt !== prior.startedAt
-                        || value.period !== prior.period || (value.cityConfirmed === true) !== (prior.cityConfirmed === true) || (value.sourceScope ?? 'edition') !== (prior.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (prior.selection ?? 'browse') || JSON.stringify(value.day) !== JSON.stringify(prior.day)
+                        || value.period !== prior.period || value.neighborhood !== prior.neighborhood || value.coverage.neighborhood !== prior.coverage.neighborhood || (value.cityConfirmed === true) !== (prior.cityConfirmed === true) || (value.sourceScope ?? 'edition') !== (prior.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (prior.selection ?? 'browse') || JSON.stringify(value.day) !== JSON.stringify(prior.day)
                         || value.expiresAt !== prior.expiresAt || value.total !== prior.total || value.articleTotal !== prior.articleTotal || value.filteredTotal !== prior.filteredTotal || value.countryCode !== prior.countryCode
+                        || JSON.stringify(value.geographicPackages) !== JSON.stringify(prior.geographicPackages)
                         || value.coverage.national !== prior.coverage.national || value.coverage.local !== prior.coverage.local || value.coverage.international !== prior.coverage.international
                         || Object.keys(prior.counts).some(key => value.counts[key] !== prior.counts[key] || (value.primaryCounts ?? value.counts)[key] !== (prior.primaryCounts ?? prior.counts)[key])))
                         throw Error('NEWS_PAGE_INVALID');
@@ -723,7 +749,7 @@ export class NewsContinuation {
                     const edition = context.selection === 'nf' ? Object.freeze(value) : newsBrowseProjection(value, []);
                     for (const item of value.items) {
                         const entry = Object.freeze({ item, edition });
-                        if (knownReadingKeys(draft.seen, readingKeys(item)))
+                        if ((!geographicHome || context.selection === 'nf') && knownReadingKeys(draft.seen, readingKeys(item)))
                             acceptReadingEntry(draft, entry);
                         else
                             queued.push(entry);
@@ -738,7 +764,7 @@ export class NewsContinuation {
                     if (context.selection === 'nf')
                         emitFiniteReading(draft, queued, rounds, this.items, geographicHome);
                     else if (geographicHome)
-                        emitGeographicReading(draft, queued, rounds, this.items.length, value.nextCursor === null);
+                        emitGeographicReading(draft, queued, rounds, this.items.length, value.nextCursor === null, boundaries);
                     else
                         emitReadingRounds(draft, queued, rounds, unscanned, this.items.length, this.retainedCount > 0, this.visibleTailCategory);
                     const reserved = new Set(draft.seen);
@@ -837,7 +863,7 @@ export async function fetchNewsStorySources(cursor, signal, city, fetcher = fetc
     }
 }
 function readingSource(item, edition) {
-    return edition && item.story ? readingOriginal(item, item.story.related, edition.language, edition.countryCode) : item;
+    return edition && item.story ? eventReadingOriginal(item, edition.language, edition.countryCode) : item;
 }
 /** Convert views only; the server already fixed categories and sequence for the entire edition. */
 export function continuationItems(items, now, edition) {

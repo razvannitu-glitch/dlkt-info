@@ -319,7 +319,7 @@ test('the bounded reading stops at one corpus limit and only an explicit reset d
 
 test('compact context names the country and edition coverage without repeating the separate original-language status',()=>{
  const source=browserSource(),start=source.indexOf("required('#home-location').textContent ="),end=source.indexOf('const discoveryDelay',start);assert.ok(start>=0&&end>start);
- const label={textContent:''},environment={server:{page:{}},contextualCity:null,contextualCountry:null,coverage:{national:20},editionCountry:'Romania',nationalLabel:'surse nationale',internationalLabel:'surse internationale',
+ const label={textContent:''},environment={server:{page:{}},contextualNeighborhood:undefined,contextualCity:null,contextualCountry:null,coverage:{national:20},editionCountry:'Romania',nationalLabel:'surse nationale',internationalLabel:'surse internationale',
   newsSourceScope:'all',originalSourcesLabel:'Toate sursele · limbi originale',language:'ro',languageLabel:()=> 'romana',required:()=>label};
  runInNewContext(source.slice(start,end),environment);assert.equal(label.textContent,'Romania');
  environment.contextualCountry='RO';environment.tr=key=>{assert.equal(key,'homeApproximate');return 'aproximativ';};
@@ -346,7 +346,7 @@ test('compact context names the country and edition coverage without repeating t
 });
 
 test('the public continuation mirror matches the compiled controller exactly',()=>{
- const compiled=readFileSync('.build/src/iceo/news-continuation.js','utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'').replaceAll("'../local/contracts.js'","'./local-contracts.js'");
+ const compiled=readFileSync('.build/src/iceo/news-continuation.js','utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'').replaceAll("'../local/contracts.js'","'./local-contracts.js'").replaceAll("'../local/edition-area.js'","'./local-edition-area.js'");
  assert.equal(readFileSync('public/news-continuation.js','utf8'),compiled);
 });
 

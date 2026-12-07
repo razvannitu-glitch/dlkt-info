@@ -1,0 +1,212 @@
+import { eventPlaceMention } from './explore-geography.js';
+import { newsFeed } from './local-news-policy.js';
+import { contextForCard } from './context.js';
+import { validArticleSubject } from './article-subject.js';
+import { equivalentNeighborhood, validNewsNeighborhood } from './local-edition-area.js';
+export { validNewsNeighborhood };
+// A name in a byline, comparison or description of a visitor is not the
+// reported place. Preserve editorial prefixes such as “VIDEO | …”.
+const agencies = new Set(['reuters', 'afp', 'ap', 'associated press', 'agence france-presse']);
+const originOfActor = /(?:^|[^\p{L}])(?:tourists?|visitors?|players?|athletes?|runners?|officials?|turi[sș]t(?:ul|a|i|ii|ele)?|sportiv(?:ul|a|i|ii|ele)?)\s+(?:from|din)\s+[\p{Lu}][\p{L}\p{M}'’-]*(?:\s+[\p{Lu}][\p{L}\p{M}'’-]*)*/gu;
+const aside = /\s*(?:[,;–—]\s*)?(?:according to|compared (?:with|to)|spre deosebire de|potrivit unui raport din)\s+/iu;
+function geographicWording(value, publisher) {
+    const ending = /\s+[|｜–—-]\s+([^|｜–—]+)$/u.exec(value);
+    if (ending) {
+        const tail = ending[1].trim().toLowerCase();
+        if (agencies.has(tail) || tail === publisher.trim().toLowerCase())
+            value = value.slice(0, ending.index);
+    }
+    return value.split(aside, 1)[0].replace(originOfActor, ' ');
+}
+const locationPhrase = /(?<![\p{L}\p{N}])(?:[Ii]n|[Nn]ear|[Oo]utside|[Aa]cross|[Tt]hroughout|[Tt]o|[Îî]n|[Ll]a|[Ll][âa]ng[ăa]|[Pp]rès de|[Dd]ans|[Àà])\s+(?:(?:cartierul|zona|district|neighborhood|neighbourhood|quartier)\s+)?(?:[Ss]ector(?:ul|ului)?\s+[1-6](?![\p{L}\p{N}])|[\p{Lu}][\p{L}\p{M}'’-]*(?:\s+(?:(?:[Oo]f\s+)?[\p{Lu}][\p{L}\p{M}'’-]*|\d{1,2})){0,3})/gu;
+// A location phrase must describe the development. A minister giving a reaction
+// in one city does not move the subject of that reaction into that city's feed.
+const commentary = /\b(?:comments? on|commented on|reacts? to|reacted to|speaks? about|spoke about|discuss(?:es|ed)?|refers? to|offers? condolences|(?:watch(?:es|ed)?|view(?:s|ed)?) (?:a |the )?(?:live ?stream|footage|video)|messages? of (?:support|solidarity)|comenteaz[aă]|comentarii despre|reac[tț]ioneaz[aă]|vorbe[sș]te despre|a vorbit despre|discut[aă] despre)\b/iu;
+const development = /(?:^|[^\p{L}])(?:flood\w*|quakes?|earthquakes?|fires?|accidents?|crash\w*|attacks?|bomb\w*|protest\w*|strikes?|elections?|votes?|concerts?|festival\w*|forecasts?|storm\w*|rains?|evacuat\w*|open(?:s|ed|ing)?|reopen(?:s|ed|ing)?|clos(?:e[sd]?|ing|ure)|restrict\w*|launch\w*|approve\w*|adopt\w*|ban(?:s|ned)?|arrest\w*|outbreak\w*|outage\w*|hospitali[sz]ed|incendiu\w*|incendii\w*|inunda[\p{L}]*|seism\w*|cutremur\w*|accident\w*|prognoz[\p{L}]*|grev[\p{L}]*|alegeri\w*|redeschi[ds][\p{L}]*|deschi[ds][\p{L}]*|[iî]nchi[ds][\p{L}]*|aprob[\p{L}]*|adopt[\p{L}]*|restric[țt][\p{L}]*|avari[\p{L}]*|exploz[\p{L}]*|lovit\w*|inaugur[\p{L}]*)(?=$|[^\p{L}])/iu;
+const properPlace = String.raw `[\p{Lu}][\p{L}\p{M}'’-]*(?:\s+(?:[Oo]f\s+)?[\p{Lu}][\p{L}\p{M}'’-]*){0,3}`;
+// These locatives require a named incident immediately before the place. Words like
+// Spanish “en” and Italian “a” also introduce audiences, destinations and bylines.
+const incidentLocation = new RegExp(String.raw `(?<![\p{L}\p{N}])(?:` +
+    String.raw `(?:[Ii]ncendios?|[Ii]nundaci[oó]n(?:es)?|[Tt]erremotos?)\s+en|` +
+    String.raw `(?:[Ii]ncendi(?:o)?|[Aa]lluvion[ei]|[Tt]erremot[oi])\s+(?:a|in)|` +
+    String.raw `(?:[Ii]ncendies?|[Ii]nondations?|[Ss][eé]ismes?)\s+(?:à|en|au|aux)|` +
+    String.raw `(?:Brand|Brände|Erdbeben|Überschwemmung(?:en)?)\s+in)\s+(${properPlace})`, 'gu');
+// A directly affected place (“floods hit Bucharest”) or a governing subject
+// (“Romania adopts …”, “Bucharest City Council approves …”) is also eligible.
+const affectedPlace = new RegExp(String.raw `(?:^|[^\p{L}])(?:hit|hits|strikes|struck|damages|affects|inundates|floods|evacuates|a lovit|a afectat|a inundat)\s+(${properPlace})`, 'gu');
+const governingPlace = new RegExp(String.raw `(?:^|[^\p{L}])(${properPlace})(?:['’]s)?(?:\s+(?:city council|government|parliament|council|voters))?\s+(?:approves?|adopts?|opens?|reopens?|closes?|launches|bans|votes|introduces|restricts|aprob[ăa]|adopt[ăa]|deschide|inaugureaz[ăa]|restric[țt]ioneaz[ăa])(?=$|[^\p{L}])`, 'gu');
+// A located civic service also identifies the territory the story covers, even
+// in a headline describing a report rather than a new decision.
+const jurisdiction = new RegExp(String.raw `(?:^|[^\p{L}])(?:[Jj]usti[țt]ia|[Ii]nstitu[țt]ii(?:le)? medicale|[Ss]pitale(?:le)?|[ȘșSs]coli(?:le)?|[Ii]nstan[țt]ele|[Ss]istemul (?:medical|judiciar)|[Tt]ransportul public|[Hh]ealth system|[Jj]ustice system|[Pp]ublic hospitals|[Ss]chools)\s+(?:din|în|in|of|across)\s+(${properPlace})`, 'gu');
+const foldPlace = (value) => value.normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC').toLowerCase().replace(/[’‘]/gu, "'").trim();
+const nearest = (tiers) => tiers.includes('neighborhood') ? 'neighborhood' : tiers.includes('local') ? 'local' : tiers.includes('national') ? 'national' : 'international';
+const qualifier = /^\s*(?:,\s*|\(\s*|(?:din|in|în)\s+)([\p{Lu}][\p{L}\p{M}'’-]*(?:\s+[\p{Lu}][\p{L}\p{M}'’-]*){0,2})/u;
+const locationPrefix = /^(?:in|near|outside|across|throughout|to|în|la|lângă|langa|près de|dans|à)\s+/iu;
+const districtPrefix = /^(?:(?:cartierul|cartier|zona|district|neighborhood|neighbourhood|quartier)\s+)/u;
+function wordingTier(raw, publisher, scope, city, neighborhood, localAnchor, domesticPlace) {
+    const wording = geographicWording(raw, publisher);
+    // Keep the surrounding original for homonym guards such as “Paris, Texas”.
+    const full = scope(wording);
+    const locatedScope = (fragment, place) => {
+        const matched = scope(fragment);
+        if (matched === 'international' || full === 'international')
+            return place && domesticPlace?.(place) ? 'national' : 'international';
+        return matched === 'local' && full === 'local' ? 'local' : 'national';
+    };
+    if (commentary.test(wording))
+        return { tier: 'international', located: true };
+    const phrases = [...wording.matchAll(locationPhrase)];
+    const scopes = [];
+    for (const phrase of phrases) {
+        // Proximity is not administrative membership. An explicitly named parent
+        // territory or a second location clause can still establish its own scope.
+        if (/^(?:near|outside|l[âa]ng[ăa]|près de)\s/iu.test(phrase[0]))
+            continue;
+        const before = wording.slice(0, phrase.index).split(/[.!?;:|]/u).at(-1).trim();
+        const preceding = before.split(/\s+/u).slice(-5).join(' ');
+        const following = wording.slice(phrase.index + phrase[0].length).replace(/^[,\s]+/u, '');
+        // Connect the place to the development in this clause, not an event
+        // mentioned elsewhere in a headline about readers, onlookers or reactions.
+        if (!development.test(preceding) && !development.test(following.split(/\s+/u).slice(0, before ? 2 : 6).join(' ')))
+            continue;
+        const reference = phrase[0].replace(locationPrefix, '').replace(districtPrefix, '');
+        const after = wording.slice(phrase.index + phrase[0].length), parent = qualifier.exec(after)?.[1];
+        const cityPrefix = /^([^:|]{2,80}):\s*/u.exec(wording)?.[1];
+        const parentScope = parent === undefined ? null : scope(parent);
+        const verifiedCity = parentScope === null ? cityPrefix !== undefined && scope(cityPrefix) === 'local' : parentScope === 'local';
+        const matched = locatedScope(phrase[0], reference);
+        const sameDistrict = neighborhood !== undefined && city !== null && equivalentNeighborhood(reference, neighborhood) && validNewsNeighborhood(neighborhood, city);
+        if (sameDistrict && (verifiedCity || !parent && localAnchor !== undefined && equivalentNeighborhood(localAnchor, reference)))
+            scopes.push('neighborhood');
+        else if (parentScope !== null)
+            scopes.push(parentScope === 'international' ? 'international' : nearest([matched, parentScope]));
+        else
+            scopes.push(matched);
+    }
+    for (const incident of wording.matchAll(incidentLocation)) {
+        const place = incident[1], after = wording.slice(incident.index + incident[0].length), parent = qualifier.exec(after)?.[1];
+        scopes.push(parent !== undefined && scope(parent) === 'international' ? 'international' : locatedScope(place, place));
+    }
+    const subjects = [...wording.matchAll(affectedPlace), ...wording.matchAll(governingPlace), ...wording.matchAll(jurisdiction)];
+    // An ordinary subject such as “Hospital reopens” is not a second place.
+    for (const part of subjects) {
+        const subject = locatedScope(part[1]);
+        if (subject !== 'international')
+            scopes.push(subject);
+    }
+    // Multiple independently located developments of different geographic scope
+    // cannot establish a single local event from this original.
+    return { tier: scopes.includes('international') ? 'international' : nearest(scopes), located: phrases.length > 0 || scopes.length > 0 };
+}
+function publishedTier(card, city, country, neighborhood, domesticPlace) {
+    const scope = (value) => {
+        const place = eventPlaceMention(value, city, country);
+        return place === 'city' ? 'local' : place === 'country' ? 'national' : 'international';
+    };
+    const evidence = (raw) => wordingTier(raw, card.publisher, scope, city, neighborhood);
+    const headline = wordingTier(card.title, card.publisher, scope, city, neighborhood, undefined, domesticPlace);
+    if (headline.located || !card.summary)
+        return headline.tier;
+    const excerpt = evidence(card.summary);
+    if (excerpt.tier === 'international')
+        return excerpt.tier;
+    const context = contextForCard(card);
+    const countryTag = context.basis === 'publisher-category' && context.countries.length === 1 && context.countries[0]?.code === country;
+    if (excerpt.tier === 'neighborhood')
+        return 'international';
+    const tagged = validArticleSubject(card.articleSubject, card.sourceUrl) ? card.articleSubject.keywords.map(scope) : [];
+    if (tagged.includes(excerpt.tier))
+        return excerpt.tier;
+    return countryTag ? 'national' : 'international';
+}
+/** Event scope relative to this edition. The international package also retains
+ * originals with no positive evidence for either nearer scope. The reader's IP
+ * supplies only the comparison area, never street or neighborhood evidence. */
+export function newsSourceEventTier(source, city, countryCode, neighborhood, domesticPlace) {
+    if (city && countryCode !== null && city.countryCode !== countryCode)
+        return 'international';
+    const country = city?.countryCode ?? countryCode;
+    if (!country)
+        return 'international';
+    if (source.kind === 'local') {
+        const article = source.card.news, feed = article && newsFeed(article.sourceId);
+        if (!article || article.geographyBasis !== 'article-place-reference' || !article.geoAnchors.length
+            || feed?.cityId !== article.cityId || feed.countryCode !== country)
+            return 'international';
+        const cityTier = article.cityId === city?.id ? 'local' : 'national';
+        const anchorSet = new Set(article.geoAnchors.map(foldPlace));
+        const scope = (wording) => {
+            const place = eventPlaceMention(wording, city, country);
+            if (place === 'city')
+                return 'local';
+            if (place === 'country')
+                return 'national';
+            const text = ' ' + foldPlace(wording).replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ';
+            return [...anchorSet].some(name => text.includes(' ' + name + ' ')) ? cityTier : 'international';
+        };
+        const anchor = neighborhood && article.geoAnchors.find(name => equivalentNeighborhood(name, neighborhood));
+        const headline = wordingTier(article.title, article.publisher, scope, city, neighborhood, anchor, domesticPlace);
+        if (headline.located)
+            return headline.tier;
+        // For short local service notices the headline itself may identify the city or
+        // its infrastructure. References solely in a background excerpt do not qualify.
+        const wording = foldPlace(geographicWording(article.title, article.publisher));
+        return [...anchorSet].some(name => (' ' + wording.replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ').includes(' ' + name + ' ')) ? cityTier : 'international';
+    }
+    return publishedTier(source.card, city, country, neighborhood, domesticPlace);
+}
+/** One event takes the nearest tier supported by any of its admitted originals. */
+export function newsEventTier(sources, city, countryCode, neighborhood) {
+    return nearest(sources.map(source => newsSourceEventTier(source, city, countryCode, neighborhood)));
+}
+const revisionOf = (s) => s.kind === 'global' ? s.card.contentHash : s.card.news?.documentHash;
+export function validCatalogCity(value) {
+    if (value === null || typeof value !== 'object' || Array.isArray(value))
+        return false;
+    const row = value;
+    return Object.keys(row).length === 5 && typeof row.id === 'string' && /^\d{1,12}$/u.test(row.id)
+        && typeof row.name === 'string' && row.name.length >= 2 && row.name.length <= 100 && !/[\u0000-\u001f]/u.test(row.name)
+        && typeof row.countryCode === 'string' && /^[A-Z]{2}$/u.test(row.countryCode) && typeof row.sourceId === 'string' && row.sourceId.length <= 300
+        && typeof row.revision === 'string' && /^[a-f0-9]{64}$/u.test(row.revision);
+}
+function supportsCatalogCity(source, witness, city, country, neighborhood) {
+    if (witness.countryCode !== country || witness.id === city?.id || source.card.id !== witness.sourceId || revisionOf(source) !== witness.revision)
+        return false;
+    let used = false;
+    const tier = newsSourceEventTier(source, city, country, neighborhood, name => {
+        if (foldPlace(name) !== foldPlace(witness.name))
+            return false;
+        used = true;
+        return true;
+    });
+    return used && tier === 'national';
+}
+/** Called only for a group whose originals had no closer explicit city or country evidence. */
+export function resolveCatalogCity(source, city, country, neighborhood, lookup) {
+    const candidates = new Map();
+    const tier = newsSourceEventTier(source, city, country, neighborhood, name => {
+        const match = lookup(name);
+        if (!match || match.id === city?.id || match.countryCode !== country || foldPlace(name) !== foldPlace(match.name))
+            return false;
+        candidates.set(match.id, match);
+        return true;
+    });
+    const revision = revisionOf(source);
+    if (tier !== 'national' || !revision)
+        return null;
+    for (const { id, name, countryCode } of candidates.values()) {
+        const witness = { id, name, countryCode, sourceId: source.card.id, revision };
+        if (supportsCatalogCity(source, witness, city, country, neighborhood))
+            return witness;
+    }
+    return null;
+}
+export function pageItemEventTier(item, city, country, neighborhood) {
+    const sources = [item, ...(item.story?.related ?? [])], basic = newsEventTier(sources, city, country, neighborhood);
+    if (item.catalogCity === undefined)
+        return basic;
+    const witness = item.catalogCity;
+    if (basic !== 'international' || !country || !validCatalogCity(witness))
+        return null;
+    return sources.some(source => supportsCatalogCity(source, witness, city, country, neighborhood)) ? 'national' : null;
+}

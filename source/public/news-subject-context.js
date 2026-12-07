@@ -90,6 +90,8 @@ const RELATIONS = [
         pattern: /\b(?:reports?|reported|announces?|announced|posts?|posted|raporteaza|anunta)\s+(?:(?:a|the|new|higher|lower|record|annual|quarterly|net|financial|increased|decreased)\s+){0,4}(?:revenues?|earnings|profits?|venituri|profituri)\b/u },
     { category: '04000000', rule: 'financial-indicator-movement',
         pattern: /\b(?:revenues?|earnings|profits?|share prices?|veniturile|profitul)\s+(?:(?:has|have|had)\s+)?(?:rise|rises|risen|rose|fall|falls|fallen|fell|jump|jumps|jumped|drop|drops|dropped|grow|grows|grown|grew|decline|declines|declined|increase|increases|increased|decrease|decreases|decreased|surge|surges|surged|creste|cresc|scade|scad)\b/u },
+    { category: '11000000', rule: 'political-career-status',
+        pattern: /\b(?:(?:end|future|survival) of (?:(?:[\p{L}'-]+) ){0,4}political career|political career (?:ends?|is over|is at risk|hangs in the balance)|(?:sfarsitul|viitorul) carierei politice|cariera politica (?:s-a incheiat|se incheie|este in pericol))\b/u },
     { category: '11000000', rule: 'public-leadership-contest',
         pattern: /\b(?:races?|racing|runs?|running|campaigns?|campaigning|competes?|competing|vies?|vying)\s+(?:for|to become)\s+(?:(?:a|the|new|next)\s+){0,2}(?:top\s+(?:un|united nations|nato|eu)\s+(?:job|post)|(?:un|united nations|nato|eu)\s+top\s+(?:job|post)|(?:un|united nations|nato)\s+(?:secretary[- ]general|chief|leader)|prime minister|president of the european commission|mayor)\b/u },
     { category: '11000000', rule: 'public-office-selection',

@@ -1,4 +1,5 @@
 import type {EvidenceCard} from './contracts.js';
+import type {LocalNewsArticle} from '../local/news-policy.js';
 import {contextForCard} from './context.js';
 import {worksiteFireThreads,isWorksiteFireHeadline} from './worksite-fire-threads.js';
 import {validArticleSubject} from './article-subject.js';
@@ -39,14 +40,11 @@ function countries(card:EvidenceCard):string {
 
 /** Only the verified original publisher's separated terminal label is decoration. */
 function groupingHeadline(card:EvidenceCard,title:string):string {
+  const end=Math.max(...[' - ',' | ',' – ',' — '].map(separator=>title.lastIndexOf(separator)));
+  if(end<0)return title;
   const publisher=publisherForNewsUrl(card.sourceUrl);
   if(!publisher||publisher.label!==card.publisher||canonicalNewsUrl(card.sourceUrl)!==card.sourceUrl)return title;
-  const label=text(publisher.label);
-  for(const separator of [' - ',' | ']){
-    const suffix=separator+label;
-    if(title.endsWith(suffix))return title.slice(0,-suffix.length).trim();
-  }
-  return title;
+  return text(title.slice(end+3))===text(publisher.label)?title.slice(0,end).trim():title;
 }
 
 /** Exact fallback retains punctuation, numbers, negation, excerpt and geography. */
@@ -461,7 +459,7 @@ function reviewedArticleAnchor(card:EvidenceCard,title:string):ThreadAnchor|null
 
 /** Bounded Romanian incident threads. Missing details are never written into an original. */
 export interface RomanianIncidentRecord {
- readonly recordKey:string;readonly title:string;readonly date:string;readonly countries:string;readonly summary?:string;
+ readonly recordKey:string;readonly title:string;readonly date:string;readonly countries:string;readonly summary?:string;readonly subjectKeywords?:readonly string[];
 }
 interface RomanianObservedIncident {readonly base:string;readonly completeKey:string|null;readonly anchorKey:string|null}
 const ROMANIAN_OBSERVED_NAME="\\p{Lu}[\\p{L}\\p{M}'’-]+(?:[ -]\\p{Lu}[\\p{L}\\p{M}'’-]+){1,3}";
@@ -508,6 +506,41 @@ function romanianObservedHotelFire(record:RomanianIncidentRecord,printed:string,
  if(!burning&&!reported)return null;
  return romanianObservedIdentity(record,'hotel-fire',text(match[3]??''),match[1]===undefined?null:text(match[1]));
 }
+/** Initial investigative findings have their own identity, distinct from the
+ * original fire and a later final verdict. Both the hotel and its town must be named. */
+function hotelFireFinding(record:RomanianIncidentRecord,printed:string):RomanianObservedIncident|null {
+ const namedHotel='[Hh]otelul ('+ROMANIAN_OBSERVED_PLACE+') din ('+ROMANIAN_OBSERVED_PLACE+')';
+ const statement=new RegExp('^Parchetul a anuntat cauza probabila a izbucnirii incendiului de la '+namedHotel+'[.!]?$','u');
+ const findings=new RegExp('^Care este cauza incendiului de la '+namedHotel+'[.] Primele concluzii ale anchetatorilor[.!]?$','u');
+ const named=statement.exec(printed)??findings.exec(printed);
+ if(!named||/\b(?:dezminte|dezmin[ts]ire|alarma falsa|o alta cauza|un alt incendiu)\b/u.test(text(record.summary??'')))return null;
+ const day=new Date(record.date).toISOString().slice(0,10);
+ return romanianObservedIdentity(record,'hotel-fire-preliminary-finding',text(named[2]!),JSON.stringify([text(named[1]!),day]));
+}
+/** The reported event combines a named medical campus, both lost utilities and
+ * patients asking to leave. Related reporting about earlier repairs, unrelated
+ * requests or a second statement cannot supply its identity. */
+function hospitalHeatingAppeal(record:RomanianIncidentRecord,title:string):RomanianObservedIncident|null {
+ if(!/\bpacient(?:i|ii)\b/u.test(title)||ROMANIAN_OBSERVED_OTHER.test(title)
+  ||/\b(?:nu|neaga|dezminte|alta scrisoare|o noua scrisoare|anul trecut|exercitiu)\b/u.test(title))return null;
+ // A separate expressly dated appeal needs a verified event date shared by both reports.
+ if(/\b(?:\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?|\d{1,2} (?:ianuarie|februarie|martie|aprilie|mai|iunie|iulie|august|septembrie|octombrie|noiembrie|decembrie))\b/u.test(title))return null;
+ if(/\b(?:dezminte|neaga|infirma|falsa|un alt apel|o alta scrisoare|un nou apel|o noua scrisoare|anul trecut)\b/u.test(text(record.summary??'')))return null;
+ const discharge=/\b(?:cer|solicita|au cerut) (?:externarea|(?:sa (?:mearga|plece) )?acasa)\b/u;
+ if(!discharge.test(title))return null;
+
+ const excerpt=text(record.summary??'');
+ const localAppeal=/\bspitale(?:le)?\b/u.test(title)&&/\bbucuresti\b/u.test(title)
+  &&/\balianta pacientilor cronici\b/u.test(title)&&/\bfara (?:apa calda si caldura|caldura si apa calda)\b/u.test(title)
+  &&/\binstitutul clinic fundeni\b/u.test(excerpt)&&/\biliescu\b/u.test(excerpt)&&/\btrestioreanu\b/u.test(excerpt);
+ const keywords=new Set((record.subjectKeywords??[]).map(text));
+ const campusAppeal=/\b(?:la|din|pe platforma) fundeni\b/u.test(title)&&/\b(?:operatii|interventii) amanate\b/u.test(title)
+  &&/\b(?:din cauza frigului|fara caldura)\b/u.test(title)
+  &&/\b(?:se cere|solicita|cer) interventia (?:presedintelui si a premierului|premierului si a presedintelui)\b/u.test(title)
+  &&keywords.has('spital fundeni fara apa calda')&&keywords.has('spital fundeni fara caldura');
+ if(!localAppeal&&!campusAppeal)return null;
+ return romanianObservedIdentity(record,'hospital-heat-water-discharge-appeal','bucharest-fundeni',new Date(record.date).toISOString().slice(0,10));
+}
 function romanianObservedIncident(record:RomanianIncidentRecord):RomanianObservedIncident|null {
  if(!record.title.trim()||record.title.length>4000||!Number.isFinite(Date.parse(record.date))
   ||!/^(?:[A-Z]{2}(?:,[A-Z]{2})*)?$/u.test(record.countries))return null;
@@ -515,10 +548,16 @@ function romanianObservedIncident(record:RomanianIncidentRecord):RomanianObserve
  // A partial, historical, invalid or conflicting printed date is not an undated current event.
  if(/\b(?:18|19|20)\d{2}\b/u.test(title)&&explicitDrawDate(title)===null)return null;
  const printed=romanianObservedPrinted(record.title);
- return romanianObservedCourt(record,printed,title)??romanianObservedHotelFire(record,printed,title);
+ return romanianObservedCourt(record,printed,title)??romanianObservedHotelFire(record,printed,title)
+  ??(title.includes('hotelul')?hotelFireFinding(record,printed):null)??hospitalHeatingAppeal(record,title);
 }
 export function romanianIncidentRecord(card:EvidenceCard):RomanianIncidentRecord {
- return {recordKey:'global:'+card.id,title:card.title,date:card.date,countries:countries(card),...(card.summary?{summary:card.summary}:{})};
+ const subject=card.articleSubject;
+ return {recordKey:'global:'+card.id,title:groupingHeadline(card,card.title),date:card.date,countries:countries(card),...(card.summary?{summary:card.summary}:{}),
+  ...(subject&&validArticleSubject(subject,card.sourceUrl)?{subjectKeywords:subject.keywords}:{})};
+}
+export function romanianLocalIncidentRecord(article:Pick<LocalNewsArticle,'id'|'title'|'publishedAt'|'summary'>):RomanianIncidentRecord {
+ return {recordKey:'local:'+article.id,title:article.title,date:article.publishedAt,countries:'',...(article.summary?{summary:article.summary}:{})};
 }
 /** A standalone original can claim only its complete printed identity, never a resolved partial. */
 export function romanianIncidentThreadKey(record:RomanianIncidentRecord):string|null {

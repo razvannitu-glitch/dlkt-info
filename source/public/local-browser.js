@@ -1,3 +1,4 @@
+import { editionPlaceSearch, validNewsNeighborhood } from './local-edition-area.js';
 import { initializeCountryLanguage } from './i18n-country-hint.js';
 import { initializeCurrentCity, coarseLocationRequest } from './local-startup.js';
 import { localCardNode } from './local-card-node.js';
@@ -94,14 +95,26 @@ export function setupLocal() {
             chooser.close();
     } });
     function cancelCandidates() { ++searchSequence; clearTimeout(timer); lookup?.abort(); lookup = null; results.replaceChildren(); }
-    function showCandidates(list, nearby = false) { const ticket = searchSequence; results.replaceChildren(); for (const c of list) {
-        const b = node('button', `${c.name} · ${c.region} · ${c.country}`, 'secondary place-option');
-        b.type = 'button';
-        b.dataset.cityId = c.id;
-        b.addEventListener('click', () => { if (ticket !== searchSequence || !chooser.open)
-            return; cancelCandidates(); chooser.close(); void select(c); });
-        results.append(b);
-    } message.textContent = list.length ? (nearby ? 'Nearby city centres. Choose the correct city; proximity does not establish your address.' : 'Choose your city. Nothing is selected automatically.') : 'No matching city in this catalog. Try another spelling or a nearby listed city.'; }
+    function showCandidates(list, nearby = false, neighborhood) {
+        const ticket = searchSequence;
+        results.replaceChildren();
+        for (const candidate of list) {
+            const area = validNewsNeighborhood(neighborhood, candidate) ? neighborhood : undefined;
+            const label = [area, candidate.name, candidate.region, candidate.country].filter(Boolean).join(' · ');
+            const button = node('button', label, 'secondary place-option');
+            button.type = 'button';
+            button.dataset.cityId = candidate.id;
+            button.addEventListener('click', () => {
+                if (ticket !== searchSequence || !chooser.open)
+                    return;
+                cancelCandidates();
+                chooser.close();
+                void select(candidate, false, false, area);
+            });
+            results.append(button);
+        }
+        message.textContent = list.length ? (nearby ? 'Nearby city centres. Choose the correct city; proximity does not establish your address.' : 'Choose your area.') : 'No matching city in this catalog. Try another spelling or a nearby listed city.';
+    }
     async function search() {
         const q = input.value.trim();
         cancelCandidates();
@@ -112,15 +125,20 @@ export function setupLocal() {
             message.textContent = 'Start typing a city. Suggestions begin with the first letter.';
             return;
         }
+        const area = editionPlaceSearch(q);
+        if (!area) {
+            message.textContent = 'Enter a city, or a city / neighborhood.';
+            return;
+        }
         const controller = lookup = new AbortController();
         message.textContent = 'Finding cities…';
         try {
-            const data = await json('/api/places?q=' + encodeURIComponent(q), { signal: controller.signal });
+            const data = await json('/api/places?q=' + encodeURIComponent(area.cityQuery), { signal: controller.signal });
             if (ticket !== searchSequence || !chooser.open)
                 return;
             if (!object(data) || !Array.isArray(data.cities) || !data.cities.every(validCity))
                 throw Error('CITY_RESPONSE_INVALID');
-            showCandidates(data.cities);
+            showCandidates(data.cities.filter(candidate => !area.cityId || area.cityId === candidate.id), false, area.neighborhood);
         }
         catch (e) {
             if (ticket !== searchSequence || !chooser.open || e instanceof DOMException && e.name === 'AbortError')
@@ -249,14 +267,15 @@ export function setupLocal() {
     }
     else
         difference.hidden = true; }
-    async function select(c, restoring = false, estimated = false) { if (!restoring && !estimated) {
+    async function select(c, restoring = false, estimated = false, neighborhood) { if (neighborhood !== undefined && !validNewsNeighborhood(neighborhood, c))
+        neighborhood = undefined; if (!restoring && !estimated) {
         manualSelection = true;
         autoSuppressed = true;
         cancelCandidates();
         if (chooser.open)
             chooser.close();
     } estimatedCity = estimated; interest = 'all'; for (const button of interests.querySelectorAll('button'))
-        button.setAttribute('aria-pressed', String(button.dataset.localInterest === 'all')); clearTimeout(expiryTimer); city = c; document.dispatchEvent(new CustomEvent('dlkt:city-selected', { detail: { city: c, restored: restoring, estimated } })); snapshot = null; cards.replaceChildren(); difference.hidden = true; section.hidden = document.body.dataset.entryView !== 'local'; get('local-title').textContent = `For ${c.name}`; location.textContent = `${c.name}, ${c.countryCode} · Change`; feedback(estimated ? 'Approximate city from your connection. Change it if needed; it has not been saved.' : 'This city is selected for this visit. Remember it only on your own browser.'); renderExplore(c); get('local-city-context').textContent = estimated ? `Near ${c.name}? Approximate location from your connection. Nothing is saved automatically.` : `Your local view for ${c.name}.`; await load(); }
+        button.setAttribute('aria-pressed', String(button.dataset.localInterest === 'all')); clearTimeout(expiryTimer); city = c; document.dispatchEvent(new CustomEvent('dlkt:city-selected', { detail: { city: c, restored: restoring, estimated, ...(neighborhood ? { neighborhood } : {}) } })); snapshot = null; cards.replaceChildren(); difference.hidden = true; section.hidden = document.body.dataset.entryView !== 'local'; get('local-title').textContent = `For ${c.name}`; location.textContent = `${c.name}, ${c.countryCode} · Change`; feedback(estimated ? 'Approximate city from your connection. Change it if needed; it has not been saved.' : 'This city is selected for this visit. Remember it only on your own browser.'); renderExplore(c); get('local-city-context').textContent = estimated ? `Near ${c.name}? Approximate location from your connection. Nothing is saved automatically.` : `Your local view for ${c.name}.`; await load(); }
     async function load() { if (!city)
         return; const requested = city, ticket = ++sequence; localLoad?.abort(); const controller = localLoad = new AbortController(); refresh.disabled = true; follow.disabled = true; status.textContent = 'Checking local sources…'; try {
         const value = await json('/api/local?city=' + encodeURIComponent(requested.id), { signal: controller.signal });
@@ -298,8 +317,14 @@ export function setupLocal() {
     chooser.addEventListener('close', () => { if (!chooser.open)
         cancelCandidates(); });
     // Public reading is independent of storage; no automatic background source polling.
-    document.addEventListener('dlkt:city-request', event => { if (event instanceof CustomEvent && validCity(event.detail))
-        void select(event.detail); });
+    document.addEventListener('dlkt:city-request', event => {
+        if (!(event instanceof CustomEvent))
+            return;
+        if (validCity(event.detail))
+            void select(event.detail);
+        else if (object(event.detail) && validCity(event.detail.city) && validNewsNeighborhood(event.detail.neighborhood))
+            void select(event.detail.city, false, false, event.detail.neighborhood);
+    });
     // One check when an expired page is revisited; no recurring background polling.
     const resume = () => { if (document.visibilityState !== 'visible' || !city || refresh.disabled)
         return; if (snapshot && !currentLocalSnapshot(snapshot, city, Date.now()))

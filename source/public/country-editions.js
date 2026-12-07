@@ -1,5 +1,5 @@
 import { localeFromCountry, localeFromPreference, resolveLocale } from './i18n-locale.js';
-import { NEWS_DISCOVERY_INDEXES, NEWS_PUBLICATION_SCOPES, NEWS_PUBLISHERS, REVIEWED_FEED_PUBLICATION_SCOPES, newsLanguageMatches, sourceLanguage, sourcePublicationContext } from './news-sources.js';
+import { NEWS_DISCOVERY_INDEXES, NEWS_PUBLICATION_SCOPES, reviewedPublishers, REVIEWED_FEED_PUBLICATION_SCOPES, newsLanguageMatches, sourceLanguage, sourcePublicationContext } from './news-sources.js';
 const uniqueSorted = (values) => Object.freeze([...new Set(values)].sort());
 const configured = Object.freeze([
     ...NEWS_PUBLICATION_SCOPES.map(scope => {
@@ -7,7 +7,7 @@ const configured = Object.freeze([
         // The existing NYT rule declares a dated English path instead of a broad '/' edition.
         // This is a resolver probe, not an article, network request or new publisher rule.
         if (languages.length === 0) {
-            const origin = NEWS_PUBLISHERS.find(publisher => publisher.id === scope.publisherId)?.origins[0];
+            const origin = reviewedPublishers.forId(scope.publisherId)?.origins[0];
             const context = origin ? sourcePublicationContext(origin + '/2000/') : null;
             if (context?.publisherCountryCode === scope.countryCode && context.language)
                 languages.push(context.language);

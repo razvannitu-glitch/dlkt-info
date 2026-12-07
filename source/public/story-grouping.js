@@ -28,16 +28,13 @@ function countries(card) {
 }
 /** Only the verified original publisher's separated terminal label is decoration. */
 function groupingHeadline(card, title) {
+    const end = Math.max(...[' - ', ' | ', ' – ', ' — '].map(separator => title.lastIndexOf(separator)));
+    if (end < 0)
+        return title;
     const publisher = publisherForNewsUrl(card.sourceUrl);
     if (!publisher || publisher.label !== card.publisher || canonicalNewsUrl(card.sourceUrl) !== card.sourceUrl)
         return title;
-    const label = text(publisher.label);
-    for (const separator of [' - ', ' | ']) {
-        const suffix = separator + label;
-        if (title.endsWith(suffix))
-            return title.slice(0, -suffix.length).trim();
-    }
-    return title;
+    return text(title.slice(end + 3)) === text(publisher.label) ? title.slice(0, end).trim() : title;
 }
 /** Exact fallback retains punctuation, numbers, negation, excerpt and geography. */
 function headlineAnchor(card, title) {
@@ -591,6 +588,46 @@ function romanianObservedHotelFire(record, printed, title) {
         return null;
     return romanianObservedIdentity(record, 'hotel-fire', text(match[3] ?? ''), match[1] === undefined ? null : text(match[1]));
 }
+/** Initial investigative findings have their own identity, distinct from the
+ * original fire and a later final verdict. Both the hotel and its town must be named. */
+function hotelFireFinding(record, printed) {
+    const namedHotel = '[Hh]otelul (' + ROMANIAN_OBSERVED_PLACE + ') din (' + ROMANIAN_OBSERVED_PLACE + ')';
+    const statement = new RegExp('^Parchetul a anuntat cauza probabila a izbucnirii incendiului de la ' + namedHotel + '[.!]?$', 'u');
+    const findings = new RegExp('^Care este cauza incendiului de la ' + namedHotel + '[.] Primele concluzii ale anchetatorilor[.!]?$', 'u');
+    const named = statement.exec(printed) ?? findings.exec(printed);
+    if (!named || /\b(?:dezminte|dezmin[ts]ire|alarma falsa|o alta cauza|un alt incendiu)\b/u.test(text(record.summary ?? '')))
+        return null;
+    const day = new Date(record.date).toISOString().slice(0, 10);
+    return romanianObservedIdentity(record, 'hotel-fire-preliminary-finding', text(named[2]), JSON.stringify([text(named[1]), day]));
+}
+/** The reported event combines a named medical campus, both lost utilities and
+ * patients asking to leave. Related reporting about earlier repairs, unrelated
+ * requests or a second statement cannot supply its identity. */
+function hospitalHeatingAppeal(record, title) {
+    if (!/\bpacient(?:i|ii)\b/u.test(title) || ROMANIAN_OBSERVED_OTHER.test(title)
+        || /\b(?:nu|neaga|dezminte|alta scrisoare|o noua scrisoare|anul trecut|exercitiu)\b/u.test(title))
+        return null;
+    // A separate expressly dated appeal needs a verified event date shared by both reports.
+    if (/\b(?:\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?|\d{1,2} (?:ianuarie|februarie|martie|aprilie|mai|iunie|iulie|august|septembrie|octombrie|noiembrie|decembrie))\b/u.test(title))
+        return null;
+    if (/\b(?:dezminte|neaga|infirma|falsa|un alt apel|o alta scrisoare|un nou apel|o noua scrisoare|anul trecut)\b/u.test(text(record.summary ?? '')))
+        return null;
+    const discharge = /\b(?:cer|solicita|au cerut) (?:externarea|(?:sa (?:mearga|plece) )?acasa)\b/u;
+    if (!discharge.test(title))
+        return null;
+    const excerpt = text(record.summary ?? '');
+    const localAppeal = /\bspitale(?:le)?\b/u.test(title) && /\bbucuresti\b/u.test(title)
+        && /\balianta pacientilor cronici\b/u.test(title) && /\bfara (?:apa calda si caldura|caldura si apa calda)\b/u.test(title)
+        && /\binstitutul clinic fundeni\b/u.test(excerpt) && /\biliescu\b/u.test(excerpt) && /\btrestioreanu\b/u.test(excerpt);
+    const keywords = new Set((record.subjectKeywords ?? []).map(text));
+    const campusAppeal = /\b(?:la|din|pe platforma) fundeni\b/u.test(title) && /\b(?:operatii|interventii) amanate\b/u.test(title)
+        && /\b(?:din cauza frigului|fara caldura)\b/u.test(title)
+        && /\b(?:se cere|solicita|cer) interventia (?:presedintelui si a premierului|premierului si a presedintelui)\b/u.test(title)
+        && keywords.has('spital fundeni fara apa calda') && keywords.has('spital fundeni fara caldura');
+    if (!localAppeal && !campusAppeal)
+        return null;
+    return romanianObservedIdentity(record, 'hospital-heat-water-discharge-appeal', 'bucharest-fundeni', new Date(record.date).toISOString().slice(0, 10));
+}
 function romanianObservedIncident(record) {
     if (!record.title.trim() || record.title.length > 4000 || !Number.isFinite(Date.parse(record.date))
         || !/^(?:[A-Z]{2}(?:,[A-Z]{2})*)?$/u.test(record.countries))
@@ -602,10 +639,16 @@ function romanianObservedIncident(record) {
     if (/\b(?:18|19|20)\d{2}\b/u.test(title) && explicitDrawDate(title) === null)
         return null;
     const printed = romanianObservedPrinted(record.title);
-    return romanianObservedCourt(record, printed, title) ?? romanianObservedHotelFire(record, printed, title);
+    return romanianObservedCourt(record, printed, title) ?? romanianObservedHotelFire(record, printed, title)
+        ?? (title.includes('hotelul') ? hotelFireFinding(record, printed) : null) ?? hospitalHeatingAppeal(record, title);
 }
 export function romanianIncidentRecord(card) {
-    return { recordKey: 'global:' + card.id, title: card.title, date: card.date, countries: countries(card), ...(card.summary ? { summary: card.summary } : {}) };
+    const subject = card.articleSubject;
+    return { recordKey: 'global:' + card.id, title: groupingHeadline(card, card.title), date: card.date, countries: countries(card), ...(card.summary ? { summary: card.summary } : {}),
+        ...(subject && validArticleSubject(subject, card.sourceUrl) ? { subjectKeywords: subject.keywords } : {}) };
+}
+export function romanianLocalIncidentRecord(article) {
+    return { recordKey: 'local:' + article.id, title: article.title, date: article.publishedAt, countries: '', ...(article.summary ? { summary: article.summary } : {}) };
 }
 /** A standalone original can claim only its complete printed identity, never a resolved partial. */
 export function romanianIncidentThreadKey(record) {

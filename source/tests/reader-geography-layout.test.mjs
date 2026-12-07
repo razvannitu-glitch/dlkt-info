@@ -21,7 +21,7 @@ test('editorial stream precedes verified local utility cards in one scroll',()=>
  assert.doesNotMatch(reader,/home-local-more|remainingLocal|local\.supporting\.slice\(2\)/,'all selected local cards stay directly in the continuous grid');
 });
 test('backend groups the complete corpus before finite NF selection or browsing rounds and page projection',()=>{
- const grouping=backend.indexOf('groups=groupNewsStories(originals)'),selection=backend.indexOf("selection==='nf'?selectFiniteNewsEdition(groups,"),balancing=backend.indexOf('balanceNewsEdition(groups,');
+ const grouping=backend.indexOf('groups=groupNewsStories(originals,query.geographicHome===true)'),selection=backend.indexOf("selection==='nf'?selectFiniteNewsEdition(groups,"),balancing=backend.indexOf('balanceNewsEdition(groups,');
  const projection=backend.indexOf('filtered=edition.items.filter('),pagination=backend.indexOf('visibleGroups=filtered.slice(');
  assert.ok(grouping>0&&selection>grouping&&balancing>selection,'both finite NF and browsing rounds receive complete source groups');
  assert.ok(projection>balancing&&pagination>projection,'the complete selected order is projected by category before taking the page');

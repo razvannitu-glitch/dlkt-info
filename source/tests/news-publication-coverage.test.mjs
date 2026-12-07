@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {NEWS_PUBLISHERS,NEWS_PUBLICATION_SCOPES,NEWS_DISCOVERY_INDEXES,sourcePublicationContext,sourceLanguage,sourceEditionCountryCode,publisherForNewsUrl} from '../.build/src/iceo/news-sources.js';
+import {indexNewsPublishers,NEWS_PUBLISHERS,NEWS_PUBLICATION_SCOPES,NEWS_DISCOVERY_INDEXES,sourcePublicationContext,sourceLanguage,sourceEditionCountryCode,publisherForNewsUrl} from '../.build/src/iceo/news-sources.js';
 import {NewsPageService} from '../.build/src/iceo/news-page.js';
 import {validNewsPage} from '../.build/src/iceo/news-page-contracts.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
@@ -72,4 +72,21 @@ test('verified originals keep English provenance without fabricated Arabic, Chin
   assert.equal(native.total,0);assert.deepEqual(native.coverage,{national:0,local:0,international:0});
  }
  assert.equal(JSON.stringify(stored),before);for(const original of originals)assert.equal(original.contentHash,hash(cardContent(original)));
+});
+
+
+test('a reviewed publisher cannot replace another at the same identity or origin',()=>{
+ const records=Array.from({length:3000},(_,i)=>({id:'paper-'+i,label:'Paper '+i,origins:['https://paper-'+i+'.example']}));
+ const index=indexNewsPublishers(records);
+ for(const record of records){
+  assert.equal(index.forOrigin(record.origins[0]),record);
+  assert.equal(index.forLabel(record.label),record);
+  assert.equal(index.forId(record.id),record);
+ }
+ assert.equal(index.forOrigin('https://paper-1.example.elsewhere.example'),undefined);
+ const [one,two]=records;
+ assert.throws(()=>indexNewsPublishers([one,{...two,id:one.id}]),/IDENTITY_CONFLICT/);
+ assert.throws(()=>indexNewsPublishers([one,{...two,label:one.label}]),/IDENTITY_CONFLICT/);
+ assert.throws(()=>indexNewsPublishers([one,{...two,origins:one.origins}]),/ORIGIN_INVALID/);
+ assert.throws(()=>indexNewsPublishers([{...one,origins:['https://paper-0.example/path']}]),/ORIGIN_INVALID/);
 });

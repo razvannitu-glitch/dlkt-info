@@ -186,3 +186,59 @@ test('the indexed resolver accepts the existing maximum record bound and rejects
  assert.throws(()=>groupStories([...fire,...unrelated,exit]),/STORY_INPUT_INVALID/);
  assert.throws(()=>groupStories([...fire,...unrelated],undefined,[{recordKey:'external',title:originalLocal.original.title,date:originalLocal.original.publishedAt,countries:''}]),/STORY_INPUT_INVALID/);
 });
+
+const december=JSON.parse(readFileSync(new URL('./fixtures/romanian-december-7-originals.json',import.meta.url),'utf8'));
+const heating=december.global.find(card=>card.publisher==='Spotmedia.ro');
+const hospital=localItem({original:december.local});
+const findings=december.global.filter(card=>card!==heating);
+
+test('Bucharest Home groups each observed December 7 story once and preserves all four cited originals',async()=>{
+ const {NewsPageService}=await import('../.build/src/iceo/news-page.js');
+ const {CorpusMemoryStore,epoch}=await import('./fixtures/news-corpus.mjs');
+ const {CITY_NEWS_FEEDS}=await import('../.build/src/local/news-policy.js');
+ const {findCity}=await import('../.build/src/local/cities.js');
+ const article=december.local,city=findCity(article.cityId),now=Date.parse(december.startedAt);
+ const sources=CITY_NEWS_FEEDS.map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,
+  state:'ready',checkedAt:article.checkedAt,count:Number(feed.id===article.sourceId),rejected:0,error:null}));
+ const snapshot=epoch(december.global,[{city,snapshot:{articles:[article],sources}}],{now:Date.parse(december.generatedAt)});
+ const reader=new NewsPageService(new CorpusMemoryStore([snapshot]),'regression-december-cluster-0123456789012345678901234567890',()=>now);
+ const expected=[[article.url,heating.sourceUrl].sort(),findings.map(card=>card.sourceUrl).sort()].sort();
+ for(const language of ['ro','fr']){
+  const page=await reader.read({language,cityId:city.id,countryCode:'RO',period:'recent',sourceScope:'all',filter:'all',cursor:null,geographicHome:true});
+  assert.equal(page.total,2);assert.equal(page.articleTotal,4);
+  assert.deepEqual(page.items.map(item=>[item.card.sourceUrl,...item.story.related.map(source=>source.card.sourceUrl)].sort()).sort(),expected);
+  assert.ok(page.items.every(item=>item.story.basis==='shared-event'&&item.story.sourceTotal===2));
+ }
+});
+
+test('preliminary findings about a named hotel fire cannot absorb the incident, another site, an open investigation or a final cause',()=>{
+ const [statement,preliminary]=findings;assert.equal(groupStories(findings).length,1);
+ const changedTitle=title=>changed(preliminary,title);
+ for(const other of [
+  changedTitle('Incendiu puternic la hotelul Alpin din Poiana Brașov'),
+  changedTitle('Anchetatorii cercetează cauza incendiului de la Hotelul Alpin din Poiana Brașov'),
+  changedTitle(preliminary.title.replace('Alpin','Meridian')),changedTitle(preliminary.title.replace('Poiana Brașov','Sinaia')),
+  changedTitle('Parchetul a stabilit cauza definitivă a incendiului de la Hotelul Alpin din Poiana Brașov'),
+  changed(preliminary,preliminary.title,{date:'2026-12-08T14:22:54.000Z'}),
+  changed(preliminary,preliminary.title,{summary:'Parchetul dezminte informația.'}),
+ ])assert.equal(groupStories([statement,other]).length,2,other.title);
+});
+
+test('other patient letters, different hospitals and missing canonical-bound utility evidence stay separate',()=>{
+ assert.equal(groupNewsStories([globalItem(heating),hospital]).length,1);
+ const paraphrase={...heating,title:'La Fundeni, pacientii au cerut externarea din cauza frigului. Operatii amanate. Se cere interventia premierului si a presedintelui.'};
+ assert.equal(groupNewsStories([globalItem(paraphrase),hospital]).length,1);
+ for(const candidate of [
+  {...heating,title:'Medicii din Fundeni cer mai multe medicamente intr-o scrisoare deschisa'},
+  {...heating,title:heating.title.replace('Fundeni','Colentina')},
+  {...heating,title:'O alta scrisoare la Fundeni. '+heating.title},
+  {...heating,summary:'Alianta pacientilor neaga informatia.'},
+  {...heating,title:'Scrisoarea din 3 decembrie: '+heating.title},
+  {...heating,articleSubject:undefined},
+  {...heating,articleSubject:{...heating.articleSubject,articleUrl:'https://example.org/another-original'}},
+  {...heating,date:'2026-12-08T15:42:17.000Z'},
+ ]){
+  const groups=groupNewsStories([globalItem(candidate),hospital]);
+  assert.equal(groups.length,2,candidate.title);assert.ok(groups.every(group=>group.sources.length===1));
+ }
+});

@@ -22,7 +22,7 @@ const selection=section('function renderDiscovery()','clearTimeout(discoveryExpi
 const startReading=section('void newsContinuation.start({','const server = newsContinuation.view()');
 function homeStart(model,{filter='all',language='ro',countryCode='RO',restart=false,selectedCity=null,location='selected'}={}){
  let work;
- const environment={newsFilter:filter,newsSourceScope:'all',language,newsPeriod:'recent',contextualCity:selectedCity,contextualLocation:selectedCity?location:'unknown',
+ const environment={contextualNeighborhood:undefined,newsFilter:filter,newsSourceScope:'all',language,newsPeriod:'recent',contextualCity:selectedCity,contextualLocation:selectedCity?location:'unknown',
   context:{countryCode},restartNewsEdition:restart,applyPublicUpdate:restart,
   newsContinuation:{start(context,renew){work=model.start(context,renew);}}};
  runInNewContext(selection+startReading,environment);
@@ -153,13 +153,16 @@ test('estimated and selected city Home preserve the complete city, national-edit
  const entry=local(3),national=Array.from({length:24},(_,index)=>{
   const sourceUrl='https://hotnews.ro/geo-fixture-'+(33010+index),publisher='HotNews.ro';
   const card={...article(33010+index),id:hash(sourceUrl).slice(0,24),identity:sourceUrl,sourceUrl,publisher,
-   title:'Parlamentul dezbate proiectul economic '+index,attribution:'Source: '+publisher+'. Open the original publication.'};
+   title:'Parlamentul aproba proiectul economic in Romania '+index,attribution:'Source: '+publisher+'. Open the original publication.'};
   card.contentHash=hash(cardContent(card));return card;
  });
  const international=Array.from({length:21},(_,index)=>article(33500+index,{category:'03000000'}));
  const tier=item=>item.kind==='local'?'city':sourceEditionCountryCode(item.card)==='RO'?'national':'international';
- const expected=[...Array.from({length:3},()=>['city','national','international']).flat(),
-  ...Array.from({length:18},()=>['national','international']).flat(),...Array(3).fill('national')];
+ // All national and international fixtures share the raw topic "other".
+ // Only one can enter each round. The three city reports share one publisher,
+ // so each is offered before the eligible wider report in a different round.
+ const wider=[...Array.from({length:21},()=>['national','international']).flat(),...Array(3).fill('national')];
+ const expected=wider.flatMap((scope,round)=>round<3?['city',scope]:[scope]);
  const allUrls=[...entry.snapshot.articles.map(article=>article.url),...[...national,...international].map(card=>card.sourceUrl)].sort();
  for(const Controller of [NewsContinuation,PublicContinuation]){
   for(const location of ['estimated','selected']){
@@ -182,6 +185,10 @@ test('estimated and selected city Home preserve the complete city, national-edit
   await homeStart(country.model,{countryCode:'RO'});await exhaust(country.model);
   assert.deepEqual(country.model.view().items.map(tier),expected.filter(label=>label!=='city'));
   assert.ok(country.requests.every(({query})=>query.geographicHome===true&&query.cityId===null&&query.cityConfirmed===undefined));
+  const unknown=reading(international,Controller);
+  await homeStart(unknown.model,{countryCode:null,selectedCity:null});await exhaust(unknown.model);
+  assert.ok(unknown.requests.every(({query})=>query.geographicHome===true&&query.cityId===null&&query.countryCode==null));
+  assert.deepEqual(unknown.model.view().page.coverage,{local:0,national:0,international:21});
   const sparse=reading(international,Controller);
   await homeStart(sparse.model,{selectedCity:entry.city});await exhaust(sparse.model);
   assert.deepEqual(sparse.model.view().page.coverage,{local:0,national:0,international:21});
@@ -198,7 +205,7 @@ test('a named category keeps national and international stories in geographic or
  const category='03000000',entry=local(2);
  const national=Array.from({length:23},(_,index)=>{
   const sourceUrl='https://hotnews.ro/geo-category-fixture-'+index,publisher='HotNews.ro';
-  const card={...article(38000+index,{category}),sourceUrl,identity:sourceUrl,id:hash(sourceUrl).slice(0,24),publisher,
+  const card={...article(38000+index,{category}),title:'Earthquake damages coastal town in Romania '+index,sourceUrl,identity:sourceUrl,id:hash(sourceUrl).slice(0,24),publisher,
    attribution:'Source: '+publisher+'. Open the original publication.'};
   card.contentHash=hash(cardContent(card));return card;
  });

@@ -78,23 +78,28 @@ test('account notices separate conditional sign-in, private storage and separate
  for(const slug of ['about','privacy','cookies']) assert.doesNotMatch(renderLegalDocument(document(slug)),/External email and social connections are not activated|Each future connection|Future external account connections/u);
 });
 
-test('Sources describes the complete language-filtered stream and exact-article photo previews',()=>{
+test('Sources describes geographic editions and multilingual reading and exact-article photo previews',()=>{
  const doc=LEGAL_DOCUMENTS.find(value=>value.slug==='sources');assert.ok(doc);
  const section=id=>doc.sections.find(value=>value.id===id).paragraphs.join(' ');
  const top=section('daily-top'),local=section('local-reporting'),photos=section('photographs'),publishers=section('news-publishers');
- assert.equal(doc.updated,'22 November 2026');assert.equal(NEWS_CATEGORIES.length,17);
+ assert.equal(doc.updated,'7 December 2026');assert.equal(NEWS_CATEGORIES.length,17);
  for(const category of NEWS_CATEGORIES)assert.ok(top.includes(category.iptcLabel),category.id);
  assert.match(top,/editorial inference, not an IPTC certification/u);
- assert.match(top,/Each active category contributes one article before the next round starts/u);
- assert.match(top,/When another category is available, the first article of a new round differs in category/u);
- assert.match(top,/when only one remains, all its remaining articles stay available/u);
- assert.match(top,/category order stays stable for the displayed edition while more cards load/u);
+ assert.match(top,/neighborhood, city, country and international packages in that order/u);
+ assert.match(top,/same category, topic or cited publisher wait for another round/u);
+ assert.match(top,/counts every cited publisher/u);
+ assert.match(top,/reading order stays stable while more cards load/u);
  assert.match(top,/category filter shows a projection of that same order/u);
- assert.match(top,/selected country gives available national-edition articles priority within each category/u);
- assert.match(top,/English remains an explicit option/u);assert.match(top,/does not translate other-language articles/u);
- assert.match(top,/every eligible, unique article/u);assert.match(top,/next group of up to twenty automatically/u);assert.match(top,/button remains available for manual loading/u);
+ assert.match(top,/title or summary in the chosen language is unavailable/u);
+ assert.match(top,/share a card with links to their originals/u);
+ assert.match(top,/next group of up to twenty automatically/u);assert.match(top,/button remains available for manual loading/u);
+ const country=section('country-coverage'),selection=section('selection');
+ assert.match(country,/geographic counts describe stories in the full current edition/u);
+ assert.match(country,/international package also includes reporting whose location the available evidence cannot resolve/u);
+ assert.match(selection,/closest geographic package supported by the reporting/u);
+ assert.match(selection,/language selected by the reader applies to the card title and summary across all packages/u);
  assert.match(top,/Other topics/u);assert.match(top,/original observation timestamps and content hashes/u);
- assert.match(local,/distinct original articles remain available even when their headlines match/iu);
+ assert.match(local,/links to distinct originals, including when different publishers use the same headline/iu);
  assert.match(photos,/exact article/u);assert.match(photos,/original publisher metadata/u);
  assert.match(photos,/does not substitute a category image, stock photograph, contextual picture or unrelated portrait/u);
  assert.match(photos,/does not invent an author or infer a photo licence/u);assert.match(photos,/title and source actions remain visible/u);
@@ -115,9 +120,9 @@ test('the compact footer preserves accessible operator and legal information wit
 });
 test('country, account, subscription and analytics notices describe the enabled release',()=>{
  const section=(slug,id)=>LEGAL_DOCUMENTS.find(d=>d.slug===slug).sections.find(s=>s.id===id).paragraphs.join(' ');
- assert.match(section('sources','country-coverage'),/publisher editions.*not a count of independently verified events/iu);
- assert.match(section('sources','country-coverage'),/missing|shortfall/u);
- assert.match(section('sources','country-coverage'),/One connected national publisher does not constitute complete coverage/u);
+ assert.match(section('sources','country-coverage'),/Publisher headquarters and the language of an original do not establish where an event occurred/u);
+ assert.match(section('sources','country-coverage'),/no eligible stories, the reader continues with the available packages/u);
+ assert.match(section('sources','country-coverage'),/official la Repubblica RSS index.*checked against its original publication metadata/u);
  assert.match(section('privacy','wallet'),/My profile and Info Wallet use the same optional private preference record/u);
  assert.match(section('privacy','wallet'),/preserves the fields it does not edit/u);
  const audience=section('privacy','audience-measurement'),choice=section('cookies','cookies');

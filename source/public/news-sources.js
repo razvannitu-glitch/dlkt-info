@@ -95,13 +95,33 @@ export const NEWS_PUBLISHERS = Object.freeze([
 export function publisherComparisonHeadline(title, publisherId) {
     return publisherId === 'prosport' && title.startsWith('DECLARAȚII ') ? title.slice('DECLARAȚII '.length) : title;
 }
-const byOrigin = new Map(NEWS_PUBLISHERS.flatMap(value => value.origins.map(origin => [origin, value])));
+export function indexNewsPublishers(publishers) {
+    const byId = new Map(), byLabel = new Map(), byOrigin = new Map();
+    for (const publisher of publishers) {
+        if (byId.has(publisher.id) || byLabel.has(publisher.label))
+            throw Error('NEWS_PUBLISHER_IDENTITY_CONFLICT');
+        byId.set(publisher.id, publisher);
+        byLabel.set(publisher.label, publisher);
+        for (const origin of publisher.origins) {
+            const parsed = new URL(origin);
+            if (parsed.protocol !== 'https:' || parsed.origin !== origin || parsed.port || byOrigin.has(origin))
+                throw Error('NEWS_PUBLISHER_ORIGIN_INVALID');
+            byOrigin.set(origin, publisher);
+        }
+    }
+    return Object.freeze({
+        forId: (id) => byId.get(id),
+        forLabel: (label) => byLabel.get(label),
+        forOrigin: (origin) => byOrigin.get(origin),
+    });
+}
+export const reviewedPublishers = indexNewsPublishers(NEWS_PUBLISHERS);
 export function publisherForNewsUrl(value) {
     if (value.length > 3000 || /[\u0000-\u0020\u007f<>\\]/u.test(value))
         return null;
     try {
         const url = new URL(value);
-        return url.protocol === 'https:' && !url.username && !url.password && !url.port ? byOrigin.get(url.origin) ?? null : null;
+        return url.protocol === 'https:' && !url.username && !url.password && !url.port ? reviewedPublishers.forOrigin(url.origin) ?? null : null;
     }
     catch {
         return null;
@@ -192,7 +212,7 @@ export function sourcePublicationContext(value) {
             return null;
         return Object.freeze({ language: reviewed.language, publisherCountryCode: reviewed.countryCode, publisherCountryName: reviewed.countryName, coverage: reviewed.coverage, basis: 'reviewed-publisher' });
     }
-    const publisher = byOrigin.get(url.origin), scope = publisher ? publicationScopes.get(publisher.id) : undefined;
+    const publisher = reviewedPublishers.forOrigin(url.origin), scope = publisher ? publicationScopes.get(publisher.id) : undefined;
     if (!scope)
         return null;
     const edition = scope.editions.find(value => editionPath(url.pathname, value.path));
