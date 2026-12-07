@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {clearPhonePushOnSignOut, mountPushControls} from '../.build/src/personal/reminders-push.js';
-import {devicePushCopy,notificationLocale} from '../.build/src/personal/reminders-push-copy.js';
+import {devicePushCopy,devicePilotCopy,notificationLocale} from '../.build/src/personal/reminders-push-copy.js';
 import {LOCALES} from '../.build/src/i18n/catalog.js';
 
 const owner='11111111-1111-4111-8111-111111111111';
@@ -24,7 +24,7 @@ class Element {
 }
 function setup(t,{apple=false,standalone=true,available=true,permission='default'}={}) {
   const records=new Map(), requests=[], checks=[], subscriptions=[], apps=[], buttons=[];
-  let grant, reg=null, sub=null, confirmed=false,user=owner;
+  let grant, reg=null, sub=null, confirmed=false,user=owner,ended=false,failDelete=false;
   function replace(name,value) {
     const descriptor=Object.getOwnPropertyDescriptor(globalThis,name);
     Object.defineProperty(globalThis,name,{configurable:true,value});
@@ -62,16 +62,21 @@ function setup(t,{apple=false,standalone=true,available=true,permission='default
     assert.equal(init.headers['X-DLKT-Info-Request'],'wallet-push-v1');assert.equal(init.redirect,'error');assert.equal(init.credentials,'same-origin');
     requests.push(init);
     if(init.method==='PUT'){const data=JSON.parse(init.body);assert.equal(typeof data.timezone,'string');assert.equal(data.deviceId,init.headers['X-DLKT-Push-Device']);assert.deepEqual(data.subscription,{endpoint:sub.endpoint,keys:{p256dh:'fixture-sub-key',auth:'fixture-auth'}});confirmed=true;}
+    if(init.method==='DELETE'&&failDelete)return new Response(null,{status:503});
     if(init.method==='DELETE'){assert.equal(JSON.parse(init.body).deviceId,init.headers['X-DLKT-Push-Device']);confirmed=false;}
-    return Response.json({version:'wallet-push-v1',available,publicKey:available?publicKey:null,enabled:confirmed});
+    return Response.json(ended&&init.method==='GET'
+      ? {version:'wallet-push-v1',available:false,publicKey:null,enabled:false,ended:true}
+      : {version:'wallet-push-v1',available,publicKey:available?publicKey:null,enabled:confirmed});
   });
-  function mount() {const host=new Element(),states=[];const control=mountPushControls(host,owner,async id=>{checks.push(id);if(id!==user)throw Error('changed');},active=>states.push(active));
+  function mount(advertised=true) {const host=new Element(),states=[];const control=mountPushControls(host,owner,async id=>{checks.push(id);if(id!==user)throw Error('changed');},active=>states.push(active),advertised);t.after(()=>control.clear());
     buttons.push(host);return{host,control,states,button:()=>host.children[1],text:()=>host.children[0].textContent};}
   return{mount,requests,checks,subscriptions,apps,records,grant:v=>grant(v),prompted:()=>typeof grant==='function',
-    setOwner:value=>{user=value;},serverEnabled:()=>confirmed,sub:()=>sub};
+    setOwner:value=>{user=value;},end:()=>{ended=true;available=false;},available:value=>{available=value;},failDelete:value=>{failDelete=value;},serverEnabled:()=>confirmed,sub:()=>sub};
 }
 test('device copy covers the 30 shipped languages; localized lock screen message contains no case data',()=>{
   assert.deepEqual(Object.keys(devicePushCopy).sort(),LOCALES.map(l=>l.code).sort());
+  assert.deepEqual(Object.keys(devicePilotCopy).sort(),LOCALES.map(l=>l.code).sort());
+  for(const row of Object.values(devicePilotCopy)) assert.ok(row.length===3&&row.every(v=>v.trim().length>0));
   for(const row of Object.values(devicePushCopy))assert.ok(row.length===8&&row.every(value=>typeof value==='string'&&value.trim().length>0));
   assert.deepEqual(['ro-RO','zh-TW','zh-CN','tl-PH','fr-FR',''].map(notificationLocale),['ro','zh-Hant','zh-Hans','fil','fr','en']);
 });
@@ -111,4 +116,30 @@ test('a signed-in device can sign out and revoke the browser subscription and th
   await clearPhonePushOnSignOut(other);assert.ok(app.sub());
   await clearPhonePushOnSignOut(owner);assert.equal(app.sub(),null);assert.equal(app.serverEnabled(),false);
   assert.equal(app.requests.at(-1).method,'DELETE');assert.equal(app.records.size,0);
+});
+
+test('in the signed-in panel a terminal response cleans up only the known device and reports the end of the short pilot',async t=>{
+  const app=setup(t,{permission:'granted'});const first=app.mount();await until(()=>!first.host.hidden);
+  assert.match(first.text(),/cel mult 5 minute/); first.button().click();await until(()=>first.states.includes(true));first.control.clear();
+  app.end();const second=app.mount(false);await until(()=>second.text().includes('s-a incheiat'));
+  assert.equal(app.sub(),null);assert.equal(app.serverEnabled(),false);assert.equal(app.records.size,0);
+  assert.deepEqual(app.requests.slice(-2).map(r=>r.method),['GET','DELETE']);assert.equal(second.states.includes(true),false);
+});
+test('temporarily unavailable sender preserves native consent and permits explicit local removal even when server cleanup fails',async t=>{
+  const app=setup(t,{permission:'granted'});const first=app.mount();await until(()=>!first.host.hidden);
+  first.button().click();await until(()=>first.states.includes(true));first.control.clear();
+  app.available(false);app.failDelete(true);const second=app.mount(false);await until(()=>second.text().includes('indisponibile'));
+  assert.ok(app.sub());assert.equal(app.requests.at(-1).method,'GET');assert.equal(second.button().hidden,false);
+  second.button().click();await until(()=>second.text().includes('asteapta confirmarea'));
+  assert.equal(app.sub(),null);assert.equal(app.records.size,1);assert.equal(app.serverEnabled(),true);
+  second.control.clear();app.failDelete(false);const third=app.mount(false);await until(()=>third.text().includes('asteapta confirmarea'));
+  third.button().click();await until(()=>app.records.size===0&&!third.button().disabled);
+  assert.equal(app.serverEnabled(),false);assert.equal(app.sub(),null);assert.equal([...app.requests].filter(r=>r.method==='PUT').length,1);
+});
+test('one expiry check after a foreground enrollment settles status without requesting permission or enrolling again',async t=>{
+  const app=setup(t,{permission:'granted'});let fire;const nativeTimer=globalThis.setTimeout;
+  t.mock.method(globalThis,'setTimeout',(fn,ms,...rest)=>{if(ms===300_000){assert.equal(fire,undefined);fire=fn;return 1;}return nativeTimer(fn,ms,...rest);});
+  const ui=app.mount();await until(()=>!ui.host.hidden);ui.button().click();await until(()=>ui.states.includes(true));
+  app.end();fire();await until(()=>ui.text().includes('s-a incheiat'));assert.equal(app.sub(),null);
+  assert.deepEqual(app.requests.map(r=>r.method),['GET','PUT','GET','GET','DELETE']);
 });

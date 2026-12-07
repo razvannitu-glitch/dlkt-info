@@ -8,8 +8,8 @@ const URL = `https://${REF}.supabase.co`;
 const KEY = `sb_publishable_${'a'.repeat(32)}`;
 const INSTANCE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const OTHER_INSTANCE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-const FINGERPRINT = '602faa7fff15ce376eeab49f9fdaf5df23f3c909dd23bd238bf5bbf957fd9c58';
-const READINESS_MIGRATION = '20261129214232_dlkt_info_news_history_storage';
+const FINGERPRINT = 'af4e9cb578e708e31a157df38f220df664396abcc1ce717456ecb253b0c9c223';
+const READINESS_MIGRATION = '20261207203000_dlkt_info_reminder_push';
 const RECEIPT = createHash('sha256').update(`${INSTANCE}:${FINGERPRINT}:${READINESS_MIGRATION}`).digest('hex');
 const READY_ENV = Object.freeze({
   DLKT_INFO_SUPABASE_PROJECT_REF: REF,
@@ -36,11 +36,11 @@ const IDENTITY = Object.freeze({
   publicCardsEnabled: false,
 });
 const COUNTS = Object.freeze({
-  relationsExpected: 37, relationsPresent: 37, relationsTotal: 37,
-  functionsExpected: 84, functionsPresent: 84, functionsTotal: 84,
-  rlsExpected: 25, rlsPresent: 25, rlsTotal: 25,
+  relationsExpected: 40, relationsPresent: 40, relationsTotal: 40,
+  functionsExpected: 86, functionsPresent: 86, functionsTotal: 86,
+  rlsExpected: 28, rlsPresent: 28, rlsTotal: 28,
   policiesExpected: 29, policiesPresent: 29, policiesTotal: 29,
-  triggersExpected: 34, triggersPresent: 34, triggersTotal: 34,
+  triggersExpected: 35, triggersPresent: 35, triggersTotal: 35,
 });
 const CHECKS = Object.freeze({
   identity: true, relations: true, functions: true, rls: true, policies: true, triggers: true,
@@ -111,7 +111,7 @@ test('manifest v10 fingerprint is reproducible from its exact versioned serializ
   } = await import('../.build/src/provisioning/readiness-manifest.js');
   assert.equal(DATABASE_READINESS_VERSION, 'dlkt-info-database-readiness-2');
   assert.equal(DATABASE_READINESS_MIGRATION, READINESS_MIGRATION);
-  assert.equal(SCHEMA_MANIFEST_VERSION, 'dlkt-info-schema-manifest-10');
+  assert.equal(SCHEMA_MANIFEST_VERSION, 'dlkt-info-schema-manifest-11');
   const bytes = JSON.stringify({ version: SCHEMA_MANIFEST_VERSION, manifest: EXPECTED_SCHEMA_MANIFEST });
   assert.equal(serializeSchemaManifest(), bytes);
   assert.equal(createHash('sha256').update(bytes, 'utf8').digest('hex'), FINGERPRINT);
@@ -276,18 +276,18 @@ test('Auth and Persistence reject a different or unready database before user-da
 });
 
 
-test('temporary v9 schema bridge validates only the exact old attestation while archive is disabled',async()=>{
+test('temporary v10 schema bridge validates only the exact old attestation while phone delivery is disabled',async()=>{
  const {readDatabaseReadiness,projectProvisioningControl}=await import('../.build/src/provisioning/index.js');
- const prior={...READINESS,schemaRevision:'20261122211000_dlkt_info_country_editions',schemaFingerprint:'fc6df8a25190ef8c4b4f906873a3015b7aa805e21ce1a44f9117b8eefeed3b91',counts:{...COUNTS,relationsExpected:33,relationsPresent:33,relationsTotal:33,functionsExpected:67,functionsPresent:67,functionsTotal:67,rlsExpected:21,rlsPresent:21,rlsTotal:21}};
+ const prior={...READINESS,schemaRevision:'20261129214232_dlkt_info_news_history_storage',schemaFingerprint:'602faa7fff15ce376eeab49f9fdaf5df23f3c909dd23bd238bf5bbf957fd9c58',counts:{...COUNTS,relationsExpected:37,relationsPresent:37,relationsTotal:37,functionsExpected:84,functionsPresent:84,functionsTotal:84,rlsExpected:25,rlsPresent:25,rlsTotal:25,triggersExpected:34,triggersPresent:34,triggersTotal:34}};
  prior.activationReceipt=createHash('sha256').update(`${INSTANCE}:${prior.schemaFingerprint}:${prior.schemaRevision}`).digest('hex');
  assert.throws(()=>readDatabaseReadiness(prior),/DATABASE_READINESS_INVALID/u);
  assert.deepEqual(readDatabaseReadiness(prior,true),prior);
- const bridge={...READY_ENV,DLKT_INFO_SCHEMA_TRANSITION_V9:'1'};
+ const bridge={...READY_ENV,DLKT_INFO_SCHEMA_TRANSITION_V10:'1'};
  const project=(env,readiness=prior)=>projectProvisioningControl({environment:env,fetch:attestationFetch([],IDENTITY,readiness)});
  const result=await project(bridge);assert.equal(result.schemaVerified,true);assert.equal(result.schemaFingerprint,prior.schemaFingerprint);assert.equal(result.capabilities.auth,true);
  assert.equal((await project(READY_ENV)).schemaVerified,false);
- assert.equal((await project({...bridge,DLKT_INFO_NEWS_HISTORY_ENABLED:'1'})).schemaVerified,false);
- assert.equal((await project({...bridge,DLKT_INFO_NEWS_HISTORY_WRITE_KEY:'x'.repeat(43)})).schemaVerified,false);
+ assert.equal((await project({...bridge,DLKT_INFO_PUSH_ENABLED:'1'})).schemaVerified,false);
+ assert.equal((await project({...bridge,DLKT_INFO_PUSH_WORKER_KEY:'x'.repeat(43)})).schemaVerified,false);
  for(const value of [{...prior,schemaRevision:READINESS_MIGRATION},{...prior,counts:{...prior.counts,relationsTotal:34}},{...prior,checks:{...CHECKS,privateTables:false}},{...prior,activationReceipt:'a'.repeat(64)}])assert.equal((await project(bridge,value)).schemaVerified,false);
  assert.equal((await project(bridge,READINESS)).schemaVerified,true);
  assert.equal((await project(READY_ENV,READINESS)).schemaVerified,true);

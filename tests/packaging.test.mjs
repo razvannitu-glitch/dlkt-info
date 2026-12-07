@@ -141,11 +141,11 @@ test('all configured production functions have exact source entry points before 
 });
 
 
-test('production build transition allows only exact v9 predecessor of the v10 release',()=>{
+test('production build transition allows only exact v10 predecessor of the v11 release',()=>{
  const instance='fixture-database-instance';
- const manifest={expectedSchemaFingerprint:'602faa7fff15ce376eeab49f9fdaf5df23f3c909dd23bd238bf5bbf957fd9c58',databaseReadinessMigration:'20261129214232_dlkt_info_news_history_storage'};
- const prior={ready:true,instanceId:instance,version:'dlkt-info-database-readiness-2',schemaFingerprint:'fc6df8a25190ef8c4b4f906873a3015b7aa805e21ce1a44f9117b8eefeed3b91',schemaRevision:'20261122211000_dlkt_info_country_editions',automaticExecution:false,publicCardsEnabled:false,
-  counts:Object.fromEntries(Object.entries({relations:33,functions:67,rls:21,policies:29,triggers:34}).flatMap(([name,value])=>['Expected','Present','Total'].map(suffix=>[name+suffix,value]))),
+ const manifest={expectedSchemaFingerprint:'af4e9cb578e708e31a157df38f220df664396abcc1ce717456ecb253b0c9c223',databaseReadinessMigration:'20261207203000_dlkt_info_reminder_push'};
+ const prior={ready:true,instanceId:instance,version:'dlkt-info-database-readiness-2',schemaFingerprint:'602faa7fff15ce376eeab49f9fdaf5df23f3c909dd23bd238bf5bbf957fd9c58',schemaRevision:'20261129214232_dlkt_info_news_history_storage',automaticExecution:false,publicCardsEnabled:false,
+  counts:Object.fromEntries(Object.entries({relations:37,functions:84,rls:25,policies:29,triggers:34}).flatMap(([name,value])=>['Expected','Present','Total'].map(suffix=>[name+suffix,value]))),
   checks:Object.fromEntries(['rls','identity','policies','triggers','functions','relations','searchPath','privateSchema','privateTables','securityDefiner','noUnexpectedObjects','publicRpcPermissions','publicDataPermissions','privateFunctionPermissions'].map(key=>[key,true]))};
  prior.activationReceipt=sha256(`${instance}:${prior.schemaFingerprint}:${prior.schemaRevision}`);
  assert.throws(()=>verifyDatabaseReadiness(prior,manifest,instance),/BUILD_DATABASE_ATTESTATION_MISMATCH/);
@@ -153,4 +153,29 @@ test('production build transition allows only exact v9 predecessor of the v10 re
  for(const change of [{counts:{...prior.counts,relationsTotal:34}},{schemaRevision:manifest.databaseReadinessMigration},{checks:{...prior.checks,privateTables:false}},{instanceId:'other'},{automaticExecution:true}])assert.throws(()=>verifyDatabaseReadiness({...prior,...change},manifest,instance,true),/BUILD_DATABASE_ATTESTATION_MISMATCH/);
  assert.throws(()=>verifyDatabaseReadiness({...prior,activationReceipt:'a'.repeat(64)},manifest,instance,true),/BUILD_DATABASE_RECEIPT/);
  assert.throws(()=>verifyDatabaseReadiness(prior,{...manifest,expectedSchemaFingerprint:'b'.repeat(64)},instance,true),/BUILD_DATABASE_ATTESTATION_MISMATCH/);
+});
+
+test('v11 release requires an exact current physical inventory, checks and activation receipt too',()=>{
+  const physical={relations:40,functions:86,rls:28,policies:29,triggers:35};
+  const instance='fixture-database-instance',fingerprint='af4e9cb578e708e31a157df38f220df664396abcc1ce717456ecb253b0c9c223',revision='20261207203000_dlkt_info_reminder_push';
+  const mf={expectedSchemaFingerprint:fingerprint,databaseReadinessMigration:revision};
+  const current={ready:true,instanceId:instance,version:'dlkt-info-database-readiness-2',schemaFingerprint:fingerprint,schemaRevision:revision,
+    automaticExecution:false,publicCardsEnabled:false,activationReceipt:sha256(instance+':'+fingerprint+':'+revision),
+    checks:Object.fromEntries(['rls','identity','policies','triggers','functions','relations','searchPath','privateSchema','privateTables','securityDefiner','noUnexpectedObjects','publicRpcPermissions','publicDataPermissions','privateFunctionPermissions'].map(name=>[name,true])),
+    counts:Object.fromEntries(Object.entries(physical).flatMap(([name,n])=>['Expected','Present','Total'].map(suffix=>[name+suffix,n])))};
+  verifyDatabaseReadiness(current,mf,instance);
+  assert.throws(()=>verifyDatabaseReadiness({...current,counts:{...current.counts,triggersTotal:34}},mf,instance),/MISMATCH/);
+  assert.throws(()=>verifyDatabaseReadiness({...current,checks:{...current.checks,extra:true}},mf,instance),/MISMATCH/);
+});
+
+test('private phone build checks a matched VAPID pair and four distinct purpose-bound keys',async()=>{
+  const {createECDH,randomBytes}=await import('node:crypto');
+  const {validPrivatePhoneKeys}=await import('../lib/production-attestation.mjs');
+  const p=createECDH('prime256v1');p.generateKeys();
+  const e={DLKT_INFO_PUSH_WORKER_KEY:randomBytes(32).toString('base64url'),DLKT_INFO_PUSH_STORAGE_KEY:randomBytes(32).toString('base64url'),
+    DLKT_INFO_PUSH_RUN_SECRET:randomBytes(32).toString('base64url'),DLKT_INFO_PUSH_VAPID_PRIVATE_KEY:p.getPrivateKey().toString('base64url'),
+    DLKT_INFO_PUSH_VAPID_PUBLIC_KEY:p.getPublicKey().toString('base64url'),DLKT_INFO_PUSH_VAPID_SUBJECT:'https://www.dlkt.info/'};
+  assert.equal(validPrivatePhoneKeys(e),true);
+  for(const change of [{CRON_SECRET:e.DLKT_INFO_PUSH_RUN_SECRET},{DLKT_INFO_PUSH_WORKER_KEY:e.DLKT_INFO_PUSH_STORAGE_KEY},
+    {DLKT_INFO_PUSH_VAPID_PUBLIC_KEY:'invalid'},{DLKT_INFO_PUSH_VAPID_SUBJECT:'https://other.invalid/'}])assert.equal(validPrivatePhoneKeys({...e,...change}),false);
 });

@@ -40,7 +40,7 @@ const READY_PROVISIONING = Object.freeze({
   identityVerified: true,
   readinessState: 'verified',
   schemaVerified: true,
-  schemaFingerprint: '602faa7fff15ce376eeab49f9fdaf5df23f3c909dd23bd238bf5bbf957fd9c58',
+  schemaFingerprint: 'af4e9cb578e708e31a157df38f220df664396abcc1ce717456ecb253b0c9c223',
   activationReceipt: 'a'.repeat(64),
   capabilities: Object.freeze({
     identity: true,

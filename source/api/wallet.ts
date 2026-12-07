@@ -67,7 +67,7 @@ export async function handleWallet(
   const marker=req.headers['x-dlkt-info-request'];
   // The minute scheduler uses the existing endpoint, a bearer secret and no browser marker.
   if (marker===undefined && req.headers.authorization!==undefined) {
-    await dispatchRequest(req,res,environment,deps.fetch??fetch);
+    await dispatchRequest(req,res,environment,deps.fetch??fetch,deps.provisioning);
     return;
   }
   const push=marker===PUSH_VERSION;

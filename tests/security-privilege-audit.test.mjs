@@ -18,6 +18,7 @@ const ANON_DEFINERS = [
   'dlkt_info_read_news_corpus',
   'dlkt_info_read_public_snapshot',
   'dlkt_info_read_system_identity',
+  'dlkt_info_reminder_push',
   'dlkt_info_stage_news_corpus',
   'dlkt_info_upsert_news_candidates',
 ].sort();
@@ -98,6 +99,8 @@ test('every privileged public reader/writer uses its explicit guard', async () =
     assert.equal(typeof definition,'string','Missing privileged RPC '+name);
     assert.match(definition,/require_public_refresh_writer|x-dlkt-share-write/iu,'Missing shared-key guard: '+name);
   }
+  const phone=byName.get('dlkt_info_reminder_push');
+  for(const guard of ["x-dlkt-reminder-push","pilot.key_hash <>", "auth.uid() is distinct from p_owner", "auth.uid() is not null", "pilot.owner_id <> p_owner"])assert.ok(phone.includes(guard),'Missing private push guard');
   for(const name of USER_BOUND){
     const definition=byName.get(name);
     assert.equal(typeof definition,'string','Missing user-owned RPC '+name);
@@ -114,6 +117,8 @@ test('anonymous RPC mutations reject missing shared write key with SQLSTATE 4250
     "select public.dlkt_info_stage_news_corpus('11111111-1111-4111-8111-111111111111'::uuid,1,'{}'::jsonb,repeat('0',64),null)",
     "select public.dlkt_info_upsert_news_candidates('[]'::jsonb)",
     "select public.dlkt_info_capture_shared_card('{}'::jsonb,now(),now()+interval '1 hour',false)",
+    "select public.dlkt_info_reminder_push('snapshot','11111111-1111-4111-8111-111111111111','{}')",
+    "select public.dlkt_info_reminder_push('subscribe','11111111-1111-4111-8111-111111111111','{}')",
   ];
   await db.exec('set role anon');
   try{

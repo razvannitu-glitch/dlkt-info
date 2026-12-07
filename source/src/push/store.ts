@@ -12,13 +12,14 @@ export interface PushConfig {
   readonly transport: PushTransport;
 }
 export function readPushConfig(env: Environment): PushConfig|null {
-  // The production attestation currently holds the general dispatch gate closed.
-  // A pilot flag alone must never authorize an external notification.
-  if (env.DLKT_INFO_PUSH_ENABLED !== '1' || env.DLKT_INFO_DELIVERY_WORKERS_ENABLED !== '1'
-      || env.DLKT_INFO_REMINDERS_PREVIEW === 'all') return null;
+  // Only the independently attested single-owner v11 pilot may run. All unrelated workers remain disabled.
+  if (env.DLKT_INFO_PUSH_ENABLED!=='1'||env.DLKT_INFO_REMINDER_PUSH_CAPABILITY!=='phone-pilot-v1'
+      ||env.DLKT_INFO_SCHEMA_TRANSITION_V10==='1'||env.DLKT_INFO_DELIVERY_WORKERS_ENABLED!=='0'
+      ||env.DLKT_INFO_REAL_DATA_ENABLED!=='0'||env.DLKT_INFO_REMINDERS_PREVIEW==='all') return null;
   const owner=env.DLKT_INFO_REMINDERS_PREVIEW_OWNER_IDS, workerKey=env.DLKT_INFO_PUSH_WORKER_KEY, key=env.DLKT_INFO_PUSH_STORAGE_KEY;
   if (!isUuid(owner) || !workerKey || !/^[\w-]{43}$/u.test(workerKey) || !key || !/^[\w-]{43}$/u.test(key)
-    || !env.CRON_SECRET || env.CRON_SECRET.length < 16 || key === workerKey) return null;
+    || !env.DLKT_INFO_PUSH_RUN_SECRET || !/^[A-Za-z0-9_-]{43}$/u.test(env.DLKT_INFO_PUSH_RUN_SECRET)
+    || new Set([key,workerKey,env.DLKT_INFO_PUSH_RUN_SECRET]).size!==3 || env.DLKT_INFO_PUSH_RUN_SECRET===env.CRON_SECRET) return null;
   const storageKey=Buffer.from(key,'base64url'),transport=createPushTransport(env);
   if (!transport || storageKey.length !== 32 || storageKey.toString('base64url')!==key) return null;
   return {owner:owner.toLowerCase(),workerKey,storageKey,transport};
