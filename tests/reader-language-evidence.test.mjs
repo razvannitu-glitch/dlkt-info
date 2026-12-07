@@ -77,3 +77,35 @@ test('rejects missing cards, empty editions, no audited bilingual story and a wr
  const wrongLocale=journey();wrongLocale[2].state.locale='fr';
  assert.throws(()=>verify(wrongLocale),/LIVE_LANGUAGE_UI/);
 });
+
+test('rejects a delivered news item missing from both the DOM and the comparison file',()=>{
+ const legs=journey();
+ const page=legs[1].page;
+ page.items.push({key:'missing',id:'missing',domStory:'event:missing',urls:['https://source.example/missing']});
+ assert.throws(()=>verify(legs),/LIVE_LANGUAGE_NEWS_ORDER_OR_COVERAGE/);
+});
+
+test('rejects a DOM order different from the delivered first-page order',()=>{
+ const legs=journey(),manifest=structuredClone(fixture);
+ const extra={kind:'news',id:'tram-work',story:'event:tram',source:'https://source.example/tram',
+  copy:{fr:{title:'Travaux sur le tramway',summary:'Le service reprend demain.'}}};
+ manifest.cards.push(extra);
+ const {page,state}=legs[1];
+ page.items.push({key:'tram',id:extra.id,domStory:extra.story,urls:[extra.source]});
+ const visible={kind:'news',id:extra.id,key:'tram',domStory:extra.story,source:extra.source,copyVisible:true,...extra.copy.fr};
+ state.stream.push(visible);
+ assert.doesNotThrow(()=>verify(legs,manifest));
+ state.stream.reverse();
+ assert.throws(()=>verify(legs,manifest),/LIVE_LANGUAGE_NEWS_ORDER_OR_COVERAGE/);
+});
+
+test('rejects duplicate delivered continuation keys even when the cards have distinct IDs',()=>{
+ const legs=journey(),manifest=structuredClone(fixture);
+ const extra={kind:'news',id:'tram-work',story:'event:tram',source:'https://source.example/tram',
+  copy:{fr:{title:'Travaux sur le tramway',summary:'Le service reprend demain.'}}};
+ manifest.cards.push(extra);
+ const {page,state}=legs[1];
+ page.items.push({key:'bridge',id:extra.id,domStory:extra.story,urls:[extra.source]});
+ state.stream.push({kind:'news',id:extra.id,key:'bridge',domStory:extra.story,source:extra.source,copyVisible:true,...extra.copy.fr});
+ assert.throws(()=>verify(legs,manifest),/LIVE_LANGUAGE_DUPLICATE_DELIVERED_KEY/);
+});
