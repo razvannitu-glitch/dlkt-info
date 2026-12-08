@@ -434,6 +434,17 @@ export function assertDefaultDiscoveries(state,eligible,legacy){
   assert.equal(new URL(card.source).protocol,'https:','LIVE_DEFAULT_DISCOVERY_SOURCE');
  }
 }
+// Keep the entire original projection strict and record the first visible difference.
+export function defaultPrefixDifference(prior,current){
+ for(let index=0;index<prior.length;index++){
+  const before=prior[index],after=current[index];
+  if(JSON.stringify(before)===JSON.stringify(after))continue;
+  const fields=[...new Set([...Object.keys(before),...Object.keys(after??{})])].filter(key=>JSON.stringify(before[key])!==JSON.stringify(after?.[key]));
+  return {index,key:before.key,afterKey:after?.key??null,fields,
+   before:Object.fromEntries(fields.map(key=>[key,before[key]])),after:Object.fromEntries(fields.map(key=>[key,after?.[key]??null]))};
+ }
+ return null;
+}
 async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destination,seenIds,legacy){
  const observations=[],provedExpired=new Set(),doScroll=[390,1440].includes(view.width);
  let continuationAttempt=null,eligible=[];
@@ -500,7 +511,8 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    check(current.scroll>100,'LIVE_DEFAULT_SCROLL_NOT_OBSERVED');
    const chain=defaultContinuationChain(actionEntries,page,initialContext);if(chain.recovery){recoveries++;if(expiredCursorResponse(actionEntries[0],cursor))provedExpired.add(actionEntries[0]);}
    check(current.more===(chain.page.nextCursor!==null)&&current.restart===(chain.page.nextCursor===null),'LIVE_DEFAULT_CONTINUATION_CONTROL');
-   check(JSON.stringify(current.stream.slice(0,prior.stream.length))===JSON.stringify(prior.stream),'LIVE_DEFAULT_PREFIX_CHANGED');
+   const difference=defaultPrefixDifference(prior.stream,current.stream);
+   if(difference){continuationAttempt.prefixDifference=difference;throw Error('LIVE_DEFAULT_PREFIX_CHANGED');}
    check(JSON.stringify(current.discoveries.slice(0,prior.discoveries.length))===JSON.stringify(prior.discoveries),'LIVE_DEFAULT_DISCOVERY_PREFIX_CHANGED');
    const served=actionEntries.filter(entry=>entry.page);known.push(...served.flatMap(entry=>entry.page.items));
    check(recoveries>0?current.stream.length<=known.length:current.stream.length===known.length,'LIVE_DEFAULT_CURSOR_ITEMS');
@@ -552,7 +564,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   const requests=traffic.entries(batch),attempt=continuationAttempt,offset=Math.max(0,requests.length-12);
   const diagnostics={state,stateError,continuation:attempt?{action:attempt.action,phase:attempt.phase,priorStories:attempt.priorStories,
    requestStart:attempt.requestStart,expectedCursorObservedBefore:requests.slice(0,attempt.requestStart).some(entry=>entry.query.cursor===attempt.cursor),
-   expectedCursorObservedAfter:requests.slice(attempt.requestStart).some(entry=>entry.query.cursor===attempt.cursor),scroll:attempt.scroll}:null,
+   expectedCursorObservedAfter:requests.slice(attempt.requestStart).some(entry=>entry.query.cursor===attempt.cursor),scroll:attempt.scroll,...(attempt.prefixDifference?{prefixDifference:attempt.prefixDifference}:{})}:null,
    requestCount:requests.length,omittedRequests:offset,requests:requests.slice(offset).map((entry,index)=>({index:offset+index,
     beforeAttempt:attempt?offset+index<attempt.requestStart:null,hasCursor:Object.hasOwn(entry.query,'cursor'),
     expectedCursor:attempt?entry.query.cursor===attempt.cursor:null,dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,status:entry.status,canceled:entry.canceled,error:entry.error,

@@ -8,12 +8,16 @@ import {pressReviewCitation} from './source-links.js';
 import {reviewedEventBrief} from './reviewed-event-briefs.js';
 
 /** A later check can renew the same evidence. A different original or a correction cannot inherit its brief. */
-export function reviewedBriefForCurrentSources(item:NewsPageItem|undefined,edition:NewsPage|null,current:NewsReadingSourceContext|null,locale:Locale,now:number,reading=reviewedEventBrief) {
- if(!item||!edition||!current||current.edition.language!==locale||!(Date.parse(current.edition.expiresAt)>now))return null;
+export function reviewedBriefForCurrentSources(item:NewsPageItem|undefined,edition:NewsPage|null,current:NewsReadingSourceContext|null,locale:Locale,now:number,reading=reviewedEventBrief,displayedRevision?:string) {
+ if(!item||!edition||!current||current.edition.language!==locale)return null;
  if(item.story){
   if(current.item.story?.key!==item.story.key)return null;
  }else if(current.item.story||current.item.key!==item.key||current.item.kind!==item.kind||current.item.card.sourceUrl!==item.card.sourceUrl)return null;
  const brief=reading(current.item,locale,now);
+ // An unrelated story can expire the page cursor first. Preserve only copy
+ // already on this card whose own evidence and reviewed revision still match.
+ const expires=Date.parse(current.edition.expiresAt);
+ if(!Number.isFinite(expires)||expires<=now&&(!brief||brief.revision!==displayedRevision))return null;
  if(!brief||current.item===item)return brief;
  // The original receipt establishes what the reader saw. Freshness comes from the new receipt.
  const original=reading(item,locale,Date.parse(edition.generatedAt));
@@ -256,9 +260,12 @@ export function newsReadingUpdatesNode(updates:readonly NewsReadingUpdate[],lang
 
 /** Preserve the card, its color, original open panels and focus when only updates change. */
 export function syncNewsReadingUpdates(current:HTMLElement,incoming:HTMLElement):void {
- const before=current.querySelector<HTMLDetailsElement>(':scope > details[data-news-updates]');
- const after=incoming.querySelector<HTMLDetailsElement>(':scope > details[data-news-updates]');
- if(before?.dataset.newsUpdatesSignature===after?.dataset.newsUpdatesSignature)return;
+ syncReadingDisclosure(current,incoming,':scope > details[data-news-updates]','newsUpdatesSignature');
+ syncReadingDisclosure(current,incoming,':scope > details.news-story-sources:not([data-news-updates])','reviewedSourcesReceipt');
+}
+function syncReadingDisclosure(current:HTMLElement,incoming:HTMLElement,selector:string,signature:string):void {
+ const before=current.querySelector<HTMLDetailsElement>(selector),after=incoming.querySelector<HTMLDetailsElement>(selector);
+ if(before?.dataset[signature]===after?.dataset[signature])return;
  const active=document.activeElement,focused=active instanceof HTMLElement&&before?.contains(active);
  const focusedLink=focused&&active instanceof HTMLAnchorElement?active.getAttribute('href'):null;
  if(after){

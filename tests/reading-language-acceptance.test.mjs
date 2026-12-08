@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
+import {readFileSync} from 'node:fs';
 import {assessReading, assessReadingJourney, readingLocales, readingJourneyOptions, readingEditionEvidence, readingJourneyPageMatches, selectReadingCity} from '../scripts/qa-reading-language.mjs';
 
 const native={key:'a',language:'ro',title:'Consiliul local din București va aproba luni bugetul pentru școlile din oraș',summary:'Primăria București a publicat astăzi programul lucrărilor pentru ședința de luni, la care sunt așteptați reprezentanții tuturor școlilor.',sources:['https://example.org/a']};
@@ -69,7 +70,8 @@ test('the mobile reader picks the catalog city by ID and admits only its explici
   const options = {cityId:tokyo.id,locales:['ja','en','ja']};
   assert.deepEqual(readingJourneyOptions(['--city',tokyo.id,...args]), options);
   assert.deepEqual(readingJourneyOptions([...args,'--city',tokyo.id]), options);
-  assert.deepEqual(readingJourneyOptions(args),{...options, cityId:'683506'});
+  assert.deepEqual(readingJourneyOptions(args),{...options,cityId:'rotating'});
+  assert.deepEqual(readingJourneyOptions(['--city','683506',...args]),{...options,cityId:'683506'});
   for (const invalid of [[...args,'--city'],['--city',tokyo.id],['--city','bad',...args],['--city',tokyo.id,...args,'--city',tokyo.id]])
     assert.throws(() => readingJourneyOptions(invalid));
   const calls = [], selected = [];
@@ -106,6 +108,9 @@ test('one UTC edition per day covers every catalog ID without repeats and interl
   const rows = JSON.parse(cityJson).rows;
   const countries = new Map(rows.map(([id, , code]) => [id,code]));
   const start = Date.UTC(2026,11,8), day = 86_400_000;
+  const workflow=readFileSync(new URL('../.github/workflows/dlkt-live-reader-qa.yml',import.meta.url),'utf8');
+  const input=workflow.match(/^ {6}city:\n((?: {8}[^\n]+\n)+)/m)?.[1];
+  assert.match(input??'',/^ {8}default: 'rotating'$/m,'manual dispatch uses the daily city unless an ID is supplied');
   const cycle = rows.map((_,index) => rotatingCityId(start + index * day));
   assert.deepEqual(new Set(cycle),new Set(countries.keys()));
   assert.equal(cycle.length,new Set(cycle).size);

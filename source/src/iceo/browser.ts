@@ -622,7 +622,7 @@ function reconcileDiscovery(target:HTMLElement,next:HTMLElement):void {
   target.dataset.editionState=next.dataset.editionState??'';target.dataset.dailyCoverage=next.dataset.dailyCoverage??'';
 }
 /** Previously validated links remain readable; an expired source cursor is never renewed. */
-function retainedNewsSourcesNode(item:NewsPageItem,page:NewsPage,language:string):HTMLDetailsElement|null {
+function retainedNewsSourcesNode(item:NewsPageItem,page:NewsPage,language:string,presentSource:NewsStorySourcePresentation=presentEditorialSource):HTMLDetailsElement|null {
   if(!item.story||Date.parse(page.expiresAt)>Date.now())return null;
   const details=document.createElement('details'),summary=document.createElement('summary'),list=document.createElement('ol');
   details.className='news-story-sources';details.dataset.storyKey=item.story.key;details.dataset.sourceTotal=String(item.story.sourceTotal);
@@ -644,7 +644,7 @@ function retainedNewsSourcesNode(item:NewsPageItem,page:NewsPage,language:string
     if(link.childElementCount===0&&link.textContent===source.card.title)link.dataset.editorialOriginalField='title';
     row.append(meta,link);
     if(citation){const original=make('a','text-button',tr('openSource'));original.href=url;original.target='_blank';original.rel='noopener noreferrer';row.append(original);}
-    presentEditorialSource(row,source,page);list.append(row);
+    presentSource(row,source,page);list.append(row);
   }
   const note=make('p','news-story-sources-status',tr('homeRetainedLinksExpired'));
   details.append(summary,list,note);return details;
@@ -716,6 +716,12 @@ function renderDiscovery():void {
     return;
   }
   const sourcePresentation=deferAutomatic?presentEditorialSourceOnRequest:presentEditorialSource;
+  const displayedBriefs=new Map<string,string>();
+  if(displayedNewsReadingId===server.readingId){
+    for(const card of target.querySelectorAll<HTMLElement>(':scope > article[data-news-stream-key][data-event-brief-revision]')){
+      displayedBriefs.set(card.dataset.newsStreamKey!,card.dataset.eventBriefRevision!);
+    }
+  }
   const pageItemByKey=new Map(server.items.map(item=>[item.key,item]));
   const stream={total:server.page?.total??0,counts:server.page?.counts??Object.fromEntries(['other',...NEWS_CATEGORIES.map(category=>category.id)].map(id=>[id,0]))};
   const newsUpdates=live.changes.total+reading.pending;
@@ -851,8 +857,10 @@ function renderDiscovery():void {
     }
     const item=entry.item,index=newsIndex++,originalItem=pageItemByKey.get(item.key),originalPage=newsContinuation.editionFor(item.key);
     const currentSources=newsContinuation.currentSourcesFor(item.key);
-    const reviewed=reviewedBriefForCurrentSources(originalItem,originalPage,currentSources,language,now,newsroomEdition.reading);
-    const reviewedSources=reviewed&&originalItem?.story&&currentSources?newsStorySourcesNode(currentSources.item,currentSources.edition,language,contextualCity??undefined,presentEditorialSourceOnRequest):null;
+    const reviewed=reviewedBriefForCurrentSources(originalItem,originalPage,currentSources,language,now,newsroomEdition.reading,displayedBriefs.get(item.key));
+    const reviewedSources=reviewed&&originalItem?.story&&currentSources
+      ?newsStorySourcesNode(currentSources.item,currentSources.edition,language,contextualCity??undefined,presentEditorialSourceOnRequest)
+        ??retainedNewsSourcesNode(currentSources.item,currentSources.edition,language,presentEditorialSourceOnRequest):null;
     const brief=originalItem?.story&&!reviewedSources?null:reviewed;
     if(server.retainedCount>0&&index===server.retainedCount)host.append(make('p','discovery-section-label',tr('homeUnseenUpdatedStories')));
     let node:HTMLElement;
@@ -871,16 +879,17 @@ function renderDiscovery():void {
     }
     if(originalItem?.story&&originalPage){
       node.dataset.storyKey=originalItem.story.key;
-      node.dataset.liveSignature=JSON.stringify([node.dataset.liveSignature,originalItem.story,originalPage.epoch,originalPage.revision,originalPage.startedAt,brief?.revision??null,brief?currentSources?.edition.revision:null,brief?currentSources?.edition.generatedAt:null]);
+      node.dataset.liveSignature=JSON.stringify([node.dataset.liveSignature,originalItem.story,originalPage.epoch,originalPage.revision,originalPage.startedAt,brief?.revision??null]);
       const sources=reviewedSources??newsStorySourcesNode(originalItem,originalPage,language,contextualCity??undefined,sourcePresentation)??retainedNewsSourcesNode(originalItem,originalPage,language);
       if(sources){
+        if(reviewedSources&&currentSources)sources.dataset.reviewedSourcesReceipt=JSON.stringify([currentSources.edition.epoch,currentSources.edition.revision,currentSources.edition.startedAt,currentSources.edition.expiresAt,Date.parse(currentSources.edition.expiresAt)<=now]);
         node.querySelector('.related')?.remove();
         const evidence=node.querySelector('.evidence');if(evidence)evidence.before(sources);else node.append(sources);
       }
     }
     if(brief){
       presentReviewedEventBrief(node,brief,language);
-      if(!originalItem?.story)node.dataset.liveSignature=JSON.stringify([node.dataset.liveSignature,brief.revision,currentSources?.edition.revision,currentSources?.edition.generatedAt]);
+      if(!originalItem?.story)node.dataset.liveSignature=JSON.stringify([node.dataset.liveSignature,brief.revision]);
     }
     const updates=newsReadingUpdatesNode(newsContinuation.updatesFor(item.key),language,contextualCity??undefined,currentSources,brief?presentEditorialSourceOnRequest:sourcePresentation);
     if(updates){const evidence=node.querySelector(':scope > .evidence');if(evidence)evidence.before(updates);else node.append(updates);}

@@ -19,7 +19,7 @@ export function readingLocales(args) {
 export function readingJourneyOptions(args) {
   const rest = [...args];
   const index = rest.indexOf('--city');
-  const cityId = index < 0 ? '683506' : rest.splice(index, 2)[1];
+  const cityId = index < 0 ? 'rotating' : rest.splice(index, 2)[1];
   if ((cityId !== 'rotating' && !validNewsCityId(cityId)) || rest.shift() !== '--reading-languages') throw Error('LIVE_READER_ARGUMENT');
   return {cityId, locales:readingLocales(rest)};
 }
