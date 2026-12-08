@@ -2,7 +2,8 @@ import {withCommissionReadings} from '../src/iceo/commission-readings.js';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {createHash} from 'node:crypto';
 import {createNewsPageService,parseNewsPageRequest,parseNewsSourcesRequest,NewsPageError,type NewsPageReader} from '../src/iceo/news-page.js';
-import {validNewsPage,validNewsStorySourcesPage,NEWS_MAX_RESPONSE_BYTES} from '../src/iceo/news-page-contracts.js';
+import {newsOriginalLanguage,validNewsPage,validNewsStorySourcesPage,NEWS_MAX_RESPONSE_BYTES,type NewsPage,type NewsPageItem} from '../src/iceo/news-page-contracts.js';
+import {newsLanguageMatches} from '../src/iceo/news-sources.js';
 import {findCity} from '../src/local/cities.js';
 import {localeFromPreference, type Locale} from '../src/i18n/locale.js';
 import {NEWSROOM_MAX_BYTES, newsroomRevisionPayload, parseNewsroomReadings, type NewsroomReadings} from '../src/iceo/newsroom-readings.js';
@@ -56,6 +57,20 @@ function sharedNewsroomRead(locale: Locale, fetcher: typeof fetch): Promise<News
   return read;
 }
 
+// Earlier readers enforce exact wire keys and require a matching publisher edition for native pairs.
+function legacyPageItem(item:NewsPageItem):NewsPageItem {
+ const {nativeReading:_singleton,publisherReading:_publisher,story,...original}=item;
+ if(!story)return original;
+ const {citationKeys:_citations,nativeReading,...group}=story;
+ if(nativeReading===undefined)return {...original,story:group};
+ const source=nativeReading&&!nativeReading.field?[item,...story.related].find(entry=>entry.card.id===nativeReading.sourceId):undefined;
+ const compatible=nativeReading&&source&&newsLanguageMatches(newsOriginalLanguage(source),nativeReading.locale);
+ return {...original,story:{...group,nativeReading:compatible?nativeReading:null}};
+}
+function legacyNewsPage(page:NewsPage):NewsPage {
+ return {...page,items:page.items.map(legacyPageItem)};
+}
+
 let singleton:NewsPageReader|null|undefined;
 function publicReader():NewsPageReader|null {return singleton??=createNewsPageService(process.env);}
 /** News queries read the committed corpus. Reading queries serve only the vetted editorial feed. */
@@ -77,9 +92,10 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
    send(200,snapshot);return;
   }
   const sourcesCursor=parseNewsSourcesRequest(request.url??''),query=sourcesCursor===null?parseNewsPageRequest(request.url??''):null;
+  const readingFields=query!==null&&new URL(request.url??'','https://www.dlkt.info').searchParams.get('readingFields')==='1';
   const source=reader===undefined?publicReader():reader;
   if(!source)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
-  const page=sourcesCursor===null?await source.read(query!):await source.readSources(sourcesCursor);
+  const page=sourcesCursor===null?await source.read(query!,!readingFields&&query?.selection==='nf'):await source.readSources(sourcesCursor);
   const city=page.cityId===null?undefined:findCity(page.cityId)??undefined,checkedAt=clock(),expiresAt=Date.parse(page.expiresAt);
   // A signed continuation can expire after the service returns. Verify its contents within
   // the lease so corruption still yields 503 and a valid, expired page can trigger recovery.
@@ -89,7 +105,8 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   if(expiresAt<=checkedAt)throw new NewsPageError('NEWS_EDITION_EXPIRED');
   let body=JSON.stringify(page);
   if(Buffer.byteLength(body,'utf8')>NEWS_MAX_RESPONSE_BYTES)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
-  if('items' in page){
+  if('items' in page&&!readingFields)body=JSON.stringify(legacyNewsPage(page));
+  if('items' in page&&readingFields){
    const projected=await withCommissionReadings(page,newsroomFetch,clock);
    if(projected!==page && validNewsPage(projected,validateAt,city)){
     const enriched=JSON.stringify(projected);

@@ -106,10 +106,12 @@ async function main() {
   const [city, catalog] = await Promise.all([publicCity(cityId),
     fetchNewsroomReadings(locale, AbortSignal.timeout(15_000), publicGet)]);
   verifyNewsroomRevisions(catalog);
+  const supportsReadingFields=readFileSync(new URL('../source/public/iceo.html',import.meta.url),'utf8').includes('<option value="today" selected>');
   const readPage = cursor => {
     const query = new URLSearchParams({lang:locale, category:'all', country:city.countryCode, city:cityId, cityConfirmed:'1',
       geographicHome:'3', sourceScope:'all', period:daily?'today':'recent'});
     if(daily)query.set('selection','nf');
+    if(supportsReadingFields)query.set('readingFields','1');
     if (cursor !== null) query.set('cursor', cursor);
     return publicJson('/api/news-page?' + query, NEWS_MAX_RESPONSE_BYTES);
   };

@@ -1,4 +1,4 @@
-import {presentOriginalReading,type OriginalReadingFields} from '../iceo/news-reading-fields.js';
+import {presentSourceReading,type OriginalReadingFields} from '../iceo/news-reading-fields.js';
 import type {LocalCard,City} from './contracts.js';
 import {localNewsPublisherTerms,newsFeed,type LocalNewsArticle} from './news-policy.js';
 import type {Locale} from '../i18n/locale.js';
@@ -725,7 +725,7 @@ export function localCardNode(card:LocalCard,c:City,now=Date.now(),options:{read
     body.append(source);
     a.dataset.editorialCategory=localCardCategory(card);
     a.append(head,body);
-    if(!options.sourceReadingPrepared)presentOriginalReading(a,locale,options.nativeReading);
+    if(!options.sourceReadingPrepared)presentSourceReading(a,{kind:'local',card},locale,options.nativeReading);
     return a;
   }
   const details=node('details','',compact?'evidence local-reading':'evidence');
@@ -768,6 +768,6 @@ export function localCardNode(card:LocalCard,c:City,now=Date.now(),options:{read
   // Private readers can omit image requests; existing public cards retain their photos.
   const photo=options.photos===false?null:contextPhotoNode({title:reading.title,sourceUrl:card.sourceUrl,editorialCategory:category},now,localCardPhotoReference(card,c.id,now));if(photo)a.append(photo);
   if(compact){const actions=node('div','','local-utility-actions');actions.append(source,details);a.append(body,actions);}else a.append(body,details);
-  if(card.kind==='local-news'&&!options.sourceReadingPrepared)presentOriginalReading(a,locale,options.nativeReading);
+  if(card.kind==='local-news'&&!options.sourceReadingPrepared)presentSourceReading(a,{kind:'local',card},locale,options.nativeReading);
   return a;
  }

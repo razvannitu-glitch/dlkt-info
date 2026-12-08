@@ -80,6 +80,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
     assert.deepEqual(state.ids,last.ids,'home renders the API selection in canonical order');
     assert.deepEqual([state.selection,state.period,state.category,last.selection,last.period,last.query.selection,last.query.period],
      ['nf','today','all','nf','today','nf','today']);
+    assert.equal(last.query.readingFields,'1','the current reader negotiates field receipts for every geography and language');
     assert.equal(last.nextCursor,null);assert.equal(state.more,false,'finite home closes at the last eligible story');
     const keys=last.identities.flatMap(identity=>{assert.ok(identity);return [...new Set(finiteEditionKeys(identity))];});
     assert.equal(new Set(keys).size,keys.length,'no category, topic, publisher or canonical story is credited twice across the home');
@@ -264,9 +265,10 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    observations.push({case:'manual-content-city-pending-automatic-language',pending,reading});
   },{pendingHint:true,path:'/'});
   await session('FR',async call=>{
-   const hint=await pendingHint(),holdMs=6000;
-   await pause(Math.max(0,Math.ceil(holdMs-(performance.now()-hint.startedAt))));
-   const heldMs=Math.round(performance.now()-hint.startedAt),pending=await inspect(call);
+   const hint=await pendingHint(),holdMs=6000,deadline=hint.startedAt+holdMs;
+   // A Node timer may wake just before its requested deadline. Measure the actual hold before releasing the hint.
+   while(performance.now()<deadline)await pause(Math.max(1,Math.ceil(deadline-performance.now())));
+   const heldMs=Math.floor(performance.now()-hint.startedAt),pending=await inspect(call);
    assert.ok(heldMs>=holdMs,'the controlled response crosses the former five-second abort');
    assert.equal(pending.locationSettled,0,'a slow connection hint is still pending after five seconds');
    assert.equal(pending.pendingCardNodes,0);

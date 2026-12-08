@@ -3,7 +3,7 @@ import {currentCountryHint} from '../local/startup.js';
 import {getLocale,hasReadingLanguageContext,translate as tr,translatedCategory,countryLabel,cityLabel,languageLabel,setupLanguage,applyInterfaceLanguage} from '../i18n/browser.js';
 import {sourceLanguage,selectNewsLanguage} from './news-sources.js';
 import {consistentCards} from './evidence-consistency.js';
-import {presentOriginalReading,presentPublisherReading,type OriginalReadingFields} from './news-reading-fields.js';
+import {presentSourceReading,presentPublisherReading,type OriginalReadingFields} from './news-reading-fields.js';
 import {confirmedReadingFields,newsReadingRevision,newsOriginalLanguage,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySource} from './news-page-contracts.js';
 import {photoNode,integratePhotoHeadline} from '../media/browser.js';
 import {setupExplore,type ExploreController} from '../explore/browser.js';
@@ -416,7 +416,7 @@ async function shareSource(card:EvidenceCard,button:HTMLButtonElement,fallback:H
     announcement.textContent='Copy the original source link from the selected field.';
   }
 }
-function cardNode(view:ReadingCard,index:number,total:number,saved?:SavedCard,automaticInsights=true,followPresentation:FollowPresentation='category',publicationTimeZone='UTC',showOriginalLanguage=false,editionEpoch:string|null=null,registerMainSource=true,deferAutomatic=false,nativeReading:OriginalReadingFields=null):HTMLElement{
+function cardNode(view:ReadingCard,index:number,total:number,saved?:SavedCard,automaticInsights=true,followPresentation:FollowPresentation='category',publicationTimeZone='UTC',showOriginalLanguage=false,editionEpoch:string|null=null,registerMainSource=true,deferAutomatic=false,nativeReading?:OriginalReadingFields):HTMLElement{
   const fragment=template.content.cloneNode(true) as DocumentFragment;
   const node=fragment.querySelector<HTMLElement>('article');if(!node)throw new Error('READER_TEMPLATE_INVALID');
   node.classList.add('editorial-card');
@@ -530,7 +530,7 @@ function cardNode(view:ReadingCard,index:number,total:number,saved?:SavedCard,au
     // Reviewed photograph credits and licence links remain beside their image.
     if(photograph.querySelector('img[data-article-photo]'))photograph.querySelector('.card-photo-caption')?.remove();
   }
-  if(registerMainSource&&card.kind==='publication'&&card.dateLabel==='Published')presentOriginalReading(node,getLocale(),nativeReading);
+  if(registerMainSource&&card.kind==='publication'&&card.dateLabel==='Published')presentSourceReading(node,{kind:'global',card},getLocale(),nativeReading);
   if(registerMainSource)editorialTranslations.register(node,{kind:'global',card},editionEpoch,deferAutomatic?'on-request':'automatic');
   return node;
 }
@@ -951,7 +951,7 @@ function renderDiscovery():void {
     heading.append(make('h2','',tr(newsPeriod==='today'?'homeTodayNews':'homeRecentNews')+' · '+cityLabel(contextualCity)));
     supportHost.append(heading);
     for(const original of recoveryNews){
-      const node=localCardNode(original.card,contextualCity,now,{originalHeadlineOnly:true});
+      const node=localCardNode(original.card,contextualCity,now,{originalHeadlineOnly:true,nativeReading:null});
       node.dataset.homeLocalId=original.card.id;
       node.dataset.cityId=contextualCity.id;
       node.dataset.localNewsRecovery='true';

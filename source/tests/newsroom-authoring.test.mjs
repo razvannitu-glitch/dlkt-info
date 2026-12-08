@@ -9,8 +9,9 @@ import {bindReviewedReadings, buildReviewedCatalog, buildMultilingualCatalogs, p
 import {LOCALES} from '../.build/src/i18n/locale.js';
 import {NewsPageService} from '../.build/src/iceo/news-page.js';
 import {prepareReviewedEventBriefs, reviewedEventBrief, reviewedEvidenceDigest} from '../.build/src/iceo/reviewed-event-briefs.js';
-import {cardContent} from '../.build/src/iceo/card-validation.js';
-import {CorpusMemoryStore, article, epoch, hash, NOW} from './fixtures/news-corpus.mjs';
+import {extract} from '../.build/src/iceo/extract.js';
+import {DAILY_FEEDS} from '../.build/src/iceo/daily-feeds.js';
+import {CorpusMemoryStore, article, epoch, NOW} from './fixtures/news-corpus.mjs';
 
 const sourceFixture = JSON.parse(readFileSync(new URL('./fixtures/worksite-fire-originals.json',import.meta.url)));
 const program = fileURLToPath(new URL('../../scripts/prepare-reviewed-readings.mjs',import.meta.url));
@@ -26,20 +27,24 @@ function review(item) {
   evidence:[item,...(item.story?.related ?? [])].map(x=>({url:x.card.sourceUrl,note:'Articolul identifică informația verificată.'}))};
 }
 
-test('both newsroom queues require two distinct confirmed native fields before skipping a French original',async()=>{
+test('both newsroom queues require two distinct confirmed native fields before skipping a French reading',async()=>{
  const title = 'Le conseil municipal publie les résultats de la consultation publique.';
  const french = 'Les habitants peuvent consulter les documents à la mairie dès lundi.';
  const english = 'Local residents can read the documents at the town hall on Monday.';
- for (const [headline, summary, pending] of [[title, english, 1], [english, french, 1], [title, title, 1], [title, french, 0]]) {
-  const card = {...article(115,{language:'fr'}), title:headline};
-  card.contentHash = hash(cardContent(card));
-  const page = await capture([card], NOW, 'fr');
-  assert.equal(page.items.length, 1);
-  const published = page.items[0].card;
-  published.summary = summary;
-  published.contentHash = hash(cardContent(published));
-  assert.equal((await pendingReviewedReadings([page])).length, pending);
-  assert.equal((await pendingFrenchOriginals([page])).length, pending);
+ const source=DAILY_FEEDS.find(feed=>feed.id==='ec-press');
+ const url='https://ec.europa.eu/commission/presscorner/detail/en/ip_26_115';
+ for (const [headline, summary, field] of [[title, english, 'title'], [english, french, 'summary'], [title, title, 'title'], [title, french, 'both']]) {
+  const feed='<rss version="2.0"><channel><title>'+source.feed.title+'</title><link>'+source.endpoint+'</link><item><title>'+headline+
+    '</title><link>'+url+'</link><pubDate>'+new Date(NOW-10000).toUTCString()+'</pubDate><description>'+summary+'</description></item></channel></rss>';
+  const {cards}=extract(feed,source,NOW);assert.equal(cards.length,1);
+  const page=await capture(cards,NOW,'fr');assert.equal(page.items.length,1);
+  const proof=page.items[0].nativeReading;
+  assert.ok(proof);assert.equal(proof.field??'both',field);assert.equal(proof.revision,cards[0].contentHash);
+  const pending=field==='both'?0:1;
+  assert.equal((await pendingReviewedReadings([page])).length,pending);
+  assert.equal((await pendingFrenchOriginals([page])).length,pending);
+  const stale=structuredClone(page);stale.items[0].nativeReading.revision='0'.repeat(64);
+  await assert.rejects(pendingReviewedReadings([stale]),/Invalid edition capture/);
  }
 });
 

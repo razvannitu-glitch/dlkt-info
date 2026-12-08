@@ -150,7 +150,9 @@ test('source cursors bind kind, epoch, event, offset, category, language and exp
  await assert.rejects(reader.read(query({cursor:token})),/NEWS_CURSOR_INVALID/);
  await assert.rejects(reader.readSources(token.slice(0,-1)+(token.at(-1)==='A'?'B':'A')),/NEWS_CURSOR_INVALID/);
  const value=decoded(token);
- await assert.rejects(reader.readSources(sign({...value,version:'news-cursor-4'})),/NEWS_EDITION_EXPIRED/);
+ for(const version of ['news-cursor-4','news-cursor-10']){
+  await assert.rejects(reader.readSources(sign({...value,version})),/NEWS_EDITION_EXPIRED/);
+ }
  await assert.rejects(reader.readSources(sign({...value,orderVersion:'iptc17-country-day-stories-20261123'})),/NEWS_EDITION_EXPIRED/);
  await assert.rejects(reader.readSources(sign({...value,storyKey:'story:'+'a'.repeat(64)})),/NEWS_CURSOR_INVALID/);
  await assert.rejects(reader.readSources(sign({...value,after:6})),/NEWS_CURSOR_INVALID/);

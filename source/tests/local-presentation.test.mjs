@@ -50,6 +50,7 @@ class ElementFixture extends EventTarget {
  get textContent(){return this.children.map(child=>child.textContent).join('');}
  set textContent(value){for(const child of this.children)child.parentElement=null;this.children=[];if(value)this.append(new TextFixture(value));}
  append(...nodes){for(const node of nodes){node.remove();node.parentElement=this;this.children.push(node);}}
+ before(node){const parent=this.parentElement;if(!parent)return;node.remove();node.parentElement=parent;parent.children.splice(parent.children.indexOf(this),0,node);}
  remove(){if(this.parentElement){const children=this.parentElement.children;children.splice(children.indexOf(this),1);this.parentElement=null;}}
  setAttribute(name,value){this.attributes[name]=String(value);}
  matches(selector){if(selector.startsWith('.'))return this.classList.contains(selector.slice(1));if(selector==='img[data-reviewed-photo]')return this.tagName==='IMG'&&'reviewedPhoto' in this.dataset;if(selector==='img[data-article-photo]')return this.tagName==='IMG'&&'articlePhoto' in this.dataset;return this.tagName.toLowerCase()===selector;}
@@ -59,7 +60,7 @@ class ElementFixture extends EventTarget {
 }
 function directoryDom(t,failedAtCreation=false){
  const descriptor=Object.getOwnPropertyDescriptor(globalThis,'document');
- Object.defineProperty(globalThis,'document',{configurable:true,value:{createTextNode:value=>new TextFixture(value),createElement:tag=>{const element=new ElementFixture(tag);if(tag==='img'&&failedAtCreation){element.complete=true;element.naturalWidth=0;}return element;}}});
+ Object.defineProperty(globalThis,'document',{configurable:true,value:{createTextNode:value=>new TextFixture(value),createElement:tag=>{const element=new ElementFixture(tag);element.ownerDocument=document;if(tag==='img'&&failedAtCreation){element.complete=true;element.naturalWidth=0;}return element;}}});
  t.after(()=>descriptor?Object.defineProperty(globalThis,'document',descriptor):delete globalThis.document);
 }
 const photoNow=Date.parse('2026-11-22T10:00:01.000Z');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {confirmsFieldLanguage} from '../scripts/qa-field-language.mjs';
+import {confirmsFieldLanguage,confirmsPublisherFieldLanguage} from '../scripts/qa-field-language.mjs';
 
 test('the visible original itself supplies independent language evidence', () => {
   for (const [locale, text] of [
@@ -30,6 +30,22 @@ test('language aliases and independent non-Latin fields keep ambiguous Chinese s
  for(const locale of ['zh-Hans','zh-Hant'])for(const text of ['记者今天报道了市政府采取的新措施。','記者今天報導了市政府採取的新措施。'])
   assert.equal(confirmsFieldLanguage(text,locale),false);
  assert.equal(confirmsFieldLanguage('A sentence with sufficient text.','invalid-locale-!'),false);
+});
+
+test('both field checks reject overwhelming unrelated script while allowing native prose with brands',()=>{
+ const ro='Hotelul Meridian din Deva arde. ';
+ const ar='أعلنت الوزارة عن فتح المدارس في جميع أنحاء المدينة. ';
+ const ja='国会の委員会は新しい教育制度について議論しました。';
+ for(const confirm of [confirmsFieldLanguage,confirmsPublisherFieldLanguage]){
+  for(const [locale,text] of [['ro',ro],['ar',ar]]){
+   assert.equal(confirm(text,locale),true);
+   assert.equal(confirm(text+'記'.repeat(1400),locale),false);
+   assert.equal(confirm('記'.repeat(1400)+' '+text,locale),false);
+  }
+  assert.equal(confirm(ar+'IBM','ar'),true);
+  assert.equal(confirm(ja+' IBM','ja'),true);
+  assert.equal(confirm(ja+'ع'.repeat(1400),'ja'),false);
+ }
 });
 
 test('the news function can read both fields with only its explicitly packaged model files',async t=>{

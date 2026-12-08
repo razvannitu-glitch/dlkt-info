@@ -43,7 +43,7 @@ const cards=JSON.parse(readFileSync('tests/fixtures/card-photos.json','utf8'));
 const now=Math.max(...REVIEWED_PHOTOS.map(photo=>Date.parse(photo.reviewedAt)),...CONTEXT_PHOTOS.map(photo=>Date.parse(photo.reviewedAt)))+1000;
 function dom(t,{failedAtCreation=false}={}){
  const descriptor=Object.getOwnPropertyDescriptor(globalThis,'document');
- Object.defineProperty(globalThis,'document',{configurable:true,value:{createTextNode:value=>new TextFixture(value),createElement:tag=>{const element=new ElementFixture(tag);if(tag==='img'&&failedAtCreation){element.complete=true;element.naturalWidth=0;}return element;}}});
+ Object.defineProperty(globalThis,'document',{configurable:true,value:{createTextNode:value=>new TextFixture(value),createElement:tag=>{const element=new ElementFixture(tag);element.ownerDocument=document;if(tag==='img'&&failedAtCreation){element.complete=true;element.naturalWidth=0;}return element;}}});
  t.after(()=>descriptor?Object.defineProperty(globalThis,'document',descriptor):delete globalThis.document);
  return tag=>document.createElement(tag);
 }

@@ -62,6 +62,38 @@ test('unknown identities are omitted; supplied identities, bounds and finite com
  assert.throws(()=>selectFiniteNewsEdition([row('a','A','A','A'),row('b','B','B','B')],{...criteria,comparePriority:()=>NaN}),/COMPARISON_INVALID/);
  assert.throws(()=>selectFiniteNewsEdition([],criteria,[row('a','A','A','Same'),row('b','B','B',' same ')]),/PREFIX_INVALID/);
 });
+test('unmarked finite readers keep raw primary categories unique and bind that ordering to source cursors',async()=>{
+ const reports=(publisher,base,title,topic,section,start)=>Array.from({length:9},(_,i)=>{
+  const card=publication(start+i,publisher,base+(start+i),title,topic);
+  card.date=new Date(NOW-1000-i*60000).toISOString();
+  if(i!==0)card.articleSubject={basis:'publisher-jsonld',articleUrl:card.sourceUrl,sections:[section],keywords:[]};
+  card.contentHash=hash(cardContent(card));return card;
+ });
+ const cards=[
+  ...reports('DW','https://www.dw.com/en/controlled/a-','The complete results of the Fairbourne project are announced to the public today','science','Science',12591500),
+  ...reports('BBC','https://www.bbc.com/news/articles/','The committee publishes the final observations from the Thornden field survey','business','Education',88201000),
+ ];
+ const {reader}=service(cards),request=query(),current=await reader.read(request);
+ assert.equal(current.items.length,2,'all distinct displayed categories remain eligible on the negotiated wire');
+ assert.ok(current.items.every(item=>item.category===null&&item.story.categories.length===1),'raw and displayed categories differ for both stories');
+ assert.equal(new Set(current.items.map(item=>item.story.categories[0])).size,2);
+ const legacy=await reader.read(request,true);
+ assert.equal(legacy.items.length,1,'the legacy reader only supports one null raw primary');
+ assert.equal(legacy.articleTotal,9);assert.equal(legacy.total,1);assert.equal(legacy.filteredTotal,1);
+ assert.equal(validNewsPage(legacy,NOW+1000),true);
+ const sourceSet=async item=>{
+  let token=item.story.nextSourcesCursor;assert.ok(token);
+  const urls=new Set([item.card.sourceUrl,...item.story.related.map(x=>x.card.sourceUrl)]);
+  while(token){const page=await reader.readSources(token);for(const source of page.sources)urls.add(source.card.sourceUrl);token=page.nextCursor;}
+  assert.equal(urls.size,9);return urls;
+ };
+ const retained=current.items.find(item=>item.key===legacy.items[0].key);
+ assert.notEqual(retained.story.nextSourcesCursor,legacy.items[0].story.nextSourcesCursor,'both signed cursor dialects remain different even for the same event');
+ assert.deepEqual(await sourceSet(legacy.items[0]),await sourceSet(retained));
+ assert.deepEqual(await reader.read(request),current,'warm legacy cache does not change negotiated edition');
+ const cold=service(cards).reader;assert.deepEqual(await cold.read(request,true),legacy);assert.deepEqual(await cold.read(request),current);
+ assert.deepEqual(await reader.read(query('browse'),true),await reader.read(query('browse')),'browse uses the same edition for either generation');
+});
 test('reviewed publisher URL aliases share one identity and unreviewed sources cannot create NF slots',()=>{
  const title='Researchers publish a new telescope study';
  const a=publication(1,'BBC','https://www.bbc.com/news/articles/controlled-1',title,'science');

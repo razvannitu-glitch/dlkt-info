@@ -645,6 +645,7 @@ export class NewsContinuation {
                     if (cursor !== null && this.usedCursors.has(cursor))
                         throw Error('NEWS_PAGE_INVALID');
                     const query = new URLSearchParams({ lang: context.language, category: context.filter, period: context.period ?? 'recent', sourceScope: context.sourceScope ?? 'edition' });
+                    query.set('readingFields', '1');
                     if (context.selection === 'nf')
                         query.set('selection', 'nf');
                     if (context.neighborhood !== undefined)

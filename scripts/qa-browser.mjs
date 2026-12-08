@@ -610,7 +610,7 @@ async function newsFixture(){
    const record=localNewsFixture(1,{now:checked,published:checked});
    const source=record.snapshot.sources.find(value=>value.count===1);
    assert.ok(source,'the existing local fixture supplies its registered source');
-   const title='Bucuresti: programul de transport din scenariul controlat include toate statiile temporar inchise, rutele alternative, intervalele de circulatie si recomandarile pentru calatorii care traverseaza orasul in timpul lucrarilor de modernizare';
+   const title='București: în această dimineață, călătorii care merg către școală sau către locul de muncă vor putea folosi autobuzele care circulă în ambele sensuri, iar stațiile de lângă piața centrală vor fi deschise până la sfârșitul zilei';
    const sourceUrl='https://b365.ro/program-control-123450/';
    const body='<rss version="2.0"><channel><title>B365</title><link>https://b365.ro/</link>'
     +'<item><title>'+title+'</title><link>'+sourceUrl+'</link><pubDate>'
@@ -625,6 +625,7 @@ async function newsFixture(){
    activeCards=[];activeNow=checked;activeStoryCount=1;lastNewsEpoch=null;layoutActive=false;
    const selectedLocal=await service.read({language:'ro',cityId:city.id,filter:'all',cursor:null,period:'today',sourceScope:'all',selection:'nf'});activeNf=selectedLocal;
    assert.equal(selectedLocal.total,1,'the actual page service exposes the controlled local story');
+   assert.equal(selectedLocal.items[0].nativeReading?.locale,'ro','the actual native-language check certifies this long Romanian headline');
    return {title,sourceUrl};
   },
   setLocalExpansion(enabled){
@@ -852,7 +853,8 @@ function readerProbe(expected){
  const originals=group?[...group.querySelectorAll('.news-story-source-link')]:[];
  const sourceOnly=expected.sourceOnly.map(expectedCard=>{
   const card=cards.find(node=>node.dataset.cardId===expectedCard.id),citation=card?.querySelector('.publisher-citation'),title=card?.querySelector('h3'),original=card?.querySelector('.source-link');
-  return {id:expectedCard.id,found:Boolean(card),citationVisible:visible(citation),title:title?.textContent??'',
+  const evidenceTitles=[...card?.querySelectorAll(':scope > details.evidence dd')??[]].map(entry=>entry.textContent);
+  return {id:expectedCard.id,found:Boolean(card),citationVisible:visible(citation),title:title?.textContent??'',evidenceTitles,
    citationLabel:citation?.textContent??'',citationUrl:citation?.href??'',originalLabel:original?.textContent?.trim()??'',originalUrl:original?.href??'',
    citationBeforeTitle:Boolean(citation&&title&&(citation.compareDocumentPosition(title)&Node.DOCUMENT_POSITION_FOLLOWING)),
    citationAboveTitle:Boolean(citation&&title&&rect(citation).bottom<=rect(title).top+1),
@@ -973,7 +975,8 @@ function assertReviewedSourceCards(measured,expectedCards,width){
  for(const expected of expectedCards){
   const card=measured.find(value=>value.id===expected.id);assert.ok(card);
   assert.equal(card.found,true,'reviewed-source card is present at '+width+'px');
-  assert.equal(card.title,expected.title,'original title stays unchanged');
+  assert.ok(card.title.trim(),'the reading face has text');
+  assert.ok(card.evidenceTitles.includes(expected.title),'the original title appears verbatim in source details');
   assert.equal(card.citationVisible,true,'source citation stays visible at '+width+'px');
   assert.equal(card.citationLabel,expected.label);assert.equal(card.citationUrl,expected.homeUrl);
   assert.equal(card.originalLabel,'Deschide sursa','primary source action has the consistent Romanian label');assert.equal(card.originalUrl,expected.sourceUrl);
@@ -1001,12 +1004,19 @@ async function verifyObservedSourceBrowse(call,format,fixture,origin){
    assert.equal(measured.selection,'browse','an explicit category reaches the full browse corpus');
    assert.equal(measured.storyCount,fixture.storyCount);assert.ok(measured.reading.every(item=>item.category===category));
    assertReviewedSourceCards(measured.sourceOnly,expected,format.width);
+   for(const item of expected){
+    const selector='article[data-card-id="'+item.id+'"] > details.evidence';
+    await toggleDetails(call,selector,true);
+    const original=await evaluate(call,'[...document.querySelector('+JSON.stringify(selector)+').querySelectorAll("dd")].find(node=>node.textContent==='+JSON.stringify(item.title)+'&&node.getBoundingClientRect().height>0)?.textContent');
+    assert.equal(original,item.title,'opening the source details exposes the full original headline');
+    await toggleDetails(call,selector,false);
+   }
    assertReaderControls(measured,format.width);
    assert.ok(measured.documentWidth<=format.width+2,'observed source cards fit the viewport');
    for(const expectedCard of expected)assertFullTitle(measured.titles.find(title=>title.id===expectedCard.id),'observed source title at '+format.width+'px');
    observations.push({category,stories:measured.storyCount,sources:measured.sourceOnly});
   }
-  return {status:'OBSERVED_SOURCE_BROWSE_PASS',observedBrowseStories:initial.storyCount,legacyNfStories:fixture.observedNfStoryCount,originalSourceCards:sources.length,observations};
+  return {status:'OBSERVED_SOURCE_BROWSE_PASS',observedBrowseStories:initial.storyCount,finiteHomeStories:fixture.observedNfStoryCount,originalSourceCards:sources.length,observations};
  }finally{await fixture.layout.activate();}
 }
 
@@ -1440,7 +1450,8 @@ async function verifyActionLocales(call,format){
    city:document.querySelector('#glance-city-label')?.textContent,headerCity:document.querySelector('#entry-show-city')?.textContent,
    active:document.activeElement?.id,draft:document.querySelector('#entry-query')?.value,busy:root?.getAttribute('aria-busy'),
    originals:[...root?.querySelectorAll('article[data-news-stream-key]:not([data-knowledge-id])')??[]].map(node=>({
-    key:node.dataset.newsStreamKey,title:node.querySelector('h3')?.textContent,url:node.querySelector('h3 a[href]')?.href??null,
+    key:node.dataset.newsStreamKey,title:node.querySelector(':scope > details.evidence dl dd')?.textContent??null,
+    url:node.querySelector(':scope > .card-content a.source-link')?.href??null,
    })).sort((a,b)=>a.key.localeCompare(b.key))};
  }.toString()+')()');
  const copy={
@@ -1453,6 +1464,7 @@ async function verifyActionLocales(call,format){
   await focusSelector(call,'#reader-language');
   const before=await readHeader();assert.equal(before.expanded,'true');assert.equal(before.hidden,false);
   assert.equal(before.active,'reader-language');assert.equal(before.draft,draft);assert.ok(before.originals.length>0);
+  assert.ok(before.originals.every(source=>source.title?.trim()&&source.url),'every original has actual publisher text and a source destination');
   await evaluate(call,'(()=>{const picker=document.querySelector("#reader-language");picker.value='+JSON.stringify(locale)+';picker.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
   let opened=null;
   for(let i=0;i<40;i++){
@@ -2427,7 +2439,8 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
  const assertRequests=()=>{
   assert.ok(transport.receipts.length>0&&transport.receipts.length<=32);
   for(const receipt of transport.receipts){
-   assert.equal(receipt.query.selection,'browse','the first request and every continuation use the actual browse contract');
+   assert.equal(receipt.query.selection??'browse','browse','the first request and every continuation use the actual browse contract');
+   assert.equal(receipt.query.readingFields,'1','the current reader negotiates field receipts on every continuation page');
    assert.equal(receipt.query.category,'all');assert.equal(receipt.query.lang,'ro');
    assert.equal(receipt.query.period,'recent');assert.equal(receipt.query.sourceScope,'all');
    if(receipt.query.city===fixture.city.id)assert.equal(receipt.query.geographicHome,'3','the estimated city Home requests the geographic edition on every page');
@@ -2593,7 +2606,7 @@ async function verifyAllCategoryKnowledgeBoundary(call,format,fixture,origin,out
   assert.equal(excluded.ownedIds.length,2);
   assert.ok(excluded.ownedIds.every(id=>fixture.owned.excludedIds.includes(id)),'eligible evergreen cards keep their own identity in Today');
   const periods=await evaluate(call,"[...document.querySelectorAll('#home-news-period option')].map(option=>option.value)");
-  assert.deepEqual(periods,['recent','today'],'calendar and last-24-hours choices remain explicit');
+  assert.deepEqual(periods,['today','recent'],'the local calendar day is first and rolling 24-hour browse remains selectable');
   fixture.owned.setMode('all');
   await call('Page.navigate',{url:origin+completeEditionPath});await loaded(call);await selectControlledEdition(call,fixture);
   await evaluate(call,'(()=>{window.scrollTo({top:0,behavior:"instant"});return true;})()');
@@ -2664,7 +2677,7 @@ async function verifyAllCategoryKnowledgeBoundary(call,format,fixture,origin,out
   console.log('DLKT_UI_RELOAD_OBSERVATION '+JSON.stringify({viewport:format.width,before:priorReload,ready:observed,settled:settledReload}));
   assert.equal(settledReload.timeOrigin,observed.timeOrigin);assert.equal(settledReload.href,priorReload.href);
   if(!(observed.scroll<=1&&settledReload.scroll<=1))await diagnosePlainReload(call,priorReload,format.width,reloadState);
-  assert.ok(observed.scroll<=1&&settledReload.scroll<=1,'plain homepage reload resets and remains at the top without a test-side scroll command');
+  assert.ok(observed.scroll<=1&&settledReload.scroll<=1,'reloading the explicit complete edition resets and remains at the top without a test-side scroll command');
   assert.equal(settledReload.period,'recent','a real reload returns to the explicit last-24-hours URL');
   reloaded=await read();assertAllCategoryNews(reloaded,fixture);assert.equal(reloaded.ownedIds.length,2,'the rolling edition also interleaves reviewed cards');
   assert.deepEqual(originalNews(reloaded.news),originalNews(before),'reload retains selected original wording, dates and evidence');

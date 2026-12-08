@@ -131,13 +131,20 @@ test('a reviewed French event brief follows the verified originals across an edi
  }
 });
 
-test('the Romanian event keeps its source links when independent field evidence is ambiguous or absent',async()=>{
- const {eventReadingOriginal}=await import('../.build/src/iceo/news-page-contracts.js');
+test('the Romanian event credits only its confirmed headline and retains every original source URL',async()=>{
+ const {eventReadingOriginal,confirmedReadingFields}=await import('../.build/src/iceo/news-page-contracts.js');
  for(const cityId of [evidence.local.city.id,null]){
   const pages=await readAll(edition(),cityId),page=pages.find(page=>page.items.some(item=>item.story?.basis==='shared-event'));
-  const item=page.items.find(item=>item.story?.basis==='shared-event');
-  assert.equal(item.story.nativeReading,null);
-  assert.equal(item.story.sourceTotal,cityId?3:2);
-  assert.equal(eventReadingOriginal(item,'ro','RO'),item);
+  const item=page.items.find(item=>item.story?.basis==='shared-event'),originals=[item,...item.story.related];
+  const chosen=eventReadingOriginal(item,'ro','RO');
+  assert.ok([district.sourceUrl,city.sourceUrl].includes(chosen.card.sourceUrl));
+  assert.equal(chosen.card.summary,undefined);
+  assert.deepEqual(item.story.nativeReading,{locale:'ro',sourceId:chosen.card.id,revision:chosen.card.contentHash,field:'title'});
+  assert.equal(confirmedReadingFields(item,chosen,'ro'),'title');
+  for(const other of originals.filter(source=>source.card.id!==chosen.card.id))assert.equal(confirmedReadingFields(item,other,'ro'),null);
+  const expected=[district.sourceUrl,city.sourceUrl,...(cityId?[local.url]:[])];
+  assert.equal(item.story.sourceTotal,expected.length);
+  assert.deepEqual(new Set(originals.map(source=>source.card.sourceUrl)),new Set(expected));
+  if(cityId)assert.equal(item.card.sourceUrl,local.url);
  }
 });

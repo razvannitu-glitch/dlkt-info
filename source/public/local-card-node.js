@@ -1,4 +1,4 @@
-import { presentOriginalReading } from './news-reading-fields.js';
+import { presentSourceReading } from './news-reading-fields.js';
 import { localNewsPublisherTerms, newsFeed } from './local-news-policy.js';
 import { localReading, localReadingPreview, localCardCategory, forecastPresentation } from './local-presentation.js';
 import { localReadingParagraph } from './local-reading-paragraph.js';
@@ -727,7 +727,7 @@ export function localCardNode(card, c, now = Date.now(), options = {}) {
         a.dataset.editorialCategory = localCardCategory(card);
         a.append(head, body);
         if (!options.sourceReadingPrepared)
-            presentOriginalReading(a, locale, options.nativeReading);
+            presentSourceReading(a, { kind: 'local', card }, locale, options.nativeReading);
         return a;
     }
     const details = node('details', '', compact ? 'evidence local-reading' : 'evidence');
@@ -821,6 +821,6 @@ export function localCardNode(card, c, now = Date.now(), options = {}) {
     else
         a.append(body, details);
     if (card.kind === 'local-news' && !options.sourceReadingPrepared)
-        presentOriginalReading(a, locale, options.nativeReading);
+        presentSourceReading(a, { kind: 'local', card }, locale, options.nativeReading);
     return a;
 }

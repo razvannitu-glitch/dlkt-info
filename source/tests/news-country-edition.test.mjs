@@ -126,7 +126,7 @@ test('the signed cursor binds national context and old cursor versions expire wi
  const service=new NewsPageService(new CorpusMemoryStore([edition]),KEY,()=>NOW+1000),page=await service.read(request('en',london.id));
  const [encoded]=page.nextCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));
  assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261208-r30');
- assert.equal(payload.version,'news-cursor-10');assert.equal(payload.selection,'browse');assert.equal(payload.sourceScope,'edition');assert.equal(payload.countryCode,'GB');assert.equal(payload.kind,'page');assert.equal(payload.storyKey,null);
+ assert.equal(payload.version,'news-cursor-11');assert.equal(payload.selection,'browse');assert.equal(payload.sourceScope,'edition');assert.equal(payload.countryCode,'GB');assert.equal(payload.kind,'page');assert.equal(payload.storyKey,null);
  const sign=value=>{const body=Buffer.from(JSON.stringify(value)).toString('base64url'),key=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
   return body+'.'+createHmac('sha256',key).update('dlkt-info/news-page/cursor/v1:'+body).digest('base64url');};
  const changed=sign({...payload,countryCode:'IT'});
@@ -276,7 +276,7 @@ test('country-only page cursors bind the country and preserve legacy unlocated c
  const service=new NewsPageService(new CorpusMemoryStore([epoch(Array.from({length:45},(_,i)=>article(i+1501)))]),KEY,()=>NOW+1000);
  const query={...request('ro',null,'all',null,'all'),countryCode:'RO'},first=await service.read(query);
  assert.ok(first.nextCursor);const [encoded]=first.nextCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url'));
- assert.equal(payload.version,'news-cursor-10');assert.equal(payload.cityId,null);assert.equal(payload.countryCode,'RO');
+ assert.equal(payload.version,'news-cursor-11');assert.equal(payload.cityId,null);assert.equal(payload.countryCode,'RO');
  const next=await service.read({...query,cursor:first.nextCursor});assert.equal(next.countryCode,'RO');assert.equal(next.language,'ro');
  assert.equal(new Set([...first.items,...next.items].map(item=>item.key)).size,40);
  for(const countryCode of ['GB','DE',null,undefined])await assert.rejects(service.read({...query,countryCode,cursor:first.nextCursor}),/NEWS_CONTEXT_MISMATCH/);

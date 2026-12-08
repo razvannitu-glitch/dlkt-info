@@ -3,7 +3,7 @@ import { currentCountryHint } from './local-startup.js';
 import { getLocale, hasReadingLanguageContext, translate as tr, translatedCategory, countryLabel, cityLabel, languageLabel, setupLanguage, applyInterfaceLanguage } from './i18n-browser.js';
 import { sourceLanguage, selectNewsLanguage } from './news-sources.js';
 import { consistentCards } from './evidence-consistency.js';
-import { presentOriginalReading, presentPublisherReading } from './news-reading-fields.js';
+import { presentSourceReading, presentPublisherReading } from './news-reading-fields.js';
 import { confirmedReadingFields, newsReadingRevision, newsOriginalLanguage } from './news-page-contracts.js';
 import { photoNode, integratePhotoHeadline } from './card-photo-browser.js';
 import { setupExplore } from './explore-browser.js';
@@ -737,7 +737,7 @@ async function shareSource(card, button, fallback) {
         announcement.textContent = 'Copy the original source link from the selected field.';
     }
 }
-function cardNode(view, index, total, saved, automaticInsights = true, followPresentation = 'category', publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null, registerMainSource = true, deferAutomatic = false, nativeReading = null) {
+function cardNode(view, index, total, saved, automaticInsights = true, followPresentation = 'category', publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null, registerMainSource = true, deferAutomatic = false, nativeReading) {
     const fragment = template.content.cloneNode(true);
     const node = fragment.querySelector('article');
     if (!node)
@@ -1009,7 +1009,7 @@ function cardNode(view, index, total, saved, automaticInsights = true, followPre
             photograph.querySelector('.card-photo-caption')?.remove();
     }
     if (registerMainSource && card.kind === 'publication' && card.dateLabel === 'Published')
-        presentOriginalReading(node, getLocale(), nativeReading);
+        presentSourceReading(node, { kind: 'global', card }, getLocale(), nativeReading);
     if (registerMainSource)
         editorialTranslations.register(node, { kind: 'global', card }, editionEpoch, deferAutomatic ? 'on-request' : 'automatic');
     return node;
@@ -1688,7 +1688,7 @@ function renderDiscovery() {
         heading.append(make('h2', '', tr(newsPeriod === 'today' ? 'homeTodayNews' : 'homeRecentNews') + ' · ' + cityLabel(contextualCity)));
         supportHost.append(heading);
         for (const original of recoveryNews) {
-            const node = localCardNode(original.card, contextualCity, now, { originalHeadlineOnly: true });
+            const node = localCardNode(original.card, contextualCity, now, { originalHeadlineOnly: true, nativeReading: null });
             node.dataset.homeLocalId = original.card.id;
             node.dataset.cityId = contextualCity.id;
             node.dataset.localNewsRecovery = 'true';

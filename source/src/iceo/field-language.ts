@@ -6,6 +6,41 @@ const load=createRequire(import.meta.url);
 let detector:LanguageDetector|null|undefined;
 const segmenters=new Map<string,Intl.Segmenter>();
 
+const scriptPatterns=new Map<string,RegExp>();
+function localeAlphabet(locale:Intl.Locale):RegExp {
+ const script=locale.maximize().script;
+ if(!script)throw Error('Unknown locale script');
+ const cached=scriptPatterns.get(script);
+ if(cached)return cached;
+ const codes=script==='Jpan'?['Hani','Hira','Kana']:script==='Kore'?['Hang','Hani']:[script];
+ const alphabet=new RegExp('['+codes.map(code=>'\\p{Script_Extensions='+code+'}').join('')+']','u');
+ scriptPatterns.set(script,alphabet);
+ return alphabet;
+}
+
+/** A model can ignore a long run in a foreign script. Count the displayed letters as well as words. */
+function hasScriptEvidence(words:readonly Intl.SegmentData[],alphabet:RegExp):boolean {
+ let letters=0,matching=0,matchingWords=0,hasCase=false,hasLowercaseWord=false;
+ for(const {segment} of words){
+  let total=0,native=0;
+  for(const letter of segment){
+   if(!/\p{L}/u.test(letter))continue;
+   total++;
+   if(!alphabet.test(letter))continue;
+   native++;
+   if(/\p{Cased_Letter}/u.test(letter))hasCase=true;
+  }
+  letters+=total;matching+=native;
+  if(native*2>total){
+   matchingWords++;
+   if(/^\p{Ll}/u.test(segment))hasLowercaseWord=true;
+  }
+ }
+ // A long brand can outweigh several short native words. An overwhelming foreign field still fails.
+ return (!hasCase||hasLowercaseWord) &&
+  (matching*2>letters || matching*3>=letters && matchingWords*2>words.length);
+}
+
 function fieldLanguage(value:unknown,locale:string,publisherConfirmed=false):boolean {
  if(typeof value!=='string'||!value.trim()||typeof locale!=='string'||locale.length>24)return false;
  try {
@@ -19,7 +54,7 @@ function fieldLanguage(value:unknown,locale:string,publisherConfirmed=false):boo
    if(segmenters.size<64)segmenters.set(locale,segmenter);
   }
   const words=Array.from(segmenter.segment(text)).filter(part=>part.isWordLike&&/\p{L}/u.test(part.segment));
-  if(words.length<3||/\p{Cased_Letter}/u.test(text)&&!words.some(({segment})=>/^\p{Ll}/u.test(segment)))return false;
+  if(words.length<3||!hasScriptEvidence(words,localeAlphabet(requested)))return false;
   if(detector===undefined){
    try{detector=load('tinyld/heavy') as LanguageDetector;}catch{detector=null;}
   }

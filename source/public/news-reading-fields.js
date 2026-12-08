@@ -1,5 +1,39 @@
+import { newsReadingRevision } from './news-page-contracts.js';
 import { t } from './i18n-locale.js';
 import { editorialTranslationMessages } from './i18n-editorial-translation-messages.js';
+const nativeReadings = new Map();
+function nativeKey(source, locale) {
+    return JSON.stringify([locale, source.kind, source.card.id, source.card.sourceUrl, newsReadingRevision(source), source.card.title,
+        source.kind === 'global' ? source.card.summary : source.card.news?.summary]);
+}
+/** A source receipt only describes these exact fields. It cannot authorize translation or refresh saved news. */
+export function presentSourceReading(card, source, locale, proof) {
+    const key = nativeKey(source, locale);
+    if (proof) {
+        nativeReadings.delete(key);
+        nativeReadings.set(key, proof);
+        if (nativeReadings.size > 256)
+            nativeReadings.delete(nativeReadings.keys().next().value);
+    }
+    else if (proof === null)
+        nativeReadings.delete(key);
+    const fields = proof === undefined ? nativeReadings.get(key) : proof;
+    if (fields !== undefined) {
+        presentOriginalReading(card, locale, fields);
+        return;
+    }
+    // Separate saved and local-source readers can open without an edition receipt, including offline.
+    // Keep their original wording and link reachable, with explicit publisher attribution.
+    const title = card.querySelector('h3');
+    if (title) {
+        const label = card.ownerDocument.createElement('p');
+        label.className = 'card-date';
+        label.textContent = t(locale, 'originalTitle') + ' · ' + source.card.publisher;
+        title.before(label);
+        card.dataset.sourceOriginal = 'true';
+    }
+}
+/** Preserve source wording under its disclosure until independently checked reading fields are available. */
 export function presentOriginalReading(card, locale, native = null) {
     const doc = card.ownerDocument, content = card.querySelector('.card-content'), original = card.querySelector('h3');
     if (!content || !original || card.dataset.readingFields)

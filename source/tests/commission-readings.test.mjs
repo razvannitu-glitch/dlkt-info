@@ -42,7 +42,11 @@ test('normal public news API serves the publisher version, preserving article, r
   const service=new NewsPageService(new CorpusMemoryStore([epoch([listing])]),'fixture-publisher-reader-'.repeat(4),clock);
   const {calls,fetcher}=network([original],[{...translated,summary:'European Commission Comunicat Brussels, 22 Nov 2026 '+translated.summary}]);
   const response={setHeader(){},end(value){this.body=value;}};
-  await handleNewsPage({url:'/api/news-page?lang=ro',method:'GET',headers:{cookie:'fixture'}},response,service,clock,fetcher);
+  const legacy={setHeader(){},end(value){this.body=value;}};
+  await handleNewsPage({url:'/api/news-page?lang=ro&sourceScope=all',method:'GET',headers:{}},legacy,service,clock,fetcher);
+  assert.equal(legacy.statusCode,200);assert.equal('publisherReading' in JSON.parse(legacy.body).items[0],false);
+  assert.deepEqual(calls,[],'an older browser does not fetch data it cannot display');
+  await handleNewsPage({url:'/api/news-page?lang=ro&sourceScope=all&readingFields=1',method:'GET',headers:{cookie:'fixture'}},response,service,clock,fetcher);
   assert.equal(response.statusCode,200,response.body);const result=JSON.parse(response.body);
   assert.equal(result.items.length,1);const row=result.items[0];
   assert.deepEqual(row.publisherReading,{locale:'ro',title:translated.title,summary:translated.summary,url:root+'ro/'+id,

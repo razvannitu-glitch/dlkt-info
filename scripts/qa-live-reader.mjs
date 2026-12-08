@@ -583,6 +583,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
 export function checkDailyHome(state, entry) {
  assert.equal(entry?.status,200,'DAILY_HOME_HTTP');
  assert.equal(entry.error,null,'DAILY_HOME_RESPONSE');
+ assert.equal(entry.query.readingFields,'1','DAILY_HOME_FIELD_CONTRACT');
  const page=entry.page;
  assert.ok(page&&page.selection==='nf'&&entry.query.selection==='nf','DAILY_HOME_SELECTION');
  assert.ok(page.context.period==='today'&&entry.query.period==='today'&&page.context.day?.date,'DAILY_HOME_DATE');
@@ -611,9 +612,12 @@ export function checkDailyHome(state, entry) {
 }
 
 /** Legacy explicit NF service contract, separate from the default browse reader; never follows article/source URLs. */
+function deployedDailyHome(){
+ return readFileSync(new URL('../source/public/iceo.html',import.meta.url),'utf8').includes('<option value="today" selected>');
+}
 async function inspectPublicFiniteEdition(countryCode=null){
   assert.ok(countryCode===null||typeof countryCode==='string'&&/^[A-Z]{2}$/u.test(countryCode));
-  const url=ORIGIN+'/api/news-page?lang=ro&category=all&period=recent&sourceScope=all&selection=nf'+(countryCode===null?'':'&country='+countryCode);
+  const url=ORIGIN+'/api/news-page?lang=ro&category=all&period=recent&sourceScope=all&selection=nf'+(deployedDailyHome()?'&readingFields=1':'')+(countryCode===null?'':'&country='+countryCode);
   const limit=1_572_864,checkedAt=new Date().toISOString();
   let requests=0,httpStatus=null,responseBytes=0,stage='transport',response=null;
   const check=(condition,code)=>{if(!condition)throw Error(code);};
@@ -851,7 +855,7 @@ async function main(){
     const verifySameRelease=async()=>verifyProducerManifest(await readOfficialRelease(receipt.gitCommitSha),manifestBytes);
     const legacy=PRE_DISCOVERY_MANIFESTS.has(receipt.manifestSha256);
     // CI restores the deployed HTML before running the observer, including on pre-promotion PRs.
-    const dailyHome=readFileSync(new URL('../source/public/iceo.html',import.meta.url),'utf8').includes('<option value="today" selected>');
+    const dailyHome=deployedDailyHome();
     const finiteEdition=semantic?null:await inspectPublicFiniteEdition();
     const countryContext=semantic?null:await inspectPublicCountryContext();
     if(!semantic)writeFileSync(join(destination,'finite-edition.json'),JSON.stringify(finiteEdition,null,2)+'\n',{mode:0o600});

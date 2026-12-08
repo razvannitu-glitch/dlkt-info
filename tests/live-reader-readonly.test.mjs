@@ -179,7 +179,7 @@ test('the recovery prefix tracks every original field while reporting the exact 
 });
 
 test('the daily homepage is tied to the local day, DOM order and all cited publisher and topic identities',()=>{
- const entry={status:200,error:null,query:{selection:'nf',period:'today'},page:{selection:'nf',nextCursor:null,total:2,
+ const entry={status:200,error:null,query:{selection:'nf',period:'today',readingFields:'1'},page:{selection:'nf',nextCursor:null,total:2,
   context:{sourceScope:'all',period:'today',day:{date:'2026-12-08',timeZone:'Europe/Bucharest'},language:'ro',cityId:'683506',countryCode:'RO'},
   items:[{key:'a',urls:['https://one.example/a'],selectionIdentity:{category:'sport',topic:'sport',publisher:'one',story:'a',citationKeys:['publisher:also-cited']}},
    {key:'b',urls:['https://two.example/b'],selectionIdentity:{category:'culture',topic:'arts',publisher:'two',story:'b'}}]}};

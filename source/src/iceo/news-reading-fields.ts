@@ -1,11 +1,35 @@
-import type {PublisherReading} from './news-page-contracts.js';
+import {newsReadingRevision,type PublisherReading,type NewsStorySource} from './news-page-contracts.js';
 import type {Locale} from '../i18n/locale.js';
 import {t} from '../i18n/locale.js';
 import {editorialTranslationMessages} from '../i18n/editorial-translation-messages.js';
 
-/** A publisher's language is metadata. Preserve its original under explicit disclosure
- * until both reading fields carry a receipt for the selected language. */
 export type OriginalReadingFields='title'|'summary'|'both'|null;
+const nativeReadings=new Map<string,Exclude<OriginalReadingFields,null>>();
+function nativeKey(source:NewsStorySource,locale:Locale):string {
+ return JSON.stringify([locale,source.kind,source.card.id,source.card.sourceUrl,newsReadingRevision(source),source.card.title,
+  source.kind==='global'?source.card.summary:source.card.news?.summary]);
+}
+
+/** A source receipt only describes these exact fields. It cannot authorize translation or refresh saved news. */
+export function presentSourceReading(card:HTMLElement,source:NewsStorySource,locale:Locale,proof?:OriginalReadingFields):void {
+ const key=nativeKey(source,locale);
+ if(proof){
+  nativeReadings.delete(key);nativeReadings.set(key,proof);
+  if(nativeReadings.size>256)nativeReadings.delete(nativeReadings.keys().next().value!);
+ }else if(proof===null)nativeReadings.delete(key);
+ const fields=proof===undefined?nativeReadings.get(key):proof;
+ if(fields!==undefined){presentOriginalReading(card,locale,fields);return;}
+ // Separate saved and local-source readers can open without an edition receipt, including offline.
+ // Keep their original wording and link reachable, with explicit publisher attribution.
+ const title=card.querySelector<HTMLElement>('h3');
+ if(title){
+  const label=card.ownerDocument.createElement('p');
+  label.className='card-date';label.textContent=t(locale,'originalTitle')+' · '+source.card.publisher;
+  title.before(label);card.dataset.sourceOriginal='true';
+ }
+}
+
+/** Preserve source wording under its disclosure until independently checked reading fields are available. */
 export function presentOriginalReading(card:HTMLElement,locale:Locale,native:OriginalReadingFields=null):void {
  const doc=card.ownerDocument,content=card.querySelector<HTMLElement>('.card-content'),original=card.querySelector<HTMLElement>('h3');
  if(!content||!original||card.dataset.readingFields)return;
