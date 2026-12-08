@@ -41,6 +41,27 @@ test('NASA excerpts preserve complete qualifiers and are stored as text',()=>{
  assert.deepEqual(copyCard(c),c);assert.equal(c.dateLabel,'Published');
  assert.doesNotMatch(c.summary,/<|steal|hidden/);
 });
+test('NASA embedded HTML documents do not suppress the reviewed RSS metadata',()=>{
+ const listing=rss(nasa);
+ const document='<content:encoded><![CDATA[<!DOCTYPE html><html><body>Unreviewed page body</body></html>]]></content:encoded>';
+ const item=listing.replace('</item>',document+'</item>');
+ assert.deepEqual(extract(item,nasa,now),extract(listing,nasa,now));
+ assert.throws(()=>extract('<!DOCTYPE rss>'+item,nasa,now),/SOURCE_XML_REJECTED/);
+ assert.throws(()=>extract(item.replaceAll('content:encoded','other'),nasa,now),/SOURCE_XML_REJECTED/);
+ assert.throws(()=>extract(item.replace('</content:encoded>','</other>'),nasa,now),/SOURCE_XML_REJECTED/);
+ assert.throws(()=>extract(item.replace(nasa.feed.title,'Unverified feed'),nasa,now),/SOURCE_IDENTITY_MISMATCH/);
+});
+test('NASA APOD navigation and a repeated title fragment do not become a publisher excerpt',()=>{
+ const title='APOD: 2026 November 15 – Nebula and stars';
+ const link='https://science.nasa.gov/image-article/apod-2026-november-15-nebula-and-stars/';
+ const template='APOD Science APOD APOD: 2026 November 15 –… Today’s APOD Archive Submissions Index Search Calendar RSS Education About Discuss APOD Astronomy Picture of the Day Discover the cosmos! Each day a different image or photograph of our fascinating universe is featured, along with a brief explanation written by a professional astronomer. ';
+ const listing=extract(rss(nasa,{title,link,summary:template+'Nebula and […]'}),nasa,now);
+ assert.equal(listing.rejected,0);assert.equal(listing.cards.length,1);
+ assert.equal(listing.cards[0].title,title);assert.equal(listing.cards[0].sourceUrl,link);assert.equal(listing.cards[0].summary,undefined);
+ for(const summary of ['An original account of the image.',template+'The image shows newly identified stars […]']){
+  assert.equal(extract(rss(nasa,{title,link,summary}),nasa,now).cards[0].summary,summary);
+ }
+});
 test('publisher excerpts are included in content identity without observation-time churn',()=>{
  const a=extract(rss(nasa),nasa,now).cards[0],b=extract(rss(nasa),nasa,now+1000).cards[0];
  assert.equal(a.contentHash,b.contentHash);assert.notEqual(a.observedAt,b.observedAt);

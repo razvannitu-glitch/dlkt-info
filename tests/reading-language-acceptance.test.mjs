@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {assessReading, assessReadingJourney, readingLocales} from '../scripts/qa-reading-language.mjs';
+import {runInNewContext} from 'node:vm';
+import {assessReading, assessReadingJourney, readingLocales, readingJourneyOptions, readingEditionEvidence, readingJourneyPageMatches, selectReadingCity} from '../scripts/qa-reading-language.mjs';
 
 const native={key:'a',language:'ro',title:'Consiliul local din București va aproba luni bugetul pentru școlile din oraș',summary:'Primăria București a publicat astăzi programul lucrărilor pentru ședința de luni, la care sunt așteptați reprezentanții tuturor școlilor.',sources:['https://example.org/a']};
 const foreign={key:'b',language:'en',title:'The meeting opens on Monday',summary:null,sources:['https://example.org/b']};
@@ -37,7 +38,7 @@ test('only the exact reviewed fields, revision, credit and original source link 
 });
 
 test('the round trip requires same edition, order, source membership and complete coverage in all three states',()=>{
-  const stage={locale:'ro',epoch:'1',revision:2,context:'A',identity:'B',pass:true};
+  const stage={locale:'ro',epoch:'1',revision:2,context:'A',editionEvidence:'snapshot',identity:'B',pass:true};
   const alternate={...stage,locale:'fr'};
   assert.equal(assessReadingJourney([stage,alternate,stage]).pass,true);
   assert.equal(assessReadingJourney([stage,stage,stage]).pass,false);
@@ -51,4 +52,87 @@ test('the round trip requires same edition, order, source membership and complet
   assert.equal(assessReadingJourney([stage,alternate,{...stage,locale:'it',pass:false},stage]).pass,false);
   for(const invalid of [[],['ro'],['ro','ro'],['ro','made-up'],['ro','fr','ro']])
     assert.throws(()=>readingLocales(invalid));
+});
+
+
+test('the mobile reader picks the catalog city by ID and admits only its explicit edition', async () => {
+  const {publicCity} = await import('../scripts/qa-public-city.mjs');
+  const tokyo = {id:'1850147',name:'Tokyo',countryCode:'JP',country:'Japan',region:'Tokyo',lat:35.6895,lon:139.69171,timezone:'Asia/Tokyo'};
+  const catalogCity = await publicCity(tokyo.id, async path => {
+    assert.equal(path,'/api/places?id=1850147');
+    return {cities:[tokyo]};
+  });
+  await assert.rejects(publicCity('1850147', async () => ({cities:[]})),/PUBLIC_CITY_UNKNOWN/);
+  await assert.rejects(publicCity('1850147', async () => ({cities:[{...tokyo,id:'1'}]})),/PUBLIC_CITY_UNKNOWN/);
+  await assert.rejects(publicCity('1?x', () => assert.fail()),/PUBLIC_CITY_ID/);
+  const args = ['--reading-languages','ja','en'];
+  const options = {cityId:tokyo.id,locales:['ja','en','ja']};
+  assert.deepEqual(readingJourneyOptions(['--city',tokyo.id,...args]), options);
+  assert.deepEqual(readingJourneyOptions([...args,'--city',tokyo.id]), options);
+  assert.deepEqual(readingJourneyOptions(args),{...options, cityId:'683506'});
+  for (const invalid of [[...args,'--city'],['--city',tokyo.id],['--city','bad',...args],['--city',tokyo.id,...args,'--city',tokyo.id]])
+    assert.throws(() => readingJourneyOptions(invalid));
+  const calls = [], selected = [];
+  const query = {focus() { doc.activeElement = query; }, select() {}};
+  const dialog = {open:false};
+  const controls = {'place-query':query, 'place-dialog':dialog, 'glance-city':{
+    getClientRects:() => [{}], click() { dialog.open = true; },
+  }};
+  const doc = {activeElement:null, querySelector:() => ({}), getElementById:id => controls[id],
+    querySelectorAll:() => ['683506',tokyo.id].map(id => ({dataset:{cityId:id},click:() => selected.push(id)}))};
+  await selectReadingCity(async (method, data) => {
+    calls.push([method,data]);
+    if (method === 'Runtime.evaluate') return {result:{objectId:'document'}};
+    if (method === 'Runtime.callFunctionOn') {
+      const choose = runInNewContext('(' + data.functionDeclaration + ')');
+      return {result:{value:choose.call(doc, data.arguments[0].value)}};
+    }
+  }, async (_,expression) => runInNewContext(expression,{document:doc}), () => assert.fail(), catalogCity);
+  assert.deepEqual(selected,[tokyo.id]);
+  assert.equal(doc.activeElement,query);
+  assert.deepEqual(calls[0],['Input.insertText',{text:tokyo.name}]);
+  assert.equal(calls[2][1].arguments[0].value,tokyo.id);
+  assert.equal(calls[2][1].functionDeclaration.includes(tokyo.name),false);
+  const page = {cityId:tokyo.id,countryCode:'JP',cityConfirmed:true,language:'ja',sourceScope:'all',filter:'all',period:'recent'};
+  assert.equal(readingJourneyPageMatches(page,'ja',tokyo),true);
+  for(const change of [{cityId:'683506'},{cityConfirmed:false},{countryCode:'US'},{neighborhood:'Shibuya'},{language:'en'},{selection:'nf'}])
+    assert.equal(readingJourneyPageMatches({...page,...change},'ja',tokyo),false);
+});
+
+
+test('one UTC edition per day covers every catalog ID without repeats and interleaves countries', async () => {
+  const {cityJson} = await import('../source/src/local/city-data.ts');
+  const {rotatingCityId} = await import('../scripts/qa-city-rotation.mjs');
+  const rows = JSON.parse(cityJson).rows;
+  const countries = new Map(rows.map(([id, , code]) => [id,code]));
+  const start = Date.UTC(2026,11,8), day = 86_400_000;
+  const cycle = rows.map((_,index) => rotatingCityId(start + index * day));
+  assert.deepEqual(new Set(cycle),new Set(countries.keys()));
+  assert.equal(cycle.length,new Set(cycle).size);
+  assert.equal(rotatingCityId(start + rows.length * day),cycle[0]);
+  assert.equal(rotatingCityId(start - 1),cycle.at(-1));
+  assert.equal(rotatingCityId(start + day - 1),cycle[0]);
+  assert.equal(rotatingCityId(start + day),cycle[1]);
+  const countryCodes = cycle.map(id => countries.get(id));
+  const allCountries = new Set(countryCodes);
+  assert.equal(new Set(countryCodes.slice(0,allCountries.size)).size,allCountries.size);
+  assert.ok(countryCodes.every((code,i) => code !== countryCodes[(i+1)%countryCodes.length]));
+  assert.deepEqual(readingJourneyOptions(['--reading-languages','ja','en','--city','rotating']),
+    {cityId:'rotating',locales:['ja','en','ja']});
+});
+
+
+test('a changing denominator invalidates the sampled edition while changed sources on stable totals fail identity checks', () => {
+  const page = {total:982,filteredTotal:982,articleTotal:984,coverage:{local:0,national:0,international:982},counts:{other:504}};
+  const stage = {epoch:'10008',revision:9486,context:'same city',locale:'es',identity:'ordered events and source URLs',pass:true,
+    editionEvidence:readingEditionEvidence(page)};
+  const compare = changes => assessReadingJourney([stage,{...stage,locale:'en',...changes},stage]);
+  for (const changed of [readingEditionEvidence({...page,total:977,filteredTotal:977}),undefined]) {
+    const result = compare({editionEvidence:changed});
+    assert.equal(result.status,'READING_EDITION_CHANGED');
+    assert.equal(result.pass,false);
+  }
+  const same = readingEditionEvidence({...page,coverage:{international:982,local:0,national:0}});
+  assert.equal(same,stage.editionEvidence);
+  assert.equal(compare({editionEvidence:same,identity:'changed event, source or order'}).status,'READING_IDENTITIES_CHANGED');
 });

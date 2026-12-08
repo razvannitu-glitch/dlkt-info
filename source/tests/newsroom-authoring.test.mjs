@@ -5,11 +5,12 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {bindReviewedReadings, buildReviewedCatalog, buildMultilingualCatalogs, pendingReviewedReadings} from '../../scripts/prepare-reviewed-readings.mjs';
+import {bindReviewedReadings, buildReviewedCatalog, buildMultilingualCatalogs, pendingFrenchOriginals, pendingReviewedReadings} from '../../scripts/prepare-reviewed-readings.mjs';
 import {LOCALES} from '../.build/src/i18n/locale.js';
 import {NewsPageService} from '../.build/src/iceo/news-page.js';
 import {prepareReviewedEventBriefs, reviewedEventBrief, reviewedEvidenceDigest} from '../.build/src/iceo/reviewed-event-briefs.js';
-import {CorpusMemoryStore, article, epoch, NOW} from './fixtures/news-corpus.mjs';
+import {cardContent} from '../.build/src/iceo/card-validation.js';
+import {CorpusMemoryStore, article, epoch, hash, NOW} from './fixtures/news-corpus.mjs';
 
 const sourceFixture = JSON.parse(readFileSync(new URL('./fixtures/worksite-fire-originals.json',import.meta.url)));
 const program = fileURLToPath(new URL('../../scripts/prepare-reviewed-readings.mjs',import.meta.url));
@@ -24,6 +25,23 @@ function review(item) {
   summary:'Cititorii pot consulta datele și explicațiile din raportul publicat.',
   evidence:[item,...(item.story?.related ?? [])].map(x=>({url:x.card.sourceUrl,note:'Articolul identifică informația verificată.'}))};
 }
+
+test('both newsroom queues require two distinct confirmed native fields before skipping a French original',async()=>{
+ const title = 'Le conseil municipal publie les résultats de la consultation publique.';
+ const french = 'Les habitants peuvent consulter les documents à la mairie dès lundi.';
+ const english = 'Local residents can read the documents at the town hall on Monday.';
+ for (const [headline, summary, pending] of [[title, english, 1], [english, french, 1], [title, title, 1], [title, french, 0]]) {
+  const card = {...article(115,{language:'fr'}), title:headline};
+  card.contentHash = hash(cardContent(card));
+  const page = await capture([card], NOW, 'fr');
+  assert.equal(page.items.length, 1);
+  const published = page.items[0].card;
+  published.summary = summary;
+  published.contentHash = hash(cardContent(published));
+  assert.equal((await pendingReviewedReadings([page])).length, pending);
+  assert.equal((await pendingFrenchOriginals([page])).length, pending);
+ }
+});
 
 test('all thirty home languages bind copy to an exact source revision without a network or provider',async()=>{
  const page = await capture([article(111)]), item = page.items[0];

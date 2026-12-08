@@ -51,6 +51,25 @@ test('a reader-selected neighborhood has no shared cache or conditional response
  assert.equal(result.statusCode,200);assert.equal(JSON.parse(result.body).neighborhood,'Drumul Taberei');
  assert.equal(result.headers['Cache-Control'],'no-store');assert.equal(result.headers.ETag,undefined);
 });
+test('a valid signed continuation expiring at HTTP delivery returns the recovery signal for both stories and their originals',async()=>{
+ const stories=reader(Array.from({length:24},(_,i)=>article(600+i))),grouped=reader(Array.from({length:7},(_,i)=>event(700+i)));
+ const first=await stories.read(query),pageToken=first.nextCursor;
+ const card=await grouped.read(query),sourcesToken=card.items[0].story.nextSourcesCursor;
+ assert.ok(pageToken);assert.ok(sourcesToken);
+ const page=await stories.read({...query,cursor:pageToken}),sources=await grouped.readSources(sourcesToken);
+ for(const [url,method,value,broken] of [
+  ['/api/news-page?lang=en&cursor='+pageToken,'read',page,{...page,articleTotal:0}],
+  ['/api/news-page?sources='+sourcesToken,'readSources',sources,{...sources,sourceTotal:0}],
+ ]){
+  const atExpiry=()=>Date.parse(value.expiresAt);
+  const expired=response();await handleNewsPage(request(url,{'if-none-match':'*'}),expired,{[method]:async()=>value},atExpiry);
+  assert.equal(expired.statusCode,410);assert.deepEqual(JSON.parse(expired.body),{error:'NEWS_EDITION_EXPIRED'});
+  assert.equal(expired.headers['Cache-Control'],'no-store');assert.equal(expired.headers['Retry-After'],undefined);
+  assert.equal(expired.headers.ETag,undefined);
+  const invalid=response();await handleNewsPage(request(url),invalid,{[method]:async()=>broken},atExpiry);
+  assert.equal(invalid.statusCode,503);assert.deepEqual(JSON.parse(invalid.body),{error:'NEWS_CORPUS_UNAVAILABLE'});
+ }
+});
 test('credential-bearing first pages, cursor pages and source-detail pages keep no-store and never emit304',async()=>{
  const real=reader(Array.from({length:25},(_,index)=>article(100+index))),first=await real.read(query);
  for(const headers of [{authorization:'Bearer controlled-fixture'},{cookie:'controlled=fixture'}]){

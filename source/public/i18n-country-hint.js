@@ -1,5 +1,5 @@
 /** Public country context only: no profile, GPS permission or persisted city. */
-export async function initializeCountryLanguage(fetchImplementation = fetch, timeoutMs = 1800) {
+async function readCountryHint(fetchImplementation, timeoutMs) {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), timeoutMs);
     let reader;
     try {
@@ -30,12 +30,7 @@ export async function initializeCountryLanguage(fetchImplementation = fetch, tim
         const value = JSON.parse(body);
         if (value === null || typeof value !== 'object' || Array.isArray(value))
             return;
-        const hint = value;
-        if (hint.estimated === true && typeof hint.countryCode === 'string' && /^[A-Z]{2}$/u.test(hint.countryCode)) {
-            const region = typeof hint.languageRegion === 'string' && /^[A-Z0-9]{1,3}$/u.test(hint.languageRegion) ? hint.languageRegion : null;
-            document.dispatchEvent(new CustomEvent('dlkt:country-detected', { detail: { countryCode: hint.countryCode, estimated: true, ...(region ? { languageRegion: region } : {}) } }));
-        }
-        return hint;
+        return value;
     }
     catch { /* A missing country hint leaves the existing browser/default language usable. */ }
     finally {
@@ -46,4 +41,31 @@ export async function initializeCountryLanguage(fetchImplementation = fetch, tim
         }
         clearTimeout(timer);
     }
+}
+// The local reader, glance and daily modules all listen for the initial city.
+// A fast cached network response can arrive before the later modules execute.
+function readerModulesReady() {
+    if (document.readyState === 'complete')
+        return Promise.resolve();
+    return new Promise(resolve => {
+        function ready() {
+            document.removeEventListener('DOMContentLoaded', ready);
+            document.removeEventListener('readystatechange', afterLoad);
+            resolve();
+        }
+        function afterLoad() { if (document.readyState === 'complete')
+            ready(); }
+        document.addEventListener('DOMContentLoaded', ready);
+        document.addEventListener('readystatechange', afterLoad);
+    });
+}
+const arrival = typeof document !== 'undefined' && document.getElementById('edition-location-hint')
+    ? Promise.all([readCountryHint(fetch, 15000), readerModulesReady()]).then(([hint]) => hint) : null;
+export async function initializeCountryLanguage(fetchImplementation = fetch, timeoutMs = 1800) {
+    const hint = await (arrival ?? readCountryHint(fetchImplementation, timeoutMs));
+    if (hint?.estimated === true && typeof hint.countryCode === 'string' && /^[A-Z]{2}$/u.test(hint.countryCode)) {
+        const region = typeof hint.languageRegion === 'string' && /^[A-Z0-9]{1,3}$/u.test(hint.languageRegion) ? hint.languageRegion : null;
+        document.dispatchEvent(new CustomEvent('dlkt:country-detected', { detail: { countryCode: hint.countryCode, estimated: true, ...(region ? { languageRegion: region } : {}) } }));
+    }
+    return hint;
 }

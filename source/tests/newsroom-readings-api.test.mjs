@@ -51,6 +51,38 @@ test('published singleton batches and a complete story can use the same read ser
   assert.equal(head.statusCode,200); assert.equal(head.body,''); assert.equal(head.headers['Cache-Control'],'no-store');
 });
 
+test('overlapping readers share an upstream read per language and can immediately see a later correction',async()=>{
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const reads=[];
+  const fetcher=async url=>{
+    const locale=url.endsWith('/fr.json')?'fr':'ro';
+    reads.push(locale);
+    await gate;
+    return data(locale==='fr'&&reads.filter(value=>value==='fr').length===1?french:{version:1,locale,rows:[]});
+  };
+  const readers=Array.from({length:12},(_,index)=>call(base+'fr',fetcher,index===0?{method:'HEAD',headers:{cookie:'fixture=1'}}:{}));
+  const romanian=call(base+'ro',fetcher);
+  release();
+  const replies=await Promise.all(readers);
+  assert.deepEqual(reads.sort(),['fr','ro']);
+  assert.equal(replies[0].body,'');assert.equal(replies[0].headers['Cache-Control'],'no-store');
+  for(const reply of replies.slice(1)){assert.equal(reply.statusCode,200);assert.deepEqual(JSON.parse(reply.body),french);}
+  assert.deepEqual(JSON.parse((await romanian).body),{version:1,locale:'ro',rows:[]});
+  assert.deepEqual(JSON.parse((await call(base+'fr',fetcher)).body),{version:1,locale:'fr',rows:[]});
+  assert.equal(reads.length,3);
+});
+
+test('an invalid shared reading response releases the language for a clean retry',async()=>{
+  let count=0;
+  const fetcher=async()=>++count===1?data({...french,locale:'ro'}):data(french);
+  const rejected=await Promise.all([call(base+'fr',fetcher),call(base+'fr',fetcher)]);
+  assert.deepEqual(rejected.map(result=>result.statusCode),[503,503]);
+  assert.ok(rejected.every(result=>result.headers['Cache-Control']==='no-store'));
+  assert.equal((await call(base+'fr',fetcher)).statusCode,200);
+  assert.equal(count,2);
+});
+
 test('caller-controlled addresses, selectors, mixed query modes and writes cannot choose an upstream',async()=>{
   let calls=0;
   const fetcher=async()=>{calls++;return data(french);};

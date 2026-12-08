@@ -39,6 +39,21 @@ async function readNewsroom(locale: Locale, fetcher: typeof fetch): Promise<News
   } catch { return null; }
 }
 
+// The source and its credentials policy are independent of the incoming reader.
+// Only simultaneous reads share a snapshot. A later request can observe an editorial correction.
+const pendingNewsroomReads = new WeakMap<typeof fetch, Map<Locale, Promise<NewsroomReadings | null>>>();
+function sharedNewsroomRead(locale: Locale, fetcher: typeof fetch): Promise<NewsroomReadings | null> {
+  let pending = pendingNewsroomReads.get(fetcher);
+  if (!pending) {
+    pending = new Map();
+    pendingNewsroomReads.set(fetcher, pending);
+  }
+  const existing = pending.get(locale);
+  if (existing) return existing;
+  const read = readNewsroom(locale, fetcher).finally(() => pending.delete(locale));
+  pending.set(locale, read);
+  return read;
+}
 
 let singleton:NewsPageReader|null|undefined;
 function publicReader():NewsPageReader|null {return singleton??=createNewsPageService(process.env);}
@@ -51,7 +66,7 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
  try{
   const language = newsroomLocale(request.url ?? '');
   if (language) {
-   const snapshot = await readNewsroom(language, newsroomFetch);
+   const snapshot = await sharedNewsroomRead(language, newsroomFetch);
    if (!snapshot) {
     response.setHeader('Retry-After','30');
     send(503,{error:'NEWSROOM_READINGS_UNAVAILABLE'});return;
@@ -64,11 +79,16 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   const source=reader===undefined?publicReader():reader;
   if(!source)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
   const page=sourcesCursor===null?await source.read(query!):await source.readSources(sourcesCursor);
-  const city=page.cityId===null?undefined:findCity(page.cityId)??undefined,checkedAt=clock();
-  if(!(sourcesCursor===null?validNewsPage(page,checkedAt,city):validNewsStorySourcesPage(page,checkedAt,city)))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+  const city=page.cityId===null?undefined:findCity(page.cityId)??undefined,checkedAt=clock(),expiresAt=Date.parse(page.expiresAt);
+  // A signed continuation can expire after the service returns. Verify its contents within
+  // the lease so corruption still yields 503 and a valid, expired page can trigger recovery.
+  const continuation=sourcesCursor!==null||query?.cursor!=null;
+  const validateAt=continuation?Math.min(checkedAt,expiresAt-1):checkedAt;
+  if(!(sourcesCursor===null?validNewsPage(page,validateAt,city):validNewsStorySourcesPage(page,validateAt,city)))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+  if(expiresAt<=checkedAt)throw new NewsPageError('NEWS_EDITION_EXPIRED');
   const body=JSON.stringify(page);
   if(Buffer.byteLength(body,'utf8')>NEWS_MAX_RESPONSE_BYTES)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
-  const now=clock(),remaining=Date.parse(page.expiresAt)-now;
+  const now=clock(),remaining=expiresAt-now;
   if(remaining<=0)throw new NewsPageError('NEWS_EDITION_EXPIRED');
   response.setHeader('X-DLKT-News-Epoch',page.epoch);response.setHeader('X-DLKT-News-Revision',String(page.revision));
   response.setHeader('X-DLKT-News-Expires-At',page.expiresAt);

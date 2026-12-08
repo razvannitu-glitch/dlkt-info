@@ -4,12 +4,12 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {prepareReviewedEventBriefs,reviewedEventBrief,reviewedEvidenceDigest} from '../source/.build/src/iceo/reviewed-event-briefs.js';
 import {newsOriginalLanguage,eventReadingOriginal,validNewsPage} from '../source/.build/src/iceo/news-page-contracts.js';
-import {isWithdrawnNewsUrl,newsLanguageMatches} from '../source/.build/src/iceo/news-sources.js';
+import {isWithdrawnNewsUrl} from '../source/.build/src/iceo/news-sources.js';
+import {completeNativeOriginal} from '../source/.build/src/iceo/news-original-language.js';
 
 import {findCity} from '../source/.build/src/local/cities.js';
 import {localeFromPreference} from '../source/.build/src/i18n/locale.js';
 import {NEWSROOM_MAX_BYTES,newsroomRevisionPayload,parseNewsroomReadings} from '../source/.build/src/iceo/newsroom-readings.js';
-import {confirmsFieldLanguage} from './qa-field-language.mjs';
 
 // The editor supplies the wording and evidence. This tool binds that review to
 // the precise original fields in a captured edition. It never fetches or publishes.
@@ -62,7 +62,7 @@ export async function pendingFrenchOriginals(pages) {
    if(item.story||isWithdrawnNewsUrl(item.card.sourceUrl)||reviewedEventBrief(item,'fr',now))continue;
    const source=item.kind==='local'?item.card.news:item.card;
    const language=newsOriginalLanguage(item);
-   if(language==='fr'&&source?.summary)continue;
+   if(completeNativeOriginal(item,'fr'))continue;
    const digest=await reviewedEvidenceDigest([item]);
    result.set(digest,{url:item.card.sourceUrl,publisher:item.card.publisher,sourceLanguage:language,
     originalHasSummary:Boolean(source?.summary),evidenceSha256:digest});
@@ -231,9 +231,8 @@ export async function pendingReviewedReadings(pages, current) {
   if (reviewedEventBrief(item, locale, now)) continue;
   const reading = eventReadingOriginal(item, locale, countryCode);
   const language = newsOriginalLanguage(reading);
-  const title = reading.card.title, summary = reading.kind === 'local' ? reading.card.news?.summary : reading.card.summary;
-  if (newsLanguageMatches(language, locale) && typeof summary === 'string' && title.trim() !== summary.trim()
-   && confirmsFieldLanguage(title, locale) && confirmsFieldLanguage(summary, locale)) continue;
+  const summary = reading.kind === 'local' ? reading.card.news?.summary : reading.card.summary;
+  if (completeNativeOriginal(reading, locale)) continue;
   const entry = {url: item.card.sourceUrl, publisher: reading.card.publisher, sourceLanguage: language,
    originalHasSummary: Boolean(summary), evidenceSha256: digest};
   if (item.story) Object.assign(entry, {key, sourceUrls:sources.map(source => source.card.sourceUrl), sourceTotal:item.story.sourceTotal,

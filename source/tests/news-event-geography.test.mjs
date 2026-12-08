@@ -41,6 +41,81 @@ test('one directly located development works across publishers and reading langu
  assert.equal(cityTier('VIDEO | Hospital reopens in Bucharest — Reuters'),'local');
 });
 
+test('a transit launch or an excavation explicitly locates the reported development',()=>{
+ const launch='STB lansează două autobuze tematice de Crăciun în București. Traseele și programul curselor';
+ const discovery='Gold-covered wreaths discovered in lavish 2,200-year-old burial mound the length of a football field in Romania';
+ assert.equal(cityTier(launch),'local');
+ assert.equal(cityTier(discovery),'national');
+ assert.equal(cityTier('Ancient coins unearthed at a Roman site in Romania'),'national');
+ for(const title of [
+  'STB lansează două autobuze în Londra. Cititorii din București urmăresc cursa',
+  'STB lansează un sondaj despre autobuzele din București',
+  'Wreaths discovered in a burial mound in France will be exhibited in Romania',
+  'Visitors from Romania examine ancient coins unearthed at a Roman site in France',
+  'Researchers in Romania examine coins unearthed at a Roman site abroad',
+  'Photos of a burial mound the length of a football field in Romania',
+  'Ancient coins unearthed at a Roman site near Bucharest',
+ ])assert.equal(cityTier(title),'international',title);
+});
+
+test('transport and archaeological events use the same rules across city and country editions',()=>{
+ for(const [id,code,title] of [
+  ['2253354','SN','La ville lance deux nouvelles lignes de bus à Dakar'],
+  ['3688689','CO','La ciudad inaugura dos rutas de autobús en Bogotá'],
+  ['1850147','JP','Operator launches new bus routes in Tokyo'],
+  ['6167865','CA','Ancient coins unearthed at a Roman site in Toronto'],
+  ['2147714','AU','Operatorul lansează două autobuze speciale de sărbători în Sydney'],
+ ])assert.equal(newsSourceEventTier(global(title),findCity(id),code),'local',title);
+ for(const [code,title] of [['JP','Coins unearthed at an ancient site in Japan'],['KE','Coins discovered in a royal tomb in Kenya'],['AU','Coins unearthed at a historic site in Australia']])
+  assert.equal(newsSourceEventTier(global(title),null,code),'national',title);
+ const paris=findCity('2988507'),dakar=findCity('2253354');
+ assert.equal(newsSourceEventTier(global('Coins unearthed at a Roman site in Paris, Texas'),paris,'FR'),'international');
+ assert.equal(newsSourceEventTier(global('La ville inaugure une ligne de bus à Lyon — Dakar Gazette',{publisher:'Dakar Gazette'}),dakar,'SN'),'international');
+ assert.equal(newsSourceEventTier(global('Minister in Dakar comments on “coins discovered in an ancient tomb in France”'),dakar,'SN'),'international');
+});
+
+test('a named court decision follows the judicial jurisdiction across country editions',()=>{
+ const location=(title,code)=>newsSourceEventTier(global(title),null,code);
+ for(const [title,at,partner] of [
+  ['Kenya court declares $2.5bn US health deal unconstitutional','KE','US'],
+  ['Mahakama kuu nchini Kenya yabatilisha mkataba wa afya kati ya nchi hiyo na Marekani','KE','US'],
+  ['Mahakama kuu nchini Tanzania imebatilisha mkataba na Kenya','TZ','KE'],
+  ["Japan’s Supreme Court overturns ruling on trade agreement with Canada",'JP','CA'],
+  ['The High Court of Kenya declares the US agreement unconstitutional','KE','US'],
+  ['La Cour suprême du Canada annule un accord avec le Sénégal','CA','SN'],
+  ['El tribunal constitucional de España anula un acuerdo con Colombia','ES','CO'],
+ ]){assert.equal(location(title,at),'national',title);assert.equal(location(title,partner),'international',title);}
+ for(const title of [
+  "Kenya-US health deal: Court rules Trump's $2.5bn health agreement unconstitutional",
+  'Kenya-US court rules on a medicine contract','Anonymous critic quotes “Kenya court declares deal void”',
+  'Court rules on the Kenya deal — Kenya Daily','Kenya court considers a future challenge',
+ ])assert.equal(location(title,'KE'),'international',title);
+ assert.equal(location('Georgia court rules on prison conditions','GE'),'international');
+});
+
+test('measured rain and temperature identify the reporting place, regardless of publisher or language',()=>{
+ const tokyo='Tokyo înregistrează în 2026 cele mai multe precipitații de la începutul măsurătorilor. A plouat 37 de zile non-stop';
+ const record=(title,id,code)=>newsSourceEventTier(global(title),findCity(id),code);
+ for(const [title,id,code] of [
+  [tokyo,'1850147','JP'],
+  ['Delhi Records 913.1 mm Of Rainfall This Monsoon, 56% Above Normal','1273294','IN'],
+  ['Dakar enregistre 85 mm de pluie en trois jours','2253354','SN'],
+  ['Bogotá registra 40 mm de lluvia','3688689','CO'],
+  ['São Paulo registra 36,2 °C nesta tarde','3448439','BR'],
+  ['Berlin verzeichnet 44 mm Niederschlag','2950159','DE'],
+ ])assert.equal(record(title,id,code),'local',title);
+ assert.equal(record(tokyo,'683506','RO'),'international');
+ for(const title of [
+  'Tokyo Chronicle records 180 mm of rain','Researchers in Tokyo recorded 180 mm of rain',
+  'Tokyo records rainfall forecasts for Singapore','Tokyo records its highest rainfall forecast',
+  'Tokyo records 180 mm of rain in a simulation','Tokyo records 37 days of protests',
+  'Tokyo records 180 mm of rain in Osaka','Tokyo records a concert during record rainfall',
+  'Analysts discuss “Tokyo records 180 mm of rain”','A storm in Osaka — Tokyo Chronicle',
+ ])assert.equal(record(title,'1850147','JP'),'international',title);
+ assert.equal(record('Paris, Texas records 180 mm of rainfall','2988507','FR'),'international');
+ assert.equal(record('Paris records 180 mm of rainfall in Texas','2988507','FR'),'international');
+});
+
 test('publisher provenance, people, attribution, missing location and commentary cannot establish the event place',()=>{
  for(const title of [oxford,'Foreign minister in Bucharest comments on Oxfordshire attack','Fire in Oxfordshire alarms tourists from Romania','Spectators in Bucharest watch a live stream of a fire in London','Floods in Oxfordshire prompt messages of support in Bucharest',
   'Bucharest mentioned in an interview','Travel book recalls Bucharest','Raport extern, potrivit unui raport din România']){
