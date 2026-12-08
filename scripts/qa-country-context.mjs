@@ -56,13 +56,14 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
  const inspect=call=>evaluate(call,String.raw`(() => {
   const root=document.querySelector('#discovery-cards'),glance=document.querySelector('#today-glance');
   const weather=document.querySelector('#glance-weather-quick');
+  const continuation=document.querySelector('#home-more-button');
   return {
    locale:document.documentElement.lang,newsroom:root?.dataset.newsroomReadings,stored:localStorage.getItem('dlkt-reader-language-v1'),
    locationSettled:window.__dlktCountryQa?.settled??0,countryEvents:window.__dlktCountryQa?.countries??[],
    basis:glance?.dataset.locationBasis,city:document.querySelector('#glance-city-label')?.textContent,
    zone:document.querySelector('#glance-zone')?.textContent,weatherVisible:Boolean(weather&&!weather.hidden&&weather.getClientRects().length),
    period:document.querySelector('#home-news-period')?.value,category:document.querySelector('#home-news-category')?.value,
-   more:Boolean(document.querySelector('#home-more-button')),busy:root?.getAttribute('aria-busy'),sourceScope:root?.dataset.sourceScope,selection:root?.dataset.newsSelection,
+   canExpand:Boolean(continuation?.matches('button[data-public-more="true"]:enabled')&&continuation.getClientRects().length),busy:root?.getAttribute('aria-busy'),sourceScope:root?.dataset.sourceScope,selection:root?.dataset.newsSelection,
    ids:[...document.querySelectorAll('#discovery-cards article[data-news-stream-key]:not([data-knowledge-id])')].map(node=>node.dataset.cardId),
    localCount:document.querySelectorAll('#home-local-cards article[data-local-id]').length,
    pendingCardNodes:document.querySelectorAll('#discovery-cards article, #home-local-cards > *, #home-local-extras > *').length,
@@ -81,7 +82,10 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
     assert.deepEqual([state.selection,state.period,state.category,last.selection,last.period,last.query.selection,last.query.period],
      ['nf','today','all','nf','today','nf','today']);
     assert.equal(last.query.readingFields,'1','the current reader negotiates field receipts for every geography and language');
-    assert.equal(last.nextCursor,null);assert.equal(state.more,false,'finite home closes at the last eligible story');
+    assert.equal(last.nextCursor,null,'the daily selection itself finishes without a continuation cursor');
+    assert.equal(state.canExpand,true,'the full collection is reachable from the nonempty daily opening');
+    assert.ok(transport.attempts.filter(attempt=>attempt.sequence>after).every(attempt=>
+     attempt.query.selection==='nf'&&attempt.query.cursor===undefined),'before scrolling, only the daily opening is requested');
     const keys=last.identities.flatMap(identity=>{assert.ok(identity);return [...new Set(finiteEditionKeys(identity))];});
     assert.equal(new Set(keys).size,keys.length,'no category, topic, publisher or canonical story is credited twice across the home');
     assert.ok(last.published.every(value=>Date.parse(last.day.start)<=Date.parse(value)&&Date.parse(value)<Date.parse(last.day.end)),'every original is inside the selected edition day');

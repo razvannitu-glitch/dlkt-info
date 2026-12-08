@@ -4,11 +4,11 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
 const source=readFileSync('.build/src/iceo/browser.js','utf8');
-const start=source.indexOf('function formatted('),end=source.indexOf('function make(',start);
+const start=source.indexOf('const dateFormats ='),end=source.indexOf('function make(',start);
 assert.ok(start>=0&&end>start,'the real compiled formatter is available');
 const formatter=source.slice(start,end);
 function formatFor(locale){
- const context={getLocale:()=>locale};
+ const context={getLocale:()=>locale,queueMicrotask};
  runInNewContext(formatter+'\nthis.formatDate = formatted;',context);
  return context.formatDate;
 }
@@ -37,6 +37,32 @@ test('published dates use the edition timezone across midnight in Rome, Buchares
   assert.equal(actual,formatted(sample.instant,true,false,sample.zone));
   assert.notEqual(actual,formatted(sample.instant,true),'legacy UTC would show the adjacent date');
  }
+});
+
+test('a thousand-card render constructs one formatter per locale, edition zone and display mode',async()=>{
+ let constructions=0,locale='ro';
+ const CountingFormat=new Proxy(Intl.DateTimeFormat,{construct(target,args){constructions++;return new target(...args);}});
+ const context={getLocale:()=>locale,queueMicrotask,Intl:{DateTimeFormat:CountingFormat}};
+ runInNewContext(formatter+'\nthis.formatDate = formatted;',context);
+ const instant='2026-03-29T00:45:00.000Z',format=context.formatDate;
+ const dayOptions={year:'numeric',month:'short',day:'numeric'};
+ for(const selected of ['ro','ja']){
+  locale=selected;
+  const dates=['Europe/Bucharest','America/New_York'].map(timeZone=>[
+   timeZone,new Intl.DateTimeFormat(locale,{...dayOptions,timeZone}).format(new Date(instant)),
+  ]);
+  const timeOptions={...dayOptions,hour:'2-digit',minute:'2-digit',timeZoneName:'short'};
+  const utc=new Intl.DateTimeFormat(locale,{...timeOptions,timeZone:'UTC'}).format(new Date(instant));
+  const device=new Intl.DateTimeFormat(locale,timeOptions).format(new Date(instant));
+  for(let index=0;index<1009;index++){
+   for(const [zone,expected] of dates)assert.equal(format(instant,true,false,zone),expected);
+   assert.equal(format(instant,false,true),utc);
+   assert.equal(format(instant,false,false),device);
+  }
+ }
+ assert.equal(constructions,8,'each locale uses two calendar and two timestamp formats');
+ await Promise.resolve();
+ format(instant,false,false);assert.equal(constructions,9,'the next turn reads the current device timezone');
 });
 
 test('date-only documents, closing dates and explicit UTC source checks keep their existing meaning',()=>{

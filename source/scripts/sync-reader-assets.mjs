@@ -93,7 +93,10 @@ for(const [name,target]of [['catalog','card-photo-catalog'],['reviewed-photos','
  writeFileSync(`public/${target}.js`,js);
 }
 for(const name of ['iceo','daily-browser','shared-card-browser','edition-browser']){
- const js=readFileSync(`public/${name}.js`,'utf8').replaceAll("'../media/browser.js'","'./card-photo-browser.js'");writeFileSync(`public/${name}.js`,js);
+ const js=readFileSync(`public/${name}.js`,'utf8')
+  .replaceAll("'../media/browser.js'","'./card-photo-browser.js'")
+  .replaceAll("'../media/catalog.js'","'./card-photo-catalog.js'");
+ writeFileSync(`public/${name}.js`,js);
 }
 
 // Only browser-safe Wallet contracts and controllers enter the public bundle.

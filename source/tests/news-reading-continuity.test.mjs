@@ -404,3 +404,41 @@ test('the compiled exposure callback alone writes bounded, idempotent history fo
  assert.equal(nearlyFull.seen.size,KNOWLEDGE_EXPOSURE_LIMIT);assert.equal(nearlyFull.writes.length,1);
  assert.equal(nearlyFull.seen.has(known[1]),false);assert.equal(nearlyFull.writes[0].length,KNOWLEDGE_EXPOSURE_LIMIT);
 });
+
+test('pagination retains mounted single-source nodes only with their exact live reading and photo',()=>{
+ const source=browserSource(),first=source.indexOf('const publication = !categoryBrowsing'),last=source.indexOf('const existing = publication',first);
+ assert.ok(first>=0&&last>first);
+ const item={kind:'global',view:{card:{kind:'publication'}},key:'one',category:'other'};
+ const originalItem={key:item.key},now=NOW,originalPage={expiresAt:new Date(now+5).toISOString()};
+ const context={categoryBrowsing:false,server:{retainedCount:0},item,originalItem,originalPage,currentSources:{item:originalItem,edition:originalPage},
+  reviewed:null,now,index:3,publicationContext:'ro:edition:42',newsContinuation:{updatesFor:()=>[]},displayPhotoFor:()=>({sha256:'reviewed-photo'})};
+ const block=source.slice(first,last)+'\nthis.receipt=publication;';
+ const read=overrides=>{const state={...context,...overrides};runInNewContext(block,state);return state.receipt;};
+ const expected=read({});assert.ok(expected);
+ for(const changed of [{categoryBrowsing:true},{server:{retainedCount:1}},{item:{...item,kind:'local'}},{reviewed:{revision:'reviewed-copy'}},
+  {originalItem:{...originalItem,story:{key:'group'}}},{now:now+5},{currentSources:{item:{...originalItem},edition:originalPage}},
+  {currentSources:{item:originalItem,edition:{...originalPage}}},{newsContinuation:{updatesFor:()=>[{}]}}])assert.equal(read(changed),null);
+ const a=source.indexOf('function matchesMountedPublication('),b=source.indexOf('function reconcileDiscovery(',a);
+ const environment={};runInNewContext(source.slice(a,b)+'\nthis.matches=matchesMountedPublication;',environment);
+ assert.equal(environment.matches(expected,read({})),true);
+ for(const change of [{item:{...expected.item}},{edition:{...expected.edition}},{context:'ja:edition:42'},{index:2},{photo:null}]){
+  assert.equal(environment.matches(expected,{...expected,...change}),false);
+ }
+});
+
+test('appending after a mixed prefix keeps focused articles mounted during reconciliation',()=>{
+ const source=browserSource(),first=source.indexOf('function reconcileDiscovery('),last=source.indexOf('function retainedNewsSourcesNode(',first);
+ assert.ok(first>=0&&last>first);
+ class Element{
+  constructor(id,children=[]){this.id=id;this.dataset={cardId:id};this.children=children;this.moves=[];this.removed=false;}
+  remove(){this.removed=true;}
+  insertBefore(child,before){this.moves.push(child);const i=this.children.indexOf(child);if(i!==-1)this.children.splice(i,1);this.children.splice(before?this.children.indexOf(before):this.children.length,0,child);}
+ }
+ const articles=Array.from({length:1009},(_,i)=>new Element('article-'+i)),existing=new Element('stream',articles.slice(0,1000));
+ const positions=new Map(existing.children.map((node,index)=>[index,node]));
+ const next=new Element('incoming',[...articles.slice(1000)]);
+ const env={HTMLElement:Element,target:existing,next,mounted:positions};
+ runInNewContext(source.slice(first,last)+'\nreconcileDiscovery(target,next,mounted);',env);
+ assert.deepEqual(existing.moves,articles.slice(1000));assert.deepEqual(existing.children,articles);
+ assert.ok(articles.every(node=>!node.removed));
+});
