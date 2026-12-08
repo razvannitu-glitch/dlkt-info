@@ -9,12 +9,15 @@ import {explainEvidenceSubject, explainNewsSubject, NEWS_TAXONOMY_VERSION} from 
 /** @param {string[]} args */
 export function editionOptions(args) {
   let daily = false;
+  let requireComplete = false;
   /** @type {string|null} */
   let eventUrl = null;
   for (let index = 0; index < args.length; index++) {
     const flag = args[index];
     if (flag === '--daily' && !daily) {
       daily = true;
+    } else if (flag === '--require-complete' && !requireComplete) {
+      requireComplete = true;
     } else if (flag === '--event-url' && eventUrl === null) {
       const value = args[++index];
       const url = value && URL.canParse(value) ? new URL(value) : null;
@@ -22,10 +25,10 @@ export function editionOptions(args) {
         && !url.port && !value.includes('#') && !/[\s\\\u0000-\u001f\u007f]/u.test(value), 'EXPECTED_EXACT_HTTPS_ORIGINAL_URL');
       eventUrl = value;
     } else {
-      throw Error('Usage: <reading-language> <GeoNames-city-id> [--daily] [--event-url <exact-https-original>]');
+      throw Error('Usage: <reading-language> <GeoNames-city-id> [--daily] [--event-url <exact-https-original>] [--require-complete]');
     }
   }
-  return {daily, eventUrl};
+  return {daily, eventUrl, requireComplete};
 }
 
 /** @param {NewsStorySource} source */

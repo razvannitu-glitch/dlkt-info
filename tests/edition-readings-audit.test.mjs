@@ -4,7 +4,7 @@ import {editionOptions, traceEditionEvent} from '../scripts/qa-event-trace.mjs';
 import {availableReadingField} from '../scripts/qa-reading-language.mjs';
 import {NEWS_PAGE_VERSION, NEWS_STORY_SOURCES_VERSION, validNewsPage, newsCitationKeys} from '../source/public/news-page-contracts.js';
 import {NEWS_CATEGORIES, newsCategory} from '../source/public/news-taxonomy.js';
-import {auditEdition, walkReadingEdition} from '../scripts/qa-edition-readings.mjs';
+import {auditEdition, editionExitCode, walkReadingEdition} from '../scripts/qa-edition-readings.mjs';
 
 const item = index => ({kind:'global',key:'event-'+index,card:{id:String(index),identity:String(index),sourceUrl:'https://test.example/'+index}});
 const first = {epoch:'42',revision:7,startedAt:'2026-12-08T16:00:00.000Z',expiresAt:'2026-12-08T16:03:00.000Z',
@@ -164,14 +164,55 @@ test('an absent URL is scoped to a complete selection and a wrong package cannot
 
 test('operator options keep existing modes and admit one exact HTTPS original', () => {
   const url = 'https://www.bbc.com/news/articles/example?edition=2';
-  assert.deepEqual(editionOptions([]), {daily:false, eventUrl:null});
-  assert.deepEqual(editionOptions(['--daily']), {daily:true, eventUrl:null});
+  assert.deepEqual(editionOptions([]), {daily:false, eventUrl:null, requireComplete:false});
+  assert.deepEqual(editionOptions(['--daily']), {daily:true, eventUrl:null, requireComplete:false});
   for (const args of [['--daily','--event-url',url],['--event-url',url,'--daily']])
-    assert.deepEqual(editionOptions(args), {daily:true, eventUrl:url});
+    assert.deepEqual(editionOptions(args), {daily:true, eventUrl:url, requireComplete:false});
   for (const args of [['--daily','--daily'],['--event-url'],['--event-url',url,'--event-url',url],['--unknown']])
     assert.throws(() => editionOptions(args));
   for (const value of ['http://example.com/x','https:example.com/x',url+'#section','https://user:pw@example.com/x',url+' '])
     assert.throws(() => editionOptions(['--event-url',value]), /EXPECTED_EXACT_HTTPS_ORIGINAL_URL/u);
+});
+
+test('strict reading coverage can be requested for the daily edition or recent collection', () => {
+  const url = 'https://www.bbc.com/news/articles/example';
+  assert.deepEqual(editionOptions(['--require-complete']), {daily:false, eventUrl:null, requireComplete:true});
+  assert.deepEqual(editionOptions(['--event-url',url,'--require-complete','--daily']), {daily:true, eventUrl:url, requireComplete:true});
+  assert.throws(() => editionOptions(['--require-complete','--require-complete']));
+});
+
+test('edition coverage credits same-card title and summary pairs and never passes an empty edition', async () => {
+  const {page} = sourceCapture();
+  const items = Array.from({length:2}, (_, i) => {
+    const original = source(i);
+    original.card.title = 'The city council has approved a new budget for schools.';
+    original.card.summary = 'The additional funding will help schools hire more teachers and repair their buildings.';
+    return asItem(original);
+  });
+  const auditItems = async selected => {
+    const counts = Object.fromEntries(Object.keys(page.counts).map(key => [key,0]));
+    for (const item of selected) counts[item.category ?? 'other']++;
+    const edition = {...page, items:selected, counts, filteredTotal:selected.length, total:selected.length, articleTotal:selected.length,
+      coverage:{local:0,national:0,international:selected.length}, geographicPackages:{local:[],national:[],international:selected.map(() => 1)}};
+    return auditEdition('en', city, undefined, async () => edition, () => now);
+  };
+  const complete = await auditItems(items);
+  assert.deepEqual(complete.readingCoverage, {status:'complete', completeCards:2, totalCards:2});
+  delete items[1].card.summary;
+  const partial = await auditItems(items);
+  assert.deepEqual(partial.readingCoverage, {status:'incomplete', completeCards:1, totalCards:2});
+  assert.deepEqual((await auditItems([])).readingCoverage, {status:'empty', completeCards:0, totalCards:0});
+});
+
+test('strict exit distinguishes incomplete language coverage, absent originals and ordinary inventory', () => {
+  for (const coverage of ['incomplete','empty']) {
+    assert.equal(editionExitCode(false, coverage), 0);
+    assert.equal(editionExitCode(true, coverage), 3);
+    assert.equal(editionExitCode(true, coverage, 'found'), 3);
+    assert.equal(editionExitCode(true, coverage, 'absent-from-edition'), 2);
+  }
+  assert.equal(editionExitCode(true, 'complete', 'found'), 0);
+  assert.equal(editionExitCode(false, 'complete', 'absent-from-edition'), 2);
 });
 
 test('a closer place in a paginated original invalidates the served package', async () => {
