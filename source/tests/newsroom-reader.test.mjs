@@ -69,6 +69,21 @@ test('a late catalog updates already visible originals and later pages without r
  reader.reset();
 });
 
+test('cursor expiry preserves only the same displayed revision while its original evidence is valid',async()=>{
+ const [item]=structuredClone(fixture.items),items=[item],row=await editorialRow(item,'ro');
+ const {reader,requests,until}=stream(items);
+ reader.sync(edition,items);requests[0].resolve(batch('ro',[row]));await until(edition);
+ const receipt={item,edition},afterExpiry=Date.parse(edition.expiresAt)+1;
+ const project=(revision,time=afterExpiry)=>reviewedBriefForCurrentSources(item,edition,receipt,'ro',time,reader.reading,revision);
+ assert.equal(project(undefined),null);
+ assert.equal(project('different-review'),null);
+ assert.equal(project(row.revision).title,row.title);
+ assert.equal(project(row.revision,afterExpiry+86400000),null,'the article evidence itself still expires');
+ const renewed={...edition,revision:2};
+ reader.sync(renewed,items);requests[1].resolve(batch('ro',[]));await until(renewed);
+ assert.equal(project(row.revision),null,'withdrawal cannot revive the retained review');
+});
+
 test('a language or edition switch cancels old requests, and a withdrawal or outage leaves the original accessible',async()=>{
  const [item]=structuredClone(fixture.items),items=[item],{reader,requests,until}=stream(items);
  const ro=await editorialRow(item,'ro'),en=await editorialRow(item,'en');

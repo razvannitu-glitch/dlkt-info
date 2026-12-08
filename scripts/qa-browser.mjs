@@ -386,9 +386,13 @@ async function newsFixture(){
    return targets.map((item,index)=>({...newsroomRows[index],cardKey:item.key,applicable:!item.story,
     sources:[...new Set([item,...(item.story?.related??[])].map(source=>source.card.sourceUrl))].sort()}));
   },
+  renew(){
+   const revision=++updateRevision,renewed=epoch(cards,[],{now,id:String(revision),revision});
+   memory.epochs.set(renewed.epoch,renewed);memory.latest=renewed.epoch;
+  },
   hold(locale){this.release();heldNewsroomLocale=locale;this.pending=new Promise(resolve=>{releaseNewsroom=resolve;});},
   release(){releaseNewsroom?.();heldNewsroomLocale=null;this.pending=null;},
-  reset(){this.release();newsroomRows=[];},
+  reset(){this.release();newsroomRows=[];memory.latest=stored.epoch;},
   async response(url){
    const locale=url.searchParams.get('lang');
    if(locale===heldNewsroomLocale)await this.pending;
@@ -717,12 +721,15 @@ async function verifyNewsroomEdition(call,origin,fixture){
   const sourceSelector='article[data-news-stream-key="'+key+'"] > details.evidence > summary';
   const open=await evaluate(call,'(()=>{const summary=document.querySelector('+JSON.stringify(sourceSelector)+');summary.focus();summary.click();window.__qaSourceDisclosure=summary;return summary.parentNode.open&&document.activeElement===summary;})()');
   assert.ok(open,'the reviewed card retains access to its original');
-  fixture.newsroom.hold('ro');
+  fixture.newsroom.hold('ro');fixture.newsroom.renew();
   await evaluate(call,"document.querySelector('#discovery-refresh').click();true");
   const refreshing=await waitFor('ro','pending');
   assert.deepEqual(refreshing.cards.map(card=>[card.key,card.sources]),identities,'already presented cards remain available during revalidation');
   assert.ok(await evaluate(call,'window.__qaSourceDisclosure.isConnected && window.__qaSourceDisclosure.parentNode.open && document.activeElement===window.__qaSourceDisclosure'));
   fixture.newsroom.release();
+  await waitFor('ro','ready');
+  assert.ok(await evaluate(call,'window.__qaSourceDisclosure.isConnected && window.__qaSourceDisclosure.parentNode.open && document.activeElement===window.__qaSourceDisclosure'),
+   'a fresh receipt with the same reviewed copy preserves the article, its open original and focus');
   for(const [index,locale] of ['ro','fr','ro'].entries()){
    if(index>0){
     fixture.newsroom.hold(locale);

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
+import {defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
 import {editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
 
 const ORIGIN='https://www.dlkt.info';
@@ -164,4 +164,16 @@ test('official QA binds its producer to a full commit and the matching manifest 
   assert.throws(()=>checkedOfficialRelease(invalid),/LIVE_RELEASE_RECEIPT_INVALID/u);
  assert.throws(()=>checkedOfficialRelease(receipt,'b'.repeat(40)),/LIVE_RELEASE_CHANGED/u);
  assert.throws(()=>verifyProducerManifest(receipt,Buffer.from('different source')),/LIVE_PRODUCER_MANIFEST_MISMATCH/u);
+});
+
+test('the recovery prefix tracks every original field while reporting the exact difference',()=>{
+ const first={key:'a',id:'id1',domStory:'one',category:'science',title:'Reviewed heading',dates:['2026-12-08'],urls:['https://example.org/story']};
+ const second={...first,key:'b'};
+ assert.equal(defaultPrefixDifference([first],[{...first},second]),null);
+ for(const [key,next] of Object.entries({id:'id2',domStory:'two',category:'sport',title:'Original heading',dates:[],urls:[]})){
+  const diff=defaultPrefixDifference([first],[{...first,[key]:next}]);
+  assert.deepEqual(diff.fields,[key]);assert.deepEqual(diff.before[key],first[key]);assert.deepEqual(diff.after[key],next);
+ }
+ assert.equal(defaultPrefixDifference([first,second],[second,first]).index,0);
+ assert.equal(defaultPrefixDifference([first,second],[first]).afterKey,null);
 });
