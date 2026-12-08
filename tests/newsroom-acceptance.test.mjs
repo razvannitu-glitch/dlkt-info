@@ -11,7 +11,7 @@ test('the audit admits only observed locale-matched revisions and compares their
  const item={key:'article:'+id,kind:'global',card:{id,identity:url,sourceUrl:url,sourceIds:['news-unclassified'],publisher:'DW',
   title:'An English language title',summary:'An English language excerpt.',date,observedAt:date,contentHash:'a'.repeat(64)}};
  const page={items:[item],language:'ro',countryCode:'RO',epoch:'1',revision:1,generatedAt:date};
- const row={key:item.key,url,title:'Titlul articolului verificat in limba romana',summary:'Rezumatul descrie publicatia verificata pentru acest test.',
+ const row={key:item.key,url,title:'Titlul articolului verificat în limba română',summary:'Rezumatul descrie publicatia verificata pentru acest test.',
   evidenceSha256:await reviewedEvidenceDigest([item]),evidence:[{url,note:'Synthetic test evidence.'}]};
  row.revision='ro-'+createHash('sha256').update(newsroomRevisionPayload(row)).digest('hex').slice(0,24);
  const envelope={version:1,locale:'ro',rows:[row]},bodies=new Map();

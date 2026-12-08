@@ -14,11 +14,11 @@ function usable(source, card, now) {
         && Number.isFinite(verified) && Number.isFinite(checked) && verified <= now + SKEW && checked <= now + SKEW && checked >= verified
         && now - verified <= DAILY_TOPIC_FRESHNESS_MS && observed <= now + SKEW;
 }
-function base(saved, state, note) {
-    return { saved, state, current: null, changes: [], wording: null, checkedAt: null, partial: false, note };
+function base(state, note) {
+    return { state, current: null, changes: [], wording: null, checkedAt: null, partial: false, note };
 }
 /** Reuse the reader's explicit notice vocabulary; elapsed time is never a source revision. */
-function noticeType(card, now) {
+export function noticeType(card, now) {
     if (card.kind !== 'procurement-notice')
         return null;
     const state = classifyNotice(card, now);
@@ -29,26 +29,25 @@ function noticeType(card, now) {
     return /^contract\s+notice\b/u.test(normalizeFocus(card.title)) ? 'Contract notice' : null;
 }
 /** Compare the same source record, never a title match or a new article about the same subject. */
-function compare(saved, snapshot, now) {
-    if (Date.parse(saved.savedAt) > now + SKEW || Date.parse(saved.card.observedAt) > now + SKEW)
-        return base(saved, 'unavailable', 'The saved check is ahead of the browser clock. Its original copy is retained.');
-    const old = saved.card, current = snapshot.cards.find(card => card.id === saved.id);
+export function compareCheckedListing(old, savedAt, current, availableSources, now) {
+    if (Date.parse(savedAt) > now + SKEW || Date.parse(old.observedAt) > now + SKEW)
+        return base('unavailable', 'The saved check is ahead of the browser clock. Its original copy is retained.');
     const sourceIds = new Set(old.sourceIds);
     if (!current) {
-        const sources = snapshot.sources.filter(source => sourceIds.has(source.id));
+        const sources = availableSources.filter(source => sourceIds.has(source.id));
         if (sources.length !== sourceIds.size || !sources.length || sources.some(source => !usable(source, old, now)) || !sources.some(source => Date.parse(source.verifiedAt ?? '') >= Date.parse(old.observedAt)))
-            return base(saved, 'unavailable', 'A current check of the saved source is unavailable. This is not confirmation that nothing changed.');
+            return base('unavailable', 'A current check of the saved source is unavailable. This is not confirmation that nothing changed.');
         const checkedAt = sources.reduce((earliest, source) => source.verifiedAt !== null && source.verifiedAt < earliest ? source.verifiedAt : earliest, sources[0]?.verifiedAt ?? '');
         const partial = sources.some(source => source.state === 'partial' || source.rejected > 0);
-        return { ...base(saved, 'not-in-current-feed', partial ? 'This item is absent from an incomplete source check. Its status is unknown.' : 'This item is not in the current source feed. It may have rolled out of the feed; this does not establish cancellation, withdrawal or resolution.'), checkedAt, partial };
+        return { ...base('not-in-current-feed', partial ? 'This item is absent from an incomplete source check. Its status is unknown.' : 'This item is not in the current source feed. It may have rolled out of the feed; this does not establish cancellation, withdrawal or resolution.'), checkedAt, partial };
     }
-    if (current.identity !== old.identity || current.kind !== old.kind || current.sourceUrl !== old.sourceUrl || !current.sourceIds.some(id => sourceIds.has(id)))
-        return base(saved, 'unavailable', 'The current record cannot be matched safely to this saved source. The original copy is retained.');
-    const sources = snapshot.sources.filter(source => sourceIds.has(source.id) && current.sourceIds.includes(source.id));
+    if (current.id !== old.id || current.identity !== old.identity || current.kind !== old.kind || current.sourceUrl !== old.sourceUrl || !current.sourceIds.some(id => sourceIds.has(id)))
+        return base('unavailable', 'The current record cannot be matched safely to this saved source. The original copy is retained.');
+    const sources = availableSources.filter(source => sourceIds.has(source.id) && current.sourceIds.includes(source.id));
     // Reconciled duplicates carry the freshest contributing observation, not every source's timestamp.
     const supporting = sources.filter(source => usable(source, current, now) && Date.parse(source.verifiedAt ?? '') >= Date.parse(current.observedAt));
     if (current.sourceState === 'stale' || Date.parse(current.observedAt) < Date.parse(old.observedAt) || !supporting.length)
-        return base(saved, 'unavailable', 'A fresh, comparable source check is unavailable. The saved copy has not been replaced.');
+        return base('unavailable', 'A fresh, comparable source check is unavailable. The saved copy has not been replaced.');
     const changes = [];
     const fields = current.kind === 'procurement-notice' ? ['deadline'] : current.kind === 'software-release' ? ['version'] : [];
     let comparedFacts = 0, missingFacts = false;
@@ -75,13 +74,16 @@ function compare(saved, snapshot, now) {
     const partial = sources.some(source => !usable(source, current, now) || source.state === 'partial' || source.rejected > 0) || missingFacts || (before === null) !== (after === null);
     const state = changes.length || wording ? 'changed' : canCompare ? 'unchanged' : 'not-comparable';
     const note = state === 'not-comparable' ? 'This listing has no supported detail present in both copies to compare. Open the source for its current terms.' : partial ? 'Available details were compared. Some details or source records are missing; this is not a complete no-change result.' : 'Compared the details available in both source listings. Article text and unlisted conditions are not checked.';
-    return { saved, state, current, changes, wording, checkedAt: supporting.reduce((earliest, source) => source.verifiedAt !== null && source.verifiedAt < earliest ? source.verifiedAt : earliest, supporting[0]?.verifiedAt ?? ''), partial, note };
+    return { state, current, changes, wording, checkedAt: supporting.reduce((earliest, source) => source.verifiedAt !== null && source.verifiedAt < earliest ? source.verifiedAt : earliest, supporting[0]?.verifiedAt ?? ''), partial, note };
 }
 /** Browser-only projection. It never writes the saved baseline or sends saved identities to a server. */
 export function selectSavedUpdates(saved, snapshot, now, currentAvailable) {
     const valid = saved.flatMap(value => { const card = parseSaved(value); return card ? [card] : []; });
     const ready = Number.isFinite(now) && currentAvailable && snapshot !== null && validTopicSnapshot(snapshot, now) && snapshot.state !== 'unavailable';
-    const items = valid.map(card => ready && snapshot ? compare(card, snapshot, now) : base(card, 'unavailable', 'A current source check is unavailable. Your saved copy is kept intact; this is not a no-change result.'));
+    const currentById = new Map(ready && snapshot ? snapshot.cards.map(card => [card.id, card]) : []);
+    const items = valid.map(saved => ({ saved, ...(ready && snapshot
+            ? compareCheckedListing(saved.card, saved.savedAt, currentById.get(saved.id), snapshot.sources, now)
+            : base('unavailable', 'A current source check is unavailable. Your saved copy is kept intact; this is not a no-change result.')) }));
     const materialCount = items.filter(item => item.changes.length > 0).length, wordingCount = items.filter(item => item.wording !== null).length;
     const unavailableCount = items.filter(item => item.state === 'unavailable').length, missingCount = items.filter(item => item.state === 'not-in-current-feed').length, notComparableCount = items.filter(item => item.state === 'not-comparable').length;
     const checkedCount = items.filter(item => item.current !== null).length;

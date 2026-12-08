@@ -38,7 +38,7 @@ test('API availability keeps each unavailable original in the denominator, with 
   assert.equal(availableReadingField(reading,'title','ro'),'foreign-original');
   assert.equal(availableReadingField(reading,'summary','ro'),'missing');
   assert.equal(availableReadingField({...reading,summary:reading.title},'summary','ro'),'repeated-title');
-  assert.equal(availableReadingField({...reading,brief:{title:'Revizuit',summary:'Verificat'}},'summary','ro'),'reviewed');
+  assert.equal(availableReadingField({...reading,brief:{title:'Revizuit',summary:'Verificat'}},'summary','ro'),'unverified-language');
   assert.equal(availableReadingField({...reading,language:null},'title','ro'),'unknown-source-language');
 });
 

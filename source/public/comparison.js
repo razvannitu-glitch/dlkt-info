@@ -82,6 +82,16 @@ export function metadataChanges(before, after) {
         changes.push({ field: 'context', before: oldContext, after: newContext });
     return changes;
 }
+/** Both checks must represent the same publisher scope with a fresh, monotonic observation. */
+export function sourceComparisonIssue(old, current, now) {
+    if (!usable(current, now))
+        return `${current.label}: no recent successful source check.`;
+    if (old.topic !== current.topic || old.scope !== current.scope)
+        return `${current.label}: source coverage changed; a new baseline is needed.`;
+    if (Date.parse(current.verifiedAt ?? '') < Date.parse(old.observedAt))
+        return `${current.label}: the current snapshot is older than the saved check.`;
+    return null;
+}
 export function compareCheckpoint(baseline, snapshot, now) {
     const saved = parseCheckpoint(baseline);
     if (!saved)
@@ -100,16 +110,9 @@ export function compareCheckpoint(baseline, snapshot, now) {
             notes.push(`${current?.label ?? old?.label ?? id}: not present in both source checks.`);
             continue;
         }
-        if (!usable(current, now)) {
-            notes.push(`${current.label}: no recent successful source check.`);
-            continue;
-        }
-        if (old.scope !== current.scope || old.topic !== current.topic) {
-            notes.push(`${current.label}: source coverage changed; a new baseline is needed.`);
-            continue;
-        }
-        if (Date.parse(current.verifiedAt ?? '') < Date.parse(old.observedAt)) {
-            notes.push(`${current.label}: the current snapshot is older than the saved check.`);
+        const issue = sourceComparisonIssue(old, current, now);
+        if (issue) {
+            notes.push(issue);
             continue;
         }
         if (current.count !== snapshot.cards.filter(c => c.sourceIds.includes(id)).length) {

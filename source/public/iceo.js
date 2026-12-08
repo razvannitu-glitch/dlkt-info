@@ -413,6 +413,9 @@ function annotateSavedUpdate(node, item) {
         section.append(make('p', 'card-date', `Current source check: ${formatted(item.checkedAt, false, true)}.`));
     body.append(section);
 }
+const noticeLabels = new Map([
+    ['Contract notice', 'returnContractNotice'], ['Contract award notice', 'returnContractAward'], ['Cancellation notice', 'returnContractCancelled'],
+]);
 function renderReturnBrief() {
     const host = required('#return-brief'), copy = required('#return-copy'), list = required('#return-highlights'), dates = required('#return-deadlines');
     const button = required('#return-open');
@@ -481,7 +484,31 @@ function renderReturnBrief() {
     for (const item of model.highlights) {
         const row = make('p', 'return-item'), link = make('a', '', item.card.title);
         link.href = cardLink(item.card);
-        row.append(make('span', 'privacy-note', item.kind === 'listing-updated' ? 'Updated listing' : 'New to your saved check'), link, make('span', 'privacy-note', `${item.card.publisher} · ${item.card.dateLabel}: ${formatted(item.card.date, true)}`));
+        row.append(make('span', 'privacy-note', item.facts.length ? tr('followUpdated') : item.kind === 'listing-updated' ? 'Updated listing' : 'New to your saved check'), link);
+        for (const fact of item.facts) {
+            const detail = make('span', 'privacy-note');
+            if (fact.field === 'deadline')
+                detail.textContent = tr('returnClosingDate', { before: formatted(fact.before, true), after: formatted(fact.after, true) });
+            else {
+                const before = noticeLabels.get(fact.before), after = noticeLabels.get(fact.after);
+                if (!before || !after)
+                    continue;
+                detail.textContent = tr(before) + (document.documentElement.dir === 'rtl' ? ' ← ' : ' → ') + tr(after);
+            }
+            row.append(detail);
+        }
+        const attribution = `${item.card.publisher} · ${item.card.dateLabel}: ${formatted(item.card.date, true)}`;
+        const url = item.facts.length ? safeLink(item.card.sourceUrl) : null;
+        if (url) {
+            const original = make('a', 'privacy-note', tr('openSource') + ' · ' + item.card.publisher + ' · ' + formatted(item.card.date, true));
+            original.href = url;
+            original.target = '_blank';
+            original.rel = 'noopener noreferrer';
+            original.setAttribute('aria-label', tr('openSource') + ' · ' + item.card.publisher);
+            row.append(original);
+        }
+        else
+            row.append(make('span', 'privacy-note', attribution));
         list.append(row);
     }
     if (model.deadlines.length) {

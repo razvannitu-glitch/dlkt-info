@@ -25,7 +25,8 @@ test('the full natural page is the denominator even if the UI relabels the forei
 });
 
 test('only the exact reviewed fields, revision, credit and original source link pass in the target language',()=>{
-  const brief={revision:'rev1',title:'La reunion commence lundi',summary:'Les elus se reuniront a la mairie.',credit:'Synthese DLKT'};
+  const brief={revision:'rev1',title:'Le conseil municipal a publié le programme de la prochaine réunion à la mairie.',
+    summary:'Les habitants pourront participer à la réunion et poser leurs questions aux représentants des écoles.',credit:'Synthese DLKT'};
   const expected={...foreign,brief};
   const reviewed=card({...foreign,...brief},'fr',{reviewed:brief.revision,credit:brief.credit});
   const assess=(row,record=expected)=>assessReading('fr',[record],{locale:'fr',cards:[row]});
@@ -36,6 +37,29 @@ test('only the exact reviewed fields, revision, credit and original source link 
   }
   assert.equal(assess(card({...foreign,title:'La traduction'},'fr-x-mtfrom-en')).pass,false);
   assert.equal(assess(card(native,'fr'),{...native,language:null}).rows[0].title,'unknown-source-language');
+});
+
+test('editorial review cannot certify a foreign or ambiguous field in either the catalog or the displayed card', () => {
+  const english = {title:'The city council published the agenda for the next meeting',
+    summary:'The council will discuss changes to public transport during the meeting.'};
+  for (const [locale, title, summary, titleStatus, summaryStatus] of [
+    ['ro',native.title,native.summary,'reviewed','reviewed'],
+    ['ro',english.title,english.summary,'unverified-language','unverified-language'],
+    ['ro',native.title,english.summary,'reviewed','unverified-language'],
+    ['ro',english.title,native.summary,'unverified-language','reviewed'],
+    ['ro','Tokyo',native.summary,'unverified-language','reviewed'],
+    ['ro',native.title,native.title,'reviewed','repeated-title'],
+    ['zh-Hant','台北市政府公布新的交通方案','市政府公布交通通告，居民可在星期一參加會議。','unverified-language','unverified-language'],
+  ]) {
+    const brief = {title,summary,revision:'review-one',credit:'DLKT'};
+    const original = {...foreign,brief};
+    const visible = card({...foreign,title,summary},locale,{reviewed:brief.revision,credit:brief.credit});
+    const assessment = assessReading(locale,[original],{locale,cards:[visible]});
+    assert.deepEqual([availableReadingField(original,'title',locale),availableReadingField(original,'summary',locale)],
+      [titleStatus,summaryStatus]);
+    assert.deepEqual([assessment.rows[0].title,assessment.rows[0].summary],[titleStatus,summaryStatus]);
+    assert.equal(assessment.pass, titleStatus === 'reviewed' && summaryStatus === 'reviewed');
+  }
 });
 
 test('the round trip requires same edition, order, source membership and complete coverage in all three states',()=>{

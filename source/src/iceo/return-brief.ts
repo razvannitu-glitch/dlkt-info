@@ -1,5 +1,6 @@
-import {COMPARISON_MAX_AGE_MS,captureCheckpoint,compareFocusedCheckpoint,focusedSnapshot,parseCheckpoint,type ComparedCard,type ComparisonCheckpoint,type ComparisonResult} from './comparison.js';
-import {classifyNotice} from './reader.js';
+import {COMPARISON_MAX_AGE_MS,captureCheckpoint,compareFocusedCheckpoint,focusedSnapshot,parseCheckpoint,sourceComparisonIssue,type ComparedCard,type ComparisonCheckpoint,type ComparisonResult} from './comparison.js';
+import {classifyNotice,validDay} from './reader.js';
+import {compareCheckedListing,noticeType,type SavedFactChange} from './saved-updates.js';
 import {PUBLIC_TOPICS} from './topics.js';
 import {hasEditorialTopics} from './editorial-topics.js';
 import {sourceRelevantToTopics} from './source-relevance.js';
@@ -13,7 +14,7 @@ export interface ReturnBrief {
  readonly comparison:ComparisonResult|null;
  readonly newCount:number;
  readonly updatedCount:number;
- readonly highlights:readonly ComparedCard[];
+ readonly highlights:readonly (ComparedCard & {readonly facts:readonly SavedFactChange[]})[];
  readonly deadlines:readonly EvidenceCard[];
 }
 /** Derive a bounded return summary. The checkpoint is never mutated or advanced here. */
@@ -34,7 +35,28 @@ export function selectReturnBrief(input:ComparisonCheckpoint|null,snapshot:IceoS
  try{
   const result=compareFocusedCheckpoint(saved,snapshot,topics,now);
   if(result.state==='unavailable')return {...base,comparison:result};
-  const ordered=[...result.cards].sort((a,b)=>b.card.date.localeCompare(a.card.date)||a.card.id.localeCompare(b.card.id));
+  const previous=new Map(saved.records.map(card=>[card.id,card]));
+  const savedSources=new Map(saved.sources.map(source=>[source.id,source]));
+  const comparableSources=snapshot.sources.flatMap(source=>{
+   const old=savedSources.get(source.id);
+   return old&&!sourceComparisonIssue(old,source,now)?[{source,previousCheck:Date.parse(old.observedAt)}]:[];
+  });
+  const ordered=result.cards.map(item=>{
+   const old=previous.get(item.card.id);
+   let facts:readonly SavedFactChange[]=[];
+   // A selected listing may change in a partial check. Promote a change only
+   // when the same notice has two comparable, strictly successive observations.
+   if(item.kind==='listing-updated'&&item.card.kind==='procurement-notice'
+      &&old&&Date.parse(item.card.observedAt)>Date.parse(old.observedAt)){
+    const checkedLater=comparableSources.filter(({previousCheck})=>Date.parse(item.card.observedAt)>previousCheck);
+    const comparison=compareCheckedListing(old,saved.savedAt,item.card,checkedLater.map(check=>check.source),now);
+    facts=comparison.changes.filter(change=>change.field==='notice-type'
+     ||change.field==='deadline'&&validDay(change.before)&&validDay(change.after)
+      &&noticeType(old,now)==='Contract notice'&&noticeType(item.card,now)==='Contract notice');
+   }
+   return {...item,facts};
+  }).sort((a,b)=>Number(b.facts.length>0)-Number(a.facts.length>0)
+    ||b.card.date.localeCompare(a.card.date)||a.card.id.localeCompare(b.card.id));
   let deadlines:EvidenceCard[]=[];
   // Dates are shown only when every source in the selected current slice is fresh and coherent.
   try{

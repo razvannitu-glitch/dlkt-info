@@ -256,6 +256,9 @@ function annotateSavedUpdate(node:HTMLElement,item:SavedUpdate):void{
   if(item.checkedAt)section.append(make('p','card-date',`Current source check: ${formatted(item.checkedAt,false,true)}.`));
   body.append(section);
 }
+const noticeLabels=new Map<string,'returnContractNotice'|'returnContractAward'|'returnContractCancelled'>([
+  ['Contract notice','returnContractNotice'],['Contract award notice','returnContractAward'],['Cancellation notice','returnContractCancelled'],
+]);
 function renderReturnBrief():void{
   const host=required<HTMLElement>('#return-brief'),copy=required<HTMLElement>('#return-copy'),list=required<HTMLElement>('#return-highlights'),dates=required<HTMLElement>('#return-deadlines');
   const button=required<HTMLButtonElement>('#return-open');button.disabled=deviceBusy;required<HTMLButtonElement>('#return-refresh').disabled=loading;
@@ -283,7 +286,30 @@ function renderReturnBrief():void{
   const result=model.comparison;if(!result)return;
   copy.textContent=`${model.newCount} new to this comparison · ${model.updatedCount} listings updated. Saved ${formatted(model.savedAt??checkpoint.savedAt)}. ${result.comparableSources}/${result.totalSources} sources comparable. ${model.state==='partial'?'Coverage is incomplete. ':''}${model.omittedLegacy?'Previously saved software interests are excluded from this homepage summary. ':''}Interests: ${scope}.`;
   const boundary=make('p','privacy-note','New to this comparison may include older publications. Missing feed entries are not confirmed withdrawn. Article text is not compared.');list.append(boundary);
-  for(const item of model.highlights){const row=make('p','return-item'),link=make('a','',item.card.title);link.href=cardLink(item.card);row.append(make('span','privacy-note',item.kind==='listing-updated'?'Updated listing':'New to your saved check'),link,make('span','privacy-note',`${item.card.publisher} · ${item.card.dateLabel}: ${formatted(item.card.date,true)}`));list.append(row);}
+  for(const item of model.highlights){
+    const row=make('p','return-item'),link=make('a','',item.card.title);
+    link.href=cardLink(item.card);
+    row.append(make('span','privacy-note',item.facts.length?tr('followUpdated'):item.kind==='listing-updated'?'Updated listing':'New to your saved check'),link);
+    for(const fact of item.facts){
+      const detail=make('span','privacy-note');
+      if(fact.field==='deadline')detail.textContent=tr('returnClosingDate',{before:formatted(fact.before,true),after:formatted(fact.after,true)});
+      else {
+        const before=noticeLabels.get(fact.before),after=noticeLabels.get(fact.after);
+        if(!before||!after)continue;
+        detail.textContent=tr(before)+(document.documentElement.dir==='rtl'?' ← ':' → ')+tr(after);
+      }
+      row.append(detail);
+    }
+    const attribution=`${item.card.publisher} · ${item.card.dateLabel}: ${formatted(item.card.date,true)}`;
+    const url=item.facts.length?safeLink(item.card.sourceUrl):null;
+    if(url){
+      const original=make('a','privacy-note',tr('openSource')+' · '+item.card.publisher+' · '+formatted(item.card.date,true));
+      original.href=url;original.target='_blank';original.rel='noopener noreferrer';
+      original.setAttribute('aria-label',tr('openSource')+' · '+item.card.publisher);
+      row.append(original);
+    }else row.append(make('span','privacy-note',attribution));
+    list.append(row);
+  }
   if(model.deadlines.length){dates.append(make('h3','','Listed closing dates · next 7 days'),make('p','privacy-note','Dates use the publisher region, Europe/Berlin. Confirm exact closing time, current status and eligibility in the original notice.'));
    for(const card of model.deadlines){const row=make('p','return-item'),link=make('a','',`${card.deadline??''} · ${card.title}`);link.href=cardLink(card);row.append(link);dates.append(row);}}
 }
