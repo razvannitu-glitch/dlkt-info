@@ -1214,7 +1214,7 @@
     "tests/publisher-excerpt-value.test.mjs": "0e9d25a25bbe259584ba3c2b5895f60adf89b79e731f1269967b49d10577f728",
     "tests/publisher-headline-grouping.test.mjs": "dd8487f93b911de6d06520adc31a6c3cc9f0619e6aba657e34824e91be313302",
     "tests/push-transport.test.mjs": "daa991ff03c64eb910433186b9e335db6a3b8fb254b14cf1864725f41dc259a4",
-    "tests/reader-geography-layout.test.mjs": "53be664afee79d782609418529a11081f5e0ef2347eff441e8ae91b8238ea2c5",
+    "tests/reader-geography-layout.test.mjs": "15e2bd6fec79b8ed78c0fca3c3ea9f40872f92121a0a4c6a54d42249a319d2d0",
     "tests/reader-theme-contrast.test.mjs": "4430991fb27390768f25d1a428ddbce4713a676523c23100c14aa05887cd8734",
     "tests/reader-theme-control.test.mjs": "19cb13f5b23961283ca118ef6aeb857be452debf48250209ce969c3e65a1d9df",
     "tests/real-companion-api.test.mjs": "f90b518154a5c2ff2e4098c777d048adfcaafe831a17bed0c8beae7538b2299c",
