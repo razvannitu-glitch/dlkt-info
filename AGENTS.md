@@ -1,5 +1,9 @@
 # DLKT INFO | Reguli pentru fluxul de stiri
 
+**Scopul DLKT INFO**
+
+„poti intelege ce se intampla intr-un loc, oriunde te-ai afla si orice limba ai vorbi.” [Proba prin alegerea orasului si a limbii](scripts/qa-live-reader.mjs)
+
 Aceste reguli se aplica schimbarilor care afecteaza colectarea originalelor, gruparea pe evenimente, filtrele, paginarea sau publicarea acestor schimbari. Cazurile de referinta provin din [Bernie 14, PR 194](https://github.com/razvannitu-glitch/dlkt-info/pull/194) si [PR 195](https://github.com/razvannitu-glitch/dlkt-info/pull/195).
 
 **Deciziile aprobate se pastreaza de la o schimbare la alta.** Pentru fiecare principiu stabilit cu Razvan, consemneaza aici ce trebuie sa poata face cititorul si leaga regula de un test prin traseul real al produsului. Cand modifici o functie, verifica si principiile existente pe care le poate afecta. Echipa raspunde de aceste verificari si de citirea rezultatului pe site. Principiul ramane in vigoare pana cand Razvan stabileste explicit o alta regula de produs. La raportare identifica versiunea, orasul, editia, selectia, limbile si rezultatul observat. Pentru acceptarea lecturii, raporteaza cate carduri au titlu si rezumat confirmate din totalul verificat. Pentru lectura furnizata de originale si catalog, cere rezultatul strict al editiei. Pentru lectura tradusa la cerere, verifica separat textul livrat efectiv. Verifica in browser ce vede cititorul cand schimba limba si revine. O editie goala sau o masurare intrerupta lasa acceptarea deschisa. [Comenzile de acceptare](README.md#reading-language)
