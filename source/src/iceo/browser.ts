@@ -979,7 +979,7 @@ function renderDiscovery():void {
   }
   if(contextualCity){
     const details=make('details','selection-details discovery-section-label');details.id='home-coverage';details.append(make('summary','',tr('homeLocalCoverageTitle')));
-    if(contextualLocal){for(const item of localCoverageReading(contextualLocal,now))details.append(make('p','privacy-note',item.text));details.append(make('p','privacy-note',tr('homeLocalCheckedAt',{time:formatted(contextualLocal.checkedAt)})));}
+    if(contextualLocal){for(const item of localCoverageReading(contextualLocal,now,language))details.append(make('p','privacy-note',item.text));details.append(make('p','privacy-note',tr('homeLocalCheckedAt',{time:formatted(contextualLocal.checkedAt)})));}
     else details.append(make('p','privacy-note',tr(contextualLocalState==='loading'?'homeLocalChecking':'homeLocalUnverifiedCoverage')));
     details.append(make('p','privacy-note',contextualNeighborhood?contextualNeighborhood+' · '+cityLabel(contextualCity):tr('homeLocalCityOnly')));
     extrasHost.append(details);

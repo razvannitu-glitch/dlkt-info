@@ -5,6 +5,7 @@ import {findCity} from '../.build/src/local/cities.js';
 import {weatherCard} from '../.build/src/local/weather.js';
 import {currentLocalSnapshot} from '../.build/src/local/contracts.js';
 import {getLocale} from '../.build/src/i18n/browser.js';
+import {LOCALES,t as translate} from '../.build/src/i18n/locale.js';
 
 const now=Date.parse('2026-12-03T10:00:00.000Z'),checkedAt=new Date(now).toISOString();
 const bucharest=findCity('683506'),tokyo=findCity('1850147');
@@ -162,7 +163,7 @@ test('an explicit same-city refresh aborts its predecessor and stale finally can
  const pending=h.state();await h.reply(a,old);assert.deepEqual(h.state(),pending);assert.equal(h.get('refresh-local').disabled,true);
  await h.reply(b,current);assert.equal(h.get('refresh-local').disabled,false);
  assert.equal(h.events.length,1);assert.deepEqual(h.events[0].snapshot,current);
- assert.ok(h.get('local-cards').textContent.includes(current.cards[0].facts[0]));
+ assert.ok(h.get('local-cards').textContent.includes(checkedAt+' | 24 °C | Precipitații în următoarea oră · 0 mm | Vânt · 7,2 km/h'));
  h.refresh();assert.equal(h.requests.length,3);assert.equal(b.init.signal.aborted,false,'completed ownership is cleared without aborting a finished request');
  await h.reply(h.requests[2],current);assert.equal(h.events.length,2);
 });
@@ -211,7 +212,7 @@ test('choosing a neighborhood binds it to the selected city for this visit only'
  const parent=await h.search('Bucharest / Bucuresti','Bucharest');
  await h.reply(parent,{cities:[bucharest]});
  const sameCity=h.get('place-results').querySelector('button');
- assert.equal(sameCity.textContent,[bucharest.name,bucharest.region,bucharest.country].join(' · '));
+ assert.equal(sameCity.textContent,translate('ro','bucharestName')+' · România');
  sameCity.dispatchEvent(new Event('click'));
  assert.deepEqual(h.selections.at(-1),{city:bucharest,restored:false,estimated:false});
  h.select(bucharest);
@@ -222,7 +223,7 @@ test('device permission denial leaves manual city search usable and preserves th
  const h=await harness(t,{places:true});h.open();assert.equal(h.positions.length,0);
  const device=h.locate();assert.equal(h.positions.length,1);
  assert.deepEqual(device.options,{maximumAge:0,timeout:10000,enableHighAccuracy:false});
- device.failure({code:1});await settle();assert.match(h.get('place-message').textContent,/declined/u);
+ device.failure({code:1});await settle();assert.match(h.get('place-message').textContent,/Accesul la locație a fost refuzat/u);
  assert.equal(h.requests.length,0);assert.equal(h.get('place-query').disabled,false);
  const search=await h.search('Tokyo');assert.equal(search.init.credentials,'omit');
  await h.reply(search,{cities:[tokyo]});assert.deepEqual(h.state().candidates,[tokyo.id]);
@@ -239,7 +240,7 @@ test('invalid or effectively imprecise device positions never send a coordinate 
   position({latitude:91}),position({longitude:181}),position({accuracy:NaN}),position({},now-120001),position({},now+5001)];
  for(const fix of invalid){
   const device=h.locate();device.success(fix);await settle();
-  assert.equal(h.requests.length,0);assert.match(h.get('place-message').textContent,/old or too imprecise/u);
+  assert.equal(h.requests.length,0);assert.match(h.get('place-message').textContent,/veche sau prea imprecisă/u);
  }
  const device=h.locate();device.success(position({latitude:44,longitude:26,accuracy:4990}));
  assert.equal(h.requests.length,1);const request=h.requests[0],body=JSON.parse(request.init.body);
@@ -328,3 +329,38 @@ for(const action of ['close','manual-city','new-location']){
   else assert.equal(h.requests.length,0);
  });
 }
+
+
+test('the open city chooser keeps search, focusable options and permission state across all reading languages',async t=>{
+ const h=await harness(t,{places:true});
+ h.open();
+ const request=await h.search('Bucuresti');
+ await h.reply(request,{cities:[bucharest]});
+ const option=h.get('place-results').querySelector('button');
+ const placeholders=new Map(),privacy=new Set(),directories=new Set();
+ for(const {code} of LOCALES){
+  h.window.location.href='https://www.dlkt.info/?lang='+code;
+  h.document.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:code}}));
+  const input=h.get('place-query');
+  assert.equal(input.value,'Bucuresti');
+  assert.equal(h.get('place-results').querySelector('button'),option);
+  assert.equal(option.dataset.cityId,bucharest.id);
+  assert.equal(option.textContent,translate(code,'bucharestName')+' · '+new Intl.DisplayNames([code],{type:'region'}).of('RO'));
+  assert.equal(h.state().message,translate(code,'chooseCity'));
+  assert.ok(h.get('place-results').getAttribute('aria-label'));
+  assert.ok(h.get('locate-place').textContent);
+  assert.match(h.get('place-privacy').textContent,/DLKT/u);
+  assert.match(h.get('place-directory').textContent,/GeoNames/u);
+  placeholders.set(code,input.placeholder);
+  privacy.add(h.get('place-privacy').textContent);
+  directories.add(h.get('place-directory').textContent);
+ }
+ assert.equal(new Set(placeholders.values()).size,30);
+ assert.equal(privacy.size,30);assert.equal(directories.size,30);
+ assert.deepEqual(h.selections,[]);assert.equal(h.requests.length,1);
+ const locate=h.locate();locate.failure({code:1});
+ h.window.location.href='https://www.dlkt.info/?lang=it';
+ h.document.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:'it'}}));
+ assert.match(h.state().message,/Accesso alla posizione negato/u);
+ assert.equal(h.positions.length,1);assert.equal(h.requests.length,1);
+});

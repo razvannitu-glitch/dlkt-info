@@ -142,7 +142,7 @@ async function harness(t){
  t.after(async()=>{win.dispatchEvent(new Event('pagehide'));await tick();Date.now=originalNow;for(const [name,descriptor] of previous){if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];}});
  setupGlance();await tick();
  return{doc,win,ids,requests,writes,forex:fx,setTime(value){clock=value;},
-  selectLocal(snapshot){doc.dispatchEvent(new CustomEventFixture('dlkt:city-selected',{detail:{city,restored:false,estimated:true}}));doc.dispatchEvent(new CustomEventFixture('dlkt:local-snapshot',{detail:{city,snapshot}}));},
+  selectLocal(snapshot,selectedCity=city){doc.dispatchEvent(new CustomEventFixture('dlkt:city-selected',{detail:{city:selectedCity,restored:false,estimated:true}}));doc.dispatchEvent(new CustomEventFixture('dlkt:local-snapshot',{detail:{city:selectedCity,snapshot}}));},
   language(locale){win.location.searchParams.set('lang',locale);doc.dispatchEvent(new CustomEventFixture('dlkt:language-changed',{detail:{locale}}));}};
 }
 
@@ -442,4 +442,57 @@ test('Glance preference confirmations reproject without saving again or replacin
   assert.equal(h.requests.length,requestCount);assert.equal(JSON.stringify(h.writes),writes);
   assert.equal(failedWrites,storageState==='visitOnly'?1:0);
  });
+});
+
+
+test('the selected language updates the source menu and the open currency details in every reading language',async t=>{
+ const {LOCALES}=await import('../.build/src/i18n/catalog.js');
+ const {glanceMessages}=await import('../.build/src/glance/messages.js');
+ const h=await harness(t);
+ h.selectLocal(localFixture());
+ h.ids.get('glance-forex-quick').click();
+ for(const {code} of LOCALES){
+  h.language(code);
+  const copy=glanceMessages[code];
+  assert.equal(h.ids.get('glance-read-label').textContent,copy.sourcesPreferences,code);
+  assert.equal(h.ids.get('glance-read').getAttribute('aria-label'),copy.infoSettings,code);
+  assert.equal(h.ids.get('glance-detail-title').textContent,copy.forex,code);
+  assert.ok(h.ids.get('glance-detail-body').textContent.includes(copy.fxBoundary),code);
+  assert.ok(h.ids.get('glance-weather-quick').textContent.includes(copy.weather),code);
+  assert.ok(h.ids.get('glance-forex-quick').textContent.includes('RON'),code);
+  assert.equal(h.ids.get('glance-detail').open,true,code);
+  if(code!=='en')assert.notEqual(copy.fxBoundary,glanceMessages.en.fxBoundary,code);
+ }
+ assert.equal(h.requests.length,1,'changing the reading language reuses the same reference values');
+});
+
+test('the open TIB notice retains the original notice and applies every reading language to DLKT wording',async t=>{
+ const {LOCALES}=await import('../.build/src/i18n/catalog.js');
+ const {parseTransport}=await import('../.build/src/local/publications.js');
+ const {localReading,transportNoticeBoundary,transportNoticeReason}=await import('../.build/src/local/presentation.js');
+ const {glanceReferenceDate}=await import('../.build/src/glance/presentation.js');
+ const palma=findCity('2512989'),h=await harness(t);
+ const title='22 de noviembre: Desviaciones en Palma',quote='Cambios en el itinerario hasta las 17:30 h.';
+ const listing={title,url:'https://www.tib.org/es/w/desviaciones-palma'};
+ const html='<div class="avisos-container"><span class="avisos-container-date">20-11-2026</span><h1 class="avisos-container-title">'+title+'</h1><div class="avisos-container-content-body"><p>'+quote+'</p></div><ul class="avisos-container-lines-body"><li>L108</li></ul></div>';
+ const card=freeze(parseTransport({body:html,checkedAt},listing,now));assert.ok(card);
+ const snapshot=cards=>({version:'dlkt-local-1',city:palma,checkedAt,state:'partial',weatherState:'unavailable',transportState:'not-covered',cards});
+ assert.ok(currentLocalSnapshot(snapshot([card]),palma,now));
+ h.selectLocal(snapshot([card]),palma);
+ const notice=h.ids.get('glance-headsup'),dialog=h.ids.get('glance-detail'),body=h.ids.get('glance-detail-body');
+ assert.equal(notice.hidden,false);notice.click();assert.equal(dialog.open,true);
+ for(const {code} of LOCALES){
+  h.language(code);
+  const reading=localReading(card,palma,now,code),content=body.textContent;
+  for(const value of [quote,title,'L108',reading.period,reading.nextStep,glanceReferenceDate(card.context.sourceDate,code),transportNoticeBoundary(card,code),transportNoticeReason(card.context.why,code)])
+   assert.ok(content.includes(value),code+' '+value);
+  assert.ok(body.children.some(el=>el.href===listing.url),code);
+  assert.ok(content.includes('EMT'),code);
+  if(code!=='en')for(const generated of [card.boundary,card.context.when,card.context.why,card.text,card.context.action])assert.ok(!content.includes(generated),code+' '+generated);
+ }
+ h.language('fr');
+ const other={...card,text:'Nouvelle précision de la source.',boundary:'Périmètre particulier.',context:{...card.context,when:'À la fin de la manifestation.',why:'Des précisions du réseau.',action:'Suivre la déviation indiquée.'}};
+ h.selectLocal(snapshot([other]),palma);
+ for(const value of [other.text,other.boundary,other.context.when,other.context.why,other.context.action,quote])
+  assert.ok(body.textContent.includes(value),value);
 });

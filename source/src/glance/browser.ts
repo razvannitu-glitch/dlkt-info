@@ -2,9 +2,10 @@ import {currentCountryHint} from '../local/startup.js';
 import {DEFAULT_PREFERENCES,CURRENCIES,FX_HOME,FX_SOURCE,GLANCE_VERSION,object,validFx,validGlance,validPreferences,eligiblePublication,type GlancePreferences,type GlanceSnapshot} from './contracts.js';
 import {currentLocalCards,forecastPresentation,glanceCalendarDate,glanceReferenceDate,glanceForecastPeriod,quoteCurrency,nextGlanceDelay,localDay} from './presentation.js';
 import {currentLocalSnapshot,validCity,type City,type LocalSnapshot,type LocalCard} from '../local/contracts.js';
-import {localReading} from '../local/presentation.js';
+import {localReading,transportNoticeBoundary,transportNoticeReason} from '../local/presentation.js';
 import {localReadingParagraph} from '../local/reading-paragraph.js';
 import {readPreferences,savePreferences,clearPreferences} from './preferences.js';
+import {glanceMessages, type GlanceMessages} from './messages.js';
 import {weatherMotionNode,updateWeatherMotion} from './weather-motion.js';
 import {getLocale,countryLabel,cityLabel,translate} from '../i18n/browser.js';
 import {NewsTicker} from './ticker.js';
@@ -12,12 +13,9 @@ import {selectHomeLanguage} from '../iceo/home-local.js';
 
 const get=<T extends HTMLElement>(id:string):T=>{const n=document.getElementById(id);if(!n)throw Error('GLANCE_ELEMENT_MISSING');return n as T;};
 const node=<K extends keyof HTMLElementTagNameMap>(tag:K,text='',className=''):HTMLElementTagNameMap[K]=>{const n=document.createElement(tag);n.textContent=text;n.className=className;return n;};
-const GLANCE_COPY={
- en:{weather:'Weather',forecast:'Forecast',cityCentre:'city centre',unavailable:'Unavailable',checkingForecast:'Checking forecast…',checkingSource:'Checking the connected source',refreshSource:'Refresh to check the source',chooseForecast:'Choose a city to see its city-centre forecast.',noForecast:'No current forecast is available. Refresh to check the connected source.',yourWeather:'Your weather',weatherIn:'Weather in',forex:'Currency reference',ecbReference:'ECB reference',referenceDate:'Reference date',checked:'Source checked',issued:'Source issued',validUntil:'Usable until',change:'Change',against:'against the reference',calculated:'calculated by DLKT',fxBoundary:'ECB reference rates are informational, not live prices or executable exchange quotes. The source data are available free of charge from the ECB.',fxUnavailable:'The selected reference rate is unavailable or expired. Refresh to check the ECB source.',fxUnsupported:'No connected reference is available for this country’s local currency. Choose a currency in Sources and preferences.',fxChooseCity:'Choose a city or select a currency in Sources and preferences.',fxNotCovered:'Local rate unavailable',notLive:'Dated reference, not a live quote',openEcb:'Open ECB reference rates',ecbXml:'Original ECB XML',open:'Open',licence:'Source licence',weatherAttribution:'MET Norway · CC BY 4.0. Temperature range and six-hour precipitation are calculated by DLKT from the source forecast.',weatherBoundary:'City-centre forecast, not measured conditions or official local warnings. Figures are converted and combined by DLKT; forecasts can change.',approximate:'approximate',deviceTime:'device time',localHeadsUp:'Local heads-up',noticeExpired:'This source check has expired. Refresh local sources for the current publisher notices.',checkingSources:'Checking the connected sources…',fxError:'The currency reference is unavailable. Open details or refresh to try again.',sourceError:'Sources could not be checked. Refresh to try again.',autoCurrency:'Local currency, when supported',saved:'Saved in this browser.',visitOnly:'Applied for this visit. Browser storage is unavailable.'},
- ro:{weather:'Vreme',forecast:'Prognoza',cityCentre:'centrul orasului',unavailable:'Indisponibil',checkingForecast:'Se verifica prognoza…',checkingSource:'Se verifica sursa conectata',refreshSource:'Reimprospateaza pentru verificarea sursei',chooseForecast:'Alege un oras pentru prognoza din centrul sau.',noForecast:'Nu exista o prognoza actuala verificata. Reimprospateaza pentru a verifica sursa.',yourWeather:'Vremea',weatherIn:'Vremea in',forex:'Curs valutar',ecbReference:'Referinta BCE',referenceDate:'Data de referinta',checked:'Sursa verificata',issued:'Emis de sursa',validUntil:'Valabil pana la',change:'Variatie',against:'fata de referinta din',calculated:'calculata de DLKT',fxBoundary:'Cursurile BCE sunt valori de referinta informative, nu cotatii live sau oferte de schimb. Datele sursei sunt disponibile gratuit de la BCE.',fxUnavailable:'Cursul selectat este indisponibil sau expirat. Reimprospateaza pentru a verifica sursa BCE.',fxUnsupported:'Nu exista un curs conectat pentru moneda locala a acestei tari. Alege o moneda din Surse si preferinte.',fxChooseCity:'Alege un oras sau selecteaza o moneda din Surse si preferinte.',fxNotCovered:'Curs local indisponibil',notLive:'Referinta datata, nu cotatie live',openEcb:'Deschide cursurile de referinta BCE',ecbXml:'XML original BCE',open:'Deschide',licence:'Licenta sursei',weatherAttribution:'MET Norway · CC BY 4.0. Intervalul de temperatura si precipitatiile pentru sase ore sunt calculate de DLKT din prognoza sursei.',weatherBoundary:'Prognoza pentru centrul orasului, nu masuratori curente sau avertizari locale oficiale. Valorile sunt convertite si combinate de DLKT; prognoza se poate schimba.',approximate:'aproximativ',deviceTime:'ora dispozitivului',localHeadsUp:'Informare locala',noticeExpired:'Verificarea sursei a expirat. Reimprospateaza sursele locale pentru informarile actuale.',checkingSources:'Se verifica sursele conectate…',fxError:'Cursul valutar este indisponibil. Deschide detaliile sau reimprospateaza.',sourceError:'Sursele nu au putut fi verificate. Reimprospateaza pentru a reincerca.',autoCurrency:'Moneda locala, unde exista acoperire',saved:'Salvat in acest browser.',visitOnly:'Aplicat pentru aceasta vizita. Stocarea in browser este indisponibila.'},
- it:{weather:'Meteo',forecast:'Previsioni',cityCentre:'centro città',unavailable:'Non disponibile',checkingForecast:'Verifica delle previsioni…',checkingSource:'Verifica della fonte collegata',refreshSource:'Aggiorna per verificare la fonte',chooseForecast:'Scegli una città per le previsioni del suo centro.',noForecast:'Nessuna previsione attuale disponibile. Aggiorna per verificare la fonte.',yourWeather:'Il tuo meteo',weatherIn:'Meteo a',forex:'Cambio valuta',ecbReference:'Riferimento BCE',referenceDate:'Data di riferimento',checked:'Fonte verificata',issued:'Pubblicato dalla fonte',validUntil:'Valido fino al',change:'Variazione',against:'rispetto al riferimento del',calculated:'calcolata da DLKT',fxBoundary:'I tassi BCE sono riferimenti informativi, non quotazioni in tempo reale o offerte di cambio. I dati della fonte sono disponibili gratuitamente dalla BCE.',fxUnavailable:'Il tasso selezionato non è disponibile o è scaduto. Aggiorna per verificare la fonte BCE.',fxUnsupported:'Nessun riferimento collegato è disponibile per la valuta locale di questo paese. Scegli una valuta in Fonti e preferenze.',fxChooseCity:'Scegli una città o seleziona una valuta in Fonti e preferenze.',fxNotCovered:'Cambio locale non disponibile',notLive:'Riferimento datato, non in tempo reale',openEcb:'Apri i tassi di riferimento BCE',ecbXml:'XML originale BCE',open:'Apri',licence:'Licenza della fonte',weatherAttribution:'MET Norway · CC BY 4.0. L’intervallo di temperatura e le precipitazioni su sei ore sono calcolati da DLKT dalle previsioni della fonte.',weatherBoundary:'Previsioni per il centro città, non condizioni misurate o avvisi locali ufficiali. I valori sono convertiti e combinati da DLKT; le previsioni possono cambiare.',approximate:'approssimativo',deviceTime:'ora del dispositivo',localHeadsUp:'Avviso locale',noticeExpired:'Questa verifica è scaduta. Aggiorna le fonti locali per gli avvisi attuali.',checkingSources:'Verifica delle fonti collegate…',fxError:'Il riferimento valutario non è disponibile. Apri i dettagli o aggiorna.',sourceError:'Impossibile verificare le fonti. Aggiorna per riprovare.',autoCurrency:'Valuta locale, dove supportata',saved:'Salvato in questo browser.',visitOnly:'Applicato per questa visita. La memoria del browser non è disponibile.'},
-} as const;
-const glanceCopy=()=>{const locale=getLocale();return GLANCE_COPY[locale==='ro'||locale==='it'?locale:'en'];};
+function isGlanceMessageKey(copy:GlanceMessages,key:string|undefined):key is keyof GlanceMessages {
+ return key!==undefined&&Object.hasOwn(copy,key);
+}
 
 export function setupGlance():void {
  const root=get<HTMLElement>('today-glance'),custom=get<HTMLDialogElement>('glance-customize'),detail=get<HTMLDialogElement>('glance-detail'),body=get<HTMLElement>('glance-detail-body'),status=get<HTMLElement>('glance-status'),refresh=get<HTMLButtonElement>('glance-refresh');
@@ -29,6 +27,7 @@ export function setupGlance():void {
  let preferences:GlancePreferences=readPreferences(()=>localStorage),snapshot:GlanceSnapshot|null=null,city:City|null=null,local:LocalSnapshot|null=null,estimatedCity=false,busy=false,localBusy=false,localTicket=0,attempted=false,timer:ReturnType<typeof setTimeout>|undefined,opened:'weather'|'forex'|'notice'|null=null;
  let estimatedCountry:string|null=null;
  let statusMessage:'checkingSources'|'fxError'|'sourceError'|null=null,saveMessage:'saved'|'visitOnly'|null=null;
+ let displayedLanguage:string|null=null;
  let browserZone='UTC';try{browserZone=Intl.DateTimeFormat().resolvedOptions().timeZone;}catch{/* UTC remains explicit. */}
  const zone=()=>city?.timezone??browserZone;
  const date=(value:string,withTime=false)=>/^\d{4}-\d{2}-\d{2}$/u.test(value)?glanceReferenceDate(value,getLocale()):new Intl.DateTimeFormat(getLocale(),{timeZone:zone(),day:'numeric',month:'short',year:'numeric',...(withTime?{hour:'2-digit',minute:'2-digit',timeZoneName:'short'}:{})}).format(new Date(value));
@@ -36,17 +35,30 @@ export function setupGlance():void {
  function tile(id:string,title:string,note:string):void{get<HTMLElement>(id+'-value').textContent=title;get<HTMLElement>(id+'-note').textContent=note;}
  const quote=()=>preferences.currency==='auto'?quoteCurrency(city?.countryCode??estimatedCountry??undefined):preferences.currency;
  function localDetail(card:LocalCard):void{
-  const locale=getLocale(),copy=glanceCopy(),reading=card.kind==='forecast'&&city?localReading(card,city,Date.now(),locale):null;
+  const locale=getLocale(),copy=glanceMessages[locale];
+  const notice=card.kind==='transport-notice'&&Boolean(card.facts[2])&&Boolean(city);
+  const reading=city&&(card.kind==='forecast'||notice)?localReading(card,city,Date.now(),locale):null;
   const range=forecastPresentation(card,locale);
+  if(notice)body.append(node('p',card.title));
   for(const text of reading?.paragraphs??[card.text])body.append(localReadingParagraph(text,'',range));
-  body.append(node('p',copy.checked+' '+date(card.checkedAt,true)+'. '+copy.validUntil+' '+date(card.validTo,true)+'.','privacy-note'),node('p',card.kind==='forecast'?copy.weatherBoundary:card.boundary,'privacy-note'));
+  body.append(node('p',copy.checked+' '+date(card.checkedAt,true)+'. '+copy.validUntil+' '+date(card.validTo,true)+'.','privacy-note'),node('p',card.kind==='forecast'?copy.weatherBoundary:transportNoticeBoundary(card,locale),'privacy-note'));
   if(card.sourceUpdatedAt)body.append(node('p',copy.issued+' '+date(card.sourceUpdatedAt,true)+'.','privacy-note'));
-  if(card.context)body.append(node('p',card.context.when),node('p',card.context.place),node('p',card.context.why));
+  if(card.context){
+   const context=card.context;
+   if(notice&&reading){
+    body.append(node('p',translate('published')+' · '+date(context.sourceDate)),node('p',reading.period??context.when));
+    const lines=card.facts[1]?.match(/^Affected lines: (.+)$/u)?.[1];
+    if(!lines||context.place!=='Palma · '+lines||!reading.paragraphs[0]?.includes(lines)||!reading.paragraphs[0]?.includes('Palma'))body.append(node('p',context.place));
+    body.append(node('p',transportNoticeReason(context.why,locale)));
+    const standardAction='Open the complete operator notice and check your line and stop before travelling.';
+    body.append(node('p',context.action===standardAction?reading.nextStep??context.action:context.action));
+   }else body.append(node('p',context.when),node('p',context.place),node('p',context.why));
+  }
   body.append(link(copy.open+' '+card.publisher,card.sourceUrl));
   if(card.kind==='forecast')body.append(node('p',copy.weatherAttribution,'privacy-note'),link(copy.licence,'https://creativecommons.org/licenses/by/4.0/'));
  }
  function renderDetail():void {
-  if(!opened)return;const now=Date.now(),cards=currentLocalCards(local,city,now),copy=glanceCopy(),locale=getLocale();body.replaceChildren();
+  if(!opened)return;const now=Date.now(),cards=currentLocalCards(local,city,now),locale=getLocale(),copy=glanceMessages[locale];body.replaceChildren();
   const title=get<HTMLElement>('glance-detail-title');
   if(opened==='weather'){
    const card=cards.find(c=>c.kind==='forecast');title.textContent=card&&city?localReading(card,city,now,locale).title:city?copy.weatherIn+' '+cityLabel(city):copy.yourWeather;
@@ -64,7 +76,18 @@ export function setupGlance():void {
   if(opened==='notice'){title.textContent=copy.localHeadsUp;const card=cards.find(c=>c.kind==='transport-notice');if(card)localDetail(card);else body.append(node('p',copy.noticeExpired));}
  }
  function render():void{
-  const now=Date.now(),cards=currentLocalCards(local,city,now),locale=getLocale(),copy=glanceCopy();
+  const now=Date.now(),cards=currentLocalCards(local,city,now),locale=getLocale(),copy=glanceMessages[locale];
+  if(displayedLanguage!==locale){
+   for(const label of document.querySelectorAll<HTMLElement>('[data-glance-label]')){
+    const key=label.dataset.glanceLabel;
+    if(isGlanceMessageKey(copy,key))label.textContent=key==='listNote'?copy.listNote+' '+copy.notLive+'.':copy[key];
+   }
+   for(const control of document.querySelectorAll<HTMLElement>('[data-glance-aria]')){
+    const key=control.dataset.glanceAria;
+    if(isGlanceMessageKey(copy,key))control.setAttribute('aria-label',copy[key]);
+   }
+   displayedLanguage=locale;
+  }
   const sourceText=statusMessage===null?'':copy[statusMessage],saveText=saveMessage===null?'':copy[saveMessage],saveStatus=get<HTMLElement>('glance-save-status');
   if(status.textContent!==sourceText)status.textContent=sourceText;
   if(saveStatus.textContent!==saveText)saveStatus.textContent=saveText;
@@ -111,8 +134,8 @@ export function setupGlance():void {
   if(n===undefined)forexValue.textContent=copy.fxNotCovered;
   forexQuick.append(forexValue,node('small',n!==undefined&&fx?(locale==='ro'||locale==='it'?'BCE':'ECB')+' · '+glanceReferenceDate(fx.date,locale,true):copy.notLive,'glance-utility-meta'));
   forexQuick.title=get<HTMLElement>('glance-forex-note').textContent??'';forexQuick.setAttribute('aria-label',forexQuick.textContent+' · '+forexQuick.title);
-  get<HTMLElement>('glance-read-label').textContent=locale==='ro'?'Surse si preferinte':locale==='it'?'Fonti e preferenze':'Sources and preferences';
-  read.setAttribute('aria-label',locale==='ro'?'Informatii, surse si setari':locale==='it'?'Informazioni, fonti e impostazioni':'Information, sources and settings');
+  get<HTMLElement>('glance-read-label').textContent=copy.sourcesPreferences;
+  read.setAttribute('aria-label',copy.infoSettings);
   read.title=read.getAttribute('aria-label')??'';
   // Source links remain available in the context dialog. Ordinary reports are
   // read once in the main feed, not repeated in a moving announcement band.
@@ -155,7 +178,7 @@ export function setupGlance():void {
  }
  function populate():void{get<HTMLInputElement>('glance-show-weather').checked=preferences.weather;get<HTMLInputElement>('glance-show-forex').checked=preferences.forex;get<HTMLSelectElement>('glance-currency').value=preferences.currency;saveMessage=null;get<HTMLElement>('glance-save-status').textContent='';}
  function openSignal(kind:'weather'|'forex'|'notice'):void {detailReturn=list.open?get<HTMLButtonElement>('glance-city'):document.activeElement instanceof HTMLElement?document.activeElement:get<HTMLButtonElement>('glance-city');if(list.open)list.close();if(kind==='weather'&&!city){get<HTMLButtonElement>('entry-show-city').click();return;}opened=kind;renderDetail();detail.showModal();}
- const currencies=get<HTMLSelectElement>('glance-currency');currencies.append(new Option(glanceCopy().autoCurrency,'auto'));for(const c of CURRENCIES)currencies.append(new Option(`EUR / ${c}`,c));
+ const currencies=get<HTMLSelectElement>('glance-currency');currencies.append(new Option(glanceMessages[getLocale()].autoCurrency,'auto'));for(const c of CURRENCIES)currencies.append(new Option(`EUR / ${c}`,c));
  get<HTMLButtonElement>('glance-customize-open').addEventListener('click',()=>{if(list.open)list.close();populate();custom.showModal();});custom.addEventListener('close',()=>get<HTMLButtonElement>('glance-city').focus());get<HTMLButtonElement>('glance-customize-close').addEventListener('click',()=>custom.close());get<HTMLButtonElement>('glance-detail-close').addEventListener('click',()=>detail.close());detail.addEventListener('close',()=>{opened=null;(detailReturn?.isConnected&&!detailReturn.hidden?detailReturn:get<HTMLButtonElement>('glance-city')).focus();detailReturn=null;});read.addEventListener('click',()=>list.showModal());get<HTMLButtonElement>('glance-list-close').addEventListener('click',()=>list.close());
  get<HTMLFormElement>('glance-preferences').addEventListener('submit',e=>{e.preventDefault();const next:unknown={version:GLANCE_VERSION,weather:get<HTMLInputElement>('glance-show-weather').checked,forex:get<HTMLInputElement>('glance-show-forex').checked,keyThing:false,currency:currencies.value};if(!validPreferences(next))return;preferences=next;saveMessage=savePreferences(preferences,()=>localStorage)?'saved':'visitOnly';render();if(!attempted&&preferences.forex)void load();});
  refresh.addEventListener('click',()=>{void refreshCity();void load();});get<HTMLButtonElement>('glance-city').addEventListener('click',()=>get<HTMLButtonElement>('choose-place').click());

@@ -13,7 +13,7 @@ const city={name:'București'};
 const make=(tag,style,textContent='')=>({tag,textContent,children:[],setAttribute(){},append(...nodes){this.children.push(...nodes);}});
 function draw(locale,patch={}){
  const extrasHost=make('section','','');
- const context={extrasHost,make,tr:(key,params)=>t(locale,key,params),suppressLocalPending:false,local:{supporting:[]},localNewsCount:0,recoveryNews:[],
+ const context={extrasHost,make,language:locale,tr:(key,params)=>t(locale,key,params),suppressLocalPending:false,local:{supporting:[]},localNewsCount:0,recoveryNews:[],
   contextualCity:city,contextualLocationPending:false,contextualNeighborhood:null,contextualLocalState:'loaded',contextualLocal:null,awaitingLocal:false,newsSourceScope:'all',
   now:300001,localCoverageReading:()=>[],cityLabel:value=>value.name,formatted:()=> '12:45',...patch};
  runInNewContext(renderer,context);

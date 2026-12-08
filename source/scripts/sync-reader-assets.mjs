@@ -66,9 +66,9 @@ for(const name of ['iceo','daily-browser','entry-browser','follow-browser']){
  writeFileSync(`public/${name}.js`,js);
 }
 
-for(const name of ['contracts','presentation','preferences','ticker','weather-motion','browser']){
+for(const name of ['contracts','presentation','preferences','ticker','weather-motion','messages','browser']){
  let compiled=readFileSync(`.build/src/glance/${name}.js`,'utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'');
- compiled=compiled.replaceAll("'../local/startup.js'","'./local-startup.js'").replaceAll("'./contracts.js'","'./glance-contracts.js'").replaceAll("'./presentation.js'","'./glance-presentation.js'").replaceAll("'./preferences.js'","'./glance-preferences.js'").replaceAll("'./ticker.js'","'./glance-ticker.js'").replaceAll("'./weather-motion.js'","'./glance-weather-motion.js'").replaceAll("'../local/contracts.js'","'./local-contracts.js'").replaceAll("'../local/presentation.js'","'./local-presentation.js'").replaceAll("'../local/reading-paragraph.js'","'./local-reading-paragraph.js'").replaceAll("'../i18n/browser.js'","'./i18n-browser.js'").replaceAll('../iceo/','./');
+ compiled=compiled.replaceAll("'./messages.js'","'./glance-messages.js'").replaceAll("'../local/startup.js'","'./local-startup.js'").replaceAll("'./contracts.js'","'./glance-contracts.js'").replaceAll("'./presentation.js'","'./glance-presentation.js'").replaceAll("'./preferences.js'","'./glance-preferences.js'").replaceAll("'./ticker.js'","'./glance-ticker.js'").replaceAll("'./weather-motion.js'","'./glance-weather-motion.js'").replaceAll("'../local/contracts.js'","'./local-contracts.js'").replaceAll("'../local/presentation.js'","'./local-presentation.js'").replaceAll("'../local/reading-paragraph.js'","'./local-reading-paragraph.js'").replaceAll("'../i18n/browser.js'","'./i18n-browser.js'").replaceAll('../iceo/','./');
  writeFileSync(`public/glance-${name}.js`,compiled);
 }
 
