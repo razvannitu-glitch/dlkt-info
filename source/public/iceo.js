@@ -99,6 +99,7 @@ const liveEdition = new LiveEdition();
 const newsReading = new NewsReadingState();
 let newsMasonry = null;
 let displayedNewsReadingId = null;
+let languageAnchor = null;
 let focusAfterNewsroomPresentation = null;
 const newsContinuation = new NewsContinuation(fetch, Date.now, () => queueMicrotask(renderDiscovery));
 const newsroomEdition = new NewsroomEditionReadings(fetchNewsroomReadings, () => queueMicrotask(renderDiscovery));
@@ -1373,6 +1374,15 @@ function renderDiscovery() {
     restartNewsEdition = false;
     applyPublicUpdate = false;
     const server = newsContinuation.view(), visible = continuationItems(server.items, now, { language, countryCode: context.countryCode, filter: newsFilter });
+    // A language switch may briefly unmount the grid while its source-bound readings load.
+    // Keep the visible story's offset until its validated counterpart is rendered.
+    if (languageAnchor && languageAnchor.readingId !== server.readingId)
+        languageAnchor = null;
+    if (displayedNewsReadingId === server.readingId && target.dataset.newsLanguage !== language && target.dataset.newsSelection === 'browse') {
+        const anchor = anchors.find(({ node }) => node.dataset.newsStreamKey && !node.dataset.knowledgeId);
+        if (anchor)
+            languageAnchor = { readingId: server.readingId, key: anchor.node.dataset.newsStreamKey, top: anchor.top };
+    }
     const checkedItems = new Set(server.items);
     for (const item of server.items) {
         const current = newsContinuation.currentSourcesFor(item.key);
@@ -1396,7 +1406,7 @@ function renderDiscovery() {
     }
     const sourcePresentation = deferAutomatic ? presentEditorialSourceOnRequest : presentEditorialSource;
     const displayedBriefs = new Map();
-    if (displayedNewsReadingId === server.readingId) {
+    if (displayedNewsReadingId === server.readingId && target.dataset.newsLanguage === language) {
         for (const card of target.querySelectorAll(':scope > article[data-news-stream-key][data-event-brief-revision]')) {
             displayedBriefs.set(card.dataset.newsStreamKey, card.dataset.eventBriefRevision);
         }
@@ -1407,7 +1417,7 @@ function renderDiscovery() {
     const topCount = server.page?.filteredTotal ?? 0, remainingCount = Math.max(0, topCount - server.activeReceivedCount), readingTotal = server.retainedCount > 0 ? visible.length : topCount, localNewsCount = server.items.filter(item => item.kind === 'local').length;
     target.dataset.newsLanguage = language;
     target.dataset.sourceScope = newsSourceScope;
-    target.dataset.newsSelection = newsSelection;
+    target.dataset.newsSelection = server.page ? (server.page.selection ?? 'browse') : newsSelection;
     button.textContent = newsUpdates ? tr('homeShowUpdates') + ' · ' + new Intl.NumberFormat(language).format(newsUpdates) : tr('refresh');
     button.setAttribute('aria-label', button.textContent);
     button.title = button.textContent;
@@ -1533,7 +1543,7 @@ function renderDiscovery() {
     const inlineCatalog = !categoryBrowsing ? [] : (inlinePage?.period === 'today'
         ? (knowledgeDay === null ? [] : readingCatalog.filter(card => card.publishAt !== undefined && newsPublishedInDay(card.publishAt, knowledgeDay)))
         : readingCatalog).filter(card => !independentIds.has(card.id) && (inlinePage?.filter === 'all' || card.category === inlinePage?.filter));
-    const inlineContext = inlinePage ? JSON.stringify([server.readingId, language, inlinePage.language, inlinePage.sourceScope ?? 'edition', inlinePage.selection ?? 'browse', inlinePage.cityId, inlinePage.countryCode, inlinePage.filter, inlinePage.period, inlinePage.day?.date ?? null, inlinePage.day?.timeZone ?? null]) : '';
+    const inlineContext = inlinePage ? JSON.stringify([server.readingId, inlinePage.sourceScope === 'all' && !categoryBrowsing ? 'all' : language, inlinePage.sourceScope ?? 'edition', inlinePage.cityId, inlinePage.countryCode, inlinePage.filter, inlinePage.period, inlinePage.day?.date ?? null, inlinePage.day?.timeZone ?? null]) : '';
     if (!categoryBrowsing) {
         inlineKnowledgeContext = inlineContext;
         inlineKnowledgeSelection = inlinePage ? orderGeneralKnowledge(selectInlineKnowledge(readingCatalog, knowledgeLocation, now, 'general-home')) : [];
@@ -1550,7 +1560,8 @@ function renderDiscovery() {
     let newsIndex = 0, visibleTailCategory = null;
     const readingEntries = categoryBrowsing
         ? inlineReadingOrder.present(inlineContext, visible, server.rounds, inlineKnowledgeSelection, server.newsExhausted, independentIds)
-        : generalReadingOrder.present(inlineContext, visible, inlineKnowledgeSelection, inlineKnowledgeSeen);
+        : inlinePage ? generalReadingOrder.present(inlineContext, visible, inlineKnowledgeSelection, inlineKnowledgeSeen)
+            : visible.map(item => ({ kind: 'news', item }));
     for (const entry of readingEntries) {
         if (entry.kind === 'knowledge') {
             if (categoryBrowsing && !isInlineKnowledgeCurrent(entry.item, knowledgeLocation, now))
@@ -1683,8 +1694,8 @@ function renderDiscovery() {
             update.dataset.publicMore = 'true';
             streamEnd.append(update);
         }
-        else if (server.loading || server.error || server.canContinue) {
-            const label = server.loading ? tr('homeFindingUnseen') : server.error ? tr('homeRetryLoading') : server.manualContinuation || server.retainedCount > 0 || server.queuedCount > 0 ? tr('homeFindUnseen') : tr('showMore', { count: Math.min(NEWS_PAGE_SIZE, remainingCount), remaining: remainingCount });
+        else if (server.loading || server.error || server.canContinue || server.canExpand) {
+            const label = server.loading ? tr('homeFindingUnseen') : server.error ? tr('homeRetryLoading') : server.canExpand ? completeNewsEditionLabel(language) : server.manualContinuation || server.retainedCount > 0 || server.queuedCount > 0 ? tr('homeFindUnseen') : tr('showMore', { count: Math.min(NEWS_PAGE_SIZE, remainingCount), remaining: remainingCount });
             if (server.manualContinuation || server.queuedCount > 0)
                 streamEnd.append(make('p', 'privacy-note', tr('homeManualContinuation')));
             if (server.error)
@@ -1800,7 +1811,7 @@ function renderDiscovery() {
         newsMasonry = new NewsMasonry(target);
     newsMasonry.update();
     const sentinel = controls.querySelector('#home-more-button');
-    if (sentinel && !server.loading && (server.error === null || server.error === 'expired') && !server.manualContinuation && !server.limitReached && server.canContinue && server.page?.nextCursor)
+    if (sentinel && !server.loading && (server.error === null || server.error === 'expired') && !server.manualContinuation && !server.limitReached && (server.canExpand || server.canContinue && (server.page?.nextCursor || server.queuedCount > 0)))
         stopNewsObserver = observeNewsStream(sentinel, () => { void showNewsPage(false); });
     // Edition generation and per-source verification are different facts. Never use a separate snapshot as a news-edition timestamp.
     const detailParts = [];
@@ -1904,6 +1915,17 @@ function renderDiscovery() {
             break;
         }
     }
+    if (languageAnchor) {
+        const current = target.querySelector('[data-news-stream-key="' + CSS.escape(languageAnchor.key) + '"]');
+        if (current) {
+            const offset = current.getBoundingClientRect().top - languageAnchor.top;
+            if (Math.abs(offset) > 1)
+                window.scrollBy(0, offset);
+            languageAnchor = null;
+        }
+        else if (server.limitReached || server.newsExhausted && server.page?.selection !== 'nf')
+            languageAnchor = null;
+    }
     stopKnowledgeObserver = observeKnowledgeExposure(section, id => {
         if (inlineKnowledgeSeen.size >= KNOWLEDGE_EXPOSURE_LIMIT || inlineKnowledgeSeen.has(id) || !KNOWLEDGE_CARDS.some(card => card.id === id))
             return;
@@ -1929,11 +1951,14 @@ function refreshNewsEdition() {
 }
 async function showNewsPage(focus) {
     const state = newsContinuation.view();
-    if (document.visibilityState !== 'visible' || document.body.dataset.entryView !== 'start' || document.body.dataset.worldExplore || state.loading || state.limitReached || !focus && (state.manualContinuation || state.page?.nextCursor === null) || !state.canContinue)
+    if (document.visibilityState !== 'visible' || document.body.dataset.entryView !== 'start' || document.body.dataset.worldExplore || state.loading || state.limitReached || (!state.canExpand && (!state.canContinue || !focus && (state.manualContinuation || state.page?.nextCursor === null && !state.queuedCount))))
         return;
     const target = required('#discovery-cards'), before = new Set([...target.querySelectorAll('[data-news-stream-key]')].map(node => node.dataset.newsStreamKey));
     const language = getLocale(), sourceScope = newsSourceScope, filter = newsFilter, period = newsPeriod, cityId = contextualCity?.id ?? null, countryCode = contextualCity?.countryCode ?? contextualCountry, revision = newsInteractionRevision, previousCount = state.items.length;
-    await newsContinuation.next(true);
+    if (state.canExpand)
+        await newsContinuation.expandDailyReading();
+    else
+        await newsContinuation.next(true);
     if (revision !== newsInteractionRevision || sourceScope !== newsSourceScope || period !== newsPeriod || language !== getLocale() || filter !== newsFilter || cityId !== (contextualCity?.id ?? null) || countryCode !== (contextualCity?.countryCode ?? contextualCountry) || document.body.dataset.entryView !== 'start' || document.body.dataset.worldExplore)
         return;
     renderDiscovery();

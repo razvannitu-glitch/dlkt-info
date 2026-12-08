@@ -43,3 +43,29 @@ test('knowledge and new formats retain news order and never fake infinite cards'
  assert.equal(new Set(items.filter(item=>item.kind==='knowledge').map(item=>item.item.card.id)).size,4);
  assert.deepEqual(items.filter(item=>item.kind==='knowledge').map(item=>item.afterNews),[11,22,33,44]);
 });
+
+test('the December 9 anniversary and a reviewed recipe enter the real mix in each selected language',async()=>{
+ const {LOCALES}=await import('../.build/src/i18n/locale.js');
+ const {knowledgeCatalogForReading,knowledgeReading}=await import('../.build/src/iceo/knowledge.js');
+ const {interleaveGeneralKnowledge,orderGeneralKnowledge}=await import('../.build/src/iceo/knowledge-stream.js');
+ const at=Date.parse('2026-12-08T22:30:00Z'),historyId='grace-hopper-born-december-9',recipeId='apple-cinnamon-oats';
+ const stories=Array.from({length:270},(_,index)=>({key:'story-'+index}));
+ for(const {code} of LOCALES){
+  const cards=knowledgeCatalogForReading(KNOWLEDGE_CARDS,code);
+  const inCity=(cityId,countryCode,timeZone)=>orderGeneralKnowledge(selectInlineKnowledge(cards,{cityId,countryCode,timeZone},at,'general-home'));
+  const bucharest=inCity('683506','RO','Europe/Bucharest'),newYork=inCity('5128581','US','America/New_York');
+  const matched=(selection,id)=>interleaveGeneralKnowledge(stories,selection).filter(item=>item.kind==='knowledge'&&item.item.card.id===id);
+  const anniversary=matched(bucharest,historyId),recipe=matched(bucharest,recipeId);
+  assert.equal(anniversary.length,1,code);
+  assert.equal(matched(newYork,historyId).length,0,code);
+  assert.equal(recipe.length,1,code);
+  assert.equal(matched(newYork,recipeId).length,1,code);
+  assert.equal(anniversary[0].item.card.source.url,'https://www.dvidshub.net/video/442304/rear-admiral-grace-hopper-honored-anc');
+  assert.equal(recipe[0].item.card.format,'recipe');
+  const reading=knowledgeReading(anniversary[0].item.card,code);
+  assert.equal(reading.language,code);
+  assert.match(reading.copy.explanation,/Harvard Mark I/u);
+  assert.match(reading.copy.connection,/Cray XE6/u);
+  assert.equal(knowledgeReading(recipe[0].item.card,code).language,code);
+ }
+});

@@ -98,6 +98,7 @@ const liveEdition=new LiveEdition();
 const newsReading=new NewsReadingState();
 let newsMasonry:NewsMasonry|null=null;
 let displayedNewsReadingId:number|null=null;
+let languageAnchor:{readingId:number;key:string;top:number}|null=null;
 let focusAfterNewsroomPresentation:(()=>void)|null=null;
 const newsContinuation=new NewsContinuation(fetch,Date.now,()=>queueMicrotask(renderDiscovery));
 const newsroomEdition=new NewsroomEditionReadings(fetchNewsroomReadings,()=>queueMicrotask(renderDiscovery));
@@ -726,6 +727,13 @@ function renderDiscovery():void {
   const today=live.selection,reading=newsReading.present(today,local.cards,contextKey,language,now,applyPublicUpdate);
   void newsContinuation.start({language,sourceScope:newsSourceScope,selection:newsSelection,cityId:contextualCity?.id??null,cityConfirmed:contextualCity!==null&&(contextualLocation==='selected'||contextualLocation==='saved'),countryCode:context.countryCode,filter:newsFilter,period:newsPeriod,geographicHome:true,...(contextualNeighborhood?{neighborhood:contextualNeighborhood}:{}),...(contextualCity?{city:contextualCity}:{})},restartNewsEdition);restartNewsEdition=false;applyPublicUpdate=false;
   const server=newsContinuation.view(),visible=continuationItems(server.items,now,{language,countryCode:context.countryCode,filter:newsFilter});
+  // A language switch may briefly unmount the grid while its source-bound readings load.
+  // Keep the visible story's offset until its validated counterpart is rendered.
+  if(languageAnchor&&languageAnchor.readingId!==server.readingId)languageAnchor=null;
+  if(displayedNewsReadingId===server.readingId&&target.dataset.newsLanguage!==language&&target.dataset.newsSelection==='browse'){
+    const anchor=anchors.find(({node})=>node.dataset.newsStreamKey&&!node.dataset.knowledgeId);
+    if(anchor)languageAnchor={readingId:server.readingId,key:anchor.node.dataset.newsStreamKey!,top:anchor.top};
+  }
   const checkedItems=new Set(server.items);
   for(const item of server.items){
     const current=newsContinuation.currentSourcesFor(item.key);
@@ -746,7 +754,7 @@ function renderDiscovery():void {
   }
   const sourcePresentation=deferAutomatic?presentEditorialSourceOnRequest:presentEditorialSource;
   const displayedBriefs=new Map<string,string>();
-  if(displayedNewsReadingId===server.readingId){
+  if(displayedNewsReadingId===server.readingId&&target.dataset.newsLanguage===language){
     for(const card of target.querySelectorAll<HTMLElement>(':scope > article[data-news-stream-key][data-event-brief-revision]')){
       displayedBriefs.set(card.dataset.newsStreamKey!,card.dataset.eventBriefRevision!);
     }
@@ -755,7 +763,7 @@ function renderDiscovery():void {
   const stream={total:server.page?.total??0,counts:server.page?.counts??Object.fromEntries(['other',...NEWS_CATEGORIES.map(category=>category.id)].map(id=>[id,0]))};
   const newsUpdates=live.changes.total+reading.pending;
   const topCount=server.page?.filteredTotal??0,remainingCount=Math.max(0,topCount-server.activeReceivedCount),readingTotal=server.retainedCount>0?visible.length:topCount,localNewsCount=server.items.filter(item=>item.kind==='local').length;
-  target.dataset.newsLanguage=language;target.dataset.sourceScope=newsSourceScope;target.dataset.newsSelection=newsSelection;
+  target.dataset.newsLanguage=language;target.dataset.sourceScope=newsSourceScope;target.dataset.newsSelection=server.page?(server.page.selection??'browse'):newsSelection;
   button.textContent=newsUpdates?tr('homeShowUpdates')+' · '+new Intl.NumberFormat(language).format(newsUpdates):tr('refresh');
   button.setAttribute('aria-label',button.textContent);button.title=button.textContent;
   if(newsUpdates)button.dataset.updateCount=new Intl.NumberFormat(language).format(Math.min(newsUpdates,99))+(newsUpdates>99?'+':'');
@@ -861,7 +869,7 @@ function renderDiscovery():void {
   const inlineCatalog=!categoryBrowsing?[]:(inlinePage?.period==='today'
     ?(knowledgeDay===null?[]:readingCatalog.filter(card=>card.publishAt!==undefined&&newsPublishedInDay(card.publishAt,knowledgeDay)))
     :readingCatalog).filter(card=>!independentIds.has(card.id)&&(inlinePage?.filter==='all'||card.category===inlinePage?.filter));
-  const inlineContext=inlinePage?JSON.stringify([server.readingId,language,inlinePage.language,inlinePage.sourceScope??'edition',inlinePage.selection??'browse',inlinePage.cityId,inlinePage.countryCode,inlinePage.filter,inlinePage.period,inlinePage.day?.date??null,inlinePage.day?.timeZone??null]):'';
+  const inlineContext=inlinePage?JSON.stringify([server.readingId,inlinePage.sourceScope==='all'&&!categoryBrowsing?'all':language,inlinePage.sourceScope??'edition',inlinePage.cityId,inlinePage.countryCode,inlinePage.filter,inlinePage.period,inlinePage.day?.date??null,inlinePage.day?.timeZone??null]):'';
   if(!categoryBrowsing){
     inlineKnowledgeContext=inlineContext;
     inlineKnowledgeSelection=inlinePage?orderGeneralKnowledge(selectInlineKnowledge(readingCatalog,knowledgeLocation,now,'general-home')):[];
@@ -875,7 +883,8 @@ function renderDiscovery():void {
   let newsIndex=0,visibleTailCategory:string|null=null;
   const readingEntries=categoryBrowsing
     ?inlineReadingOrder.present(inlineContext,visible,server.rounds,inlineKnowledgeSelection,server.newsExhausted,independentIds)
-    :generalReadingOrder.present(inlineContext,visible,inlineKnowledgeSelection,inlineKnowledgeSeen);
+    :inlinePage?generalReadingOrder.present(inlineContext,visible,inlineKnowledgeSelection,inlineKnowledgeSeen)
+    :visible.map(item=>({kind:'news' as const,item}));
   for(const entry of readingEntries){
     if(entry.kind==='knowledge'){
       if(categoryBrowsing&&!isInlineKnowledgeCurrent(entry.item,knowledgeLocation,now))continue;
@@ -954,8 +963,8 @@ function renderDiscovery():void {
     }else if(server.error==='expired'){
       streamEnd.append(make('p','privacy-note',tr('homeExpiredContinuation')));
       const update=make('button','secondary',tr('homeContinueUnseen'));update.type='button';update.id='home-more-button';update.dataset.publicMore='true';streamEnd.append(update);
-    }else if(server.loading||server.error||server.canContinue){
-      const label=server.loading?tr('homeFindingUnseen'):server.error?tr('homeRetryLoading'):server.manualContinuation||server.retainedCount>0||server.queuedCount>0?tr('homeFindUnseen'):tr('showMore',{count:Math.min(NEWS_PAGE_SIZE,remainingCount),remaining:remainingCount});
+    }else if(server.loading||server.error||server.canContinue||server.canExpand){
+      const label=server.loading?tr('homeFindingUnseen'):server.error?tr('homeRetryLoading'):server.canExpand?completeNewsEditionLabel(language):server.manualContinuation||server.retainedCount>0||server.queuedCount>0?tr('homeFindUnseen'):tr('showMore',{count:Math.min(NEWS_PAGE_SIZE,remainingCount),remaining:remainingCount});
       if(server.manualContinuation||server.queuedCount>0)streamEnd.append(make('p','privacy-note',tr('homeManualContinuation')));
       if(server.error)streamEnd.append(make('p','privacy-note',tr('homeContinuationError')));
       const next=make('button','secondary',label);next.type='button';next.disabled=server.loading;next.id='home-more-button';
@@ -1035,7 +1044,7 @@ function renderDiscovery():void {
   reconcileDiscovery(target,host);reconcileDiscovery(support,supportHost);reconcileDiscovery(extras,extrasHost);pruneInsights();editorialTranslations.afterRender();
   if(newsMasonry===null)newsMasonry=new NewsMasonry(target);newsMasonry.update();
   const sentinel=controls.querySelector<HTMLElement>('#home-more-button');
-  if(sentinel&&!server.loading&&(server.error===null||server.error==='expired')&&!server.manualContinuation&&!server.limitReached&&server.canContinue&&server.page?.nextCursor)stopNewsObserver=observeNewsStream(sentinel,()=>{void showNewsPage(false);});
+  if(sentinel&&!server.loading&&(server.error===null||server.error==='expired')&&!server.manualContinuation&&!server.limitReached&&(server.canExpand||server.canContinue&&(server.page?.nextCursor||server.queuedCount>0)))stopNewsObserver=observeNewsStream(sentinel,()=>{void showNewsPage(false);});
   // Edition generation and per-source verification are different facts. Never use a separate snapshot as a news-edition timestamp.
   const detailParts:string[]=[];
   if(server.page)detailParts.push(tr('homeEditionGenerated',{time:formatted(server.page.generatedAt)})+'.');
@@ -1105,6 +1114,14 @@ function renderDiscovery():void {
     const current=anchor.node.isConnected?anchor.node:key?target.querySelector<HTMLElement>('[data-news-stream-key="'+CSS.escape(key)+'"]'):null;
     if(current){const offset=current.getBoundingClientRect().top-anchor.top;if(Math.abs(offset)>1)window.scrollBy(0,offset);break;}
   }
+  if(languageAnchor){
+    const current=target.querySelector<HTMLElement>('[data-news-stream-key="'+CSS.escape(languageAnchor.key)+'"]');
+    if(current){
+      const offset=current.getBoundingClientRect().top-languageAnchor.top;
+      if(Math.abs(offset)>1)window.scrollBy(0,offset);
+      languageAnchor=null;
+    }else if(server.limitReached||server.newsExhausted&&server.page?.selection!=='nf')languageAnchor=null;
+  }
   stopKnowledgeObserver=observeKnowledgeExposure(section,id=>{
     if(inlineKnowledgeSeen.size>=KNOWLEDGE_EXPOSURE_LIMIT||inlineKnowledgeSeen.has(id)||!KNOWLEDGE_CARDS.some(card=>card.id===id))return;
     inlineKnowledgeSeen.add(id);writeKnowledgeSeen(inlineKnowledgeSeen);
@@ -1122,10 +1139,11 @@ function refreshNewsEdition():void {
 }
 async function showNewsPage(focus:boolean):Promise<void> {
   const state=newsContinuation.view();
-  if(document.visibilityState!=='visible'||document.body.dataset.entryView!=='start'||document.body.dataset.worldExplore||state.loading||state.limitReached||!focus&&(state.manualContinuation||state.page?.nextCursor===null)||!state.canContinue)return;
+  if(document.visibilityState!=='visible'||document.body.dataset.entryView!=='start'||document.body.dataset.worldExplore||state.loading||state.limitReached||(!state.canExpand&&(!state.canContinue||!focus&&(state.manualContinuation||state.page?.nextCursor===null&&!state.queuedCount))))return;
   const target=required<HTMLElement>('#discovery-cards'),before=new Set([...target.querySelectorAll<HTMLElement>('[data-news-stream-key]')].map(node=>node.dataset.newsStreamKey));
   const language=getLocale(),sourceScope=newsSourceScope,filter=newsFilter,period=newsPeriod,cityId=contextualCity?.id??null,countryCode=contextualCity?.countryCode??contextualCountry,revision=newsInteractionRevision,previousCount=state.items.length;
-  await newsContinuation.next(true);
+  if(state.canExpand)await newsContinuation.expandDailyReading();
+  else await newsContinuation.next(true);
   if(revision!==newsInteractionRevision||sourceScope!==newsSourceScope||period!==newsPeriod||language!==getLocale()||filter!==newsFilter||cityId!==(contextualCity?.id??null)||countryCode!==(contextualCity?.countryCode??contextualCountry)||document.body.dataset.entryView!=='start'||document.body.dataset.worldExplore)return;
   renderDiscovery();
   if(focus&&newsContinuation.view().items.length>previousCount){

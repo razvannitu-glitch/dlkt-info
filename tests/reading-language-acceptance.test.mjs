@@ -49,7 +49,7 @@ test('editorial review cannot certify a foreign or ambiguous field in either the
     ['ro',english.title,native.summary,'unverified-language','reviewed'],
     ['ro','Tokyo',native.summary,'unverified-language','reviewed'],
     ['ro',native.title,native.title,'reviewed','repeated-title'],
-    ['zh-Hant','台北市政府公布新的交通方案','市政府公布交通通告，居民可在星期一參加會議。','unverified-language','unverified-language'],
+    ['zh-Hant','台北市政府公布新的交通方案','市政府公布交通通告，居民可在星期一參加會議。','unverified-language','reviewed'],
   ]) {
     const brief = {title,summary,revision:'review-one',credit:'DLKT'};
     const original = {...foreign,brief};

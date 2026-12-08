@@ -41,8 +41,8 @@ function reading(cards,Controller=NewsContinuation,locals=[]){
  return {model,requests,stored,publish(next){revision++;const value=epoch(next,[],{id:String(revision),revision});store.epochs.set(value.epoch,value);store.latest=value.epoch;},
   failNext(){fail=true;}};
 }
-async function exhaust(model){
- for(let count=0;model.view().canContinue&&count<8;count++)await model.next(true);
+async function exhaust(model,maxPages=8){
+ for(let count=0;model.view().canContinue&&count<maxPages;count++)await model.next(true);
  assert.equal(model.view().error,null);assert.equal(model.view().newsExhausted,true);
  assert.equal(model.view().queuedCount,0);assert.equal(model.view().canContinue,false);
 }
@@ -66,6 +66,48 @@ test('default All requests the finite calendar edition while the complete calend
  await homeStart(state.model,{complete:false,filter:Object.keys(CATEGORIES)[0],period:'today'});
  assert.equal(state.requests.at(-1).query.selection??'browse','browse');assert.equal(state.requests.at(-1).query.filter,Object.keys(CATEGORIES)[0]);
 });
+test('scrolling beyond the daily opening traverses the same day once and preserves its prefix and source receipts',async()=>{
+ const cards=Array.from({length:1009},(_,i)=>article(25000+i,{category:Object.keys(CATEGORIES)[i%17]}));
+ const state=reading(cards),home={complete:false,period:'today'};
+ await homeStart(state.model,home);
+ const first=state.model.view(),prefix=[...first.items],receipt=state.model.editionFor(prefix[0].key);
+ assert.ok(prefix.length>0&&prefix.length<20);
+ assert.equal(state.requests.length,1);assert.equal(first.canExpand,true);
+ const started=state.model.expandDailyReading();
+ await Promise.all([started,state.model.expandDailyReading(),homeStart(state.model,home)]);
+ assert.equal(state.requests.length,2,'a single gesture starts just one browse request');
+ assert.equal(state.model.view().canExpand,false);
+ await homeStart(state.model,home);
+ await exhaust(state.model,Math.ceil(cards.length/20));
+ const result=state.model.view();
+ assert.equal(state.requests.length,1+Math.ceil(cards.length/20));assert.equal(result.readingId,first.readingId);
+ assert.deepEqual(result.items.slice(0,prefix.length),prefix);
+ assert.strictEqual(state.model.editionFor(prefix[0].key),receipt);
+ assert.equal(result.items.length,cards.length);
+ assert.deepEqual(new Set(result.items.map(item=>item.card.sourceUrl)),new Set(cards.map(card=>card.sourceUrl)));
+ assert.ok(state.requests.slice(1).every(({query})=>(query.selection??'browse')==='browse'&&query.period==='today'&&query.sourceScope==='all'&&query.countryCode==='RO'&&query.language==='ro'));
+ await state.model.expandDailyReading();assert.equal(state.requests.length,1+Math.ceil(cards.length/20));
+ await homeStart(state.model,{...home,filter:'13000000'});
+ assert.equal(state.model.view().canExpand,false);
+ await homeStart(state.model,home);
+ assert.equal(state.model.view().canExpand,true);
+ assert.deepEqual(state.model.view().items,prefix);
+});
+
+test('a failed handoff keeps the daily reading and retries only the full collection',async()=>{
+ const cards=Array.from({length:25},(_,i)=>article(26000+i)),state=reading(cards),home={complete:false,period:'today'};
+ await homeStart(state.model,home);
+ const first=state.model.view();state.failNext();
+ await state.model.expandDailyReading();
+ assert.equal(state.model.view().error,'unavailable');assert.deepEqual(state.model.view().items,first.items);
+ assert.equal(state.model.view().canExpand,false);assert.equal(state.model.view().canContinue,true);
+ await homeStart(state.model,home);assert.equal(state.requests.length,2);
+ await state.model.next(true);await exhaust(state.model);
+ assert.deepEqual(state.model.view().items.slice(0,first.items.length),first.items);
+ assert.equal(state.model.view().items.length,25);
+ assert.equal(state.requests.filter(({query})=>query.selection==='nf').length,1);
+});
+
 test('the explicit complete edition reads all-category international originals through four actual service pages',async()=>{
  for(const Controller of [NewsContinuation,PublicContinuation]){
   const categories=Object.keys(CATEGORIES),languages=['en','ro','de','ar'];
@@ -247,4 +289,89 @@ test('a named category keeps national and international stories in geographic or
   assert.equal(reordered.view().error,'invalid');
   assert.deepEqual(reordered.view().items,prefix);
  }
+});
+
+test('language changes replay exactly the expanded daily reading with new locale-bound cursors and receipts',async()=>{
+ const cards=Array.from({length:85},(_,index)=>article(41000+index,{category:Object.keys(CATEGORIES)[index%17]}));
+ const state=reading(cards);
+ const home={cityId:null,countryCode:'RO',language:'ro',sourceScope:'all',selection:'nf',filter:'all',geographicHome:true,period:'today'};
+ await state.model.start(home);
+ const intro=state.model.view().items.map(item=>item.key);
+ await state.model.expandDailyReading();await state.model.next();
+ const expanded=state.model.view(),keys=expanded.items.map(item=>item.key);
+ assert.ok(keys.length>=40&&keys.length<cards.length);
+ const oldCursors=new Set(state.requests.map(({query})=>query.cursor).filter(Boolean));
+ for(const language of ['fr','ro']){
+  const before=state.requests.length;
+  await state.model.start({...home,language});
+  const restored=state.model.view(),requests=state.requests.slice(before);
+  assert.equal(restored.error,null);assert.equal(restored.readingId,expanded.readingId);
+  assert.deepEqual(restored.items.map(item=>item.key),keys);
+  assert.deepEqual(requests.map(({query})=>[query.language,query.selection??'browse']),[[language,'nf'],[language,'browse'],[language,'browse']]);
+  assert.equal(requests[0].query.cursor,null);assert.equal(requests[1].query.cursor,null);
+  if(language==='fr')assert.ok(!oldCursors.has(requests[2].query.cursor));
+  for(const key of keys){
+   const receipt=state.model.editionFor(key),sources=state.model.currentSourcesFor(key);
+   assert.equal(receipt.language,language);
+   assert.equal(receipt.selection??'browse',intro.includes(key)?'nf':'browse');
+   assert.equal(sources.edition.language,language);assert.equal(sources.edition.epoch,expanded.page.epoch);
+  }
+ }
+ state.failNext();
+ await state.model.start({...home,language:'ja'});
+ assert.equal(state.model.view().error,'unavailable');
+ await state.model.next(true);
+ assert.deepEqual(state.model.view().items.map(item=>item.key),keys);
+ assert.ok(keys.every(key=>state.model.editionFor(key).language==='ja'));
+ // The newer corpus gets its own finite edition even when the location and date match.
+ state.publish([article(49000)]);
+ const before=state.requests.length;
+ await state.model.start({...home,language:'fr'});
+ assert.equal(state.requests.length,before+1);
+ assert.equal(state.model.view().page.selection,'nf');assert.equal(state.model.view().items.length,1);
+ assert.notEqual(state.model.view().readingId,expanded.readingId);
+ await state.model.start({...home,countryCode:'JP',language:'ja'});
+ assert.equal(state.model.view().page.countryCode,'JP');assert.equal(state.model.view().page.selection,'nf');
+});
+
+test('a late language response cannot overwrite a second switch during expanded replay',async()=>{
+ const cards=Array.from({length:62},(_,index)=>article(43000+index,{category:Object.keys(CATEGORIES)[index%17]}));
+ const service=new NewsPageService(new CorpusMemoryStore([epoch(cards)]),KEY,()=>NOW+1000);
+ let tellStarted,release;const started=new Promise(resolve=>{tellStarted=resolve;}),waiting=new Promise(resolve=>{release=resolve;});
+ const model=new NewsContinuation(async url=>{
+  const query=parseNewsPageRequest(url);
+  if(query.language==='fr'&&query.selection!=='nf'){tellStarted();await waiting;}
+  return Response.json(await service.read(query));
+ },()=>NOW+1000);
+ const context={cityId:null,countryCode:'RO',language:'ro',sourceScope:'all',selection:'nf',filter:'all',geographicHome:true,period:'today'};
+ await model.start(context);await model.expandDailyReading();await model.next();
+ const original=model.view(),keys=original.items.map(item=>item.key);
+ const french=model.start({...context,language:'fr'});await started;
+ await model.start({...context,language:'ja'});release();await french;
+ const result=model.view();
+ assert.equal(result.error,null);assert.equal(result.readingId,original.readingId);
+ assert.deepEqual(result.items.map(item=>item.key),keys);
+ assert.ok(keys.every(key=>model.editionFor(key).language==='ja'));
+});
+
+test('a shorter same-revision collection cannot silently complete a language replay, and a corrected retry restores it',async()=>{
+ const cards=Array.from({length:80},(_,i)=>article(13000+i));
+ const service=items=>new NewsPageService(new CorpusMemoryStore([epoch(items)]),KEY,()=>NOW+1000);
+ const full=service(cards);let translated=full;
+ const model=new NewsContinuation(async url=>{
+  const query=parseNewsPageRequest(url);
+  return Response.json(await (query.language==='ro'?full:translated).read(query));
+ },()=>NOW+1000);
+ const context={cityId:null,countryCode:'RO',language:'ro',sourceScope:'all',selection:'nf',filter:'all',geographicHome:true,period:'today'};
+ await model.start(context);await model.expandDailyReading();await model.next();
+ const old=model.view(),keys=old.items.map(item=>item.key);
+ const prefix=new Set(old.items.slice(0,20).map(item=>item.card.id));
+ translated=service(cards.filter(item=>prefix.has(item.id)));
+ await model.start({...context,language:'fr'});
+ const failed=model.view();assert.equal(failed.error,'invalid');assert.equal(failed.newsExhausted,false);
+ assert.equal(failed.manualContinuation,true);assert.equal(failed.canContinue,true);
+ assert.equal(failed.page.selection,'nf');assert.equal(failed.page.language,'fr');assert.notEqual(failed.readingId,old.readingId);
+ translated=full;await model.next(true);
+ const restored=model.view();assert.equal(restored.error,null);assert.deepEqual(restored.items.map(item=>item.key),keys);
+ assert.ok(keys.every(key=>model.editionFor(key).language==='fr'));
 });
