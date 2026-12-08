@@ -108,3 +108,18 @@ export function selectFiniteNewsEdition(items, ordering, previous = []) {
     }
     return Object.freeze(selected);
 }
+/** Count shared dimensions once, even if an event cites several of the same publications. */
+export function newsIdentityOverlap(keys, previous) {
+    let category = false, topic = false, publisher = false;
+    for (const key of keys) {
+        if (!previous.has(key))
+            continue;
+        if (key.startsWith('category:'))
+            category = true;
+        else if (key.startsWith('topic:'))
+            topic = true;
+        else if (key.startsWith('publisher:'))
+            publisher = true;
+    }
+    return Number(category) + Number(topic) + Number(publisher);
+}

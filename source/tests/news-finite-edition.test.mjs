@@ -5,6 +5,7 @@ import {selectFiniteNewsEdition} from '../.build/src/iceo/news-edition-order.js'
 import {NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page.js';
 import {newsSelectionIdentity,validNewsPage} from '../.build/src/iceo/news-page-contracts.js';
 import {createNewsStorySourcesState,appendNewsStorySources} from '../.build/src/iceo/news-story-browser.js';
+import {handleNewsPage} from '../.build/api/news-page.js';
 import {NewsContinuation} from '../.build/src/iceo/news-continuation.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {NEWS_SOURCES} from '../.build/src/iceo/news-sources.js';
@@ -325,4 +326,112 @@ test('an NF response truncated below its declared finite count is rejected befor
  const model=new NewsContinuation(async()=>new Response(JSON.stringify(truncated),{headers:{'content-type':'application/json'}}),()=>NOW+1000);
  await model.start({language:'ro',sourceScope:'all',cityId:null,filter:'all',selection:'nf'});
  assert.equal(model.view().error,'invalid');assert.deepEqual(model.view().items,[]);
+});
+
+test('the first new event after the daily opening changes category, topic and publisher when the collection allows it',async()=>{
+ const cards=Array.from({length:51},(_,index)=>index%2
+  ?publication(27000+index,'DW','https://www.dw.com/en/controlled-science-'+index+'/a-'+(12527000+index),CATEGORIES['13000000']+' '+index,'science')
+  :publication(27000+index,'The Guardian','https://www.theguardian.com/culture/2026/nov/22/controlled-culture-'+index,CATEGORIES['01000000']+' '+index,'culture'));
+ const {reader}=service(cards),model=new NewsContinuation(async url=>Response.json(await reader.read(parseNewsPageRequest(url))),()=>NOW+1000);
+ const context={cityId:null,countryCode:null,language:'en',filter:'all',sourceScope:'all',selection:'nf',geographicHome:true,period:'today'};
+ await model.start(context);
+ const opening=model.view().items;assert.equal(opening.length,2);
+ const previous=newsSelectionIdentity(opening.at(-1));assert.ok(previous);
+ await model.expandDailyReading();
+ const expanded=model.view();assert.equal(expanded.error,null);assert.equal(expanded.page.afterDaily,true);
+ assert.deepEqual(expanded.items.slice(0,opening.length),opening);
+ const next=newsSelectionIdentity(expanded.items[opening.length]);assert.ok(next);
+ for(const field of ['category','topic','publisher'])assert.notEqual(next[field],previous[field],field);
+ for(let remaining=3;remaining>0&&model.view().canContinue;remaining--){await model.next();assert.equal(model.view().error,null);}
+ assert.equal(model.view().newsExhausted,true);assert.equal(model.view().items.length,cards.length);
+ assert.equal(new Set(model.view().items.map(item=>item.card.sourceUrl)).size,cards.length);
+});
+
+
+test('a single daily swipe pins a still-live opening across writer rollover and aligns a genuinely expired opening within the fresh geographic round',async()=>{
+ const context={cityId:null,countryCode:null,language:'en',filter:'all',sourceScope:'all',selection:'nf',geographicHome:true,period:'today'};
+ const report=(kind,id)=>kind==='science'
+  ?publication(id,'DW','https://www.dw.com/en/controlled-science-'+id+'/a-'+(12527000+id),CATEGORIES['13000000']+' '+id,'science')
+  :publication(id,'The Guardian','https://www.theguardian.com/culture/2026/nov/22/controlled-culture-'+id,CATEGORIES['01000000']+' '+id,'culture');
+ const freshCards=Array.from({length:24},(_,i)=>report(i%2?'culture':'science',27500+i));
+ const freshEpoch=epoch(freshCards,[],{id:'2',revision:2});
+ const freshService=new NewsPageService(new CorpusMemoryStore([freshEpoch]),KEY,()=>NOW+3000);
+ const ordinary=await freshService.read({...context,selection:'browse',cursor:null,afterDaily:true});
+ const tailTopic=ordinary.items[0].card.topic,otherTopic=tailTopic==='science'?'culture':'science';
+ for(const expired of [false,true]){
+  const oldCards=Array.from({length:3},(_,i)=>report(tailTopic,27600+i)),oldEpoch=epoch(oldCards);
+  const store=new CorpusMemoryStore([{...oldEpoch,expiresAt:new Date(NOW+2000).toISOString()}]);let now=NOW+1000;
+  const service=new NewsPageService(store,KEY,()=>now),requests=[];
+  const model=new NewsContinuation(async url=>{
+   const query=parseNewsPageRequest(url),captured={statusCode:0,headers:{},body:'',
+    setHeader(name,value){this.headers[name]=value;},end(body=''){this.body=body;}};
+   await handleNewsPage({method:'GET',url,headers:{}},captured,service,()=>now);
+   requests.push({query,status:captured.statusCode});
+   return new Response(captured.body,{status:captured.statusCode,headers:captured.headers});
+  },()=>now);
+  await model.start(context);
+  const opening=model.view();assert.equal(opening.error,null);assert.equal(opening.items.length,1);assert.equal(opening.page.nextCursor,null);
+  store.epochs.set(freshEpoch.epoch,freshEpoch);store.latest=freshEpoch.epoch;
+  if(expired){now=NOW+3000;assert.equal(model.view().error,'expired');}
+  assert.equal(model.view().canExpand,true);
+  await model.expandDailyReading();
+  const result=model.view();assert.equal(result.error,null);assert.equal(result.page.afterDaily,true);
+  assert.deepEqual(result.items.slice(0,opening.items.length),opening.items);
+  assert.equal(result.page.epoch,expired?'2':'1');assert.equal(requests[1].query.afterDaily,true);assert.ok(requests[1].query.cursor);
+  if(expired){
+   assert.deepEqual(requests.map(entry=>entry.status),[200,410,200]);assert.equal(requests[2].query.cursor,null);
+   assert.equal(result.items[1].card.topic,otherTopic,'the same-scope fresh opening has a fully disjoint alternative');
+   assert.equal(result.retainedCount,1);
+   await model.next();assert.equal(model.view().newsExhausted,true);
+   assert.deepEqual(new Set(model.view().items.map(item=>item.card.sourceUrl)),new Set([opening.items[0].card.sourceUrl,...freshCards.map(card=>card.sourceUrl)]));
+  }else{
+   assert.deepEqual(requests.map(entry=>entry.status),[200,200]);assert.equal(result.items.length,oldCards.length);
+   assert.equal(result.page.startedAt,opening.page.startedAt);
+  }
+ }
+});
+
+test('a renewed complete inventory uses the actual previous news at every geographic round boundary',async()=>{
+ const publishers=[['DW','https://www.dw.com/en/'],['BBC','https://www.bbc.com/news/articles/'],['The Guardian','https://www.theguardian.com/world/2026/dec/09/'],
+  ['Associated Press','https://apnews.com/article/'],['Al Jazeera','https://www.aljazeera.com/news/2026/12/9/'],['France 24','https://www.france24.com/en/']];
+ const topics=['science','work-education','business','environment','health','sport'];
+ const headlines=['Quantum computing laboratory confirms detector sensitivity','Students receive scholarships for the new school year',
+  'Inflation report records price changes across the market','Wildlife conservation project begins in a protected forest',
+  'Vaccines reach hospitals under a new public health programme','Football team wins championship after dramatic final'];
+ const names=['Alder','Birch','Cedar','Dogwood','Elm','Fir','Ginkgo','Hazel','Iris','Juniper','Kalmia','Larch','Magnolia','Neroli','Oak','Pine','Quince'];
+ const profiles=[[4,2,1],[5,5,3],[4,5,5],[1,4,5],[5,5,2],[2,2,0],[1,4,5],[4,5,5],[3,0,1],[1,1,1],[4,3,2],[5,5,5],[0,2,3],[0,4,3],[3,0,2],[4,1,2],[0,0,1]];
+ const cards=profiles.map(([category,topic,pub],i)=>{
+  const [publisher,url]=publishers[pub],id=91000+i;
+  const card=publication(id,publisher,url+'controlled-city-desk-'+id,names[i]+' report '+headlines[category],topics[topic]);
+  card.date=new Date(NOW-(i===15?8000:i===16?9000:100000+i*1000)).toISOString();
+  card.contentHash=hash(cardContent(card));return card;
+ });
+ const context={cityId:null,countryCode:'RO',language:'ro',sourceScope:'all',filter:'all',selection:'nf',geographicHome:true,period:'today'};
+ const dimensions=['category','topic','publisher'];
+ for(const size of [16,17]){
+  const old=epoch(cards.slice(0,15));let now=NOW+1000;
+  const store=new CorpusMemoryStore([{...old,expiresAt:new Date(NOW+2000).toISOString()}]),service=new NewsPageService(store,KEY,()=>now);
+  const model=new NewsContinuation(async url=>{
+   let token;try{
+    const page=await service.read(parseNewsPageRequest(url),false,value=>{token=value;});
+    return Response.json(page,{headers:token?{'X-DLKT-After-Daily-Cursor':token}:{}});
+   }catch(error){assert.equal(error.code,'NEWS_EDITION_EXPIRED');return Response.json({error:error.code},{status:410});}
+  },()=>now);
+  await model.start(context);const opening=model.view().items;
+  const fresh=epoch(cards.slice(0,size),[],{id:'2',revision:2});store.epochs.set('2',fresh);store.latest='2';now=NOW+3000;
+  await model.expandDailyReading();
+  const view=model.view(),identities=view.items.map(item=>newsSelectionIdentity(item));
+  assert.equal(view.error,null);assert.equal(view.newsExhausted,true);assert.equal(view.items.length,size);
+  assert.deepEqual(view.items.slice(0,opening.length),opening);
+  assert.equal(new Set(view.items.map(item=>item.card.sourceUrl)).size,size);
+  const cost=(a,b)=>dimensions.filter(key=>a[key]===b[key]).length;
+  for(let position=opening.length;position<identities.length;position++){
+   const round=view.rounds.find(row=>row.start<=position&&position<row.end);assert.ok(round);
+   const reserved=identities.slice(round.start,position),candidates=identities.slice(position)
+    .filter(candidate=>reserved.every(prior=>cost(prior,candidate)===0));
+   assert.ok(candidates.length);
+   const actual=cost(identities[position-1],identities[position]);
+   assert.equal(actual,Math.min(...candidates.map(candidate=>cost(identities[position-1],candidate))),'renewed position '+position);
+  }
+ }
 });

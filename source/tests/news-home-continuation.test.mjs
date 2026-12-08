@@ -72,7 +72,7 @@ test('scrolling beyond the daily opening traverses the same day once and preserv
  await homeStart(state.model,home);
  const first=state.model.view(),prefix=[...first.items],receipt=state.model.editionFor(prefix[0].key);
  assert.ok(prefix.length>0&&prefix.length<20);
- assert.equal(state.requests.length,1);assert.equal(first.canExpand,true);
+ assert.equal(state.requests.length,1);assert.equal(first.canExpand,true);assert.equal(state.requests[0].query.afterDaily,undefined);
  const started=state.model.expandDailyReading();
  await Promise.all([started,state.model.expandDailyReading(),homeStart(state.model,home)]);
  assert.equal(state.requests.length,2,'a single gesture starts just one browse request');
@@ -85,13 +85,62 @@ test('scrolling beyond the daily opening traverses the same day once and preserv
  assert.strictEqual(state.model.editionFor(prefix[0].key),receipt);
  assert.equal(result.items.length,cards.length);
  assert.deepEqual(new Set(result.items.map(item=>item.card.sourceUrl)),new Set(cards.map(card=>card.sourceUrl)));
- assert.ok(state.requests.slice(1).every(({query})=>(query.selection??'browse')==='browse'&&query.period==='today'&&query.sourceScope==='all'&&query.countryCode==='RO'&&query.language==='ro'));
+ assert.ok(state.requests.slice(1).every(({query})=>query.afterDaily===true&&(query.selection??'browse')==='browse'&&query.period==='today'&&query.sourceScope==='all'&&query.countryCode==='RO'&&query.language==='ro'));
  await state.model.expandDailyReading();assert.equal(state.requests.length,1+Math.ceil(cards.length/20));
  await homeStart(state.model,{...home,filter:'13000000'});
  assert.equal(state.model.view().canExpand,false);
  await homeStart(state.model,home);
  assert.equal(state.model.view().canExpand,true);
  assert.deepEqual(state.model.view().items,prefix);
+});
+
+test('the expanded reader verifies the marked daily prefix in both source scopes and retries a corrected response',async()=>{
+ const cards=Array.from({length:43},(_,i)=>article(26500+i));
+ const service=new NewsPageService(new CorpusMemoryStore([epoch(cards)]),KEY,()=>NOW+1000);
+ for(const Controller of [NewsContinuation,PublicContinuation])for(const sourceScope of ['all','edition']){
+  const requests=[];let corruption='unmarked';
+  const model=new Controller(async url=>{
+   const query=parseNewsPageRequest(url);requests.push(query);
+   const page=await service.read(query);
+   if(query.selection==='nf'||corruption===null)return Response.json(page);
+   assert.equal(query.afterDaily,true);
+   if(corruption==='unmarked'){const {afterDaily,...ordinary}=page;return Response.json(ordinary);}
+   const items=[...page.items];[items[0],items[1]]=[items[1],items[0]];
+   return Response.json({...page,items});
+  },()=>NOW+1000);
+  const context={cityId:null,countryCode:null,language:'en',filter:'all',sourceScope,selection:'nf',geographicHome:true,period:'today'};
+  await model.start(context);
+  const opening=model.view();assert.ok(opening.items.length>0);
+  await model.expandDailyReading();assert.equal(model.view().error,'invalid');assert.deepEqual(model.view().items,opening.items);
+  corruption='swapped';await model.next(true);assert.equal(model.view().error,'invalid');assert.deepEqual(model.view().items,opening.items);
+  corruption=null;await model.next(true);await exhaust(model);
+  assert.equal(model.view().page.afterDaily,true);assert.equal(model.view().items.length,cards.length);
+  assert.deepEqual(model.view().items.slice(0,opening.items.length),opening.items);
+  assert.ok(requests.slice(1).every(query=>query.afterDaily===true&&query.sourceScope===sourceScope));
+  await model.start({...context,selection:'browse'});
+  assert.equal(requests.at(-1).afterDaily,undefined);assert.equal(model.view().page.afterDaily,undefined);
+ }
+});
+
+test('a legacy API explicitly rejecting the new query can continue only with an ordinary unmarked browse walk',async()=>{
+ const cards=Array.from({length:43},(_,i)=>article(26600+i));
+ const service=new NewsPageService(new CorpusMemoryStore([epoch(cards)]),KEY,()=>NOW+1000);
+ const requests=[];let error='UNRELATED_ERROR',forged=true;
+ const model=new NewsContinuation(async url=>{
+  const query=parseNewsPageRequest(url);requests.push(query);
+  if(query.afterDaily)return Response.json({error},{status:400});
+  const page=await service.read(query);
+  return Response.json(query.selection!=='nf'&&forged?{...page,afterDaily:true}:page);
+ },()=>NOW+1000);
+ const context={cityId:null,countryCode:null,language:'en',filter:'all',sourceScope:'all',selection:'nf',geographicHome:true,period:'today'};
+ await model.start(context);const opening=model.view().items;
+ await model.expandDailyReading();assert.equal(model.view().error,'invalid');assert.equal(requests.length,2);
+ error='NEWS_PAGE_QUERY_INVALID';await model.next(true);
+ assert.equal(model.view().error,'invalid');assert.deepEqual(model.view().items,opening);
+ forged=false;await model.next(true);await exhaust(model);
+ assert.equal(model.view().page.afterDaily,undefined);assert.equal(model.view().items.length,cards.length);
+ assert.deepEqual(model.view().items.slice(0,opening.length),opening);
+ assert.deepEqual(requests.map(query=>query.afterDaily===true),[false,true,true,false,false,false,false]);
 });
 
 test('a failed handoff keeps the daily reading and retries only the full collection',async()=>{
@@ -374,4 +423,31 @@ test('a shorter same-revision collection cannot silently complete a language rep
  translated=full;await model.next(true);
  const restored=model.view();assert.equal(restored.error,null);assert.deepEqual(restored.items.map(item=>item.key),keys);
  assert.ok(keys.every(key=>model.editionFor(key).language==='fr'));
+});
+
+test('a malformed or wrongly signed daily start receipt never authorizes silent replacement by a fresh edition',async()=>{
+ const cards=[article(27701),article(27702)],store=new CorpusMemoryStore([epoch(cards)]);
+ const service=new NewsPageService(store,KEY,()=>NOW+1000);
+ for(const fault of ['malformed','bad-signature','ignored']){
+  store.latest='1';const requests=[];
+  const model=new NewsContinuation(async url=>{
+   const query=parseNewsPageRequest(url);requests.push(query);
+   if(query.selection==='nf'){
+    let token;const page=await service.read(query,false,value=>{token=value;});
+    assert.ok(token);
+    const changed=token.slice(0,-1)+(token.at(-1)==='A'?'B':'A');
+    const header=fault==='malformed'?'invalid token':fault==='bad-signature'?changed:token;
+    return Response.json(page,{headers:{'X-DLKT-After-Daily-Cursor':header}});
+   }
+   try{return Response.json(await service.read(fault==='ignored'?{...query,cursor:null}:query));}
+   catch(error){assert.equal(error.code,'NEWS_CURSOR_INVALID');return Response.json({error:error.code},{status:400});}
+  },()=>NOW+1000);
+  await model.start({cityId:null,countryCode:null,language:'en',filter:'all',sourceScope:'all',selection:'nf',geographicHome:true,period:'today'});
+  if(fault==='malformed'){assert.equal(model.view().error,'invalid');assert.equal(model.view().page,null);continue;}
+  const opening=model.view().items;
+  const newer=epoch([...cards,article(27703)],[],{id:'2',revision:2});store.epochs.set('2',newer);store.latest='2';
+  await model.expandDailyReading();
+  assert.equal(model.view().error,'invalid');assert.deepEqual(model.view().items,opening);
+  assert.equal(model.view().page.epoch,'1');assert.equal(requests.length,2);
+ }
 });

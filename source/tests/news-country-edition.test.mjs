@@ -421,7 +421,7 @@ test('geographic Home opts in independently of location confirmation and binds o
  const store=new CorpusMemoryStore([epoch(cards)]),service=new NewsPageService(store,KEY,()=>NOW+1000);
  const geo=await service.read(home),old=await service.read(neutral),priorHome=await service.read(legacy);
  const meta=page=>JSON.parse(Buffer.from(page.nextCursor.split('.')[0],'base64url'));
- assert.equal(meta(geo).orderVersion,'dlkt-home-diversity-20261208-r30');
+ assert.equal(meta(geo).orderVersion,'dlkt-home-adjacency-20261208-r31');
  const one=await service.read(single);assert.equal(meta(one).orderVersion,'dlkt-geographic-home-single-20261208-r30');
  await assert.rejects(service.read({...home,cursor:one.nextCursor}),/NEWS_EDITION_EXPIRED/);
  assert.equal((await service.read({...single,cursor:one.nextCursor})).items.length,20);
@@ -432,6 +432,10 @@ test('geographic Home opts in independently of location confirmation and binds o
  await assert.rejects(service.read({...legacy,cursor:geo.nextCursor}),/NEWS_EDITION_EXPIRED/);
  await assert.rejects(service.read({...home,cursor:old.nextCursor}),/NEWS_EDITION_EXPIRED/);
  await assert.rejects(service.read({...neutral,cursor:geo.nextCursor}),/NEWS_EDITION_EXPIRED/);
+ const previousBody=Buffer.from(JSON.stringify({...meta(geo),orderVersion:'dlkt-home-diversity-20261208-r30'})).toString('base64url');
+ const signingKey=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
+ const previousSignature=createHmac('sha256',signingKey).update('dlkt-info/news-page/cursor/v1:'+previousBody).digest('base64url');
+ await assert.rejects(service.read({...home,cursor:previousBody+'.'+previousSignature}),/NEWS_EDITION_EXPIRED/);
  assert.equal(store.reads.length,initialReads);
  assert.equal((await service.read({...home,cursor:geo.nextCursor})).items.length,20);
  assert.equal((await service.read({...legacy,cursor:priorHome.nextCursor})).items.length,20);
@@ -610,7 +614,7 @@ test('v3 keeps a deep native report on the shared-event card and follows its sig
  const forged={...item,story:{...item.story,nativeReading:{...item.story.nativeReading,revision:'0'.repeat(64)}}};
  assert.equal(validNewsPage({...page,items:[forged]},NOW+1000),false);
  const ids=[item.card.id,...item.story.related.map(source=>source.card.id)];let cursor=item.story.nextSourcesCursor;
- assert.equal(JSON.parse(Buffer.from(cursor.split('.')[0],'base64url')).orderVersion,'dlkt-home-diversity-20261208-r30');
+ assert.equal(JSON.parse(Buffer.from(cursor.split('.')[0],'base64url')).orderVersion,'dlkt-home-adjacency-20261208-r31');
  while(cursor){
   const next=await reader.readSources(cursor);
   assert.equal(next.offset,ids.length);ids.push(...next.sources.map(source=>source.card.id));cursor=next.nextCursor;
