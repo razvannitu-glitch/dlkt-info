@@ -4,7 +4,7 @@ import { EMPTY_REMINDER_BOOK, parseReminderBook, previewReminder, removeReminder
 import { reminderEnglish, reminderRomanian } from './personal-reminders-copy.js';
 import { additionalReminderCopy } from './personal-reminders-languages.js';
 import { upcomingReminderGroups } from './personal-reminders-agenda.js';
-import { button, channelLabel, dateNode, editCase, editHours, editRule, element, labelNode, reminderKinds, times, updateDate } from './personal-reminders-form.js';
+import { button, channelLabel, dateNode, editCase, editHours, editRule, element, labelNode, nextDeviceOccurrence, reminderKinds, times, updateDate } from './personal-reminders-form.js';
 const VERSION = 'wallet-reminders-v1';
 const USABLE_REVISION = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const MAX_RESPONSE_BYTES = 65_536;
@@ -68,6 +68,7 @@ async function request(owner, signal, put) {
 export function createReminderPanel(host, requireOwner, onOwnerLost) {
     let owner = null, zone = 'UTC', pushAvailable = false, deviceActive = false, version = 0, active = null, current = null;
     let overviewVisible = false;
+    let setupCaseId = null;
     let push = null;
     const deviceHost = element('div');
     deviceHost.id = 'reminder-device';
@@ -94,6 +95,7 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
     }
     function cancel() {
         overviewVisible = false;
+        setupCaseId = null;
         version++;
         active?.abort();
         active = null;
@@ -125,6 +127,7 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
             if (key && Object.prototype.hasOwnProperty.call(reminderEnglish, key))
                 text.textContent = translate(key);
         }
+        host.querySelector('#reminder-case-form')?.dispatchEvent(new Event('dlkt-reminder-language'));
     }
     function header() {
         host.replaceChildren();
@@ -135,13 +138,11 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
         head.id = 'reminder-heading';
         host.setAttribute('aria-labelledby', head.id);
         host.append(head, status, body);
-        if (pushAvailable || (owner && hasPhoneBinding(owner)))
-            host.append(deviceHost);
     }
     function valid(ticket, id) {
         return owner === id && version === ticket && !document.hidden && document.hasFocus();
     }
-    async function synchronize(next) {
+    async function synchronize(next, caseId, needsSetup = false) {
         const id = owner, expected = current?.revision ?? null;
         if (!id || active || document.hidden || !document.hasFocus() || (next !== undefined && !current))
             return;
@@ -174,9 +175,18 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
             if (!valid(ticket, id))
                 return;
             controller.signal.throwIfAborted();
+            const savedCase = caseId ? result.value.cases.find(item => item.id === caseId) : undefined;
             current = result;
+            setupCaseId = needsSetup && savedCase && pushAvailable ? savedCase.id : null;
             render();
-            message(next ? 'saved' : null);
+            message(next ? (savedCase && !savedCase.phone ? 'savedProfileOnly' : 'saved') : null);
+            if (savedCase?.phone && deviceActive) {
+                const nextAlert = nextDeviceOccurrence(result.value, savedCase, zone);
+                if (nextAlert) {
+                    message(null);
+                    status.append(node('span', 'savedDeviceAlert'), ' · ', dateNode(nextAlert.at, zone));
+                }
+            }
             if (next) {
                 const heading = host.querySelector('h2');
                 if (heading) {
@@ -254,8 +264,57 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
         body.replaceChildren();
         const now = new Date();
         overviewVisible = true;
-        function editItem(kind, item) {
-            screen(editCase(book, kind, item, zone, translate, stage, report, candidate => void synchronize(candidate), deviceActive));
+        function editItem(kind, item, preferPhone = false) {
+            setupCaseId = null;
+            screen(editCase(book, kind, item, zone, translate, stage, report, (candidate, caseId, needsSetup) => void synchronize(candidate, caseId, needsSetup), deviceActive, pushAvailable, preferPhone));
+        }
+        function enableCase(item) {
+            if (!id || !valid(ticket, id) || snapshot !== current || !pushAvailable || item.resolved)
+                return;
+            if (!deviceActive) {
+                setupCaseId = item.id;
+                message(null);
+                render();
+                const heading = body.querySelector('#reminder-setup h3');
+                if (heading) {
+                    heading.tabIndex = -1;
+                    heading.focus();
+                }
+                return;
+            }
+            const rule = item.override ?? book.rules[item.kind];
+            const optedIn = { ...item, phone: true,
+                override: rule.mode === 'profile' ? { ...rule, mode: 'alert' } : item.override };
+            const candidate = upsertReminderCase(book, optedIn);
+            if (!nextDeviceOccurrence(candidate, optedIn, zone)) {
+                editItem(item.kind, item, true);
+                return;
+            }
+            void synchronize(candidate, item.id);
+        }
+        function enableButton(item, primary = false) {
+            const enable = action('resumeAlert', () => enableCase(item), primary);
+            enable.dataset.resumeReminder = item.id;
+            return enable;
+        }
+        const setup = setupCaseId ? book.cases.find(item => item.id === setupCaseId && !item.resolved) : undefined;
+        push?.setCaseSetup(!!setup);
+        if (setup) {
+            const section = element('section');
+            section.id = 'reminder-setup';
+            section.className = 'reminder-setup';
+            section.append(element('h3', setup.title), dateNode(setup.dueAt, zone));
+            section.append(deviceHost);
+            if (deviceActive) {
+                const enable = enableButton(setup, true);
+                enable.id = 'reminder-resume';
+                section.append(enable);
+            }
+            const back = action('trackHeading', () => { setupCaseId = null; message(null); render(); });
+            back.className = 'reminder-back';
+            section.append(back);
+            body.append(section);
+            return;
         }
         function resolveItem(item) {
             const key = item.resolved ? 'reopen' : 'resolve';
@@ -263,6 +322,7 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
         }
         const groups = upcomingReminderGroups(book, zone, now, true);
         const next = groups[0];
+        const needsDevice = (item) => pushAvailable && !item.phone && !item.resolved && Date.parse(item.dueAt) > now.getTime();
         if (next) {
             const agenda = element('section');
             agenda.id = 'reminder-agenda';
@@ -281,9 +341,20 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
                         action(item.kind === 'parking' ? 'parkingTime' : 'edit', () => editItem(item.kind, item));
                     line.append(control);
                 }
+                if (needsDevice(item))
+                    line.append(enableButton(item));
                 agenda.append(line);
             }
             body.append(agenda);
+        }
+        // A stored rule may yield no occurrences (for example, parking only during an appointment).
+        // Keep the next saved deadline recoverable even after switching from Safari to the Home Screen app.
+        const pending = book.cases.filter(needsDevice).sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
+        if (pending && !next?.cases.some(item => item.id === pending.id)) {
+            const entry = element('section');
+            entry.className = 'reminder-next reminder-pending';
+            entry.append(element('h3', pending.title), dateNode(pending.dueAt, zone), enableButton(pending));
+            body.append(entry);
         }
         const start = element('div');
         start.id = 'reminder-start';
@@ -322,7 +393,7 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
                 heading.focus();
             }
         }
-        function stage(candidate, description) {
+        function stage(candidate, description, caseId, needsSetup = false) {
             if (!valid(ticket, id) || current !== snapshot)
                 return;
             const normalized = parseReminderBook(candidate), previous = Array.from(body.childNodes);
@@ -351,7 +422,7 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
                     body.append(entry);
                 }
             }
-            body.append(action('save', () => void synchronize(normalized), true), action('discard', () => { message(null); overviewVisible = wasOverview; body.replaceChildren(...previous); refreshLanguage(); }));
+            body.append(action('save', () => void synchronize(normalized, caseId, needsSetup), true), action('discard', () => { message(null); overviewVisible = wasOverview; body.replaceChildren(...previous); refreshLanguage(); }));
         }
         const preferences = element('details');
         preferences.id = 'reminder-preferences';
@@ -389,6 +460,8 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
             card.append(times(book, item, zone, translate, deviceActive));
             const controls = element('div');
             controls.className = 'memory-controls';
+            if (needsDevice(item))
+                controls.append(enableButton(item));
             controls.append(action('edit', () => editItem(item.kind, item)), action(item.resolved ? 'reopen' : 'resolve', () => resolveItem(item)), action('remove', () => stage(removeReminderCase(book, item.id), translate('remove') + ' · ' + item.title)));
             card.append(controls);
             cases.append(card);
@@ -396,6 +469,8 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
         if (book.cases.length)
             body.append(cases);
         body.append(preferences);
+        if (pushAvailable || hasPhoneBinding(id))
+            preferences.append(deviceHost);
     }
     return { clear, refreshLanguage, show(id, timezone, enablePush = false) {
             if (owner === id && zone === timezone && pushAvailable === enablePush)

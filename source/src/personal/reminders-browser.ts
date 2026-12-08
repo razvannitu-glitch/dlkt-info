@@ -4,7 +4,7 @@ import {EMPTY_REMINDER_BOOK, parseReminderBook, previewReminder, removeReminderC
 import {reminderEnglish, reminderRomanian, type ReminderCopyKey} from './reminders-copy.js';
 import {additionalReminderCopy} from './reminders-languages.js';
 import {upcomingReminderGroups} from './reminders-agenda.js';
-import {button, channelLabel, dateNode, editCase, editHours, editRule, element, labelNode, reminderKinds, times, updateDate} from './reminders-form.js';
+import {button, channelLabel, dateNode, editCase, editHours, editRule, element, labelNode, nextDeviceOccurrence, reminderKinds, times, updateDate} from './reminders-form.js';
 
 interface Snapshot {revision:string|null;value:ReminderBook}
 const VERSION='wallet-reminders-v1';
@@ -54,6 +54,7 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
 } {
   let owner:string|null=null,zone='UTC',pushAvailable=false,deviceActive=false,version=0,active:AbortController|null=null,current:Snapshot|null=null;
   let overviewVisible=false;
+  let setupCaseId:string|null=null;
   let push:ReturnType<typeof mountPushControls>|null=null;
   const deviceHost=element('div');
   deviceHost.id='reminder-device';
@@ -70,7 +71,7 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
     else {delete status.dataset.reminderCopy;status.textContent='';}
   }
   function cancel():void{
-    overviewVisible=false;version++;active?.abort();active=null;current=null;body.replaceChildren();message(null);host.setAttribute('aria-busy','false');
+    overviewVisible=false;setupCaseId=null;version++;active?.abort();active=null;current=null;body.replaceChildren();message(null);host.setAttribute('aria-busy','false');
   }
   function clear():void{
     owner=null;cancel();push?.clear();push=null;deviceActive=false;pushAvailable=false;deviceHost.replaceChildren();host.hidden=true;host.replaceChildren();
@@ -83,18 +84,18 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
       const key=text.dataset.reminderCopy;
       if(key && Object.prototype.hasOwnProperty.call(reminderEnglish,key))text.textContent=translate(key as ReminderCopyKey);
     }
+    host.querySelector('#reminder-case-form')?.dispatchEvent(new Event('dlkt-reminder-language'));
   }
   function header():void{
     host.replaceChildren();host.lang=getLocale();host.hidden=false;
     host.classList.add('reminder-panel');
     const head=node('h2','trackHeading'); head.id='reminder-heading';host.setAttribute('aria-labelledby',head.id);
     host.append(head,status,body);
-    if(pushAvailable || (owner && hasPhoneBinding(owner)))host.append(deviceHost);
   }
   function valid(ticket:number,id:string):boolean{
     return owner===id && version===ticket && !document.hidden && document.hasFocus();
   }
-  async function synchronize(next?:ReminderBook):Promise<void>{
+  async function synchronize(next?:ReminderBook,caseId?:string,needsSetup=false):Promise<void>{
     const id=owner,expected=current?.revision??null;
     if(!id||active||document.hidden||!document.hasFocus()||(next!==undefined&&!current))return;
     cancel();const ticket=version,controller=new AbortController();active=controller;
@@ -118,7 +119,18 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
       checkingOwner=false;
       if(!valid(ticket,id))return;
       controller.signal.throwIfAborted();
-      current=result;render();message(next?'saved':null);
+      const savedCase=caseId ? result.value.cases.find(item=>item.id===caseId) : undefined;
+      current=result;
+      setupCaseId=needsSetup && savedCase && pushAvailable ? savedCase.id : null;
+      render();
+      message(next ? (savedCase && !savedCase.phone ? 'savedProfileOnly' : 'saved') : null);
+      if(savedCase?.phone && deviceActive){
+        const nextAlert=nextDeviceOccurrence(result.value,savedCase,zone);
+        if(nextAlert){
+          message(null);
+          status.append(node('span','savedDeviceAlert'),' · ',dateNode(nextAlert.at,zone));
+        }
+      }
       if(next){
         const heading=host.querySelector<HTMLElement>('h2');
         if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});heading.scrollIntoView?.({block:'nearest'});}
@@ -163,8 +175,46 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
     if(!snapshot||!id||!valid(ticket,id))return;
     const book=snapshot.value;body.replaceChildren();
     const now=new Date();overviewVisible=true;
-    function editItem(kind:ReminderKind, item:ReminderCase|null):void {
-      screen(editCase(book,kind,item,zone,translate,stage,report,candidate=>void synchronize(candidate),deviceActive));
+    function editItem(kind:ReminderKind, item:ReminderCase|null,preferPhone=false):void {
+      setupCaseId=null;
+      screen(editCase(book,kind,item,zone,translate,stage,report,
+        (candidate,caseId,needsSetup)=>void synchronize(candidate,caseId,needsSetup),deviceActive,pushAvailable,preferPhone));
+    }
+    function enableCase(item:ReminderCase):void {
+      if(!id || !valid(ticket,id) || snapshot!==current || !pushAvailable || item.resolved)return;
+      if(!deviceActive){
+        setupCaseId=item.id;
+        message(null);render();
+        const heading=body.querySelector<HTMLElement>('#reminder-setup h3');
+        if(heading){heading.tabIndex=-1;heading.focus();}
+        return;
+      }
+      const rule=item.override??book.rules[item.kind];
+      const optedIn:ReminderCase={...item,phone:true,
+        override:rule.mode==='profile'?{...rule,mode:'alert'}:item.override};
+      const candidate=upsertReminderCase(book,optedIn);
+      if(!nextDeviceOccurrence(candidate,optedIn,zone)){
+        editItem(item.kind,item,true);return;
+      }
+      void synchronize(candidate,item.id);
+    }
+    function enableButton(item:ReminderCase,primary=false):HTMLButtonElement {
+      const enable=action('resumeAlert',()=>enableCase(item),primary);
+      enable.dataset.resumeReminder=item.id;
+      return enable;
+    }
+    const setup=setupCaseId ? book.cases.find(item=>item.id===setupCaseId && !item.resolved) : undefined;
+    push?.setCaseSetup(!!setup);
+    if(setup){
+      const section=element('section');section.id='reminder-setup';section.className='reminder-setup';
+      section.append(element('h3',setup.title),dateNode(setup.dueAt,zone));
+      section.append(deviceHost);
+      if(deviceActive){
+        const enable=enableButton(setup,true);enable.id='reminder-resume';section.append(enable);
+      }
+      const back=action('trackHeading',()=>{setupCaseId=null;message(null);render();});
+      back.className='reminder-back';section.append(back);
+      body.append(section);return;
     }
     function resolveItem(item:ReminderCase):void{
       const key=item.resolved?'reopen':'resolve';
@@ -172,6 +222,7 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
     }
     const groups=upcomingReminderGroups(book,zone,now,true);
     const next=groups[0];
+    const needsDevice=(item:ReminderCase):boolean=>pushAvailable && !item.phone && !item.resolved && Date.parse(item.dueAt)>now.getTime();
     if(next){
       const agenda=element('section');agenda.id='reminder-agenda';agenda.className='reminder-next';
       const time=dateNode(next.at,zone);
@@ -187,9 +238,18 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
             action(item.kind==='parking'?'parkingTime':'edit',()=>editItem(item.kind,item));
           line.append(control);
         }
+        if(needsDevice(item))line.append(enableButton(item));
         agenda.append(line);
       }
       body.append(agenda);
+    }
+    // A stored rule may yield no occurrences (for example, parking only during an appointment).
+    // Keep the next saved deadline recoverable even after switching from Safari to the Home Screen app.
+    const pending=book.cases.filter(needsDevice).sort((a,b)=>a.dueAt.localeCompare(b.dueAt))[0];
+    if(pending && !next?.cases.some(item=>item.id===pending.id)){
+      const entry=element('section');entry.className='reminder-next reminder-pending';
+      entry.append(element('h3',pending.title),dateNode(pending.dueAt,zone),enableButton(pending));
+      body.append(entry);
     }
     const start=element('div');start.id='reminder-start';
     if(book.cases.length<24){
@@ -212,7 +272,7 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
       overviewVisible=false;message(null);body.replaceChildren(form,action('cancel',()=>{message(null);render();}));
       const heading=form.querySelector<HTMLElement>('h3');if(heading){heading.tabIndex=-1;heading.focus();}
     }
-    function stage(candidate:ReminderBook,description:string):void{
+    function stage(candidate:ReminderBook,description:string,caseId?:string,needsSetup=false):void{
       if(!valid(ticket,id as string)||current!==snapshot)return;
       const normalized=parseReminderBook(candidate),previous=Array.from(body.childNodes);
       const wasOverview=overviewVisible;overviewVisible=false;message('confirm');body.replaceChildren(element('h3',description));
@@ -234,7 +294,7 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
           body.append(entry);
         }
       }
-      body.append(action('save',()=>void synchronize(normalized),true),action('discard',()=>{message(null);overviewVisible=wasOverview;body.replaceChildren(...previous);refreshLanguage();}));
+      body.append(action('save',()=>void synchronize(normalized,caseId,needsSetup),true),action('discard',()=>{message(null);overviewVisible=wasOverview;body.replaceChildren(...previous);refreshLanguage();}));
     }
     const preferences=element('details');preferences.id='reminder-preferences';preferences.append(node('summary','preferences'));
     for(const kind of reminderKinds){
@@ -253,6 +313,7 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
       if(item.resolved)card.append(' · ',node('strong','resolved'));
       card.append(times(book,item,zone,translate,deviceActive));
       const controls=element('div');controls.className='memory-controls';
+      if(needsDevice(item))controls.append(enableButton(item));
       controls.append(action('edit',()=>editItem(item.kind,item)),
         action(item.resolved?'reopen':'resolve',()=>resolveItem(item)),
         action('remove',()=>stage(removeReminderCase(book,item.id),translate('remove')+' · '+item.title)));
@@ -260,6 +321,7 @@ export function createReminderPanel(host:HTMLElement,requireOwner:(owner:string,
     }
     if(book.cases.length)body.append(cases);
     body.append(preferences);
+    if(pushAvailable || hasPhoneBinding(id))preferences.append(deviceHost);
   }
   return {clear,refreshLanguage,show(id,timezone,enablePush=false){
     if(owner===id&&zone===timezone&&pushAvailable===enablePush)return;

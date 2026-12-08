@@ -42,10 +42,13 @@ function keyMatches(subscription, key) {
     return actual !== null && actual.byteLength === key.length &&
         new Uint8Array(actual).every((byte, index) => byte === key[index]);
 }
+export function deviceInstallGuidance() {
+    return capabilities() === 'install' ? devicePushCopy[getLocale()][4] : null;
+}
 function capabilities() {
     const apple = /iPad|iPhone|iPod/u.test(navigator.userAgent) ||
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const standalone = window.matchMedia('(display-mode: standalone)').matches ||
+    const standalone = window.matchMedia?.('(display-mode: standalone)').matches ||
         ('standalone' in navigator && navigator.standalone === true);
     if (apple && !standalone)
         return 'install';
@@ -154,7 +157,7 @@ async function removeDevice(saved, signal) {
 // Each session change is checked again server-side before an enrollment is written.
 const enrolling = new Map();
 const leaving = new Set();
-function runEnrollment(owner, key, check) {
+async function runEnrollment(owner, key, check) {
     const current = enrolling.get(owner);
     if (current)
         return current;
@@ -162,8 +165,9 @@ function runEnrollment(owner, key, check) {
     const permission = Notification.permission === 'default'
         ? Notification.requestPermission() : Promise.resolve(Notification.permission);
     const task = (async () => {
-        if (await permission !== 'granted' || leaving.has(owner))
-            return;
+        const answer = await permission;
+        if (answer !== 'granted' || leaving.has(owner))
+            return answer;
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 25_000);
         let created = null;
@@ -203,6 +207,7 @@ function runEnrollment(owner, key, check) {
             });
             if (!result.available || !result.enabled || result.publicKey !== key)
                 throw Error('PUSH_CONFIRM');
+            return answer;
         }
         catch (error) {
             if (created && !recorded)
@@ -237,7 +242,7 @@ export async function clearPhonePushOnSignOut(owner) {
 }
 export function mountPushControls(host, owner, requireOwner, onState = () => { }, advertised = true) {
     let expiryTimer = null;
-    let timerUsed = false;
+    let timerUsed = false, caseSetup = false;
     let alive = true, busy = false, generation = 0, view = 'checking', publicKey = null;
     const status = document.createElement('p');
     status.className = 'privacy-note';
@@ -250,14 +255,14 @@ export function mountPushControls(host, owner, requireOwner, onState = () => { }
     function paint() {
         const locale = getLocale(), copy = devicePushCopy[locale], pilot = devicePilotCopy[locale];
         const messages = {
-            checking: '', off: pilot[0], on: pilot[0] + ' ' + copy[2], denied: copy[3],
+            checking: '', off: pilot[0], on: caseSetup ? copy[2] : pilot[0] + ' ' + copy[2], denied: copy[3], dismissed: pilot[3],
             install: copy[4], unsupported: copy[5], retry: '', cleanup: copy[5], pending: pilot[2], ended: pilot[1],
         };
         status.textContent = messages[view];
         status.hidden = !status.textContent;
-        button.hidden = !['off', 'on', 'retry', 'cleanup', 'pending'].includes(view);
+        button.hidden = !['off', 'on', 'retry', 'cleanup', 'pending', 'dismissed'].includes(view) || (caseSetup && view === 'on');
         button.disabled = busy;
-        button.textContent = view === 'on' || view === 'cleanup' ? copy[1] : view === 'retry' || view === 'pending' ? copy[6] : copy[0];
+        button.textContent = view === 'on' || view === 'cleanup' ? copy[1] : view === 'retry' || view === 'pending' || view === 'dismissed' ? copy[6] : copy[0];
         host.hidden = view === 'checking';
     }
     function show(next) {
@@ -272,7 +277,7 @@ export function mountPushControls(host, owner, requireOwner, onState = () => { }
             expiryTimer = setTimeout(() => { expiryTimer = null; void refresh(); }, 300_000);
         }
     }
-    async function refresh() {
+    async function refresh(dismissed = false) {
         const ticket = ++generation;
         try {
             const supported = capabilities();
@@ -281,8 +286,8 @@ export function mountPushControls(host, owner, requireOwner, onState = () => { }
                 return;
             }
             const pending = enrolling.get(owner);
-            if (pending)
-                await pending;
+            if (pending && await pending === 'default')
+                dismissed = true;
             if (!alive || ticket !== generation)
                 return;
             const saved = binding();
@@ -327,7 +332,7 @@ export function mountPushControls(host, owner, requireOwner, onState = () => { }
                 Notification.permission === 'granted' && keyMatches(subscription, keyBytes(publicKey)) &&
                 known.endpointHash === await fingerprint(subscription.endpoint);
             if (alive && ticket === generation)
-                show(active ? 'on' : 'off');
+                show(active ? 'on' : dismissed && Notification.permission === 'default' ? 'dismissed' : 'off');
         }
         catch {
             if (alive && ticket === generation)
@@ -335,7 +340,7 @@ export function mountPushControls(host, owner, requireOwner, onState = () => { }
         }
     }
     button.addEventListener('click', () => {
-        if (busy || !alive)
+        if (busy || !alive || button.hidden)
             return;
         busy = true;
         paint();
@@ -344,13 +349,13 @@ export function mountPushControls(host, owner, requireOwner, onState = () => { }
             const saved = binding();
             operation = saved?.owner === owner ? removeDevice(saved, controller.signal) : Promise.resolve();
         }
-        else if (view === 'off' && publicKey) {
+        else if ((view === 'off' || view === 'dismissed') && publicKey) {
             leaving.delete(owner);
             operation = runEnrollment(owner, publicKey, requireOwner);
         }
         else
             operation = Promise.resolve();
-        void operation.then(refresh, () => show('retry')).finally(() => { busy = false; if (alive)
+        void operation.then(answer => refresh(answer === 'default'), () => show('retry')).finally(() => { busy = false; if (alive)
             paint(); });
     });
     host.replaceChildren(status, button);
@@ -360,6 +365,8 @@ export function mountPushControls(host, owner, requireOwner, onState = () => { }
         clear() { alive = false; generation++; if (expiryTimer !== null)
             clearTimeout(expiryTimer); controller.abort(); host.replaceChildren(); host.hidden = true; },
         refreshLanguage() { if (alive)
+            paint(); },
+        setCaseSetup(value) { caseSetup = value; if (alive)
             paint(); },
     };
 }
