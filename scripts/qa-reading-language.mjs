@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {NEWS_SERVER_PAGE_SIZE, newsOriginalLanguage, eventReadingOriginal} from '../source/public/news-page-contracts.js';
+import {NEWS_SERVER_PAGE_SIZE, validNewsCityId, newsOriginalLanguage, eventReadingOriginal} from '../source/public/news-page-contracts.js';
 import {prepareReviewedEventBriefs, reviewedEventBrief, reviewedEvidenceDigest} from '../source/public/reviewed-event-briefs.js';
 import {LOCALES} from '../source/public/i18n-locale.js';
 import {confirmsFieldLanguage} from './qa-field-language.mjs';
@@ -14,6 +14,14 @@ export function readingLocales(args) {
       || !selected.every(code => LOCALES.some(locale => locale.code === code)))
     throw Error('Expected all or at least two distinct supported language codes after --reading-languages');
   return [...selected, selected[0]];
+}
+
+export function readingJourneyOptions(args) {
+  const rest = [...args];
+  const index = rest.indexOf('--city');
+  const cityId = index < 0 ? '683506' : rest.splice(index, 2)[1];
+  if ((cityId !== 'rotating' && !validNewsCityId(cityId)) || rest.shift() !== '--reading-languages') throw Error('LIVE_READER_ARGUMENT');
+  return {cityId, locales:readingLocales(rest)};
 }
 
 // Executed in the browser. Only the main face of the card is eligible; source details are separate.
@@ -46,6 +54,22 @@ export function readVisibleNews() {
   };
 }
 
+function nativeFieldStatus(text, sourceLanguage, locale, displayedLanguage = locale) {
+  if (!sourceLanguage) return 'unknown-source-language';
+  if (sourceLanguage !== locale) return 'foreign-original';
+  if (displayedLanguage !== locale) return 'unverified-language';
+  return confirmsFieldLanguage(text,locale) ? 'source' : 'source-language-unconfirmed';
+}
+
+/** Availability in the captured public API and catalog, without a translation-provider request. */
+export function availableReadingField(expected, field, locale) {
+  if (expected.brief) return 'reviewed';
+  const text = normalize(expected[field]);
+  if (!text) return 'missing';
+  if (field === 'summary' && text === normalize(expected.title)) return 'repeated-title';
+  return nativeFieldStatus(expected[field], expected.language, locale);
+}
+
 function classify(field, row, expected, locale) {
   const observed = row?.[field];
   if (!normalize(observed?.text)) return 'missing';
@@ -54,12 +78,7 @@ function classify(field, row, expected, locale) {
   const text = normalize(observed.text), original = normalize(expected[field]), brief = expected.brief;
   if (brief && row.reviewed === brief.revision && normalize(row.credit) === normalize(brief.credit)
       && text === normalize(brief[field]) && language === locale) return 'reviewed';
-  if (original && text === original) {
-    if (!expected.language) return 'unknown-source-language';
-    if (expected.language !== locale) return 'foreign-original';
-    if (language !== locale) return 'unverified-language';
-    return confirmsFieldLanguage(observed.text,locale) ? 'source' : 'source-language-unconfirmed';
-  }
+  if (original && text === original) return nativeFieldStatus(observed.text, expected.language, locale, language);
   // No provider reply is admitted by this read-only probe. Formatting, a locale attribute or a status
   // badge alone cannot authenticate a machine translation, a placeholder, or a missing excerpt.
   return 'unverified-copy';
@@ -83,7 +102,7 @@ export function assessReading(locale, expected, snapshot, eligibleEditionTotal=e
     pass: expected.length > 0 && expected.length === expectedSampleSize && sameOrder && snapshot.locale === locale && complete === expected.length && rows.every(row => row.sourcesMatch),rows};
 }
 
-export async function expectedReadings(page, catalog) {
+export async function expectedReadings(page, catalog, observedAt) {
   await prepareReviewedEventBriefs(page.items, page.language, 300, catalog);
   return page.items.map(item => {
     const sources = [item, ...(item.story?.related ?? [])];
@@ -92,7 +111,7 @@ export async function expectedReadings(page, catalog) {
     return {
       key:item.key, title:original.card.title, summary:text?.summary, language:newsOriginalLanguage(original),
       sources:[...new Set(sources.map(source => source.card.sourceUrl))].sort(),
-      brief:reviewedEventBrief(item, page.language, Date.now()),
+      brief:reviewedEventBrief(item, page.language, observedAt ?? Date.now()),
     };
   });
 }
@@ -130,47 +149,82 @@ export function assessReadingJourney(stages) {
   return {status,roundTrip,sameEdition,sameOrderAndSources,pass};
 }
 
-async function selectBucharest(cdp,evaluate,pause) {
-  const deadline=Date.now()+18_000;
-  let opened=false;
-  while(Date.now()<deadline) {
-    if(!opened) opened=await evaluate(cdp,`(() => {
-      if(!document.querySelector('#reader-language option[value=ro]'))return false;
-      document.getElementById('choose-place').click();
-      const chooser=document.getElementById('place-dialog'),query=document.getElementById('place-query');
-      if(!chooser.open)return false;
-      query.value='Bucharest';query.dispatchEvent(new Event('input',{bubbles:true}));return true;
-    })()`);
-    if(opened && await evaluate(cdp,`(() => {
-      const choice=document.querySelector('#place-results button[data-city-id="683506"]');
-      if(!choice)return false;choice.click();return true;
-    })()`))return;
+// Use structured CDP arguments for catalog data, including names in non-Latin scripts.
+export async function selectReadingCity(cdp, evaluate, pause, city) {
+  const deadline = Date.now() + 18_000;
+  let opened = false;
+  while (Date.now() < deadline) {
+    if (!opened && await evaluate(cdp, `(() => {
+      if (!document.querySelector('#reader-language option')) return false;
+      const chooser = document.getElementById('place-dialog'), query = document.getElementById('place-query');
+      if (!chooser.open) {
+        const trigger = document.getElementById('glance-city');
+        if (!trigger?.getClientRects().length) return false;
+        trigger.click();
+      }
+      if (!chooser.open) return false;
+      query.focus();
+      query.select();
+      return document.activeElement === query;
+    })()`)) {
+      await cdp('Input.insertText', {text:city.name});
+      opened = true;
+    }
+    if (opened) {
+      const {result} = await cdp('Runtime.evaluate', {expression:'document'});
+      try {
+        const choice = await cdp('Runtime.callFunctionOn', {objectId:result.objectId, returnByValue:true,
+          functionDeclaration: `function (id) {
+            const button = [...this.querySelectorAll('#place-results button[data-city-id]')].find(el => el.dataset.cityId === id);
+            if (!button) return false;
+            button.click();
+            return true;
+          }`, arguments:[{value:city.id}]});
+        if (choice.exceptionDetails) throw Error('READING_CITY_PICKER_FAILED');
+        if (choice.result.value === true) return;
+      } finally {
+        await cdp('Runtime.releaseObject',{objectId:result.objectId});
+      }
+    }
     await pause(100);
   }
-  throw Error('READING_BUCHAREST_PICKER_UNAVAILABLE');
+  throw Error('READING_CITY_PICKER_UNAVAILABLE');
 }
 
-export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,locales,saveStage}) {
+export function readingJourneyPageMatches(page, locale, city) {
+  return page?.language === locale && page.cityId === city.id && page.countryCode === city.countryCode
+    && page.cityConfirmed === true && page.neighborhood === undefined && page.filter === 'all'
+    && page.sourceScope === 'all' && page.period === 'recent' && (page.selection ?? 'browse') === 'browse';
+}
+
+export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,city,locales,saveStage}) {
   const stages = [];
   try {
     for (const [index, locale] of locales.entries()) {
       const batch = traffic.next();
       if (index === 0) {
         await cdp('Page.navigate',{url: origin + '/?lang=' + encodeURIComponent(locale)});
-        await selectBucharest(cdp,evaluate,pause);
+        await selectReadingCity(cdp,evaluate,pause,city);
       }
-      else await evaluate(cdp, `(() => {
-        const picker=document.getElementById('reader-language'); picker.value=${JSON.stringify(locale)};
-        picker.dispatchEvent(new Event('change',{bubbles:true})); return picker.value;
-      })()`);
+      else {
+        const changed = await evaluate(cdp, `(() => {
+          const menu = document.getElementById('header-menu'), picker = document.getElementById('reader-language');
+          if (!picker.getClientRects().length && menu?.getClientRects().length) menu.click();
+          if (!picker.getClientRects().length) return false;
+          picker.value=${JSON.stringify(locale)};
+          picker.dispatchEvent(new Event('change',{bubbles:true}));
+          if (menu?.getAttribute('aria-expanded') === 'true') menu.click();
+          return picker.value === ${JSON.stringify(locale)};
+        })()`);
+        if (!changed) throw Error('READING_LANGUAGE_PICKER_UNAVAILABLE');
+      }
       const deadline = Date.now() + 18_000;
       let page, expected, assessed, previousCatalog, receipt;
       while (Date.now() < deadline) {
         await traffic.settle();
         const entry = traffic.entries(batch).filter(entry => !entry.canceled && !entry.query.cursor).at(-1);
         const snapshot = await evaluate(cdp, '(' + readVisibleNews.toString() + ')()');
-        if (entry?.readingPage?.language === locale && entry.readingPage.cityId === '683506' && entry.readingPage.countryCode === 'RO'
-            && entry.readingPage.filter === 'all' && entry.readingPage.sourceScope === 'all' && entry.readingPage.period === 'recent'
+        if (readingJourneyPageMatches(entry?.readingPage,locale,city)
             && snapshot.locale === locale && snapshot.busy === 'false'
             && entry.readingPage.items.length && entry.readingPage.items.every((item,i) => item.key === snapshot.cards[i]?.key)
             && entry.readingPage.items.length === snapshot.cards.length) {

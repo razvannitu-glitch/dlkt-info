@@ -4,6 +4,20 @@ import {EMPTY_EXPLORE_STATE,parseExploreState,exploreUrl,selectExploreCity,selec
 import {selectExploreCards} from '../.build/src/explore/selection.js';
 import {contextFromPublisherCategories} from '../.build/src/iceo/context.js';
 import {findCity,cityAliases} from '../.build/src/local/cities.js';
+import {eventPlaceMention,isEditionTerritoryName} from '../.build/src/explore/geography.js';
+
+test('names for a national edition work across the shipped languages without inferring a city',()=>{
+ for(const [label,code] of [['Coreea de Sud','KR'],['Afrika Kusini','ZA'],['南非','ZA'],['Jerman','DE']]){
+  assert.equal(eventPlaceMention(label,null,code),'country',label);
+  assert.equal(eventPlaceMention(label,null,'CA'),null,label);
+ }
+ assert.equal(isEditionTerritoryName('Afrika Kusini',findCity('993800')),true);
+ assert.equal(eventPlaceMention('us',null,'US'),null);
+ for(const [wording,code] of [['Competition opens in UC Berkeley','AU'],['Competition opens in AO Arena','AT'],
+  ['Elections in Indie Games','IN'],['Viagem ao Porto','AT'],['Investments in SEC filings','CZ'],['भारतीय संगीत','IN']]){
+  assert.equal(eventPlaceMention(wording,null,code),null,wording);
+ }
+});
 
 // Controlled records prove matching and isolation, not real provider coverage.
 const now=Date.parse('2026-11-21T12:00:00Z');

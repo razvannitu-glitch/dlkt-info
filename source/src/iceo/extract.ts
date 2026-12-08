@@ -4,7 +4,7 @@ import {cardContent} from './card-validation.js';
 import {contextForCard,contextFromPublisherCategories} from './context.js';
 import { createHash } from 'node:crypto';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
-import {parseDocument, DomUtils} from 'htmlparser2';
+import {parseDocument, DomUtils, Parser} from 'htmlparser2';
 import type { EvidenceCard, Extraction, SourceDefinition } from './contracts.js';
 const hash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export function object(value: unknown): Record<string, unknown> {
@@ -152,15 +152,59 @@ function feedCredits(row:Record<string,unknown>,source:SourceDefinition):{readon
  });
  if(!written)throw Error('SOURCE_CREDITS_INVALID');return{byline:text(parts.join(' · '),600),licenseUrl};
 }
+const prohibitedXmlDeclaration=/<!\s*(?:DOCTYPE|ENTITY)/iu;
+
+/** NASA embeds entire HTML pages in content:encoded. Only the RSS description is admitted for display.
+ * Discard CDATA from this unused field before the normal XML safety check and parsing. */
+function nasaMetadataXml(xml:string):string {
+  const parts:string[]=[];let retainedFrom=0;
+  const parser=new Parser({oncdatastart(){
+    const start=parser.startIndex,end=parser.endIndex+1;
+    if(!xml.endsWith('<content:encoded>',start)||!xml.startsWith('<![CDATA[',start)
+      ||!xml.endsWith(']]>',end)||!xml.startsWith('</content:encoded>',end))return;
+    parts.push(xml.slice(retainedFrom,start));retainedFrom=end;
+  }},{xmlMode:true,decodeEntities:false});
+  parser.end(xml);
+  return parts.join('')+xml.slice(retainedFrom);
+}
+
+// This APOD listing sometimes contains only the series navigation and a truncated copy of its title.
+const apodNavigation='Today’s APOD Archive Submissions Index Search Calendar RSS Education About Discuss APOD Astronomy Picture of the Day Discover the cosmos! Each day a different image or photograph of our fascinating universe is featured, along with a brief explanation written by a professional astronomer.';
+function apodNavigationOnly(sourceUrl:string,title:string,summary:string):boolean {
+  if(!sourceUrl.startsWith('https://science.nasa.gov/image-article/apod-'))return false;
+  const match=/^(APOD: [0-9]{4} [A-Za-z]+ [0-9]{1,2} –) (.+)$/u.exec(title);
+  if(!match)return false;
+  const prefix='APOD Science APOD '+match[1]+'… '+apodNavigation+' ';
+  const cut=' […]';
+  if(!summary.startsWith(prefix)||!summary.endsWith(cut))return false;
+  const titleFragment=summary.slice(prefix.length,-cut.length);
+  return titleFragment.length>0&&Boolean(match[2]?.startsWith(titleFragment));
+}
+
+/** Press Corner sometimes identifies its own RSS endpoint with an internal renderer address.
+ * This marker is checked as publisher metadata only. It is never used as a destination. */
+function commissionRenderer(channel:Record<string,unknown>):boolean {
+  if(channel.language!=='EN'||channel.copyright!=='Copyright European Commission DG COMM'||typeof channel.link!=='string')return false;
+  try {
+    const link=new URL(channel.link);
+    return /^10(?:\.[0-9]{1,3}){3}$/u.test(link.hostname)
+      &&channel.link==='https://'+link.hostname+':1051/commission/presscorner/api/rss?language=EN&pagesize=10&pagenumber=0';
+  }catch{return false;}
+}
 function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction {
   const config=source.feed;
   if(!config||!Number.isFinite(now)||body.length>2_097_152)throw new Error('SOURCE_FEED_CONFIG_INVALID');
-  if(/<!\s*(DOCTYPE|ENTITY)/iu.test(body)||XMLValidator.validate(body)!==true)throw new Error('SOURCE_XML_REJECTED');
+  if(source.id==='nasa-news'&&prohibitedXmlDeclaration.test(body)){
+    if(XMLValidator.validate(body)!==true)throw new Error('SOURCE_XML_REJECTED');
+    body=nasaMetadataXml(body);
+  }
+  if(prohibitedXmlDeclaration.test(body)||XMLValidator.validate(body)!==true)throw new Error('SOURCE_XML_REJECTED');
   const parsed:unknown=new XMLParser({ignoreAttributes:false,parseTagValue:false,parseAttributeValue:false,trimValues:true}).parse(body);
   const root=object(parsed),channel=config.format==='rss'?object(object(root.rss).channel):object(root.feed);
   if(config.format==='atom'&&channel['@_xmlns']!=='http://www.w3.org/2005/Atom')throw new Error('SOURCE_IDENTITY_MISMATCH');
   if(feedText(channel.title,300)!==config.title)throw new Error('SOURCE_IDENTITY_MISMATCH');
-  feedLink(config.format==='rss'?channel.link:atomLink(channel.link),source,true);
+  const internalSelfLink=source.id==='ec-press'&&commissionRenderer(channel);
+  if(!internalSelfLink)feedLink(config.format==='rss'?channel.link:atomLink(channel.link),source,true);
   const values=config.format==='rss'?channel.item:channel.entry;
   const items:unknown[]=values===undefined?[]:Array.isArray(values)?values:[values];
   if(items.length>200)throw new Error('SOURCE_SCHEMA_INVALID');
@@ -192,6 +236,7 @@ function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction
       titleValue=anchor['#text'];linkValue=anchor['@_href'];
     }
     const sourceUrl=feedLink(linkValue,source);
+    if(internalSelfLink&&row.guid!==sourceUrl)throw new Error('SOURCE_IDENTITY_MISMATCH');
     let summary:string|undefined;
     // Long or missing descriptions retain their listing; they are never cut mid-qualification.
     if(row[config.summary]!==undefined){try{
@@ -207,6 +252,7 @@ function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction
       }else summary=feedText(value,1000);
     }catch{/* Headline and source remain available. */}}
     const title=feedText(titleValue,4000);
+    if(source.id==='nasa-news'&&summary&&apodNavigationOnly(sourceUrl,title,summary))summary=undefined;
     const proof=readPublisherArticleProof(source,row,sourceUrl,title);
     const card=makeCard(source,now,{identity:sourceUrl,title,sourceUrl,date:published,dateLabel:config.dateLabel,
       kind:'publication',deadline:null,version:null,boundary:config.boundary,...(summary!==undefined?{summary}:{}),...(credits??{}),...(proof??{}),...(context!==undefined?{context}:{})});

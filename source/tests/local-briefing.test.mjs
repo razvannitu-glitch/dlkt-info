@@ -36,6 +36,27 @@ test('a cold IP lookup indexes only its country aliases and reuses them on later
  }finally{String.prototype.normalize=normalize;}
 });
 test('IP suggestion requires an exact unambiguous city and country',()=>{assert.equal(suggestCity('Bucharest','RO').id,city.id);assert.equal(suggestCity('London','US'),null);assert.equal(suggestCity('Unknown','GB'),null);});
+test('city hints preserve written distinctions across scripts and support every catalog city by id',async()=>{
+ const {cityJson}=await import('../.build/src/local/city-data.js');
+ const {rows}=JSON.parse(cityJson);
+ const expected=new Map();
+ // Build an independent index with canonically equivalent, accent-insensitive Latin spellings.
+ const key=(cc,name)=>cc+'|'+name.normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu,'$1')
+  .normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').trim();
+ for(const [id,name,cc,,,,,,,aliases] of rows)for(const spelling of [name,...aliases]){
+  const lookup=key(cc,spelling);
+  if(!expected.has(lookup))expected.set(lookup,id);
+  else if(expected.get(lookup)!==id)expected.set(lookup,null);
+ }
+ for(const [id,name,cc] of rows){
+  assert.equal(findCity(id)?.countryCode,cc);
+  assert.equal(suggestCity(name,cc)?.id??null,expected.get(key(cc,name)),cc+' '+name);
+ }
+ for(const [name,cc,canonical] of [['मैसूर','IN','Mysuru'],['மதுரை','IN','Madurai'],['Сучжоў','CN','Suzhou'],['كرج','IR','Karaj'],
+  ['תֵּל אָבִיב','IL','Tel Aviv'],['الرِّيَاض','SA','Riyadh'],['الْقَاهِرَة','EG','Cairo']]){
+  assert.equal(suggestCity(name,cc)?.name,canonical);
+ }
+});
 test('nearby results are candidates, not containment; distant oceans yield no city',()=>{const near=nearbyCities(city.lat,city.lon);assert.equal(near[0].city.id,city.id);assert.equal(near[0].distanceKm,0);assert.deepEqual(nearbyCities(-55,-130),[]);assert.throws(()=>nearbyCities(NaN,12));});
 test('timezone poisoning and invalid coordinates are rejected',()=>{assert.equal(validCity({...city,timezone:'not/a/zone'}),false);assert.equal(validCity({...city,lat:200}),false);});
 test('weather aggregates six consecutive precipitation hours, seven instantaneous samples',()=>{const c=card();assert.equal(c.validFrom,'2026-11-14T20:00:00.000Z');assert.equal(c.validTo,'2026-11-15T02:00:00.000Z');assert.match(c.text,/4–10 °C/);assert.match(c.text,/1 mm/);assert.match(c.text,/7.2 km\/h \(not gusts\)/);assert.equal(c.facts.length,6);});

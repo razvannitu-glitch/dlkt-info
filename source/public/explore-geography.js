@@ -1,9 +1,10 @@
 import { contextForCard } from './context.js';
+import { LOCALES } from './i18n-locale.js';
 // Accent-insensitive Latin names must not erase Japanese voicing or decompose Korean syllables.
 const normalize = (value) => value.normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC').replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ').trim();
 const lower = (value) => normalize(value).toLocaleLowerCase('en');
 const escaped = (value) => value.replace(/[.*+?^$(){}|[\]\\]/gu, '\\$&');
-const LETTER = /[\p{L}\p{N}]/u;
+const LETTER = /[\p{L}\p{M}\p{N}]/u;
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const KATAKANA = /\p{Script=Katakana}/u;
 /** Small reviewed spelling/ambiguity exceptions supplement any catalog city, not a city allowlist. */
@@ -43,6 +44,22 @@ function namesForCountry(code) {
     const result = Object.freeze([...values]);
     countryNames.set(code, result);
     return result;
+}
+// A translated country label is evidence in a named geographical field. In free
+// text, a short foreign spelling can also be an abbreviation or an unrelated word.
+const explicitNames = new Map();
+let regionLabels;
+function exactLocalizedCountry(value, code) {
+    if (AMBIGUOUS_COUNTRIES.has(code) || !/^[A-Z]{2}$/u.test(code))
+        return false;
+    let names = explicitNames.get(code);
+    if (!names) {
+        regionLabels ??= LOCALES.map(({ code: locale }) => new Intl.DisplayNames([locale], { type: 'region', fallback: 'none' }));
+        const labels = regionLabels.map(display => display.of(code)).filter((label) => Boolean(label && label !== code));
+        names = new Set(labels.map(label => label.normalize('NFC')));
+        explicitNames.set(code, names);
+    }
+    return names.has(value.trim().normalize('NFC'));
 }
 function occurrences(text, term) {
     if (term.length < 2)
@@ -97,7 +114,8 @@ function cityNames(city, aliases) {
  * (such as "West London") remain eligible as distinct neighborhood choices. */
 export function isEditionTerritoryName(value, city) {
     const name = lower(value);
-    return [...cityNames(city, []), city.country, city.countryCode, ...namesForCountry(city.countryCode)].some(parent => lower(parent) === name);
+    return exactLocalizedCountry(value, city.countryCode)
+        || [...cityNames(city, []), city.country, city.countryCode, ...namesForCountry(city.countryCode)].some(parent => lower(parent) === name);
 }
 function rejectedOccurrence(value, position, name, city) {
     const after = value.slice(position + name.length, position + name.length + 70);
@@ -147,9 +165,14 @@ function cityMention(text, city, aliases, hasCountry) {
         });
     });
 }
+// An institutional jurisdiction must name the entire country. A treaty title
+// can contain two countries, and a subnational namesake may refer to a state.
+export function namedCountryJurisdiction(value, code) {
+    return exactLocalizedCountry(value, code) || namesForCountry(code).some(name => lower(name) === lower(value)) && countryMention('in ' + value, code);
+}
 /** Interpret only words in an original when a caller already established their role as event place. */
 export function eventPlaceMention(value, city, code) {
-    const domestic = countryMention(value, code);
+    const domestic = exactLocalizedCountry(value, code) || countryMention(value, code);
     if (city && cityMention(value, city, [], domestic))
         return 'city';
     return domestic ? 'country' : null;

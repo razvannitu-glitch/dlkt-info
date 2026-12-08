@@ -6,7 +6,7 @@ import {extract} from '../.build/src/iceo/extract.js';
 import {editorialTopic,hasEditorialTopics} from '../.build/src/iceo/editorial-topics.js';
 import {validCard} from '../.build/src/iceo/card-validation.js';
 import {validTopicSnapshot} from '../.build/src/daily/contracts.js';
-import {reconcile} from '../.build/src/iceo/engine.js';
+import {IceoEngine,reconcile} from '../.build/src/iceo/engine.js';
 import {selectContextualToday} from '../.build/src/iceo/contextual-today.js';
 const now=Date.parse('2026-11-20T14:00:00Z');
 const source=id=>{const s=ICEO_SOURCES.find(s=>s.id===id);assert.ok(s,id);return s;};
@@ -37,6 +37,37 @@ test('exact feed home queries are identity checked and article links still rejec
  assert.throws(()=>extract(rss(s,{home:s.feed.homeUrl+'&other=1'}),s,now),/SOURCE_IDENTITY_MISMATCH/);
  assert.equal(extract(rss(s,{link:'https://attacker.invalid/article'}),s,now).cards.length,0);
  assert.equal(extract(rss(s,{link:s.feed.articleOrigins[0]+s.feed.articlePaths[0]+'controlled?secret=1'}),s,now).cards.length,0);
+});
+test('Commission renderer metadata identifies its feed without providing a network destination',async()=>{
+ const s=source('ec-press');
+ const home='https://10.20.30.40:1051/commission/presscorner/api/rss?language=EN&pagesize=10&pagenumber=0';
+ const article=s.feed.articleOrigins[0]+s.feed.articlePaths[0]+'ip_26_1234';
+ const identity='<language>EN</language><copyright>Copyright European Commission DG COMM</copyright>';
+ const listing=rss(s,{link:article,home}).replace('<item>',identity+'<item>').replace('</item>','<guid>'+article+'</guid></item>');
+ const requests=[];
+ const engine=new IceoEngine(async url=>{
+  requests.push(String(url));
+  return new Response(listing,{headers:{'content-type':'application/rss+xml'}});
+ },()=>now);
+ const {cards,health}=await engine.read(s);
+ assert.deepEqual(requests,[s.endpoint]);assert.equal(health.state,'verified');
+ assert.equal(cards.length,1);assert.equal(cards[0].sourceUrl,article);
+ assert.equal(cards[0].summary,extract(rss(s,{link:article}),s,now).cards[0].summary);
+ assert.equal(cards[0].byline,s.publisher);assert.equal(cards[0].licenseUrl,s.feed.licenseUrl);
+ assert.ok(!JSON.stringify(cards).includes('10.20.30.40'));
+ for(const altered of [
+  listing.replace('10.20.30.40','other.example'),
+  listing.replace(':1051/',':1052/'),
+  listing.replace('pagesize=10','pagesize=11'),
+  listing.replace('<language>EN','<language>RO'),
+  listing.replace('Commission DG COMM','Other publisher'),
+  listing.replace(s.feed.title,'Different channel'),
+ ])assert.throws(()=>extract(altered,s,now),/SOURCE_(IDENTITY_MISMATCH|LINK_REJECTED)/);
+ for(const altered of [
+  listing.replace('<guid>'+article+'</guid>',''),
+  listing.replace('<guid>'+article,'<guid>'+article+'-other'),
+  listing.replaceAll(article,'https://10.20.30.40/private'),
+ ])assert.equal(extract(altered,s,now).rejected,1);
 });
 test('first paragraph is complete and does not copy the rest of a long article or executable markup',()=>{
  const s=source('sanews'),r=extract(rss(s,{description:'<p>A factual sentence. <script>untrusted()</script> A limiting sentence.</p><p>'+('Uncopied full article '.repeat(100))+'</p>'}),s,now);

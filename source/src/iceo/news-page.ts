@@ -27,10 +27,10 @@ export interface NewsPageReader {read(query:NewsPageRequest):Promise<NewsPage>;r
 export class NewsPageError extends Error {constructor(readonly code:NewsPageErrorCode){super(code);this.name='NewsPageError';}}
 const NEWS_CURSOR_VERSION='news-cursor-10' as const;
 // Source cursors include the order of same-story originals shown for the chosen language.
-const NEWS_COUNTRY_ORDER_VERSION='dlkt-nf-v2-finite-selection-20261206-r24' as const;
-const LEGACY_HOME_ORDER_VERSION='dlkt-geographic-home-20261206-r25' as const;
-const SINGLE_HOME_ORDER_VERSION='dlkt-geographic-home-20261207-r26' as const;
-const NEWS_HOME_ORDER_VERSION='dlkt-home-diversity-20261207-r28' as const;
+const NEWS_COUNTRY_ORDER_VERSION='dlkt-nf-v2-finite-selection-20261208-r29' as const;
+const LEGACY_HOME_ORDER_VERSION='dlkt-geographic-home-legacy-20261208-r29' as const;
+const SINGLE_HOME_ORDER_VERSION='dlkt-geographic-home-single-20261208-r29' as const;
+const NEWS_HOME_ORDER_VERSION='dlkt-home-diversity-20261208-r29' as const;
 function pageOrderVersion(geographicHome:NewsPageRequest['geographicHome']) {
  if(geographicHome==='single')return SINGLE_HOME_ORDER_VERSION;
  if(geographicHome==='legacy')return LEGACY_HOME_ORDER_VERSION;

@@ -285,10 +285,7 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
     if(entry.kind==='readings'){
      const catalog=parseNewsroomReadings(page,entry.query.lang);
      assert.ok(catalog,'LIVE_NEWSROOM_CATALOG_INVALID');
-     for(const row of catalog.rows){
-      const digest=createHash('sha256').update(newsroomRevisionPayload(row)).digest('hex').slice(0,24);
-      assert.equal(row.revision,catalog.locale+'-'+digest,'LIVE_NEWSROOM_REVISION_INVALID');
-     }
+     verifyNewsroomRevisions(catalog);
      entry.catalog=catalog;return;
     }
     if(entry.kind==='places'){
@@ -766,6 +763,13 @@ export async function installReadOnlyTranslationBoundary(ws,cdp,origin=ORIGIN){
   });
 }
 
+export function verifyNewsroomRevisions(catalog){
+ for(const row of catalog.rows){
+  const digest=createHash('sha256').update(newsroomRevisionPayload(row)).digest('hex').slice(0,24);
+  assert.equal(row.revision,catalog.locale+'-'+digest,'LIVE_NEWSROOM_REVISION_INVALID');
+ }
+}
+
 export function checkedOfficialRelease(value,expectedSha){
   assert.ok(value?.format==='dlkt-info-public-build-1'&&value.product==='dlkt-info'
     &&typeof value.version==='string'&&/^\d+\.\d+\.\d+$/u.test(value.version)
@@ -775,7 +779,7 @@ export function checkedOfficialRelease(value,expectedSha){
   return value;
 }
 
-async function readOfficialRelease(expectedSha){
+export async function readOfficialRelease(expectedSha){
   const response=await fetch(ORIGIN+'/release.json',{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10_000)});
   assert.ok(response.ok,'LIVE_RELEASE_RECEIPT_MISSING');
   return checkedOfficialRelease(await response.json(),expectedSha);
@@ -788,9 +792,8 @@ export function verifyProducerManifest(release,manifestBytes){
 async function main(){
   assert.equal(typeof WebSocket,'function','Node 22 WebSocket required');
   const args=process.argv.slice(2);
-  if(args.length&&args[0]!=='--reading-languages')throw Error('LIVE_READER_ARGUMENT');
   const semantic=args.length?await import('./qa-reading-language.mjs'):null;
-  const locales=semantic?.readingLocales(args.slice(1));
+  const journey=semantic?.readingJourneyOptions(args);
   const bin=process.env.DLKT_CHROME_BIN??'/usr/bin/google-chrome';
   if(!existsSync(bin))throw Error('LIVE_BROWSER_CHROME_MISSING');
   const profile=mkdtempSync(join(process.env.RUNNER_TEMP??tmpdir(),'dlkt-live-browser-'));
@@ -834,8 +837,11 @@ async function main(){
     await cdp('Network.enable');await cdp('Page.bringToFront');await cdp('Emulation.setFocusEmulationEnabled',{enabled:true});
     if(semantic){
       await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
-      const report={version:'reader-language-acceptance-1',origin:ORIGIN,release:receipt.manifestSha256,gitCommitSha:receipt.gitCommitSha,
-        scope:'Mobile Bucharest first page, all categories and sources, recent period. Provider POSTs are blocked before delivery. Exact source text requires independent field-language confirmation or an exact revision-bound reviewed brief. The report and editorial queues exclude publisher prose.'};
+      const {publicCity}=await import('./qa-public-city.mjs');
+      const cityId=journey.cityId==='rotating'?(await import('./qa-city-rotation.mjs')).rotatingCityId():journey.cityId;
+      const city=await publicCity(cityId);
+      const report={version:'reader-language-acceptance-1',cityId:city.id,countryCode:city.countryCode,origin:ORIGIN,release:receipt.manifestSha256,gitCommitSha:receipt.gitCommitSha,
+        scope:'Mobile first page of the selected city, all categories and sources, recent period. Provider POSTs are blocked before delivery. Exact source text requires independent field-language confirmation or an exact revision-bound reviewed brief. The report and editorial queues exclude publisher prose.'};
       const inputs=join(process.env.RUNNER_TEMP??profile,'dlkt-newsroom-inputs');
       mkdirSync(inputs,{recursive:true,mode:0o700});
       const saveStage=(page,queue)=>{
@@ -843,7 +849,7 @@ async function main(){
         writeFileSync(join(inputs,page.language+'.json'),JSON.stringify(page)+'\n',{mode:0o600});
         writeFileSync(join(destination,'queue-'+page.language+'.json'),JSON.stringify(queue,null,2)+'\n',{mode:0o600});
       };
-      try{Object.assign(report,await semantic.observeReadingJourney({origin:ORIGIN,cdp,traffic,evaluate,pause,locales,saveStage}));}
+      try{Object.assign(report,await semantic.observeReadingJourney({origin:ORIGIN,cdp,traffic,evaluate,pause,city,locales:journey.locales,saveStage}));}
       catch(error){report.pass=false;report.status='READING_NOT_MEASURED';report.error=String(error.message).slice(0,180);}
       const boundary=await translationBoundary.flush();
       Object.assign(report,boundary);
