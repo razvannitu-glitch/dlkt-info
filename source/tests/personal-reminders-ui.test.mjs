@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import {editCase} from '../.build/src/personal/reminders-form.js';
 import {createReminderPanel} from '../.build/src/personal/reminders-browser.js';
@@ -44,16 +45,21 @@ class Node {
   get validity(){return {valid:true};}
   key(key){return this.all().find(n=>n.tag==='button'&&n.dataset.reminderCopy===key);}
 }
-function harness(t, language='en') {
+function harness(t, language='en', device) {
   const host=new Node('section'), requests=[], checks=[];
   let identity=owner,clears=0;
-  t.mock.method(globalThis,'fetch',async (url,init)=>new Promise(resolve=>requests.push({url,init,resolve})));
+  t.mock.method(globalThis,'fetch',async (url,init)=>{
+    if(device && init.headers['X-DLKT-Info-Request']==='wallet-push-v1')return device.read(init);
+    return new Promise(resolve=>requests.push({url,init,resolve}));
+  });
   const document={createElement:name=>new Node(name),hidden:false,hasFocus:()=>true};
   const window={setTimeout,clearTimeout,location:{href:'https://www.dlkt.info/wallet?lang='+language}};
   globalThis.document=document; globalThis.window=window;
+  if(device){window.isSecureContext=true;window.matchMedia=()=>({matches:true});}
   t.after(()=>{delete globalThis.document;delete globalThis.window;});
   const panel=createReminderPanel(host,async id=>{checks.push(id);if(id!==identity)throw Error('WALLET_SESSION_CHANGED');},()=>{clears++;});
-  panel.show(owner,'UTC');
+  panel.show(owner,'UTC',Boolean(device));
+  t.after(()=>panel.clear());
   async function answer(index,data,status=200){
     assert.ok(requests[index], 'missing request '+index);
     requests[index].resolve(new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json'}}));await tick();
@@ -134,7 +140,48 @@ test('empty Romanian pilot puts choices before collapsed preferences and parking
   const receipt={version:'wallet-reminders-v1',revision:'66888888-8888-4888-8888-888888888888',value:payload};
   await ui.answer(1,receipt);
   await ui.answer(2,receipt);
-  assert.equal(ui.host.find('reminder-status').dataset.reminderCopy,'saved');
+  assert.equal(ui.host.find('reminder-status').dataset.reminderCopy,'savedProfileOnly');
+});
+
+test('the inactive device choice saves the deadline first with no consent and a real future per-case trigger',async t=>{
+  const ui=harness(t,'ro');await ui.answer(0,wire(EMPTY_REMINDER_BOOK));
+  t.mock.getter(navigator,'userAgent',()=> 'iPhone');
+  let receipt;
+  const form=editCase(EMPTY_REMINDER_BOOK,'parking',null,'Europe/Bucharest',k=>k,()=>assert.fail(),e=>{throw e;},
+    (...args)=>{receipt=args;},false,true);
+  assert.ok(form.find('reminder-profile').checked);assert.equal(form.find('reminder-phone').type,'radio');
+  const shortcut=form.all().find(node=>node.className==='reminder-quick-times').children[1];
+  shortcut.click();const due=form.find('reminder-deadline');
+  assert.match(due.value,/^\d{4}-\d\d-\d\dT\d\d:\d\d$/);assert.equal(receipt,undefined);
+  const phone=form.find('reminder-phone');phone.checked=true;phone.dispatch('change');
+  assert.ok(form.key('saveThenEnable'));assert.equal(receipt,undefined);
+  assert.match(form.textContent,/Adauga la ecranul principal/);
+  form.dispatch('submit');
+  const [saved,caseId,needsSetup]=receipt;
+  assert.equal(saved.cases[0].id,caseId);assert.equal(needsSetup,true);assert.equal(saved.cases[0].phone,undefined);
+  assert.equal(saved.cases[0].override.mode,'alert');assert.deepEqual(saved.cases[0].override.offsetsMinutes,[-15,0]);
+  assert.equal(ui.requests.length,1);
+});
+
+test('an appointment-only default with no matching appointment offers an explicit case-only deadline correction',async t=>{
+  const ui=harness(t);await ui.answer(0,wire(EMPTY_REMINDER_BOOK));
+  const settings={...EMPTY_REMINDER_BOOK.rules,parking:{...EMPTY_REMINDER_BOOK.rules.parking,overlapLeadMinutes:2}};
+  const book=parseReminderBook({...EMPTY_REMINDER_BOOK,rules:settings,quiet:{start:'22:00',end:'07:00'}});
+  let receipt;
+  const form=editCase(book,'parking',null,'UTC',k=>k,()=>assert.fail('edited global rule'),e=>{throw e;},
+    (...args)=>{receipt=args;},true,true,true);
+  const due=form.find('reminder-deadline');due.value='2092-01-09T17:00';form.dispatch('input');
+  const correction=form.find('reminder-at-deadline');assert.equal(correction.hidden,false);
+  assert.equal(form.key('saveWithAlert').disabled,true);form.dispatch('submit');assert.equal(receipt,undefined);
+  assert.ok(form.querySelector('details').all().includes(form.find('reminder-overlap-only')));
+  correction.click();assert.equal(correction.hidden,true);assert.equal(form.key('saveWithAlert').disabled,false);
+  form.dispatch('submit');
+  const [saved,id,needsSetup]=receipt;
+  assert.equal(saved.cases[0].id,id);assert.equal(needsSetup,false);assert.equal(saved.cases[0].phone,true);
+  assert.deepEqual(saved.cases[0].override.offsetsMinutes,[0]);assert.equal(saved.cases[0].override.overlapLeadMinutes,null);
+  assert.equal(saved.cases[0].busy,null);assert.deepEqual(saved.rules.parking,book.rules.parking);assert.deepEqual(saved.quiet,book.quiet);
+  due.value='2092-01-09T23:00';form.dispatch('input');
+  assert.equal(correction.hidden,true);assert.equal(form.key('saveWithAlert').disabled,true);
 });
 
 test('device enrollment does not opt a new case into delivery, and a saved device choice survives edits from a different device', async t=>{
@@ -158,3 +205,125 @@ test('device enrollment does not opt a new case into delivery, and a saved devic
   optOut.form.find('reminder-phone').checked=false;
   assert.equal(optOut.save().phone,undefined);
 });
+
+function panelDevice(t, active=false) {
+  const origin='https://www.dlkt.info', endpoint='https://web.push.apple.com/panel-fixture';
+  const key=Buffer.concat([Buffer.from([4]),Buffer.alloc(64,19)]);
+  const records=new Map(), methods=[];
+  let prompts=0;
+  const bind={owner,deviceId:'66999999-8888-4888-8888-888888888888',endpointHash:createHash('sha256').update(endpoint).digest('hex')};
+  if(active)records.set('dlkt.reminder.device.v1',JSON.stringify(bind));
+  const registration={scope:origin+'/wallet',active:{scriptURL:origin+'/dlkt-notification-worker.js'},
+    pushManager:{getSubscription:async()=>({endpoint,options:{applicationServerKey:Uint8Array.from(key).buffer}})}};
+  function install(name,value){
+    const previous=Object.getOwnPropertyDescriptor(globalThis,name);
+    Object.defineProperty(globalThis,name,{configurable:true,value});
+    t.after(()=>{if(previous)Object.defineProperty(globalThis,name,previous);else delete globalThis[name];});
+  }
+  install('location',new URL(origin+'/wallet'));
+  install('navigator',{userAgent:'Chrome',platform:'Linux',languages:['en'],serviceWorker:{getRegistration:async()=>active?registration:null}});
+  install('localStorage',{getItem:k=>records.get(k)??null,setItem:(k,v)=>records.set(k,v),removeItem:k=>records.delete(k)});
+  install('Notification',{permission:active?'granted':'default',async requestPermission(){prompts++;return 'default';}});
+  install('PushManager',class {});
+  install('ServiceWorkerRegistration',class {showNotification(){}});
+  return {
+    methods,prompts:()=>prompts,
+    read(init){
+      assert.equal(init.headers['X-DLKT-Info-Owner'],owner);
+      methods.push(init.method);
+      assert.equal(init.method,'GET','Viewing a reminder must not write a device subscription');
+      return Response.json({version:'wallet-push-v1',available:true,publicKey:key.toString('base64url'),enabled:active});
+    },
+  };
+}
+
+async function waitForPanel(check) {
+  const deadline=performance.now()+3000;
+  while(!check()){
+    if(performance.now()>=deadline)assert.fail('Expected reminder panel state did not appear');
+    await new Promise(resolve=>setTimeout(resolve,5));
+  }
+}
+
+test('a device request saves the deadline before setup; dismissing permission or changing language makes no extra case write',async t=>{
+  const device=panelDevice(t), ui=harness(t,'ro',device);
+  await ui.answer(0,wire(EMPTY_REMINDER_BOOK));
+  ui.host.find('reminder-add-parking').click();
+  const form=ui.host.find('reminder-case-form');
+  form.find('reminder-deadline').value='2092-01-09T17:00';
+  const phone=form.find('reminder-phone');phone.checked=true;phone.dispatch('change');
+  form.dispatch('submit');await tick();
+  assert.equal(device.prompts(),0);
+  assert.equal(ui.requests.length,2);
+  const value=JSON.parse(ui.requests[1].init.body).value;
+  assert.equal(value.cases.length,1);assert.equal(value.cases[0].phone,undefined);
+  const receipt={version:'wallet-reminders-v1',revision:'66888888-8888-4888-8888-888888888888',value};
+  await ui.answer(1,receipt);
+  assert.equal(ui.host.find('reminder-status').dataset.reminderCopy,'saving');
+  assert.equal(ui.host.find('reminder-setup'),undefined);
+  await ui.answer(2,receipt);
+  const setup=ui.host.find('reminder-setup');
+  assert.ok(setup);
+  assert.equal(ui.host.find('reminder-status').dataset.reminderCopy,'savedProfileOnly');
+  assert.equal(setup.all().find(n=>n.tag==='time').dateTime,value.cases[0].dueAt);
+  const enable=setup.find('reminder-device-push');
+  assert.equal(enable.hidden,false);enable.click();
+  await waitForPanel(()=>device.prompts()===1 && !enable.disabled);
+  window.location.href='https://www.dlkt.info/wallet?lang=fr';ui.panel.refreshLanguage();
+  assert.ok(ui.host.find('reminder-setup'));
+  assert.equal(ui.host.find('reminder-status').textContent,'Enregistré uniquement dans votre profil.');
+  assert.deepEqual(ui.requests.map(req=>req.init.method),['GET','PUT','GET']);
+  assert.ok(device.methods.every(m=>m==='GET'));
+});
+
+test('a returning user can resume an exact saved case even when its original rule produces no occurrence',async t=>{
+  const device=panelDevice(t,true), ui=harness(t,'en',device);
+  const item=seed(silent,'parking','Garage expires');
+  const value=parseReminderBook({...EMPTY_REMINDER_BOOK,
+    rules:{...EMPTY_REMINDER_BOOK.rules,parking:{...EMPTY_REMINDER_BOOK.rules.parking,overlapLeadMinutes:2}},cases:[item]});
+  await ui.answer(0,wire(value));
+  await waitForPanel(()=>ui.host.textContent.includes('Notifications are on for this device.'));
+  const first=ui.host.find('reminder-content').children[0];
+  const resume=first.all().find(n=>n.dataset.resumeReminder===silent);
+  assert.ok(resume);assert.equal(first.all().find(n=>n.tag==='time').dateTime,item.dueAt);
+  resume.click();
+  assert.ok(ui.host.find('reminder-case-form'));
+  assert.equal(ui.host.find('reminder-deadline').value,'2092-01-09T12:30');
+  assert.equal(ui.requests.length,1);
+  assert.equal(device.prompts(),0);
+});
+
+test('an active device receives an effective-time receipt only after the same case is read back',async t=>{
+  const device=panelDevice(t,true),ui=harness(t,'en',device);
+  const value=parseReminderBook({...EMPTY_REMINDER_BOOK,cases:[seed(silent,'parking','Expires')]});
+  await ui.answer(0,wire(value));
+  await waitForPanel(()=>ui.host.textContent.includes('Notifications are on for this device.'));
+  ui.host.find('reminder-agenda').key('resumeAlert').click();await tick();
+  const saved=JSON.parse(ui.requests[1].init.body).value;
+  assert.deepEqual(saved.cases.map(c=>[c.id,c.phone]),[[silent,true]]);
+  const receipt={version:'wallet-reminders-v1',revision:'66888888-8888-4888-8888-888888888888',value:saved};
+  await ui.answer(1,receipt);
+  assert.equal(ui.host.find('reminder-status').dataset.reminderCopy,'saving');
+  await ui.answer(2,receipt);
+  const status=ui.host.find('reminder-status');
+  assert.ok(status.all().some(n=>n.dataset.reminderCopy==='savedDeviceAlert'));
+  assert.equal(status.all().find(n=>n.tag==='time').dateTime,'2092-01-09T12:15:00.000Z');
+  assert.deepEqual(ui.requests.map(req=>req.init.method),['GET','PUT','GET']);
+});
+
+for(const suppression of ['quiet','refund threshold']){
+  test('device alert confirmation respects '+suppression,async t=>{
+    const device=panelDevice(t,true),ui=harness(t,'en',device);
+    const item=seed(refund,'refund','Pending refund');
+    const value=parseReminderBook({...EMPTY_REMINDER_BOOK,
+      quiet:suppression==='quiet'?{start:'11:00',end:'14:00'}:null,
+      rules:{...EMPTY_REMINDER_BOOK.rules,refund:{...EMPTY_REMINDER_BOOK.rules.refund,mode:'alert',
+        minRefundCents:suppression==='refund threshold'?3000:null}},cases:[item]});
+    await ui.answer(0,wire(value));
+    await waitForPanel(()=>ui.host.textContent.includes('Notifications are on for this device.'));
+    ui.host.all().find(n=>n.dataset.resumeReminder===refund).click();await tick();
+    assert.ok(ui.host.find('reminder-case-form'));
+    assert.ok(!ui.host.find('reminder-status').all().some(n=>n.dataset.reminderCopy==='savedDeviceAlert'));
+    assert.deepEqual(ui.requests.map(r=>r.init.method),['GET']);
+  });
+}

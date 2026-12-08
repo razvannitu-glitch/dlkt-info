@@ -1,5 +1,6 @@
 import { getLocale } from './i18n-browser.js';
 import { parseReminderBook, previewReminder, setReminderRule, upsertReminderCase, wallTimeToUtc } from './personal-reminders.js';
+import { deviceInstallGuidance } from './personal-reminders-push.js';
 export const reminderKinds = ['parking', 'refund', 'file'];
 const modes = ['profile', 'digest', 'alert'];
 export function element(tag, text = '') {
@@ -91,6 +92,9 @@ export function channelLabel(item, mode, deviceActive) {
         return 'profile';
     return deviceActive ? 'onPhone' : 'deviceOff';
 }
+export function nextDeviceOccurrence(book, item, timezone, now = new Date()) {
+    return previewReminder(book, item, timezone, now).find(row => row.mode !== 'profile');
+}
 export function times(book, item, timezone, t, deviceActive = false) {
     const region = element('div');
     region.dataset.reminderPreview = '';
@@ -164,7 +168,7 @@ function ruleFields(kind, current, t, includeOverlap = true) {
     const actionableOnly = check('actionable-only', current.actionableOnly);
     if (kind === 'file')
         box.append(field('actionableOnly', actionableOnly, t));
-    const overlap = check('overlap-only', current.overlapLeadMinutes != null);
+    const overlap = check('overlap-only', includeOverlap && current.overlapLeadMinutes != null);
     const lead = numeric('overlap-lead', String(current.overlapLeadMinutes ?? 10), 0, 1440);
     if (kind === 'parking' && includeOverlap) {
         const leadField = field('overlapLead', lead, t);
@@ -178,7 +182,15 @@ function ruleFields(kind, current, t, includeOverlap = true) {
         box.append(field('overlapOnly', overlap, t), leadField);
         sync();
     }
-    return { fieldset: box, mode, read: () => ({
+    return { fieldset: box, mode, useAtDeadline(rule) {
+            rows.replaceChildren();
+            readers.clear();
+            appendOffset(0);
+            minimum.value = money(rule.minRefundCents);
+            actionableOnly.checked = rule.actionableOnly;
+            overlap.checked = false;
+            mode.value = 'alert';
+        }, read: () => ({
             mode: mode.value,
             offsetsMinutes: kind === 'parking' && overlap.checked ? current.offsetsMinutes : [...readers.values()].map(read => read()),
             minRefundCents: kind === 'refund' ? cents(minimum) : null, actionableOnly: kind === 'file' && actionableOnly.checked,
@@ -201,6 +213,7 @@ function saveForm(form, label, t, submit, report) {
             report(error);
         }
     });
+    return save;
 }
 export function editRule(book, kind, t, stage, report) {
     const form = element('form'), controls = ruleFields(kind, book.rules[kind], t);
@@ -222,7 +235,7 @@ export function editHours(book, t, stage, report) {
     saveForm(form, 'saveHours', t, () => stage(parseReminderBook({ ...book, quiet: quiet.checked ? { start: start.value, end: end.value } : null, digestAt: digest.value }), t('quiet')), report);
     return form;
 }
-export function editCase(book, kind, existing, timezone, t, stage, report, save, deviceActive = false) {
+export function editCase(book, kind, existing, timezone, t, stage, report, save, deviceActive = false, pushAvailable = deviceActive, preferPhone = false) {
     const form = element('form');
     form.id = 'reminder-case-form';
     const due = input('deadline', 'datetime-local', existing ? localDateTime(existing.dueAt, timezone) : '');
@@ -240,24 +253,75 @@ export function editCase(book, kind, existing, timezone, t, stage, report, save,
     syncRule();
     const quietException = check('quiet-exception', existing?.allowDuringQuiet ?? false);
     const remember = check('remember-rule', false);
-    const phone = check('phone', existing?.phone === true);
+    const phone = input('phone', 'radio'), profile = input('profile', 'radio');
+    phone.name = profile.name = 'reminder-delivery-' + id;
+    phone.disabled = !pushAvailable && !deviceActive;
+    phone.checked = existing?.phone === true || preferPhone && !phone.disabled;
+    profile.checked = !phone.checked;
+    let selectedDevice = preferPhone;
+    const delivery = element('fieldset');
+    delivery.id = 'reminder-delivery';
+    delivery.className = 'reminder-delivery';
+    delivery.append(labelNode('legend', 'deliveryChoice', t));
+    for (const [key, control] of [['profile', profile], ['deviceAlerts', phone]]) {
+        const label = element('label');
+        label.append(control, labelNode('span', key, t));
+        delivery.append(label);
+    }
+    const setupHint = element('p');
+    setupHint.className = 'privacy-note';
+    const installHint = element('p');
+    installHint.className = 'privacy-note';
     const details = element('details');
     details.append(labelNode('summary', 'adjust', t));
-    const heading = labelNode('h3', kind, t);
-    form.append(heading, field(kind === 'parking' ? 'parkingDue' : 'deadline', due, t));
+    form.append(labelNode('h3', kind, t), field(kind === 'parking' ? 'parkingDue' : 'deadline', due, t));
+    const quickTimes = element('div');
+    quickTimes.className = 'reminder-quick-times';
+    const quickLabels = [];
+    if (kind === 'parking') {
+        for (const minutes of [15, 30, 60]) {
+            const choice = element('button');
+            choice.type = 'button';
+            choice.className = 'secondary';
+            quickLabels.push(() => {
+                const unit = minutes === 60 ? 'hour' : 'minute';
+                choice.textContent = new Intl.NumberFormat(getLocale(), { style: 'unit', unit, unitDisplay: 'short', signDisplay: 'always' }).format(minutes === 60 ? 1 : minutes);
+            });
+            choice.addEventListener('click', () => {
+                due.value = localDateTime(new Date(Date.now() + minutes * 60_000).toISOString(), timezone);
+                refreshPreview();
+            });
+            quickTimes.append(choice);
+        }
+        quickLabels.forEach(update => update());
+        form.append(quickTimes);
+    }
     if (kind === 'refund')
         form.append(field('amount', amount, t));
     phone.addEventListener('change', () => {
-        if (phone.checked && chooseOverride.value === 'override' && controls.mode.value === 'profile')
-            controls.mode.value = 'alert';
+        if (phone.checked) {
+            profile.checked = false;
+            selectedDevice = true;
+            if (chooseOverride.value === 'override' && controls.mode.value === 'profile')
+                controls.mode.value = 'alert';
+        }
+        refreshPreview();
+    });
+    profile.addEventListener('change', () => {
+        if (profile.checked) {
+            phone.checked = false;
+            selectedDevice = false;
+        }
+        refreshPreview();
     });
     controls.mode.addEventListener('change', () => {
-        if (controls.mode.value === 'profile')
+        if (controls.mode.value === 'profile') {
+            profile.checked = true;
             phone.checked = false;
+            selectedDevice = false;
+        }
     });
-    const phoneField = field('phoneForCase', phone, t);
-    phoneField.hidden = phone.disabled = !deviceActive;
-    form.append(phoneField);
+    form.append(delivery, setupHint, installHint);
     if (kind === 'file')
         form.append(field('title', title, t), field('actionable', actionable, t));
     else
@@ -269,22 +333,21 @@ export function editCase(book, kind, existing, timezone, t, stage, report, save,
     // Keep the separately saved appointment when a previous case temporarily disables overlap warnings.
     const hasAppointment = check('busy', existing?.busy != null);
     const period = element('fieldset');
+    const dateAppointment = field('comparison', hasAppointment, t);
+    function syncOverlap() {
+        dateAppointment.hidden = overlap.checked;
+        period.hidden = period.disabled = !overlap.checked && !hasAppointment.checked;
+        lead.disabled = !overlap.checked;
+        from.required = until.required = hasAppointment.checked || Boolean(from.value || until.value);
+    }
     if (kind === 'parking') {
-        lead.required = from.required = until.required = true;
+        lead.required = true;
         period.append(field('appointmentStart', from, t), field('appointmentEnd', until, t), field('overlapLead', lead, t));
-        const syncPeriod = () => {
-            period.hidden = period.disabled = !overlap.checked && !hasAppointment.checked;
-            lead.disabled = !overlap.checked;
-        };
-        const dateAppointment = field('comparison', hasAppointment, t);
-        function syncOverlap() {
-            dateAppointment.hidden = overlap.checked;
-            syncPeriod();
-        }
         overlap.addEventListener('change', syncOverlap);
-        hasAppointment.addEventListener('change', syncPeriod);
-        details.append(dateAppointment);
-        form.append(field('overlapOnly', overlap, t), period);
+        hasAppointment.addEventListener('change', syncOverlap);
+        from.addEventListener('input', syncOverlap);
+        until.addEventListener('input', syncOverlap);
+        details.append(field('overlapOnly', overlap, t), dateAppointment, period);
         syncOverlap();
     }
     details.append(field('rules', chooseOverride, t), controls.fieldset);
@@ -293,47 +356,91 @@ export function editCase(book, kind, existing, timezone, t, stage, report, save,
     details.append(field('rememberRule', remember, t));
     function values() {
         const chosen = chooseOverride.value === 'override' ? controls.read() : book.rules[kind];
-        const optIn = deviceActive ? phone.checked : existing?.phone === true;
-        const mode = optIn && deviceActive && chosen.mode === 'profile' ? 'alert' : chosen.mode;
+        const optIn = phone.checked && (deviceActive || existing?.phone === true);
+        const mode = phone.checked && chosen.mode === 'profile' ? 'alert' : chosen.mode;
         const rule = { ...chosen, mode, overlapLeadMinutes: kind === 'parking' && overlap.checked ? lead.valueAsNumber : null };
         const useDefault = chooseOverride.value === 'useDefault' && rule.mode === book.rules[kind].mode && rule.overlapLeadMinutes === book.rules[kind].overlapLeadMinutes;
         const base = remember.checked ? setReminderRule(book, kind, rule) : book;
         const item = { id, kind, ...(optIn && rule.mode !== 'profile' ? { phone: true } : {}), title: title.value.trim() || t(kind), dueAt: wallTimeToUtc(due.value, timezone),
             resolved: existing?.resolved ?? false, amountCents: kind === 'refund' ? cents(amount) : null, actionable: kind === 'file' && actionable.checked,
             override: remember.checked || useDefault ? null : rule, allowDuringQuiet: quietException.checked,
-            busy: kind === 'parking' && (overlap.checked || hasAppointment.checked)
+            busy: kind === 'parking' && (hasAppointment.checked || overlap.checked && Boolean(from.value || until.value))
                 ? { startAt: wallTimeToUtc(from.value, timezone), endAt: wallTimeToUtc(until.value, timezone) } : null };
         return { item, candidate: upsertReminderCase(base, item) };
     }
     const preview = element('div');
     preview.id = 'reminder-live-preview';
     preview.setAttribute('aria-live', 'polite');
+    const fixTime = button('atDeadline', t, () => {
+        const chosen = chooseOverride.value === 'useDefault' ? book.rules[kind] : controls.read();
+        controls.useAtDeadline(chosen);
+        chooseOverride.value = 'override';
+        syncRule();
+        overlap.checked = false;
+        remember.checked = false;
+        syncOverlap();
+        refreshPreview();
+    });
+    fixTime.id = 'reminder-at-deadline';
+    const zoneNote = element('small');
+    zoneNote.append(labelNode('span', 'fromZone', t), ' · ', timezone);
+    details.append(zoneNote);
+    form.append(preview, fixTime, details);
+    const needsSetup = () => phone.checked && pushAvailable && !deviceActive && (!existing?.phone || selectedDevice);
+    const submit = saveForm(form, 'saveCase', t, () => {
+        const { item, candidate } = values();
+        if (phone.checked && !nextDeviceOccurrence(candidate, item, timezone)) {
+            refreshPreview();
+            return;
+        }
+        const setup = needsSetup();
+        if (remember.checked && JSON.stringify(candidate.rules[kind]) !== JSON.stringify(book.rules[kind]))
+            stage(candidate, item.title, id, setup);
+        else
+            save(candidate, id, setup);
+    }, report);
     function refreshPreview() {
+        const setup = needsSetup();
+        const keepOtherDevice = phone.checked && !deviceActive && !setup;
+        const key = setup ? 'saveThenEnable' : keepOtherDevice ? 'saveCase' : phone.checked ? 'saveWithAlert' : 'saveProfileOnly';
+        submit.dataset.reminderCopy = key;
+        submit.textContent = t(key);
+        setupHint.hidden = !setup;
+        if (setup)
+            setupHint.replaceChildren(labelNode('span', 'setupAfterSave', t));
+        const install = setup ? deviceInstallGuidance() : null;
+        installHint.hidden = !install;
+        installHint.textContent = install ?? '';
         preview.replaceChildren();
+        fixTime.hidden = true;
+        submit.disabled = false;
         if (!due.value || !form.checkValidity())
             return;
         try {
             const { item, candidate } = values();
-            preview.append(times(candidate, item, timezone, t, deviceActive));
+            const next = nextDeviceOccurrence(candidate, item, timezone);
+            if (phone.checked && !next) {
+                preview.append(labelNode('p', 'noTimes', t));
+                submit.disabled = true;
+                const current = item.override ?? candidate.rules[kind];
+                const deadlineRule = { ...current, mode: 'alert', offsetsMinutes: [0], overlapLeadMinutes: null };
+                fixTime.hidden = !nextDeviceOccurrence(candidate, { ...item, override: deadlineRule }, timezone);
+            }
+            else if (setup && next) {
+                preview.append(labelNode('strong', 'upcoming', t), dateNode(next.at, timezone));
+            }
+            else {
+                preview.append(times(candidate, item, timezone, t, deviceActive));
+            }
         }
         catch { /* Incomplete input is reported on submit. */ }
     }
-    const zoneNote = element('small');
-    zoneNote.append(labelNode('span', 'fromZone', t), ' · ', timezone);
-    details.append(zoneNote);
-    form.append(preview, details);
-    saveForm(form, 'saveCase', t, () => {
-        const { item, candidate } = values();
-        if (remember.checked && JSON.stringify(candidate.rules[kind]) !== JSON.stringify(book.rules[kind]))
-            stage(candidate, item.title);
-        else
-            save(candidate);
-    }, report);
+    form.addEventListener('dlkt-reminder-language', () => { quickLabels.forEach(update => update()); refreshPreview(); });
     form.addEventListener('dlkt-device-state', event => {
         if (!(event instanceof CustomEvent) || typeof event.detail !== 'boolean')
             return;
         deviceActive = event.detail;
-        phoneField.hidden = phone.disabled = !deviceActive;
+        phone.disabled = !deviceActive && !pushAvailable;
         refreshPreview();
     });
     form.addEventListener('input', refreshPreview);

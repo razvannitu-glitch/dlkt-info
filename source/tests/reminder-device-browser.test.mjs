@@ -76,7 +76,7 @@ function setup(t,{apple=false,standalone=true,available=true,permission='default
 test('device copy covers the 30 shipped languages; localized lock screen message contains no case data',()=>{
   assert.deepEqual(Object.keys(devicePushCopy).sort(),LOCALES.map(l=>l.code).sort());
   assert.deepEqual(Object.keys(devicePilotCopy).sort(),LOCALES.map(l=>l.code).sort());
-  for(const row of Object.values(devicePilotCopy)) assert.ok(row.length===3&&row.every(v=>v.trim().length>0));
+  for(const row of Object.values(devicePilotCopy)) assert.ok(row.length===4&&row.every(v=>v.trim().length>0));
   for(const row of Object.values(devicePushCopy))assert.ok(row.length===8&&row.every(value=>typeof value==='string'&&value.trim().length>0));
   assert.deepEqual(['ro-RO','zh-TW','zh-CN','tl-PH','fr-FR',''].map(notificationLocale),['ro','zh-Hant','zh-Hans','fil','fr','en']);
 });
@@ -95,6 +95,18 @@ test('permission is requested on a real click; consent survives blur/remount; on
   second.button().click();await until(()=>!second.button().disabled&&second.states.at(-1)===false);
   assert.equal(app.sub(),null);assert.equal(app.serverEnabled(),false);assert.equal(app.records.size,0);
 });
+test('dismissing permission leaves the saved setup retryable; context never triggers permission or offers accidental removal',async t=>{
+  const app=setup(t);const ui=app.mount();await until(()=>!ui.host.hidden);
+  const control=ui.button();ui.control.setCaseSetup(true);
+  assert.equal(app.prompted(),false);assert.equal(ui.button(),control);
+  control.click();app.grant('default');await until(()=>!control.disabled && ui.text()===devicePilotCopy.ro[3]);
+  assert.equal(control.hidden,false);assert.equal(app.subscriptions.length,0);assert.equal(app.serverEnabled(),false);
+  control.click();app.grant('granted');await until(()=>ui.states.at(-1)===true && !control.disabled);
+  assert.equal(control.hidden,true);assert.equal(ui.button(),control);
+  control.click();assert.equal(app.requests.some(req=>req.method==='DELETE'),false);
+  ui.control.setCaseSetup(false);assert.equal(control.hidden,false);
+});
+
 test('changed owner while the OS consent prompt is open cannot subscribe or write',async t=>{
   const app=setup(t);const ui=app.mount();await until(()=>!ui.host.hidden);
   ui.button().click();ui.control.clear();app.setOwner(other);app.grant('granted');await tick();await tick();

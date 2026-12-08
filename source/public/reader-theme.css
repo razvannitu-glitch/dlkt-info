@@ -682,3 +682,56 @@ html:has(#reader-primary-nav){scroll-padding-block-end:calc(var(--reader-nav-spa
 .reminder-panel #reminder-live-preview time { font-weight:700; }
 .reminder-panel .privacy-note { font-size:.83rem; line-height:1.45; color:var(--reader-muted); }
 .reminder-panel:focus-within { scroll-margin-block:16px; }
+
+/* Keep the case, its delivery choice and its next action together on small screens. */
+.reminder-panel #reminder-content #reminder-case-form { gap:12px; }
+.reminder-panel #reminder-case-form > .field, .reminder-panel #reminder-case-form > .privacy-note { margin:0; }
+.reminder-panel #reminder-case-form > h3,
+.reminder-panel .reminder-setup > h3 { margin:0; font-size:1.18rem; line-height:1.3; overflow-wrap:anywhere; }
+.reminder-panel .reminder-delivery {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px;
+  margin:0; padding:0; min-inline-size:0; border:0;
+}
+.reminder-panel .reminder-delivery legend { padding:0 0 8px; font-weight:700; }
+.reminder-panel .reminder-delivery label {
+  position:relative; display:flex; align-items:center; justify-content:center;
+  gap:8px; min-block-size:48px; margin:0; padding:8px 10px; border-radius:12px;
+  border:1px solid var(--reader-rule); background:var(--reader-story-paper,var(--white));
+  color:var(--reader-ink); text-align:center; font-weight:650; cursor:pointer;
+  overflow-wrap:anywhere; line-height:1.25;
+}
+.reminder-panel .reminder-delivery input[type=radio] {
+  appearance:auto; inline-size:16px; block-size:16px; min-inline-size:16px; min-block-size:0;
+  margin:0; padding:0; accent-color:#f66061;
+}
+.reminder-panel .reminder-delivery label:has(input:checked) {
+  color:var(--reader-story-paper,var(--white)); background:var(--reader-ink); border-color:var(--reader-ink);
+}
+.reminder-panel #reminder-delivery label > span { color:inherit; font-size:.875rem; font-weight:650; }
+.reminder-panel .reminder-delivery label:has(input:focus-visible) { outline:3px solid #f66061; outline-offset:2px; }
+.reminder-panel #reminder-case-form > button.primary, .reminder-panel .reminder-setup button.primary {
+  inline-size:100%; min-block-size:48px; padding:10px 16px; border-radius:12px; font-weight:700;
+}
+.reminder-panel .reminder-setup { display:grid; gap:12px; }
+.reminder-panel .reminder-setup > time { font-size:1.35rem; font-weight:700; }
+.reminder-panel #reminder-device p { margin-block:0 8px; }
+.reminder-panel #reminder-status:not(:empty), .reminder-panel #reminder-live-preview:not(:empty) {
+  padding:10px 12px; margin:0; border-inline-start:3px solid #f66061;
+  background:var(--reader-utility-paper); color:var(--reader-ink); border-radius:6px;
+}
+.reminder-panel #reminder-live-preview p { margin:0; }
+.reminder-panel #reminder-live-preview > strong { display:block; margin-block-end:4px; font-size:.82rem; }
+.reminder-panel #reminder-live-preview > time { display:block; font-size:1.1rem; }
+.reminder-panel .reminder-back { justify-self:start; font-size:.88rem; background:transparent; color:var(--reader-link); border:0; text-decoration:underline; }
+.reminder-panel .reminder-back::before { content:"←"; margin-inline-end:.45em; }
+[dir=rtl] .reminder-panel .reminder-back::before { content:"→"; }
+.reminder-panel .reminder-pending button { margin-block-start:10px; }
+.reminder-panel #reminder-case-form > details { margin:0; }
+.reminder-panel .reminder-setup #reminder-device-push { min-block-size:48px; inline-size:100%; }
+.reminder-panel .reminder-quick-times { display:flex; flex-wrap:wrap; gap:8px; }
+.reminder-panel .reminder-quick-times button {
+  flex:1 1 auto; min-inline-size:58px; min-block-size:44px; margin:0; padding:6px 10px;
+  background:var(--reader-utility-paper); color:var(--reader-ink); border-radius:12px;
+  border:1px solid var(--reader-hairline); font-variant-numeric:tabular-nums;
+}
+.reminder-panel .reminder-quick-times button:focus-visible { outline:3px solid #f66061; outline-offset:2px; }

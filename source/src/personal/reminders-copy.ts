@@ -1,5 +1,15 @@
 /** Labels shared by the Wallet reminder form and its accessible status messages. */
 export const reminderEnglish = {
+  deviceAlerts: "Device alerts",
+  deliveryChoice: "Where should the reminder appear?",
+  saveProfileOnly: "Save to profile",
+  savedProfileOnly: "Saved to your profile only.",
+  saveWithAlert: "Save with an alert",
+  saveThenEnable: "Save, then turn on the alert",
+  setupAfterSave: "This reminder stays in your profile until you turn on the alert.",
+  resumeAlert: "Turn on the alert for this reminder",
+  atDeadline: "Remind me at the deadline",
+  savedDeviceAlert: "Next alert on this device",
   phoneForCase: "Allow device alerts for this item",
   onPhone: "On this device",
   deviceOff: "In your profile on this device",
@@ -44,6 +54,16 @@ export const reminderEnglish = {
 export type ReminderCopyKey = keyof typeof reminderEnglish;
 
 export const reminderRomanian: Readonly<Record<ReminderCopyKey, string>> = {
+  deviceAlerts: "Pe dispozitive",
+  deliveryChoice: "Unde vrei alerta?",
+  saveProfileOnly: "Salveaza in profil",
+  savedProfileOnly: "Salvat doar in profil.",
+  saveWithAlert: "Salveaza cu alerta",
+  saveThenEnable: "Salveaza, apoi activeaza alerta",
+  setupAfterSave: "Termenul se pastreaza in profil pana activezi alerta.",
+  resumeAlert: "Activeaza alerta pentru acest termen",
+  atDeadline: "Anunta-ma la termen",
+  savedDeviceAlert: "Urmatoarea alerta pe acest dispozitiv",
   phoneForCase: "Permite alerte pe dispozitive pentru acest subiect",
   onPhone: "Pe acest dispozitiv",
   deviceOff: "In profil pe acest dispozitiv",
@@ -71,8 +91,8 @@ export const reminderRomanian: Readonly<Record<ReminderCopyKey, string>> = {
   quiet:'Ore de liniste', quietStart:'De la', quietEnd:'Pana la', summaryAt:'Rezumat la ora',
   add:'Adauga un caz', edit:'Editeaza', cancel:'Anuleaza', title:'Denumire', deadline:'Termen',
   amount:'Rambursare asteptata (EUR)', actionable:'Am ceva de facut', allowQuiet:'Permite acestui caz sa intrerupa orele de liniste',
-  cases:'Cazurile mele', empty:'Nu ai cazuri salvate.', upcoming:'Urmatoarele notificari previzualizate',
-  noTimes:'Regula nu prevede nicio notificare viitoare.', quietLabel:'Ore de liniste',
+  cases:'Cazurile mele', empty:'Nu ai cazuri salvate.', upcoming:'Orele de notificare',
+  noTimes:'Nu ai nicio alerta programata.', quietLabel:'Ore de liniste',
   saveRule:'Salveaza regula', saveHours:'Salveaza orele', saveCase:'Salveaza cazul', save:'Confirma si salveaza',
   confirm:'Verifica modificarea inainte sa salvezi.', saved:'Salvat in profil.', saving:'Se salveaza…',
   invalid:'Verifica valorile si momentele de notificare.', conflict:'Notificarile tale au fost modificate. Reincarca versiunea actuala inainte sa editezi.',

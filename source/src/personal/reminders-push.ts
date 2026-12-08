@@ -9,7 +9,7 @@ const ID = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/iu;
 type OwnerCheck = (owner: string, signal: AbortSignal) => Promise<void>;
 interface Binding {owner: string; deviceId: string; endpointHash: string; pendingRemoval?: true}
 interface Status {available: boolean; publicKey: string | null; enabled: boolean; ended: boolean}
-type View = 'checking' | 'off' | 'on' | 'denied' | 'install' | 'unsupported' | 'retry' | 'cleanup' | 'pending' | 'ended';
+type View = 'checking' | 'off' | 'on' | 'denied' | 'install' | 'unsupported' | 'retry' | 'cleanup' | 'pending' | 'ended' | 'dismissed';
 
 function binding(): Binding | null {
   try {
@@ -44,10 +44,13 @@ function keyMatches(subscription: PushSubscription, key: Uint8Array): boolean {
   return actual !== null && actual.byteLength === key.length &&
     new Uint8Array(actual).every((byte, index) => byte === key[index]);
 }
+export function deviceInstallGuidance(): string | null {
+  return capabilities() === 'install' ? devicePushCopy[getLocale()][4] : null;
+}
 function capabilities(): 'off' | 'install' | 'unsupported' {
   const apple = /iPad|iPhone|iPod/u.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const standalone = window.matchMedia('(display-mode: standalone)').matches ||
+  const standalone = window.matchMedia?.('(display-mode: standalone)').matches ||
     ('standalone' in navigator && navigator.standalone === true);
   if (apple && !standalone) return 'install';
   return window.isSecureContext && typeof Notification !== 'undefined' && 'serviceWorker' in navigator &&
@@ -134,16 +137,17 @@ async function removeDevice(saved: Binding, signal: AbortSignal): Promise<'remov
 
 // Kept across panel disposal (e.g. an iOS permission prompt blurs the tab).
 // Each session change is checked again server-side before an enrollment is written.
-const enrolling = new Map<string, Promise<void>>();
+const enrolling = new Map<string, Promise<NotificationPermission>>();
 const leaving = new Set<string>();
-function runEnrollment(owner: string, key: string, check: OwnerCheck): Promise<void> {
+async function runEnrollment(owner: string, key: string, check: OwnerCheck): Promise<NotificationPermission> {
   const current = enrolling.get(owner);
   if (current) return current;
   // Must call from the click handler before the first await, including on iOS.
   const permission = Notification.permission === 'default'
     ? Notification.requestPermission() : Promise.resolve(Notification.permission);
   const task = (async () => {
-    if (await permission !== 'granted' || leaving.has(owner)) return;
+    const answer = await permission;
+    if (answer !== 'granted' || leaving.has(owner)) return answer;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 25_000);
     let created: PushSubscription | null = null;
@@ -179,6 +183,7 @@ function runEnrollment(owner: string, key: string, check: OwnerCheck): Promise<v
         subscription: {endpoint: sub.endpoint, keys: {p256dh, auth}},
       });
       if (!result.available || !result.enabled || result.publicKey !== key) throw Error('PUSH_CONFIRM');
+      return answer;
     } catch (error) {
       if (created && !recorded) await created.unsubscribe().catch(() => false);
       throw error;
@@ -205,9 +210,9 @@ export async function clearPhonePushOnSignOut(owner: string): Promise<void> {
 }
 
 export function mountPushControls(host: HTMLElement, owner: string, requireOwner: OwnerCheck,
-  onState: (active: boolean) => void = () => {}, advertised = true): {clear(): void; refreshLanguage(): void} {
+  onState: (active: boolean) => void = () => {}, advertised = true): {clear(): void; refreshLanguage(): void; setCaseSetup(value: boolean): void} {
   let expiryTimer: ReturnType<typeof setTimeout> | null = null;
-  let timerUsed = false;
+  let timerUsed = false, caseSetup = false;
   let alive = true, busy = false, generation = 0, view: View = 'checking', publicKey: string | null = null;
   const status = document.createElement('p');
   status.className = 'privacy-note';
@@ -218,14 +223,14 @@ export function mountPushControls(host: HTMLElement, owner: string, requireOwner
   function paint(): void {
     const locale = getLocale(), copy = devicePushCopy[locale], pilot = devicePilotCopy[locale];
     const messages: Record<View,string> = {
-      checking:'', off:pilot[0], on:pilot[0] + ' ' + copy[2], denied:copy[3],
+      checking:'', off:pilot[0], on:caseSetup ? copy[2] : pilot[0] + ' ' + copy[2], denied:copy[3], dismissed:pilot[3],
       install:copy[4], unsupported:copy[5], retry:'', cleanup:copy[5], pending:pilot[2], ended:pilot[1],
     };
     status.textContent = messages[view];
     status.hidden = !status.textContent;
-    button.hidden = !['off','on','retry','cleanup','pending'].includes(view);
+    button.hidden = !['off','on','retry','cleanup','pending','dismissed'].includes(view) || (caseSetup && view === 'on');
     button.disabled = busy;
-    button.textContent = view === 'on' || view === 'cleanup' ? copy[1] : view === 'retry' || view === 'pending' ? copy[6] : copy[0];
+    button.textContent = view === 'on' || view === 'cleanup' ? copy[1] : view === 'retry' || view === 'pending' || view === 'dismissed' ? copy[6] : copy[0];
     host.hidden = view === 'checking';
   }
   function show(next: View): void {
@@ -237,13 +242,13 @@ export function mountPushControls(host: HTMLElement, owner: string, requireOwner
       expiryTimer = setTimeout(() => { expiryTimer = null; void refresh(); }, 300_000);
     }
   }
-  async function refresh(): Promise<void> {
+  async function refresh(dismissed = false): Promise<void> {
     const ticket = ++generation;
     try {
       const supported = capabilities();
       if (supported !== 'off' && !hasPhoneBinding(owner)) {show(supported);return;}
       const pending = enrolling.get(owner);
-      if (pending) await pending;
+      if (pending && await pending === 'default') dismissed = true;
       if (!alive || ticket !== generation) return;
       const saved = binding();
       const known = saved?.owner === owner ? saved : null;
@@ -269,21 +274,21 @@ export function mountPushControls(host: HTMLElement, owner: string, requireOwner
       const active = remote.enabled && known !== null && !!subscription &&
         Notification.permission === 'granted' && keyMatches(subscription,keyBytes(publicKey)) &&
         known.endpointHash === await fingerprint(subscription.endpoint);
-      if (alive && ticket === generation) show(active ? 'on' : 'off');
+      if (alive && ticket === generation) show(active ? 'on' : dismissed && Notification.permission === 'default' ? 'dismissed' : 'off');
     } catch { if (alive && ticket === generation) show(hasPhoneBinding(owner) ? 'cleanup' : 'retry'); }
   }
   button.addEventListener('click', () => {
-    if (busy || !alive) return;
+    if (busy || !alive || button.hidden) return;
     busy = true; paint();
     let operation: Promise<unknown>;
     if (view === 'on' || view === 'cleanup' || view === 'pending') {
       const saved = binding();
       operation = saved?.owner === owner ? removeDevice(saved, controller.signal) : Promise.resolve();
-    } else if (view === 'off' && publicKey) {
+    } else if ((view === 'off' || view === 'dismissed') && publicKey) {
       leaving.delete(owner);
       operation = runEnrollment(owner, publicKey, requireOwner);
     } else operation = Promise.resolve();
-    void operation.then(refresh, () => show('retry')).finally(() => {busy=false; if(alive)paint();});
+    void operation.then(answer => refresh(answer === 'default'), () => show('retry')).finally(() => {busy=false; if(alive)paint();});
   });
   host.replaceChildren(status,button);
   paint();
@@ -291,5 +296,6 @@ export function mountPushControls(host: HTMLElement, owner: string, requireOwner
   return {
     clear() { alive=false; generation++; if (expiryTimer !== null) clearTimeout(expiryTimer); controller.abort(); host.replaceChildren(); host.hidden=true; },
     refreshLanguage() { if(alive)paint(); },
+    setCaseSetup(value) { caseSetup = value; if (alive) paint(); },
   };
 }
