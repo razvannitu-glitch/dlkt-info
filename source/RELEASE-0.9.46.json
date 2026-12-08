@@ -1005,7 +1005,7 @@
     "tests/editorial-presentation.test.mjs": "75ee150c0cadbc707ab9c7bf95851635478f2970916c64c7999f8a1c4fd1bd61",
     "tests/editorial-retention.test.mjs": "0253b722e80f5c85753225a0357bee12aa1800d25afd6af1f4b172ee54e2af4e",
     "tests/editorial-selection.test.mjs": "809e1d284430b85141664872730d38bd6da076fa4a08b6376cd26a419c56b3eb",
-    "tests/editorial-source-context.test.mjs": "06f2c11fbba002b05c960a786f5a91db68954e55c75f68203e84467434e8d686",
+    "tests/editorial-source-context.test.mjs": "786fc8c94026de11c4a3eac8bda116c7ed121ef241ff577eb3a1960abbb25a3d",
     "tests/editorial-topic-continuation.test.mjs": "7e1ee8991daa190fe462146eaab84bfa7f87e2405d04cb9666e031178e1fdc74",
     "tests/editorial-translation-bootstrap.test.mjs": "6f00d7b17e0f1592c38a87f4c346d406159e026ae879dbeae4c2871332623f5c",
     "tests/editorial-translation-browser.test.mjs": "4a599285f97f0af53b6ee53ed4275d255e54c2a7bfb955b30f24e8a2965c3276",
