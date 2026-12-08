@@ -91,6 +91,9 @@ test('the complete capture visits every signed continuation in order and preserv
   },event=>events.push(event));
   assert.deepEqual(tokens,[token(1),token(2)]);
   assert.equal(result.edition.originals,7);
+  const queued = result.missing.find(row => row.key === page.items[1].story.key);
+  assert.deepEqual(queued.sourceUrls, sources.map(source => source.card.sourceUrl));
+  assert.equal(queued.evidenceSha256, null, 'source traversal alone does not approve a new editorial reading');
   assert.deepEqual(events.map(event=>event.index),[0,1]);
   assert.equal(events[1].page,page);
   assert.equal(events[1].item,page.items[1]);

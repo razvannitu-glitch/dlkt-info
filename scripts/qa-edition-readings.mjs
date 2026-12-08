@@ -129,7 +129,7 @@ export async function auditEdition(locale, city, catalog, readPage, clock = Date
       rows.push({key:item.key, title, summary});
       await onEvent?.({page, item, index, position, slot, sources, reading, titleStatus:title, summaryStatus:summary});
     }
-    const queue = await newsroomQueue(page, {rows});
+    const queue = await newsroomQueue(page, {rows}, pageSources);
     for (const row of queue.missing) {
       const reason = row.titleStatus + '/' + row.summaryStatus;
       reasons[reason] = (reasons[reason] ?? 0) + 1;

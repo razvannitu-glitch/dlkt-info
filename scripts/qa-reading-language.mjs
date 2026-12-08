@@ -133,13 +133,14 @@ export async function expectedReadings(page, catalog, observedAt) {
 }
 
 // Export only reproducible editorial work from the measured DOM. No publisher prose or pagination tokens.
-export async function newsroomQueue(page, assessment) {
+export async function newsroomQueue(page, assessment, verifiedSourceGroups) {
   const missing=[];
   for (const [index,row] of assessment.rows.entries()) {
     if (successful.has(row.title) && successful.has(row.summary)) continue;
     const item=page.items[index];
     if (item.key !== row.key) throw Error('READING_QUEUE_ORDER_CHANGED');
-    const sources=[item,...(item.story?.related??[])];
+    const sources=verifiedSourceGroups?.[index] ?? [item,...(item.story?.related??[])];
+    // Only a grouping supported by the public reading renderer can receive an authoring digest.
     const complete=!item.story || item.story.basis==='shared-event' && item.story.nextSourcesCursor===null && sources.length===item.story.sourceTotal;
     missing.push({key:item.story?.key??item.key,url:item.card.sourceUrl,sourceUrls:sources.map(source=>source.card.sourceUrl),
       evidenceSha256:complete?await reviewedEvidenceDigest(sources):null,titleStatus:row.title,summaryStatus:row.summary});
