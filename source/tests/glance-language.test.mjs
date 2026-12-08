@@ -443,3 +443,25 @@ test('Glance preference confirmations reproject without saving again or replacin
   assert.equal(failedWrites,storageState==='visitOnly'?1:0);
  });
 });
+
+
+test('the selected language updates the source menu and the open currency details in every reading language',async t=>{
+ const {LOCALES}=await import('../.build/src/i18n/catalog.js');
+ const {glanceMessages}=await import('../.build/src/glance/messages.js');
+ const h=await harness(t);
+ h.selectLocal(localFixture());
+ h.ids.get('glance-forex-quick').click();
+ for(const {code} of LOCALES){
+  h.language(code);
+  const copy=glanceMessages[code];
+  assert.equal(h.ids.get('glance-read-label').textContent,copy.sourcesPreferences,code);
+  assert.equal(h.ids.get('glance-read').getAttribute('aria-label'),copy.infoSettings,code);
+  assert.equal(h.ids.get('glance-detail-title').textContent,copy.forex,code);
+  assert.ok(h.ids.get('glance-detail-body').textContent.includes(copy.fxBoundary),code);
+  assert.ok(h.ids.get('glance-weather-quick').textContent.includes(copy.weather),code);
+  assert.ok(h.ids.get('glance-forex-quick').textContent.includes('RON'),code);
+  assert.equal(h.ids.get('glance-detail').open,true,code);
+  if(code!=='en')assert.notEqual(copy.fxBoundary,glanceMessages.en.fxBoundary,code);
+ }
+ assert.equal(h.requests.length,1,'changing the reading language reuses the same reference values');
+});

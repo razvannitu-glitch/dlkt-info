@@ -14,7 +14,7 @@ test('weather and currency details retain distinct click handlers', () => {
 
 test('source dialog retains a labelled control in settings after the moving ribbon is retired', () => {
   assert.match(browser, /read\.addEventListener\('click', \(\) => list\.showModal\(\)\)/);
-  assert.match(browser, /get\('glance-read-label'\)\.textContent = locale === 'ro' \? 'Surse si preferinte'/);
+  assert.match(browser, /get\('glance-read-label'\)\.textContent = copy\.sourcesPreferences/);
   assert.match(browser, /read\.setAttribute\('aria-label'/);
   assert.doesNotMatch(browser, /read\.textContent = locale === 'ro' \? 'Vreme si curs'/);
   const html=readFileSync(new URL('../public/iceo.html', import.meta.url), 'utf8');

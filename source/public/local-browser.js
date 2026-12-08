@@ -24,8 +24,8 @@ const placeCopy = {
         directory: "GeoNames lists larger cities and capitals. Smaller places may be missing.",
     },
     'ro': {
-        placeholder: "Oraș sau oraș / cartier",
-        hint: "Scrie orașul sau orașul / cartierul, apoi alege un rezultat.",
+        placeholder: "Oraș / cartier (opțional)",
+        hint: "Scrie numele orașului. Poți adăuga / cartier înainte de a alege un rezultat.",
         results: "Orașe găsite",
         locate: "Folosește locația mea",
         nearby: "Alege un oraș din apropiere. Distanța nu îți stabilește adresa.",

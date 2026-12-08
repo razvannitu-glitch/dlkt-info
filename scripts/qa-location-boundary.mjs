@@ -144,12 +144,12 @@ export async function verifyLocationBoundary({transport,openIsolated,origin,fixt
   const [a,b]=transport.cities;
   const denied=await locate();
   assert.equal(await evaluate(call,'window.__dlktLocationBoundaryQa.deny('+denied+')'),true);
-  assert.ok((await inspect()).message.includes('declined'));
+  assert.equal((await inspect()).message,'Accesul la locație a fost refuzat. Caută orașul manual.');
   await manual(b);assert.equal(transport.records.length,0);
   observations.push({case:'permission-denial-keeps-manual-city-search',locale:'ro',candidate:b.id,coordinateRequests:0});
 
   const imprecise=await locate();assert.equal(await deliver(imprecise,4990),true);assert.equal(await barrier(),true);
-  const rejected=await inspect();assert.ok(rejected.message.includes('too imprecise'));assert.equal(rejected.requests.length,0);assert.equal(transport.records.length,0);
+  const rejected=await inspect();assert.equal(rejected.message,'Poziția este veche sau prea imprecisă. Alege orașul manual.');assert.equal(rejected.requests.length,0);assert.equal(transport.records.length,0);
   observations.push({case:'rounding-crosses-5000m-limit-without-post',inputAccuracy:4990,coordinateRequests:0});
 
   const native=await post(await locate());await manual(a);
@@ -168,7 +168,7 @@ export async function verifyLocationBoundary({transport,openIsolated,origin,fixt
   assert.deepEqual(view(await drain(oldSuccess)),view(pending));
   transport.respond(current,{cityId:a.id});
   const accepted=await waitFor(state=>state.results.length===1&&state.results[0]===a.id,'current-nearby-results');
-  assert.ok(accepted.message.includes('Nearby city centres'));
+  assert.equal(accepted.message,'Alege un oraș din apropiere. Distanța nu îți stabilește adresa.');
   observations.push({case:'late-success-cannot-replace-new-location',old:oldSuccess,current,accepted:a.id});
 
   const external=await post(await locate({ignoreAbort:true}));
