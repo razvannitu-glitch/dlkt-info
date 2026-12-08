@@ -1241,6 +1241,81 @@ function tubeReading(card:LocalCard,language:Locale):LocalReading|null{
  return null;
 }
 
+const tibNoticeScope: Readonly<Record<Locale,string>> = {
+  "en": "A TIB interurban bus notice explicitly naming Palma. This is not complete EMT, road, train or airport coverage. Missing notices do not establish normal service.",
+  "ro": "Aviz TIB despre autobuzele interurbane care deservesc Palma. Nu sunt acoperite integral serviciile EMT, drumurile, trenurile sau aeroportul. Absenta avizelor nu confirma circulatia normala.",
+  "fr": "Avis de TIB concernant une ligne de bus interurbaine qui dessert Palma. La couverture des services EMT, des routes, des trains et de l’aéroport est partielle. L’absence d’avis ne garantit pas un service normal.",
+  "it": "Avviso TIB su un autobus extraurbano che serve Palma. La copertura di EMT, strade, treni e aeroporto non è completa. L’assenza di avvisi non garantisce un servizio regolare.",
+  "es": "Aviso de TIB sobre un autobús interurbano que da servicio a Palma. La cobertura de EMT, carreteras, trenes y aeropuerto no es completa. La ausencia de avisos no garantiza que el servicio sea normal.",
+  "pt": "Aviso da TIB sobre um autocarro interurbano que serve Palma. A cobertura da EMT, das estradas, dos comboios e do aeroporto não é completa. A ausência de avisos não garante o funcionamento normal.",
+  "de": "TIB-Hinweis zu einer Überlandbusverbindung von oder nach Palma. EMT, Straßen, Bahn und Flughafen sind nicht vollständig erfasst. Fehlende Meldungen belegen keinen Normalbetrieb.",
+  "nl": "TIB-melding over een streekbus van of naar Palma. EMT, wegen, treinen en de luchthaven vallen niet volledig onder deze controle. Geen meldingen betekent geen garantie op een normale dienstregeling.",
+  "pl": "Komunikat TIB o autobusie międzymiastowym kursującym do lub z Palmy. Zakres nie obejmuje w pełni usług EMT, dróg, kolei ani lotniska. Brak komunikatów nie potwierdza normalnego kursowania.",
+  "tr": "Palma’ya gelen veya Palma’dan giden bir şehirlerarası otobüse ilişkin TIB duyurusu. EMT, yollar, trenler ve havalimanı tam olarak kapsanmaz. Duyuru olmaması seferlerin normal olduğunu göstermez.",
+  "ru": "Сообщение TIB о междугороднем автобусном маршруте в Пальму или из неё. Охват сети EMT, дорог, поездов и аэропорта неполный. Отсутствие сообщений не подтверждает, что движение идёт в обычном режиме.",
+  "uk": "Повідомлення TIB про міжміський автобусний маршрут до Пальми або з неї. Охоплення мережі EMT, доріг, поїздів та аеропорту неповне. Відсутність повідомлень не підтверджує руху за звичайним розкладом.",
+  "ar": "إشعار من TIB بشأن حافلة بين المدن تخدم بالما. لا تشمل المتابعة جميع خدمات EMT أو الطرق أو القطارات أو المطار. غياب الإشعارات لا يؤكد أن الخدمة تسير كالمعتاد.",
+  "he": "הודעת TIB על קו אוטובוס בין־עירוני לפלמה או ממנה. הכיסוי של שירותי EMT, הכבישים, הרכבות ונמל התעופה אינו מלא. היעדר הודעות אינו מעיד שהשירות פועל כסדרו.",
+  "fa": "اطلاعیهٔ TIB دربارهٔ اتوبوس بین‌شهری به مقصد یا از مبدأ پالما. این بررسی تمام خدمات EMT، جاده‌ها، قطارها یا فرودگاه را پوشش نمی‌دهد. نبود اطلاعیه به معنای عادی بودن خدمات نیست.",
+  "ur": "پالما آنے یا وہاں سے جانے والی بین شہری بس کے بارے میں TIB کا نوٹس۔ اس جائزے میں EMT، سڑکوں، ریل اور ہوائی اڈے کی مکمل صورت حال شامل نہیں۔ نوٹس نہ ہونے سے معمول کی سروس کی تصدیق نہیں ہوتی۔",
+  "hi": "पाल्मा आने या वहाँ से जाने वाली अंतरशहरी बस के बारे में TIB की सूचना। इसमें EMT, सड़कों, ट्रेनों और हवाई अड्डे की पूरी जानकारी शामिल नहीं है। सूचना न होने से सामान्य सेवा की पुष्टि नहीं होती।",
+  "bn": "পালমায় আসা বা সেখান থেকে ছেড়ে যাওয়া আন্তঃনগর বাস সম্পর্কে TIB-এর বিজ্ঞপ্তি। এতে EMT, সড়ক, ট্রেন ও বিমানবন্দরের সম্পূর্ণ তথ্য নেই। বিজ্ঞপ্তি না থাকলেই যে পরিষেবা স্বাভাবিক, তা নিশ্চিত নয়।",
+  "zh-Hans": "这是 TIB 关于往返帕尔马的城际巴士的通知。核查未全面涵盖 EMT 公交、道路、铁路或机场。没有通知不能证明服务正常。",
+  "zh-Hant": "這是 TIB 關於往返帕爾馬的城際巴士公告。查核未完整涵蓋 EMT 公車、道路、鐵路或機場。沒有公告不能證明服務正常。",
+  "ja": "パルマを発着する都市間バスについてのTIBの告知です。EMTバス、道路、鉄道、空港の情報をすべて網羅してはいません。告知がなくても通常運行とは限りません。",
+  "ko": "팔마를 오가는 시외버스에 관한 TIB 공지입니다. EMT 버스, 도로, 철도 및 공항 정보가 모두 포함된 것은 아닙니다. 공지가 없어도 정상 운행이 확인된 것은 아닙니다.",
+  "id": "Pemberitahuan TIB tentang bus antarkota yang melayani Palma. Cakupan layanan EMT, jalan, kereta, dan bandara tidak lengkap. Tidak adanya pemberitahuan tidak menjamin layanan berjalan normal.",
+  "ms": "Notis TIB tentang bas antara bandar yang berkhidmat ke atau dari Palma. Liputan perkhidmatan EMT, jalan raya, kereta api dan lapangan terbang tidak menyeluruh. Ketiadaan notis tidak menjamin perkhidmatan berjalan seperti biasa.",
+  "vi": "Thông báo của TIB về xe buýt liên tỉnh đến hoặc đi từ Palma. Phạm vi kiểm tra không bao quát toàn bộ dịch vụ EMT, đường bộ, tàu hỏa hoặc sân bay. Không có thông báo chưa đủ để kết luận dịch vụ hoạt động bình thường.",
+  "th": "ประกาศของ TIB เกี่ยวกับรถโดยสารระหว่างเมืองที่เดินทางไปหรือออกจากปัลมา การตรวจสอบไม่ครอบคลุมบริการของ EMT ถนน รถไฟ และสนามบินทั้งหมด การไม่มีประกาศไม่ได้ยืนยันว่าบริการเป็นปกติ",
+  "sw": "Taarifa ya TIB kuhusu basi la kati ya miji linalofika au kuondoka Palma. Huduma za EMT, barabara, treni na uwanja wa ndege hazijaangaliwa kikamilifu. Kukosekana kwa taarifa hakuthibitishi kuwa huduma zinaendelea kama kawaida.",
+  "ta": "பால்மாவுக்கு வரும் அல்லது அங்கிருந்து செல்லும் நகரங்களுக்கு இடையேயான பேருந்து குறித்த TIB அறிவிப்பு. EMT சேவைகள், சாலைகள், ரயில்கள் மற்றும் விமான நிலையம் முழுமையாகச் சரிபார்க்கப்படவில்லை. அறிவிப்புகள் இல்லாததால் சேவை வழக்கம்போல் இயங்குகிறது என்று உறுதியாகக் கூற முடியாது.",
+  "te": "పాల్మాకు వచ్చే లేదా అక్కడి నుంచి వెళ్లే అంతరనగర బస్సు గురించి TIB ప్రకటన. ఈ తనిఖీ EMT సేవలు, రహదారులు, రైళ్లు, విమానాశ్రయం గురించి పూర్తి సమాచారం ఇవ్వదు. ప్రకటనలు లేకపోవడం సాధారణ సేవలకు నిర్ధారణ కాదు.",
+  "fil": "Abiso ng TIB tungkol sa bus na bumibiyahe sa pagitan ng mga lungsod papunta o mula sa Palma. Hindi kumpleto ang saklaw para sa EMT, kalsada, tren at paliparan. Hindi garantiya ng normal na serbisyo ang kawalan ng abiso."
+};
+
+const tibNoticeReason: Readonly<Record<Locale,string>> = {
+  "en": "The operator identifies a change to a service entering or leaving your selected city today.",
+  "ro": "Operatorul anunta pentru astazi o modificare pe o cursa care intra in Palma sau iese din oras.",
+  "fr": "L’opérateur signale aujourd’hui un changement sur une ligne à destination ou au départ de Palma.",
+  "it": "L’operatore segnala per oggi una modifica a un collegamento in arrivo a Palma o in partenza dalla città.",
+  "es": "El operador anuncia para hoy un cambio en un servicio con llegada o salida de Palma.",
+  "pt": "O operador anuncia para hoje uma alteração num serviço com destino a Palma ou com partida da cidade.",
+  "de": "Der Betreiber meldet für heute eine Änderung bei einer Verbindung von oder nach Palma.",
+  "nl": "De vervoerder meldt voor vandaag een wijziging op een verbinding van of naar Palma.",
+  "pl": "Przewoźnik informuje o zmianie dotyczącej dzisiejszego połączenia do lub z Palmy.",
+  "tr": "İşletmeci, bugün Palma’ya gelen veya Palma’dan kalkan bir seferde değişiklik olduğunu bildiriyor.",
+  "ru": "Перевозчик сообщает об изменении на сегодня на маршруте в Пальму или из неё.",
+  "uk": "Перевізник повідомляє про зміну на сьогодні на маршруті до Пальми або з неї.",
+  "ar": "أعلن المشغّل عن تغيير اليوم في خدمة متجهة إلى بالما أو منطلقة منها.",
+  "he": "המפעיל מדווח על שינוי היום בקו שמגיע לפלמה או יוצא ממנה.",
+  "fa": "بهره‌بردار برای امروز تغییری در یکی از سرویس‌های ورودی یا خروجی پالما اعلام کرده است.",
+  "ur": "آپریٹر نے آج پالما آنے یا وہاں سے روانہ ہونے والی ایک سروس میں تبدیلی کی اطلاع دی ہے۔",
+  "hi": "संचालक ने आज पाल्मा आने या वहाँ से जाने वाली एक सेवा में बदलाव की सूचना दी है।",
+  "bn": "পরিবহন সংস্থা জানিয়েছে, আজ পালমায় আসা বা সেখান থেকে ছেড়ে যাওয়া একটি পরিষেবায় পরিবর্তন হয়েছে।",
+  "zh-Hans": "运营方通报，今天有一条驶入或驶离帕尔马的线路出现变更。",
+  "zh-Hant": "營運單位公告，今天有一條駛入或駛離帕爾馬的路線有所變更。",
+  "ja": "運行事業者は本日、パルマに到着する便またはパルマを出発する便に変更があると発表しています。",
+  "ko": "운영사는 오늘 팔마에 도착하거나 팔마에서 출발하는 노선에 변경이 있다고 알렸습니다.",
+  "id": "Operator mengumumkan perubahan hari ini pada layanan menuju atau meninggalkan Palma.",
+  "ms": "Pengendali memaklumkan perubahan hari ini pada perkhidmatan yang menuju ke atau berlepas dari Palma.",
+  "vi": "Đơn vị vận hành thông báo hôm nay có thay đổi trên một tuyến đến hoặc đi từ Palma.",
+  "th": "ผู้ให้บริการแจ้งว่าวันนี้มีการเปลี่ยนแปลงบริการในเส้นทางที่เดินทางเข้าหรือออกจากปัลมา",
+  "sw": "Mwendeshaji ametangaza mabadiliko ya leo kwa huduma inayoingia au kutoka Palma.",
+  "ta": "இன்று பால்மாவுக்கு வரும் அல்லது அங்கிருந்து புறப்படும் ஒரு சேவையில் மாற்றம் உள்ளதாக இயக்குநிறுவனம் அறிவித்துள்ளது.",
+  "te": "ఈరోజు పాల్మాకు వచ్చే లేదా అక్కడి నుంచి బయలుదేరే ఒక సర్వీసులో మార్పు ఉందని నిర్వాహక సంస్థ తెలిపింది.",
+  "fil": "Iniulat ng operator na may pagbabago ngayong araw sa isang biyaheng papunta o mula sa Palma."
+};
+
+export function transportNoticeReason(reason:string,locale:Locale):string {
+ return reason===tibNoticeReason.en?tibNoticeReason[locale]:reason;
+}
+
+/** Retain unrecognized source qualifiers verbatim. */
+export function transportNoticeBoundary(card:LocalCard,locale:Locale):string {
+ return card.kind==='transport-notice'&&card.boundary===tibNoticeScope.en?tibNoticeScope[locale]:card.boundary;
+}
+
 /** Presentation never changes the source record, its timing, saved signature or evidence. */
 export function localReading(card:LocalCard,city:City,now:number,locale='en'):LocalReading{
  const language=localeFromPreference(locale)??'en',words=operational[language];
@@ -1289,7 +1364,7 @@ export function localReading(card:LocalCard,city:City,now:number,locale='en'):Lo
   if(language!=='en'){
    const lines=card.facts[1]?.match(/^Affected lines: (.+)$/u)?.[1];
    const text=lines&&card.text===`TIB reports a change affecting ${lines} and access to Palma. Check the operator notice for affected stops and directions.`
-    ?['Palma',words.lines,lines].join(' · '):card.text;
+    ?['Palma',words.changes,words.lines,lines].join(' · '):card.text;
    const end=/^(\d{4}-\d\d-\d\d) · operator end time (\d{1,2}):(\d\d) \(Europe\/Madrid\)$/u.exec(card.context?.when??'');
    const endAt=end?new Date(end[1]+'T'+end[2]!.padStart(2,'0')+':'+end[3]+':00Z'):null;
    // The operator already supplied local wall time. UTC here preserves those fields without applying a second offset.

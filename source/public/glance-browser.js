@@ -2,7 +2,7 @@ import { currentCountryHint } from './local-startup.js';
 import { DEFAULT_PREFERENCES, CURRENCIES, FX_HOME, FX_SOURCE, GLANCE_VERSION, object, validFx, validGlance, validPreferences, eligiblePublication } from './glance-contracts.js';
 import { currentLocalCards, forecastPresentation, glanceCalendarDate, glanceReferenceDate, glanceForecastPeriod, quoteCurrency, nextGlanceDelay, localDay } from './glance-presentation.js';
 import { currentLocalSnapshot, validCity } from './local-contracts.js';
-import { localReading } from './local-presentation.js';
+import { localReading, transportNoticeBoundary, transportNoticeReason } from './local-presentation.js';
 import { localReadingParagraph } from './local-reading-paragraph.js';
 import { readPreferences, savePreferences, clearPreferences } from './glance-preferences.js';
 import { glanceMessages } from './glance-messages.js';
@@ -43,15 +43,31 @@ export function setupGlance() {
     function tile(id, title, note) { get(id + '-value').textContent = title; get(id + '-note').textContent = note; }
     const quote = () => preferences.currency === 'auto' ? quoteCurrency(city?.countryCode ?? estimatedCountry ?? undefined) : preferences.currency;
     function localDetail(card) {
-        const locale = getLocale(), copy = glanceMessages[locale], reading = card.kind === 'forecast' && city ? localReading(card, city, Date.now(), locale) : null;
+        const locale = getLocale(), copy = glanceMessages[locale];
+        const notice = card.kind === 'transport-notice' && Boolean(card.facts[2]) && Boolean(city);
+        const reading = city && (card.kind === 'forecast' || notice) ? localReading(card, city, Date.now(), locale) : null;
         const range = forecastPresentation(card, locale);
+        if (notice)
+            body.append(node('p', card.title));
         for (const text of reading?.paragraphs ?? [card.text])
             body.append(localReadingParagraph(text, '', range));
-        body.append(node('p', copy.checked + ' ' + date(card.checkedAt, true) + '. ' + copy.validUntil + ' ' + date(card.validTo, true) + '.', 'privacy-note'), node('p', card.kind === 'forecast' ? copy.weatherBoundary : card.boundary, 'privacy-note'));
+        body.append(node('p', copy.checked + ' ' + date(card.checkedAt, true) + '. ' + copy.validUntil + ' ' + date(card.validTo, true) + '.', 'privacy-note'), node('p', card.kind === 'forecast' ? copy.weatherBoundary : transportNoticeBoundary(card, locale), 'privacy-note'));
         if (card.sourceUpdatedAt)
             body.append(node('p', copy.issued + ' ' + date(card.sourceUpdatedAt, true) + '.', 'privacy-note'));
-        if (card.context)
-            body.append(node('p', card.context.when), node('p', card.context.place), node('p', card.context.why));
+        if (card.context) {
+            const context = card.context;
+            if (notice && reading) {
+                body.append(node('p', translate('published') + ' · ' + date(context.sourceDate)), node('p', reading.period ?? context.when));
+                const lines = card.facts[1]?.match(/^Affected lines: (.+)$/u)?.[1];
+                if (!lines || context.place !== 'Palma · ' + lines || !reading.paragraphs[0]?.includes(lines) || !reading.paragraphs[0]?.includes('Palma'))
+                    body.append(node('p', context.place));
+                body.append(node('p', transportNoticeReason(context.why, locale)));
+                const standardAction = 'Open the complete operator notice and check your line and stop before travelling.';
+                body.append(node('p', context.action === standardAction ? reading.nextStep ?? context.action : context.action));
+            }
+            else
+                body.append(node('p', context.when), node('p', context.place), node('p', context.why));
+        }
         body.append(link(copy.open + ' ' + card.publisher, card.sourceUrl));
         if (card.kind === 'forecast')
             body.append(node('p', copy.weatherAttribution, 'privacy-note'), link(copy.licence, 'https://creativecommons.org/licenses/by/4.0/'));
