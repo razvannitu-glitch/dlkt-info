@@ -125,7 +125,7 @@ test('the signed cursor binds national context and old cursor versions expire wi
  const london=city('London','GB'),turin=city('Torino','IT'),edition=epoch(Array.from({length:45},(_,i)=>article(i+1)));
  const service=new NewsPageService(new CorpusMemoryStore([edition]),KEY,()=>NOW+1000),page=await service.read(request('en',london.id));
  const [encoded]=page.nextCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));
- assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261208-r29');
+ assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261208-r30');
  assert.equal(payload.version,'news-cursor-10');assert.equal(payload.selection,'browse');assert.equal(payload.sourceScope,'edition');assert.equal(payload.countryCode,'GB');assert.equal(payload.kind,'page');assert.equal(payload.storyKey,null);
  const sign=value=>{const body=Buffer.from(JSON.stringify(value)).toString('base64url'),key=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
   return body+'.'+createHmac('sha256',key).update('dlkt-info/news-page/cursor/v1:'+body).digest('base64url');};
@@ -293,7 +293,7 @@ test('country-only signed related sources retain exact country, language and all
  const page=await service.read({...request('ar',null,'all',null,'all'),countryCode:'RO'}),item=page.items[0];
  assert.equal(page.items.length,1);assert.equal(item.story.sourceTotal,27);assert.ok(item.story.nextSourcesCursor);
  const [encoded]=item.story.nextSourcesCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));
- assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261208-r29');
+ assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261208-r30');
  const staleBody=Buffer.from(JSON.stringify({...payload,orderVersion:'dlkt-nf-v2-finite-selection-20261202-r18'})).toString('base64url');
  const signingKey=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
  const staleCursor=staleBody+'.'+createHmac('sha256',signingKey).update('dlkt-info/news-page/cursor/v1:'+staleBody).digest('base64url');
@@ -421,12 +421,12 @@ test('geographic Home opts in independently of location confirmation and binds o
  const store=new CorpusMemoryStore([epoch(cards)]),service=new NewsPageService(store,KEY,()=>NOW+1000);
  const geo=await service.read(home),old=await service.read(neutral),priorHome=await service.read(legacy);
  const meta=page=>JSON.parse(Buffer.from(page.nextCursor.split('.')[0],'base64url'));
- assert.equal(meta(geo).orderVersion,'dlkt-home-diversity-20261208-r29');
- const one=await service.read(single);assert.equal(meta(one).orderVersion,'dlkt-geographic-home-single-20261208-r29');
+ assert.equal(meta(geo).orderVersion,'dlkt-home-diversity-20261208-r30');
+ const one=await service.read(single);assert.equal(meta(one).orderVersion,'dlkt-geographic-home-single-20261208-r30');
  await assert.rejects(service.read({...home,cursor:one.nextCursor}),/NEWS_EDITION_EXPIRED/);
  assert.equal((await service.read({...single,cursor:one.nextCursor})).items.length,20);
- assert.equal(meta(old).orderVersion,'dlkt-nf-v2-finite-selection-20261208-r29');
- assert.equal(meta(priorHome).orderVersion,'dlkt-geographic-home-legacy-20261208-r29');
+ assert.equal(meta(old).orderVersion,'dlkt-nf-v2-finite-selection-20261208-r30');
+ assert.equal(meta(priorHome).orderVersion,'dlkt-geographic-home-legacy-20261208-r30');
  const initialReads=store.reads.length;
  await assert.rejects(service.read({...home,cursor:priorHome.nextCursor}),/NEWS_EDITION_EXPIRED/);
  await assert.rejects(service.read({...legacy,cursor:geo.nextCursor}),/NEWS_EDITION_EXPIRED/);
@@ -610,7 +610,7 @@ test('v3 keeps a deep native report on the shared-event card and follows its sig
  const forged={...item,story:{...item.story,nativeReading:{...item.story.nativeReading,revision:'0'.repeat(64)}}};
  assert.equal(validNewsPage({...page,items:[forged]},NOW+1000),false);
  const ids=[item.card.id,...item.story.related.map(source=>source.card.id)];let cursor=item.story.nextSourcesCursor;
- assert.equal(JSON.parse(Buffer.from(cursor.split('.')[0],'base64url')).orderVersion,'dlkt-home-diversity-20261208-r29');
+ assert.equal(JSON.parse(Buffer.from(cursor.split('.')[0],'base64url')).orderVersion,'dlkt-home-diversity-20261208-r30');
  while(cursor){
   const next=await reader.readSources(cursor);
   assert.equal(next.offset,ids.length);ids.push(...next.sources.map(source=>source.card.id));cursor=next.nextCursor;

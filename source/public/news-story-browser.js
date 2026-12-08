@@ -75,6 +75,9 @@ export function presentReviewedEventBrief(card, brief, locale) {
             evidence.append(references);
         }
     }
+    card.dataset.readingTitle = 'reviewed';
+    card.dataset.readingSummary = 'reviewed';
+    card.dataset.readingFields = 'reviewed';
     card.dataset.eventBriefRevision = brief.revision;
 }
 const CONTEXT_FIELDS = ['epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'period', 'filter'];

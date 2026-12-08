@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
+import {checkDailyHome,defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
 import {editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
 
 const ORIGIN='https://www.dlkt.info';
@@ -176,4 +176,17 @@ test('the recovery prefix tracks every original field while reporting the exact 
  }
  assert.equal(defaultPrefixDifference([first,second],[second,first]).index,0);
  assert.equal(defaultPrefixDifference([first,second],[first]).afterKey,null);
+});
+
+test('the daily homepage is tied to the local day, DOM order and all cited publisher and topic identities',()=>{
+ const entry={status:200,error:null,query:{selection:'nf',period:'today'},page:{selection:'nf',nextCursor:null,total:2,
+  context:{sourceScope:'all',period:'today',day:{date:'2026-12-08',timeZone:'Europe/Bucharest'},language:'ro',cityId:'683506',countryCode:'RO'},
+  items:[{key:'a',urls:['https://one.example/a'],selectionIdentity:{category:'sport',topic:'sport',publisher:'one',story:'a',citationKeys:['publisher:also-cited']}},
+   {key:'b',urls:['https://two.example/b'],selectionIdentity:{category:'culture',topic:'arts',publisher:'two',story:'b'}}]}};
+ const state={locale:'ro',selection:'nf',period:'today',busy:'false',stream:entry.page.items.map(item=>({key:item.key,urls:item.urls,category:item.selectionIdentity.category}))};
+ assert.equal(checkDailyHome(state,entry).stories,2);
+ assert.throws(()=>checkDailyHome({...state,period:'recent'},entry));
+ assert.throws(()=>checkDailyHome({...state,stream:[...state.stream].reverse()},entry),/DAILY_HOME_STORY_ORDER/);
+ const collision=structuredClone(entry);collision.page.items[1].selectionIdentity.publisher='also-cited';
+ assert.throws(()=>checkDailyHome(state,collision),/DAILY_HOME_REPEATED_publisher/);
 });

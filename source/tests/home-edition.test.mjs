@@ -144,7 +144,7 @@ test('homepage renders paginated all-category or explicit-category news and keep
   assert.match(body,/if\(lastLoadFailed&&snapshot\)detailParts\.push\(tr\('homeRefreshRetained'\)\)/u,'failed refresh must disclose retained source-check provenance');
   assert.match(t('en','homeRefreshRetained'),/earlier source checks have not been renewed/u);
   const newsLoop=body.indexOf('for(const entry of readingEntries)');
-  assert.match(body,/const newsSelection='browse',categoryBrowsing=newsFilter!=='all'/u,'all homepage contexts use the existing paginated reader');
+  assert.match(body,/const newsSelection=newsFilter==='all'&&!completeNewsEdition\?'nf':'browse',categoryBrowsing=newsFilter!=='all'/u,'all homepage contexts use the existing paginated reader');
   assert.match(body,/generalReadingOrder\.present\(inlineContext,visible,inlineKnowledgeSelection,inlineKnowledgeSeen\)/u,'the general feed places eligible interludes among the same paginated news');
   const localLoop=body.indexOf('local.supporting.forEach(');
   assert.ok(newsLoop>=0&&localLoop>newsLoop,'both rendering paths exist and operational records stay separate from server-ordered news');
@@ -154,7 +154,7 @@ test('homepage renders paginated all-category or explicit-category news and keep
   assert.match(body,/aria-busy',String\(loading\|\|newsContinuation.view\(\).loading\)/u);
   assert.match(body,/server.page\?Date.parse\(server.page.expiresAt\):null/u);
   assert.match(body,/homeDayWindow\?Date.parse\(homeDayWindow.end\):null/u,'schedule the local midnight boundary independently of source expiry');
-  assert.match(source,/let newsPeriod:NewsPeriod='recent';/u,'the homepage starts with the rolling day; a calendar filter is an explicit choice');
+  assert.match(source,/entryNewsOptions\.get\('period'\)==='recent'\?'recent':'today'/u,'the calendar day is the default and an explicit rolling-day link still opens the complete period');
   assert.match(body,/newsPublishedInDay\(card.date,homeDayWindow\)/u,'staged global updates must also belong to the selected calendar day');
   assert.match(body,/nextDailyEditionDelay\(today,now\)/u);
   assert.match(source,/if\(document.visibilityState!=='visible'\)return/u);
@@ -174,7 +174,7 @@ test('the individual topic forms expose each of the twenty stable category IDs o
 test('homepage exposes rolling 24-hour and exact Today choices without a historical archive',()=>{
  const html=readFileSync('public/iceo.html','utf8'),source=readFileSync('src/iceo/browser.ts','utf8');
  const selector=html.match(/<select id="home-news-period"[^>]*>([^]*?)<\/select>/u);
- assert.ok(selector);assert.deepEqual([...selector[1].matchAll(/<option value="([^"]+)"/gu)].map(match=>match[1]),['recent','today']);
+ assert.ok(selector);assert.deepEqual([...selector[1].matchAll(/<option value="([^"]+)"/gu)].map(match=>match[1]),['today','recent']);
  for(const period of ['recent','today'])assert.deepEqual(readNewsFilterSelection('all',period,'all'),{category:'all',period,sourceScope:'all'});
  for(const period of ['yesterday','week','archive',''])assert.equal(readNewsFilterSelection('all',period,'all'),null);
  assert.match(source,/newsPeriod=selection\.period/u,'the validated Apply selection controls the actual edition period');

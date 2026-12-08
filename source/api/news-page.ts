@@ -1,3 +1,4 @@
+import {withCommissionReadings} from '../src/iceo/commission-readings.js';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {createHash} from 'node:crypto';
 import {createNewsPageService,parseNewsPageRequest,parseNewsSourcesRequest,NewsPageError,type NewsPageReader} from '../src/iceo/news-page.js';
@@ -86,8 +87,15 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   const validateAt=continuation?Math.min(checkedAt,expiresAt-1):checkedAt;
   if(!(sourcesCursor===null?validNewsPage(page,validateAt,city):validNewsStorySourcesPage(page,validateAt,city)))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
   if(expiresAt<=checkedAt)throw new NewsPageError('NEWS_EDITION_EXPIRED');
-  const body=JSON.stringify(page);
+  let body=JSON.stringify(page);
   if(Buffer.byteLength(body,'utf8')>NEWS_MAX_RESPONSE_BYTES)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+  if('items' in page){
+   const projected=await withCommissionReadings(page,newsroomFetch,clock);
+   if(projected!==page && validNewsPage(projected,validateAt,city)){
+    const enriched=JSON.stringify(projected);
+    if(Buffer.byteLength(enriched,'utf8')<=NEWS_MAX_RESPONSE_BYTES)body=enriched;
+   }
+  }
   const now=clock(),remaining=expiresAt-now;
   if(remaining<=0)throw new NewsPageError('NEWS_EDITION_EXPIRED');
   response.setHeader('X-DLKT-News-Epoch',page.epoch);response.setHeader('X-DLKT-News-Revision',String(page.revision));

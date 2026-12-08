@@ -200,7 +200,7 @@ function continuationActions(model,selected){
  const footerStart=reader.indexOf("const streamEnd = document.createElement('div');"),footerEnd=reader.indexOf('controls.replaceChildren(...streamEnd.childNodes);',footerStart);
  assert.ok(actionStart>=0&&clickStart>actionStart&&filtersStart>clickStart&&header);
  assert.ok(start>=0&&end>start&&footerStart>=0&&footerEnd>footerStart);
- const selection=reader.match(/const newsSelection\s*=\s*'browse',\s*categoryBrowsing\s*=\s*newsFilter !== 'all';/u)?.[0];assert.ok(selection,'the compiled homepage selects browse and the explicit category intent');
+ const selection=reader.match(/const newsSelection = newsFilter === 'all' && !completeNewsEdition \? 'nf' : 'browse', categoryBrowsing = newsFilter !== 'all';/u)?.[0];assert.ok(selection,'the compiled homepage selects browse and the explicit category intent');
  const beginEdition='(()=>{'+selection+'\n'+reader.slice(start,end)+'})()',footer='(()=>{'+selection+'\n'+reader.slice(footerStart,footerEnd+'controls.replaceChildren(...streamEnd.childNodes);'.length)+'})()';
  const listeners=new Map(),pending=[],accepted=[];let sourceChecks=0,localChecks=0;
  class Element {
@@ -210,7 +210,7 @@ function continuationActions(model,selected){
   closest(selector){return selector==='[data-news-restart]'&&this.dataset.newsRestart?this:selector==='[data-public-more]'&&this.dataset.publicMore?this:null;}
  }
  const controls=new Element('div');
- const environment={Element,language:selected.language,getLocale:()=>selected.language,tr:(key,params)=>t(selected.language,key,params),newsInteractionRevision:0,announcement:{textContent:''},newsSourceScope:selected.sourceScope??'edition',newsFilter:selected.filter,newsPeriod:selected.period??'recent',
+ const environment={completeNewsEdition:true,Element,language:selected.language,getLocale:()=>selected.language,tr:(key,params)=>t(selected.language,key,params),newsInteractionRevision:0,announcement:{textContent:''},newsSourceScope:selected.sourceScope??'edition',newsFilter:selected.filter,newsPeriod:selected.period??'recent',
   contextualNeighborhood:selected.neighborhood,contextualCity:selected.city??null,contextualLocation:Object.hasOwn(selected,'locationOrigin')?selected.locationOrigin:'estimated',contextualCountry:selected.countryCode??null,context:{countryCode:selected.city?.countryCode??selected.countryCode??null},contextualLocalState:'loaded',restartNewsEdition:false,applyPublicUpdate:false,
   document:{visibilityState:'visible',body:{dataset:{entryView:'start'}},createElement:tag=>new Element(tag)},
   controls,make:(tag,_class,text)=>Object.assign(new Element(tag),{textContent:text}),

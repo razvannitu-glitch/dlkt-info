@@ -112,7 +112,7 @@ function browserProbe() {
     innerWidth,
     cards:cards.length,
     sourceLinks:sourceLinks.length,
-    locale:document.documentElement?.lang??null,selection:root?.dataset.newsSelection,filter:get('home-news-category')?.value,
+    locale:document.documentElement?.lang??null,selection:root?.dataset.newsSelection,filter:root?.dataset.newsSelection==='browse'&&get('home-news-category')?.value==='complete'?'all':get('home-news-category')?.value,
     sourceScope:root?.dataset.sourceScope,period:get('home-news-period')?.value,scroll:scrollY,
     more:Boolean(more),restart:Boolean(document.querySelector('[data-news-restart]')),
     discoveries,extraDiscoveries:document.querySelectorAll('#home-local-extras article[data-knowledge-id]').length,
@@ -310,11 +310,11 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
     }
     const original=JSON.stringify(page);
     assert.ok(contract.validNewsPage(page,Date.now(),city),'LIVE_BROWSE_PAGE_INVALID');
-    assert.equal(page.selection??'browse','browse','LIVE_BROWSE_WRONG_SELECTION');
+    assert.equal(page.selection??'browse',entry.query.selection??'browse','LIVE_READER_WRONG_SELECTION');
     if(captureReadingPage)entry.readingPage=page;
     const items=page.items.map(item=>{
      const identity=contract.newsSelectionIdentity(item,item.story?.key??item.key);assert.ok(identity,'LIVE_BROWSE_IDENTITY_MISSING');
-     return {key:item.key,id:item.card.id,apiStory:identity.story,
+     return {key:item.key,id:item.card.id,apiStory:identity.story,selectionIdentity:identity,
       domStory:item.story?.key??(item.kind==='global'?'article:'+item.card.identity:item.key),category:item.category??'other',
       urls:[...new Set([item.card,...(item.story?.related??[]).map(source=>source.card)].map(card=>card.sourceUrl))]};
     });
@@ -579,6 +579,37 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
  }
 }
 
+/** Bind the reader's actual first request, visible ordered cards and all declared citations to one daily edition. */
+export function checkDailyHome(state, entry) {
+ assert.equal(entry?.status,200,'DAILY_HOME_HTTP');
+ assert.equal(entry.error,null,'DAILY_HOME_RESPONSE');
+ const page=entry.page;
+ assert.ok(page&&page.selection==='nf'&&entry.query.selection==='nf','DAILY_HOME_SELECTION');
+ assert.ok(page.context.period==='today'&&entry.query.period==='today'&&page.context.day?.date,'DAILY_HOME_DATE');
+ assert.equal(page.context.sourceScope,'all');
+ assert.equal(page.context.language,state.locale);
+ assert.equal(state.selection,'nf');
+ assert.equal(state.period,'today');
+ assert.equal(state.busy,'false');
+ assert.equal(page.nextCursor,null);
+ assert.ok(page.total>0&&page.items.length===page.total,'DAILY_HOME_INCOMPLETE');
+ assert.deepEqual(state.stream.map(card=>card.key),page.items.map(item=>item.key),'DAILY_HOME_STORY_ORDER');
+ const used=new Set();
+ for(const [index,item] of page.items.entries()){
+  const card=state.stream[index],identity=item.selectionIdentity;
+  assert.equal(card.category,identity.category,'DAILY_HOME_DISPLAYED_CATEGORY');
+  assert.deepEqual([...card.urls].sort(),[...item.urls].sort(),'DAILY_HOME_ORIGINAL_LINKS');
+  const keys=new Set(['story:'+identity.story,'category:'+identity.category,'publisher:'+identity.publisher,
+   'topic:'+identity.topic,...(identity.citationKeys??[])]);
+  for(const key of keys){
+   assert.ok(!used.has(key),'DAILY_HOME_REPEATED_'+key);
+   used.add(key);
+  }
+ }
+ return {selection:page.selection,date:page.context.day.date,timeZone:page.context.day.timeZone,
+  city:page.context.cityId,country:page.context.countryCode,locale:state.locale,stories:page.total,originals:page.articleTotal};
+}
+
 /** Legacy explicit NF service contract, separate from the default browse reader; never follows article/source URLs. */
 async function inspectPublicFiniteEdition(countryCode=null){
   assert.ok(countryCode===null||typeof countryCode==='string'&&/^[A-Z]{2}$/u.test(countryCode));
@@ -819,6 +850,8 @@ async function main(){
     verifyProducerManifest(receipt,manifestBytes);
     const verifySameRelease=async()=>verifyProducerManifest(await readOfficialRelease(receipt.gitCommitSha),manifestBytes);
     const legacy=PRE_DISCOVERY_MANIFESTS.has(receipt.manifestSha256);
+    // CI restores the deployed HTML before running the observer, including on pre-promotion PRs.
+    const dailyHome=readFileSync(new URL('../source/public/iceo.html',import.meta.url),'utf8').includes('<option value="today" selected>');
     const finiteEdition=semantic?null:await inspectPublicFiniteEdition();
     const countryContext=semantic?null:await inspectPublicCountryContext();
     if(!semantic)writeFileSync(join(destination,'finite-edition.json'),JSON.stringify(finiteEdition,null,2)+'\n',{mode:0o600});
@@ -853,7 +886,7 @@ async function main(){
       const cityId=journey.cityId==='rotating'?(await import('./qa-city-rotation.mjs')).rotatingCityId():journey.cityId;
       const city=await publicCity(cityId);
       const report={version:'reader-language-acceptance-1',cityId:city.id,countryCode:city.countryCode,origin:ORIGIN,release:receipt.manifestSha256,gitCommitSha:receipt.gitCommitSha,
-        scope:'Mobile first page of the selected city, all categories and sources, recent period. Provider POSTs are blocked before delivery. Exact source text requires independent field-language confirmation or an exact revision-bound reviewed brief. The report and editorial queues exclude publisher prose.'};
+        scope:(dailyHome?'Entire finite daily selection':'First page of the recent edition')+' displayed on mobile in the selected city, all categories and sources. Provider POSTs are blocked before delivery. Exact source text requires independent field-language confirmation or an exact revision-bound reviewed brief. The report and editorial queues exclude publisher prose.'};
       const inputs=join(process.env.RUNNER_TEMP??profile,'dlkt-newsroom-inputs');
       mkdirSync(inputs,{recursive:true,mode:0o700});
       const saveStage=(page,queue)=>{
@@ -861,7 +894,7 @@ async function main(){
         writeFileSync(join(inputs,page.language+'.json'),JSON.stringify(page)+'\n',{mode:0o600});
         writeFileSync(join(destination,'queue-'+page.language+'.json'),JSON.stringify(queue,null,2)+'\n',{mode:0o600});
       };
-      try{Object.assign(report,await semantic.observeReadingJourney({origin:ORIGIN,cdp,traffic,evaluate,pause,city,locales:journey.locales,saveStage}));}
+      try{Object.assign(report,await semantic.observeReadingJourney({origin:ORIGIN,cdp,traffic,evaluate,pause,city,locales:journey.locales,saveStage,dailyHome}));}
       catch(error){report.pass=false;report.status='READING_NOT_MEASURED';report.error=String(error.message).slice(0,180);}
       const boundary=await translationBoundary.flush();
       Object.assign(report,boundary);
@@ -878,8 +911,8 @@ async function main(){
         width:view.width,height:view.height,deviceScaleFactor:1,mobile:view.mobile,scale:1,
       });
       await cdp('Emulation.setTouchEmulationEnabled',{enabled:view.mobile,maxTouchPoints:1});
-      const seenIds=results.length===0||legacy?[]:await evaluate(cdp,"import('/knowledge-stream.js').then(module=>[...module.readKnowledgeSeen()])");
-      const batch=traffic.next();
+      let seenIds=results.length===0||legacy?[]:await evaluate(cdp,"import('/knowledge-stream.js').then(module=>[...module.readKnowledgeSeen()])");
+      let batch=traffic.next();
       await cdp('Page.navigate',{url:ORIGIN+'/'});
       const state=await waitForEdition(cdp);
       if(state.main!==1)failures.push('missing-main');
@@ -906,13 +939,23 @@ async function main(){
       const name='live-'+view.label+'-'+view.width+'.png';
       if(typeof image.data!=='string'||image.data.length<1000)failures.push('screenshot-missing');
       else writeFileSync(join(destination,name),Buffer.from(image.data,'base64'),{mode:0o600});
-      const defaultBrowse=await inspectDefaultBrowseReader(cdp,traffic,batch,state,view,destination,seenIds,legacy);
+      let daily=null,browseState=state;
+      if(dailyHome){
+        await traffic.settle();
+        const entry=traffic.entries(batch).filter(row=>!row.canceled&&!row.query.cursor).at(-1);
+        daily=checkDailyHome(state,entry);
+        seenIds=await evaluate(cdp,"import('/knowledge-stream.js').then(module=>[...module.readKnowledgeSeen()])");
+        batch=traffic.next();
+        await cdp('Page.navigate',{url:ORIGIN+'/?selection=browse&period=recent'});
+        browseState=await waitForEdition(cdp);
+      }
+      const defaultBrowse=await inspectDefaultBrowseReader(cdp,traffic,batch,browseState,view,destination,seenIds,legacy);
       if(defaultBrowse.status!=='LIVE_DEFAULT_BROWSE_PASS')failures.push('default-browse:'+defaultBrowse.reason);
       results.push({
         viewport:view.width,documentWidth:state.scrollWidth,cards:state.cards,
         sourceLinks:state.sourceLinks,editionState:state.editionState,
         loadingState:state.loadingState,menuTested:view.mobile,
-        screenshot:name,defaultBrowse,failures,
+        screenshot:name,daily,defaultBrowse,failures,
       });
     }
     const {mutatingFirstPartyRequests,blockedTranslationRequests,translationBlockingErrors}=await translationBoundary.flush();
@@ -920,14 +963,14 @@ async function main(){
       ?'LIVE_READER_PASS':'LIVE_READER_BLOCKED';
     const report={
       version:'dlkt-info-live-browser-smoke-1',status,origin:ORIGIN,release:receipt.manifestSha256,gitCommitSha:receipt.gitCommitSha,
-      anonymous:true,mutatingFirstPartyRequests,blockedTranslationRequests,translationBlockingErrors,defaultReader:{selection:'browse',filter:'all',sourceScope:'all',continuationViewports:[390,1440],maxContinuationActionsPerViewport:2},
+      anonymous:true,mutatingFirstPartyRequests,blockedTranslationRequests,translationBlockingErrors,defaultReader:{selection:dailyHome?'nf':'browse',period:dailyHome?'today':'recent',filter:'all',sourceScope:'all',continuationViewports:[390,1440],maxContinuationActionsPerViewport:2},
       finiteEditionScope:'legacy-explicit-nf-service-contract',finiteEdition,countryContext,viewports:results,
       limitations:[
         'Anonymous public homepage only; no OTP, wallet, payments, precise geolocation or third-party article accuracy checked.',
         'Same-origin POST /api/news-translate is intercepted at the request stage and receives a synthetic TRANSLATION_DISABLED response. Blocked attempts are counted separately; this QA does not verify real translation, provider or storage behavior. Other first-party mutations remain a failing gate.',
         'Country probes use one real approximate connection hint for this GitHub runner and at most two cookie-free country-only edition requests. They do not establish the end user location or worldwide local source coverage.',
         'The separate legacy NF API probe makes exactly one cookie-free public request. It checks the finite NF service and provenance; it is not evidence for the default browse reader and does not fetch original articles or recompute corpus ranking or translation accuracy.',
-        'Default browse evidence comes only from actual homepage traffic and DOM. At390px and1440px at most two scroll continuations are requested; absent cursors are reported as eligible corpus exhaustion, never as proof of unlimited or worldwide coverage.',
+        'The complete browse view is checked against actual traffic and visible cards. At390px and1440px at most two scroll continuations are requested; absent cursors are reported as eligible corpus exhaustion, never as proof of unlimited or worldwide coverage.',
         'Screenshots and browser DOM checks do not replace human visual review.',
       ],
     };

@@ -20,9 +20,9 @@ function section(start,end){
 }
 const selection=section('function renderDiscovery()','clearTimeout(discoveryExpiry)').replace(/^function renderDiscovery\(\)\s*\{/u,'');
 const startReading=section('void newsContinuation.start({','const server = newsContinuation.view()');
-function homeStart(model,{filter='all',language='ro',countryCode='RO',restart=false,selectedCity=null,location='selected'}={}){
+function homeStart(model,{filter='all',language='ro',countryCode='RO',restart=false,selectedCity=null,location='selected',complete=true,period='recent'}={}){
  let work;
- const environment={contextualNeighborhood:undefined,newsFilter:filter,newsSourceScope:'all',language,newsPeriod:'recent',contextualCity:selectedCity,contextualLocation:selectedCity?location:'unknown',
+ const environment={completeNewsEdition:complete,contextualNeighborhood:undefined,newsFilter:filter,newsSourceScope:'all',language,newsPeriod:period,contextualCity:selectedCity,contextualLocation:selectedCity?location:'unknown',
   context:{countryCode},restartNewsEdition:restart,applyPublicUpdate:restart,
   newsContinuation:{start(context,renew){work=model.start(context,renew);}}};
  runInNewContext(selection+startReading,environment);
@@ -56,7 +56,17 @@ function refreshHome(model){
  assert.equal(loads,1);return work;
 }
 
-test('the compiled default homepage reads all-category international originals through four actual service pages',async()=>{
+test('default All requests the finite calendar edition while the complete calendar edition and category browsing remain accessible',async()=>{
+ const cards=Array.from({length:4},(_,i)=>article(24000+i,{category:Object.keys(CATEGORIES)[i]}));
+ const state=reading(cards);
+ await homeStart(state.model,{complete:false,period:'today'});
+ assert.equal(state.requests.at(-1).query.selection,'nf');assert.equal(state.requests.at(-1).query.period,'today');
+ await homeStart(state.model,{complete:true,period:'today'});
+ assert.equal(state.requests.at(-1).query.selection??'browse','browse');assert.equal(state.model.view().page.total,4);
+ await homeStart(state.model,{complete:false,filter:Object.keys(CATEGORIES)[0],period:'today'});
+ assert.equal(state.requests.at(-1).query.selection??'browse','browse');assert.equal(state.requests.at(-1).query.filter,Object.keys(CATEGORIES)[0]);
+});
+test('the explicit complete edition reads all-category international originals through four actual service pages',async()=>{
  for(const Controller of [NewsContinuation,PublicContinuation]){
   const categories=Object.keys(CATEGORIES),languages=['en','ro','de','ar'];
   const cards=Array.from({length:65},(_,index)=>article(20000+index,{category:categories[index%categories.length],language:languages[index%languages.length]}));
@@ -133,20 +143,20 @@ test('without a public edition the general feed cannot insert stale editorial se
 test('all and category switches rebuild picker labels even when the transport and totals stay the same',()=>{
  const block=section('const countsKey =',"required('#home-news-selection').textContent");
  const picker={dataset:{},replaceChildren(...options){this.options=options;}};
- const environment={language:'ro',newsSourceScope:'all',newsSelection:'browse',categoryBrowsing:false,server:{page:{}},
+ const environment={completeNewsEdition:false,completeNewsEditionLabel:()=> 'Ediția completă',language:'ro',newsSourceScope:'all',newsSelection:'browse',categoryBrowsing:false,server:{page:{}},
   stream:{total:9,counts:{other:0,'13000000':9}},filtersOpen:false,newsFilter:'all',picker,NEWS_CATEGORIES:[{id:'13000000'}],
   tr:key=>key,newsCategoryLabel:()=> 'Science',make:(tag,className,text)=>({tag,className,text})};
  runInNewContext('{'+block+'}',environment);const plainKey=picker.dataset.countsKey;
- assert.equal(picker.options[0].text,'allCategories');assert.equal(picker.options[1].text,'Science');
+ assert.equal(picker.options[0].text,'allCategories');assert.equal(picker.options[2].text,'Science');
  environment.categoryBrowsing=true;environment.newsFilter='13000000';runInNewContext('{'+block+'}',environment);
  assert.notEqual(picker.dataset.countsKey,plainKey);assert.equal(picker.options[0].text,'allCategories · 9');
- assert.equal(picker.options[1].text,'Science · 9');
+ assert.equal(picker.options[2].text,'Science · 9');
  environment.server.page=null;runInNewContext('{'+block+'}',environment);
- assert.equal(picker.options[1].text,'Science','unknown totals cannot be shown as counts');
+ assert.equal(picker.options[2].text,'Science','unknown totals cannot be shown as counts');
  environment.server.page={};runInNewContext('{'+block+'}',environment);
- assert.equal(picker.options[1].text,'Science · 9');
+ assert.equal(picker.options[2].text,'Science · 9');
  environment.categoryBrowsing=false;environment.newsFilter='all';runInNewContext('{'+block+'}',environment);
- assert.equal(picker.dataset.countsKey,plainKey);assert.equal(picker.options[1].text,'Science');
+ assert.equal(picker.dataset.countsKey,plainKey);assert.equal(picker.options[2].text,'Science');
 });
 
 test('estimated and selected city Home preserve the complete city, national-edition and international sequence across page boundaries in both readers',async()=>{

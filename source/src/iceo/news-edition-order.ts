@@ -57,6 +57,10 @@ export function balanceNewsEdition<T>(items:readonly T[],ordering:NewsEditionOrd
 /** Stable identities from checked originals. A missing identity is ineligible, never synthesized. */
 export interface NewsEditionIdentity {
  readonly category:string;readonly topic:string;readonly publisher:string;readonly story:string;
+ readonly citationKeys?:readonly string[];
+}
+export function finiteEditionKeys(identity:NewsEditionIdentity):readonly string[] {
+ return ['category:'+identity.category,'topic:'+identity.topic,'publisher:'+identity.publisher,'story:'+identity.story,...(identity.citationKeys??[])];
 }
 export interface FiniteNewsEditionOrdering<T> {
  readonly identity:(item:T)=>NewsEditionIdentity|null;
@@ -70,7 +74,7 @@ const finiteIdentity=(value:NewsEditionIdentity|null):NewsEditionIdentity|null=>
 };
 /**
  * One finite NF selection from the entire checked corpus, strongest supported evidence first.
- * Category, original topic, primary publisher and story never reset within this reading.
+ * The displayed category, story and every cited publisher and topic are reserved for the reading.
  * Existing displayed originals reserve their identities across refreshes. Conflicts are omitted;
  * this is a priority-first selection, not a claim that every category can be covered.
  */
@@ -79,13 +83,13 @@ export function selectFiniteNewsEdition<T>(
 ):readonly T[] {
  if(!Array.isArray(items)||!Array.isArray(previous)||items.length>5000||previous.length>5000)throw Error('NEWS_EDITION_ORDER_INPUT_INVALID');
  if(!ordering||typeof ordering.identity!=='function'||typeof ordering.comparePriority!=='function'||typeof ordering.compareStable!=='function')throw Error('NEWS_EDITION_ORDER_CONTEXT_INVALID');
- const used={category:new Set<string>(),topic:new Set<string>(),publisher:new Set<string>(),story:new Set<string>()};
- const fields=['category','topic','publisher','story'] as const;
- const reserve=(identity:NewsEditionIdentity):void=>{for(const field of fields)used[field].add(identity[field]);};
+ const used=new Set<string>();
+ const reserve=(keys:readonly string[]):void=>{for(const key of keys)used.add(key);};
  for(const item of previous){
   const identity=finiteIdentity(ordering.identity(item));
-  if(identity===null||fields.some(field=>used[field].has(identity[field])))throw Error('NEWS_EDITION_ORDER_PREFIX_INVALID');
-  reserve(identity);
+  const keys=identity&&finiteEditionKeys(identity);
+  if(!keys||keys.some(key=>used.has(key)))throw Error('NEWS_EDITION_ORDER_PREFIX_INVALID');
+  reserve(keys);
  }
  const compare=(callback:(a:T,b:T)=>number,a:T,b:T):number=>{
   const result=callback(a,b);if(!Number.isFinite(result))throw Error('NEWS_EDITION_ORDER_COMPARISON_INVALID');return result;
@@ -95,8 +99,9 @@ export function selectFiniteNewsEdition<T>(
   ||(a.identity.story<b.identity.story?-1:a.identity.story>b.identity.story?1:0));
  const selected:T[]=[];
  for(const candidate of candidates){
-  if(fields.some(field=>used[field].has(candidate.identity[field])))continue;
-  reserve(candidate.identity);selected.push(candidate.item);
+  const keys=finiteEditionKeys(candidate.identity);
+  if(keys.some(key=>used.has(key)))continue;
+  reserve(keys);selected.push(candidate.item);
  }
  return Object.freeze(selected);
 }

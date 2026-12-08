@@ -1,7 +1,8 @@
 import {pageItemEventTier,validCatalogCity,validNewsNeighborhood,type NewsCatalogCity} from './news-event-geography.js';
 import type {EvidenceCard} from './contracts.js';
 import {validCard,safeLink} from './card-validation.js';
-import type {NewsEditionIdentity} from './news-edition-order.js';
+import {finiteEditionKeys,type NewsEditionIdentity} from './news-edition-order.js';
+import {PUBLIC_TOPICS} from './topics.js';
 import {validNewsOrderEvidence,type NewsOrderEvidence} from './news-order-evidence.js';
 import {NEWS_CATEGORIES,isNewsCategoryId,newsCategory,type NewsCategoryId} from './news-taxonomy.js';
 import type {NewsStreamFilter} from './news-stream.js';
@@ -45,13 +46,25 @@ export function newsSourcePublisher(item:NewsStorySource):string|null {
  }
  return publisher.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu,' ');
 }
-/** Raw topic IDs and reviewed primary-publisher identity, independent of reading language. */
-export function newsSelectionIdentity(item:NewsPageOriginal,story:string=item.key):NewsEditionIdentity|null {
+/** A story reserves all cited publications and topics, including originals on its source continuation. */
+export function newsCitationKeys(sources:readonly NewsStorySource[]):readonly string[]|null {
+ const keys=new Set<string>();
+ for(const source of sources){
+  const publisher=newsSourcePublisher(source),topic=source.kind==='global'?source.card.topic:source.card.news?.topic;
+  if(!publisher||!topic)return null;
+  keys.add('publisher:'+publisher);keys.add('topic:'+topic);
+ }
+ return [...keys].sort();
+}
+export function newsSelectionIdentity(item:NewsPageItem,story:string=item.story?.key??item.key,
+ citationKeys:readonly string[]|null=item.story?.citationKeys??(item.story?newsCitationKeys([item,...item.story.related]):[]),
+ category:NewsCategoryId|null=newsPresentationCategory(item)):NewsEditionIdentity|null {
  const topic=item.kind==='global'?item.card.topic:item.card.news?.topic;
  const publisher=newsSourcePublisher(item);
- return publisher&&topic?.trim()?Object.freeze({category:item.category??'other',topic,publisher,story}):null;
+ return publisher&&topic?.trim()&&citationKeys?Object.freeze({category:category??'other',topic,publisher,story,citationKeys}):null;
 }
-export interface NativeNewsReading {readonly locale:Locale;readonly sourceId:string;readonly revision:string}
+export type NativeReadingField='title'|'summary';
+export interface NativeNewsReading {readonly field?:NativeReadingField;readonly locale:Locale;readonly sourceId:string;readonly revision:string}
 export function newsReadingRevision(source:NewsStorySource):string|undefined {
  return source.kind==='global'?source.card.contentHash:source.card.news?.documentHash;
 }
@@ -62,9 +75,36 @@ export interface NewsStorySummary {
  readonly related:readonly NewsStorySource[];readonly sourceTotal:number;readonly nextSourcesCursor:string|null;
  /** All named categories evidenced by distinct originals, including those on source continuations. */
  readonly categories?:readonly NewsCategoryId[];
+ readonly citationKeys?:readonly string[];
 }
 /** Lookup may return an original without ranking; every version-5 page item requires nf. */
-export type NewsPageItem=NewsPageOriginal&{readonly catalogCity?:NewsCatalogCity;readonly story?:NewsStorySummary;readonly nf?:NewsOrderEvidence};
+export interface PublisherReading {
+ readonly locale:Locale;readonly title:string;readonly summary:string;readonly url:string;
+ readonly originalId:string;readonly originalRevision:string;readonly credit:string;readonly licenseUrl:string;
+}
+export const COMMISSION_READING_LICENSE='https://creativecommons.org/licenses/by/4.0/';
+const commissionLocales=new Set<Locale>(['de','es','fr','it','nl','pl','pt','ro']);
+export function commissionReadingLocale(locale:Locale):boolean {return commissionLocales.has(locale);}
+const commissionPrefix='https://ec.europa.eu/commission/presscorner/detail/';
+export function commissionDocumentId(url:string,locale:string):string|null {
+ const prefix=commissionPrefix+locale+'/';
+ if(!url.startsWith(prefix))return null;
+ const documentId=url.slice(prefix.length);
+ return /^[a-z]{2,12}_[0-9]{2}_[0-9]{1,8}$/u.test(documentId)?documentId:null;
+}
+function validPublisherReading(reading:unknown,source:NewsStorySource):boolean {
+ if(reading===undefined)return true;
+ if(source.kind!=='global'||!object(reading)||!exact(reading,['locale','title','summary','url','originalId','originalRevision','credit','licenseUrl']))return false;
+ const {card}=source;
+ const id=commissionDocumentId(card.sourceUrl,'en');
+ return id!==null&&card.sourceState==='verified'&&card.sourceIds.length===1&&card.sourceIds[0]==='ec-press'&&card.publisher==='European Commission'&&card.licenseUrl===COMMISSION_READING_LICENSE&&
+  typeof reading.locale==='string'&&commissionReadingLocale(reading.locale as Locale)&&typeof reading.url==='string'&&commissionDocumentId(reading.url,reading.locale)===id&&
+  reading.originalId===card.id&&reading.originalRevision===card.contentHash&&reading.credit===card.publisher&&reading.licenseUrl===card.licenseUrl&&
+  typeof reading.title==='string'&&reading.title.trim()===reading.title&&reading.title.length>0&&reading.title.length<=300&&
+  typeof reading.summary==='string'&&reading.summary.trim()===reading.summary&&reading.summary.length>0&&reading.summary.length<=1000&&reading.summary!==reading.title&&
+  !/[\u0000-\u001f\u007f]/u.test(reading.title+reading.summary);
+}
+export type NewsPageItem=NewsPageOriginal&{readonly publisherReading?:PublisherReading;readonly nativeReading?:NativeNewsReading|null;readonly catalogCity?:NewsCatalogCity;readonly story?:NewsStorySummary;readonly nf?:NewsOrderEvidence};
 export function newsPresentationCategory(item:NewsPageItem,filter:NewsStreamFilter='all'):NewsCategoryId|null {
  if(filter!=='all')return filter==='other'?null:filter;
  return item.category??item.story?.categories?.[0]??null;
@@ -230,17 +270,27 @@ export function validStoryCategories(named:unknown,originals:readonly NewsStoryS
  const evidenced=new Set(originals.map(source=>newsCategory(source.card)).filter(isNewsCategoryId));
  return [...evidenced].every(category=>named.includes(category))&&named.length-evidenced.size<=sourceTotal-originals.length;
 }
+function validNativeReading(reading:unknown,sources:readonly NewsStorySource[]):boolean {
+ return reading===undefined||reading===null||object(reading)&&fields(reading,['locale','sourceId','revision'],['field'])&&(reading.field===undefined||reading.field==='title'||reading.field==='summary')
+  &&localeFromPreference(reading.locale)!==null&&sources.some(source=>source.card.id===reading.sourceId
+   &&typeof reading.revision==='string'&&newsReadingRevision(source)===reading.revision&&(reading.field==='title'||Boolean((source.kind==='global'?source.card.summary:source.card.news?.summary)?.trim())));
+}
+export function confirmedReadingFields(item:NewsPageItem|undefined,source:NewsStorySource,locale:Locale):'both'|NativeReadingField|null {
+ const proof=item?.story?.nativeReading??item?.nativeReading;
+ return proof?.locale===locale&&proof.sourceId===source.card.id&&proof.revision===newsReadingRevision(source)?proof.field??'both':null;
+}
 export function validNewsPageItem(value:unknown,now:number,city?:City,packages=false):value is NewsPageItem {
- if(!object(value)||!fields(value,['kind','key','category','card'],['story','nf','catalogCity'])||value.catalogCity!==undefined&&(!packages||!validCatalogCity(value.catalogCity))||(value.category!==null&&!isNewsCategoryId(value.category))
+ if(!object(value)||!fields(value,['kind','key','category','card'],['story','nf','catalogCity','nativeReading','publisherReading'])||value.catalogCity!==undefined&&(!packages||!validCatalogCity(value.catalogCity))||(value.category!==null&&!isNewsCategoryId(value.category))
   ||value.nf!==undefined&&!validNewsOrderEvidence(value.nf))return false;
  const primary={kind:value.kind,card:value.card};
  if(!validNewsStorySource(primary,now,city))return false;
  const primaryValid=primary.kind==='global'?value.key==='article:'+primary.card.id&&value.category===newsCategory(primary.card)
   :value.key==='local:'+primary.card.id&&value.category===newsCategory(primary.card);
- if(!primaryValid)return false;
+ if(!validPublisherReading(value.publisherReading,primary)||value.publisherReading!==undefined&&value.story!==undefined)return false;
+ if(!primaryValid||!validNativeReading(value.nativeReading,[primary])||value.story!==undefined&&value.nativeReading!==undefined)return false;
  if(value.story===undefined)return value.nf===undefined||orderMatchesOriginal(value.nf,[primary]);
  const story=value.story;
- if(!object(story)||!fields(story,['key','basis','related','sourceTotal','nextSourcesCursor'],['categories','nativeReading'])||typeof story.key!=='string'||!STORY_KEY.test(story.key)
+ if(!object(story)||!fields(story,['key','basis','related','sourceTotal','nextSourcesCursor'],['categories','nativeReading','citationKeys'])||typeof story.key!=='string'||!STORY_KEY.test(story.key)
   ||typeof story.basis!=='string'||!['matching-headlines','shared-event'].includes(story.basis)||!integer(story.sourceTotal)||story.sourceTotal<2
   ||!Array.isArray(story.related)||story.related.length>NEWS_STORY_PREVIEW_SIZE+Number(packages)||story.related.length>=story.sourceTotal
   ||(story.nextSourcesCursor!==null&&!cursor(story.nextSourcesCursor))
@@ -249,11 +299,15 @@ export function validNewsPageItem(value:unknown,now:number,city?:City,packages=f
  for(const source of story.related){
   if(!validNewsStorySource(source,now,city))return false;originals.push(source);
  }
- if(story.nativeReading!==undefined&&story.nativeReading!==null){
-  const reading=story.nativeReading;
-  if(!object(reading)||!exact(reading,['locale','sourceId','revision'])||localeFromPreference(reading.locale)===null
-   ||!originals.some(source=>source.card.id===reading.sourceId&&newsReadingRevision(source)===reading.revision&&newsLanguageMatches(newsOriginalLanguage(source),reading.locale as Locale)))return false;
+ if(story.citationKeys!==undefined){
+  const keys=story.citationKeys,visible=newsCitationKeys(originals);
+  if(!visible||!Array.isArray(keys)||keys.length>visible.length+2*(story.sourceTotal-originals.length)
+   ||!keys.every((key,index)=>typeof key==='string'&&key.length<=320&&(index===0||key>keys[index-1])
+    &&(key.startsWith('topic:')?(PUBLIC_TOPICS as readonly string[]).includes(key.slice('topic:'.length)):
+      key.startsWith('publisher:')&&key.length>'publisher:'.length&&key.slice('publisher:'.length)===key.slice('publisher:'.length).normalize('NFKC').trim().toLowerCase().replace(/\s+/gu,' ')))
+   ||!visible.every(key=>keys.includes(key)))return false;
  }
+ if(!validNativeReading(story.nativeReading,originals))return false;
  if(story.categories!==undefined&&!validStoryCategories(story.categories,originals,story.sourceTotal))return false;
  return distinctSources(originals)&&(value.nf===undefined||orderMatchesOriginal(value.nf,originals));
 }
@@ -349,10 +403,10 @@ export function validNewsPage(value:unknown,now=Date.now(),city?:City):value is 
  const day=value.period==='today'?value.day as NewsDayWindow:null;
  const language=value.language as Locale,keys=new Set<string>(),stories=new Set<string>(),ids=new Set<string>(),urls=new Set<string>(),identities=new Set<string>();
  if(value.selection==='nf'&&(value.total>NEWS_CATEGORIES.length+1||value.nextCursor!==null||value.items.length!==value.total))return false;
- const selected={category:new Set<string>(),topic:new Set<string>(),publisher:new Set<string>(),story:new Set<string>()};
+ const selected=new Set<string>();
  const observed={neighborhood:0,national:0,local:0,international:0},facetsSeen=new Map<string,number>(),primariesSeen=new Map<string,number>();let declaredSources=0;
  for(const item of value.items){
-  if(!validNewsPageItem(item,now,city,value.geographicPackages!==undefined)||item.story?.nativeReading&&item.story.nativeReading.locale!==value.language||item.nf===undefined||item.nf.relevance>=8&&value.cityConfirmed!==true)return false;
+  if(!validNewsPageItem(item,now,city,value.geographicPackages!==undefined)||item.publisherReading&&item.publisherReading.locale!==value.language||item.nativeReading&&item.nativeReading.locale!==value.language||item.story?.nativeReading&&item.story.nativeReading.locale!==value.language||item.nf===undefined||item.nf.relevance>=8&&value.cityConfirmed!==true)return false;
   const named=namedStoryCategories(item),members:readonly string[]=named.length?named:['other'];
   if(value.filter!=='all'&&!members.includes(value.filter))return false;
   if(isNewsCategoryId(value.filter)&&value.filter!==item.category&&!item.story?.related.some(source=>newsCategory(source.card)===value.filter))return false;
@@ -361,8 +415,11 @@ export function validNewsPage(value:unknown,now=Date.now(),city?:City):value is 
   if(keys.has(item.key)||item.story&&stories.has(item.story.key))return false;
   keys.add(item.key);if(item.story)stories.add(item.story.key);
   if(value.selection==='nf'){
+   if(item.story?.nextSourcesCursor&&!item.story.citationKeys)return false;
    const identity=newsSelectionIdentity(item,item.story?.key??item.key);if(identity===null)return false;
-   for(const field of ['category','topic','publisher','story'] as const){if(selected[field].has(identity[field]))return false;selected[field].add(identity[field]);}
+   const keys=finiteEditionKeys(identity);
+   if(keys.some(key=>selected.has(key)))return false;
+   for(const key of keys)selected.add(key);
   }
   declaredSources+=item.story?.sourceTotal??1;
   const primary:NewsStorySource=item.kind==='global'?{kind:'global',card:item.card}:{kind:'local',card:item.card};

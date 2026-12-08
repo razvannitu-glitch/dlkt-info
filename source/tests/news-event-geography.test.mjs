@@ -267,3 +267,20 @@ test('the server locates an unambiguous third city and the reader verifies the n
   assert.equal(validNewsPage({...page,items},NOW+1000,city),false);
  }
 });
+
+test('independent native field receipts bind real text, its selected source, locale and exact revision',async()=>{
+ const {nativeOriginalFields}=await import('../.build/src/iceo/news-original-language.js');
+ const {confirmedReadingFields}=await import('../.build/src/iceo/news-page-contracts.js');
+ const title='Ședința consiliului începe luni dimineață.',summary='Primăria va publica mâine toate documentele aprobate.';
+ const foreign='The council approved a new budget for the schools.';
+ for(const [a,b,confirmed] of [[title,foreign,['title']],[foreign,summary,['summary']],[title,undefined,['title']],[title,title,['title']],[title,summary,['title','summary']],[foreign,undefined,[]]]){
+  const original=global(a,{sourceUrl:'https://www.dw.com/en/controlled-story/a-70123451',summary:b});
+  assert.deepEqual(nativeOriginalFields(original,'ro'),confirmed);
+  const receipt=confirmed.length?{locale:'ro',sourceId:original.card.id,revision:original.card.contentHash,...(confirmed.length===1?{field:confirmed[0]}:{})}:null;
+  const item={...original,nativeReading:receipt};
+  assert.equal(confirmedReadingFields(item,original,'ro'),confirmed.length===2?'both':confirmed[0]??null);
+  assert.equal(confirmedReadingFields(item,original,'de'),null);
+  assert.equal(confirmedReadingFields(item,{...original,card:{...original.card,contentHash:'f'.repeat(64)}},'ro'),null);
+  assert.equal(confirmedReadingFields({...original},original,'ro'),null,'old pages carry no independent field receipt');
+ }
+});

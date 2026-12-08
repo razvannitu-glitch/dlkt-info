@@ -205,7 +205,7 @@ test('the renderer threads exact epochs through global, local, related, retained
  assert.match(browser,/if\(registerMainSource\)editorialTranslations\.register\(node,\{kind:'global',card\},editionEpoch,deferAutomatic\?'on-request':'automatic'\)/u);
  assert.match(browser,/editorialTranslations\.register\(row,\{kind:'global',card:item\},editionEpoch,registerMainSource&&!deferAutomatic\?'automatic':'on-request'\)/u);
  assert.match(browser,/editorialTranslations\.register\(node,\{kind:'local',card:item\.card\},originalPage\?\.epoch\?\?null,deferAutomatic\?'on-request':'automatic'\)/u);
- assert.match(browser,/newsSourceScope==='all',originalPage\?\.epoch\?\?null,brief===null,deferAutomatic\)/u);
+ assert.match(browser,/newsSourceScope==='all',originalPage\?\.epoch\?\?null,brief===null&&!publisherReading,deferAutomatic,native\)/u);
  assert.match(browser,/presentSource:NewsStorySourcePresentation=presentEditorialSource/u);
  assert.match(browser,/presentSource\(row,source,page\)/u);
  assert.match(browser,/retainedNewsSourcesNode\(currentSources\.item,currentSources\.edition,language,presentEditorialSourceOnRequest\)/u);
@@ -636,4 +636,26 @@ test('local original dialog retains the byline and publisher terms without infer
  assert.ok(copy.querySelectorAll('p').some(node=>node.textContent===translateLabel('ar','localNewsCredit',{publisher:feed.publisher})));
  assert.equal(copy.textContent.includes(article.attribution),false);
  assert.equal(JSON.stringify(original),before);assert.equal(h.calls.length,2);
+});
+
+test('partial verified headline survives a guarded reading, a translated excerpt, and provider expiry without exposing the foreign excerpt',async t=>{
+ const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  const reply=await response(query).json();
+  return Response.json({...reply,fields:{summary:'Primăria va publica mâine toate documentele aprobate.'},
+   sourceLanguages:{summary:'en'},outcomes:{summary:'translated'}});
+ }});
+ const title='Ședința consiliului începe luni dimineață.',raw='The council approved a new budget for the schools.';
+ const original=source(4521);original.card={...original.card,title,summary:raw};
+ const row=node(h.document,original),heading=row.querySelector('h3'),summary=row.querySelector('p'),missing=editorialTranslationMessages('ro').unavailable;
+ Object.assign(row.dataset,{readingFields:'unavailable',readingGuard:'true',readingTitle:'original',readingSummary:'unavailable'});
+ heading.dataset.readingField='title';summary.dataset.readingField='summary';summary.textContent=missing;
+ h.reader.register(row,original,'19');h.reader.afterRender();
+ assert.equal(summary.textContent,missing);assert.equal(heading.textContent,title);
+ h.intersect(row);await flush();
+ assert.equal(h.calls.length,1);assert.equal(heading.textContent,title);assert.equal(row.dataset.readingTitle,'original');
+ assert.equal(row.dataset.readingSummary,'translated');assert.equal(row.dataset.readingFields,'translated');
+ assert.equal(summary.textContent,'Primăria va publica mâine toate documentele aprobate.');
+ h.reader.dispose();assert.equal(summary.textContent,missing);assert.equal(heading.textContent,title);
+ assert.equal(row.dataset.readingFields,'unavailable');assert.equal(row.dataset.readingSummary,'unavailable');
 });

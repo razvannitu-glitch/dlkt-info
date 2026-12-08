@@ -1,13 +1,21 @@
 import { isNewsCategoryId } from './news-taxonomy.js';
-export const DEFAULT_NEWS_FILTERS = Object.freeze({ category: 'all', period: 'recent', sourceScope: 'all' });
+export const DEFAULT_NEWS_FILTERS = Object.freeze({ category: 'all', period: 'today', sourceScope: 'all' });
 /** A draft cannot change reader language, geography or the live selection before Apply. */
 export function readNewsFilterSelection(category, period, sourceScope) {
-    if (category !== 'all' && category !== 'other' && !isNewsCategoryId(category))
+    if (category !== 'complete' && category !== 'all' && category !== 'other' && !isNewsCategoryId(category))
         return null;
     if (period !== 'today' && period !== 'recent' || sourceScope !== 'all' && sourceScope !== 'edition')
         return null;
-    return { category, period, sourceScope };
+    return category === 'complete' ? { category: 'all', period, sourceScope, complete: true } : { category, period, sourceScope };
 }
+const completeLabel = {
+    en: 'Complete edition', ro: 'Ediția completă', fr: 'Édition complète', es: 'Edición completa', pt: 'Edição completa', de: 'Vollständige Ausgabe',
+    it: 'Edizione completa', nl: 'Volledige editie', pl: 'Pełne wydanie', tr: 'Tam sayı', ru: 'Полный выпуск', uk: 'Повний випуск',
+    ar: 'النسخة الكاملة', he: 'המהדורה המלאה', fa: 'نسخهٔ کامل', ur: 'مکمل ایڈیشن', hi: 'पूरा संस्करण', bn: 'সম্পূর্ণ সংস্করণ',
+    'zh-Hans': '完整版本', 'zh-Hant': '完整版本', ja: '完全版', ko: '전체판', id: 'Edisi lengkap', ms: 'Edisi penuh',
+    vi: 'Ấn bản đầy đủ', th: 'ฉบับเต็ม', sw: 'Toleo kamili', ta: 'முழுப் பதிப்பு', te: 'పూర్తి సంచిక', fil: 'Buong edisyon',
+};
+export const completeNewsEditionLabel = (locale) => completeLabel[locale];
 const actionRows = {
     en: ['Apply', 'Reset'], ro: ['Aplică', 'Resetează'], fr: ['Appliquer', 'Réinitialiser'], es: ['Aplicar', 'Restablecer'],
     pt: ['Aplicar', 'Repor'], de: ['Anwenden', 'Zurücksetzen'], it: ['Applica', 'Reimposta'], nl: ['Toepassen', 'Herstellen'],
@@ -45,7 +53,7 @@ export function bindNewsFilters(elements, read, apply) {
     const { dialog, trigger, form, category, period, source, reset, close: closeButton, city, advanced } = elements;
     let returnFocus = true;
     const write = (selection) => {
-        category.value = selection.category;
+        category.value = selection.complete ? 'complete' : selection.category;
         period.value = selection.period;
         source.value = selection.sourceScope;
     };

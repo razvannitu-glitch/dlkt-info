@@ -225,7 +225,7 @@ test('the mixed reader keeps category rounds and inserts separate general-intere
    contextualCity:{id:'683506',name:'Bucharest',countryCode:'RO'},inlineKnowledgeSeen:new Set(),inlineKnowledgeContext:'',inlineKnowledgeSelection:[],inlineReadingOrder:new KnowledgeReadingOrder(),generalReadingOrder:new GeneralKnowledgeReadingOrder(),independentIds:new Set(),
    pageItemByKey:new Map(originals.map(item=>[item.key,{kind:item.kind,key:item.key,category:item.category,card:originalCard(item)}])),
    newsContinuation:{editionFor:key=>{assert.ok(context.pageItemByKey.has(key));return context.server.page;},updatesFor:key=>{assert.ok(context.pageItemByKey.has(key));return [];},currentSourcesFor:key=>{assert.ok(context.pageItemByKey.has(key));return null;},setVisibleTailCategory:category=>{context.actualTailCategory=category;}},
-   newsReadingUpdatesNode,reviewedBriefForCurrentSources,newsroomEdition:{reading(){throw Error('Missing source receipts must not claim an editorial reading');}},
+   newsReadingUpdatesNode,confirmedReadingFields:()=>null,reviewedBriefForCurrentSources,newsroomEdition:{reading(){throw Error('Missing source receipts must not claim an editorial reading');}},
    displayedBriefs:new Map(),
    deferAutomatic:false,sourcePresentation(){},editorialTranslations:{register(){}},presentEditorialSource(){},
    newsStorySourcesNode(){throw Error('Ungrouped originals must not create a source-group disclosure');},

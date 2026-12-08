@@ -35,7 +35,7 @@ export function editorialTranslationReaderContext(source, epoch, targetLanguage)
 // Only the reviewed edition or local source can establish that an original already matches the reader.
 function nativeOriginal(record, locale) {
     const language = record.provenance.language;
-    return language === locale || (language !== '' && editorialSameLanguage(language, locale));
+    return record.confirmedLocale === locale || !record.guarded && (language === locale || (language !== '' && editorialSameLanguage(language, locale)));
 }
 export const EDITORIAL_TRANSLATION_AUTO_LIMITS = Object.freeze({ concurrent: 2, queued: 24, nodes: 128, attempts: 80, screeningsPerMinute: 120 });
 /** Bounded, visible-original projection. Canonical cards, source identity and provenance are never rewritten. */
@@ -62,7 +62,7 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
     const restore = (entry) => {
         for (const field of entry.fields) {
             if (field.projected !== null && owns(entry, field) && field.element.textContent === field.projected) {
-                field.element.textContent = field.original;
+                field.element.textContent = field.initial;
                 field.element.lang = field.language;
                 field.element.dir = field.direction;
                 if (field.translate === null)
@@ -86,6 +86,11 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             delete entry.extraLanguage.dataset.detectedOriginalLanguage;
         }
         entry.attribution.hidden = true;
+        if (entry.node.dataset.readingGuard) {
+            entry.node.dataset.readingFields = 'unavailable';
+            for (const field of entry.fields)
+                entry.node.dataset[field.field === 'title' ? 'readingTitle' : 'readingSummary'] = field.native ? 'original' : 'unavailable';
+        }
         const record = originals.get(entry.node);
         if (record?.fingerprint === entry.fingerprint)
             record.button.textContent = editorialTranslationMessages(currentLocale()).translate;
@@ -107,7 +112,7 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
         const source = reply.sourceLanguages.title;
         if (record && source && (!record.provenance.language || record.provenance.language === source)
             && (!record.context.originalFields.summary || reply.sourceLanguages.summary === source)
-            && entry.fields.every(field => owns(entry, field) && field.element.textContent === field.original)) {
+            && entry.fields.every(field => owns(entry, field) && field.element.textContent === field.initial)) {
             const name = languageLabel(source, currentLocale()), description = t(currentLocale(), 'sourceLanguage', { language: name });
             for (const note of entry.languageNotes) {
                 if (note.element.dataset.originalLanguage !== 'unknown' || note.element.textContent !== note.text
@@ -124,7 +129,7 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
                 entry.extraLanguage.hidden = false;
             }
         }
-        if (reply.status === 'original') {
+        if (reply.status === 'original' && !record?.guarded) {
             entry.node.dataset.editorialReadingStatus = 'original';
             entry.status.textContent = '';
             return;
@@ -132,15 +137,26 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
         let projected = false;
         for (const field of entry.fields) {
             const text = reply.fields[field.field], source = reply.sourceLanguages[field.field];
-            if (text === undefined || source === undefined || reply.outcomes[field.field] !== 'translated'
-                || !owns(entry, field) || field.element.textContent !== field.original)
+            if (text === undefined || source === undefined || record?.guarded && (field.native || (reply.outcomes[field.field] === 'original' ? text !== record.context.originalFields[field.field] : text === record.context.originalFields[field.field])
+                || field.field === 'summary' && text.trim() === (reply.fields.title ?? record.context.originalFields.title ?? '').trim()) || (reply.outcomes[field.field] !== 'translated' && !(record?.guarded && reply.outcomes[field.field] === 'original'))
+                || !owns(entry, field) || field.element.textContent !== field.initial)
                 continue;
             field.element.textContent = text;
-            field.element.lang = reply.query.targetLanguage + '-x-mtfrom-' + source;
+            field.element.lang = reply.outcomes[field.field] === 'original' ? reply.query.targetLanguage : reply.query.targetLanguage + '-x-mtfrom-' + source;
             field.element.dir = LOCALES.find(value => value.code === reply.query.targetLanguage)?.direction ?? 'auto';
             field.element.setAttribute('translate', 'no');
             field.projected = text;
             projected = true;
+            if (record?.guarded)
+                entry.node.dataset[field.field === 'title' ? 'readingTitle' : 'readingSummary'] = reply.outcomes[field.field] === 'original' ? 'original' : 'translated';
+        }
+        if (record?.guarded && projected && entry.node.dataset.readingTitle !== 'unavailable' && entry.node.dataset.readingSummary !== 'unavailable') {
+            entry.node.dataset.readingFields = reply.status;
+        }
+        if (reply.status === 'original') {
+            entry.node.dataset.editorialReadingStatus = 'original';
+            entry.status.textContent = '';
+            return;
         }
         if (projected || reply.status === 'reviewed') {
             entry.status.textContent = reply.status === 'reviewed' ? messages.reviewed : messages.machine;
@@ -283,9 +299,9 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             if ((field !== 'title' && field !== 'summary') || element.closest('[data-editorial-reference]') !== node || element.childElementCount !== 0)
                 continue;
             const original = record.context.originalFields[field];
-            if (original === undefined || element.textContent !== original)
+            if (original === undefined || (record.guarded ? element.dataset.readingField !== field : element.textContent !== original))
                 continue;
-            fields.push({ element, field, original, language: element.lang, direction: element.dir, translate: element.getAttribute('translate'), projected: null });
+            fields.push({ element, field, native: record.guarded && node.dataset[field === 'title' ? 'readingTitle' : 'readingSummary'] === 'original', initial: element.textContent ?? '', language: element.lang, direction: element.dir, translate: element.getAttribute('translate'), projected: null });
             if (fields.length === 4)
                 break;
         }
@@ -625,7 +641,9 @@ export function createEditorialTranslationReader(options) {
                 attribution: source.kind === 'global' ? source.card.attribution : '', byline: byline ?? null, publisherTermsUrl: localFeed ? localNewsPublisherTerms(localFeed.id) : null,
                 licenseUrl: source.kind === 'global' && source.card.licenseUrl ? safeLink(source.card.licenseUrl) : null, language: newsOriginalLanguage(source) ?? '' });
             const reference = JSON.stringify([source.kind, context.query.id, context.query.revision, context.query.cityId, epoch]);
-            const fingerprint = JSON.stringify([reference, context.originalFields, provenance]);
+            const guarded = node.dataset.readingGuard === 'true';
+            const confirmedLocale = node.dataset.readingFields === 'original' ? locale : null;
+            const fingerprint = JSON.stringify([reference, context.originalFields, provenance, guarded, confirmedLocale]);
             const previous = originals.get(node), button = previous?.button ?? document.createElement('button');
             button.type = 'button';
             button.className = 'text-button';
@@ -633,7 +651,7 @@ export function createEditorialTranslationReader(options) {
             button.textContent = editorialTranslationMessages(locale).translate;
             if (!previous)
                 node.append(button);
-            const record = Object.freeze({ source, epoch, context, provenance, reference, fingerprint, button, activation });
+            const record = Object.freeze({ source, epoch, context, provenance, reference, fingerprint, button, activation, guarded, confirmedLocale });
             button.hidden = nativeOriginal(record, locale);
             originals.set(node, record);
             owners.set(button, node);
