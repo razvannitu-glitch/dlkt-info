@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
-import {assessReading, assessReadingJourney, readingLocales, readingJourneyOptions, readingJourneyPageMatches, selectReadingCity} from '../scripts/qa-reading-language.mjs';
+import {assessReading, assessReadingJourney, readingLocales, readingJourneyOptions, readingEditionEvidence, readingJourneyPageMatches, selectReadingCity} from '../scripts/qa-reading-language.mjs';
 
 const native={key:'a',language:'ro',title:'Consiliul local din București va aproba luni bugetul pentru școlile din oraș',summary:'Primăria București a publicat astăzi programul lucrărilor pentru ședința de luni, la care sunt așteptați reprezentanții tuturor școlilor.',sources:['https://example.org/a']};
 const foreign={key:'b',language:'en',title:'The meeting opens on Monday',summary:null,sources:['https://example.org/b']};
@@ -38,7 +38,7 @@ test('only the exact reviewed fields, revision, credit and original source link 
 });
 
 test('the round trip requires same edition, order, source membership and complete coverage in all three states',()=>{
-  const stage={locale:'ro',epoch:'1',revision:2,context:'A',identity:'B',pass:true};
+  const stage={locale:'ro',epoch:'1',revision:2,context:'A',editionEvidence:'snapshot',identity:'B',pass:true};
   const alternate={...stage,locale:'fr'};
   assert.equal(assessReadingJourney([stage,alternate,stage]).pass,true);
   assert.equal(assessReadingJourney([stage,stage,stage]).pass,false);
@@ -119,4 +119,20 @@ test('one UTC edition per day covers every catalog ID without repeats and interl
   assert.ok(countryCodes.every((code,i) => code !== countryCodes[(i+1)%countryCodes.length]));
   assert.deepEqual(readingJourneyOptions(['--reading-languages','ja','en','--city','rotating']),
     {cityId:'rotating',locales:['ja','en','ja']});
+});
+
+
+test('a changing denominator invalidates the sampled edition while changed sources on stable totals fail identity checks', () => {
+  const page = {total:982,filteredTotal:982,articleTotal:984,coverage:{local:0,national:0,international:982},counts:{other:504}};
+  const stage = {epoch:'10008',revision:9486,context:'same city',locale:'es',identity:'ordered events and source URLs',pass:true,
+    editionEvidence:readingEditionEvidence(page)};
+  const compare = changes => assessReadingJourney([stage,{...stage,locale:'en',...changes},stage]);
+  for (const changed of [readingEditionEvidence({...page,total:977,filteredTotal:977}),undefined]) {
+    const result = compare({editionEvidence:changed});
+    assert.equal(result.status,'READING_EDITION_CHANGED');
+    assert.equal(result.pass,false);
+  }
+  const same = readingEditionEvidence({...page,coverage:{international:982,local:0,national:0}});
+  assert.equal(same,stage.editionEvidence);
+  assert.equal(compare({editionEvidence:same,identity:'changed event, source or order'}).status,'READING_IDENTITIES_CHANGED');
 });

@@ -131,13 +131,19 @@ export async function newsroomQueue(page, assessment) {
   return {locale:page.language,epoch:page.epoch,revision:page.revision,generatedAt:page.generatedAt,missing};
 }
 
+// A recent-period edition can shed expired stories while retaining its epoch and revision.
+export function readingEditionEvidence(page) {
+  const entries = object => Object.entries(object ?? {}).sort(([left],[right]) => left < right ? -1 : left > right ? 1 : 0);
+  return signature([page.total,page.filteredTotal,page.articleTotal,entries(page.coverage),entries(page.counts)]);
+}
+
 export function assessReadingJourney(stages) {
   const first = stages[0];
   const visited = stages.slice(0,-1).map(stage => stage.locale);
   const roundTrip = visited.length >= 2 && new Set(visited).size === visited.length
     && visited.every(code => LOCALES.some(locale => locale.code === code)) && first.locale === stages.at(-1).locale;
-  const sameEdition = roundTrip && stages.every(stage => stage.epoch === first.epoch
-    && stage.revision === first.revision && stage.context === first.context);
+  const sameEdition = roundTrip && Boolean(first.editionEvidence) && stages.every(stage => stage.epoch === first.epoch
+    && stage.revision === first.revision && stage.context === first.context && stage.editionEvidence === first.editionEvidence);
   const sameOrderAndSources = sameEdition && stages.every(stage => stage.identity === first.identity);
   const pass=roundTrip && sameOrderAndSources && stages.every(stage => stage.pass);
   let status='READING_ACCEPTED';
@@ -253,7 +259,7 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
       stages.push({...assessed,pass:assessed.pass && delivered,newsroom:receipt,epoch:page.epoch,revision:page.revision,generatedAt:page.generatedAt,
         cityId:page.cityId,countryCode:page.countryCode,filter:page.filter,period:page.period,sourceScope:page.sourceScope,
         context:signature([page.cityId,page.countryCode,page.sourceScope,page.period,page.filter,page.day]),
-        identity:signature(expected.map(item => [item.key,item.sources]))});
+        editionEvidence:readingEditionEvidence(page),identity:signature(expected.map(item => [item.key,item.sources]))});
     }
   } catch(error) {
     return {status:'READING_NOT_MEASURED',pass:false,stages,unmeasuredLocale:locales[stages.length],error:String(error.message).slice(0,180)};
