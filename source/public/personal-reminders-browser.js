@@ -68,6 +68,13 @@ async function request(owner, signal, put) {
 export function createReminderPanel(host, requireOwner, onOwnerLost) {
     let owner = null, zone = 'UTC', pushAvailable = false, deviceActive = false, version = 0, active = null, current = null;
     let overviewVisible = false;
+    let timelineTimer;
+    let visibleTimeline = null;
+    function stopTimeline() {
+        window.clearTimeout(timelineTimer);
+        timelineTimer = undefined;
+        visibleTimeline = null;
+    }
     let setupCaseId = null;
     let push = null;
     const deviceHost = element('div');
@@ -94,6 +101,7 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
         }
     }
     function cancel() {
+        stopTimeline();
         overviewVisible = false;
         setupCaseId = null;
         version++;
@@ -115,6 +123,17 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
         host.hidden = true;
         host.replaceChildren();
     }
+    function formatAmount(cents) {
+        return new Intl.NumberFormat(getLocale(), { style: 'currency', currency: 'EUR' }).format(cents / 100);
+    }
+    function appendAmount(parent, item) {
+        if (item.kind !== 'refund' || item.amountCents === null)
+            return;
+        const amount = element('bdi', formatAmount(item.amountCents));
+        amount.className = 'reminder-amount';
+        amount.dataset.reminderCents = String(item.amountCents);
+        parent.append(' · ', amount);
+    }
     function refreshLanguage() {
         if (!owner)
             return;
@@ -122,6 +141,9 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
         push?.refreshLanguage();
         for (const time of host.querySelectorAll('time[datetime]'))
             updateDate(time, zone, getLocale());
+        for (const amount of host.querySelectorAll('[data-reminder-cents]')) {
+            amount.textContent = formatAmount(Number(amount.dataset.reminderCents));
+        }
         for (const text of host.querySelectorAll('[data-reminder-copy]')) {
             const key = text.dataset.reminderCopy;
             if (key && Object.prototype.hasOwnProperty.call(reminderEnglish, key))
@@ -144,6 +166,7 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
     }
     async function synchronize(next, caseId, needsSetup = false) {
         const id = owner, expected = current?.revision ?? null;
+        const wasOpen = caseId !== undefined && current?.value.cases.some(item => item.id === caseId && !item.resolved);
         if (!id || active || document.hidden || !document.hasFocus() || (next !== undefined && !current))
             return;
         cancel();
@@ -180,7 +203,16 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
             setupCaseId = needsSetup && savedCase && pushAvailable ? savedCase.id : null;
             render();
             message(next ? (savedCase && !savedCase.phone ? 'savedProfileOnly' : 'saved') : null);
-            if (savedCase?.phone && deviceActive) {
+            if (wasOpen && savedCase?.resolved) {
+                message(null);
+                const reopen = action('reopen', () => {
+                    if (current !== result || !valid(ticket, id))
+                        return;
+                    void synchronize(upsertReminderCase(result.value, { ...savedCase, resolved: false }));
+                });
+                status.append(element('bdi', savedCase.title), ' · ', node('span', 'resolved'), ' ', reopen);
+            }
+            else if (savedCase?.phone && deviceActive) {
                 const nextAlert = nextDeviceOccurrence(result.value, savedCase, zone);
                 if (nextAlert) {
                     message(null);
@@ -262,7 +294,7 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
             return;
         const book = snapshot.value;
         body.replaceChildren();
-        const now = new Date();
+        stopTimeline();
         overviewVisible = true;
         function editItem(kind, item, preferPhone = false) {
             setupCaseId = null;
@@ -320,41 +352,123 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
             const key = item.resolved ? 'reopen' : 'resolve';
             stage(upsertReminderCase(book, { ...item, resolved: !item.resolved }), translate(key) + ' · ' + item.title);
         }
-        const groups = upcomingReminderGroups(book, zone, now, true);
-        const next = groups[0];
-        const needsDevice = (item) => pushAvailable && !item.phone && !item.resolved && Date.parse(item.dueAt) > now.getTime();
-        if (next) {
-            const agenda = element('section');
-            agenda.id = 'reminder-agenda';
-            agenda.className = 'reminder-next';
-            const time = dateNode(next.at, zone);
-            agenda.append(node('h3', 'upcoming'), time);
-            for (const item of next.cases) {
+        function finishItem(item) {
+            if (!id || !valid(ticket, id) || current !== snapshot || item.resolved)
+                return;
+            void synchronize(upsertReminderCase(book, { ...item, resolved: true }), item.id);
+        }
+        const chronological = [...book.cases].sort((left, right) => left.dueAt.localeCompare(right.dueAt));
+        const openCases = chronological.filter(item => !item.resolved);
+        const needsDevice = (item) => pushAvailable && !item.phone && !item.resolved && Date.parse(item.dueAt) > Date.now();
+        function caseAction(item) {
+            if (item.kind === 'refund')
+                return action('refundReceived', () => finishItem(item));
+            return action(item.kind === 'parking' ? 'parkingTime' : 'edit', () => editItem(item.kind, item));
+        }
+        function appendActions(line, item, showCaseAction) {
+            const controls = element('div');
+            controls.className = 'reminder-actions';
+            if (showCaseAction)
+                controls.append(caseAction(item));
+            if (needsDevice(item))
+                controls.append(enableButton(item));
+            if (controls.childNodes.length)
+                line.append(controls);
+        }
+        const timeline = element('div');
+        timeline.className = 'reminder-timeline';
+        let waitingForFocus = false;
+        timeline.addEventListener('focusout', event => {
+            if (!waitingForFocus || visibleTimeline !== timeline || (event.relatedTarget instanceof Node && timeline.contains(event.relatedTarget)))
+                return;
+            waitingForFocus = false;
+            timelineTimer = window.setTimeout(refreshTimeline, 0);
+        });
+        function refreshTimeline() {
+            if (visibleTimeline !== timeline || !overviewVisible || setupCaseId || snapshot !== current || !id || !valid(ticket, id))
+                return;
+            window.clearTimeout(timelineTimer);
+            timelineTimer = undefined;
+            const now = new Date(), cutoff = now.toISOString();
+            const next = upcomingReminderGroups(book, zone, now, true)[0];
+            const upcoming = openCases.find(item => item.dueAt > cutoff);
+            const scheduled = new Set(next?.cases.map(item => item.id));
+            const sections = [];
+            if (next) {
+                const agenda = element('section');
+                agenda.id = 'reminder-agenda';
+                agenda.className = 'reminder-next';
+                agenda.append(node('h3', 'nextAlert'), dateNode(next.at, zone));
+                for (const item of next.cases) {
+                    const line = element('div');
+                    line.className = 'reminder-due-item';
+                    line.append(element('bdi', item.title));
+                    appendAmount(line, item);
+                    line.append(' · ', node('span', channelLabel(item, next.mode, deviceActive)));
+                    if ((item.override ?? book.rules[item.kind]).overlapLeadMinutes != null)
+                        line.append(' · ', node('span', 'overlap'));
+                    if (item.dueAt !== next.at) {
+                        const due = element('div');
+                        due.className = 'reminder-context';
+                        due.append(node('span', 'deadline'), ' · ', dateNode(item.dueAt, zone));
+                        line.append(due);
+                    }
+                    appendActions(line, item, next.cases.length === 1);
+                    agenda.append(line);
+                }
+                sections.push({ at: next.at, section: agenda });
+            }
+            if (upcoming && !scheduled.has(upcoming.id)) {
+                const deadline = element('section');
+                deadline.id = 'reminder-next-deadline';
+                deadline.className = 'reminder-next';
+                deadline.append(node('h3', 'nextDeadline'), dateNode(upcoming.dueAt, zone));
                 const line = element('div');
                 line.className = 'reminder-due-item';
-                const label = element('bdi', item.title);
-                line.append(label, ' · ', node('span', channelLabel(item, next.mode, deviceActive)));
-                if ((item.override ?? book.rules[item.kind]).overlapLeadMinutes != null)
-                    line.append(' · ', node('span', 'overlap'));
-                if (next.cases.length === 1) {
-                    const control = item.kind === 'refund' ? action('refundReceived', () => resolveItem(item)) :
-                        action(item.kind === 'parking' ? 'parkingTime' : 'edit', () => editItem(item.kind, item));
-                    line.append(control);
-                }
-                if (needsDevice(item))
-                    line.append(enableButton(item));
-                agenda.append(line);
+                line.append(element('bdi', upcoming.title));
+                appendAmount(line, upcoming);
+                appendActions(line, upcoming, true);
+                deadline.append(line);
+                sections.push({ at: upcoming.dueAt, section: deadline });
             }
-            body.append(agenda);
+            const items = sections.sort((a, b) => a.at.localeCompare(b.at)).map(row => row.section);
+            // A missed parking session is history. An overdue refund or file can still need attention.
+            const overdue = openCases.filter(item => item.kind !== 'parking' && item.dueAt <= cutoff && !scheduled.has(item.id)).reverse().slice(0, 2);
+            if (overdue.length) {
+                const section = element('section');
+                section.id = 'reminder-overdue';
+                section.append(node('h3', 'dueFollowUp'));
+                for (const item of overdue) {
+                    const line = element('div');
+                    line.className = 'reminder-followup';
+                    line.dataset.followupId = item.id;
+                    const title = element('strong');
+                    title.append(element('bdi', item.title));
+                    appendAmount(title, item);
+                    line.append(title, dateNode(item.dueAt, zone), action(item.kind === 'refund' ? 'refundReceived' : 'resolve', () => finishItem(item)));
+                    section.append(line);
+                }
+                items.push(section);
+            }
+            timeline.replaceChildren(...items);
+            timeline.hidden = items.length === 0;
+            const nextChange = [next?.at, upcoming?.dueAt].filter((at) => !!at).sort()[0];
+            if (nextChange) {
+                // Refresh the visible dates locally. No delivery, account read or user action occurs here.
+                const delay = Math.min(2_147_000_000, Math.max(1, Date.parse(nextChange) - now.getTime() + 1));
+                timelineTimer = window.setTimeout(() => {
+                    if (document.activeElement && timeline.contains(document.activeElement)) {
+                        waitingForFocus = true;
+                    }
+                    else
+                        refreshTimeline();
+                }, delay);
+            }
         }
-        // A stored rule may yield no occurrences (for example, parking only during an appointment).
-        // Keep the next saved deadline recoverable even after switching from Safari to the Home Screen app.
-        const pending = book.cases.filter(needsDevice).sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
-        if (pending && !next?.cases.some(item => item.id === pending.id)) {
-            const entry = element('section');
-            entry.className = 'reminder-next reminder-pending';
-            entry.append(element('h3', pending.title), dateNode(pending.dueAt, zone), enableButton(pending));
-            body.append(entry);
+        if (openCases.length) {
+            visibleTimeline = timeline;
+            body.append(timeline);
+            refreshTimeline();
         }
         const start = element('div');
         start.id = 'reminder-start';
@@ -363,7 +477,7 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
             const choices = element('div');
             choices.className = 'reminder-choices';
             const labels = { parking: 'startParking', refund: 'startRefund', file: 'startFile' };
-            const symbols = { parking: 'P', refund: '↩', file: '◷' };
+            const symbols = { parking: 'P', refund: '↩︎', file: '◷' };
             for (const kind of reminderKinds) {
                 const add = element('button');
                 add.type = 'button';
@@ -384,6 +498,7 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
             start.append(node('p', 'casesLimit'));
         body.append(start);
         function screen(form) {
+            stopTimeline();
             overviewVisible = false;
             message(null);
             body.replaceChildren(form, action('cancel', () => { message(null); render(); }));
@@ -398,6 +513,7 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
                 return;
             const normalized = parseReminderBook(candidate), previous = Array.from(body.childNodes);
             const wasOverview = overviewVisible;
+            stopTimeline();
             overviewVisible = false;
             message('confirm');
             body.replaceChildren(element('h3', description));
@@ -422,7 +538,10 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
                     body.append(entry);
                 }
             }
-            body.append(action('save', () => void synchronize(normalized, caseId, needsSetup), true), action('discard', () => { message(null); overviewVisible = wasOverview; body.replaceChildren(...previous); refreshLanguage(); }));
+            body.append(action('save', () => void synchronize(normalized, caseId, needsSetup), true), action('discard', () => { message(null); if (wasOverview) {
+                render();
+                return;
+            } body.replaceChildren(...previous); refreshLanguage(); }));
         }
         const preferences = element('details');
         preferences.id = 'reminder-preferences';
@@ -447,13 +566,14 @@ export function createReminderPanel(host, requireOwner, onOwnerLost) {
         }
         const cases = element('details');
         cases.id = 'reminder-cases';
-        cases.append(node('summary', 'cases'));
-        for (const item of book.cases) {
+        cases.append(node('summary', 'seeAllTracked'));
+        for (const item of [...openCases, ...chronological.filter(item => item.resolved)]) {
             const card = element('article');
             card.className = 'device-options';
             card.dataset.reminderId = item.id;
             const title = element('h4', item.title);
             title.dir = 'auto';
+            appendAmount(title, item);
             card.append(title, node('span', item.kind), ' · ', dateNode(item.dueAt, zone));
             if (item.resolved)
                 card.append(' · ', node('strong', 'resolved'));
