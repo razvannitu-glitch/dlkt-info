@@ -4,7 +4,7 @@
 
 „poti intelege ce se intampla intr-un loc, oriunde te-ai afla si orice limba ai vorbi.” [Proba prin alegerea orasului si a limbii](scripts/qa-live-reader.mjs)
 
-Aceasta misiune ghideaza fiecare decizie editoriala, de produs, design si inginerie. Editia publica explica ce se intampla in locul ales, in limba cititorului. Profilul cu abonament va urmari locurile, interesele si termenele pe care cititorul le alege explicit. Cand exista o schimbare relevanta, ii va explica ce s-a modificat, de ce il priveste si, daca este cazul, ce poate face si pana cand, cu trimitere la sursa.
+Aceasta misiune ghideaza fiecare decizie editoriala, de produs, design si inginerie. Editia publica explica ce se intampla in locul ales, in limba cititorului. Profilul cu abonament va urmari locurile, interesele si termenele pe care cititorul le alege explicit. Cand exista o schimbare relevanta, ii va explica ce s-a modificat de la ultima lectura, de ce il priveste si, daca este cazul, ce poate face si pana cand, cu trimitere la sursa.
 
 Aceste reguli se aplica schimbarilor care afecteaza colectarea originalelor, gruparea pe evenimente, filtrele, paginarea sau publicarea acestor schimbari. Cazurile de referinta provin din [Bernie 14, PR 194](https://github.com/razvannitu-glitch/dlkt-info/pull/194) si [PR 195](https://github.com/razvannitu-glitch/dlkt-info/pull/195).
 
