@@ -14,7 +14,7 @@ import {LiveEdition,editionCardSignature,editionStorySignature,editionUpdateLabe
 import {publicEditionState} from './home-edition.js';
 import {observeNewsStream,NEWS_PAGE_SIZE,type NewsStreamFilter} from './news-stream.js';
 import {NewsroomEditionReadings} from './reviewed-event-briefs.js';
-import {NewsContinuation,fetchNewsroomReadings,continuationItems,type NewsContinuationItem} from './news-continuation.js';
+import {NewsContinuation,fetchNewsroomReadings,continuationItems,type NewsContinuationItem,type NewsReadingSourceContext} from './news-continuation.js';
 import {newsStorySourcesNode,newsReadingUpdatesNode,syncNewsReadingUpdates,presentReviewedEventBrief,reviewedBriefForCurrentSources,type NewsStorySourcePresentation} from './news-story-browser.js';
 import {createEditorialTranslationReader,EDITORIAL_TRANSLATION_READER_ENABLED} from './editorial-translation-reader.js';
 import {countryEditionProfile} from './country-editions.js';
@@ -455,6 +455,9 @@ async function shareSource(card:EvidenceCard,button:HTMLButtonElement,fallback:H
     announcement.textContent='Copy the original source link from the selected field.';
   }
 }
+function cardPosition(index:number,total:number):string {
+  return `${String(index+1).padStart(2,'0')} / ${String(total).padStart(2,'0')}`;
+}
 function cardNode(view:ReadingCard,index:number,total:number,saved?:SavedCard,automaticInsights=true,followPresentation:FollowPresentation='category',publicationTimeZone='UTC',showOriginalLanguage=false,editionEpoch:string|null=null,registerMainSource=true,deferAutomatic=false,nativeReading?:OriginalReadingFields):HTMLElement{
   const fragment=template.content.cloneNode(true) as DocumentFragment;
   const node=fragment.querySelector<HTMLElement>('article');if(!node)throw new Error('READER_TEMPLATE_INVALID');
@@ -475,7 +478,7 @@ function cardNode(view:ReadingCard,index:number,total:number,saved?:SavedCard,au
   const editorialCategory='category' in view&&typeof view.category==='string'&&(PUBLIC_EDITORIAL_CATEGORIES as readonly string[]).includes(view.category)?view.category as PublicEditorialCategory:categoryForCard(card);
   const unclassified='editorial' in view&&object(view.editorial)&&view.editorial.classification==='unclassified';
   put('.card-topic',unclassified?tr('otherTopics'):editorialCategory?translatedCategory(editorialCategory):labels[card.topic]);
-  if(editorialCategory)node.dataset.editorialCategory=editorialCategory;put('.card-index',`${String(index+1).padStart(2,'0')} / ${String(total).padStart(2,'0')}`);
+  if(editorialCategory)node.dataset.editorialCategory=editorialCategory;put('.card-index',cardPosition(index,total));
   put('.card-kind',presentation.kindLabel);const kind=node.querySelector<HTMLElement>('.card-kind');if(kind)kind.hidden=!presentation.kindLabel;
   put('h3',presentation.headline);
   const title=node.querySelector<HTMLElement>('h3'),sourceUrl=safeLink(card.sourceUrl);
@@ -622,15 +625,23 @@ async function load(automatic=false,acceptUpdates=!automatic):Promise<void>{
 }
 
 // A retained singleton can stay mounted when every source-bound input of its
-// card is unchanged. Grouped, updated and expired readings use normal reconciliation.
+// card is unchanged. A change of receipt or freshness uses full reconciliation.
 interface MountedPublication {
  readonly item:NewsPageItem;readonly edition:NewsPage;readonly context:string;
- readonly index:number;readonly photo:string|null;
+ readonly current:NewsReadingSourceContext;readonly originalFresh:boolean;readonly currentFresh:boolean;
+ readonly index:number;readonly total:number;readonly photo:string|null;
 }
 const mountedPublications=new WeakMap<HTMLElement,MountedPublication>();
 function matchesMountedPublication(prior:MountedPublication|undefined,next:MountedPublication):boolean {
  return prior!==undefined&&prior.item===next.item&&prior.edition===next.edition&&prior.context===next.context
+  &&prior.current===next.current&&prior.originalFresh===next.originalFresh&&prior.currentFresh===next.currentFresh
   &&prior.index===next.index&&prior.photo===next.photo;
+}
+function updateMountedPosition(node:HTMLElement,prior:MountedPublication,next:MountedPublication):void {
+ if(prior.total===next.total)return;
+ const counter=node.querySelector<HTMLElement>('.card-index');
+ if(counter)counter.textContent=cardPosition(next.index,next.total);
+ mountedPublications.set(node,next);
 }
 /** Reuse unchanged article nodes, including focused controls and expanded source details. */
 function reconcileDiscovery(target:HTMLElement,next:HTMLElement,mounted?:ReadonlyMap<number,HTMLElement>):void {
@@ -791,7 +802,7 @@ function renderDiscovery():void {
   const pageItemByKey=new Map(server.items.map(item=>[item.key,item]));
   const mountedSlots=new Map<number,HTMLElement>();
   const existingPublications=new Map<string,HTMLElement>();
-  if(!categoryBrowsing&&server.page?.selection!=='nf'&&server.retainedCount===0&&displayedNewsReadingId===server.readingId){
+  if(!categoryBrowsing&&server.page?.selection!=='nf'&&displayedNewsReadingId===server.readingId){
     for(const node of target.querySelectorAll<HTMLElement>(':scope > article[data-news-stream-key]')){
       if(mountedPublications.has(node))existingPublications.set(node.dataset.newsStreamKey!,node);
     }
@@ -887,7 +898,7 @@ function renderDiscovery():void {
   // Named categories keep their independent discovery area. On the general
   // feed the editorial cards have reserved positions between news stories.
   const publicationContext=JSON.stringify([server.readingId,newsInteractionRevision,language,newsSourceScope,
-    readingTotal,contextualCity?.timezone??'UTC',new Intl.DateTimeFormat().resolvedOptions().timeZone]);
+    contextualCity?.timezone??'UTC',new Intl.DateTimeFormat().resolvedOptions().timeZone]);
   const independentContext={cityId:contextualCity?.id??null,countryCode:contextualCity?.countryCode??contextualCountry,timeZone:contextualCity?.timezone??'UTC'};
   const readingCatalog=knowledgeCatalogForReading(KNOWLEDGE_CARDS,language);
   const independentDay=homeDayWindow??currentNewsDayWindow(now,independentContext.timeZone,null);
@@ -936,13 +947,18 @@ function renderDiscovery():void {
     const item=entry.item,index=newsIndex++,originalItem=pageItemByKey.get(item.key),originalPage=newsContinuation.editionFor(item.key);
     const currentSources=newsContinuation.currentSourcesFor(item.key);
     const reviewed=reviewedBriefForCurrentSources(originalItem,originalPage,currentSources,language,now,newsroomEdition.reading,displayedBriefs.get(item.key));
-    const publication:MountedPublication|null=!categoryBrowsing&&server.retainedCount===0&&item.kind==='global'
-      &&item.view.card.kind==='publication'&&originalItem&&!originalItem.story&&originalPage&&currentSources?.item===originalItem
-      &&currentSources.edition===originalPage&&Date.parse(originalPage.expiresAt)>now&&!reviewed
+    if(server.retainedCount>0&&index===server.retainedCount)host.append(make('p','discovery-section-label',tr('homeUnseenUpdatedStories')));
+    const publication:MountedPublication|null=!categoryBrowsing&&item.kind==='global'&&item.view.card.kind==='publication'
+      &&originalItem?.kind==='global'&&!originalItem.story&&originalPage&&currentSources?.item.kind==='global'&&!currentSources.item.story
+      &&currentSources.item.key===originalItem.key&&currentSources.item.card.sourceUrl===originalItem.card.sourceUrl
+      &&currentSources.item.card.contentHash===originalItem.card.contentHash&&!reviewed
       &&newsContinuation.updatesFor(item.key).length===0
-      ?{item:originalItem,edition:originalPage,context:publicationContext,index,photo:displayPhotoFor(item.view.card,now)?.sha256??null}:null;
+      ?{item:originalItem,edition:originalPage,current:currentSources,originalFresh:Date.parse(originalPage.expiresAt)>now,
+        currentFresh:Date.parse(currentSources.edition.expiresAt)>now,context:publicationContext,index,total:readingTotal,photo:displayPhotoFor(item.view.card,now)?.sha256??null}:null;
     const existing=publication&&existingPublications.get(item.key);
-    if(publication&&existing&&matchesMountedPublication(mountedPublications.get(existing),publication)){
+    const previous=existing&&mountedPublications.get(existing);
+    if(publication&&existing&&previous&&matchesMountedPublication(previous,publication)){
+      updateMountedPosition(existing,previous,publication);
       mountedSlots.set(host.childElementCount+mountedSlots.size,existing);
       visibleTailCategory=item.category??'other';continue;
     }
@@ -950,7 +966,6 @@ function renderDiscovery():void {
       ?newsStorySourcesNode(currentSources.item,currentSources.edition,language,contextualCity??undefined,presentEditorialSourceOnRequest)
         ??retainedNewsSourcesNode(currentSources.item,currentSources.edition,language,presentEditorialSourceOnRequest):null;
     const brief=originalItem?.story&&!reviewedSources?null:reviewed;
-    if(server.retainedCount>0&&index===server.retainedCount)host.append(make('p','discovery-section-label',tr('homeUnseenUpdatedStories')));
     const source:NewsStorySource=item.kind==='global'?{kind:'global',card:item.view.card}:{kind:'local',card:item.card};
     const native=confirmedReadingFields(originalItem,source,language);
     const candidate=originalItem?.publisherReading;

@@ -778,6 +778,9 @@ async function shareSource(card, button, fallback) {
         announcement.textContent = 'Copy the original source link from the selected field.';
     }
 }
+function cardPosition(index, total) {
+    return `${String(index + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
+}
 function cardNode(view, index, total, saved, automaticInsights = true, followPresentation = 'category', publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null, registerMainSource = true, deferAutomatic = false, nativeReading) {
     const fragment = template.content.cloneNode(true);
     const node = fragment.querySelector('article');
@@ -812,7 +815,7 @@ function cardNode(view, index, total, saved, automaticInsights = true, followPre
     put('.card-topic', unclassified ? tr('otherTopics') : editorialCategory ? translatedCategory(editorialCategory) : labels[card.topic]);
     if (editorialCategory)
         node.dataset.editorialCategory = editorialCategory;
-    put('.card-index', `${String(index + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`);
+    put('.card-index', cardPosition(index, total));
     put('.card-kind', presentation.kindLabel);
     const kind = node.querySelector('.card-kind');
     if (kind)
@@ -1200,7 +1203,16 @@ async function load(automatic = false, acceptUpdates = !automatic) {
 const mountedPublications = new WeakMap();
 function matchesMountedPublication(prior, next) {
     return prior !== undefined && prior.item === next.item && prior.edition === next.edition && prior.context === next.context
+        && prior.current === next.current && prior.originalFresh === next.originalFresh && prior.currentFresh === next.currentFresh
         && prior.index === next.index && prior.photo === next.photo;
+}
+function updateMountedPosition(node, prior, next) {
+    if (prior.total === next.total)
+        return;
+    const counter = node.querySelector('.card-index');
+    if (counter)
+        counter.textContent = cardPosition(next.index, next.total);
+    mountedPublications.set(node, next);
 }
 /** Reuse unchanged article nodes, including focused controls and expanded source details. */
 function reconcileDiscovery(target, next, mounted) {
@@ -1441,7 +1453,7 @@ function renderDiscovery() {
     const pageItemByKey = new Map(server.items.map(item => [item.key, item]));
     const mountedSlots = new Map();
     const existingPublications = new Map();
-    if (!categoryBrowsing && server.page?.selection !== 'nf' && server.retainedCount === 0 && displayedNewsReadingId === server.readingId) {
+    if (!categoryBrowsing && server.page?.selection !== 'nf' && displayedNewsReadingId === server.readingId) {
         for (const node of target.querySelectorAll(':scope > article[data-news-stream-key]')) {
             if (mountedPublications.has(node))
                 existingPublications.set(node.dataset.newsStreamKey, node);
@@ -1559,7 +1571,7 @@ function renderDiscovery() {
     // Named categories keep their independent discovery area. On the general
     // feed the editorial cards have reserved positions between news stories.
     const publicationContext = JSON.stringify([server.readingId, newsInteractionRevision, language, newsSourceScope,
-        readingTotal, contextualCity?.timezone ?? 'UTC', new Intl.DateTimeFormat().resolvedOptions().timeZone]);
+        contextualCity?.timezone ?? 'UTC', new Intl.DateTimeFormat().resolvedOptions().timeZone]);
     const independentContext = { cityId: contextualCity?.id ?? null, countryCode: contextualCity?.countryCode ?? contextualCountry, timeZone: contextualCity?.timezone ?? 'UTC' };
     const readingCatalog = knowledgeCatalogForReading(KNOWLEDGE_CARDS, language);
     const independentDay = homeDayWindow ?? currentNewsDayWindow(now, independentContext.timeZone, null);
@@ -1614,13 +1626,19 @@ function renderDiscovery() {
         const item = entry.item, index = newsIndex++, originalItem = pageItemByKey.get(item.key), originalPage = newsContinuation.editionFor(item.key);
         const currentSources = newsContinuation.currentSourcesFor(item.key);
         const reviewed = reviewedBriefForCurrentSources(originalItem, originalPage, currentSources, language, now, newsroomEdition.reading, displayedBriefs.get(item.key));
-        const publication = !categoryBrowsing && server.retainedCount === 0 && item.kind === 'global'
-            && item.view.card.kind === 'publication' && originalItem && !originalItem.story && originalPage && currentSources?.item === originalItem
-            && currentSources.edition === originalPage && Date.parse(originalPage.expiresAt) > now && !reviewed
+        if (server.retainedCount > 0 && index === server.retainedCount)
+            host.append(make('p', 'discovery-section-label', tr('homeUnseenUpdatedStories')));
+        const publication = !categoryBrowsing && item.kind === 'global' && item.view.card.kind === 'publication'
+            && originalItem?.kind === 'global' && !originalItem.story && originalPage && currentSources?.item.kind === 'global' && !currentSources.item.story
+            && currentSources.item.key === originalItem.key && currentSources.item.card.sourceUrl === originalItem.card.sourceUrl
+            && currentSources.item.card.contentHash === originalItem.card.contentHash && !reviewed
             && newsContinuation.updatesFor(item.key).length === 0
-            ? { item: originalItem, edition: originalPage, context: publicationContext, index, photo: displayPhotoFor(item.view.card, now)?.sha256 ?? null } : null;
+            ? { item: originalItem, edition: originalPage, current: currentSources, originalFresh: Date.parse(originalPage.expiresAt) > now,
+                currentFresh: Date.parse(currentSources.edition.expiresAt) > now, context: publicationContext, index, total: readingTotal, photo: displayPhotoFor(item.view.card, now)?.sha256 ?? null } : null;
         const existing = publication && existingPublications.get(item.key);
-        if (publication && existing && matchesMountedPublication(mountedPublications.get(existing), publication)) {
+        const previous = existing && mountedPublications.get(existing);
+        if (publication && existing && previous && matchesMountedPublication(previous, publication)) {
+            updateMountedPosition(existing, previous, publication);
             mountedSlots.set(host.childElementCount + mountedSlots.size, existing);
             visibleTailCategory = item.category ?? 'other';
             continue;
@@ -1629,8 +1647,6 @@ function renderDiscovery() {
             ? newsStorySourcesNode(currentSources.item, currentSources.edition, language, contextualCity ?? undefined, presentEditorialSourceOnRequest)
                 ?? retainedNewsSourcesNode(currentSources.item, currentSources.edition, language, presentEditorialSourceOnRequest) : null;
         const brief = originalItem?.story && !reviewedSources ? null : reviewed;
-        if (server.retainedCount > 0 && index === server.retainedCount)
-            host.append(make('p', 'discovery-section-label', tr('homeUnseenUpdatedStories')));
         const source = item.kind === 'global' ? { kind: 'global', card: item.view.card } : { kind: 'local', card: item.card };
         const native = confirmedReadingFields(originalItem, source, language);
         const candidate = originalItem?.publisherReading;
