@@ -1,4 +1,5 @@
 import { isNewsCategoryId } from './news-taxonomy.js';
+import { LOCALES, localeFromPreference, resolveLocale } from './i18n-locale.js';
 export const KNOWLEDGE_VERSION = 'dlkt-knowledge-1';
 export const DLKT_PLUS_PLAN = Object.freeze({
     id: 'dlkt-plus', currency: 'EUR', monthlyMinor: 699, trialDays: 7, status: 'planned', billingAvailable: false,
@@ -69,11 +70,14 @@ export function safeKnowledgeSource(input) {
 function validReadingEditions(value) {
     if (value === undefined)
         return true;
-    if (!object(value) || Object.keys(value).length !== 1 || !Object.hasOwn(value, 'fr'))
+    if (!object(value) || Object.keys(value).length === 0)
         return false;
-    const edition = value.fr;
-    return object(edition) && text(edition.topic, 60) && text(edition.title, 160) && text(edition.explanation, 600) &&
-        text(edition.connection, 240) && (edition.geographyLabel === undefined || text(edition.geographyLabel, 100));
+    return Object.entries(value).every(([code, edition]) => {
+        const language = localeFromPreference(code);
+        return language !== null && !baseKnowledgeLanguage(language) && object(edition) &&
+            text(edition.topic, 60) && text(edition.title, 160) && text(edition.explanation, 600) &&
+            text(edition.connection, 240) && (edition.geographyLabel === undefined || text(edition.geographyLabel, 100));
+    });
 }
 export function validKnowledgeCard(value) {
     if (!object(value) || value.kind !== 'knowledge' || typeof value.id !== 'string' || !/^[a-z][a-z0-9-]{2,79}$/u.test(value.id) ||
@@ -108,7 +112,13 @@ export function knowledgeRightsForCard(card) {
 export function knowledgeEditorialPayload(card) {
     if (!validKnowledgeCard(card))
         throw Error('KNOWLEDGE_EDITORIAL_PAYLOAD_INVALID');
-    const rights = knowledgeRightsForCard(card), geography = card.geography, french = card.readingEditions?.fr;
+    const rights = knowledgeRightsForCard(card), geography = card.geography;
+    const editions = LOCALES.flatMap(({ code }) => {
+        if (baseKnowledgeLanguage(code))
+            return [];
+        const edition = card.readingEditions?.[code];
+        return edition ? [[code, edition.topic, edition.title, edition.explanation, edition.connection, edition.geographyLabel ?? null]] : [];
+    });
     return JSON.stringify(['dlkt-knowledge-editorial-v1', card.kind, card.id, card.revision, card.category,
         card.format ?? null, card.calendarDay ?? null, card.distribution ?? null,
         [card.source.publisher, card.source.url],
@@ -116,7 +126,7 @@ export function knowledgeEditorialPayload(card) {
         languages.map(language => [language, card.topic[language], card.copy[language].title, card.copy[language].explanation, card.copy[language].connection]),
         card.reviewedAt, card.publishAt ?? null, card.reviewBy,
         rights === null ? null : [rights.credit, rights.licenseUrl, rights.policyUrl],
-        ...(french ? [['fr', french.topic, french.title, french.explanation, french.connection, french.geographyLabel ?? null]] : [])]);
+        ...editions]);
 }
 // Explicit exact-content decisions only. NSW pilot evidence and scope decision:
 // tests/evidence/nsw-fuelcheck-admission-20261126.json. The lab copy and NZ remain denied.
@@ -155,24 +165,28 @@ export function knowledgeLanguage(locale) {
     const root = locale.toLowerCase().split(/[-_]/u)[0];
     return root === 'ro' || root === 'it' ? root : 'en';
 }
-export function knowledgeReadingLanguage(locale) {
-    return locale.toLowerCase().split(/[-_]/u)[0] === 'fr' ? 'fr' : knowledgeLanguage(locale);
+function baseKnowledgeLanguage(language) {
+    return language === 'en' || language === 'ro' || language === 'it';
 }
-function frenchKnowledgeEdition(card) {
-    const edition = card.readingEditions?.fr;
+export function knowledgeReadingLanguage(locale) {
+    return resolveLocale(locale.replace(/_/gu, '-'));
+}
+function additionalEdition(card, language) {
+    const edition = card.readingEditions?.[language];
     return card.geography && !edition?.geographyLabel ? undefined : edition;
 }
 export function knowledgeCatalogForReading(cards, locale) {
-    if (knowledgeReadingLanguage(locale) !== 'fr')
-        return cards;
-    return cards.filter(card => frenchKnowledgeEdition(card) !== undefined);
+    const language = knowledgeReadingLanguage(locale);
+    return baseKnowledgeLanguage(language) ? cards : cards.filter(card => additionalEdition(card, language) !== undefined);
 }
 export function knowledgeReading(card, locale) {
-    const requested = knowledgeReadingLanguage(locale), edition = frenchKnowledgeEdition(card);
-    if (requested === 'fr' && edition)
-        return { language: 'fr', copy: edition, geographyLabel: edition.geographyLabel };
-    const language = knowledgeLanguage(locale);
-    return { language, copy: card.copy[language], geographyLabel: card.geography?.label[language] };
+    const language = knowledgeReadingLanguage(locale);
+    if (baseKnowledgeLanguage(language))
+        return { language, copy: card.copy[language], geographyLabel: card.geography?.label[language] };
+    const edition = additionalEdition(card, language);
+    if (!edition)
+        throw Error('KNOWLEDGE_READING_UNAVAILABLE');
+    return { language, copy: edition, geographyLabel: edition.geographyLabel };
 }
 function score(value) { let hash = 2166136261; for (const c of value) {
     hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);

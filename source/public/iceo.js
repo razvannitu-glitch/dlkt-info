@@ -1712,21 +1712,30 @@ function renderDiscovery() {
         state.id = 'home-local-state';
         state.setAttribute('role', 'status');
         const expired = contextualLocalState === 'loaded' && contextualLocal !== null && now - Date.parse(contextualLocal.checkedAt) >= 300_000;
-        state.append(make('p', 'privacy-note', awaitingLocal ? 'Checking local updates…' : expired ? 'The local check has expired. Refresh to see current local information.' : contextualLocalState === 'unavailable' ? 'Local information could not be checked. Refresh to try again.' : newsSourceScope === 'all' ? 'No current local cards are available from connected sources.' : 'No current local cards match this reading language. Check connected sources or choose another language.'));
+        let status;
+        if (awaitingLocal)
+            status = tr('homeLocalChecking');
+        else if (expired)
+            status = tr('homeLocalCheckExpired') + ' ' + tr('refreshHint');
+        else if (contextualLocalState === 'unavailable')
+            status = tr('homeLocalCheckUnavailable') + ' ' + tr('refreshHint');
+        else
+            status = tr(newsSourceScope === 'all' ? 'homeLocalEmptyAll' : 'homeLocalEmptyLanguage');
+        state.append(make('p', 'privacy-note', status));
         extrasHost.append(state);
     }
     if (contextualCity) {
         const details = make('details', 'selection-details discovery-section-label');
         details.id = 'home-coverage';
-        details.append(make('summary', '', 'Local sources & coverage'));
+        details.append(make('summary', '', tr('homeLocalCoverageTitle')));
         if (contextualLocal) {
             for (const item of localCoverageReading(contextualLocal, now))
                 details.append(make('p', 'privacy-note', item.text));
-            details.append(make('p', 'privacy-note', `Local check: ${formatted(contextualLocal.checkedAt)}. Each card keeps its own event date, area and source.`));
+            details.append(make('p', 'privacy-note', tr('homeLocalCheckedAt', { time: formatted(contextualLocal.checkedAt) })));
         }
         else
-            details.append(make('p', 'privacy-note', contextualLocalState === 'loading' ? 'Local sources are being checked.' : 'Local sources could not be verified. This does not mean there are no disruptions or events.'));
-        details.append(make('p', 'privacy-note', contextualNeighborhood ? contextualNeighborhood + ' · ' + cityLabel(contextualCity) : 'City-level coverage only; your address and neighbourhood are not known. Only connected sources are included.'));
+            details.append(make('p', 'privacy-note', tr(contextualLocalState === 'loading' ? 'homeLocalChecking' : 'homeLocalUnverifiedCoverage')));
+        details.append(make('p', 'privacy-note', contextualNeighborhood ? contextualNeighborhood + ' · ' + cityLabel(contextualCity) : tr('homeLocalCityOnly')));
         extrasHost.append(details);
     }
     displayedNewsReadingId = server.page && visible.length ? server.readingId : null;

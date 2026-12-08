@@ -452,6 +452,8 @@ async function newsFixture(){
     kind:'knowledge',id:'qa-calendar-editorial-'+index,revision:1,category:'13000000',format:'did-you-know',
     topic:{en:'QA fixture',ro:'QA fixture',it:'QA fixture'},source:{publisher:'Controlled QA fixture',url:'https://science.nasa.gov/qa-calendar-fixture-'+index},
     copy:Object.fromEntries(['en','ro','it'].map(language=>[language,fixtureCopy(language,index)])),
+    // The keyboard retry returns a successful Arabic edition. Supply an eligible Arabic interlude.
+    readingEditions:{ar:{topic:'اختبار',title:'بطاقة اختبار رقم '+index,explanation:'نص تجريبي للتحقق من ترتيب البطاقات.',connection:'هذه البطاقة مخصّصة لاختبار التقويم والعرض.'}},
     reviewedAt:new Date(reviewedAt).toISOString(),reviewBy:new Date(start+7*86400000).toISOString(),
     ...(publishAt===null?{}:{publishAt:new Date(publishAt).toISOString()}),
    });

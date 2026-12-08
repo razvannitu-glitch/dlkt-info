@@ -1,4 +1,5 @@
 import {isNewsCategoryId,type NewsCategoryId} from './news-taxonomy.js';
+import {LOCALES,localeFromPreference,resolveLocale,type Locale} from '../i18n/locale.js';
 
 export const KNOWLEDGE_VERSION='dlkt-knowledge-1' as const;
 export type KnowledgeLanguage='en'|'ro'|'it';
@@ -18,7 +19,7 @@ export interface KnowledgeCard {
  readonly distribution?:'cross-border';
  readonly copy:Readonly<Record<KnowledgeLanguage,KnowledgeCopy>>;
  /** Additional feed editions may be absent on older or separately admitted cards. */
- readonly readingEditions?:Readonly<{fr?:KnowledgeEdition}>;
+ readonly readingEditions?:Readonly<Partial<Record<Exclude<Locale,KnowledgeLanguage>,KnowledgeEdition>>>;
  /** Editorial release is separate from the source review; omission preserves existing cards. */
  readonly publishAt?:string;
  readonly reviewedAt:string;readonly reviewBy:string;
@@ -88,10 +89,13 @@ export function safeKnowledgeSource(input:unknown):input is string{
 }
 function validReadingEditions(value:unknown):boolean {
  if(value===undefined)return true;
- if(!object(value)||Object.keys(value).length!==1||!Object.hasOwn(value,'fr'))return false;
- const edition=value.fr;
- return object(edition)&&text(edition.topic,60)&&text(edition.title,160)&&text(edition.explanation,600)&&
-  text(edition.connection,240)&&(edition.geographyLabel===undefined||text(edition.geographyLabel,100));
+ if(!object(value)||Object.keys(value).length===0)return false;
+ return Object.entries(value).every(([code,edition])=>{
+  const language=localeFromPreference(code);
+  return language!==null&&!baseKnowledgeLanguage(language)&&object(edition)&&
+   text(edition.topic,60)&&text(edition.title,160)&&text(edition.explanation,600)&&
+   text(edition.connection,240)&&(edition.geographyLabel===undefined||text(edition.geographyLabel,100));
+ });
 }
 export function validKnowledgeCard(value:unknown):value is KnowledgeCard {
  if(!object(value)||value.kind!=='knowledge'||typeof value.id!=='string'||!/^[a-z][a-z0-9-]{2,79}$/u.test(value.id)||
@@ -122,7 +126,12 @@ export function knowledgeRightsForCard(card:KnowledgeCard):KnowledgeSourceRights
  */
 export function knowledgeEditorialPayload(card:KnowledgeCard):string {
  if(!validKnowledgeCard(card))throw Error('KNOWLEDGE_EDITORIAL_PAYLOAD_INVALID');
- const rights=knowledgeRightsForCard(card),geography=card.geography,french=card.readingEditions?.fr;
+ const rights=knowledgeRightsForCard(card),geography=card.geography;
+ const editions=LOCALES.flatMap(({code})=>{
+  if(baseKnowledgeLanguage(code))return [];
+  const edition=card.readingEditions?.[code];
+  return edition?[[code,edition.topic,edition.title,edition.explanation,edition.connection,edition.geographyLabel??null]]:[];
+ });
  return JSON.stringify(['dlkt-knowledge-editorial-v1',card.kind,card.id,card.revision,card.category,
   card.format??null,card.calendarDay??null,card.distribution??null,
   [card.source.publisher,card.source.url],
@@ -130,7 +139,7 @@ export function knowledgeEditorialPayload(card:KnowledgeCard):string {
   languages.map(language=>[language,card.topic[language],card.copy[language].title,card.copy[language].explanation,card.copy[language].connection]),
   card.reviewedAt,card.publishAt??null,card.reviewBy,
   rights===null?null:[rights.credit,rights.licenseUrl,rights.policyUrl],
-  ...(french?[['fr',french.topic,french.title,french.explanation,french.connection,french.geographyLabel??null]]:[])]);
+  ...editions]);
 }
 export interface KnowledgeEditorialApproval {
  readonly id:string;readonly revision:number;readonly payload:string;readonly digest:string;
@@ -166,24 +175,28 @@ export function validateKnowledgeCatalog(input:unknown):readonly KnowledgeCard[]
 export function knowledgeLanguage(locale:string):KnowledgeLanguage{
  const root=locale.toLowerCase().split(/[-_]/u)[0];return root==='ro'||root==='it'?root:'en';
 }
-export function knowledgeReadingLanguage(locale:string):KnowledgeLanguage|'fr' {
- return locale.toLowerCase().split(/[-_]/u)[0]==='fr'?'fr':knowledgeLanguage(locale);
+function baseKnowledgeLanguage(language:Locale):language is KnowledgeLanguage {
+ return language==='en'||language==='ro'||language==='it';
 }
-function frenchKnowledgeEdition(card:KnowledgeCard):KnowledgeEdition|undefined {
- const edition=card.readingEditions?.fr;
+export function knowledgeReadingLanguage(locale:string):Locale {
+ return resolveLocale(locale.replace(/_/gu,'-'));
+}
+function additionalEdition(card:KnowledgeCard,language:Exclude<Locale,KnowledgeLanguage>):KnowledgeEdition|undefined {
+ const edition=card.readingEditions?.[language];
  return card.geography&&!edition?.geographyLabel?undefined:edition;
 }
 export function knowledgeCatalogForReading(cards:readonly KnowledgeCard[],locale:string):readonly KnowledgeCard[] {
- if(knowledgeReadingLanguage(locale)!=='fr')return cards;
- return cards.filter(card=>frenchKnowledgeEdition(card)!==undefined);
+ const language=knowledgeReadingLanguage(locale);
+ return baseKnowledgeLanguage(language)?cards:cards.filter(card=>additionalEdition(card,language)!==undefined);
 }
 export function knowledgeReading(card:KnowledgeCard,locale:string):{
- readonly language:KnowledgeLanguage|'fr';readonly copy:KnowledgeCopy;readonly geographyLabel:string|undefined;
+ readonly language:Locale;readonly copy:KnowledgeCopy;readonly geographyLabel:string|undefined;
 } {
- const requested=knowledgeReadingLanguage(locale),edition=frenchKnowledgeEdition(card);
- if(requested==='fr'&&edition)return {language:'fr',copy:edition,geographyLabel:edition.geographyLabel};
- const language=knowledgeLanguage(locale);
- return {language,copy:card.copy[language],geographyLabel:card.geography?.label[language]};
+ const language=knowledgeReadingLanguage(locale);
+ if(baseKnowledgeLanguage(language))return {language,copy:card.copy[language],geographyLabel:card.geography?.label[language]};
+ const edition=additionalEdition(card,language);
+ if(!edition)throw Error('KNOWLEDGE_READING_UNAVAILABLE');
+ return {language,copy:edition,geographyLabel:edition.geographyLabel};
 }
 function score(value:string):number{let hash=2166136261;for(const c of value){hash=Math.imul(hash^c.charCodeAt(0),16777619);}return hash>>>0;}
 function knowledgeCalendar(now:number,timeZone:string):{readonly day:string;readonly formatter:Intl.DateTimeFormat}{
