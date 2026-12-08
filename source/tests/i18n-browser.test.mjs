@@ -116,14 +116,18 @@ test('the homepage starts one anonymous hint before the reader loads and deliver
  const tag=DomUtils.findOne(node=>node.name==='script'&&node.attribs.id==='edition-location-hint',html.children);
  assert.ok(tag&&tag.attribs.type==='module'&&Object.hasOwn(tag.attribs,'async')&&tag.attribs.src==='/i18n-country-hint.js');
  const calls=[],events=[];let finish;
- const document={getElementById:id=>id===tag.attribs.id?tag:null,dispatchEvent:event=>events.push(event)};
+ const document=Object.assign(new EventTarget(),{readyState:'interactive',getElementById:id=>id===tag.attribs.id?tag:null});
+ document.addEventListener('dlkt:country-detected',event=>events.push(event));
  const fetch=async(url,init)=>{calls.push({url,init});return new Promise(resolve=>{finish=resolve;});};
- replaceGlobals(t,{document,fetch,CustomEvent:LanguageEvent});
+ replaceGlobals(t,{document,fetch});
  const {initializeCountryLanguage:consume}=await import('../public/i18n-country-hint.js?homepage-start');
  assert.equal(calls.length,1);assert.equal(calls[0].url,'/api/places?hint=1');assert.equal(calls[0].init.credentials,'omit');
  finish(countryResponse(JSON.stringify({countryCode:'RO',estimated:true})).response);
  await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(events,[]);
- const hint=await consume(fetch,15000);
+ const settled=consume(fetch,15000);
+ await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(events,[],'later deferred modules still need to attach their city listeners');
+ document.dispatchEvent(new Event('DOMContentLoaded'));
+ const hint=await settled;
  assert.equal(hint.countryCode,'RO');assert.equal(calls.length,1);assert.equal(events.length,1);assert.equal(events[0].detail.countryCode,'RO');
 });
 test('real language controller keeps saved manual preference ahead of URL, country and browser',t=>{

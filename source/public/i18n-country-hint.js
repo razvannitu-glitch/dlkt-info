@@ -42,10 +42,25 @@ async function readCountryHint(fetchImplementation, timeoutMs) {
         clearTimeout(timer);
     }
 }
-// On the reader homepage only, start its existing anonymous request while the
-// main modules load. Deliver the event only after the reader has its listeners.
+// The local reader, glance and daily modules all listen for the initial city.
+// A fast cached network response can arrive before the later modules execute.
+function readerModulesReady() {
+    if (document.readyState === 'complete')
+        return Promise.resolve();
+    return new Promise(resolve => {
+        function ready() {
+            document.removeEventListener('DOMContentLoaded', ready);
+            document.removeEventListener('readystatechange', afterLoad);
+            resolve();
+        }
+        function afterLoad() { if (document.readyState === 'complete')
+            ready(); }
+        document.addEventListener('DOMContentLoaded', ready);
+        document.addEventListener('readystatechange', afterLoad);
+    });
+}
 const arrival = typeof document !== 'undefined' && document.getElementById('edition-location-hint')
-    ? readCountryHint(fetch, 15000) : null;
+    ? Promise.all([readCountryHint(fetch, 15000), readerModulesReady()]).then(([hint]) => hint) : null;
 export async function initializeCountryLanguage(fetchImplementation = fetch, timeoutMs = 1800) {
     const hint = await (arrival ?? readCountryHint(fetchImplementation, timeoutMs));
     if (hint?.estimated === true && typeof hint.countryCode === 'string' && /^[A-Z]{2}$/u.test(hint.countryCode)) {
