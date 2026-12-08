@@ -735,3 +735,35 @@ html:has(#reader-primary-nav){scroll-padding-block-end:calc(var(--reader-nav-spa
   border:1px solid var(--reader-hairline); font-variant-numeric:tabular-nums;
 }
 .reminder-panel .reminder-quick-times button:focus-visible { outline:3px solid #f66061; outline-offset:2px; }
+
+.reminder-panel .reminder-timeline { display:grid; gap:14px; }
+.reminder-panel .reminder-context, .reminder-panel .reminder-followup time {
+  font-size:.85rem; line-height:1.45; color:var(--reader-muted); font-variant-numeric:tabular-nums;
+}
+.reminder-panel .reminder-context { margin-block:3px; }
+.reminder-panel .reminder-amount { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.reminder-panel #reminder-overdue {
+  border:1px solid var(--reader-hairline); background:var(--reader-story-paper); border-radius:12px; padding:12px;
+}
+.reminder-panel #reminder-overdue h3 { margin:0; font-size:.95rem; }
+.reminder-panel .reminder-followup { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 10px; align-items:center; margin-block-start:8px; }
+.reminder-panel .reminder-followup strong { overflow-wrap:anywhere; }
+.reminder-panel .reminder-followup time { grid-column:1; }
+.reminder-panel .reminder-followup button { grid-column:2; grid-row:1 / 3; max-inline-size:12rem; white-space:normal; }
+.reminder-panel #reminder-when { inline-size:100%; min-block-size:44px; font-size:1rem; }
+@media(max-width:480px) {
+  .reminder-panel .reminder-followup { grid-template-columns:minmax(0,1fr); }
+  .reminder-panel .reminder-followup button { grid-column:1; grid-row:auto; justify-self:start; margin-block-start:3px; }
+}
+.reminder-panel .reminder-due-item > bdi:first-child { font-weight:700; }
+.reminder-panel .reminder-actions { display:flex; align-items:center; flex-wrap:wrap; gap:2px 12px; margin-block-start:4px; }
+.reminder-panel .reminder-actions button { margin:0; }
+.reminder-panel .reminder-actions button[data-resume-reminder] {
+  padding:6px 2px; border:0; border-radius:4px; background:transparent; color:var(--reader-link);
+  text-align:start; text-decoration:underline; text-underline-offset:3px;
+}
+.reminder-panel .reminder-followup + .reminder-followup { padding-block-start:9px; border-block-start:1px solid var(--reader-hairline); }
+@media(max-width:360px) {
+  .reminder-panel .reminder-delivery { grid-template-columns:minmax(0,1fr); }
+  .reminder-panel .reminder-delivery label { justify-content:flex-start; padding-inline:12px; }
+}

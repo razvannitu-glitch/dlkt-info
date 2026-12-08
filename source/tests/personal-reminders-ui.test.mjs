@@ -36,6 +36,7 @@ class Node {
   find(id){return this.all().find(n=>n.id===id);}
   querySelectorAll(selector){
     if(selector==='time[datetime]')return this.all().filter(n=>n.tag==='time');
+    if(selector==='[data-reminder-cents]')return this.all().filter(n=>Object.hasOwn(n.dataset,'reminderCents'));
     assert.equal(selector,'[data-reminder-copy]');return this.all().filter(n=>n.dataset.reminderCopy);
   }
   querySelector(selector){return this.all().find(n=>n.tag===selector);}
@@ -56,10 +57,9 @@ function harness(t, language='en', device) {
   const window={setTimeout,clearTimeout,location:{href:'https://www.dlkt.info/wallet?lang='+language}};
   globalThis.document=document; globalThis.window=window;
   if(device){window.isSecureContext=true;window.matchMedia=()=>({matches:true});}
-  t.after(()=>{delete globalThis.document;delete globalThis.window;});
   const panel=createReminderPanel(host,async id=>{checks.push(id);if(id!==identity)throw Error('WALLET_SESSION_CHANGED');},()=>{clears++;});
   panel.show(owner,'UTC',Boolean(device));
-  t.after(()=>panel.clear());
+  t.after(()=>{panel.clear();delete globalThis.document;delete globalThis.window;});
   async function answer(index,data,status=200){
     assert.ok(requests[index], 'missing request '+index);
     requests[index].resolve(new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json'}}));await tick();
@@ -82,7 +82,8 @@ test('the earliest saved time including a profile-only case leads the panel and 
   const agenda=ui.host.find('reminder-agenda');
   assert.match(agenda.textContent,/Silent parking/);
   assert.match(agenda.textContent,/Profile only/);
-  assert.equal(agenda.all().filter(n=>n.tag==='time').length,1);
+  assert.deepEqual(agenda.all().filter(n=>n.tag==='time').map(n=>n.dateTime),
+    ['2092-01-09T12:15:00.000Z','2092-01-09T12:30:00.000Z']);
   assert.ok(ui.host.find('reminder-preferences').tag==='details');
   ui.host.find('reminder-edit-hours').click();
   ui.host.find('reminder-digest-at').value='17:00';
@@ -156,6 +157,7 @@ test('the inactive device choice saves the deadline first with no consent and a 
   const phone=form.find('reminder-phone');phone.checked=true;phone.dispatch('change');
   assert.ok(form.key('saveThenEnable'));assert.equal(receipt,undefined);
   assert.match(form.textContent,/Adauga la ecranul principal/);
+  assert.equal(form.find('reminder-live-preview').all().filter(n=>n.tag==='time').length,2);
   form.dispatch('submit');
   const [saved,caseId,needsSetup]=receipt;
   assert.equal(saved.cases[0].id,caseId);assert.equal(needsSetup,true);assert.equal(saved.cases[0].phone,undefined);
@@ -327,3 +329,166 @@ for(const suppression of ['quiet','refund threshold']){
     assert.deepEqual(ui.requests.map(r=>r.init.method),['GET']);
   });
 }
+
+
+test('the visible parking timing selector previews both requested times and only updates this case',async t=>{
+  const ui=harness(t);await ui.answer(0,wire(EMPTY_REMINDER_BOOK));
+  const savedBook=parseReminderBook({...EMPTY_REMINDER_BOOK,quiet:{start:'22:00',end:'06:00'},
+    rules:{...EMPTY_REMINDER_BOOK.rules,parking:{...EMPTY_REMINDER_BOOK.rules.parking,offsetsMinutes:[0],overlapLeadMinutes:7}}});
+  const item={...seed(silent,'parking','Existing parking'),busy:{startAt:'2092-01-09T12:00:00.000Z',endAt:'2092-01-09T14:00:00.000Z'}};
+  let receipt;
+  const form=editCase(savedBook,'parking',item,'UTC',k=>k,()=>assert.fail('changed global settings'),e=>{throw e;},value=>{receipt=value;},true);
+  const when=form.find('reminder-when'),details=form.querySelector('details');
+  assert.ok(when && !details.all().includes(when));
+  assert.equal(when.value,'keepTiming');
+  when.value='lead15AndDue';when.dispatch('change');form.dispatch('change');
+  const times=form.find('reminder-live-preview').all().filter(n=>n.tag==='time').map(n=>n.dateTime);
+  assert.deepEqual(times,['2092-01-09T12:15:00.000Z','2092-01-09T12:30:00.000Z']);
+  assert.equal(receipt,undefined);
+  form.dispatch('submit');
+  const saved=receipt.cases[0];
+  assert.deepEqual(saved.override.offsetsMinutes,[-15,0]);
+  assert.equal(saved.override.overlapLeadMinutes,null);
+  assert.equal(saved.override.mode,'profile');
+  assert.equal(saved.phone,undefined);
+  assert.deepEqual(saved.busy,item.busy);
+  assert.deepEqual(receipt.rules,savedBook.rules);
+  assert.deepEqual(receipt.quiet,savedBook.quiet);
+  assert.deepEqual(ui.requests.map(r=>r.init.method),['GET']);
+});
+
+test('changing a visible refund timing keeps the monetary threshold and digest, and restoring timing preserves the original custom rule',async t=>{
+  const ui=harness(t);await ui.answer(0,wire(EMPTY_REMINDER_BOOK));
+  const rule={...EMPTY_REMINDER_BOOK.rules.refund,mode:'digest',offsetsMinutes:[-35,5],minRefundCents:3500};
+  const item={...seed(refund,'refund','Return postage'),amountCents:5000,override:rule};
+  const original=parseReminderBook({...EMPTY_REMINDER_BOOK,cases:[item]});
+  let receipt;
+  const form=editCase(original,'refund',original.cases[0],'UTC',k=>k,()=>assert.fail(),e=>{throw e;},value=>{receipt=value;},true);
+  const when=form.find('reminder-when'),title=form.find('reminder-title');
+  const topLevel=child=>form.children.findIndex(w=>w.all().includes(child));
+  assert.ok(topLevel(title)<topLevel(form.find('reminder-deadline')));
+  assert.equal(title.required===true,false);
+  assert.ok(!form.querySelector('details').all().includes(title));
+  assert.equal(when.value,'keepTiming');
+  assert.ok(!when.children.some(o=>o.value==='lead15AndDue'));
+  when.value='leadDay';when.dispatch('change');form.dispatch('change');
+  form.dispatch('submit');
+  const changed=receipt.cases[0];
+  assert.deepEqual(changed.override,{...original.cases[0].override,offsetsMinutes:[-1440]});
+  assert.equal(changed.phone,undefined);
+  when.value='keepTiming';when.dispatch('change');form.dispatch('change');
+  title.value='Refund for postage';form.dispatch('input');form.dispatch('submit');
+  assert.deepEqual(receipt.cases[0],{...original.cases[0],title:'Refund for postage'});
+  assert.deepEqual(receipt.rules,original.rules);
+});
+
+test('an overdue refund and file remain actionable in order, with no closed, expired parking or duplicate entries',async t=>{
+  const ui=harness(t,'ro');
+  const hoursFromNow=hours=>new Date(Date.now()+hours*3_600_000).toISOString();
+  const earlier={...seed(refund,'refund','Retur intarziat'),dueAt:hoursFromNow(-4),amountCents:2050};
+  const recent={...seed(file,'file','Termen depasit'),dueAt:hoursFromNow(-1)};
+  const expired={...seed(silent,'parking','Parcare expirata'),dueAt:hoursFromNow(-0.25)};
+  const closed={...seed('66888888-8888-4888-8888-888888888888','refund','Rambursare primita'),dueAt:hoursFromNow(-2),resolved:true,amountCents:null};
+  const oldest={...seed('77888888-8888-4888-8888-888888888888','file','Dosar mai vechi'),dueAt:hoursFromNow(-7)};
+  const future={...seed('88888888-8888-4888-8888-888888888888','file','Dosar viitor'),dueAt:hoursFromNow(1),
+    override:{...EMPTY_REMINDER_BOOK.rules.file,actionableOnly:true}};
+  const withNext={...seed('99888888-8888-4888-8888-888888888888','parking','Garaj'),dueAt:hoursFromNow(3)};
+  const value=parseReminderBook({...EMPTY_REMINDER_BOOK,cases:[closed,oldest,earlier,future,expired,withNext,recent]});
+  await ui.answer(0,wire(value));
+  const entries=ui.host.find('reminder-overdue').all().filter(n=>n.dataset.followupId);
+  assert.deepEqual(entries.map(n=>n.dataset.followupId),[recent.id,earlier.id]);
+  assert.ok(entries[0].textContent.includes(recent.title));
+  assert.ok(entries[1].textContent.includes(earlier.title));
+  const next=ui.host.find('reminder-next-deadline'),agenda=ui.host.find('reminder-agenda');
+  assert.ok(next.textContent.includes(future.title) && !next.textContent.includes(withNext.title));
+  assert.equal(next.parent,agenda.parent);
+  assert.ok(next.parent.children.indexOf(next)<next.parent.children.indexOf(agenda));
+  const all=ui.host.find('reminder-cases').all().filter(n=>n.dataset.reminderId);
+  assert.equal(all.length,value.cases.length);
+  assert.equal(new Set(all.map(n=>n.dataset.reminderId)).size,value.cases.length);
+  assert.equal(all.at(-1).dataset.reminderId,closed.id);
+  const visibleAmount=entries[1].querySelectorAll('[data-reminder-cents]')[0];
+  assert.ok(visibleAmount);
+  assert.equal(Number(visibleAmount.dataset.reminderCents),2050);
+  assert.equal(all.at(-1).querySelectorAll('[data-reminder-cents]').length,0);
+  const currency=locale=>new Intl.NumberFormat(locale,{style:'currency',currency:'EUR'}).format(20.5);
+  assert.equal(visibleAmount.textContent,currency('ro'));
+  window.location.href='https://www.dlkt.info/wallet?lang=en';ui.panel.refreshLanguage();
+  assert.equal(visibleAmount.textContent,currency('en'));
+  entries[1].key('refundReceived').click();await tick();
+  assert.deepEqual(ui.requests.map(req=>req.init.method),['GET','PUT']);
+  assert.equal(ui.host.find('reminder-status').key('reopen'),undefined);
+  const update=JSON.parse(ui.requests[1].init.body),updated=update.value;
+  assert.equal(update.expectedRevision,revision);
+  assert.deepEqual(updated.cases.map(c=>c.resolved),value.cases.map(c=>c.id===earlier.id||c.resolved));
+  const receipt={version:'wallet-reminders-v1',revision:'66888888-8888-4888-8888-888888888888',value:updated};
+  await ui.answer(1,receipt);
+  assert.equal(ui.host.find('reminder-status').dataset.reminderCopy,'saving');
+  await ui.answer(2,receipt);
+  assert.deepEqual(ui.host.find('reminder-overdue').all().filter(n=>n.dataset.followupId).map(n=>n.dataset.followupId),[recent.id,oldest.id]);
+  ui.host.find('reminder-status').key('reopen').click();await tick();
+  assert.deepEqual(ui.requests.map(req=>req.init.method),['GET','PUT','GET','PUT']);
+  const undo=JSON.parse(ui.requests[3].init.body);
+  assert.equal(undo.expectedRevision,receipt.revision);
+  assert.deepEqual(undo.value,value);
+  const reopened={...receipt,value,revision:'77999999-8888-4888-8888-888888888888'};
+  await ui.answer(3,reopened);await ui.answer(4,reopened);
+  assert.deepEqual(ui.host.find('reminder-overdue').all().filter(n=>n.dataset.followupId).map(n=>n.dataset.followupId),[recent.id,earlier.id]);
+});
+
+test('an unresolved refund with a future follow-up after its deadline is shown once above the saved list',async t=>{
+  const ui=harness(t);
+  const dueAt=new Date(Date.now()-60*60_000).toISOString();
+  const value=parseReminderBook({...EMPTY_REMINDER_BOOK,cases:[{...seed(refund,'refund','Overdue return'),
+    dueAt,override:{...EMPTY_REMINDER_BOOK.rules.refund,offsetsMinutes:[120]}}]});
+  await ui.answer(0,wire(value));
+  const agenda=ui.host.find('reminder-agenda');
+  assert.ok(agenda.textContent.includes('Overdue return'));
+  assert.deepEqual(agenda.all().filter(n=>n.tag==='time').map(n=>n.dateTime),
+    [new Date(Date.parse(dueAt)+120*60_000).toISOString(),dueAt]);
+  assert.equal(ui.host.find('reminder-overdue')?.all().some(n=>n.dataset.followupId===refund)??false,false);
+});
+
+
+test('a deadline becomes a follow-up while the panel stays open, without extra requests or interrupting an open editor',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:new Date('2027-04-15T09:00:00Z')});
+  const ui=harness(t);
+  const first={...seed(refund,'refund','Expected return'),dueAt:'2027-04-15T09:01:00.000Z'};
+  const second={...seed(file,'file','Permit'),dueAt:'2027-04-15T09:02:00.000Z'};
+  const value=parseReminderBook({...EMPTY_REMINDER_BOOK,cases:[second,first]});
+  await ui.answer(0,wire(value));
+  const agenda=ui.host.find('reminder-agenda');
+  assert.ok(agenda.textContent.includes(first.title));
+  assert.deepEqual(agenda.all().filter(n=>n.tag==='time').map(n=>n.dateTime),[first.dueAt]);
+  assert.equal(ui.host.find('reminder-overdue'),undefined);
+  t.mock.timers.tick(60_001);
+  const overdue=ui.host.find('reminder-overdue');
+  assert.ok(overdue.textContent.includes(first.title));
+  assert.ok(ui.host.find('reminder-agenda').textContent.includes(second.title));
+  ui.host.find('reminder-add-file').click();
+  const form=ui.host.find('reminder-case-form');
+  form.find('reminder-title').value='Draft without a submit';
+  t.mock.timers.tick(600_000);
+  assert.equal(ui.host.find('reminder-case-form'),form);
+  assert.equal(form.find('reminder-title').value,'Draft without a submit');
+  assert.deepEqual(ui.requests.map(req=>req.init.method),['GET']);
+});
+
+
+test('a conflicting readback on one-tap completion never offers to reopen an unconfirmed change',async t=>{
+  const ui=harness(t);
+  const overdue={...seed(refund,'refund','Overdue refund'),dueAt:new Date(Date.now()-86_400_000).toISOString()};
+  const value=parseReminderBook({...EMPTY_REMINDER_BOOK,cases:[overdue]});
+  await ui.answer(0,wire(value));
+  ui.host.find('reminder-overdue').key('refundReceived').click();await tick();
+  const saved=JSON.parse(ui.requests[1].init.body);
+  assert.equal(saved.expectedRevision,revision);
+  assert.equal(saved.value.cases[0].resolved,true);
+  const receipt={version:'wallet-reminders-v1',revision:'66888888-8888-4888-8888-888888888888',value:saved.value};
+  await ui.answer(1,receipt);
+  assert.equal(ui.host.find('reminder-status').key('reopen'),undefined);
+  await ui.answer(2,wire(value));
+  assert.equal(ui.host.find('reminder-status').dataset.reminderCopy,'conflict');
+  assert.equal(ui.host.find('reminder-status').key('reopen'),undefined);
+  assert.ok(ui.host.key('retry'));assert.deepEqual(ui.requests.map(req=>req.init.method),['GET','PUT','GET']);
+});
