@@ -59,9 +59,9 @@ jobs:
       - name: Install locked offline language detector and test dependencies
         if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Require complete Romanian and French reading on the sampled public edition
+      - name: Verify all 30 reading languages on the sampled public edition
         if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-        run: node scripts/qa-live-reader.mjs --reading-languages ro fr
+        run: node scripts/qa-live-reader.mjs --reading-languages all
       - name: Preserve screenshots and measured browser report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
