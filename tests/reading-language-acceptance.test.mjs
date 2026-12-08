@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {assessReading, availableReadingField, assessReadingJourney, readingLocales, readingJourneyOptions, readingEditionEvidence, readingJourneyPageMatches, selectReadingCity} from '../scripts/qa-reading-language.mjs';
+import {assessReading, availableReadingField, assessReadingJourney, readingLocales, readingJourneyOptions, readingEditionEvidence, readingPageIdentity, readingJourneyPageMatches, selectReadingCity} from '../scripts/qa-reading-language.mjs';
 
 const native={key:'a',language:'ro',title:'Consiliul local din București va aproba luni bugetul pentru școlile din oraș',summary:'Primăria București a publicat astăzi programul lucrărilor pentru ședința de luni, la care sunt așteptați reprezentanții tuturor școlilor.',sources:['https://example.org/a']};
 const foreign={key:'b',language:'en',title:'The meeting opens on Monday',summary:null,sources:['https://example.org/b']};
@@ -164,4 +164,73 @@ test('a publisher translation requires both marked fields and the exact visible 
     assert.equal(assess({...row,publisher:{...publisher,...change}}).pass,false);
   for(const change of [{titleLang:'en'},{summary:{text:foreign.title,lang:'ro'}},{sources:[]},{publisher:null}])
     assert.equal(assess({...row,...change}).pass,false);
+});
+
+test('changing geographic rounds with unchanged totals invalidates the edition across languages', () => {
+  const total = {local:2,national:2,international:0};
+  const page = {total:4, filteredTotal:4, articleTotal:4, counts:{other:4}, coverage:total,
+    geographicPackages:{local:[2],national:[2],international:[]}};
+  const stage = {locale:'ro',epoch:'21',revision:1,context:'fixed',identity:'same four items',pass:true,
+    editionEvidence:readingEditionEvidence(page)};
+  const journey = packages => assessReadingJourney([stage, {...stage,locale:'en',
+    editionEvidence:readingEditionEvidence({...page,geographicPackages:packages})}, stage]);
+  assert.equal(journey({international:[],national:[2],local:[2]}).pass,true);
+  const changed = journey({local:[1,1],national:[1,1],international:[]});
+  assert.equal(changed.pass,false);
+  assert.equal(changed.status,'READING_EDITION_CHANGED');
+});
+
+test('cross-language identity binds event, category and original revisions but permits presentation changes', () => {
+  const source = id => ({kind:'global',card:{id,sourceUrl:'https://www.dw.com/en/article-'+id,
+    contentHash:'revision-'+id,topic:'science',publisher:'DW'}});
+  const [primary,second,third,fourth] = ['a','b','c','d'].map(source);
+  const categories = ['04000000','07000000'];
+  const item = {...primary,key:'article:a',category:categories[0],story:{key:'story:event',
+    basis:'shared-event',categories,sourceTotal:3,related:[second,third],nextSourcesCursor:null}};
+  const stage = (record,locale) => ({epoch:'21',revision:1,context:'same',editionEvidence:'sample',locale,
+    pass:true,total:1,expectedSampleSize:1,complete:1,sameOrder:true,rows:[{sourcesMatch:true}],...readingPageIdentity({items:[record]})});
+  const compare = (original,other) => assessReadingJourney([stage(original,'ro'),stage(other,'en'),stage(original,'ro')]);
+  const updated = {...second,card:{...second.card,contentHash:'updated'}};
+  const withStory = (change,base=item) => ({...base,story:{...base.story,...change}});
+  const translated = withStory({related:[third,second],nativeReading:{locale:'en',sourceId:'c'},categories:[...categories].reverse()});
+  assert.equal(compare(item,translated).pass,true);
+  for (const change of [{...item,category:categories[1]},withStory({key:'story:other'}),
+    withStory({categories:[categories[0]]}),withStory({related:[updated,third]}),withStory({related:[second,fourth]}),
+    withStory({related:[{...second,card:{...second.card,topic:'health'}},third]})]) {
+    const result = compare(item,change);
+    assert.equal(result.pass,false);
+    assert.equal(result.status,'READING_IDENTITIES_CHANGED');
+  }
+
+  const partial = withStory({sourceTotal:5,nextSourcesCursor:'signed-ro'});
+  const reordered = withStory({nextSourcesCursor:'signed-en',related:[third,second]},partial);
+  assert.equal(stage(partial,'ro').partialSourceGroups,1);
+  assert.equal(compare(partial,reordered).pass,true);
+  assert.equal(compare(partial,withStory({related:[updated,third]},partial)).status,'READING_IDENTITIES_CHANGED');
+  const differentPreview = compare(partial,withStory({related:[second,fourth]},partial));
+  assert.equal(differentPreview.pass,false);
+  assert.equal(differentPreview.status,'READING_SOURCE_PREVIEW_INCONCLUSIVE');
+  const shortened = withStory({related:[second],nextSourcesCursor:'byte-limited'},item);
+  for (const [one,other] of [[item,shortened],[shortened,item]]) {
+    assert.equal(compare(one,other).status,'READING_SOURCE_PREVIEW_INCONCLUSIVE');
+  }
+  const outside = withStory({related:[fourth],nextSourcesCursor:'byte-limited'},item);
+  assert.equal(compare(item,outside).status,'READING_IDENTITIES_CHANGED');
+  assert.equal(compare(outside,item).status,'READING_IDENTITIES_CHANGED');
+  const contradicting = withStory({related:[updated,fourth]},partial);
+  assert.equal(compare(partial,contradicting).status,'READING_IDENTITIES_CHANGED');
+});
+
+test('a failed identity or incomplete sample cannot also return a passing journey', () => {
+  const first = {locale:'ro',epoch:'21',revision:1,context:'same',editionEvidence:'sample',identity:'story',
+    total:1,expectedSampleSize:1,pass:true,sameOrder:true};
+  for (const [stage,reason] of [
+    [{sameOrder:false}, 'READING_IDENTITIES_CHANGED'],
+    [{rows:[{sourcesMatch:false}]}, 'READING_IDENTITIES_CHANGED'],
+    [{total:0}, 'READING_SAMPLE_INCOMPLETE'],
+  ]) {
+    const result = assessReadingJourney([first,{...first,locale:'en',...stage},first]);
+    assert.equal(result.status,reason);
+    assert.equal(result.pass,false);
+  }
 });

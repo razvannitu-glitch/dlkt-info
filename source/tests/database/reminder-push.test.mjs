@@ -97,7 +97,7 @@ test('actual Wallet and scheduled dispatch use Postgres consent, encrypted devic
     DLKT_INFO_REMINDERS_PREVIEW_OWNER_IDS:owner,DLKT_INFO_PUSH_ENABLED:'1',DLKT_INFO_DELIVERY_WORKERS_ENABLED:'0',DLKT_INFO_REAL_DATA_ENABLED:'0',DLKT_INFO_REMINDER_PUSH_CAPABILITY:'phone-pilot-v1',DLKT_INFO_SUPABASE_PROJECT_REF:'abcdefghijklmnopqrst',
     DLKT_INFO_SUPABASE_URL:'https://abcdefghijklmnopqrst.supabase.co',DLKT_INFO_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_'+'x'.repeat(30),
     DLKT_INFO_DATA_FOUNDATION_READY:'1',DLKT_INFO_AUTH_ENABLED:'1',DLKT_INFO_PUSH_WORKER_KEY:cap,DLKT_INFO_PUSH_STORAGE_KEY:randomBytes(32).toString('base64url'),
-    DLKT_INFO_PUSH_VAPID_PUBLIC_KEY:vapid.getPublicKey().toString('base64url'),DLKT_INFO_PUSH_VAPID_PRIVATE_KEY:vapid.getPrivateKey().toString('base64url'),
+    DLKT_INFO_PUSH_VAPID_PUBLIC_KEY:vapid.getPublicKey().toString('base64url'),DLKT_INFO_PUSH_VAPID_PRIVATE_KEY:Buffer.from(vapid.getPrivateKey('hex').padStart(64,'0'),'hex').toString('base64url'),
     DLKT_INFO_PUSH_VAPID_SUBJECT:'https://www.dlkt.info/',DLKT_INFO_PUSH_RUN_SECRET:'r'.repeat(43)};
   assert.equal(readPushConfig({...env,DLKT_INFO_DELIVERY_WORKERS_ENABLED:'1'}),null);
   const token=[{alg:'HS256',typ:'JWT'},{sub:owner,role:'authenticated'}].map(x=>Buffer.from(JSON.stringify(x)).toString('base64url')).concat('testSignatureOnly00000000').join('.');

@@ -138,14 +138,25 @@ export async function auditEdition(locale, city, catalog, readPage, clock = Date
   }, {city, clock, readSources});
   assert.ok(slots.next().done && position === edition.events, 'PUBLIC_EDITION_PACKAGES_INCOMPLETE');
   assert.equal(counts.both + Object.values(reasons).reduce((sum, n) => sum + n, 0), edition.events);
-  return {edition, selection:daily?'nf':'browse', day, geography, counts, sourceSummaries, reasons, missing};
+  let status = 'incomplete';
+  if (edition.events === 0) status = 'empty';
+  else if (counts.both === edition.events) status = 'complete';
+  const readingCoverage = {status, completeCards:counts.both, totalCards:edition.events};
+  return {edition, selection:daily?'nf':'browse', day, geography, counts, readingCoverage, sourceSummaries, reasons, missing};
+}
+
+/** Apply only after the audit has verified every page and the official release. */
+export function editionExitCode(requireComplete, coverageStatus, eventStatus) {
+  if (eventStatus === 'absent-from-edition') return 2;
+  if (requireComplete && coverageStatus !== 'complete') return 3;
+  return 0;
 }
 
 async function main() {
   const [locale, cityId, ...extra] = process.argv.slice(2);
-  const {daily, eventUrl} = editionOptions(extra);
+  const {daily, eventUrl, requireComplete} = editionOptions(extra);
   assert.ok(LOCALES.some(item => item.code === locale) && validNewsCityId(cityId),
-    'Usage: node scripts/qa-edition-readings.mjs <reading-language> <GeoNames-city-id> [--daily] [--event-url <exact-https-original>]');
+    'Usage: node scripts/qa-edition-readings.mjs <reading-language> <GeoNames-city-id> [--daily] [--event-url <exact-https-original>] [--require-complete]');
   const receipt = await readOfficialRelease(process.env.DLKT_QA_DEPLOYED_SHA);
   const manifest = readFileSync(new URL('../source/RELEASE-' + receipt.version + '.json', import.meta.url));
   verifyProducerManifest(receipt, manifest);
@@ -172,6 +183,6 @@ async function main() {
   const directory = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), 'dlkt-edition-readings-'));
   writeFileSync(join(directory,'review.json'), JSON.stringify({...result, samplesPerReason, missing}, null, 2)+'\n',{mode:0o600,flag:'wx'});
   console.log(JSON.stringify({...result, privateReviewDirectory:directory}));
-  if (event?.status === 'absent-from-edition') process.exitCode = 2;
+  process.exitCode = editionExitCode(requireComplete, metrics.readingCoverage.status, event?.status);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

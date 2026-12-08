@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {NEWS_SERVER_PAGE_SIZE, validNewsCityId, newsOriginalLanguage, eventReadingOriginal} from '../source/public/news-page-contracts.js';
+import {NEWS_SERVER_PAGE_SIZE, validNewsCityId, newsOriginalLanguage, eventReadingOriginal, newsPresentationCategory, newsReadingRevision, newsSourcePublisher} from '../source/public/news-page-contracts.js';
 import {prepareReviewedEventBriefs, reviewedEventBrief, reviewedEvidenceDigest} from '../source/public/reviewed-event-briefs.js';
 import {LOCALES} from '../source/public/i18n-locale.js';
 import {confirmsFieldLanguage,confirmsPublisherFieldLanguage} from './qa-field-language.mjs';
@@ -151,7 +151,53 @@ export async function newsroomQueue(page, assessment, verifiedSourceGroups) {
 // A recent-period edition can shed expired stories while retaining its epoch and revision.
 export function readingEditionEvidence(page) {
   const entries = object => Object.entries(object ?? {}).sort(([left],[right]) => left < right ? -1 : left > right ? 1 : 0);
-  return signature([page.total,page.filteredTotal,page.articleTotal,entries(page.coverage),entries(page.counts)]);
+  return signature([page.total,page.filteredTotal,page.articleTotal,entries(page.coverage),entries(page.counts),
+    entries(page.primaryCounts ?? page.counts),entries(page.geographicPackages)]);
+}
+
+// The renderer may promote a native-language original into a limited preview or trim
+// a preview to fit the byte budget. Only original evidence belongs to this identity.
+export function readingPageIdentity(page) {
+  const sourceGroups = [];
+  const events = page.items.map(item => {
+    const story = item.story;
+    const stamps = [item,...(story?.related ?? [])].map(source => {
+      const topic = source.kind === 'local' ? source.card.news?.topic : source.card.topic;
+      return [signature(source.card.sourceUrl), signature([source.card.id,newsReadingRevision(source),newsSourcePublisher(source),topic])];
+    });
+    const primary = stamps[0];
+    if (story) {
+      stamps.sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
+      sourceGroups.push({key:story.key, partial:Boolean(story.nextSourcesCursor), originals:stamps});
+    }
+    return [item.key,story?.key ?? item.key,newsPresentationCategory(item),
+      [...(story?.categories ?? (item.category ? [item.category] : []))].sort(),
+      story?.basis ?? null,story?.sourceTotal ?? 1,primary];
+  });
+  return {identity:signature(events), sourceGroups, partialSourceGroups:sourceGroups.filter(group => group.partial).length};
+}
+
+function compareReadingSourceGroups(stages) {
+  const seen = new Map();
+  let status = 'same';
+  for (const stage of stages) for (const group of stage.sourceGroups ?? []) {
+    const members = group.originals.map(([key]) => key);
+    const membership = signature(members);
+    const prior = seen.get(group.key) ?? {revisions:new Map(), firstMembership:membership, complete:null};
+    for (const [key, revision] of group.originals) {
+      if ((prior.complete && !prior.complete.has(key)) || (prior.revisions.has(key) && prior.revisions.get(key) !== revision))
+        return 'changed';
+      prior.revisions.set(key,revision);
+    }
+    if (!group.partial) {
+      // A complete view must include every original already seen in this event.
+      if (prior.revisions.size !== members.length) return 'changed';
+      prior.complete = new Set(members);
+    }
+    if (prior.firstMembership !== membership) status = 'inconclusive';
+    seen.set(group.key,prior);
+  }
+  return status;
 }
 
 export function assessReadingJourney(stages) {
@@ -161,15 +207,17 @@ export function assessReadingJourney(stages) {
     && visited.every(code => LOCALES.some(locale => locale.code === code)) && first.locale === stages.at(-1).locale;
   const sameEdition = roundTrip && Boolean(first.editionEvidence) && stages.every(stage => stage.epoch === first.epoch
     && stage.revision === first.revision && stage.context === first.context && stage.editionEvidence === first.editionEvidence);
-  const sameOrderAndSources = sameEdition && stages.every(stage => stage.identity === first.identity);
-  const pass=roundTrip && sameOrderAndSources && stages.every(stage => stage.pass);
+  const sameEvents = stages.every(stage => stage.identity === first.identity);
+  const sources = sameEvents ? compareReadingSourceGroups(stages) : 'changed';
+  const sameOrderAndSources = sameEdition && sources === 'same';
   let status='READING_ACCEPTED';
   if (!roundTrip) status='READING_NOT_MEASURED';
   else if (!sameEdition) status='READING_EDITION_CHANGED';
-  else if (!sameOrderAndSources || stages.some(stage => stage.sameOrder === false || stage.rows?.some(row => !row.sourcesMatch))) status='READING_IDENTITIES_CHANGED';
+  else if (sources === 'changed' || stages.some(stage => stage.sameOrder === false || stage.rows?.some(row => !row.sourcesMatch))) status='READING_IDENTITIES_CHANGED';
+  else if (sources === 'inconclusive') status='READING_SOURCE_PREVIEW_INCONCLUSIVE';
   else if (stages.some(stage => stage.total !== stage.expectedSampleSize)) status='READING_SAMPLE_INCOMPLETE';
-  else if (!pass) status='READING_COVERAGE_INCOMPLETE';
-  return {status,roundTrip,sameEdition,sameOrderAndSources,pass};
+  else if (!stages.every(stage => stage.pass === true)) status='READING_COVERAGE_INCOMPLETE';
+  return {status,roundTrip,sameEdition,sameOrderAndSources,pass:status==='READING_ACCEPTED'};
 }
 
 // Use structured CDP arguments for catalog data, including names in non-Latin scripts.
@@ -276,7 +324,7 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
       stages.push({...assessed,pass:assessed.pass && delivered,newsroom:receipt,epoch:page.epoch,revision:page.revision,generatedAt:page.generatedAt,
         cityId:page.cityId,countryCode:page.countryCode,filter:page.filter,period:page.period,sourceScope:page.sourceScope,
         context:signature([page.cityId,page.countryCode,page.sourceScope,page.period,page.filter,page.day]),
-        editionEvidence:readingEditionEvidence(page),identity:signature(expected.map(item => [item.key,item.sources]))});
+        editionEvidence:readingEditionEvidence(page),...readingPageIdentity(page)});
     }
   } catch(error) {
     return {status:'READING_NOT_MEASURED',pass:false,stages,unmeasuredLocale:locales[stages.length],error:String(error.message).slice(0,180)};
