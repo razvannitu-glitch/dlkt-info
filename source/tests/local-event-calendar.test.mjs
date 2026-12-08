@@ -4,6 +4,7 @@ import {localEventCalendar} from '../.build/src/local/event-calendar.js';
 import {localCardNode} from '../.build/src/local/card-node.js';
 import {parseCulture} from '../.build/src/local/publications.js';
 import {parseArcubAgenda,parseArcubDetail} from '../.build/src/local/arcub.js';
+import {LOCALES,t as message} from '../.build/src/i18n/locale.js';
 import {findCity} from '../.build/src/local/cities.js';
 
 const now=Date.parse('2026-11-20T12:00:00Z'),checkedAt=new Date(now).toISOString();
@@ -118,4 +119,40 @@ test('calendar preparation failure remains recoverable and never claims the even
  assert.ok(all(rendered).some(node=>node.attributes.role==='status'&&/could not be prepared/.test(node.textContent)));
  assert.notEqual(button.disabled,true);
  assert.equal(all(localCardNode({...culture(),context:{...culture().context,startsAt:null}},palma,now)).some(node=>node.dataset.calendarEvent),false);
+});
+
+test('calendar outcomes and operational source controls follow every reading language and retain original evidence',t=>{
+ const doc=Object.getOwnPropertyDescriptor(globalThis,'document'),win=Object.getOwnPropertyDescriptor(globalThis,'window');
+ const location={href:'https://www.dlkt.info/'};
+ Object.defineProperty(globalThis,'window',{configurable:true,value:{location}});
+ Object.defineProperty(globalThis,'document',{configurable:true,value:{createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text}),body:new Element('body')}});
+ t.after(()=>{
+  if(doc)Object.defineProperty(globalThis,'document',doc);else delete globalThis.document;
+  if(win)Object.defineProperty(globalThis,'window',win);else delete globalThis.window;
+ });
+ let clock=now,fail=false;
+ t.mock.method(Date,'now',()=>clock);
+ t.mock.method(URL,'createObjectURL',()=>{if(fail)throw Error('unavailable');return 'blob:local-calendar';});
+ t.mock.method(URL,'revokeObjectURL',()=>{});
+ t.mock.method(globalThis,'setTimeout',()=>1);
+ const original=culture(),serialized=JSON.stringify(original),outcomes=new Map();
+ for(const {code} of LOCALES){
+  location.href='https://www.dlkt.info/?lang='+code;clock=now;fail=false;
+  const root=localCardNode(original,palma,now,{photos:false}),nodes=all(root);
+  const button=nodes.find(el=>el.dataset.calendarEvent),feedback=nodes.find(el=>el.attributes.role==='status');
+  const date=new Intl.DateTimeFormat(code==='en'?'en-GB':code,{timeZone:palma.timezone,month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZoneName:'short'});
+  assert.ok(nodes.some(el=>el.textContent===message(code,'sourceDetails')));
+  assert.ok(nodes.some(el=>el.textContent===message(code,'checkedAt',{time:date.format(now)})));
+  assert.ok(nodes.some(el=>el.href===original.context.documentUrl&&el.target==='_blank'&&el.rel==='noopener noreferrer'));
+  assert.ok(nodes.some(el=>el.textContent.includes(original.context.documentHash)));
+  assert.ok(nodes.some(el=>el.textContent===original.boundary));
+  button.click();const success=feedback.textContent;assert.ok(success.includes(message(code,'localEventConfirm')));
+  fail=true;button.click();const failed=feedback.textContent;assert.equal(button.disabled===true,false);
+  clock=now+300000;button.click();const stale=feedback.textContent;assert.equal(button.disabled,true);
+  const observations=[button.textContent,success,failed,stale];
+  assert.equal(new Set(observations).size,4);
+  if(code!=='en')for(const [i,value] of observations.entries())assert.notEqual(value,outcomes.get('en')[i],code);
+  outcomes.set(code,observations);
+ }
+ assert.equal(JSON.stringify(original),serialized);
 });

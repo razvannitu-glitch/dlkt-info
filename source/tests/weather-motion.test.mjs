@@ -82,3 +82,25 @@ test('real motion controller pauses on reduced motion, hidden page/panel and mod
  motion.shown=true;clock=floor+hour;mutation();await Promise.resolve();assert.equal(motion.dataset.condition,'clear');assert.equal(motion.dataset.light,'day');assert.equal(motion.dataset.active,'true');
  motion.remove();const detachedCalls=timerCalls;mutation();await Promise.resolve();assert.equal(timerCalls,detachedCalls);
 });
+
+test('every reader language describes the same MET symbol, forecast interval and missing states',async()=>{
+ const {LOCALES}=await import('../.build/src/i18n/locale.js');
+ const {weatherMotionText}=await import('../.build/src/glance/weather-motion.js');
+ const symbol='heavyrainshowersandthunder_night';
+ const view={...weatherVisual(symbol),state:'current',symbol,nextAt:null};
+ for(const {code} of LOCALES){
+  const text=weatherMotionText(view,code);
+  assert.ok(text.caption&&text.condition&&text.note);
+  if(code!=='en'){
+   assert.notEqual(text.caption,weatherMotionText(view,'en').caption);
+   assert.notEqual(text.note,weatherMotionText(view,'en').note);
+   assert.equal(text.condition.split(' · ').length,5,code);
+  }
+  const expired=weatherMotionText({...view,state:'expired',symbol:null},code);
+  const missing=weatherMotionText({...view,state:'unavailable',symbol:null},code);
+  assert.notEqual(expired.condition,missing.condition);
+  assert.notEqual(text.caption,expired.caption);
+ }
+ assert.equal(weatherMotionText(view,'ja').condition,'雨 · 強い降水 · にわか雨やにわか雪 · 雷 · 夜間');
+ assert.equal(weatherMotionText(view,'en').condition,view.label);
+});

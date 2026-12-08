@@ -222,7 +222,8 @@ test('glance and local forecast readings share localized atomic temperature endp
   const before=JSON.stringify(card),preview=localReadingPreview(card,city,locale),reading=localReading(card,city,now,locale);
   assert.equal(forecastRange(card,locale),expected);
   assert.ok(preview.includes(expected));assert.ok(reading.paragraphs[0].includes(expected));
-  assert.ok(reading.paragraphs[0].includes(locale==='ro'?'fara rafale':'not gusts'));
+  const windQualifier={en:'not gusts',ro:'fara rafale',it:'raffiche escluse',de:'ohne Böen'};
+  assert.ok(reading.paragraphs[0].includes(windQualifier[locale]),locale);
   assert.equal(JSON.stringify(card),before);
   assert.doesNotMatch(preview,/[–-]−|[–-]-|\d °C/);
   assert.equal((expected.match(/\u00a0°C/gu)??[]).length,low==='-0'&&high==='0'?1:2);

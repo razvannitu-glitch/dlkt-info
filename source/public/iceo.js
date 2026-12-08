@@ -1729,7 +1729,7 @@ function renderDiscovery() {
         details.id = 'home-coverage';
         details.append(make('summary', '', tr('homeLocalCoverageTitle')));
         if (contextualLocal) {
-            for (const item of localCoverageReading(contextualLocal, now))
+            for (const item of localCoverageReading(contextualLocal, now, language))
                 details.append(make('p', 'privacy-note', item.text));
             details.append(make('p', 'privacy-note', tr('homeLocalCheckedAt', { time: formatted(contextualLocal.checkedAt) })));
         }
