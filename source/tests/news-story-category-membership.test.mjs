@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page.js';
-import {NEWS_MAX_RESPONSE_BYTES,newsOriginalLanguage,validNewsPage} from '../.build/src/iceo/news-page-contracts.js';
+import {NEWS_MAX_RESPONSE_BYTES,validNewsPage} from '../.build/src/iceo/news-page-contracts.js';
 import {continuationItems,NewsContinuation} from '../.build/src/iceo/news-continuation.js';
 import {createNewsStorySourcesState,appendNewsStorySources} from '../.build/src/iceo/news-story-browser.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
@@ -56,21 +56,21 @@ test('finite selection retains unique primary categories when its selected stori
  assert.equal(new Set(page.items.map(item=>item.category)).size,2);assert.equal(validNewsPage(page,now),true);
 });
 test('a byte-limited category page preserves three distinct witnesses and every source across its signed continuations',async()=>{
- const places=['Bucuresti','Cluj','Brasov','Sibiu','Constanta','Timisoara','Oradea','Arad','Iasi','Braila','Galati','Bacau','Suceava','Deva','Alba','Tulcea','Giurgiu','Ploiesti','Pitesti','Satu Mare'];
+ const places=['Bucuresti','Cluj','Brasov','Sibiu','Constanta','Timisoara','Oradea','Arad','Iasi','Braila','Galati','Bacau','Suceava','Deva','Alba','Tulcea','Botosani','Ploiesti','Pitesti','Satu Mare'];
  const records=places.flatMap((place,index)=>Array.from({length:5},(_,part)=>{
-  const id=7000+index*5+part,base=article(id,{language:part===3?'de':'en'}),section=part===2?'Science':'Education';
+  const id=7000+index*5+part,base=article(id,{language:part===3?'ro':'en'}),section=part===2?'Science':'Education';
   if(part===1){
    base.sourceUrl='https://www.theguardian.com/world/2026/nov/22/nf-hotel-fire-'+id;
    base.identity=base.sourceUrl;base.id=hash(base.sourceUrl).slice(0,24);base.publisher='The Guardian';
   }
-  const card={...base,title:'Hotelul '+(part===1?'':'Meridian ')+'din '+place+' arde. '+'記'.repeat(1400),sourceIds:part===1?['news-unclassified','editorial-frontpage']:['news-unclassified'],
+  const card={...base,title:'Hotelul '+(part===1?'':'Meridian ')+'din '+place+' arde. '+(part===3?'Pompierii au evacuat toate persoanele din clădire și au închis strada pentru a stinge incendiul.':'記'.repeat(1400)),sourceIds:part===1?['news-unclassified','editorial-frontpage']:['news-unclassified'],
   date:iso(NOW-(part===1?1000:10000+part*1000)),boundary:'日'.repeat(3900),attribution:'文'.repeat(3900),
   articleSubject:{basis:'publisher-jsonld',articleUrl:base.sourceUrl,sections:[section],keywords:[]}};
   card.contentHash=hash(cardContent(card));return card;
  }));
 
  assert.ok(records.every(card=>validArchiveCard(card)));
- const client=service(records),context={...request,language:'de',filter:science};
+ const client=service(records),context={...request,language:'ro',filter:science};
  const seenCards=new Set(),seenStories=new Set();let cursor=null;
  do{
   const page=await client.read({...context,cursor});assert.ok(validNewsPage(page,now));
@@ -83,8 +83,13 @@ test('a byte-limited category page preserves three distinct witnesses and every 
    assert.equal(seenStories.has(item.key),false);seenStories.add(item.key);
    const proof=item.story.related.find(source=>source.card.id===item.nf.sourceId);
    const category=item.story.related.find(source=>newsCategory(source.card)===science);
-   const native=item.story.related.find(source=>newsOriginalLanguage(source)==='de');
-   assert.ok(proof&&category&&native);assert.equal(new Set([proof,category,native]).size,3);
+   const native=item.story.related.find(source=>source.card.title.includes('Pompierii au evacuat'));
+   assert.ok(proof,'retain the ranking witness');
+   assert.ok(category,'retain the category witness');
+   assert.ok(native,'retain the independently confirmed Romanian headline');
+   assert.equal(new Set([proof,category,native]).size,3);
+   assert.equal(item.story.nativeReading.sourceId,native.card.id);
+   assert.equal(item.story.nativeReading.field,'title','the publisher supplies a confirmed Romanian title and no summary');
    assert.equal(continuationItems([item],now,context)[0].url,native.card.sourceUrl);
    let state=createNewsStorySourcesState(item,page,now);assert.ok(state);
    while(state.nextCursor){state=appendNewsStorySources(state,await client.readSources(state.nextCursor),now);assert.ok(state);}

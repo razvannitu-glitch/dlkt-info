@@ -5,6 +5,7 @@ import type {NewsSourceScope} from './news-page-contracts.js';
 import {isNewsCategoryId} from './news-taxonomy.js';
 
 export interface NewsFilterSelection {
+ readonly complete?:boolean;
  readonly category:NewsStreamFilter;
  readonly period:NewsPeriod;
  readonly sourceScope:NewsSourceScope;
@@ -21,14 +22,23 @@ export interface NewsFilterElements {
  readonly city:HTMLButtonElement;
  readonly advanced:HTMLDetailsElement;
 }
-export const DEFAULT_NEWS_FILTERS:NewsFilterSelection=Object.freeze({category:'all',period:'recent',sourceScope:'all'});
+export const DEFAULT_NEWS_FILTERS:NewsFilterSelection=Object.freeze({category:'all',period:'today',sourceScope:'all'});
 
 /** A draft cannot change reader language, geography or the live selection before Apply. */
 export function readNewsFilterSelection(category:string,period:string,sourceScope:string):NewsFilterSelection|null {
- if(category!=='all'&&category!=='other'&&!isNewsCategoryId(category))return null;
+ if(category!=='complete'&&category!=='all'&&category!=='other'&&!isNewsCategoryId(category))return null;
  if(period!=='today'&&period!=='recent'||sourceScope!=='all'&&sourceScope!=='edition')return null;
- return {category,period,sourceScope};
+ return category==='complete'?{category:'all',period,sourceScope,complete:true}:{category,period,sourceScope};
 }
+
+const completeLabel:Readonly<Record<Locale,string>>={
+ en:'Complete edition',ro:'Ediția completă',fr:'Édition complète',es:'Edición completa',pt:'Edição completa',de:'Vollständige Ausgabe',
+ it:'Edizione completa',nl:'Volledige editie',pl:'Pełne wydanie',tr:'Tam sayı',ru:'Полный выпуск',uk:'Повний випуск',
+ ar:'النسخة الكاملة',he:'המהדורה המלאה',fa:'نسخهٔ کامل',ur:'مکمل ایڈیشن',hi:'पूरा संस्करण',bn:'সম্পূর্ণ সংস্করণ',
+ 'zh-Hans':'完整版本','zh-Hant':'完整版本',ja:'完全版',ko:'전체판',id:'Edisi lengkap',ms:'Edisi penuh',
+ vi:'Ấn bản đầy đủ',th:'ฉบับเต็ม',sw:'Toleo kamili',ta:'முழுப் பதிப்பு',te:'పూర్తి సంచిక',fil:'Buong edisyon',
+};
+export const completeNewsEditionLabel=(locale:Locale):string=>completeLabel[locale];
 
 const actionRows:Readonly<Record<Locale,readonly [string,string]>>={
  en:['Apply','Reset'],ro:['Aplică','Resetează'],fr:['Appliquer','Réinitialiser'],es:['Aplicar','Restablecer'],
@@ -64,7 +74,7 @@ export function bindNewsFilters(elements:NewsFilterElements,read:()=>NewsFilterS
  const {dialog,trigger,form,category,period,source,reset,close:closeButton,city,advanced}=elements;
  let returnFocus=true;
  const write=(selection:NewsFilterSelection):void=>{
-  category.value=selection.category;period.value=selection.period;source.value=selection.sourceScope;
+  category.value=selection.complete?'complete':selection.category;period.value=selection.period;source.value=selection.sourceScope;
  };
  const close=(restore=true):void=>{
   if(!dialog.open)return;

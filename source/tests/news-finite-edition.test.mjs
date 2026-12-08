@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {LOCALES} from '../.build/src/i18n/locale.js';
 import {selectFiniteNewsEdition} from '../.build/src/iceo/news-edition-order.js';
 import {NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page.js';
 import {newsSelectionIdentity,validNewsPage} from '../.build/src/iceo/news-page-contracts.js';
@@ -61,6 +62,38 @@ test('unknown identities are omitted; supplied identities, bounds and finite com
  assert.throws(()=>selectFiniteNewsEdition([row('a','A','A','A'),row('b','B','B','B')],{...criteria,comparePriority:()=>NaN}),/COMPARISON_INVALID/);
  assert.throws(()=>selectFiniteNewsEdition([],criteria,[row('a','A','A','Same'),row('b','B','B',' same ')]),/PREFIX_INVALID/);
 });
+test('unmarked finite readers keep raw primary categories unique and bind that ordering to source cursors',async()=>{
+ const reports=(publisher,base,title,topic,section,start)=>Array.from({length:9},(_,i)=>{
+  const card=publication(start+i,publisher,base+(start+i),title,topic);
+  card.date=new Date(NOW-1000-i*60000).toISOString();
+  if(i!==0)card.articleSubject={basis:'publisher-jsonld',articleUrl:card.sourceUrl,sections:[section],keywords:[]};
+  card.contentHash=hash(cardContent(card));return card;
+ });
+ const cards=[
+  ...reports('DW','https://www.dw.com/en/controlled/a-','The complete results of the Fairbourne project are announced to the public today','science','Science',12591500),
+  ...reports('BBC','https://www.bbc.com/news/articles/','The committee publishes the final observations from the Thornden field survey','business','Education',88201000),
+ ];
+ const {reader}=service(cards),request=query(),current=await reader.read(request);
+ assert.equal(current.items.length,2,'all distinct displayed categories remain eligible on the negotiated wire');
+ assert.ok(current.items.every(item=>item.category===null&&item.story.categories.length===1),'raw and displayed categories differ for both stories');
+ assert.equal(new Set(current.items.map(item=>item.story.categories[0])).size,2);
+ const legacy=await reader.read(request,true);
+ assert.equal(legacy.items.length,1,'the legacy reader only supports one null raw primary');
+ assert.equal(legacy.articleTotal,9);assert.equal(legacy.total,1);assert.equal(legacy.filteredTotal,1);
+ assert.equal(validNewsPage(legacy,NOW+1000),true);
+ const sourceSet=async item=>{
+  let token=item.story.nextSourcesCursor;assert.ok(token);
+  const urls=new Set([item.card.sourceUrl,...item.story.related.map(x=>x.card.sourceUrl)]);
+  while(token){const page=await reader.readSources(token);for(const source of page.sources)urls.add(source.card.sourceUrl);token=page.nextCursor;}
+  assert.equal(urls.size,9);return urls;
+ };
+ const retained=current.items.find(item=>item.key===legacy.items[0].key);
+ assert.notEqual(retained.story.nextSourcesCursor,legacy.items[0].story.nextSourcesCursor,'both signed cursor dialects remain different even for the same event');
+ assert.deepEqual(await sourceSet(legacy.items[0]),await sourceSet(retained));
+ assert.deepEqual(await reader.read(request),current,'warm legacy cache does not change negotiated edition');
+ const cold=service(cards).reader;assert.deepEqual(await cold.read(request,true),legacy);assert.deepEqual(await cold.read(request),current);
+ assert.deepEqual(await reader.read(query('browse'),true),await reader.read(query('browse')),'browse uses the same edition for either generation');
+});
 test('reviewed publisher URL aliases share one identity and unreviewed sources cannot create NF slots',()=>{
  const title='Researchers publish a new telescope study';
  const a=publication(1,'BBC','https://www.bbc.com/news/articles/controlled-1',title,'science');
@@ -112,6 +145,9 @@ test('one multi-source event stays one NF card and its signed source continuatio
  assert.equal(page.total,2);assert.equal(page.items.length,2);const item=page.items.find(value=>value.story?.sourceTotal===8);assert.ok(item);
  assert.equal(item.story.sourceTotal,8);assert.ok(item.story.nextSourcesCursor);
  const continuation=await reader.readSources(item.story.nextSourcesCursor);assert.equal(continuation.selection,'nf');
+ const incomplete=structuredClone(page);
+ delete incomplete.items.find(row=>row.story).story.citationKeys;
+ assert.equal(validNewsPage(incomplete,NOW+1000),false,'a truncated group must attest its paginated publishers and topics');
  const state=createNewsStorySourcesState(item,page,NOW+1000);assert.ok(state);
  assert.equal(createNewsStorySourcesState({...item,card:{...item.card,title:'An unrelated original'}},page,NOW+1000),null,'NF disclosure requires exact membership in its validated complete page');
  assert.equal(createNewsStorySourcesState(item,{...page,items:[item]},NOW+1000),null,'a source panel cannot use a truncated NF response');
@@ -124,6 +160,43 @@ test('selection query is closed and NF cannot silently become a category browsin
  assert.throws(()=>parseNewsPageRequest('/api/news-page?lang=ro&selection=all'),/QUERY_INVALID/);
  assert.throws(()=>parseNewsPageRequest('/api/news-page?lang=ro&selection=nf&selection=browse'),/QUERY_INVALID/);
  assert.throws(()=>parseNewsPageRequest('/api/news-page?lang=ro&selection=nf&category=13000000'),/QUERY_INVALID/);
+});
+
+test('a finite home edition reserves the publishers and topics of every cited report across a refresh',async()=>{
+ const reports=Array.from({length:8},(_,i)=>publication(1300+i,'BBC','https://www.bbc.com/news/articles/controlled-cve-'+i,
+  'Researchers disclose CVE-2026-43111 in a browser security report '+i,'digital-life'));
+ const additional=publication(1350,'DW','https://www.dw.com/en/controlled-security/a-12501350',
+  'A new browser security report confirms CVE-2026-43111','science');
+ const samePublisher=publication(1351,'DW','https://www.dw.com/en/controlled-festival/a-12501351','Concert opens a cultural festival in the city','culture');
+ const sameTopic=publication(1352,'Reuters','https://www.reuters.com/world/controlled-health-1352/',
+  'New hospital opens after a clinical trial','science');
+ const other=publication(1353,'The Guardian','https://www.theguardian.com/sport/2026/nov/22/controlled-sport-1353',
+  'Football team wins the championship after the final match','sport');
+ const first=epoch([reports[0]],[],{id:'1299'}),store=new CorpusMemoryStore([first]);
+ const server=new NewsPageService(store,KEY,()=>NOW+1000);
+ const context={language:'ro',cityId:null,countryCode:'RO',geographicHome:true,sourceScope:'all',filter:'all',selection:'nf'};
+ const model=new NewsContinuation(async url=>new Response(JSON.stringify(await server.read(parseNewsPageRequest(url))),
+  {headers:{'content-type':'application/json'}}),()=>NOW+1000);
+ await model.start(context);
+ const group=model.view().items[0];assert.equal(group.card.id,reports[0].id);
+ const enriched=epoch([...reports,additional],[],{id:'1300'});store.epochs.set(enriched.epoch,enriched);store.latest=enriched.epoch;
+ await model.start(context,true);
+ assert.equal(model.currentSourcesFor(group.key)?.item.story?.sourceTotal,9);
+ const fresh=epoch([samePublisher,sameTopic,other],[],{id:'1301'});store.epochs.set(fresh.epoch,fresh);store.latest=fresh.epoch;
+ await model.start(context,true);
+ assert.equal(model.view().error,null);
+ assert.deepEqual(model.view().items.map(item=>item.card.id),[group.card.id,other.id]);
+ const combined=service([...reports,additional,samePublisher,sameTopic,other]).reader;
+ for(const {code:language} of LOCALES){
+  const page=await combined.read({...context,language,cursor:null});
+  const seen=new Set();
+  for(const item of page.items){
+   const sources=[item,...(item.story?.related??[])];let cursor=item.story?.nextSourcesCursor;
+   while(cursor){const next=await combined.readSources(cursor);sources.push(...next.sources);cursor=next.nextCursor;}
+   const keys=new Set(sources.flatMap(source=>['publisher:'+source.card.publisher,'topic:'+source.card.topic]));
+   for(const key of keys){assert.ok(!seen.has(key),'repeated '+key);seen.add(key);}
+  }
+ }
 });
 
 test('same-context NF refresh preserves its visible prefix and never clears used category topic publisher or story',async()=>{
@@ -148,6 +221,50 @@ test('same-context NF refresh preserves its visible prefix and never clears used
  assert.equal(view.rounds.length,1);assert.equal(view.rounds[0].complete,true);assert.equal(view.queuedCount,0);assert.equal(view.canContinue,false);
  const count=view.items.length;await model.start(context,true);view=model.view();assert.equal(view.items.length,count);unique(view.items);
  assert.ok(requested.every(request=>request.selection==='nf'));
+});
+
+test('a closer evidenced event wins a finite home slot before the strongest conflicting distant report',async()=>{
+ const place=local(1).city;
+ const reports=[
+  'Floods hit London after a state of emergency is declared',
+  'Floods hit Romania',
+  'Spitalul se redeschide în București',
+  'Incendiu în cartierul Drumul Taberei din București',
+ ].map((title,i)=>publication(1400+i,'BBC','https://www.bbc.com/news/articles/controlled-events-'+i,title,'world'));
+ const context={cityId:place.id,countryCode:'RO',cityConfirmed:true,geographicHome:true,neighborhood:'Drumul Taberei',period:'today'};
+ for(let end=reports.length;end>=1;end--){
+  const items=reports.slice(0,end);
+  const expected=['international','national','local','neighborhood'][end-1];
+  const {reader}=service(items);
+  for(const {code:language} of LOCALES){
+   const page=await reader.read(query('nf',{...context,language}));
+   assert.equal(page.day.timeZone,place.timezone);
+   assert.equal(page.total,1);
+   assert.equal(page.items[0].card.id,items.at(-1).id,expected);
+   assert.equal(page.coverage[expected],1);
+  }
+ }
+});
+
+test('Today drops the retained finite reading precisely at midnight in the chosen city',async()=>{
+ const place=local(1).city,boundary=Date.parse('2026-11-22T22:00:00.000Z');
+ let now=boundary-1000;
+ const old=article(1450,{now,published:now-5000}),first=epoch([old],[],{now,id:'1450'});
+ const store=new CorpusMemoryStore([first]),server=new NewsPageService(store,KEY,()=>now);
+ const model=new NewsContinuation(async url=>new Response(JSON.stringify(await server.read(parseNewsPageRequest(url))),
+  {headers:{'content-type':'application/json'}}),()=>now);
+ const context={language:'ro',cityId:place.id,countryCode:'RO',cityConfirmed:true,city:place,period:'today',geographicHome:true,sourceScope:'all',filter:'all',selection:'nf'};
+ await model.start(context);
+ assert.equal(model.view().page.day.end,new Date(boundary).toISOString());
+ assert.deepEqual(model.view().items.map(item=>item.card.id),[old.id]);
+ now=boundary;
+ assert.deepEqual(model.view().items,[]);
+ now+=5000;
+ const fresh=article(1451,{now,published:now-1000}),next=epoch([old,fresh],[],{now,id:'1451'});store.epochs.set(next.epoch,next);store.latest=next.epoch;
+ await model.start(context,true);
+ assert.equal(model.view().error,null);
+ assert.equal(model.view().page.day.start,new Date(boundary).toISOString());
+ assert.deepEqual(model.view().items.map(item=>item.card.id),[fresh.id]);
 });
 test('a browsing response cannot be accepted by an NF reader even when its other edition fields agree',async()=>{
  const {reader}=service([article(801)]),browse=await reader.read(query('browse'));

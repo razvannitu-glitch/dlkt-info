@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {finiteEditionKeys} from '../source/.build/src/iceo/news-edition-order.js';
+import {newsSelectionIdentity} from '../source/.build/src/iceo/news-page-contracts.js';
 
 /** Loopback transport only; never reads an external IP, publisher or location API. */
 export function countryHintFixture(city){
@@ -34,7 +36,9 @@ export function countryHintFixture(city){
    assert.ok(pages.length<60,'country-context QA has a finite request allowance');
    pages.push({
     sequence:pages.length+1,attempt:attempt.sequence,query:Object.fromEntries(url.searchParams),language:page.language,cityId:page.cityId,countryCode:page.countryCode,
-    coverage:page.coverage,selection:page.selection??'browse',day:page.day,
+    coverage:page.coverage,selection:page.selection??'browse',day:page.day,period:page.period,nextCursor:page.nextCursor,
+    identities:page.items.map(item=>newsSelectionIdentity(item)),
+    published:page.items.map(item=>item.kind==='global'?item.card.date:item.card.news.publishedAt),
     ids:page.items?.map(item=>item.card.id)??[],
     sources:page.items?.map(item=>[item.card.sourceUrl,...(item.story?.related??[]).map(source=>source.card.sourceUrl)].sort())??[],
    });
@@ -57,7 +61,8 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    locationSettled:window.__dlktCountryQa?.settled??0,countryEvents:window.__dlktCountryQa?.countries??[],
    basis:glance?.dataset.locationBasis,city:document.querySelector('#glance-city-label')?.textContent,
    zone:document.querySelector('#glance-zone')?.textContent,weatherVisible:Boolean(weather&&!weather.hidden&&weather.getClientRects().length),
-   busy:root?.getAttribute('aria-busy'),sourceScope:root?.dataset.sourceScope,selection:root?.dataset.newsSelection,
+   period:document.querySelector('#home-news-period')?.value,category:document.querySelector('#home-news-category')?.value,
+   more:Boolean(document.querySelector('#home-more-button')),busy:root?.getAttribute('aria-busy'),sourceScope:root?.dataset.sourceScope,selection:root?.dataset.newsSelection,
    ids:[...document.querySelectorAll('#discovery-cards article[data-news-stream-key]:not([data-knowledge-id])')].map(node=>node.dataset.cardId),
    localCount:document.querySelectorAll('#home-local-cards article[data-local-id]').length,
    pendingCardNodes:document.querySelectorAll('#discovery-cards article, #home-local-cards > *, #home-local-extras > *').length,
@@ -71,7 +76,17 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    if(last&&last.attempt>after&&last.language===locale&&last.cityId===cityId&&last.countryCode===countryCode
     &&state.locale===locale&&state.basis===basis&&state.busy==='false'
     &&state.newsroom==='ready'&&transport.catalogLocale===locale
-    &&last.ids.length>0&&state.ids.length===last.ids.length&&last.ids.every(id=>state.ids.includes(id)))return {state,page:last};
+    &&last.ids.length>0&&state.ids.length===last.ids.length&&last.ids.every(id=>state.ids.includes(id))){
+    assert.deepEqual(state.ids,last.ids,'home renders the API selection in canonical order');
+    assert.deepEqual([state.selection,state.period,state.category,last.selection,last.period,last.query.selection,last.query.period],
+     ['nf','today','all','nf','today','nf','today']);
+    assert.equal(last.query.readingFields,'1','the current reader negotiates field receipts for every geography and language');
+    assert.equal(last.nextCursor,null);assert.equal(state.more,false,'finite home closes at the last eligible story');
+    const keys=last.identities.flatMap(identity=>{assert.ok(identity);return [...new Set(finiteEditionKeys(identity))];});
+    assert.equal(new Set(keys).size,keys.length,'no category, topic, publisher or canonical story is credited twice across the home');
+    assert.ok(last.published.every(value=>Date.parse(last.day.start)<=Date.parse(value)&&Date.parse(value)<Date.parse(last.day.end)),'every original is inside the selected edition day');
+    return {state,page:last};
+   }
    await pause(100);
   }
   throw Error('DLKT_COUNTRY_CONTEXT_TIMEOUT_'+JSON.stringify({countryCode,cityId,locale,basis,state,last,pages:transport.pages}));
@@ -155,8 +170,9 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    assert.equal(initial.page.cityId,null);assert.equal(initial.page.coverage.local,0);
    assert.equal(initial.page.coverage.national,1,'only the event explicitly located in Romania enters the national package');
    assert.equal(initial.page.ids[0],reports.nationalId);
+   assert.ok(initial.page.ids.length>=4,'multiple eligible publishers, subjects and categories exercise the finite selector');
    assert.equal(initial.state.localCount,0);assert.equal(initial.state.weatherVisible,false);
-   assert.equal(initial.state.sourceScope,'all');assert.equal(initial.state.selection,'browse');
+   assert.equal(initial.state.sourceScope,'all');assert.equal(initial.state.selection,'nf');
    assert.notEqual(initial.state.city,fixture.city.name,'unknown IP city is not replaced with the fixture city');
     assert.notEqual(initial.state.city,'Bucuresti','a country-only hint cannot invent the localized city either');
    assert.ok(initial.state.zone.includes('aproximativ'));
@@ -236,6 +252,8 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    assert.equal(district.page.query.neighborhood,'Drumul Taberei');
    assert.equal(district.page.coverage.neighborhood,1);
    assert.equal(district.state.ids[0],reports.cityId);
+   assert.equal(district.page.day.timeZone,'Europe/Bucharest');
+   assert.ok(!district.page.ids.includes(reports.nationalId),'the local report wins the shared publisher and category');
    await chooseLanguage(call,'ro');
    const switched=await wait(call,{countryCode:'RO',cityId:fixture.city.id,locale:'ro',basis:'selected-city',after:district.page.attempt});
    assert.equal(switched.page.query.neighborhood,'Drumul Taberei');
@@ -247,9 +265,10 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    observations.push({case:'manual-content-city-pending-automatic-language',pending,reading});
   },{pendingHint:true,path:'/'});
   await session('FR',async call=>{
-   const hint=await pendingHint(),holdMs=6000;
-   await pause(Math.max(0,Math.ceil(holdMs-(performance.now()-hint.startedAt))));
-   const heldMs=Math.round(performance.now()-hint.startedAt),pending=await inspect(call);
+   const hint=await pendingHint(),holdMs=6000,deadline=hint.startedAt+holdMs;
+   // A Node timer may wake just before its requested deadline. Measure the actual hold before releasing the hint.
+   while(performance.now()<deadline)await pause(Math.max(1,Math.ceil(deadline-performance.now())));
+   const heldMs=Math.floor(performance.now()-hint.startedAt),pending=await inspect(call);
    assert.ok(heldMs>=holdMs,'the controlled response crosses the former five-second abort');
    assert.equal(pending.locationSettled,0,'a slow connection hint is still pending after five seconds');
    assert.equal(pending.pendingCardNodes,0);

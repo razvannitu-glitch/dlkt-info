@@ -58,6 +58,9 @@ export function balanceNewsEdition(items, ordering) {
     }
     return Object.freeze(result);
 }
+export function finiteEditionKeys(identity) {
+    return ['category:' + identity.category, 'topic:' + identity.topic, 'publisher:' + identity.publisher, 'story:' + identity.story, ...(identity.citationKeys ?? [])];
+}
 const finiteIdentity = (value) => {
     if (value === null)
         return null;
@@ -67,7 +70,7 @@ const finiteIdentity = (value) => {
 };
 /**
  * One finite NF selection from the entire checked corpus, strongest supported evidence first.
- * Category, original topic, primary publisher and story never reset within this reading.
+ * The displayed category, story and every cited publisher and topic are reserved for the reading.
  * Existing displayed originals reserve their identities across refreshes. Conflicts are omitted;
  * this is a priority-first selection, not a claim that every category can be covered.
  */
@@ -76,15 +79,15 @@ export function selectFiniteNewsEdition(items, ordering, previous = []) {
         throw Error('NEWS_EDITION_ORDER_INPUT_INVALID');
     if (!ordering || typeof ordering.identity !== 'function' || typeof ordering.comparePriority !== 'function' || typeof ordering.compareStable !== 'function')
         throw Error('NEWS_EDITION_ORDER_CONTEXT_INVALID');
-    const used = { category: new Set(), topic: new Set(), publisher: new Set(), story: new Set() };
-    const fields = ['category', 'topic', 'publisher', 'story'];
-    const reserve = (identity) => { for (const field of fields)
-        used[field].add(identity[field]); };
+    const used = new Set();
+    const reserve = (keys) => { for (const key of keys)
+        used.add(key); };
     for (const item of previous) {
         const identity = finiteIdentity(ordering.identity(item));
-        if (identity === null || fields.some(field => used[field].has(identity[field])))
+        const keys = identity && finiteEditionKeys(identity);
+        if (!keys || keys.some(key => used.has(key)))
             throw Error('NEWS_EDITION_ORDER_PREFIX_INVALID');
-        reserve(identity);
+        reserve(keys);
     }
     const compare = (callback, a, b) => {
         const result = callback(a, b);
@@ -97,9 +100,10 @@ export function selectFiniteNewsEdition(items, ordering, previous = []) {
         || (a.identity.story < b.identity.story ? -1 : a.identity.story > b.identity.story ? 1 : 0));
     const selected = [];
     for (const candidate of candidates) {
-        if (fields.some(field => used[field].has(candidate.identity[field])))
+        const keys = finiteEditionKeys(candidate.identity);
+        if (keys.some(key => used.has(key)))
             continue;
-        reserve(candidate.identity);
+        reserve(keys);
         selected.push(candidate.item);
     }
     return Object.freeze(selected);

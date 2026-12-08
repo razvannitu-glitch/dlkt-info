@@ -55,6 +55,7 @@ export function presentReviewedEventBrief(card:HTMLElement,brief:NonNullable<Ret
   }
   if(references.childElementCount){references.dataset.eventBriefReferences='true';evidence.append(references);}
  }
+ card.dataset.readingTitle='reviewed';card.dataset.readingSummary='reviewed';card.dataset.readingFields='reviewed';
  card.dataset.eventBriefRevision=brief.revision;
 }
 

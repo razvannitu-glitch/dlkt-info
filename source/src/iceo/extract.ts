@@ -183,12 +183,14 @@ function apodNavigationOnly(sourceUrl:string,title:string,summary:string):boolea
 
 /** Press Corner sometimes identifies its own RSS endpoint with an internal renderer address.
  * This marker is checked as publisher metadata only. It is never used as a destination. */
-function commissionRenderer(channel:Record<string,unknown>):boolean {
-  if(channel.language!=='EN'||channel.copyright!=='Copyright European Commission DG COMM'||typeof channel.link!=='string')return false;
+function commissionRenderer(channel:Record<string,unknown>,source:SourceDefinition):boolean {
+  const query=new URL(source.endpoint).searchParams;
+  const language=query.get('language')?.toUpperCase(), size=query.get('pagesize')??'10';
+  if(!language||channel.language!==language||channel.copyright!=='Copyright European Commission DG COMM'||typeof channel.link!=='string')return false;
   try {
     const link=new URL(channel.link);
     return /^10(?:\.[0-9]{1,3}){3}$/u.test(link.hostname)
-      &&channel.link==='https://'+link.hostname+':1051/commission/presscorner/api/rss?language=EN&pagesize=10&pagenumber=0';
+      &&channel.link==='https://'+link.hostname+':1051/commission/presscorner/api/rss?language='+language+'&pagesize='+size+'&pagenumber=0';
   }catch{return false;}
 }
 function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction {
@@ -203,7 +205,10 @@ function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction
   const root=object(parsed),channel=config.format==='rss'?object(object(root.rss).channel):object(root.feed);
   if(config.format==='atom'&&channel['@_xmlns']!=='http://www.w3.org/2005/Atom')throw new Error('SOURCE_IDENTITY_MISMATCH');
   if(feedText(channel.title,300)!==config.title)throw new Error('SOURCE_IDENTITY_MISMATCH');
-  const internalSelfLink=source.id==='ec-press'&&commissionRenderer(channel);
+  const pairedEdition=source.id==='ec-press'&&new URL(source.endpoint).searchParams.has('pagesize');
+  if(pairedEdition && (channel.language!==new URL(source.endpoint).searchParams.get('language')?.toUpperCase() ||
+      channel.copyright!=='Copyright European Commission DG COMM'))throw Error('SOURCE_IDENTITY_MISMATCH');
+  const internalSelfLink=source.id==='ec-press'&&commissionRenderer(channel,source);
   if(!internalSelfLink)feedLink(config.format==='rss'?channel.link:atomLink(channel.link),source,true);
   const values=config.format==='rss'?channel.item:channel.entry;
   const items:unknown[]=values===undefined?[]:Array.isArray(values)?values:[values];
@@ -236,7 +241,7 @@ function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction
       titleValue=anchor['#text'];linkValue=anchor['@_href'];
     }
     const sourceUrl=feedLink(linkValue,source);
-    if(internalSelfLink&&row.guid!==sourceUrl)throw new Error('SOURCE_IDENTITY_MISMATCH');
+    if((internalSelfLink||pairedEdition)&&row.guid!==sourceUrl)throw new Error('SOURCE_IDENTITY_MISMATCH');
     let summary:string|undefined;
     // Long or missing descriptions retain their listing; they are never cut mid-qualification.
     if(row[config.summary]!==undefined){try{

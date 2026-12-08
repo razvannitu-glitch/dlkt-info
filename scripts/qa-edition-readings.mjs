@@ -11,7 +11,7 @@ import {NEWS_MAX_RESPONSE_BYTES, validNewsCityId, validNewsPage} from '../source
 import {readOfficialRelease, verifyNewsroomRevisions, verifyProducerManifest} from './qa-live-reader.mjs';
 import {availableReadingField, expectedReadings, newsroomQueue} from './qa-reading-language.mjs';
 
-const available = new Set(['source', 'reviewed']);
+const available = new Set(['source', 'reviewed', 'publisher']);
 // Keep a small, ordered private sample for every observed pair of field outcomes.
 const samplesPerReason = 3;
 
@@ -50,16 +50,18 @@ export async function walkReadingEdition(readPage, visitPage) {
     expiresAt:header.expiresAt, pages, events:events.size, originals:articleCount};
 }
 
-export async function auditEdition(locale, city, catalog, readPage, clock = Date.now) {
-  const counts = {titles:0, summaries:0, both:0, reviewed:0, native:0};
+export async function auditEdition(locale, city, catalog, readPage, clock = Date.now, daily = false) {
+  const counts = {titles:0, summaries:0, both:0, reviewed:0, publisher:0, native:0};
   const reasons = {}, missing = [];
+  let geography, day;
   const sourceSummaries = {present:0, absent:0, additionalOriginalsNotInspected:0};
   const edition = await walkReadingEdition(readPage, async page => {
     const receivedAt = clock();
     assert.ok(validNewsPage(page, receivedAt, city), 'PUBLIC_EDITION_INVALID_OR_EXPIRED');
     assert.ok(page.language === locale && page.cityId === city.id && page.countryCode === city.countryCode && page.cityConfirmed === true
-      && page.neighborhood === undefined && page.filter === 'all' && page.sourceScope === 'all' && page.period === 'recent'
-      && (page.selection ?? 'browse') === 'browse' && page.geographicPackages !== undefined, 'PUBLIC_EDITION_CONTEXT');
+      && page.neighborhood === undefined && page.filter === 'all' && page.sourceScope === 'all' && page.period === (daily?'today':'recent')
+      && (page.selection ?? 'browse') === (daily?'nf':'browse') && page.geographicPackages !== undefined, 'PUBLIC_EDITION_CONTEXT');
+    geography=page.coverage; day=page.day;
     const expected = await expectedReadings(page, catalog, receivedAt);
     const rows = expected.map((reading,index) => {
       const item = page.items[index];
@@ -76,7 +78,9 @@ export async function auditEdition(locale, city, catalog, readPage, clock = Date
       if (available.has(summary)) counts.summaries++;
       if (available.has(title) && available.has(summary)) {
         counts.both++;
-        if (reading.brief) counts.reviewed++; else counts.native++;
+        if (title==='reviewed') counts.reviewed++;
+        else if (title==='publisher') counts.publisher++;
+        else counts.native++;
       }
       return {key:item.key, title, summary};
     });
@@ -88,26 +92,30 @@ export async function auditEdition(locale, city, catalog, readPage, clock = Date
     }
   });
   assert.equal(counts.both + Object.values(reasons).reduce((sum, n) => sum + n, 0), edition.events);
-  return {edition, counts, sourceSummaries, reasons, missing};
+  return {edition, selection:daily?'nf':'browse', day, geography, counts, sourceSummaries, reasons, missing};
 }
 
 async function main() {
   const [locale, cityId, ...extra] = process.argv.slice(2);
-  assert.ok(!extra.length && LOCALES.some(item => item.code === locale) && validNewsCityId(cityId),
-    'Usage: node scripts/qa-edition-readings.mjs <reading-language> <GeoNames-city-id>');
+  const daily=extra.length===1&&extra[0]==='--daily';
+  assert.ok((daily||!extra.length) && LOCALES.some(item => item.code === locale) && validNewsCityId(cityId),
+    'Usage: node scripts/qa-edition-readings.mjs <reading-language> <GeoNames-city-id> [--daily]');
   const receipt = await readOfficialRelease(process.env.DLKT_QA_DEPLOYED_SHA);
   const manifest = readFileSync(new URL('../source/RELEASE-' + receipt.version + '.json', import.meta.url));
   verifyProducerManifest(receipt, manifest);
   const [city, catalog] = await Promise.all([publicCity(cityId),
     fetchNewsroomReadings(locale, AbortSignal.timeout(15_000), publicGet)]);
   verifyNewsroomRevisions(catalog);
+  const supportsReadingFields=readFileSync(new URL('../source/public/iceo.html',import.meta.url),'utf8').includes('<option value="today" selected>');
   const readPage = cursor => {
     const query = new URLSearchParams({lang:locale, category:'all', country:city.countryCode, city:cityId, cityConfirmed:'1',
-      geographicHome:'3', sourceScope:'all', period:'recent'});
+      geographicHome:'3', sourceScope:'all', period:daily?'today':'recent'});
+    if(daily)query.set('selection','nf');
+    if(supportsReadingFields)query.set('readingFields','1');
     if (cursor !== null) query.set('cursor', cursor);
     return publicJson('/api/news-page?' + query, NEWS_MAX_RESPONSE_BYTES);
   };
-  const {missing, ...metrics} = await auditEdition(locale, city, catalog, readPage);
+  const {missing, ...metrics} = await auditEdition(locale, city, catalog, readPage, Date.now, daily);
   verifyProducerManifest(await readOfficialRelease(receipt.gitCommitSha), manifest);
   const result = {scope:'Public API and captured newsroom catalog, all pages, no provider or DOM measurement',
     gitCommitSha:receipt.gitCommitSha, manifestSha256:receipt.manifestSha256, cityId, country:city.countryCode, locale,

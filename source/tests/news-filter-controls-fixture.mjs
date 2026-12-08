@@ -5,7 +5,7 @@ import {bindNewsFilters} from '../.build/src/iceo/news-filters.js';
 
 /** Run the shipped browser binding with its actual filter controller.
  * Native geometry, focus containment and top-layer behavior belong to browser QA. */
-export function newsFilterControls(initial={category:'all',period:'recent',sourceScope:'all'}){
+export function newsFilterControls(initial={category:'all',period:'today',sourceScope:'all'}){
  const source=readFileSync('.build/src/iceo/browser.js','utf8');
  const start=source.indexOf('bindNewsFilters({'),end=source.indexOf('// Automatic location and saved choices',start);
  assert.ok(start>=0&&end>start,'the compiled reader binds its filter controller');
@@ -29,7 +29,7 @@ export function newsFilterControls(initial={category:'all',period:'recent',sourc
   ['#home-news-reset',elements.reset],['#home-news-options-close',elements.close],['#home-city',elements.city],['#home-news-advanced',elements.advanced],
   ['#reader-language',language],
  ]);
- const commits=[],context={bindNewsFilters,newsFilter:initial.category,newsPeriod:initial.period,newsSourceScope:initial.sourceScope,
+ const commits=[],context={completeNewsEdition:initial.complete===true,bindNewsFilters,newsFilter:initial.category,newsPeriod:initial.period,newsSourceScope:initial.sourceScope,
   required(selector){assert.ok(nodes.has(selector),'the binding only reaches known controls: '+selector);return nodes.get(selector);},
   renderDiscovery(){commits.push(selection());},
  };

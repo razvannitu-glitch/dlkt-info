@@ -2,10 +2,10 @@ import {createHash} from 'node:crypto';
 import {NEWS_SERVER_PAGE_SIZE, validNewsCityId, newsOriginalLanguage, eventReadingOriginal} from '../source/public/news-page-contracts.js';
 import {prepareReviewedEventBriefs, reviewedEventBrief, reviewedEvidenceDigest} from '../source/public/reviewed-event-briefs.js';
 import {LOCALES} from '../source/public/i18n-locale.js';
-import {confirmsFieldLanguage} from './qa-field-language.mjs';
+import {confirmsFieldLanguage,confirmsPublisherFieldLanguage} from './qa-field-language.mjs';
 
 const normalize = value => typeof value === 'string' ? value.trim().replace(/\s+/gu, ' ') : '';
-const successful = new Set(['source', 'reviewed']);
+const successful = new Set(['source', 'reviewed', 'publisher']);
 const signature = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 export function readingLocales(args) {
@@ -38,15 +38,22 @@ export function readVisibleNews() {
       const elements = selector => [...card.querySelectorAll(selector)].filter(visible);
       const read = element => element ? {text: element.innerText, lang: element.lang} : null;
       const headings = elements('h3');
-      const summaries = elements('[data-event-brief-field="summary"],[data-editorial-original-field="summary"]');
+      const summaries = elements('[data-event-brief-field="summary"],[data-editorial-original-field="summary"],[data-publisher-reading-field="summary"]');
       const heading = headings.length === 1 ? headings[0] : null;
-      const wording = heading?.querySelector('[data-editorial-original-field="title"]');
+      const wording = heading?.querySelector('[data-editorial-original-field="title"],[data-publisher-reading-field="title"]');
+      const publisherSource=elements('a[data-publisher-reading-source]')[0];
+      const publisherLicense=elements('a[data-publisher-reading-license]')[0];
       const links = [...card.querySelectorAll('a.source-link[href],a.news-story-source-link[href]')]
-        .filter(link => !link.closest('[data-news-updates],.local-card details.evidence')).map(link => link.href);
+        .filter(link => !link.matches('[data-publisher-reading-source]') && !link.closest('[data-news-updates],.local-card details.evidence')).map(link => link.href);
       return {
         key: card.dataset.newsStreamKey, title: read(heading), titleLang: wording?.lang ?? heading?.lang,
         summary: summaries.length === 1 ? read(summaries[0]) : null,
         reviewed: card.dataset.eventBriefRevision ?? null,
+        publisher:card.dataset.readingFields==='publisher' && {
+          url:publisherSource?.href, credit:publisherSource?.innerText, licenseUrl:publisherLicense?.href,
+          title:heading?.matches('[data-publisher-reading-field="title"]') || Boolean(heading?.querySelector('[data-publisher-reading-field="title"]')),
+          summary:summaries.length===1 && summaries[0].matches('[data-publisher-reading-field="summary"]'),
+        },
         credit: elements('[data-event-brief-credit]')[0]?.innerText ?? '',
         sources: [...new Set(links)].sort(),
       };
@@ -55,15 +62,17 @@ export function readVisibleNews() {
 }
 
 function nativeFieldStatus(text, sourceLanguage, locale, displayedLanguage = locale) {
+  if (displayedLanguage===locale && confirmsFieldLanguage(text,locale))return 'source';
   if (!sourceLanguage) return 'unknown-source-language';
   if (sourceLanguage !== locale) return 'foreign-original';
-  if (displayedLanguage !== locale) return 'unverified-language';
-  return confirmsFieldLanguage(text,locale) ? 'source' : 'source-language-unconfirmed';
+  return displayedLanguage===locale?'source-language-unconfirmed':'unverified-language';
 }
 
 /** Availability in the captured public API and catalog, without a translation-provider request. */
 export function availableReadingField(expected, field, locale) {
   if (expected.brief) return 'reviewed';
+  const publisher=expected.publisherReading;
+  if(publisher?.locale===locale && confirmsPublisherFieldLanguage(publisher[field],locale))return 'publisher';
   const text = normalize(expected[field]);
   if (!text) return 'missing';
   if (field === 'summary' && text === normalize(expected.title)) return 'repeated-title';
@@ -78,6 +87,10 @@ function classify(field, row, expected, locale) {
   const text = normalize(observed.text), original = normalize(expected[field]), brief = expected.brief;
   if (brief && row.reviewed === brief.revision && normalize(row.credit) === normalize(brief.credit)
       && text === normalize(brief[field]) && language === locale) return 'reviewed';
+  const publisher=expected.publisherReading,shown=row.publisher;
+  if (publisher?.locale===locale && shown?.[field] && language===locale && text===normalize(publisher[field])
+      && shown.url===publisher.url && shown.licenseUrl===publisher.licenseUrl && normalize(shown.credit)===normalize(publisher.credit)
+      && confirmsPublisherFieldLanguage(observed.text,locale)) return 'publisher';
   if (original && text === original) return nativeFieldStatus(observed.text, expected.language, locale, language);
   // No provider reply is admitted by this read-only probe. Formatting, a locale attribute or a status
   // badge alone cannot authenticate a machine translation, a placeholder, or a missing excerpt.
@@ -112,6 +125,9 @@ export async function expectedReadings(page, catalog, observedAt) {
       key:item.key, title:original.card.title, summary:text?.summary, language:newsOriginalLanguage(original),
       sources:[...new Set(sources.map(source => source.card.sourceUrl))].sort(),
       brief:reviewedEventBrief(item, page.language, observedAt ?? Date.now()),
+      publisherReading:!item.story && original.kind==='global' && item.publisherReading?.locale===page.language &&
+        item.publisherReading.originalId===original.card.id && item.publisherReading.originalRevision===original.card.contentHash
+          ? item.publisherReading : undefined,
     };
   });
 }
@@ -197,13 +213,13 @@ export async function selectReadingCity(cdp, evaluate, pause, city) {
   throw Error('READING_CITY_PICKER_UNAVAILABLE');
 }
 
-export function readingJourneyPageMatches(page, locale, city) {
+export function readingJourneyPageMatches(page, locale, city, dailyHome=false) {
   return page?.language === locale && page.cityId === city.id && page.countryCode === city.countryCode
     && page.cityConfirmed === true && page.neighborhood === undefined && page.filter === 'all'
-    && page.sourceScope === 'all' && page.period === 'recent' && (page.selection ?? 'browse') === 'browse';
+    && page.sourceScope === 'all' && page.period === (dailyHome?'today':'recent') && (page.selection ?? 'browse') === (dailyHome?'nf':'browse');
 }
 
-export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,city,locales,saveStage}) {
+export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,city,locales,saveStage,dailyHome=false}) {
   const stages = [];
   try {
     for (const [index, locale] of locales.entries()) {
@@ -230,7 +246,7 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
         await traffic.settle();
         const entry = traffic.entries(batch).filter(entry => !entry.canceled && !entry.query.cursor).at(-1);
         const snapshot = await evaluate(cdp, '(' + readVisibleNews.toString() + ')()');
-        if (readingJourneyPageMatches(entry?.readingPage,locale,city)
+        if (readingJourneyPageMatches(entry?.readingPage,locale,city,dailyHome)
             && snapshot.locale === locale && snapshot.busy === 'false'
             && entry.readingPage.items.length && entry.readingPage.items.every((item,i) => item.key === snapshot.cards[i]?.key)
             && entry.readingPage.items.length === snapshot.cards.length) {

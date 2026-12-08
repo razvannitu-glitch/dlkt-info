@@ -1,5 +1,7 @@
 import { pageItemEventTier, validCatalogCity, validNewsNeighborhood } from './news-event-geography.js';
 import { validCard, safeLink } from './card-validation.js';
+import { finiteEditionKeys } from './news-edition-order.js';
+import { PUBLIC_TOPICS } from './topics.js';
 import { validNewsOrderEvidence } from './news-order-evidence.js';
 import { NEWS_CATEGORIES, isNewsCategoryId, newsCategory } from './news-taxonomy.js';
 import { sourceLanguage, newsLanguageMatches, sourceEditionCountryCode, publisherForNewsUrl } from './news-sources.js';
@@ -33,14 +35,50 @@ export function newsSourcePublisher(item) {
     }
     return publisher.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu, ' ');
 }
-/** Raw topic IDs and reviewed primary-publisher identity, independent of reading language. */
-export function newsSelectionIdentity(item, story = item.key) {
+/** A story reserves all cited publications and topics, including originals on its source continuation. */
+export function newsCitationKeys(sources) {
+    const keys = new Set();
+    for (const source of sources) {
+        const publisher = newsSourcePublisher(source), topic = source.kind === 'global' ? source.card.topic : source.card.news?.topic;
+        if (!publisher || !topic)
+            return null;
+        keys.add('publisher:' + publisher);
+        keys.add('topic:' + topic);
+    }
+    return [...keys].sort();
+}
+export function newsSelectionIdentity(item, story = item.story?.key ?? item.key, citationKeys = item.story?.citationKeys ?? (item.story ? newsCitationKeys([item, ...item.story.related]) : []), category = newsPresentationCategory(item)) {
     const topic = item.kind === 'global' ? item.card.topic : item.card.news?.topic;
     const publisher = newsSourcePublisher(item);
-    return publisher && topic?.trim() ? Object.freeze({ category: item.category ?? 'other', topic, publisher, story }) : null;
+    return publisher && topic?.trim() && citationKeys ? Object.freeze({ category: category ?? 'other', topic, publisher, story, citationKeys }) : null;
 }
 export function newsReadingRevision(source) {
     return source.kind === 'global' ? source.card.contentHash : source.card.news?.documentHash;
+}
+export const COMMISSION_READING_LICENSE = 'https://creativecommons.org/licenses/by/4.0/';
+const commissionLocales = new Set(['de', 'es', 'fr', 'it', 'nl', 'pl', 'pt', 'ro']);
+export function commissionReadingLocale(locale) { return commissionLocales.has(locale); }
+const commissionPrefix = 'https://ec.europa.eu/commission/presscorner/detail/';
+export function commissionDocumentId(url, locale) {
+    const prefix = commissionPrefix + locale + '/';
+    if (!url.startsWith(prefix))
+        return null;
+    const documentId = url.slice(prefix.length);
+    return /^[a-z]{2,12}_[0-9]{2}_[0-9]{1,8}$/u.test(documentId) ? documentId : null;
+}
+function validPublisherReading(reading, source) {
+    if (reading === undefined)
+        return true;
+    if (source.kind !== 'global' || !object(reading) || !exact(reading, ['locale', 'title', 'summary', 'url', 'originalId', 'originalRevision', 'credit', 'licenseUrl']))
+        return false;
+    const { card } = source;
+    const id = commissionDocumentId(card.sourceUrl, 'en');
+    return id !== null && card.sourceState === 'verified' && card.sourceIds.length === 1 && card.sourceIds[0] === 'ec-press' && card.publisher === 'European Commission' && card.licenseUrl === COMMISSION_READING_LICENSE &&
+        typeof reading.locale === 'string' && commissionReadingLocale(reading.locale) && typeof reading.url === 'string' && commissionDocumentId(reading.url, reading.locale) === id &&
+        reading.originalId === card.id && reading.originalRevision === card.contentHash && reading.credit === card.publisher && reading.licenseUrl === card.licenseUrl &&
+        typeof reading.title === 'string' && reading.title.trim() === reading.title && reading.title.length > 0 && reading.title.length <= 300 &&
+        typeof reading.summary === 'string' && reading.summary.trim() === reading.summary && reading.summary.length > 0 && reading.summary.length <= 1000 && reading.summary !== reading.title &&
+        !/[\u0000-\u001f\u007f]/u.test(reading.title + reading.summary);
 }
 export function newsPresentationCategory(item, filter = 'all') {
     if (filter !== 'all')
@@ -194,8 +232,17 @@ export function validStoryCategories(named, originals, sourceTotal) {
     const evidenced = new Set(originals.map(source => newsCategory(source.card)).filter(isNewsCategoryId));
     return [...evidenced].every(category => named.includes(category)) && named.length - evidenced.size <= sourceTotal - originals.length;
 }
+function validNativeReading(reading, sources) {
+    return reading === undefined || reading === null || object(reading) && fields(reading, ['locale', 'sourceId', 'revision'], ['field']) && (reading.field === undefined || reading.field === 'title' || reading.field === 'summary')
+        && localeFromPreference(reading.locale) !== null && sources.some(source => source.card.id === reading.sourceId
+        && typeof reading.revision === 'string' && newsReadingRevision(source) === reading.revision && (reading.field === 'title' || Boolean((source.kind === 'global' ? source.card.summary : source.card.news?.summary)?.trim())));
+}
+export function confirmedReadingFields(item, source, locale) {
+    const proof = item?.story?.nativeReading ?? item?.nativeReading;
+    return proof?.locale === locale && proof.sourceId === source.card.id && proof.revision === newsReadingRevision(source) ? proof.field ?? 'both' : null;
+}
 export function validNewsPageItem(value, now, city, packages = false) {
-    if (!object(value) || !fields(value, ['kind', 'key', 'category', 'card'], ['story', 'nf', 'catalogCity']) || value.catalogCity !== undefined && (!packages || !validCatalogCity(value.catalogCity)) || (value.category !== null && !isNewsCategoryId(value.category))
+    if (!object(value) || !fields(value, ['kind', 'key', 'category', 'card'], ['story', 'nf', 'catalogCity', 'nativeReading', 'publisherReading']) || value.catalogCity !== undefined && (!packages || !validCatalogCity(value.catalogCity)) || (value.category !== null && !isNewsCategoryId(value.category))
         || value.nf !== undefined && !validNewsOrderEvidence(value.nf))
         return false;
     const primary = { kind: value.kind, card: value.card };
@@ -203,12 +250,14 @@ export function validNewsPageItem(value, now, city, packages = false) {
         return false;
     const primaryValid = primary.kind === 'global' ? value.key === 'article:' + primary.card.id && value.category === newsCategory(primary.card)
         : value.key === 'local:' + primary.card.id && value.category === newsCategory(primary.card);
-    if (!primaryValid)
+    if (!validPublisherReading(value.publisherReading, primary) || value.publisherReading !== undefined && value.story !== undefined)
+        return false;
+    if (!primaryValid || !validNativeReading(value.nativeReading, [primary]) || value.story !== undefined && value.nativeReading !== undefined)
         return false;
     if (value.story === undefined)
         return value.nf === undefined || orderMatchesOriginal(value.nf, [primary]);
     const story = value.story;
-    if (!object(story) || !fields(story, ['key', 'basis', 'related', 'sourceTotal', 'nextSourcesCursor'], ['categories', 'nativeReading']) || typeof story.key !== 'string' || !STORY_KEY.test(story.key)
+    if (!object(story) || !fields(story, ['key', 'basis', 'related', 'sourceTotal', 'nextSourcesCursor'], ['categories', 'nativeReading', 'citationKeys']) || typeof story.key !== 'string' || !STORY_KEY.test(story.key)
         || typeof story.basis !== 'string' || !['matching-headlines', 'shared-event'].includes(story.basis) || !integer(story.sourceTotal) || story.sourceTotal < 2
         || !Array.isArray(story.related) || story.related.length > NEWS_STORY_PREVIEW_SIZE + Number(packages) || story.related.length >= story.sourceTotal
         || (story.nextSourcesCursor !== null && !cursor(story.nextSourcesCursor))
@@ -220,12 +269,17 @@ export function validNewsPageItem(value, now, city, packages = false) {
             return false;
         originals.push(source);
     }
-    if (story.nativeReading !== undefined && story.nativeReading !== null) {
-        const reading = story.nativeReading;
-        if (!object(reading) || !exact(reading, ['locale', 'sourceId', 'revision']) || localeFromPreference(reading.locale) === null
-            || !originals.some(source => source.card.id === reading.sourceId && newsReadingRevision(source) === reading.revision && newsLanguageMatches(newsOriginalLanguage(source), reading.locale)))
+    if (story.citationKeys !== undefined) {
+        const keys = story.citationKeys, visible = newsCitationKeys(originals);
+        if (!visible || !Array.isArray(keys) || keys.length > visible.length + 2 * (story.sourceTotal - originals.length)
+            || !keys.every((key, index) => typeof key === 'string' && key.length <= 320 && (index === 0 || key > keys[index - 1])
+                && (key.startsWith('topic:') ? PUBLIC_TOPICS.includes(key.slice('topic:'.length)) :
+                    key.startsWith('publisher:') && key.length > 'publisher:'.length && key.slice('publisher:'.length) === key.slice('publisher:'.length).normalize('NFKC').trim().toLowerCase().replace(/\s+/gu, ' ')))
+            || !visible.every(key => keys.includes(key)))
             return false;
     }
+    if (!validNativeReading(story.nativeReading, originals))
+        return false;
     if (story.categories !== undefined && !validStoryCategories(story.categories, originals, story.sourceTotal))
         return false;
     return distinctSources(originals) && (value.nf === undefined || orderMatchesOriginal(value.nf, originals));
@@ -340,11 +394,11 @@ export function validNewsPage(value, now = Date.now(), city) {
     const language = value.language, keys = new Set(), stories = new Set(), ids = new Set(), urls = new Set(), identities = new Set();
     if (value.selection === 'nf' && (value.total > NEWS_CATEGORIES.length + 1 || value.nextCursor !== null || value.items.length !== value.total))
         return false;
-    const selected = { category: new Set(), topic: new Set(), publisher: new Set(), story: new Set() };
+    const selected = new Set();
     const observed = { neighborhood: 0, national: 0, local: 0, international: 0 }, facetsSeen = new Map(), primariesSeen = new Map();
     let declaredSources = 0;
     for (const item of value.items) {
-        if (!validNewsPageItem(item, now, city, value.geographicPackages !== undefined) || item.story?.nativeReading && item.story.nativeReading.locale !== value.language || item.nf === undefined || item.nf.relevance >= 8 && value.cityConfirmed !== true)
+        if (!validNewsPageItem(item, now, city, value.geographicPackages !== undefined) || item.publisherReading && item.publisherReading.locale !== value.language || item.nativeReading && item.nativeReading.locale !== value.language || item.story?.nativeReading && item.story.nativeReading.locale !== value.language || item.nf === undefined || item.nf.relevance >= 8 && value.cityConfirmed !== true)
             return false;
         const named = namedStoryCategories(item), members = named.length ? named : ['other'];
         if (value.filter !== 'all' && !members.includes(value.filter))
@@ -361,14 +415,16 @@ export function validNewsPage(value, now = Date.now(), city) {
         if (item.story)
             stories.add(item.story.key);
         if (value.selection === 'nf') {
+            if (item.story?.nextSourcesCursor && !item.story.citationKeys)
+                return false;
             const identity = newsSelectionIdentity(item, item.story?.key ?? item.key);
             if (identity === null)
                 return false;
-            for (const field of ['category', 'topic', 'publisher', 'story']) {
-                if (selected[field].has(identity[field]))
-                    return false;
-                selected[field].add(identity[field]);
-            }
+            const keys = finiteEditionKeys(identity);
+            if (keys.some(key => selected.has(key)))
+                return false;
+            for (const key of keys)
+                selected.add(key);
         }
         declaredSources += item.story?.sourceTotal ?? 1;
         const primary = item.kind === 'global' ? { kind: 'global', card: item.card } : { kind: 'local', card: item.card };

@@ -9,7 +9,7 @@ import {readingCard} from './reader.js';
 import {editorialCategory} from './editorial-categories.js';
 import type {Locale} from '../i18n/locale.js';
 import {compareNewsOrderPriority,compareNewsOrderStable} from './news-order-evidence.js';
-import {selectFiniteNewsEdition} from './news-edition-order.js';
+import {selectFiniteNewsEdition,finiteEditionKeys} from './news-edition-order.js';
 import {storyThreadKey,romanianIncidentRecord,romanianLocalIncidentRecord,romanianIncidentThreadKey,printedLocalIncidentPlace} from './story-grouping.js';
 
 export interface NewsContinuationContext {readonly language:string;readonly cityId:string|null;readonly cityConfirmed?:boolean;readonly neighborhood?:string;readonly geographicHome?:boolean;readonly countryCode?:string|null;readonly filter:NewsStreamFilter;readonly city?:City;readonly period?:NewsPeriod;readonly sourceScope?:NewsSourceScope;readonly selection?:'nf'|'browse'}
@@ -307,8 +307,23 @@ function emitFiniteReading(
   const left=a.story?.key??a.key,right=b.story?.key??b.key;
   return compareNewsOrderStable(a.nf,b.nf)||(left<right?-1:left>right?1:0);
  };
- const selected=selectFiniteNewsEdition(queued.map(entry=>entry.item),{
-  identity:item=>newsSelectionIdentity(item,item.story?.key??item.key),comparePriority:compare,compareStable:stable,
+ // A retained card can gain additional cited originals after it was first displayed.
+ // Reserve those identities as well, even after the current edition loses the group.
+ const updatedKeys=new Set<string>();
+ for(const item of previous){
+  const current=draft.currentSources.get(item.key),updates=draft.updates.get(item.key)??NO_READING_UPDATES;
+  for(const entry of current?[...updates,current]:updates){
+   if(entry.item===item)continue;
+   const identity=newsSelectionIdentity(entry.item);
+   if(identity)for(const key of finiteEditionKeys(identity))updatedKeys.add(key);
+  }
+ }
+ const eligible=queued.map(entry=>entry.item).filter(item=>{
+  const identity=newsSelectionIdentity(item);
+  return identity!==null&&!finiteEditionKeys(identity).some(key=>updatedKeys.has(key));
+ });
+ const selected=selectFiniteNewsEdition(eligible,{
+  identity:item=>newsSelectionIdentity(item),comparePriority:compare,compareStable:stable,
  },previous);
  // The finite selection reserves identities globally; present its accepted entries in Home's geographic order.
  const accepted=new Set(selected);
@@ -467,6 +482,7 @@ export class NewsContinuation {
      const cursor=this.activePage?.nextCursor??null;
      if(cursor!==null&&this.usedCursors.has(cursor))throw Error('NEWS_PAGE_INVALID');
      const query=new URLSearchParams({lang:context.language,category:context.filter,period:context.period??'recent',sourceScope:context.sourceScope??'edition'});
+     query.set('readingFields','1');
      if(context.selection==='nf')query.set('selection','nf');
      if(context.neighborhood!==undefined)query.set('neighborhood',context.neighborhood);
      if(context.cityConfirmed===true)query.set('cityConfirmed','1');

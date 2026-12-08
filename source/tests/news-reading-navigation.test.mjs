@@ -16,7 +16,7 @@ function harness(){
  const title={tabIndex:0,focus(){focus++;},getBoundingClientRect(){return {top:100,bottom:140};},scrollIntoView(){}};
  const old={dataset:{newsStreamKey:'old'}},added={dataset:{newsStreamKey:'new'},querySelector(){return title;}};
  const root={querySelectorAll(){return state.items.length>1?[old,added]:[old];}};
- const context={contextualNeighborhood:undefined,language:'en',newsFilter:'all',newsPeriod:'today',newsSourceScope:'all',contextualCity:{id:'city'},contextualLocation:'estimated',contextualCountry:null,newsInteractionRevision:1,newsInteractionKey:'',restartNewsEdition:false,
+ const context={completeNewsEdition:false,contextualNeighborhood:undefined,language:'en',newsFilter:'all',newsPeriod:'today',newsSourceScope:'all',contextualCity:{id:'city'},contextualLocation:'estimated',contextualCountry:null,newsInteractionRevision:1,newsInteractionKey:'',restartNewsEdition:false,
   document:{visibilityState:'visible',body:{dataset:{entryView:'start'}}},innerHeight:800,
   announcement:{textContent:''},required(){return root;},getLocale(){return context.language;},tr:(key,params)=>t(context.language,key,params),
   renderDiscovery(){renders++;},
@@ -73,6 +73,7 @@ test('returning to the same News context still invalidates a request begun befor
   ['Explore',h=>{h.context.document.body.dataset.worldExplore='active';},h=>{delete h.context.document.body.dataset.worldExplore;}],
   ['period',h=>{h.context.newsPeriod='recent';},h=>{h.context.newsPeriod='today';}],
   ['source scope',h=>{h.context.newsSourceScope='edition';},h=>{h.context.newsSourceScope='all';}],
+  ['complete edition',h=>{h.context.completeNewsEdition=true;},h=>{h.context.completeNewsEdition=false;}],
   ['category and NF selection',h=>{h.context.newsFilter='15000000';},h=>{h.context.newsFilter='all';}],
   ['country-only',h=>{h.context.contextualCountry='DE';},h=>{h.context.contextualCountry='RO';}],
   ['city preference',h=>{h.context.contextualLocation='selected';},h=>{h.context.contextualLocation='estimated';}],

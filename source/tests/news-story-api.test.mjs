@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {handleNewsPage} from '../.build/api/news-page.js';
-import {NewsPageService,NewsPageError} from '../.build/src/iceo/news-page.js';
+import {NewsPageService,NewsPageError,parseNewsPageRequest} from '../.build/src/iceo/news-page.js';
+import {confirmedReadingFields,eventReadingOriginal} from '../.build/src/iceo/news-page-contracts.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {NOW,iso,hash,article,epoch,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
 
@@ -105,6 +106,10 @@ test('strict query errors, unavailable or invalid pages, expired cursors and uns
 
 test('a matching publisher edition beyond the preview is visible without losing the ranked original or its signed continuation',async()=>{
  const cards=Array.from({length:7},(_,i)=>event(500+i,{language:i===6?'fr':'en',published:NOW-10000-i*60000}));
+ const withoutFrench=await reader(cards).read({...query,language:'fr',sourceScope:'all'});
+ assert.equal(withoutFrench.items[0].story.nativeReading,null,'the French publisher URL alone does not authenticate the English fixture headline');
+ const published={...cards[6],title:'Les négociateurs de la COP31 examinent le nouveau projet d’accord sur le climat.'};
+ cards[6]={...published,contentHash:hash(cardContent(published))};
  const reports=reader(cards);
  const english=await reports.read({...query,sourceScope:'all'});
  const french=await reports.read({...query,language:'fr',sourceScope:'all'});
@@ -115,6 +120,10 @@ test('a matching publisher edition beyond the preview is visible without losing 
  assert.deepEqual(shown.nf,baseline.nf);
  assert.equal(baseline.story.related.some(source=>source.card.id===sourceId),false);
  assert.equal(shown.story.related.some(source=>source.card.id===sourceId),true);
+ const reading=eventReadingOriginal(shown,'fr',null);
+ assert.equal(reading.card.id,sourceId);assert.equal(reading.card.title,cards[6].title);
+ assert.equal(confirmedReadingFields(shown,reading,'fr'),'title','the exact French headline is available without claiming a missing excerpt');
+ assert.equal(confirmedReadingFields(shown,reading,'en'),null);
  assert.equal(shown.story.related.length,baseline.story.related.length);
  const proof=[shown.card,...shown.story.related.map(source=>source.card)];
  assert.ok(proof.some(card=>card.id===shown.nf.sourceId));
@@ -123,4 +132,30 @@ test('a matching publisher edition beyond the preview is visible without losing 
  const ids=[...proof.map(card=>card.id),...tail.sources.map(source=>source.card.id)];
  assert.deepEqual(ids.slice().sort(),cards.map(card=>card.id).sort());
  assert.equal(tail.nextCursor,null);
+});
+
+
+test('edition field opt-in is strict and transports the same signed page with representation-specific conditional responses',async()=>{
+ const cards=Array.from({length:7},(_,i)=>event(700+i,{language:i===6?'fr':'en',published:NOW-10000-i*60000}));
+ const french={...cards[6],title:'Les négociateurs de la COP31 examinent le nouveau projet d’accord sur le climat.'};
+ cards[6]={...french,contentHash:hash(cardContent(french))};cards.push(article(708,{language:'fr'}));
+ const source=reader(cards),base='/api/news-page?lang=fr&category=all&sourceScope=all',opt=base+'&readingFields=1';
+ assert.deepEqual(parseNewsPageRequest(base),parseNewsPageRequest(opt),'presentation is not an editorial ranking input');
+ const fetch=async(url,headers={})=>{const result=response();await handleNewsPage(request(url,headers),result,source,()=>NOW);return result;};
+ const [old,current]=await Promise.all([fetch(base),fetch(opt)]);
+ assert.equal(old.statusCode,200);assert.equal(current.statusCode,200);
+ const legacy=JSON.parse(old.body),extended=JSON.parse(current.body),group=extended.items.find(i=>i.story),legacyGroup=legacy.items.find(i=>i.story);
+ assert.deepEqual(legacy.items.map(i=>i.key),extended.items.map(i=>i.key));
+ assert.equal('nativeReading' in legacy.items.find(i=>!i.story),false);
+ assert.equal('nativeReading' in extended.items.find(i=>!i.story),true);
+ assert.equal(legacyGroup.story.nativeReading,null);assert.equal(group.story.nativeReading.field,'title');
+ assert.equal('citationKeys' in legacyGroup.story,false);assert.equal(group.story.nextSourcesCursor,legacyGroup.story.nextSourcesCursor);
+ assert.notEqual(old.headers.ETag,current.headers.ETag);
+ assert.equal((await fetch(opt,{'if-none-match':old.headers.ETag})).statusCode,200);
+ assert.equal((await fetch(base,{'if-none-match':current.headers.ETag})).statusCode,200);
+ assert.equal((await fetch(opt,{'if-none-match':current.headers.ETag})).statusCode,304);
+ for(const bad of [base+'&readingFields=0',base+'&readingFields=',opt+'&readingFields=1','/api/news-page?view=readings&lang=fr&readingFields=1',
+   '/api/news-page?sources='+group.story.nextSourcesCursor+'&readingFields=1']){
+  const result=await fetch(bad);assert.equal(result.statusCode,400);assert.equal(result.headers['Cache-Control'],'no-store');
+ }
 });

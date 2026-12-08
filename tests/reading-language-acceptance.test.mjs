@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {assessReading, assessReadingJourney, readingLocales, readingJourneyOptions, readingEditionEvidence, readingJourneyPageMatches, selectReadingCity} from '../scripts/qa-reading-language.mjs';
+import {assessReading, availableReadingField, assessReadingJourney, readingLocales, readingJourneyOptions, readingEditionEvidence, readingJourneyPageMatches, selectReadingCity} from '../scripts/qa-reading-language.mjs';
 
 const native={key:'a',language:'ro',title:'Consiliul local din București va aproba luni bugetul pentru școlile din oraș',summary:'Primăria București a publicat astăzi programul lucrărilor pentru ședința de luni, la care sunt așteptați reprezentanții tuturor școlilor.',sources:['https://example.org/a']};
 const foreign={key:'b',language:'en',title:'The meeting opens on Monday',summary:null,sources:['https://example.org/b']};
@@ -140,4 +140,28 @@ test('a changing denominator invalidates the sampled edition while changed sourc
   const same = readingEditionEvidence({...page,coverage:{international:982,local:0,national:0}});
   assert.equal(same,stage.editionEvidence);
   assert.equal(compare({editionEvidence:same,identity:'changed event, source or order'}).status,'READING_IDENTITIES_CHANGED');
+});
+
+test('confirmed native wording on a foreign or unknown publisher edition is assessed per visible field',()=>{
+  for (const language of [null,'en']) {
+    const record={...native,language};
+    assert.equal(availableReadingField(record,'title','ro'),'source');
+    assert.equal(assessReading('ro',[record],{locale:'ro',cards:[card(record,'ro')]}).pass,true);
+    assert.equal(assessReading('ro',[record],{locale:'ro',cards:[card(record,'en')]}).pass,false);
+  }
+});
+
+test('a publisher translation requires both marked fields and the exact visible publisher and licence links',()=>{
+  const publisherReading={locale:'ro',title:native.title,summary:native.summary,url:'https://ec.europa.eu/commission/presscorner/detail/ro/ip_26_19',
+    licenseUrl:'https://creativecommons.org/licenses/by/4.0/',credit:'European Commission'};
+  const expected={...foreign,publisherReading};
+  const publisher={url:publisherReading.url,licenseUrl:publisherReading.licenseUrl,credit:publisherReading.credit,title:true,summary:true};
+  const row=card({...foreign,...publisherReading},'ro',{publisher});
+  const assess=(state)=>assessReading('ro',[expected],{locale:'ro',cards:[state]});
+  assert.equal(availableReadingField(expected,'summary','ro'),'publisher');
+  assert.equal(assess(row).pass,true);
+  for(const change of [{url:foreign.sources[0]},{licenseUrl:''},{credit:'DLKT'},{title:false},{summary:false}])
+    assert.equal(assess({...row,publisher:{...publisher,...change}}).pass,false);
+  for(const change of [{titleLang:'en'},{summary:{text:foreign.title,lang:'ro'}},{sources:[]},{publisher:null}])
+    assert.equal(assess({...row,...change}).pass,false);
 });
