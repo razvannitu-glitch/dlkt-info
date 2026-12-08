@@ -11,7 +11,7 @@ on:
       city:
         description: GeoNames city ID or rotating for the UTC daily sample
         type: string
-        default: '683506'
+        default: 'rotating'
 
 permissions:
   contents: read
