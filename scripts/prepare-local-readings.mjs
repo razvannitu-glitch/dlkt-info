@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {readFileSync,lstatSync,mkdirSync,realpathSync,existsSync,chmodSync} from 'node:fs';
-import {resolve,dirname,join,isAbsolute,relative} from 'node:path';
+import {resolve,dirname,join,isAbsolute,relative,sep} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
@@ -25,6 +25,7 @@ const pair=(value,locale)=>plain(value.title,300)&&plain(value.summary,1000)&&
 const bound=(value,min,max)=>Number.isSafeInteger(value)&&value>=min&&value<=max;
 const version='iceo-local-draft-1';
 const maxBatch=128;
+const retentionMs=4*86400000;
 function readJson(path,max){
  const stat=lstatSync(path);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>max)throw Error('LOCAL_READING_FILE_INVALID');
  return JSON.parse(readFileSync(path,'utf8'));
@@ -43,19 +44,22 @@ export function localModelConfiguration(){
 /** Only an already reviewed DLKT-authored pair may be translated. Native publisher
  * text, missing excerpts, incomplete groups and unavailable source evidence are
  * not implicitly licensed or synthesized by this worker. */
-async function work(pages,currentFor,modelId,clock){
+async function work(pages,currentFor,modelId,clock,masterChoice=()=>null,rememberMaster=()=>{}){
  if(!hex(modelId)||typeof currentFor!=='function')throw Error('LOCAL_READING_CONFIGURATION');
  const catalogs=Object.fromEntries(locales.map(locale=>[locale,structuredClone(currentFor(locale))]));
  const plan=await pendingMultilingualReadings(pages,locale=>catalogs[locale]);
  if(!Number.isFinite(clock())||Date.parse(plan.capture.expiresAt)<=clock())throw Error('LOCAL_READING_CAPTURE_EXPIRED');
  const indexes=new Map(locales.map(locale=>[locale,new Map(catalogs[locale].rows.map(row=>[row.key,row]))]));
- const preference=[...new Set([plan.capture.capturedLocale,'en',...locales])];
+ const preference=[...new Set(['en',...locales])];
  const jobs=[],masterRequired=[];
  for(const event of plan.pending){
   const missing=new Set(event.variants.map(row=>row.locale));
   const eligible=event.evidenceSha256!==null;
   let master,sourceLocale;
-  if(eligible)for(const locale of preference){
+  const anchorKey=digest([version,event.key,event.evidenceSha256]);
+  const anchored=eligible?masterChoice(anchorKey,event.key):null;
+  if(anchored!==null&&!locales.includes(anchored))throw Error('LOCAL_READING_MASTER_INVALID');
+  if(eligible)for(const locale of anchored===null?preference:[anchored]){
    if(missing.has(locale))continue;
    const candidate=indexes.get(locale).get(event.key);
    if(candidate?.evidenceSha256===event.evidenceSha256&&event.sourceUrls.includes(candidate.url)&&
@@ -68,6 +72,7 @@ async function work(pages,currentFor,modelId,clock){
     reason:eligible?'reviewed-master-required':'complete-evidence-required'});
    continue;
   }
+  rememberMaster(anchorKey,sourceLocale);
   for(const locale of locales)if(missing.has(locale)){
    const id=digest([version,modelId,event.key,event.evidenceSha256,master.revision,sourceLocale,locale,master.title,master.summary]);
    jobs.push({id,key:event.key,evidenceSha256:event.evidenceSha256,masterRevision:master.revision,sourceLocale,targetLocale:locale,master});
@@ -92,24 +97,43 @@ function verifiedReceipt(job,modelId,value){
  * rolls back only this local batch; completed exact jobs are never run again. */
 export function openLocalReadingCache(directory){
  if(!isAbsolute(directory))throw Error('LOCAL_READING_CACHE_ABSOLUTE');
- const requested=resolve(directory),inside=relative(root,requested);
- if(inside===''||(!inside.startsWith('..')&&!isAbsolute(inside)))throw Error('LOCAL_READING_CACHE_OUTSIDE_REPO');
+ const requested=resolve(directory),repoRoot=realpathSync(root);
+ const insideRepo=path=>{const rel=relative(repoRoot,path);return rel===''||(!isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+sep));};
+ if(insideRepo(requested))throw Error('LOCAL_READING_CACHE_OUTSIDE_REPO');
  mkdirSync(requested,{recursive:true,mode:0o700});
- const stat=lstatSync(requested);
- if(!stat.isDirectory()||stat.isSymbolicLink()||realpathSync(requested)!==requested||(stat.mode&0o077)!==0)throw Error('LOCAL_READING_CACHE_PRIVATE');
- const path=join(requested,'readings.sqlite');
+ const stat=lstatSync(requested),canonical=realpathSync(requested);
+ if(!stat.isDirectory()||stat.isSymbolicLink()||(stat.mode&0o077)!==0||insideRepo(canonical))throw Error('LOCAL_READING_CACHE_PRIVATE');
+ const path=join(canonical,'readings.sqlite');
  if(existsSync(path)&&(!lstatSync(path).isFile()||lstatSync(path).isSymbolicLink()||(lstatSync(path).mode&0o077)!==0))throw Error('LOCAL_READING_CACHE_PRIVATE');
  const db=new DatabaseSync(path);
  chmodSync(path,0o600);
- db.exec('PRAGMA busy_timeout=1000; PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS draft (id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL)');
- const get=db.prepare('SELECT body FROM draft WHERE id=?');
- const put=db.prepare('INSERT INTO draft (id, body) VALUES (?, ?)');
+ db.exec('PRAGMA busy_timeout=1000; PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; '+
+  'CREATE TABLE IF NOT EXISTS draft_v1 (id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL); '+
+  'CREATE TABLE IF NOT EXISTS master_v1 (id TEXT PRIMARY KEY NOT NULL, locale TEXT NOT NULL, created INTEGER NOT NULL); '+
+  'CREATE TABLE IF NOT EXISTS attempt_v1 (id TEXT PRIMARY KEY NOT NULL, count INTEGER NOT NULL, retry INTEGER NOT NULL, created INTEGER NOT NULL)');
+ const get=db.prepare('SELECT body FROM draft_v1 WHERE id=?');
+ const put=db.prepare('INSERT INTO draft_v1 (id, body, created) VALUES (?, ?, ?)');
+ const getMaster=db.prepare('SELECT locale FROM master_v1 WHERE id=?');
+ const putMaster=db.prepare('INSERT OR IGNORE INTO master_v1 (id, locale, created) VALUES (?, ?, ?)');
+ const getAttempt=db.prepare('SELECT count, retry FROM attempt_v1 WHERE id=?');
+ const putAttempt=db.prepare('INSERT OR REPLACE INTO attempt_v1 (id, count, retry, created) VALUES (?, ?, ?, ?)');
+ const removeAttempt=db.prepare('DELETE FROM attempt_v1 WHERE id=?');
+ const prune=['draft_v1','master_v1','attempt_v1'].map(table=>db.prepare('DELETE FROM '+table+' WHERE created < ?'));
+ const key=id=>{if(!hex(id))throw Error('LOCAL_READING_CACHE_KEY');return id;};
  return {
-  run(fn){
+  async run(fn,now){
+   if(!Number.isSafeInteger(now))throw Error('LOCAL_READING_CLOCK');
    db.exec('BEGIN IMMEDIATE');
    try{
-    const result=fn({get(id){if(!hex(id))throw Error('LOCAL_READING_CACHE_KEY');const row=get.get(id);return row?JSON.parse(row.body):null;},
-      put(id,value){if(!hex(id)||value.id!==id)throw Error('LOCAL_READING_CACHE_KEY');put.run(id,JSON.stringify(value));}});
+    for(const statement of prune)statement.run(now-retentionMs);
+    const result=await fn({
+      get(id){const row=get.get(key(id));return row?JSON.parse(row.body):null;},
+      put(id,value){if(value.id!==id)throw Error('LOCAL_READING_CACHE_KEY');put.run(key(id),JSON.stringify(value),now);removeAttempt.run(id);},
+      getMaster(id){return getMaster.get(key(id))?.locale??null;},
+      putMaster(id,locale){if(!locales.includes(locale))throw Error('LOCAL_READING_MASTER_INVALID');putMaster.run(key(id),locale,now);if(getMaster.get(id)?.locale!==locale)throw Error('LOCAL_READING_MASTER_CONFLICT');},
+      attempt(id){return getAttempt.get(key(id))??{count:0,retry:0};},
+      fail(id){const count=Math.min((getAttempt.get(key(id))?.count??0)+1,16);putAttempt.run(id,count,now+Math.min(3600000,60000*2**(count-1)),now);}
+    });
     db.exec('COMMIT');return result;
    }catch(error){db.exec('ROLLBACK');throw error;}
   },
@@ -123,8 +147,9 @@ export async function prepareLocalReadingBatch(pages,currentFor,{adapter,cache,m
  if(!adapter||!hex(adapter.id)||typeof adapter.translateBatch!=='function'||typeof cache?.run!=='function'||
    !bound(maxPairs,1,maxBatch)||!bound(reviewOffset,0,1_000_000))throw Error('LOCAL_READING_CONFIGURATION');
  localModelConfiguration();
- const {plan,jobs,masterRequired}=await work(pages,currentFor,adapter.id,clock);
- return cache.run(store=>{
+ return cache.run(async store=>{
+  const {plan,jobs,masterRequired}=await work(pages,currentFor,adapter.id,clock,
+   key=>store.getMaster(key),(key,locale)=>store.putMaster(key,locale));
   const prepared=new Map(),unprepared=[];
   for(const job of jobs){
    const value=store.get(job.id);
@@ -133,7 +158,9 @@ export async function prepareLocalReadingBatch(pages,currentFor,{adapter,cache,m
    if(!checked)throw Error('LOCAL_READING_CACHE_INTEGRITY');
    prepared.set(job.id,checked);
   }
-  const reused=prepared.size,selected=unprepared.slice(0,maxPairs),failures=[];
+  const reused=prepared.size;
+  const selected=unprepared.filter(job=>store.attempt(job.id).retry<=clock())
+   .sort((left,right)=>store.attempt(left.id).count-store.attempt(right.id).count).slice(0,maxPairs),failures=[];
   if(selected.length){
    // The local model receives only already authored wording and target codes:
    // no original publisher prose, URL, credential, page or cursor.
@@ -144,7 +171,7 @@ export async function prepareLocalReadingBatch(pages,currentFor,{adapter,cache,m
    const byId=new Map(output.map(row=>[row.id,row]));
    for(const job of selected){
     const checked=receipt(job,adapter.id,byId.get(job.id));
-    if(!checked){failures.push({id:job.id,targetLocale:job.targetLocale,reason:'output-unconfirmed'});continue;}
+    if(!checked){store.fail(job.id);failures.push({id:job.id,targetLocale:job.targetLocale,reason:'output-unconfirmed'});continue;}
     store.put(job.id,checked);prepared.set(job.id,checked);
    }
   }
@@ -153,14 +180,20 @@ export async function prepareLocalReadingBatch(pages,currentFor,{adapter,cache,m
    masterRequired,eligiblePairs:jobs.length,reused,generated:prepared.size-reused,awaitingReview:prepared.size,
    remaining:jobs.length-prepared.size,failures,captureStillCurrent:Date.parse(plan.capture.expiresAt)>clock(),
    reviewPage:{offset:reviewOffset,nextOffset:reviewOffset+page.length<drafts.length?reviewOffset+page.length:null,drafts:page}};
- });
+ },clock());
 }
 
 /** Bind only externally reviewed exact output to the existing editorial catalog.
  * This is not a semantic review, a publication action or a supplier approval. */
 export async function assembleApprovedLocalCatalogs(pages,currentFor,{modelId,drafts,approvals,clock=Date.now}){
  if(!hex(modelId)||!Array.isArray(drafts)||!Array.isArray(approvals)||!bound(drafts.length,1,2048)||!bound(approvals.length,1,2048))throw Error('LOCAL_READING_REVIEW_INVALID');
- const {jobs,catalogs,plan}=await work(pages,currentFor,modelId,clock);
+ const masters=new Map();
+ for(const draft of drafts){
+  if(typeof draft?.key!=='string'||!locales.includes(draft.sourceLocale)||
+    masters.has(draft.key)&&masters.get(draft.key)!==draft.sourceLocale)throw Error('LOCAL_READING_REVIEW_INVALID');
+  masters.set(draft.key,draft.sourceLocale);
+ }
+ const {jobs,catalogs,plan}=await work(pages,currentFor,modelId,clock,(_key,event)=>masters.get(event)??null);
  const byJob=new Map(jobs.map(job=>[job.id,job])),byDraft=new Map(drafts.map(row=>[row?.id,row]));
  if(byDraft.size!==drafts.length)throw Error('LOCAL_READING_REVIEW_DUPLICATE');
  const reviewed=new Set(),stories=new Map();
@@ -188,8 +221,9 @@ export async function assembleApprovedLocalCatalogs(pages,currentFor,{modelId,dr
 export function localMadladAdapter(bundle,python){
  localModelConfiguration();
  if(!isAbsolute(bundle)||!isAbsolute(python)||realpathSync(bundle)!==resolve(bundle)||!lstatSync(bundle).isDirectory())throw Error('LOCAL_READING_MODEL_PATH');
- const manifestPath=join(bundle,'manifest.json'),manifestBytes=readFileSync(manifestPath);
- if(manifestBytes.length>262144)throw Error('LOCAL_READING_MODEL_MANIFEST');
+ const manifestPath=join(bundle,'manifest.json'),stat=lstatSync(manifestPath);
+ if(!stat.isFile()||stat.isSymbolicLink()||stat.size>262144)throw Error('LOCAL_READING_MODEL_MANIFEST');
+ const manifestBytes=readFileSync(manifestPath);
  const manifestHash=hash(manifestBytes);
  const id=digest([version,manifestHash,hash(readFileSync(configPath)),hash(readFileSync(workerPath))]);
  return {id,translateBatch(jobs){

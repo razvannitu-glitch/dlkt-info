@@ -94,3 +94,25 @@ test('malformed model protocol rolls back the private batch without partially ca
  const result=await prepareLocalReadingBatch([value.page],value.currentFor,{adapter:normal,cache:storage.cache,maxPairs:2,clock});
  assert.equal(result.reused,0);assert.equal(result.generated,2);
 });
+
+test('a failed locale is deferred without blocking unattempted languages, and a newly approved earlier locale never changes the canonical master',async t=>{
+ const value=await setup(),storage=temporaryCache(t),calls=[];
+ const adapter={id:modelId,translateBatch(jobs){calls.push(jobs);return jobs.map(job=>({id:job.id,status:'failed'}));}};
+ const run=()=>prepareLocalReadingBatch([value.page],value.currentFor,{adapter,cache:storage.cache,maxPairs:1,clock});
+ const first=await run();assert.equal(first.failures[0].targetLocale,'ro');
+ const second=await run();assert.equal(second.failures[0].targetLocale,'fr');
+ assert.notEqual(calls[0][0].id,calls[1][0].id);
+
+ // Establish a Romanian master when English has not been authored.
+ const other=temporaryCache(t),page={...value.page,language:'ro',items:value.page.items.map(item=>({...item,nativeReading:null}))};
+ const copy={...value.draft,...ro};
+ value.catalogs.en={version:1,locale:'en',rows:[]};value.catalogs.ro=await buildReviewedCatalog([page],[copy]);
+ const localCalls=[],translated={id:modelId,translateBatch(jobs){localCalls.push(jobs);return jobs.map(job=>({id:job.id,...en}));}};
+ const batch=()=>prepareLocalReadingBatch([page],value.currentFor,{adapter:translated,cache:other.cache,maxPairs:1,clock});
+ const before=await batch();const [draft]=before.reviewPage.drafts;assert.equal(draft.sourceLocale,'ro');assert.equal(draft.targetLocale,'en');
+ const approval={id:draft.id,outputSha256:draft.outputSha256,reviewer:'controlled-independent-review-fixture',reviewedAt:new Date(clock()).toISOString(),decision:'approved'};
+ const assembled=await assembleApprovedLocalCatalogs([page],value.currentFor,{modelId,drafts:[draft],approvals:[approval],clock});
+ value.catalogs.en=assembled.en;other.reopen();
+ await batch();
+ assert.equal(localCalls[1][0].targetLocale,'fr');assert.equal(localCalls[1][0].title,ro.title);
+});
