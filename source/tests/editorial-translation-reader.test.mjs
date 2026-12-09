@@ -659,3 +659,33 @@ test('partial verified headline survives a guarded reading, a translated excerpt
  h.reader.dispose();assert.equal(summary.textContent,missing);assert.equal(heading.textContent,title);
  assert.equal(row.dataset.readingFields,'unavailable');assert.equal(row.dataset.readingSummary,'unavailable');
 });
+
+test('verified native title-only readings do not request translation for a missing source excerpt',async t=>{
+ const h=mounted(t,{automatic:true});
+ const title='Ședința consiliului începe luni dimineață.';
+ const {summary:discarded,...base}=article(4522);
+ const cases=[
+  {name:'verified native title only',proof:'original',lang:'ro',display:title,hidden:true},
+  {name:'unconfirmed title',proof:'unavailable',lang:'ro',display:editorialTranslationMessages('ro').unavailable,hidden:false},
+  {name:'existing foreign excerpt',proof:'original',lang:'ro',display:title,summary:'The council approved a new budget.',hidden:false},
+  {name:'stale language receipt',proof:'original',lang:'en',display:title,hidden:false},
+  {name:'changed original wording',proof:'original',lang:'ro',display:'Un titlu diferit.',hidden:false},
+ ];
+ const rows=cases.map((entry,index)=>{
+  const original={kind:'global',card:{...base,...article(4522+index),title,summary:entry.summary}};
+  const row=node(h.document,original),heading=row.querySelector('h3');
+  Object.assign(row.dataset,{readingGuard:'true',readingFields:'unavailable',readingTitle:entry.proof,readingSummary:'unavailable'});
+  heading.dataset.readingField='title';heading.lang=entry.lang;heading.textContent=entry.display;
+  h.reader.register(row,original,'19');return row;
+ });
+ h.reader.afterRender();
+ for(const [index,row] of rows.entries())assert.equal(trigger(row).hidden,cases[index].hidden,cases[index].name);
+ const native=rows[0];trigger(native).fire('click');h.intersect(native);await flush();
+ assert.equal(h.calls.length,0);assert.equal(h.document.body.querySelector('dialog'),null);
+ assert.equal(native.querySelector('h3').textContent,title);
+ assert.equal(native.dataset.readingFields,'unavailable');
+ assert.equal(native.dataset.readingSummary,'unavailable');
+ h.reader.setLocale('it');assert.equal(trigger(native).hidden,false);
+ h.reader.setLocale('ro');assert.equal(trigger(native).hidden,true);
+ h.intersect(native);await flush();assert.equal(h.calls.length,0);
+});

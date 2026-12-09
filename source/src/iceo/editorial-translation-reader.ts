@@ -462,7 +462,8 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
     licenseUrl:source.kind==='global'&&source.card.licenseUrl?safeLink(source.card.licenseUrl):null,language:newsOriginalLanguage(source)??''});
    const reference=JSON.stringify([source.kind,context.query.id,context.query.revision,context.query.cityId,epoch]);
    const guarded=node.dataset.readingGuard==='true';
-   const confirmedLocale=node.dataset.readingFields==='original'?locale:null;
+   // A missing source excerpt is a coverage gap, not text a provider can translate.
+   const confirmedLocale=node.dataset.readingFields==='original'||(guarded&&node.dataset.readingTitle==='original'&&context.originalFields.summary===undefined&&Array.from(node.querySelectorAll<HTMLElement>('[data-reading-field]')).some(element=>element.dataset.readingField==='title'&&element.lang===locale&&element.textContent===context.originalFields.title))?locale:null;
    const fingerprint=JSON.stringify([reference,context.originalFields,provenance,guarded,confirmedLocale]);
    const previous=originals.get(node),button=previous?.button??document.createElement('button');
    button.type='button';button.className='text-button';button.dataset.editorialTranslationOpen='true';button.textContent=editorialTranslationMessages(locale).translate;
