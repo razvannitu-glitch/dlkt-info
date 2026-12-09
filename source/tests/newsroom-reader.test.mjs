@@ -6,6 +6,7 @@ import {fetchNewsroomReadings} from '../.build/src/iceo/news-continuation.js';
 import {parseNewsroomReadings} from '../.build/src/iceo/newsroom-readings.js';
 import {NewsroomEditionReadings,prepareReviewedEventBriefs,reviewedEventBrief,reviewedEvidenceDigest} from '../.build/src/iceo/reviewed-event-briefs.js';
 import {reviewedBriefForCurrentSources} from '../.build/src/iceo/news-story-browser.js';
+import {CITY_NEWS_FEEDS,NEWS_WINDOW_MS,localNewsArticleExpiry} from '../.build/src/local/news-policy.js';
 
 const fixture=JSON.parse(readFileSync(new URL('./fixtures/reviewed-singleton-originals.json',import.meta.url),'utf8'));
 const now=Date.parse(fixture.asOf);
@@ -142,4 +143,37 @@ test('a successful French catalog retracts bundled copy, including after an outa
  const mismatch=await editorialRow(item,'fr',{evidenceSha256:'f'.repeat(64)});
  await prepareReviewedEventBriefs(items,'fr',300,batch('fr',[mismatch]));assert.equal(reviewedEventBrief(item,'fr',now),null);
  reader.reset();
+});
+
+test('retained local readings expire at the earliest source, publication-window or rights boundary',async()=>{
+ const seed=fixture.items.find(item=>item.kind==='local');assert.ok(seed);
+ for(const feed of CITY_NEWS_FEEDS){
+  const cutoff=Date.parse(feed.rightsReviewBy+'T00:00:00.000Z')+86400000;
+  const cases=[
+   {name:'rights review',published:cutoff-60000,validUntil:cutoff+120000,expected:cutoff},
+   {name:'publication window',published:cutoff-NEWS_WINDOW_MS-600000,validUntil:cutoff-300000,expected:cutoff-599999},
+   {name:'source check',published:cutoff-600000,validUntil:cutoff-300000,expected:cutoff-300000},
+  ];
+  for(const entry of cases){
+   const item=structuredClone(seed),article=item.card.news;
+   article.sourceId=feed.id;article.publisher=feed.publisher;
+   article.publishedAt=new Date(entry.published).toISOString();
+   article.checkedAt=new Date(entry.validUntil-300000).toISOString();
+   article.validUntil=new Date(entry.validUntil).toISOString();
+   item.card.publisher=feed.publisher;item.card.checkedAt=article.checkedAt;item.card.validTo=article.validUntil;
+   const sourceUrl=feed.id==='bucharest-b365'?'https://b365.ro/test-expirare-123456/':'https://buletin.de/bucuresti/test-expirare-editoriala/';
+   item.card.sourceUrl=article.url=sourceUrl;
+   const id='local-news:'+feed.cityId+':'+feed.id+':'+'7'.repeat(24);
+   item.card.id=article.id=id;item.key='local:'+id;
+   assert.equal(localNewsArticleExpiry(article),entry.expected,entry.name);
+   const row=await editorialRow(item,'ro'),catalog=batch('ro',[row]);
+   await prepareReviewedEventBriefs([item],'ro',0,catalog);
+   const receipt={...edition,generatedAt:new Date(entry.expected-1000).toISOString(),expiresAt:new Date(entry.expected-500).toISOString()};
+   const read=time=>reviewedBriefForCurrentSources(item,receipt,{item,edition:receipt},'ro',time,reviewedEventBrief,row.revision);
+   assert.equal(read(entry.expected-1)?.title,row.title,entry.name+' before expiry');
+   assert.equal(read(entry.expected),null,entry.name+' at expiry');
+   assert.equal(read(entry.expected+1),null,entry.name+' after expiry');
+  }
+ }
+ assert.equal(localNewsArticleExpiry({...seed.card.news,sourceId:'unknown-fixture'}),0);
 });

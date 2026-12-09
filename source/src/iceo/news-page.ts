@@ -3,7 +3,7 @@ import {createHmac,timingSafeEqual} from 'node:crypto';
 import {localeFromPreference,type Locale} from '../i18n/locale.js';
 import {findCity,listCountries,unambiguousEventCity} from '../local/cities.js';
 import {newsCard} from '../local/service.js';
-import {newsFeed,NEWS_WINDOW_MS,validLocalNewsArticle} from '../local/news-policy.js';
+import {newsFeed,localNewsArticleExpiry,validLocalNewsArticle} from '../local/news-policy.js';
 import {ICEO_SOURCES} from './registry.js';
 import {rankEditorialOriginals} from './editorial-ranking.js';
 import {headlineSignalPriority} from './editorial-categories.js';
@@ -178,8 +178,7 @@ function sourceProjection(group:NewsStoryGroup,filter:NewsStreamFilter,nf:NewsOr
 const published=(item:NewsStorySource):string=>item.kind==='global'?item.card.date:item.card.news!.publishedAt;
 function itemExpires(item:NewsStorySource):number {
  if(item.kind==='local'){
-  const article=item.card.news!,source=newsFeed(article.sourceId);
-  return Math.min(Date.parse(article.validUntil),Date.parse(article.publishedAt)+NEWS_WINDOW_MS+1,source?Date.parse(source.rightsReviewBy+'T00:00:00.000Z')+86400000:0);
+  return localNewsArticleExpiry(item.card.news!);
  }
  const rights=item.card.sourceIds.map(id=>ICEO_SOURCES.find(source=>source.id===id)?.rightsReviewBy).map(day=>day?Date.parse(day+'T00:00:00.000Z')+86400000:0);
  return Math.min(Date.parse(item.card.observedAt)+3600000,Date.parse(item.card.date)+86400000,...rights);

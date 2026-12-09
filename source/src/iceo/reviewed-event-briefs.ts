@@ -1,3 +1,4 @@
+import {localNewsArticleExpiry} from '../local/news-policy.js';
 import type {Locale} from '../i18n/locale.js';
 import type {NewsroomReading, NewsroomReadings} from './newsroom-readings.js';
 import type {NewsPage, NewsPageItem, NewsStorySource} from './news-page-contracts.js';
@@ -78,7 +79,7 @@ function evidenceExpiry(source: NewsStorySource): number {
     return Math.min(Date.parse(source.card.observedAt) + 3_600_000, Date.parse(source.card.date) + 86_400_000);
   }
   const article = source.card.news;
-  return article ? Date.parse(article.validUntil) : NaN;
+  return article ? localNewsArticleExpiry(article) : NaN;
 }
 
 /**

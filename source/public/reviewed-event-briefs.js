@@ -1,3 +1,4 @@
+import { localNewsArticleExpiry } from './local-news-policy.js';
 // DLKT-authored copy. The digest covers the exact reviewed articles, independent
 // of their display order and of unrelated changes elsewhere in a publisher feed.
 // The source URLs and revisions are reproducible from worksite-fire-originals.json.
@@ -55,7 +56,7 @@ function evidenceExpiry(source) {
         return Math.min(Date.parse(source.card.observedAt) + 3_600_000, Date.parse(source.card.date) + 86_400_000);
     }
     const article = source.card.news;
-    return article ? Date.parse(article.validUntil) : NaN;
+    return article ? localNewsArticleExpiry(article) : NaN;
 }
 /**
  * Canonical evidence input shared by the reader and the newsroom batch tool.

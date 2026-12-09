@@ -38,6 +38,11 @@ const timestamp=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2
 const fold=(value:string):string=>value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
 export function newsFeedsFor(city:City):readonly NewsFeedDefinition[]{return CITY_NEWS_FEEDS.filter(s=>s.cityId===city.id&&s.countryCode===city.countryCode&&s.timezone===city.timezone);}
 export function newsFeed(sourceId:string):NewsFeedDefinition|undefined{return CITY_NEWS_FEEDS.find(s=>s.id===sourceId);}
+/** The exclusive expiry of an already validated local article. A fresh check cannot extend its publication or rights window. */
+export function localNewsArticleExpiry(article:Pick<LocalNewsArticle,'sourceId'|'validUntil'|'publishedAt'>):number {
+ const source=newsFeed(article.sourceId);
+ return source?Math.min(Date.parse(article.validUntil),Date.parse(article.publishedAt)+NEWS_WINDOW_MS+1,Date.parse(source.rightsReviewBy+'T00:00:00.000Z')+86400000):0;
+}
 export function newsEndpoint(value:unknown):value is string{return typeof value==='string'&&CITY_NEWS_FEEDS.some(s=>s.endpoint===value);}
 export function newsSourceForUrl(value:unknown):NewsFeedDefinition|undefined {
   if(typeof value!=='string'||value.length>2000)return undefined;
