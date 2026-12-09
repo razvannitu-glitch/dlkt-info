@@ -1,0 +1,46 @@
+name: ICEO actual local model installation and benchmark
+on:
+  push:
+    branches:
+      - lab/iceo-model-installation-20261209
+permissions:
+  contents: read
+concurrency:
+  group: iceo-model-installation-20261209
+  cancel-in-progress: false
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout the exact candidate (no persisted credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Use Node 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Install existing locked Node dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install isolated Python inference dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/iceo-model-venv"
+          "$RUNNER_TEMP/iceo-model-venv/bin/python" -m pip --isolated install --disable-pip-version-check --only-binary=:all: --no-cache-dir --index-url https://pypi.org/simple ctranslate2==4.6.2 transformers==4.57.3 sentencepiece==0.2.1 opencc-python-reimplemented==0.1.7
+          "$RUNNER_TEMP/iceo-model-venv/bin/python" -m pip check
+          "$RUNNER_TEMP/iceo-model-venv/bin/python" -m pip freeze
+      - name: Provision pinned quantized model and verify published digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/iceo-model-venv/bin/python" scripts/lab-iceo-model-benchmark.py provision "$RUNNER_TEMP/iceo-model-bundle"
+      - name: Actual model inference in all configured languages
+        shell: bash
+        run: |
+          set -euo pipefail
+          export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONNOUSERSITE=1
+          "$RUNNER_TEMP/iceo-model-venv/bin/python" scripts/lab-iceo-model-benchmark.py run "$RUNNER_TEMP/iceo-model-bundle" "$RUNNER_TEMP/iceo-model-results.json"
+          node --experimental-strip-types scripts/lab-iceo-model-results.mjs "$RUNNER_TEMP/iceo-model-results.json"
