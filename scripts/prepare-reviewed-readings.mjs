@@ -282,7 +282,7 @@ export async function pendingMultilingualReadings(pages,currentFor) {
  if(typeof currentFor!=='function')throw Error('Expected the current catalog for every reading language');
  const {locale:capturedLocale,byKey,occurrences}=await captureIndex(pages);
  const first=pages[0];
- const context=page=>JSON.stringify([page.epoch,page.revision,page.generatedAt,page.cityId,page.countryCode,page.cityConfirmed,
+ const context=page=>JSON.stringify([page.epoch,page.revision,page.generatedAt,page.startedAt,page.expiresAt,page.cityId,page.countryCode,page.cityConfirmed,
   page.neighborhood,page.filter,page.selection,page.sourceScope,page.period,page.day,page.filteredTotal]);
  if(pages.some(page=>context(page)!==context(first)))throw Error('Expected one captured edition for multilingual preparation');
  if(byKey.size!==occurrences.length)throw Error('Repeated event in captured edition');
@@ -314,7 +314,7 @@ export async function pendingMultilingualReadings(pages,currentFor) {
   }
   coverage.push({locale,captured:events.length,ready,pending:events.length-ready});
  }
- return {version:'iceo-reading-preparation-1',capture:{epoch:first.epoch,revision:first.revision,generatedAt:first.generatedAt,
+ return {version:'iceo-reading-preparation-1',capture:{epoch:first.epoch,revision:first.revision,generatedAt:first.generatedAt,startedAt:first.startedAt,expiresAt:first.expiresAt,
   cityId:first.cityId,countryCode:first.countryCode,capturedLocale,capturedEvents:events.length,declaredFilteredTotal:first.filteredTotal,
   complete:pages.at(-1).nextCursor===null&&events.length===first.filteredTotal},coverage,pending:[...jobs.values()]};
 }

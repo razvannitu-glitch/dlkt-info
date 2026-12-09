@@ -222,3 +222,31 @@ test('one edition yields exact per-event preparation work across every configure
  assert.equal(fr.reason,'reviewed-wording-unconfirmed');
  assert.equal(fr.titleStatus,'unverified-language');assert.equal(fr.summaryStatus,'unverified-language');
 });
+
+test('multilingual preparation never combines different reading leases of the same corpus epoch',async()=>{
+ const snapshot=epoch(Array.from({length:25},(_,index)=>article(800+index)),[],{now:NOW});
+ let time=NOW+1;
+ const server=new NewsPageService(new CorpusMemoryStore([snapshot]),key,()=>time);
+ const query={language:'ro',cityId:null,countryCode:'RO',filter:'all',sourceScope:'all',cursor:null};
+ const first=await server.read(query);
+ assert.ok(first.nextCursor);
+ const second=await server.read({...query,cursor:first.nextCursor});
+ assert.equal(second.nextCursor,null);
+ const catalogs=locale=>({version:1,locale,rows:[]});
+ const full=await pendingMultilingualReadings([first,second],catalogs);
+ assert.equal(full.capture.complete,true);
+ assert.equal(full.capture.capturedEvents,25);
+ assert.equal(full.capture.startedAt,first.startedAt);
+ assert.equal(full.capture.expiresAt,first.expiresAt);
+ const partial=await pendingMultilingualReadings([first],catalogs);
+ assert.equal(partial.capture.complete,false);
+ time+=1000;
+ const newer=await server.read(query);
+ const later=await server.read({...query,cursor:newer.nextCursor});
+ assert.equal(first.epoch,later.epoch);
+ assert.equal(first.revision,later.revision);
+ assert.notEqual(first.startedAt,later.startedAt);
+ await assert.rejects(pendingMultilingualReadings([first,later],catalogs),/Expected one captured edition/);
+ const shorter={...second,expiresAt:new Date(Date.parse(second.expiresAt)-1000).toISOString()};
+ await assert.rejects(pendingMultilingualReadings([first,shorter],catalogs),/Expected one captured edition/);
+});

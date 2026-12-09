@@ -1189,7 +1189,7 @@
     "tests/news-taxonomy-temporal-context.test.mjs": "afccb28b4e5250a35f8a8348c79fbb6db03c3805e2dac0df1ffb30813e6aff21",
     "tests/news-taxonomy.test.mjs": "7d80ecd2b7ea562f04c047f3ad74264b6aa90cf44a30e90d221c703aecb9be2f",
     "tests/news-ticker.test.mjs": "3c6e5f26d3d5489adf3103727fd6665fcc09fd15bfd4b5985eea52ba770051b5",
-    "tests/newsroom-authoring.test.mjs": "ad4bc70ca51908bb6037e17fdcbfd963b0a39afa3f3138a9af4a98d1b19ec158",
+    "tests/newsroom-authoring.test.mjs": "e781727d33b551c5a4718118babf51fd8259bdc986747e7b0712f4e0334cfceb",
     "tests/newsroom-reader.test.mjs": "7a042b078e293d42b6917f5e934295f1017b4d417249a87713451b0799fa9f57",
     "tests/newsroom-readings-api.test.mjs": "7eb163f84eb23caadd08146c5b40697f0ac04313c3619a473fa8de83e4ed33a2",
     "tests/operational-ledger-api.test.mjs": "813bfd26b4b5040e315cdad7c3435049ac1778e4b5684c49a7a9c62014484787",
