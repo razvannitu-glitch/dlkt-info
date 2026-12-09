@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {bindReviewedReadings, buildReviewedCatalog, buildMultilingualCatalogs, pendingFrenchOriginals, pendingReviewedReadings} from '../../scripts/prepare-reviewed-readings.mjs';
+import {bindReviewedReadings, buildReviewedCatalog, buildMultilingualCatalogs, pendingFrenchOriginals, pendingReviewedReadings, pendingMultilingualReadings} from '../../scripts/prepare-reviewed-readings.mjs';
 import {LOCALES} from '../.build/src/i18n/locale.js';
 import {NewsPageService} from '../.build/src/iceo/news-page.js';
 import {prepareReviewedEventBriefs, reviewedEventBrief, reviewedEvidenceDigest} from '../.build/src/iceo/reviewed-event-briefs.js';
@@ -21,9 +21,11 @@ function capture(cards, time = NOW, language = 'ro') {
  return new NewsPageService(new CorpusMemoryStore([snapshot]),key,()=>time + 1)
   .read({language,cityId:null,countryCode:'RO',filter:'all',sourceScope:'all',cursor:null});
 }
-function review(item) {
- return {url:item.card.sourceUrl, title:'O nouă ediție a raportului a fost publicată',
-  summary:'Cititorii pot consulta datele și explicațiile din raportul publicat.',
+function review(item,locale='ro') {
+ const copy={ro:{title:'Consiliul local din București va aproba luni bugetul pentru școlile din oraș',summary:'Primăria București a publicat astăzi programul lucrărilor pentru ședința de luni, la care sunt așteptați reprezentanții tuturor școlilor.'},
+  fr:{title:'Le conseil municipal a publié le programme de la prochaine réunion à la mairie.',summary:'Les habitants pourront participer à la réunion et poser leurs questions aux représentants des écoles.'},
+  de:{title:'Der Stadtrat hat die Ergebnisse der öffentlichen Anhörung zu den neuen Verkehrsregeln veröffentlicht.',summary:'Die Einwohnerinnen und Einwohner können die vollständigen Unterlagen in der Stadtverwaltung einsehen und ihre Stellungnahmen bis zum Ende der Woche einreichen.'}};
+ return {url:item.card.sourceUrl,...copy[locale],
   evidence:[item,...(item.story?.related ?? [])].map(x=>({url:x.card.sourceUrl,note:'Articolul identifică informația verificată.'}))};
 }
 
@@ -48,7 +50,7 @@ test('both newsroom queues require two distinct confirmed native fields before s
  }
 });
 
-test('all thirty home languages bind copy to an exact source revision without a network or provider',async()=>{
+test('structural binding in all thirty languages cannot certify a foreign-language editorial pair',async()=>{
  const page = await capture([article(111)]), item = page.items[0];
  for (const {code:locale} of LOCALES) {
   const localized = {...page,language:locale};
@@ -57,7 +59,8 @@ test('all thirty home languages bind copy to an exact source revision without a 
   const catalog = await buildReviewedCatalog([localized],[review(item)]);
   assert.equal(catalog.locale,locale);
   assert.equal(catalog.rows[0].evidenceSha256,missing.evidenceSha256);
-  assert.deepEqual(await pendingReviewedReadings([localized],catalog),[]);
+  const remaining=await pendingReviewedReadings([localized],catalog);
+  assert.equal(remaining.length,locale==='ro'?0:1,locale);
  }
  const french = {...page,language:'fr'};
  assert.deepEqual((await buildReviewedCatalog([french],[review(item)])).rows,await bindReviewedReadings([french],[review(item)]));
@@ -92,7 +95,7 @@ test('a shared event binds all distinct originals independently of their represe
  const page = await capture(sourceFixture.global,time,'de');
  const item = page.items.find(row=>row.story?.basis === 'shared-event');
  assert.ok(item);
- const draft = review(item), catalog = await buildReviewedCatalog([page],[draft]);
+ const draft = review(item,'de'), catalog = await buildReviewedCatalog([page],[draft]);
  const row = catalog.rows[0];
  assert.equal(row.key,item.story.key);
  assert.equal(row.evidenceSha256,await reviewedEvidenceDigest([item,...item.story.related]));
@@ -113,7 +116,7 @@ test('a shared event binds all distinct originals independently of their represe
 test('CLI emits JSON, accepts its own previous catalog, and retains the French row-array format',async t=>{
  const dir = mkdtempSync(join(tmpdir(),'dlkt-readings-'));
  t.after(()=>rmSync(dir,{recursive:true,force:true}));
- const page = await capture([article(80)],NOW,'fr'), draft = review(page.items[0]);
+ const page = await capture([article(80)],NOW,'fr'), draft = review(page.items[0],'fr');
  const pagesFile=join(dir,'pages.json'), draftsFile=join(dir,'drafts.json'), catalogFile=join(dir,'catalog.json');
  writeFileSync(pagesFile,JSON.stringify(page));
  writeFileSync(draftsFile,JSON.stringify([draft]));
@@ -177,4 +180,45 @@ test('multilingual CLI writes all reviewed locales together and writes nothing i
  writeFileSync(join(dir,'en.json'),JSON.stringify(invalid));
  const rejected=run();assert.notEqual(rejected.status,0);assert.equal(rejected.stdout,'');assert.match(rejected.stderr,/Invalid catalog revision/);
  assert.equal(JSON.parse(readFileSync(join(dir,'ro.json'))).rows.length,0);
+});
+
+test('the preparation queue retains exact-source reviewed copy with wrong or mixed language fields',async()=>{
+ const page=await capture([article(718)],NOW,'ro'),item=page.items[0],draft=review(item);
+ for(const wrong of [
+  {...draft,title:'The city council published the agenda for the next meeting',summary:'The council will discuss changes to public transport during the meeting.'},
+  {...draft,summary:'The council will discuss changes to public transport during the meeting.'},
+  {...draft,title:'Tokyo'},
+ ]){
+  const catalog=await buildReviewedCatalog([page],[wrong]);
+  const pending=await pendingReviewedReadings([page],catalog);
+  assert.equal(pending.length,1);
+  assert.equal(pending[0].evidenceSha256,await reviewedEvidenceDigest([item]));
+ }
+ const catalog=await buildReviewedCatalog([page],[draft]);
+ assert.deepEqual(await pendingReviewedReadings([page],catalog),[]);
+});
+
+test('one edition yields exact per-event preparation work across every configured locale, with no fabricated excerpt',async()=>{
+ const page=await capture([article(719)],NOW,'ro'),item=page.items[0],catalog=await buildReviewedCatalog([page],[review(item)]);
+ const catalogs=Object.fromEntries(LOCALES.map(({code})=>[code,{version:1,locale:code,rows:[]}]));
+ catalogs.ro=catalog;
+ const run=()=>pendingMultilingualReadings([page],locale=>catalogs[locale]);
+ const plan=await run();
+ assert.equal(plan.capture.capturedEvents,1);assert.equal(plan.coverage.length,30);
+ assert.equal(plan.coverage.find(row=>row.locale==='ro').ready,1);
+ assert.ok(plan.coverage.filter(row=>row.locale!=='ro').every(row=>row.ready===0&&row.pending===1));
+ assert.equal(plan.pending.length,1);
+ assert.equal(plan.pending[0].key,item.key);
+ assert.equal(plan.pending[0].evidenceSha256,await reviewedEvidenceDigest([item]));
+ assert.equal(plan.pending[0].originalHasDistinctExcerpt,false);
+ assert.equal(plan.pending[0].variants.length,29);
+ assert.ok(plan.pending[0].variants.every(row=>row.reason==='source-evidence-required'&&row.summaryStatus==='missing'));
+ assert.deepEqual(await run(),plan);
+ await assert.rejects(pendingMultilingualReadings([page,page],locale=>catalogs[locale]),/Repeated event/);
+ await assert.rejects(pendingMultilingualReadings([page],locale=>locale==='ja'?undefined:catalogs[locale]),/Missing current catalog/);
+ const foreign=await buildReviewedCatalog([{...page,language:'fr'}],[review(item)]);
+ catalogs.fr=foreign;
+ const updated=await run(),fr=updated.pending[0].variants.find(row=>row.locale==='fr');
+ assert.equal(fr.reason,'reviewed-wording-unconfirmed');
+ assert.equal(fr.titleStatus,'unverified-language');assert.equal(fr.summaryStatus,'unverified-language');
 });

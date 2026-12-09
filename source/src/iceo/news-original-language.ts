@@ -20,3 +20,19 @@ export function nativeOriginalFields(source:NewsStorySource,locale:Locale):reado
 export function completeNativeOriginal(source:NewsStorySource,locale:Locale):boolean {
  return nativeOriginalFields(source,locale).length===2;
 }
+
+/** Share the server's deterministic source preference with editorial preparation.
+ * A title-only proof wins a summary-only tie; existing source order breaks other ties. */
+export function preferredNativeOriginal(sources:readonly NewsStorySource[],locale:Locale):{
+ readonly source:NewsStorySource|undefined;readonly fields:readonly NativeReadingField[];
+} {
+ let selected:NewsStorySource|undefined,fields:readonly NativeReadingField[]=[];
+ for(const source of sources){
+  const proof=nativeOriginalFields(source,locale);
+  if(proof.length>fields.length||proof.length===1&&fields[0]==='summary'&&proof[0]==='title'){
+   selected=source;fields=proof;
+  }
+  if(fields.length===2)break;
+ }
+ return {source:selected,fields};
+}

@@ -1,4 +1,4 @@
-import {nativeOriginalFields} from './news-original-language.js';
+import {preferredNativeOriginal} from './news-original-language.js';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import {localeFromPreference,type Locale} from '../i18n/locale.js';
 import {findCity,listCountries,unambiguousEventCity} from '../local/cities.js';
@@ -18,7 +18,7 @@ import {createNewsCorpusStore,type NewsCorpusStore} from './news-corpus-store.js
 import {validNewsNeighborhood} from '../local/edition-area.js';
 import {newsEventTier,newsSourceEventTier,resolveCatalogCity,type NewsCatalogCity} from './news-event-geography.js';
 import {groupNewsStories,type NewsStoryGroup} from './news-story.js';
-import {NEWS_PAGE_VERSION,NEWS_STORY_SOURCES_VERSION,NEWS_SERVER_PAGE_SIZE,NEWS_SOURCE_PAGE_SIZE,NEWS_STORY_PREVIEW_SIZE,NEWS_MAX_RESPONSE_BYTES,validNewsCityId,validNewsCountryCode,validNewsEpochId,validNewsStreamFilter,validNewsPage,validNewsStorySourcesPage,validNewsSourceScope,validNewsSelection,newsSelectionIdentity,newsCitationKeys,newsReadingRevision,type NativeNewsReading,type NativeReadingField,NEWS_GEOGRAPHIC_SCOPES,type NewsGeographicPackages,geographicHomeAvailable,geographicReadingTiers,newsCoverageTier,
+import {NEWS_PAGE_VERSION,NEWS_STORY_SOURCES_VERSION,NEWS_SERVER_PAGE_SIZE,NEWS_SOURCE_PAGE_SIZE,NEWS_STORY_PREVIEW_SIZE,NEWS_MAX_RESPONSE_BYTES,validNewsCityId,validNewsCountryCode,validNewsEpochId,validNewsStreamFilter,validNewsPage,validNewsStorySourcesPage,validNewsSourceScope,validNewsSelection,newsSelectionIdentity,newsCitationKeys,newsReadingRevision,type NativeNewsReading,NEWS_GEOGRAPHIC_SCOPES,type NewsGeographicPackages,geographicHomeAvailable,geographicReadingTiers,newsCoverageTier,
  type NewsSourceScope,type NewsPage,type NewsPageOriginal,type NewsPageItem,type NewsStorySource,type NewsStorySourcesPage,type NewsCountryCoverage,type NewsPageErrorCode} from './news-page-contracts.js';
 import type {PersistenceFetch} from '../persistence/contracts.js';
 import {newsDayWindow,newsPublishedInDay,validNewsDayWindow,validNewsPeriod,type NewsPeriod,type NewsDayWindow} from './news-day.js';
@@ -164,12 +164,7 @@ function sourceProjection(group:NewsStoryGroup,filter:NewsStreamFilter,nf:NewsOr
   if(!matching)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
   required.add(matching);
  }
- let native:NewsStorySource|undefined,fields:readonly NativeReadingField[]=[];
- for(const source of group.sources){
-  const proof=nativeOriginalFields(source,language);
-  if(proof.length>fields.length||proof.length===1&&fields[0]==='summary'&&proof[0]==='title'){native=source;fields=proof;}
-  if(fields.length===2)break;
- }
+ const {source:native,fields}=preferredNativeOriginal(group.sources,language);
  if(native&&native!==primary)required.add(native);
  const revision=native&&newsReadingRevision(native);
  return {sources:required.size?[primary,...required,...related.filter(source=>!required.has(source))]:group.sources,minimum:required.size,
