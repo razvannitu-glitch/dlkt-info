@@ -83,6 +83,15 @@ def load_jobs(targets):
         seen.add(job["id"])
     return request["jobs"]
 
+def valid_target_prefix(tokenizer, tag):
+    """MADLAD target tags can be encoded as multiple known vocabulary pieces."""
+    ids = tokenizer.encode(tag, add_special_tokens=False)
+    forbidden = {tokenizer.unk_token_id, tokenizer.eos_token_id, tokenizer.pad_token_id}
+    decoded = tokenizer.decode(ids, skip_special_tokens=False, clean_up_tokenization_spaces=False)
+    valid = (0 < len(ids) <= 16 and not any(token in forbidden for token in ids)
+             and decoded.strip() == tag)
+    return {"ids": ids, "decoded": decoded, "valid": valid}
+
 def run(root, expected):
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
@@ -101,8 +110,7 @@ def run(root, expected):
     conversions = {"t2s": OpenCC("t2s"), "s2t": OpenCC("s2t")}
     for row in targets.values():
         tag = "<2" + row["tag"] + ">"
-        ids = tokenizer.encode(tag, add_special_tokens=False)
-        if len(ids) != 1 or ids[0] == tokenizer.unk_token_id:
+        if not valid_target_prefix(tokenizer, tag)["valid"]:
             fail("MODEL_TARGET_TOKEN")
     result = []
     # Batch by target to reuse decoding configuration; title/summary stay separate.
