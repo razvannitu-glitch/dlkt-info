@@ -42,7 +42,7 @@ class ElementFixture {
  replaceChildren(...nodes){for(const node of [...this.children])node.remove();this.append(...nodes);}
  remove(){if(this.parentElement){const parent=this.parentElement;parent.children=parent.children.filter(child=>child!==this);this.parentElement=null;}}
  contains(node){for(let current=node;current;current=current.parentElement)if(current===this)return true;return false;}
- setAttribute(name,value){if(name.startsWith('data-'))this.dataset[dataKey(name)]=String(value);else this.attributes[name]=String(value);}
+ setAttribute(name,value){if(name.startsWith('data-'))this.dataset[dataKey(name)]=String(value);else{this.attributes[name]=String(value);if(name==='href')this.href=String(value);}}
  getAttribute(name){return name==='src'?this.src??null:name==='href'?this.href??this.attributes.href??null:name.startsWith('data-')?this.dataset[dataKey(name)]??null:this.attributes[name]??null;}
  removeAttribute(name){if(name.startsWith('data-'))delete this.dataset[dataKey(name)];else delete this.attributes[name];}
  matches(selector){

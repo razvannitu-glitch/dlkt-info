@@ -1016,7 +1016,7 @@
     "tests/editorial-translation-detection.test.mjs": "d37b78e20d52da76b17911c05432b6fe2b98456bf75382491d8d78b07634ef61",
     "tests/editorial-translation-endpoint.test.mjs": "2b300588946eb37d5ab7157749fb9d4ea5a18af50cc0ba6a2db4294eab83063c",
     "tests/editorial-translation-google.test.mjs": "8426040c5b56332e22496119296683b677343fa461932bfe5dd7457e65fea292",
-    "tests/editorial-translation-reader.test.mjs": "4fbc93852de9a398c25ed46f76aaf75d52b3e8dd3b88fa35cc54384b31dc2566",
+    "tests/editorial-translation-reader.test.mjs": "e308390d1416fa6d53b4869d9c23f0183baa0a54a7cdadbaa43af89054a228d7",
     "tests/editorial-translation-service.test.mjs": "20510f3a867e7c997fbc304e69a0ff637e8e96a98e3e35e03b29a19e49592826",
     "tests/editorial-translation-store.test.mjs": "7ea3bd0d493bb91e6a6a751c50aaaf61893392a26d3666400a919f4e57a720b3",
     "tests/editorial-translation.test.mjs": "1f3a4c5727b55a852f116279f166b92c25a1579667c310f3dd9af0fb937caea5",
