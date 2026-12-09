@@ -1,6 +1,7 @@
 """One-off benchmark, synthetic DLKT text only, no publishing or paid APIs."""
 import hashlib
 import importlib.metadata
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -78,11 +79,13 @@ def run(root, result_path):
     config = json.loads((HERE / "iceo-local-model.json").read_text(encoding="utf-8"))
     targets = config["targets"]
     tokenizer = AutoTokenizer.from_pretrained(str(root / "tokenizer"), local_files_only=True, trust_remote_code=False)
+    spec = importlib.util.spec_from_file_location("iceo_local_translate", HERE / "iceo-local-translate.py")
+    worker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(worker)
     tokens = {}
     for locale, row in targets.items():
         code = "<2" + row["tag"] + ">"
-        ids = tokenizer.encode(code, add_special_tokens=False)
-        tokens[locale] = {"tag": code, "ids": ids, "valid": len(ids) == 1 and ids[0] != tokenizer.unk_token_id}
+        tokens[locale] = {"tag": code, **worker.valid_target_prefix(tokenizer, code)}
     print("ICEO_MODEL_TARGETS", json.dumps(tokens), flush=True)
     if not all(row["valid"] for row in tokens.values()):
         raise ValueError("One or more configured target tokens are unsupported")
