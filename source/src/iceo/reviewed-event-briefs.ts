@@ -148,10 +148,20 @@ export function reviewedEventBrief(item: NewsPageItem, locale: Locale, asOf: num
 }
 
 type ReadingsState = 'pending' | 'ready' | 'unavailable';
+const CATALOG_DEADLINE_MS = 5000;
+const CATALOG_RETRY_MS = 30000;
+interface PendingCatalog {
+  readonly locale: Locale;
+  readonly controller: AbortController;
+  readonly startedAt: number;
+  readonly result: Promise<NewsroomReadings | null>;
+}
 interface EditionReadings {
   readonly key: string;
   readonly locale: Locale;
-  readonly controller: AbortController;
+  controller: AbortController;
+  loadingCatalog: boolean;
+  retryAt: number;
   readonly checked: WeakSet<NewsPageItem>;
   readonly verified: BriefStore;
   items: readonly NewsPageItem[];
@@ -163,27 +173,61 @@ interface EditionReadings {
 /** The catalog is editorial presentation only. The page owns order, membership and original URLs. */
 export class NewsroomEditionReadings {
   private edition: EditionReadings | null = null;
+  private preloaded: PendingCatalog | null = null;
   constructor(private readonly load: (locale: Locale, signal: AbortSignal) => Promise<NewsroomReadings>,
     private readonly changed: () => void) {}
 
   reset(): void {
     this.edition?.controller.abort();
     this.edition = null;
+    this.preloaded?.controller.abort();
+    this.preloaded = null;
   }
 
-  sync(page: NewsPage | null, items: readonly NewsPageItem[]): ReadingsState {
-    if (!page) { this.reset(); return 'unavailable'; }
+  /** Start the selected catalog while the news page is still loading. Its rows
+   * are never used before the exact edition and source evidence are checked. */
+  private beginCatalog(locale: Locale): PendingCatalog {
+    const controller = new AbortController();
+    return {locale, controller, startedAt: Date.now(), result: this.requestCatalog(locale, controller)};
+  }
+
+  sync(page: NewsPage | null, items: readonly NewsPageItem[], requestedLocale?: Locale): ReadingsState {
+    if (!page) {
+      this.edition?.controller.abort();
+      this.edition = null;
+      if (!requestedLocale) { this.reset(); return 'unavailable'; }
+      if (this.preloaded?.locale !== requestedLocale) {
+        this.preloaded?.controller.abort();
+        this.preloaded = this.beginCatalog(requestedLocale);
+      }
+      return 'unavailable';
+    }
     const key = JSON.stringify([page.language, page.epoch, page.revision, page.generatedAt, page.startedAt, page.expiresAt,
       page.cityId, page.cityConfirmed, page.neighborhood, page.countryCode, page.period, page.filter, page.selection, page.sourceScope, page.day]);
     if (this.edition?.key !== key) {
+      const preload = this.preloaded;
+      this.preloaded = null;
+      const prepared = preload?.locale === page.language && Date.now() - preload.startedAt <= CATALOG_DEADLINE_MS
+        && !preload.controller.signal.aborted ? preload : null;
+      if (preload && !prepared) preload.controller.abort();
       this.reset();
-      const edition: EditionReadings = {key, locale: page.language, controller: new AbortController(), items,
-        checked: new WeakSet(), verified: new WeakMap(), pendingBatches: 0, status: 'pending'};
+      const request = prepared ?? this.beginCatalog(page.language);
+      const edition: EditionReadings = {key, locale: page.language, controller: request.controller, items,
+        checked: new WeakSet(), verified: new WeakMap(), pendingBatches: 0, status: 'pending', loadingCatalog: true, retryAt: 0};
       this.edition = edition;
-      void this.loadEdition(edition);
+      void this.loadEdition(edition, request);
     } else {
       this.edition.items = items;
       if (this.edition.status === 'ready') this.verify(this.edition);
+      else if (this.edition.status === 'unavailable' && !this.edition.loadingCatalog &&
+          Date.now() >= this.edition.retryAt && Date.parse(page.expiresAt) > Date.now()) {
+        // Retry only on an active, unexpired edition. Keep its originals
+        // readable during recovery instead of re-entering the loading screen.
+        const request = this.beginCatalog(page.language);
+        this.edition.controller = request.controller;
+        this.edition.loadingCatalog = true;
+        void this.loadEdition(this.edition, request);
+      }
     }
     return this.edition.pendingBatches > 0 ? 'pending' : this.edition.status;
   }
@@ -191,22 +235,32 @@ export class NewsroomEditionReadings {
   readonly reading = (item: NewsPageItem, locale: Locale, asOf: number): EventBrief | null =>
     currentBrief(this.edition?.verified.get(item), locale, asOf);
 
-  private async loadEdition(edition: EditionReadings): Promise<void> {
-    const timeout = setTimeout(() => edition.controller.abort(), 5000);
+  private async requestCatalog(locale: Locale, controller: AbortController): Promise<NewsroomReadings | null> {
+    const timeout = setTimeout(() => controller.abort(), CATALOG_DEADLINE_MS);
     try {
-      const catalog = await this.load(edition.locale, edition.controller.signal);
-      if (this.edition !== edition) return;
-      edition.controller.signal.throwIfAborted();
-      if (catalog.locale !== edition.locale) throw Error('NEWSROOM_LOCALE_INVALID');
-      edition.rows = new Map(catalog.rows.map(row => [row.key, row]));
-      edition.status = 'ready';
+      const catalog = await this.load(locale, controller.signal);
+      controller.signal.throwIfAborted();
+      if (catalog.locale !== locale) return null;
+      return catalog;
     } catch {
-      if (this.edition !== edition) return;
-      edition.status = 'unavailable';
+      return null;
     } finally {
       clearTimeout(timeout);
     }
-    if (edition.status === 'ready') this.verify(edition);
+  }
+
+  private async loadEdition(edition: EditionReadings, request: PendingCatalog): Promise<void> {
+    const catalog = await request.result;
+    if (this.edition !== edition || edition.controller !== request.controller) return;
+    edition.loadingCatalog = false;
+    if (catalog && !request.controller.signal.aborted) {
+      edition.rows = new Map(catalog.rows.map(row => [row.key, row]));
+      edition.status = 'ready';
+      this.verify(edition);
+    } else {
+      edition.status = 'unavailable';
+      edition.retryAt = Date.now() + CATALOG_RETRY_MS;
+    }
     this.changed();
   }
 

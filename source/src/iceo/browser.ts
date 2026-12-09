@@ -779,7 +779,7 @@ function renderDiscovery():void {
     const current=newsContinuation.currentSourcesFor(item.key);
     if(current)checkedItems.add(current.item);
   }
-  const newsroomState=newsroomEdition.sync(server.page,[...checkedItems]);
+  const newsroomState=newsroomEdition.sync(server.page,[...checkedItems],language);
   target.dataset.newsroomReadings=newsroomState;
   const deferAutomatic=newsroomState==='pending';
   if(deferAutomatic){
