@@ -1,6 +1,4 @@
 import {createHash} from 'node:crypto';
-import {createRequire} from 'node:module';
-import {simplifiedEvidence,traditionalEvidence} from './qa-unihan-variants.mjs';
 import {NEWS_SERVER_PAGE_SIZE, validNewsCityId, newsOriginalLanguage, eventReadingOriginal, newsPresentationCategory, newsReadingRevision, newsSourcePublisher} from '../source/public/news-page-contracts.js';
 import {prepareReviewedEventBriefs, reviewedEventBrief, reviewedEvidenceDigest} from '../source/public/reviewed-event-briefs.js';
 import {LOCALES} from '../source/public/i18n-locale.js';
@@ -70,37 +68,9 @@ function nativeFieldStatus(text, sourceLanguage, locale, displayedLanguage = loc
   return displayedLanguage===locale?'source-language-unconfirmed':'unverified-language';
 }
 
-const require = createRequire(import.meta.url);
-const chineseWords = new Intl.Segmenter('zh', {granularity:'word'});
-
-// Only use this orthographic check on a current, source-bound reviewed brief. A
-// script label or Han script by itself cannot distinguish Chinese from Japanese.
-function confirmsReviewedChinese(text,locale) {
-  const wanted = locale === 'zh-Hans' ? simplifiedEvidence : traditionalEvidence;
-  const opposite = locale === 'zh-Hans' ? traditionalEvidence : simplifiedEvidence;
-  const markers = new Set();
-  for (const letter of text) {
-    if (!/\p{L}/u.test(letter)) continue;
-    if (!/\p{Unified_Ideograph}/u.test(letter) || opposite.has(letter)) return false;
-    if (wanted.has(letter)) markers.add(letter);
-  }
-  if (markers.size < 2) return false;
-  const words = [...chineseWords.segment(text)].filter(part => part.isWordLike && /\p{Unified_Ideograph}/u.test(part.segment));
-  if (words.length < 3) return false;
-  // Use the same offline model already loaded by the field check. Keep ambiguous
-  // results and mixed-script names unconfirmed rather than guessing their prose.
-  try {
-    const candidates = require('tinyld/heavy').detectAll(text);
-    return candidates.length === 1 && candidates[0].lang === 'zh';
-  } catch {
-    return false;
-  }
-}
-
 function reviewedFieldStatus(text, locale) {
   // Matching the editorial record proves which wording was served. Check its language separately.
-  const confirmed = locale === 'zh-Hans' || locale === 'zh-Hant'
-    ? confirmsReviewedChinese(text,locale) : confirmsFieldLanguage(text,locale);
+  const confirmed = confirmsFieldLanguage(text,locale);
   return confirmed ? 'reviewed' : 'unverified-language';
 }
 

@@ -250,3 +250,29 @@ test('multilingual preparation never combines different reading leases of the sa
  const shorter={...second,expiresAt:new Date(Date.parse(second.expiresAt)-1000).toISOString()};
  await assert.rejects(pendingMultilingualReadings([first,shorter],catalogs),/Expected one captured edition/);
 });
+
+test('the ordinary news page and preparation queue admit independently confirmed native Chinese pairs',async()=>{
+ const source=DAILY_FEEDS.find(feed=>feed.id==='ec-press');
+ const readings={
+  'zh-Hans':{title:'芬兰与乌克兰召集峰会，讨论平民避难设施',summary:'芬兰政府表示，12月8日的会议旨在筹集资金，并为支持乌克兰修建避难所的联盟争取更多成员。'},
+  'zh-Hant':{title:'芬蘭與烏克蘭召開峰會，討論平民避難設施',summary:'芬蘭政府表示，12月8日的會議旨在籌措資金，並為支持烏克蘭興建避難所的聯盟招募新成員。'},
+ };
+ const cardFor=(title,summary)=>{
+  const rss='<rss version="2.0"><channel><title>'+source.feed.title+'</title><link>'+source.endpoint+'</link><item><title>'+title+
+   '</title><link>https://ec.europa.eu/commission/presscorner/detail/en/ip_26_115</link><pubDate>'+new Date(NOW-10000).toUTCString()+'</pubDate><description>'+summary+'</description></item></channel></rss>';
+  const {cards}=extract(rss,source,NOW);assert.equal(cards.length,1);return cards[0];
+ };
+ for(const [locale,copy] of Object.entries(readings)){
+  const wrong=readings[locale==='zh-Hans'?'zh-Hant':'zh-Hans'];
+  const card=cardFor(copy.title,copy.summary),page=await capture([card],NOW,locale);
+  assert.equal(page.items.length,1);
+  assert.deepEqual(page.items[0].nativeReading,{locale,sourceId:card.id,revision:card.contentHash});
+  assert.deepEqual(await pendingReviewedReadings([page]),[]);
+  const mixed=await capture([cardFor(copy.title,wrong.summary)],NOW,locale);
+  assert.equal(mixed.items[0].nativeReading?.field,'title');
+  assert.equal((await pendingReviewedReadings([mixed])).length,1);
+  const foreign=await capture([cardFor(wrong.title,wrong.summary)],NOW,locale);
+  assert.equal(foreign.items[0].nativeReading,null);
+  assert.equal((await pendingReviewedReadings([foreign])).length,1);
+ }
+});
