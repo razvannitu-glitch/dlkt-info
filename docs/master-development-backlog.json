@@ -8,7 +8,7 @@
     "pr": 223,
     "branch": "pilot/verified-return-updates-20261208",
     "base": "6def1cabc40aaca08ce6f817e1df706fb8c04d95",
-    "head": "d9e37527fc7d450d5dba2c58c164241d56719fcf",
+    "head": "7dcf6a88c57f6b415a6f58ed73ada1de0198b61a",
     "state": "HOLD",
     "authority": "Draft only. No merge, staging, deployment, production or source activation without separate explicit authorization.",
     "evidence": [
@@ -150,6 +150,13 @@
         "status": "OBSERVED",
         "url": "https://github.com/razvannitu-glitch/dlkt-info/commit/d9e37527fc7d450d5dba2c58c164241d56719fcf",
         "detail": "Only scripts/iceo-local-translate.py changed: exact previously exercised lab blob, 30/30 model target-prefix encodings recognized. No new test code, no separate candidate or manual test run. The model's semantic and live release gates remain unfulfilled."
+      },
+      {
+        "kind": "current-public-increment-and-draft-reconciliation",
+        "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/230",
+        "sha": "06378663bfb980d281c30e8f45bff88b31fdf695",
+        "status": "OBSERVED",
+        "detail": "2026-12-10 — PR230 merged, main 86affda313771b5595102280f9a3d5b38231f98f. Official alias Vercel lookup READY dpl_2XwpsJiVPBxgf2KE8QCyVfcGVqxD, source SHA 06378663bfb980d281c30e8f45bff88b31fdf695. Main push Verify 48419879962 SUCCESS. Exact #223 draft 7dcf6a88c57f6b415a6f58ed73ada1de0198b61a already contains identical blobs for all five non-manifest paths introduced by PR230; main/draft common ancestor 6def1cab, ahead19/behind2. No duplicate cherry-pick or rebuild; draft manifest paths differ with additional work. Draft four CI runs 48414265315/48414265350/48414265750/48414265410 SUCCESS, not candidate live or all-language acceptance. Canonical DNS unavailable in local runner and anonymous API via web unavailable, no current edition capture; no model, catalog, or application mutation. Global acceptance remains open."
       }
     ]
   },
@@ -734,7 +741,7 @@
       ],
       "scope": "Make production release decision, not an automatic promotion.",
       "acceptance": "Explicit approval for exact SHA and environment; successful hosted gates, source rights review, rollback target and monitored post-release checks. No unresolved release blockers.",
-      "nextAction": "2026-12-09 current authority and identity: #223 is the single integrated draft at d9e37527fc7d450d5dba2c58c164241d56719fcf, exact base 6def1cabc40aaca08ce6f817e1df706fb8c04d95. Official alias still serves 8273cc8a0550065ecdbedc613927747f22801d53. Preserve the active build for rollback; no deletion, fallback routing to obsolete builds or parallel release. Owner requests retirement of the old version via a safe replacement. Release only the exact independently validated candidate, with separately authorized protected hosted build, security/data readiness and verified actual locale/geography coverage. After the gate passes, atomically switch the official domain, check exact served SHA/receipt, and retain prior deployment only for emergency rollback. Do not equate code CI with user recovery. Actual local-model benchmark failed language and semantic acceptance. Historical decisions/evidence remain in Git history and evidence array.",
+      "nextAction": "2026-12-10 — PR230 is already live; retain its verified original-reading changes, no duplicate deployment. Exact integrated draft #223 is 7dcf6a88c57f6b415a6f58ed73ada1de0198b61a, main 86affda313771b5595102280f9a3d5b38231f98f. All five functional/test blobs of the independent released change already match in both trees; reconcile ancestry/manifests safely without losing parallel work. Owner authorizes immediate publication of independently validated functional increments, not release of a defective or unchecked build. Preserve all design, rights, security and cost boundaries. Priority: actual continuous prepared factual pairs and verified 30 locales x four scopes. Existing local model failed semantic acceptance; do not activate or repeat identical benchmark. Obtain fresh bounded complete edition capture from normal public QA and reuse existing newsroom planner and reviewed catalog. Verify exact source revisions and independent field/semantic review; no invented summaries, provider activation or hidden exclusions. Full live acceptance stays BLOCKED.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/planning/dlkt-master-development/docs/dlkt-iceo-operational-reconciliation-20261129.md",
@@ -771,6 +778,12 @@
           "sha": "824c7b0ddad1481c89474bf7cba954925db1e19f",
           "status": "FAIL",
           "detail": "Real isolated MADLAD benchmark produced 30 pairs in 153.923 seconds, peak child RSS 3324900 KiB. Only 26/30 passed both field-language checks; semantic losses/errors observed in multiple outputs, including weekday mismatch in Swahili and omitted facts in Spanish, Tamil and Telugu. No production model acceptance."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/230",
+          "sha": "06378663bfb980d281c30e8f45bff88b31fdf695",
+          "status": "OBSERVED",
+          "detail": "2026-12-10 — PR230 merged, main 86affda313771b5595102280f9a3d5b38231f98f. Official alias Vercel lookup READY dpl_2XwpsJiVPBxgf2KE8QCyVfcGVqxD, source SHA 06378663bfb980d281c30e8f45bff88b31fdf695. Main push Verify 48419879962 SUCCESS. Exact #223 draft 7dcf6a88c57f6b415a6f58ed73ada1de0198b61a already contains identical blobs for all five non-manifest paths introduced by PR230; main/draft common ancestor 6def1cab, ahead19/behind2. No duplicate cherry-pick or rebuild; draft manifest paths differ with additional work. Draft four CI runs 48414265315/48414265350/48414265750/48414265410 SUCCESS, not candidate live or all-language acceptance. Canonical DNS unavailable in local runner and anonymous API via web unavailable, no current edition capture; no model, catalog, or application mutation. Global acceptance remains open."
         }
       ],
       "approval": "explicit-production"
@@ -5404,7 +5417,7 @@
       ],
       "scope": "Design and verify rights-aware exact-revision editorial translation projections for all eligible public content.",
       "acceptance": "Field-specific rights/derivative and external transmission authorization, independent original/target binding, immutable source/identity/date/quantity preservation, no invented missing content, provider terms and real supported target languages, privacy/security and reviewed budget, bounded cache/dedupe/expiry/revocation, successful target-language reading across the full supported catalog (currently 30) and honest failure handling. Verify headline and summary when supplied and eligible, attribution, script/direction, and language changes with the reader's location held fixed. Evidence from the bounded provider pilot is one sample toward this product goal. No paid calls without approval.",
-      "nextAction": "2026-12-09 current checkpoint: integrated #223 head d9e37527fc7d450d5dba2c58c164241d56719fcf contains the local preparation worker (stable reviewed-master, revision-bound cache and bounded retries). Exact CI passed; real isolated model test 48405591514 FAILED 26/30 complete language checks and actual semantic fidelity defects. Do not promote this model, weaken the detector, fabricate missing excerpts or duplicate benchmark blindly. Correct the existing worker/model contract and validate complete factual pairs against a representative approved corpus in all 30 languages. Resolve reusable master supply, rights, actual throughput, durable execution and approved cost before enabling the model. Google remains a bounded reserve only where rights and existing limits permit. No provider/DB/budget or public release mutation by this record. Historical operational details remain available in Git history and existing evidence.",
+      "nextAction": "2026-12-10 — PR230 is already live; retain its verified original-reading changes, no duplicate deployment. Exact integrated draft #223 is 7dcf6a88c57f6b415a6f58ed73ada1de0198b61a, main 86affda313771b5595102280f9a3d5b38231f98f. All five functional/test blobs of the independent released change already match in both trees; reconcile ancestry/manifests safely without losing parallel work. Owner authorizes immediate publication of independently validated functional increments, not release of a defective or unchecked build. Preserve all design, rights, security and cost boundaries. Priority: actual continuous prepared factual pairs and verified 30 locales x four scopes. Existing local model failed semantic acceptance; do not activate or repeat identical benchmark. Obtain fresh bounded complete edition capture from normal public QA and reuse existing newsroom planner and reviewed catalog. Verify exact source revisions and independent field/semantic review; no invented summaries, provider activation or hidden exclusions. Full live acceptance stays BLOCKED. Existing worker requires independently reviewed exact master, cached output and approval. Resolve real master supply and a semantically qualified translation path rather than another fallback-only patch.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/blob/9abe1ea1cd4cda26aa5896dd260e16117b1d8292/docs/universal-language-intelligence-20261129.md",
@@ -5595,6 +5608,12 @@
           "sha": "d9e37527fc7d450d5dba2c58c164241d56719fcf",
           "status": "OBSERVED",
           "detail": "Only scripts/iceo-local-translate.py changed: exact previously exercised lab blob, 30/30 model target-prefix encodings recognized. No new test code, no separate candidate or manual test run. The model's semantic and live release gates remain unfulfilled."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/230",
+          "sha": "06378663bfb980d281c30e8f45bff88b31fdf695",
+          "status": "OBSERVED",
+          "detail": "2026-12-10 — PR230 merged, main 86affda313771b5595102280f9a3d5b38231f98f. Official alias Vercel lookup READY dpl_2XwpsJiVPBxgf2KE8QCyVfcGVqxD, source SHA 06378663bfb980d281c30e8f45bff88b31fdf695. Main push Verify 48419879962 SUCCESS. Exact #223 draft 7dcf6a88c57f6b415a6f58ed73ada1de0198b61a already contains identical blobs for all five non-manifest paths introduced by PR230; main/draft common ancestor 6def1cab, ahead19/behind2. No duplicate cherry-pick or rebuild; draft manifest paths differ with additional work. Draft four CI runs 48414265315/48414265350/48414265750/48414265410 SUCCESS, not candidate live or all-language acceptance. Canonical DNS unavailable in local runner and anonymous API via web unavailable, no current edition capture; no model, catalog, or application mutation. Global acceptance remains open."
         }
       ],
       "approval": "explicit-billing-and-infrastructure"
@@ -5930,7 +5949,7 @@
       ],
       "scope": "Controlled official-domain release of validated localization changes.",
       "acceptance": "Preserve already verified homepage refresh/design and existing functionality, exact artifact identity, actual schedule/data isolation and rollback availability, current account readiness, separate authorized production decision, hosted locale/translation verification, no unauthorized spend. Only LIVE acceptance closes phase.",
-      "nextAction": "2026-12-09 current authority and identity: #223 is the single integrated draft at d9e37527fc7d450d5dba2c58c164241d56719fcf, exact base 6def1cabc40aaca08ce6f817e1df706fb8c04d95. Official alias still serves 8273cc8a0550065ecdbedc613927747f22801d53. Preserve the active build for rollback; no deletion, fallback routing to obsolete builds or parallel release. Owner requests retirement of the old version via a safe replacement. Release only the exact independently validated candidate, with separately authorized protected hosted build, security/data readiness and verified actual locale/geography coverage. After the gate passes, atomically switch the official domain, check exact served SHA/receipt, and retain prior deployment only for emergency rollback. Do not equate code CI with user recovery. Actual local-model benchmark failed language and semantic acceptance. Historical decisions/evidence remain in Git history and evidence array.",
+      "nextAction": "2026-12-10 — PR230 is already live; retain its verified original-reading changes, no duplicate deployment. Exact integrated draft #223 is 7dcf6a88c57f6b415a6f58ed73ada1de0198b61a, main 86affda313771b5595102280f9a3d5b38231f98f. All five functional/test blobs of the independent released change already match in both trees; reconcile ancestry/manifests safely without losing parallel work. Owner authorizes immediate publication of independently validated functional increments, not release of a defective or unchecked build. Preserve all design, rights, security and cost boundaries. Priority: actual continuous prepared factual pairs and verified 30 locales x four scopes. Existing local model failed semantic acceptance; do not activate or repeat identical benchmark. Obtain fresh bounded complete edition capture from normal public QA and reuse existing newsroom planner and reviewed catalog. Verify exact source revisions and independent field/semantic review; no invented summaries, provider activation or hidden exclusions. Full live acceptance stays BLOCKED.",
       "evidence": [
         {
           "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/129",
@@ -5961,6 +5980,12 @@
           "sha": "824c7b0ddad1481c89474bf7cba954925db1e19f",
           "status": "FAIL",
           "detail": "Real isolated MADLAD benchmark produced 30 pairs in 153.923 seconds, peak child RSS 3324900 KiB. Only 26/30 passed both field-language checks; semantic losses/errors observed in multiple outputs, including weekday mismatch in Swahili and omitted facts in Spanish, Tamil and Telugu. No production model acceptance."
+        },
+        {
+          "url": "https://github.com/razvannitu-glitch/dlkt-info/pull/230",
+          "sha": "06378663bfb980d281c30e8f45bff88b31fdf695",
+          "status": "OBSERVED",
+          "detail": "2026-12-10 — PR230 merged, main 86affda313771b5595102280f9a3d5b38231f98f. Official alias Vercel lookup READY dpl_2XwpsJiVPBxgf2KE8QCyVfcGVqxD, source SHA 06378663bfb980d281c30e8f45bff88b31fdf695. Main push Verify 48419879962 SUCCESS. Exact #223 draft 7dcf6a88c57f6b415a6f58ed73ada1de0198b61a already contains identical blobs for all five non-manifest paths introduced by PR230; main/draft common ancestor 6def1cab, ahead19/behind2. No duplicate cherry-pick or rebuild; draft manifest paths differ with additional work. Draft four CI runs 48414265315/48414265350/48414265750/48414265410 SUCCESS, not candidate live or all-language acceptance. Canonical DNS unavailable in local runner and anonymous API via web unavailable, no current edition capture; no model, catalog, or application mutation. Global acceptance remains open."
         }
       ],
       "approval": "authorized-release-only"
