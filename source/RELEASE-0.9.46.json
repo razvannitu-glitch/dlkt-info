@@ -1118,6 +1118,7 @@
     "tests/local-first.test.mjs": "1299dfc75711d09516fe2f00af53b3811e048f9cffe15a4c348dfb4b9360a796",
     "tests/local-operational-languages.test.mjs": "51d1230caddf4c0eb83ab4df2277f14778dc8baac3c98d4b9f886cb20e5d4983",
     "tests/local-presentation.test.mjs": "2e81283465bcb6f05e61d0aeb7bc9d701f3bfe1d1fa9e94b53e1e48f74ca4a92",
+    "tests/local-reading-preparation.test.mjs": "a805749ea2effce42c3e1a571c8829cf9894d55c8bc88538633bdd770f474193",
     "tests/local-request-cancellation.test.mjs": "5b2d15a11b3687a4897445e01f2f45710cf2b455f7b7f022c9ea8114de0836a5",
     "tests/media-browser.test.mjs": "c0d9ddf4eb0921983d6d5804136be3c9fe3964aea78cb327f20a46dedd8024d5",
     "tests/media-context-photos.test.mjs": "21271861eb4ba181b518b7551e54802dfc9c3d12c1ca6e09ebc9cf69dd313993",
