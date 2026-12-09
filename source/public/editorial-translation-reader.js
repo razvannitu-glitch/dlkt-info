@@ -59,6 +59,17 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
     const owns = (entry, field) => entry.node.contains(field.element)
         && field.element.closest('[data-editorial-reference]') === entry.node
         && field.element.dataset.editorialOriginalField === field.field && field.element.childElementCount === 0;
+    const updateOriginalNote = (entry) => {
+        if (originals.get(entry.node)?.fingerprint !== entry.fingerprint)
+            return;
+        for (const note of entry.node.querySelectorAll('[data-reading-original-note]')) {
+            if (note.closest('[data-editorial-reference]') !== entry.node)
+                continue;
+            note.hidden = entry.node.dataset.readingTitle !== 'unavailable';
+            note.textContent = t(currentLocale(), 'originalTitle');
+            note.lang = currentLocale();
+        }
+    };
     const restore = (entry) => {
         for (const field of entry.fields) {
             if (field.projected !== null && owns(entry, field) && field.element.textContent === field.projected) {
@@ -91,6 +102,7 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             for (const field of entry.fields)
                 entry.node.dataset[field.field === 'title' ? 'readingTitle' : 'readingSummary'] = field.native ? 'original' : 'unavailable';
         }
+        updateOriginalNote(entry);
         const record = originals.get(entry.node);
         if (record?.fingerprint === entry.fingerprint)
             record.button.textContent = editorialTranslationMessages(currentLocale()).translate;
@@ -153,6 +165,7 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
         if (record?.guarded && projected && entry.node.dataset.readingTitle !== 'unavailable' && entry.node.dataset.readingSummary !== 'unavailable') {
             entry.node.dataset.readingFields = reply.status;
         }
+        updateOriginalNote(entry);
         if (reply.status === 'original') {
             entry.node.dataset.editorialReadingStatus = 'original';
             entry.status.textContent = '';
@@ -642,7 +655,8 @@ export function createEditorialTranslationReader(options) {
                 licenseUrl: source.kind === 'global' && source.card.licenseUrl ? safeLink(source.card.licenseUrl) : null, language: newsOriginalLanguage(source) ?? '' });
             const reference = JSON.stringify([source.kind, context.query.id, context.query.revision, context.query.cityId, epoch]);
             const guarded = node.dataset.readingGuard === 'true';
-            const confirmedLocale = node.dataset.readingFields === 'original' ? locale : null;
+            // A missing source excerpt is a coverage gap, not text a provider can translate.
+            const confirmedLocale = node.dataset.readingFields === 'original' || (guarded && node.dataset.readingTitle === 'original' && context.originalFields.summary === undefined && Array.from(node.querySelectorAll('[data-reading-field]')).some(element => element.dataset.readingField === 'title' && element.lang === locale && element.textContent === context.originalFields.title)) ? locale : null;
             const fingerprint = JSON.stringify([reference, context.originalFields, provenance, guarded, confirmedLocale]);
             const previous = originals.get(node), button = previous?.button ?? document.createElement('button');
             button.type = 'button';
