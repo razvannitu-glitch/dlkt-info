@@ -1,6 +1,5 @@
 import { newsReadingRevision } from './news-page-contracts.js';
 import { t } from './i18n-locale.js';
-import { editorialTranslationMessages } from './i18n-editorial-translation-messages.js';
 const nativeReadings = new Map();
 function nativeKey(source, locale) {
     return JSON.stringify([locale, source.kind, source.card.id, source.card.sourceUrl, newsReadingRevision(source), source.card.title,
@@ -19,7 +18,7 @@ export function presentSourceReading(card, source, locale, proof) {
         nativeReadings.delete(key);
     const fields = proof === undefined ? nativeReadings.get(key) : proof;
     if (fields !== undefined) {
-        presentOriginalReading(card, locale, fields);
+        presentOriginalReading(card, locale, fields, source);
         return;
     }
     // Separate saved and local-source readers can open without an edition receipt, including offline.
@@ -33,13 +32,21 @@ export function presentSourceReading(card, source, locale, proof) {
         card.dataset.sourceOriginal = 'true';
     }
 }
-/** Preserve source wording under its disclosure until independently checked reading fields are available. */
-export function presentOriginalReading(card, locale, native = null) {
+/** Keep eligible source text readable even while localized copy is incomplete. An original is not a translation receipt. */
+export function presentOriginalReading(card, locale, native = null, source) {
     const doc = card.ownerDocument, content = card.querySelector('.card-content'), original = card.querySelector('h3');
     if (!content || !original || card.dataset.readingFields)
         return;
-    card.dataset.readingTitle = native === 'title' || native === 'both' ? 'original' : 'unavailable';
-    card.dataset.readingSummary = native === 'summary' || native === 'both' ? 'original' : 'unavailable';
+    const originalSummary = content.querySelector('[data-editorial-original-field="summary"]');
+    const titleText = source?.card.title ?? original.textContent ?? '';
+    const rawSummary = source === undefined ? originalSummary?.textContent ?? '' : source.kind === 'global' ? source.card.summary ?? '' : source.card.news?.summary ?? '';
+    const normalize = (text) => text.trim().replace(/\s+/gu, ' ');
+    const summaryText = normalize(rawSummary) !== normalize(titleText) ? rawSummary : '';
+    const titleConfirmed = Boolean(titleText.trim()) && (native === 'title' || native === 'both');
+    const summaryConfirmed = Boolean(summaryText.trim()) && (native === 'summary' || native === 'both');
+    const complete = titleConfirmed && summaryConfirmed;
+    card.dataset.readingTitle = titleConfirmed ? 'original' : 'unavailable';
+    card.dataset.readingSummary = summaryConfirmed ? 'original' : 'unavailable';
     let evidence = card.querySelector(':scope > .evidence');
     if (!evidence) {
         evidence = doc.createElement('details');
@@ -54,17 +61,17 @@ export function presentOriginalReading(card, locale, native = null) {
     const leaf = originalAnchor ? originalAnchor.cloneNode(false) : heading;
     if (leaf !== heading)
         heading.append(leaf);
-    const missing = editorialTranslationMessages(locale).unavailable;
-    const originalSummary = content.querySelector('[data-editorial-original-field="summary"]');
-    leaf.textContent = native === 'title' || native === 'both' ? original.textContent : missing;
+    leaf.textContent = titleText;
     summary.className = 'card-context';
-    summary.textContent = native === 'summary' || native === 'both' ? originalSummary?.textContent ?? '' : native === 'title' ? missing : '';
-    if (native !== 'both')
+    summary.textContent = summaryText;
+    if (!complete)
         card.dataset.readingGuard = 'true';
+    else
+        delete card.dataset.readingGuard;
     for (const [element, field] of [[leaf, 'title'], [summary, 'summary']]) {
         element.dataset.editorialOriginalField = field;
         element.dataset.readingField = field;
-        element.lang = locale;
+        element.lang = (field === 'title' ? titleConfirmed : summaryConfirmed) ? locale : 'und';
         element.dir = 'auto';
         element.setAttribute('translate', 'no');
     }
@@ -75,7 +82,15 @@ export function presentOriginalReading(card, locale, native = null) {
     else
         content.prepend(summary);
     evidence.append(original, ...wording);
-    card.dataset.readingFields = native === 'both' ? 'original' : 'unavailable';
+    if (source && !titleConfirmed) {
+        const note = doc.createElement('span');
+        note.className = 'privacy-note';
+        note.dataset.readingOriginalNote = 'true';
+        note.textContent = t(locale, 'originalTitle');
+        note.lang = locale;
+        card.append(note);
+    }
+    card.dataset.readingFields = complete ? 'original' : 'unavailable';
 }
 /** The publisher's own localized edition remains attributed to its publisher and links to that exact edition. */
 export function presentPublisherReading(card, reading) {
@@ -86,6 +101,7 @@ export function presentPublisherReading(card, reading) {
         return;
     for (const [element, field] of [[title, 'title'], [summary, 'summary']]) {
         element.textContent = reading[field];
+        element.lang = reading.locale;
         element.dataset.publisherReadingField = field;
         delete element.dataset.editorialOriginalField;
         delete element.dataset.readingField;

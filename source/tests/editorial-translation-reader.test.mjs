@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createEditorialTranslationReader,editorialTranslationReaderContext,EDITORIAL_TRANSLATION_READER_ENABLED,EDITORIAL_TRANSLATION_AUTO_LIMITS} from '../.build/src/iceo/editorial-translation-reader.js';
 import {parseEditorialTranslationQuery,editorialTranslationFailure,EDITORIAL_TRANSLATION_PROVIDER,EDITORIAL_TRANSLATION_VERSION} from '../.build/src/iceo/editorial-translation-contracts.js';
 import {editorialTranslationMessages} from '../.build/src/i18n/editorial-translation-messages.js';
+import {presentSourceReading,presentPublisherReading} from '../.build/src/iceo/news-reading-fields.js';
 import {LOCALES,t as translateLabel} from '../.build/src/i18n/locale.js';
 import {newsCard} from '../.build/src/local/service.js';
 import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
@@ -33,18 +34,23 @@ class ElementFixture {
  get childElementCount(){return this.children.filter(child=>child instanceof ElementFixture).length;}
  getClientRects(){return this.isConnected&&!this.hidden?[{width:100,height:100}]:[];}
  append(...nodes){for(const node of nodes){node.remove();node.parentElement=this;this.children.push(node);}}
+ prepend(...nodes){for(const node of [...nodes].reverse()){node.remove();node.parentElement=this;this.children.unshift(node);}}
+ before(...nodes){const parent=this.parentElement;if(!parent)return;for(const node of nodes){node.remove();node.parentElement=parent;parent.children.splice(parent.children.indexOf(this),0,node);}}
+ after(...nodes){const parent=this.parentElement;if(!parent)return;for(const node of [...nodes].reverse()){node.remove();node.parentElement=parent;parent.children.splice(parent.children.indexOf(this)+1,0,node);}}
+ replaceWith(...nodes){this.before(...nodes);this.remove();}
+ cloneNode(deep=false){const copy=new ElementFixture(this.tagName,this.ownerDocument);copy.attributes={...this.attributes};copy.dataset={...this.dataset};copy.className=this.className;copy.lang=this.lang;copy.dir=this.dir;copy.href=this.href;if(deep)copy.textContent=this.textContent;return copy;}
  replaceChildren(...nodes){for(const node of [...this.children])node.remove();this.append(...nodes);}
  remove(){if(this.parentElement){const parent=this.parentElement;parent.children=parent.children.filter(child=>child!==this);this.parentElement=null;}}
  contains(node){for(let current=node;current;current=current.parentElement)if(current===this)return true;return false;}
  setAttribute(name,value){if(name.startsWith('data-'))this.dataset[dataKey(name)]=String(value);else this.attributes[name]=String(value);}
- getAttribute(name){return name==='src'?this.src??null:name.startsWith('data-')?this.dataset[dataKey(name)]??null:this.attributes[name]??null;}
+ getAttribute(name){return name==='src'?this.src??null:name==='href'?this.href??this.attributes.href??null:name.startsWith('data-')?this.dataset[dataKey(name)]??null:this.attributes[name]??null;}
  removeAttribute(name){if(name.startsWith('data-'))delete this.dataset[dataKey(name)];else delete this.attributes[name];}
  matches(selector){
   if(selector.startsWith('.'))return this.className.split(/\s+/u).includes(selector.slice(1));
-  const attr=/^([a-z0-9-]+)?\[([a-z0-9-]+)\]$/u.exec(selector);
-  return attr?(!attr[1]||this.tagName.toLowerCase()===attr[1])&&this.getAttribute(attr[2])!==null:this.tagName.toLowerCase()===selector;
+  const attr=/^([a-z0-9-]+)?\[([a-z0-9-]+)(?:="([^"]*)")?\]$/u.exec(selector);
+  return attr?(!attr[1]||this.tagName.toLowerCase()===attr[1])&&this.getAttribute(attr[2])!==null&&(attr[3]===undefined||this.getAttribute(attr[2])===attr[3]):this.tagName.toLowerCase()===selector;
  }
- querySelectorAll(selector){const result=[];for(const child of this.children){if(!(child instanceof ElementFixture))continue;if(child.matches(selector))result.push(child);result.push(...child.querySelectorAll(selector));}return result;}
+ querySelectorAll(selector){if(selector.startsWith(':scope > '))return this.children.filter(child=>child instanceof ElementFixture&&child.matches(selector.slice(9)));const result=[];for(const child of this.children){if(!(child instanceof ElementFixture))continue;if(child.matches(selector))result.push(child);result.push(...child.querySelectorAll(selector));}return result;}
  querySelector(selector){return this.querySelectorAll(selector)[0]??null;}
  closest(selector){for(let node=this;node;node=node.parentElement)if(node instanceof ElementFixture&&node.matches(selector))return node;return null;}
  addEventListener(type,listener){const callbacks=this.events.get(type)??new Set();callbacks.add(listener);this.events.set(type,callbacks);}
@@ -688,4 +694,97 @@ test('verified native title-only readings do not request translation for a missi
  h.reader.setLocale('it');assert.equal(trigger(native).hidden,false);
  h.reader.setLocale('ro');assert.equal(trigger(native).hidden,true);
  h.intersect(native);await flush();assert.equal(h.calls.length,0);
+});
+
+function readingCard(document,original){
+ const row=node(document,original),body=document.createElement('div'),details=document.createElement('details');
+ body.className='card-content';details.className='evidence';
+ const title=row.querySelector('h3'),anchor=document.createElement('a'),summary=row.querySelector('p');
+ anchor.href=original.card.sourceUrl;anchor.textContent=title.textContent;title.replaceChildren(anchor);
+ body.append(title);if(summary){summary.className='card-context';body.append(summary);}
+ row.prepend(body);row.append(details);return row;
+}
+
+test('every configured reading language keeps eligible source text visible without falsely certifying localization',()=>{
+ const {document}=dom();
+ for(const {code} of LOCALES){
+  const original=source(5001);original.card={...original.card,title:'The council published its transport plan',summary:'The next meeting will take place on Monday.'};
+  const row=readingCard(document,original),before=JSON.stringify(original);
+  // A generated/stale presentation cannot replace the exact source fields.
+  row.querySelector('h3').textContent='Stale heading';
+  row.querySelector('p').textContent='Generated fallback is not the source excerpt.';
+  presentSourceReading(row,original,code,null);
+  const title=row.querySelector('[data-reading-field="title"]'),summary=row.querySelector('[data-reading-field="summary"]');
+  assert.equal(title.textContent,original.card.title);assert.equal(summary.textContent,original.card.summary);
+  assert.equal(title.lang,'und');assert.equal(summary.lang,'und');
+  assert.equal(row.dataset.readingTitle,'unavailable');assert.equal(row.dataset.readingSummary,'unavailable');
+  assert.equal(row.dataset.readingFields,'unavailable');assert.equal(row.dataset.readingGuard,'true');
+  assert.equal(row.querySelector('[data-reading-original-note]').textContent,translateLabel(code,'originalTitle'));
+  assert.ok(row.querySelectorAll('a').some(link=>link.href===original.card.sourceUrl));
+  assert.equal(JSON.stringify(original),before);
+ }
+});
+
+test('native local and global proof keeps only exact distinct source fields, never a placeholder or fabricated summary',()=>{
+ const {document}=dom(),sample=local(1),title='Ședința consiliului începe luni dimineață.',summary='Consilierii vor discuta bugetul școlilor din oraș.';
+ const raw=newsCard(sample.snapshot.articles[0],sample.city);
+ const cases=[
+  {kind:'global',card:{...article(5002),title,summary}},
+  {kind:'local',card:{...raw,title,news:{...raw.news,title,summary}}},
+ ];
+ for(const original of cases){
+  const complete=readingCard(document,original);presentSourceReading(complete,original,'ro','both');
+  assert.equal(complete.querySelector('[data-reading-field="title"]').textContent,title);
+  assert.equal(complete.querySelector('[data-reading-field="summary"]').textContent,summary);
+  assert.equal(complete.querySelector('[data-reading-field="title"]').lang,'ro');
+  assert.equal(complete.querySelector('[data-reading-field="summary"]').lang,'ro');
+  assert.equal(complete.dataset.readingFields,'original');
+  assert.equal(complete.querySelector('[data-reading-original-note]'),null);
+  const partial=structuredClone(original);
+  if(partial.kind==='global')delete partial.card.summary;else delete partial.card.news.summary;
+  const row=readingCard(document,partial);presentSourceReading(row,partial,'ro','title');
+  assert.equal(row.querySelector('[data-reading-field="title"]').textContent,title);
+  assert.equal(row.querySelector('[data-reading-field="summary"]').textContent,'');
+  assert.equal(row.dataset.readingFields,'unavailable');assert.equal(row.dataset.readingSummary,'unavailable');
+  const repeated=structuredClone(original);
+  if(repeated.kind==='global')repeated.card.summary=title;else repeated.card.news.summary=title;
+  const duplicate=readingCard(document,repeated);presentSourceReading(duplicate,repeated,'ro','both');
+  assert.equal(duplicate.querySelector('[data-reading-field="summary"]').textContent,'');
+  assert.equal(duplicate.dataset.readingFields,'unavailable');
+ }
+});
+
+test('grant denial preserves source content, and authorized projection hides and restores the original label',async t=>{
+ const denied=source(5003),allowed=source(5004);
+ for(const original of [denied,allowed])original.card={...original.card,title:'The council published its transport plan',summary:'The next meeting will take place on Monday.'};
+ const h=mounted(t,{automatic:true,fetcher:async url=>{
+  const query=parseEditorialTranslationQuery(url);
+  if(query.id===denied.card.id)return new Response(JSON.stringify(editorialTranslationFailure('TRANSLATION_NO_REVIEWED_GRANT')),{status:403,headers:{'content-type':'application/json'}});
+  const reply=await response(query).json();
+  return Response.json({...reply,fields:{title:'Consiliul a publicat planul de transport.',summary:'Următoarea ședință va avea loc luni.'},outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:'en',summary:'en'}});
+ }});
+ const rows=[denied,allowed].map(original=>{const row=readingCard(h.document,original);presentSourceReading(row,original,'ro',null);h.reader.register(row,original,'19');return row;});
+ h.reader.afterRender();for(const row of rows)h.intersect(row);await flush();
+ const title=row=>row.querySelector('[data-reading-field="title"]');
+ const excerpt=row=>row.querySelector('[data-reading-field="summary"]');
+ const note=row=>row.querySelector('[data-reading-original-note]');
+ assert.equal(title(rows[0]).textContent,denied.card.title);assert.equal(excerpt(rows[0]).textContent,denied.card.summary);
+ assert.equal(rows[0].dataset.readingFields,'unavailable');assert.equal(note(rows[0]).hidden,false);
+ assert.equal(rows[0].querySelector('[data-editorial-reading-status-text]').textContent,editorialTranslationMessages('ro').unavailable);
+ assert.equal(title(rows[1]).textContent,'Consiliul a publicat planul de transport.');
+ assert.equal(excerpt(rows[1]).textContent,'Următoarea ședință va avea loc luni.');
+ assert.equal(rows[1].dataset.readingFields,'translated');assert.equal(note(rows[1]).hidden,true);
+ h.reader.dispose();
+ assert.equal(title(rows[1]).textContent,allowed.card.title);assert.equal(excerpt(rows[1]).textContent,allowed.card.summary);
+ assert.equal(title(rows[1]).lang,'und');assert.equal(rows[1].dataset.readingFields,'unavailable');assert.equal(note(rows[1]).hidden,false);
+});
+
+test('a publisher localized projection still certifies the exact localized text, language and source link',()=>{
+ const {document}=dom(),original=source(5005),row=readingCard(document,original);
+ const reading={locale:'ro',title:'Consiliul a publicat planul de transport.',summary:'Următoarea ședință va avea loc luni.',url:'https://example.org/ro/article',credit:'Publisher',licenseUrl:'https://creativecommons.org/licenses/by/4.0/'};
+ presentPublisherReading(row,reading);
+ assert.equal(row.dataset.readingFields,'publisher');assert.equal(row.dataset.readingGuard,undefined);
+ const fields=row.querySelectorAll('[data-publisher-reading-field]');
+ assert.deepEqual(fields.map(field=>field.textContent),[reading.title,reading.summary]);assert.ok(fields.every(field=>field.lang==='ro'));
+ assert.equal(fields[0].getAttribute('href'),reading.url);assert.equal(row.querySelector('[data-reading-original-note]'),null);
 });

@@ -110,6 +110,14 @@ function createAutomaticReader(
  const owns=(entry:AutomaticOriginal,field:AutomaticField):boolean=>entry.node.contains(field.element)
   &&field.element.closest('[data-editorial-reference]')===entry.node
   &&field.element.dataset.editorialOriginalField===field.field&&field.element.childElementCount===0;
+ const updateOriginalNote=(entry:AutomaticOriginal):void=>{
+  if(originals.get(entry.node)?.fingerprint!==entry.fingerprint)return;
+  for(const note of entry.node.querySelectorAll<HTMLElement>('[data-reading-original-note]')){
+   if(note.closest('[data-editorial-reference]')!==entry.node)continue;
+   note.hidden=entry.node.dataset.readingTitle!=='unavailable';
+   note.textContent=t(currentLocale(),'originalTitle');note.lang=currentLocale();
+  }
+ };
  const restore=(entry:AutomaticOriginal):void=>{
   for(const field of entry.fields){
    if(field.projected!==null&&owns(entry,field)&&field.element.textContent===field.projected){
@@ -130,6 +138,7 @@ function createAutomaticReader(
    entry.node.dataset.readingFields='unavailable';
    for(const field of entry.fields)entry.node.dataset[field.field==='title'?'readingTitle':'readingSummary']=field.native?'original':'unavailable';
   }
+  updateOriginalNote(entry);
   const record=originals.get(entry.node);
   if(record?.fingerprint===entry.fingerprint)record.button.textContent=editorialTranslationMessages(currentLocale()).translate;
  };
@@ -173,6 +182,7 @@ function createAutomaticReader(
   if(record?.guarded&&projected&&entry.node.dataset.readingTitle!=='unavailable'&&entry.node.dataset.readingSummary!=='unavailable'){
    entry.node.dataset.readingFields=reply.status;
   }
+  updateOriginalNote(entry);
   if(reply.status==='original'){entry.node.dataset.editorialReadingStatus='original';entry.status.textContent='';return;}
   if(projected||reply.status==='reviewed'){
    entry.status.textContent=reply.status==='reviewed'?messages.reviewed:messages.machine;entry.attribution.hidden=false;
