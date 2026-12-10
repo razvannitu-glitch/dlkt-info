@@ -192,6 +192,9 @@ export function isNamedCountryQualifier(value) {
     return countryQualifierNames.has(lower(value));
 }
 /** Interpret only words in an original when a caller already established their role as event place. */
+export function isKnownGeographicName(value) {
+    return isNamedCountryQualifier(value) || Object.values(CITY_NAMES).some(names => names.some(name => lower(name) === lower(value)));
+}
 export function eventPlaceMention(value, city, code) {
     const domestic = exactLocalizedCountry(value, code) || countryMention(value, code);
     if (city && cityMention(value, city, [], domestic))

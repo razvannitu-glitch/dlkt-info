@@ -173,6 +173,9 @@ export function isNamedCountryQualifier(value:string):boolean {
 }
 
 /** Interpret only words in an original when a caller already established their role as event place. */
+export function isKnownGeographicName(value:string):boolean {
+ return isNamedCountryQualifier(value)||Object.values(CITY_NAMES).some(names=>names.some(name=>lower(name)===lower(value)));
+}
 export function eventPlaceMention(value:string,city:City|null,code:string):'city'|'country'|null {
  const domestic=exactLocalizedCountry(value,code)||countryMention(value,code);
  if(city&&cityMention(value,city,[],domestic))return 'city';

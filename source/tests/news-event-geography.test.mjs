@@ -371,3 +371,35 @@ test('reporting clauses and editorial markers are not parent territories, but fo
  ];
  for(const [title,place,country,expected] of cases)assert.equal(newsSourceEventTier(global(title),place,country),expected,title);
 });
+
+test('country-led reporting clauses and separate geographic governing subjects retain their distinct roles',()=>{
+ const nairobi=findCity('184745'),richmondUS=findCity('4781708'),richmondCA=findCity('6122085'),paris=findCity('2988507');
+ const cases=[
+  ["Floods hit Bucharest, France confirms aid",city,"RO","local"],
+  ["Floods hit Bucharest, Hungary sends rescue teams",city,"RO","local"],
+  ["Fire in Bucharest, France confirms aid",city,"RO","local"],
+  ["Floods hit Bucharest, United States pledges aid",city,"RO","local"],
+  ["Incendiu în București, Franța trimite ajutoare",city,"RO","local"],
+  ["London reopens schools; storms hit Nairobi, Kenya",null,"KE","international"],
+  ["Storms hit Nairobi, Kenya; London reopens schools",null,"KE","international"],
+  ["France opens schools; storms hit Nairobi, Kenya",null,"KE","international"],
+  ["Paris reopens schools; storms hit Nairobi, Kenya",nairobi,"KE","international"],
+  ["Hospital reopens; storms hit Nairobi, Kenya",null,"KE","national"],
+  ["Hospital reopens; floods hit Bucharest",city,"RO","local"],
+  ["Floods hit Richmond, Canada",richmondUS,"US","international"],
+  ["Floods hit Richmond, Canada",richmondCA,"CA","local"],
+  ["Fire in Paris, Texas",paris,"FR","international"],
+  ["Fire in Bucharest, Hungary",city,"RO","international"],
+  ["Fire in Bucharest (Hungary)",city,"RO","international"],
+  ["Floods hit Bucharest, France; storms hit Nairobi, Kenya",city,"RO","international"],
+  ["Floods hit London; storms hit Nairobi, Kenya",null,"KE","international"],
+  ["Fire in Bucharest, Mayor confirms closure",city,"RO","local"],
+  ["Fire in Bucharest, Mayor of Rome confirms closure",city,"RO","international"],
+  ["Floods hit Bucharest (VIDEO)",city,"RO","local"],
+  ["Floods hit Bucharest, Thousands evacuated",city,"RO","local"],
+  ["Floods hit Nairobi, Kenya",nairobi,"KE","local"],
+  ["Floods hit Nairobi, Kenya",null,"KE","national"],
+  ["Floods hit Kenya",nairobi,"KE","national"]
+ ];
+ for(const [title,place,country,expected] of cases)assert.equal(newsSourceEventTier(global(title),place,country),expected,title);
+});

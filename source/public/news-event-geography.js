@@ -1,4 +1,4 @@
-import { eventPlaceMention, isEditionTerritoryName, namedCountryJurisdiction, isNamedCountryQualifier } from './explore-geography.js';
+import { eventPlaceMention, isEditionTerritoryName, namedCountryJurisdiction, isNamedCountryQualifier, isKnownGeographicName } from './explore-geography.js';
 import { newsFeed } from './local-news-policy.js';
 import { contextForCard } from './context.js';
 import { validArticleSubject } from './article-subject.js';
@@ -74,7 +74,10 @@ function placeQualifier(after) {
         return undefined;
     if (/^\s*,\s*(?:mayor|officials?|police|reuters|afp|associated press|primarul|autoritățile|autoritatile|poliția|politia)\s+(?:confirms?|says?|reports?|announces?|states?|confirm[ăa]|anun[țt][ăa]|spune|declar[ăa])(?![\p{L}\p{M}])/iu.test(after))
         return undefined;
-    return qualifier.exec(after)?.[1];
+    const match = qualifier.exec(after);
+    if (match && /^\s*,/u.test(after) && isNamedCountryQualifier(match[1]) && /^\s+(?:confirms?|says?|reports?|announces?|states?|sends?|offers?|pledges?|promises?|provides?|confirm[ăa]|anun[țt][ăa]|spune|declar[ăa]|trimite|ofer[ăa])(?![\p{L}\p{M}])/iu.test(after.slice(match[0].length)))
+        return undefined;
+    return match?.[1];
 }
 const locationPrefix = /^(?:in|near|outside|across|throughout|to|în|la|lângă|langa|près de|dans|à)\s+/iu;
 const districtPrefix = /^(?:(?:cartierul|cartier|zona|district|neighborhood|neighbourhood|quartier)\s+)/u;
@@ -143,23 +146,24 @@ function wordingTier(raw, publisher, scope, city, country, neighborhood, localAn
         scopes.push(parent !== undefined && scope(parent) === 'international' ? 'international' : locatedScope(place, place));
     }
     const affected = [...wording.matchAll(affectedPlace)];
-    const subjects = [...affected, ...wording.matchAll(governingPlace), ...wording.matchAll(jurisdiction)];
+    const governing = [...wording.matchAll(governingPlace)];
+    const subjects = [...affected, ...governing, ...wording.matchAll(jurisdiction)];
     // An ordinary subject such as “Hospital reopens” is not a second place.
-    // An unresolved directly affected place must not disappear when a separate
-    // development supplies a domestic parent. This preserves uncertainty, not
-    // a positive assertion that the unmatched place is abroad.
+    // Preserve unresolved affected places and independently named geographic
+    // governing subjects when a separate development supplies nearer scope.
+    // Reuse existing place aliases; unmatched ordinary subjects are not places.
     let unresolvedAffected = false;
     for (const part of subjects) {
         const subject = locatedScope(part[1]);
         const after = wording.slice(part.index + part[0].length);
-        const parent = part[0].endsWith(part[1]) && /^\s*[,(]/u.test(after) ? qualifier.exec(after)?.[1] : undefined;
+        const parent = part[0].endsWith(part[1]) && /^\s*[,(]/u.test(after) ? placeQualifier(after) : undefined;
         const domesticParent = parent !== undefined && namedCountryJurisdiction(parent, country);
         const foreignParent = parent !== undefined && !domesticParent && isNamedCountryQualifier(parent);
         if (subject !== 'international')
             scopes.push(foreignParent ? 'international' : subject);
         else if (domesticParent || foreignParent)
             scopes.push(domesticParent ? 'national' : 'international');
-        else if (affected.includes(part))
+        else if (affected.includes(part) || governing.includes(part) && isKnownGeographicName(part[1]))
             unresolvedAffected = true;
     }
     if (unresolvedAffected && scopes.some(tier => tier !== 'international'))
