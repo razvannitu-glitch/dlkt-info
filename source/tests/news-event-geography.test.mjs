@@ -403,3 +403,30 @@ test('country-led reporting clauses and separate geographic governing subjects r
  ];
  for(const [title,place,country,expected] of cases)assert.equal(newsSourceEventTier(global(title),place,country),expected,title);
 });
+
+test('affected objects with directly attached admitted locations do not invent a separate territory',()=>{
+ const nairobi=findCity('184745'),paris=findCity('2988507');
+ const cases=[
+  ["Fire damages National Theatre in Bucharest",city,"RO","local"],
+  ["Floods hit Red Cross hospital in Bucharest",city,"RO","local"],
+  ["Fire damages National Theatre in Bucharest, Romania",city,"RO","local"],
+  ["Fire damages National Theatre building in Bucharest",city,"RO","local"],
+  ["Fire damages National Theatre in Romania",city,"RO","national"],
+  ["Floods hit Red Cross hospital in Nairobi",nairobi,"KE","local"],
+  ["Fire damages National Theatre in Paris",paris,"FR","local"],
+  ["Fire damages National Theatre in Paris",city,"RO","international"],
+  ["Fire damages National Theatre in Bucharest; floods hit London",city,"RO","international"],
+  ["Floods hit Oxfordshire; storms hit Nairobi, Kenya",null,"KE","international"],
+  ["Floods hit Oxfordshire and homes in Bucharest",city,"RO","international"],
+  ["Floods hit London in Bucharest",city,"RO","international"],
+  ["Floods hit London; storms hit Red Cross hospital in Nairobi",nairobi,"KE","international"],
+  ["Fire damages National Theatre in Bucharest, Hungary",city,"RO","international"],
+  ["Floods hit Red Cross hospital in Bucharest; storms hit Paris",city,"RO","international"],
+  ["Floods hit Unknownville",city,"RO","international"],
+  ["Fire damages National Theatre near Bucharest",city,"RO","international"],
+  ["Fire damages National Theatre in Bucharest (VIDEO)",city,"RO","local"],
+  ["Floods hit Oxfordshire causing chaos in Bucharest",city,"RO","international"],
+  ["Floods hit Oxfordshire then storms hit homes in Bucharest",city,"RO","international"]
+ ];
+ for(const [title,place,country,expected] of cases)assert.equal(newsSourceEventTier(global(title),place,country),expected,title);
+});

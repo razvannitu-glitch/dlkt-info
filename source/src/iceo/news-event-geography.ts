@@ -112,6 +112,7 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
   }
   const phrases=[...wording.matchAll(locationPhrase)];
   const scopes:NewsEventTier[]=[];
+  const attachedLocations:number[]=[];
   for(const phrase of phrases){
    // Proximity is not administrative membership. An explicitly named parent
    // territory or a second location clause can still establish its own scope.
@@ -133,6 +134,7 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
    if(sameDistrict&&(verifiedCity||!parent&&localAnchor!==undefined&&equivalentNeighborhood(localAnchor,reference)))scopes.push('neighborhood');
    else if(parentScope!==null)scopes.push(parentScope==='international'?'international':nearest([matched,parentScope]));
    else scopes.push(matched);
+   if(scopes.at(-1)!=='international'&&/^(?:in|în|la|dans|à)\s/iu.test(phrase[0]))attachedLocations.push(phrase.index);
   }
   for(const incident of wording.matchAll(incidentLocation)){
    const place=incident[1]!,after=wording.slice(incident.index+incident[0].length),parent=placeQualifier(after);
@@ -154,7 +156,14 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
    const foreignParent=parent!==undefined&&!domesticParent&&isNamedCountryQualifier(parent);
    if(subject!=='international')scopes.push(foreignParent?'international':subject);
    else if(domesticParent||foreignParent)scopes.push(domesticParent?'national':'international');
-   else if(affected.includes(part)||governing.includes(part)&&isKnownGeographicName(part[1]!))unresolvedAffected=true;
+   // A named affected object with its own attached, admitted locative is not
+   // independent geographic evidence. Known places and separate clauses remain conservative.
+   else if(affected.includes(part)){
+    const end=part.index+part[0].length;
+    const attached=attachedLocations.some(start=>start>=end&&/^\s+(?:(?:hospital|clinic|school|university|theatre|theater|museum|building|centre|center|station|office|facility|campus|market|warehouse|factory|church|stadium|library|store|hotel|spital|școală|clădire|muzeu)\s+){0,2}$/iu.test(wording.slice(end,start)));
+    if(isKnownGeographicName(part[1]!)||!attached)unresolvedAffected=true;
+   }
+   else if(governing.includes(part)&&isKnownGeographicName(part[1]!))unresolvedAffected=true;
   }
   if(unresolvedAffected&&scopes.some(tier=>tier!=='international'))scopes.push('international');
   // Multiple independently located developments of different geographic scope
