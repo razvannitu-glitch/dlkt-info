@@ -142,8 +142,8 @@ function wordingTier(raw, publisher, scope, city, country, neighborhood, localAn
         const parent = part[0].endsWith(part[1]) && /^\s*[,(]/u.test(after) ? qualifier.exec(after)?.[1] : undefined;
         if (subject !== 'international')
             scopes.push(parent !== undefined && scope(parent) === 'international' ? 'international' : subject);
-        else if (parent !== undefined && namedCountryJurisdiction(parent, country))
-            scopes.push('national');
+        else if (parent !== undefined)
+            scopes.push(namedCountryJurisdiction(parent, country) ? 'national' : 'international');
     }
     // Multiple independently located developments of different geographic scope
     // cannot establish a single local event from this original.

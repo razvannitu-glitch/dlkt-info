@@ -316,6 +316,14 @@ test('explicit parent country constrains a directly affected place across homony
   ['Floods hit Romania',city,'RO','national'],
   ['Fire in Oxfordshire',city,'RO','international'],
   ['Floods hit London',city,'RO','international'],
+  ['Floods hit London, United Kingdom; storms hit Nairobi, Kenya',null,'KE','international'],
+  ['Storms hit Nairobi, Kenya; floods hit London, United Kingdom',null,'KE','international'],
+  ['Floods hit London, United Kingdom; storms hit Nairobi, Kenya',nairobi,'KE','international'],
+  ['Public hospitals in Cambridge, United Kingdom; storms hit Nairobi, Kenya',null,'KE','international'],
+  ['Hospital reopens; storms hit Nairobi, Kenya',null,'KE','national'],
+  ['Floods hit Nairobi, Kenya; storms hit Mombasa, Kenya',null,'KE','national'],
+  ['Hospital reopens; floods hit Bucharest',city,'RO','local'],
+  ['Floods hit London, United Kingdom',null,'KE','international'],
  ];
  for(const [title,place,code,expected] of cases){
   assert.equal(newsSourceEventTier(global(title),place,code),expected,`${title} / ${place?.id??'country'} / ${code}`);
