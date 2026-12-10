@@ -344,3 +344,30 @@ test('explicit parent country constrains a directly affected place across homony
   assert.equal(newsSourceEventTier(global(title),place,code),expected,`${title} / ${place?.id??'country'} / ${code}`);
  }
 });
+
+test('reporting clauses and editorial markers are not parent territories, but foreign qualifiers remain authoritative',()=>{
+ const paris=findCity('2988507'),richmondUS=findCity('4781708'),richmondCA=findCity('6122085');
+ const cases=[
+  ["Fire in Bucharest, Mayor confirms closure",city,"RO","local"],
+  ["Fire in Bucharest, Romania",city,"RO","local"],
+  ["Fire in Bucharest, Hungary",city,"RO","international"],
+  ["Fire in Bucharest, Officials confirm closure",city,"RO","local"],
+  ["Fire in Bucharest, Reuters reports",city,"RO","local"],
+  ["Fire in Bucharest, another fire in Rome",city,"RO","international"],
+  ["Incendiu în București, Primarul confirmă",city,"RO","local"],
+  ["Incendiu în București, România",city,"RO","local"],
+  ["Fire in Bucharest",city,"RO","local"],
+  ["Fire in Bucharest (VIDEO)",city,"RO","local"],
+  ["Incendiu în București (FOTO)",city,"RO","local"],
+  ["Fire in Paris, Texas",paris,"FR","international"],
+  ["Fire in Richmond, Canada",richmondUS,"US","international"],
+  ["Fire in Richmond, Canada",richmondCA,"CA","local"],
+  ["Fire in Bucharest, Texas mayor confirms closure",city,"RO","international"],
+  ["Fire in Bucharest (Hungary)",city,"RO","international"],
+  ["Fire in Bucharest, Mayor confirms closure; fire in Rome",city,"RO","international"],
+  ["Fire in Bucharest, Mayor",city,"RO","international"],
+  ["Fire in Bucharest, Mayor of Rome confirms closure",city,"RO","international"],
+  ["Incendiu în București, Autoritățile anunță restricții",city,"RO","local"],
+ ];
+ for(const [title,place,country,expected] of cases)assert.equal(newsSourceEventTier(global(title),place,country),expected,title);
+});

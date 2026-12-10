@@ -74,6 +74,12 @@ const foldPlace=(value:string):string=>value.normalize('NFKD').replace(/(\p{Scri
 const nearest=(tiers:readonly NewsEventTier[]):NewsEventTier=>tiers.includes('neighborhood')?'neighborhood':tiers.includes('local')?'local':tiers.includes('national')?'national':'international';
 type PlaceScope=(value:string)=>NewsEventTier;
 const qualifier=/^\s*(?:,\s*|\(\s*|(?:din|in|în)\s+)([\p{Lu}][\p{L}\p{M}'’-]*(?:\s+[\p{Lu}][\p{L}\p{M}'’-]*){0,2})/u;
+// An explicit reporting clause or complete editorial marker is not a parent territory.
+function placeQualifier(after:string):string|undefined {
+ if(/^\s*\((?:VIDEO|PHOTO|FOTO|IMAGINI)\)/iu.test(after))return undefined;
+ if(/^\s*,\s*(?:mayor|officials?|police|reuters|afp|associated press|primarul|autoritățile|autoritatile|poliția|politia)\s+(?:confirms?|says?|reports?|announces?|states?|confirm[ăa]|anun[țt][ăa]|spune|declar[ăa])(?![\p{L}\p{M}])/iu.test(after))return undefined;
+ return qualifier.exec(after)?.[1];
+}
 const locationPrefix=/^(?:in|near|outside|across|throughout|to|în|la|lângă|langa|près de|dans|à)\s+/iu;
 const districtPrefix=/^(?:(?:cartierul|cartier|zona|district|neighborhood|neighbourhood|quartier)\s+)/u;
 function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null,country:string,neighborhood?:string,localAnchor?:string,domesticPlace?:(name:string)=>boolean):{tier:NewsEventTier;located:boolean} {
@@ -116,7 +122,7 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
    const explicitSite=/^(?:in|în)\s/iu.test(phrase[0])&&(transitLaunch.test(before)||excavationSite.test(before));
    if(!explicitSite&&!development.test(preceding)&&!development.test(following.split(/\s+/u).slice(0,before?2:6).join(' ')))continue;
    const reference=phrase[0].replace(locationPrefix,'').replace(districtPrefix,'');
-   const after=wording.slice(phrase.index+phrase[0].length),parent=qualifier.exec(after)?.[1];
+   const after=wording.slice(phrase.index+phrase[0].length),parent=placeQualifier(after);
    const cityPrefix=/^([^:|]{2,80}):\s*/u.exec(wording)?.[1];
    const parentScope=parent===undefined?null:scope(parent);
    const verifiedCity=parentScope===null?cityPrefix!==undefined&&scope(cityPrefix)==='local':parentScope==='local';
@@ -127,7 +133,7 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
    else scopes.push(matched);
   }
   for(const incident of wording.matchAll(incidentLocation)){
-   const place=incident[1]!,after=wording.slice(incident.index+incident[0].length),parent=qualifier.exec(after)?.[1];
+   const place=incident[1]!,after=wording.slice(incident.index+incident[0].length),parent=placeQualifier(after);
    scopes.push(parent!==undefined&&scope(parent)==='international'?'international':locatedScope(place,place));
   }
   const affected=[...wording.matchAll(affectedPlace)];

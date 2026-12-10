@@ -68,6 +68,14 @@ const jurisdiction = new RegExp(String.raw `(?:^|[^\p{L}])(?:[Jj]usti[țt]ia|[Ii
 const foldPlace = (value) => value.normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC').toLowerCase().replace(/[’‘]/gu, "'").trim();
 const nearest = (tiers) => tiers.includes('neighborhood') ? 'neighborhood' : tiers.includes('local') ? 'local' : tiers.includes('national') ? 'national' : 'international';
 const qualifier = /^\s*(?:,\s*|\(\s*|(?:din|in|în)\s+)([\p{Lu}][\p{L}\p{M}'’-]*(?:\s+[\p{Lu}][\p{L}\p{M}'’-]*){0,2})/u;
+// An explicit reporting clause or complete editorial marker is not a parent territory.
+function placeQualifier(after) {
+    if (/^\s*\((?:VIDEO|PHOTO|FOTO|IMAGINI)\)/iu.test(after))
+        return undefined;
+    if (/^\s*,\s*(?:mayor|officials?|police|reuters|afp|associated press|primarul|autoritățile|autoritatile|poliția|politia)\s+(?:confirms?|says?|reports?|announces?|states?|confirm[ăa]|anun[țt][ăa]|spune|declar[ăa])(?![\p{L}\p{M}])/iu.test(after))
+        return undefined;
+    return qualifier.exec(after)?.[1];
+}
 const locationPrefix = /^(?:in|near|outside|across|throughout|to|în|la|lângă|langa|près de|dans|à)\s+/iu;
 const districtPrefix = /^(?:(?:cartierul|cartier|zona|district|neighborhood|neighbourhood|quartier)\s+)/u;
 function wordingTier(raw, publisher, scope, city, country, neighborhood, localAnchor, domesticPlace) {
@@ -117,7 +125,7 @@ function wordingTier(raw, publisher, scope, city, country, neighborhood, localAn
         if (!explicitSite && !development.test(preceding) && !development.test(following.split(/\s+/u).slice(0, before ? 2 : 6).join(' ')))
             continue;
         const reference = phrase[0].replace(locationPrefix, '').replace(districtPrefix, '');
-        const after = wording.slice(phrase.index + phrase[0].length), parent = qualifier.exec(after)?.[1];
+        const after = wording.slice(phrase.index + phrase[0].length), parent = placeQualifier(after);
         const cityPrefix = /^([^:|]{2,80}):\s*/u.exec(wording)?.[1];
         const parentScope = parent === undefined ? null : scope(parent);
         const verifiedCity = parentScope === null ? cityPrefix !== undefined && scope(cityPrefix) === 'local' : parentScope === 'local';
@@ -131,7 +139,7 @@ function wordingTier(raw, publisher, scope, city, country, neighborhood, localAn
             scopes.push(matched);
     }
     for (const incident of wording.matchAll(incidentLocation)) {
-        const place = incident[1], after = wording.slice(incident.index + incident[0].length), parent = qualifier.exec(after)?.[1];
+        const place = incident[1], after = wording.slice(incident.index + incident[0].length), parent = placeQualifier(after);
         scopes.push(parent !== undefined && scope(parent) === 'international' ? 'international' : locatedScope(place, place));
     }
     const affected = [...wording.matchAll(affectedPlace)];
