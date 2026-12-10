@@ -1,4 +1,4 @@
-import {eventPlaceMention,isEditionTerritoryName,namedCountryJurisdiction} from '../explore/geography.js';
+import {eventPlaceMention,isEditionTerritoryName,namedCountryJurisdiction,isNamedCountryQualifier} from '../explore/geography.js';
 import type {City} from '../local/contracts.js';
 import {newsFeed} from '../local/news-policy.js';
 import type {EvidenceCard} from './contracts.js';
@@ -130,15 +130,24 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
    const place=incident[1]!,after=wording.slice(incident.index+incident[0].length),parent=qualifier.exec(after)?.[1];
    scopes.push(parent!==undefined&&scope(parent)==='international'?'international':locatedScope(place,place));
   }
-  const subjects=[...wording.matchAll(affectedPlace),...wording.matchAll(governingPlace),...wording.matchAll(jurisdiction)];
+  const affected=[...wording.matchAll(affectedPlace)];
+  const subjects=[...affected,...wording.matchAll(governingPlace),...wording.matchAll(jurisdiction)];
   // An ordinary subject such as “Hospital reopens” is not a second place.
+  // An unresolved directly affected place must not disappear when a separate
+  // development supplies a domestic parent. This preserves uncertainty, not
+  // a positive assertion that the unmatched place is abroad.
+  let unresolvedAffected=false;
   for(const part of subjects){
    const subject=locatedScope(part[1]!);
    const after=wording.slice(part.index+part[0].length);
    const parent=part[0].endsWith(part[1]!)&&/^\s*[,(]/u.test(after)?qualifier.exec(after)?.[1]:undefined;
-   if(subject!=='international')scopes.push(parent!==undefined&&scope(parent)==='international'?'international':subject);
-   else if(parent!==undefined)scopes.push(namedCountryJurisdiction(parent,country)?'national':'international');
+   const domesticParent=parent!==undefined&&namedCountryJurisdiction(parent,country);
+   const foreignParent=parent!==undefined&&!domesticParent&&isNamedCountryQualifier(parent);
+   if(subject!=='international')scopes.push(foreignParent?'international':subject);
+   else if(domesticParent||foreignParent)scopes.push(domesticParent?'national':'international');
+   else if(affected.includes(part))unresolvedAffected=true;
   }
+  if(unresolvedAffected&&scopes.some(tier=>tier!=='international'))scopes.push('international');
   // Multiple independently located developments of different geographic scope
   // cannot establish a single local event from this original.
   return {tier:scopes.includes('international')?'international':nearest(scopes),located:phrases.length>0||scopes.length>0};
