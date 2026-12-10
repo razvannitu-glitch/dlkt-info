@@ -133,7 +133,11 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
   const subjects=[...wording.matchAll(affectedPlace),...wording.matchAll(governingPlace),...wording.matchAll(jurisdiction)];
   // An ordinary subject such as “Hospital reopens” is not a second place.
   for(const part of subjects){
-   const subject=locatedScope(part[1]!);if(subject!=='international')scopes.push(subject);
+   const subject=locatedScope(part[1]!);
+   const after=wording.slice(part.index+part[0].length);
+   const parent=part[0].endsWith(part[1]!)&&/^\s*[,(]/u.test(after)?qualifier.exec(after)?.[1]:undefined;
+   if(subject!=='international')scopes.push(parent!==undefined&&scope(parent)==='international'?'international':subject);
+   else if(parent!==undefined&&namedCountryJurisdiction(parent,country))scopes.push('national');
   }
   // Multiple independently located developments of different geographic scope
   // cannot establish a single local event from this original.

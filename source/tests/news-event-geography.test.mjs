@@ -284,3 +284,40 @@ test('independent native field receipts bind real text, its selected source, loc
   assert.equal(confirmedReadingFields({...original},original,'ro'),null,'old pages carry no independent field receipt');
  }
 });
+
+test('explicit parent country constrains a directly affected place across homonymous city and country editions',()=>{
+ const richmondCA=findCity('6122085'),richmondUS=findCity('4781708'),cambridgeGB=findCity('2653941'),cambridgeUS=findCity('4931972'),nairobi=findCity('184745'),mombasa=findCity('186301');
+ for(const [place,code] of [[richmondCA,'CA'],[richmondUS,'US'],[cambridgeGB,'GB'],[cambridgeUS,'US'],[nairobi,'KE'],[mombasa,'KE']]){
+  assert.ok(place);assert.equal(place.countryCode,code);
+ }
+ const cases=[
+  ['Floods hit Richmond, Canada',richmondUS,'US','international'],
+  ['Floods hit Richmond, Canada',richmondCA,'CA','local'],
+  ['Floods hit Richmond, United States',richmondCA,'CA','international'],
+  ['Floods hit Richmond, United States',richmondUS,'US','local'],
+  ['Floods hit Cambridge, United Kingdom',cambridgeUS,'US','international'],
+  ['Floods hit Cambridge, United Kingdom',cambridgeGB,'GB','local'],
+  ['Floods hit Cambridge (United States)',cambridgeGB,'GB','international'],
+  ['Floods hit Cambridge (United States)',cambridgeUS,'US','local'],
+  ['Public hospitals in Cambridge, United Kingdom',cambridgeUS,'US','international'],
+  ['Public hospitals in Cambridge, United Kingdom',cambridgeGB,'GB','local'],
+  ['Floods hit Nairobi, Kenya',nairobi,'KE','local'],
+  ['Floods hit Nairobi, Kenya',mombasa,'KE','national'],
+  ['Floods hit Nairobi, Kenya',null,'KE','national'],
+  ['Floods hit Cambridge (United States)',null,'US','national'],
+  ['Floods hit Cambridge (United States)',null,'GB','international'],
+  ['Floods hit Nairobi, Kenya',null,'RO','international'],
+  ['Floods hit Nairobi',nairobi,'KE','local'],
+  ['Floods hit Kenya',nairobi,'KE','national'],
+  ['Floods hit Kenya, damaging roads',nairobi,'KE','national'],
+  ['Floods hit Bucharest, damaging homes',city,'RO','local'],
+  ['Bucharest City Council approves, New rules follow',city,'RO','local'],
+  ['Hospital reopens in Bucharest',city,'RO','local'],
+  ['Floods hit Romania',city,'RO','national'],
+  ['Fire in Oxfordshire',city,'RO','international'],
+  ['Floods hit London',city,'RO','international'],
+ ];
+ for(const [title,place,code,expected] of cases){
+  assert.equal(newsSourceEventTier(global(title),place,code),expected,`${title} / ${place?.id??'country'} / ${code}`);
+ }
+});
