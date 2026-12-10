@@ -138,8 +138,12 @@ function wordingTier(raw, publisher, scope, city, country, neighborhood, localAn
     // An ordinary subject such as “Hospital reopens” is not a second place.
     for (const part of subjects) {
         const subject = locatedScope(part[1]);
+        const after = wording.slice(part.index + part[0].length);
+        const parent = part[0].endsWith(part[1]) && /^\s*[,(]/u.test(after) ? qualifier.exec(after)?.[1] : undefined;
         if (subject !== 'international')
-            scopes.push(subject);
+            scopes.push(parent !== undefined && scope(parent) === 'international' ? 'international' : subject);
+        else if (parent !== undefined)
+            scopes.push(namedCountryJurisdiction(parent, country) ? 'national' : 'international');
     }
     // Multiple independently located developments of different geographic scope
     // cannot establish a single local event from this original.
