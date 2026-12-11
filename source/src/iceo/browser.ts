@@ -681,7 +681,7 @@ function renderDiscovery():void {
   }
   // At the top, late local data must not move the reader to a previously visible card.
   // Preserve a visible reading anchor only when the viewport is already scrolled.
-  const anchors=window.scrollY>1?[...target.querySelectorAll<HTMLElement>('article')].flatMap(node=>{const rect=node.getBoundingClientRect();return rect.top<innerHeight&&rect.bottom>0?[{node,top:rect.top}]:[];}):[];
+  const anchors=window.scrollY>1&&target.dataset.newsMasonry==='true'?[...target.querySelectorAll<HTMLElement>('article')].flatMap(node=>{const rect=node.getBoundingClientRect();return rect.top<innerHeight&&rect.bottom>0?[{node,top:rect.top}]:[];}):[];
   const now=Date.now();
   const localNeedsCheck=contextualLocalState==='unavailable'||contextualLocal!==null&&now-Date.parse(contextualLocal.checkedAt)>=300_000;
   if(contextualCity&&contextualLocalState!=='loading'&&localNeedsCheck&&document.visibilityState==='visible'&&now-lastLocalLanguageRefresh>=120_000){
@@ -930,7 +930,7 @@ function renderDiscovery():void {
       const update=make('button','secondary',tr('homeContinueUnseen'));update.type='button';update.id='home-more-button';update.dataset.publicMore='true';streamEnd.append(update);
     }else if(server.loading||server.error||server.canContinue){
       const label=server.loading?tr('homeFindingUnseen'):server.error?tr('homeRetryLoading'):server.manualContinuation||server.retainedCount>0||server.queuedCount>0?tr('homeFindUnseen'):tr('showMore',{count:Math.min(NEWS_PAGE_SIZE,remainingCount),remaining:remainingCount});
-      if(server.manualContinuation||server.queuedCount>0)streamEnd.append(make('p','privacy-note',tr('homeManualContinuation')));
+      if((server.manualContinuation||server.queuedCount>0)&&!server.page?.nextCursor)streamEnd.append(make('p','privacy-note',tr('homeManualContinuation')));
       if(server.error)streamEnd.append(make('p','privacy-note',tr('homeContinuationError')));
       const next=make('button','secondary',label);next.type='button';next.disabled=server.loading;next.id='home-more-button';
       next.dataset.publicMore='true';
@@ -1009,7 +1009,7 @@ function renderDiscovery():void {
   reconcileDiscovery(target,host);reconcileDiscovery(support,supportHost);reconcileDiscovery(extras,extrasHost);pruneInsights();editorialTranslations.afterRender();
   if(newsMasonry===null)newsMasonry=new NewsMasonry(target);newsMasonry.update();
   const sentinel=controls.querySelector<HTMLElement>('#home-more-button');
-  if(sentinel&&!server.loading&&(server.error===null||server.error==='expired')&&!server.manualContinuation&&!server.limitReached&&server.canContinue&&server.page?.nextCursor)stopNewsObserver=observeNewsStream(sentinel,()=>{void showNewsPage(false);});
+  if(sentinel&&!server.loading&&(server.error===null||server.error==='expired')&&!server.limitReached&&server.canContinue&&server.page?.nextCursor)stopNewsObserver=observeNewsStream(sentinel,()=>{void showNewsPage(false);});
   // Edition generation and per-source verification are different facts. Never use a separate snapshot as a news-edition timestamp.
   const detailParts:string[]=[];
   if(server.page)detailParts.push(tr('homeEditionGenerated',{time:formatted(server.page.generatedAt)})+'.');
@@ -1096,7 +1096,7 @@ function refreshNewsEdition():void {
 }
 async function showNewsPage(focus:boolean):Promise<void> {
   const state=newsContinuation.view();
-  if(document.visibilityState!=='visible'||document.body.dataset.entryView!=='start'||document.body.dataset.worldExplore||state.loading||state.limitReached||!focus&&(state.manualContinuation||state.page?.nextCursor===null)||!state.canContinue)return;
+  if(document.visibilityState!=='visible'||document.body.dataset.entryView!=='start'||document.body.dataset.worldExplore||state.loading||state.limitReached||!focus&&(!state.page?.nextCursor||state.error!==null&&state.error!=='expired')||!state.canContinue)return;
   const target=required<HTMLElement>('#discovery-cards'),before=new Set([...target.querySelectorAll<HTMLElement>('[data-news-stream-key]')].map(node=>node.dataset.newsStreamKey));
   const language=getLocale(),sourceScope=newsSourceScope,filter=newsFilter,period=newsPeriod,cityId=contextualCity?.id??null,countryCode=contextualCity?.countryCode??contextualCountry,revision=newsInteractionRevision,previousCount=state.items.length;
   await newsContinuation.next(true);

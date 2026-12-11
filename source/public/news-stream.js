@@ -116,9 +116,10 @@ export function observeNewsStream(sentinel, next) {
         observer?.disconnect();
         win.removeEventListener('wheel', wheel);
         win.removeEventListener('keydown', key);
+        win.removeEventListener('scroll', advance);
         win.removeEventListener('touchstart', touchStart);
         win.removeEventListener('touchmove', touchMove);
-        win.removeEventListener('touchend', touchEnd);
+        win.removeEventListener('touchend', releaseTouch);
         win.removeEventListener('touchcancel', touchEnd);
         win.removeEventListener('blur', touchEnd);
         doc.removeEventListener('visibilitychange', touchEnd);
@@ -199,6 +200,10 @@ export function observeNewsStream(sentinel, next) {
         touchY = point.clientY;
         arm();
     };
+    const releaseTouch = (event) => { if (!event.isTrusted || event.defaultPrevented || event.touches.length !== 0) {
+        touchEnd();
+        return;
+    } touchX = null; touchY = null; };
     const touchEnd = () => { touchX = null; touchY = null; intentUntil = 0; };
     try {
         observer = new IntersectionObserver(entries => {
@@ -209,9 +214,10 @@ export function observeNewsStream(sentinel, next) {
         }, { rootMargin: '600px 0px' });
         win.addEventListener('wheel', wheel, { passive: true });
         win.addEventListener('keydown', key, { passive: true });
+        win.addEventListener('scroll', advance, { passive: true });
         win.addEventListener('touchstart', touchStart, { passive: true });
         win.addEventListener('touchmove', touchMove, { passive: true });
-        win.addEventListener('touchend', touchEnd, { passive: true });
+        win.addEventListener('touchend', releaseTouch, { passive: true });
         win.addEventListener('touchcancel', touchEnd, { passive: true });
         win.addEventListener('blur', touchEnd);
         doc.addEventListener('visibilitychange', touchEnd);

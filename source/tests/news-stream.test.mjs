@@ -381,6 +381,18 @@ for(const [name,source] of implementations){
   const next=h.mount();next.observer.fire();h.win.emit('touchmove',{touches:[{clientX:102,clientY:150}]});assert.equal(h.pages(),1,'the old gesture cannot arm a new observer');
   h.win.emit('touchstart',{touches:[{clientX:100,clientY:200}]});h.win.emit('touchmove',{touches:[{clientX:100,clientY:180}]});assert.equal(h.pages(),2);
  });
+ test(name+': momentum after a trusted swipe can reach the sentinel once within the existing intent deadline',()=>{
+  for(const [elapsed,expected] of [[250,1],[1001,0]]){
+   const h=harness(source),current=h.mount();current.observer.fire(false);
+   h.win.emit('touchstart',{touches:[{clientX:100,clientY:200}]});
+   h.win.emit('touchmove',{touches:[{clientX:100,clientY:170}]});
+   h.win.emit('touchend',{touches:[]});current.observer.fire();
+   assert.equal(h.pages(),0,'intersection before actual downward movement does not trigger a page');
+   h.advanceTime(elapsed);h.win.scrollY+=100;h.win.emit('scroll');
+   assert.equal(h.pages(),expected);current.observer.fire();h.win.emit('scroll');assert.equal(h.pages(),expected);
+   current.stop();
+  }
+ });
  test(name+': pinch, horizontal swipes, upward page movement and cancelled touch are not continuation',()=>{
   for(const [start,move] of [
    [[{clientX:100,clientY:200}],[{clientX:300,clientY:190}]],

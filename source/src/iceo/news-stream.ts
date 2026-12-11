@@ -98,9 +98,9 @@ export function observeNewsStream(sentinel:Element,next:()=>void):()=>void {
    :'dialog,[role="dialog"],[role="alertdialog"],input,textarea,select,[contenteditable],[role="textbox"],[role="listbox"],[role="combobox"]')!==null;
  const stop=():void=>{
   done=true;intentUntil=0;touchX=null;touchY=null;observer?.disconnect();
-  win.removeEventListener('wheel',wheel);win.removeEventListener('keydown',key);
+  win.removeEventListener('wheel',wheel);win.removeEventListener('keydown',key);win.removeEventListener('scroll',advance);
   win.removeEventListener('touchstart',touchStart);win.removeEventListener('touchmove',touchMove);
-  win.removeEventListener('touchend',touchEnd);win.removeEventListener('touchcancel',touchEnd);
+  win.removeEventListener('touchend',releaseTouch);win.removeEventListener('touchcancel',touchEnd);
   win.removeEventListener('blur',touchEnd);doc.removeEventListener('visibilitychange',touchEnd);
  };
  const advance=():void=>{
@@ -136,14 +136,15 @@ export function observeNewsStream(sentinel:Element,next:()=>void):()=>void {
   if(delta<=0||sideways>delta){touchX=null;touchY=null;intentUntil=0;return;}
   touchX=point.clientX;touchY=point.clientY;arm();
  };
+ const releaseTouch=(event:TouchEvent):void=>{if(!event.isTrusted||event.defaultPrevented||event.touches.length!==0){touchEnd();return;}touchX=null;touchY=null;};
  const touchEnd=():void=>{touchX=null;touchY=null;intentUntil=0;};
  try{
   observer=new IntersectionObserver(entries=>{
    if(done)return;near=entries.some(entry=>entry.target===sentinel&&entry.isIntersecting);advance();
   },{rootMargin:'600px 0px'});
-  win.addEventListener('wheel',wheel,{passive:true});win.addEventListener('keydown',key,{passive:true});
+  win.addEventListener('wheel',wheel,{passive:true});win.addEventListener('keydown',key,{passive:true});win.addEventListener('scroll',advance,{passive:true});
   win.addEventListener('touchstart',touchStart,{passive:true});win.addEventListener('touchmove',touchMove,{passive:true});
-  win.addEventListener('touchend',touchEnd,{passive:true});win.addEventListener('touchcancel',touchEnd,{passive:true});
+  win.addEventListener('touchend',releaseTouch,{passive:true});win.addEventListener('touchcancel',touchEnd,{passive:true});
   win.addEventListener('blur',touchEnd);doc.addEventListener('visibilitychange',touchEnd);
   observer.observe(sentinel);return stop;
  }catch{stop();return()=>{};}
