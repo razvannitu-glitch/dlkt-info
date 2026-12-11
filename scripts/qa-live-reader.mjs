@@ -322,7 +322,7 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
       urls:[...new Set([item.card,...(item.story?.related??[]).map(source=>source.card)].map(card=>card.sourceUrl))]};
     });
     assert.equal(JSON.stringify(page),original,'LIVE_BROWSE_ORIGINAL_MUTATION');
-    entry.page={selection:page.selection??'browse',epoch:page.epoch,revision:page.revision,startedAt:page.startedAt,expiresAt:page.expiresAt,
+    entry.page={selection:page.selection??'browse',epoch:page.epoch,revision:page.revision,startedAt:page.startedAt,expiresAt:page.editionExpiresAt??page.expiresAt,deliveryExpiresAt:page.expiresAt,pageScopedLease:page.editionExpiresAt!==undefined,
      context:{language:page.language,cityId:page.cityId,countryCode:page.countryCode,filter:page.filter,sourceScope:page.sourceScope,period:page.period,day:page.day},
      total:page.filteredTotal,articleTotal:page.articleTotal,nextCursor:page.nextCursor,items,responseBytes:bytes.byteLength};
    }catch(error){entry.error=String(error?.message??'LIVE_BROWSE_RESPONSE_INVALID').split('\n')[0].slice(0,200);}
@@ -374,7 +374,7 @@ export function defaultContinuationChain(entries,previous,context){
    assert.ok(Date.parse(current.expiresAt)>entry.dispatchedAt&&defaultEdition(current)!==defaultEdition(active),'LIVE_DEFAULT_RECOVERY_REUSED_LEASE');
    if(current.epoch===active.epoch){
     assert.ok(current.revision===active.revision&&Date.parse(current.startedAt)>Date.parse(active.startedAt)
-     &&Date.parse(current.expiresAt)>Date.parse(active.expiresAt),'LIVE_DEFAULT_RECOVERY_REUSED_LEASE');
+     &&(Date.parse(current.expiresAt)>Date.parse(active.expiresAt)||current.pageScopedLease===true&&active.pageScopedLease===true&&current.expiresAt===active.expiresAt),'LIVE_DEFAULT_RECOVERY_REUSED_LEASE');
    }
    recovery={status:'RECOVERY_OBSERVED',priorEpoch:active.epoch,priorRevision:active.revision,expiredAt:active.expiresAt,
     dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,epoch:current.epoch,revision:current.revision};

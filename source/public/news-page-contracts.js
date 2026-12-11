@@ -153,6 +153,8 @@ export function newsBrowseProjection(page, items) {
     const { geographicPositions: _positions, ...edition } = page;
     return Object.freeze({ ...edition, items: Object.freeze(items), nextCursor: null });
 }
+/** A cursor's order lease is independent of the current page's evidence deadline. */
+export function newsEditionExpiry(page) { return page.editionExpiresAt ?? page.expiresAt; }
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const exact = (value, keys) => Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const fields = (value, required, optional = []) => required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
@@ -324,6 +326,14 @@ export function eventReadingOriginal(item, language, countryCode, story = item.s
         return Boolean(summary?.trim() && summary.trim() !== source.card.title.trim());
     }) ?? native[0] ?? item;
 }
+function validEditionLease(value) {
+    if (value.editionExpiresAt === undefined)
+        return true;
+    return value.selection !== 'nf' && timestamp(value.editionExpiresAt) && timestamp(value.expiresAt) && timestamp(value.generatedAt)
+        && Date.parse(value.editionExpiresAt) >= Date.parse(value.expiresAt)
+        && Date.parse(value.editionExpiresAt) <= Date.parse(value.generatedAt) + 3600000
+        && (value.period === 'recent' || object(value.day) && timestamp(value.day.end) && Date.parse(value.editionExpiresAt) <= Date.parse(value.day.end));
+}
 function sourceInContext(source, language, cityId, expiresAt, day, sourceScope = 'edition') {
     if (source.kind === 'global')
         return (sourceScope === 'all' || newsLanguageMatches(sourceLanguage(source.card), language))
@@ -336,7 +346,8 @@ function sourceInContext(source, language, cityId, expiresAt, day, sourceScope =
 }
 /** Browser-safe boundary. Context continuity and cross-page duplicates are checked by the reader controller. */
 export function validNewsPage(value, now = Date.now(), city) {
-    if (!Number.isFinite(now) || !object(value) || !fields(value, ['version', 'epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'coverage', 'period', 'day', 'filter', 'items', 'total', 'articleTotal', 'filteredTotal', 'counts', 'nextCursor'], ['sourceScope', 'selection', 'cityConfirmed', 'neighborhood', 'primaryCounts', 'geographicPositions', 'geographicPackages'])
+    if (!Number.isFinite(now) || !object(value) || !fields(value, ['version', 'epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'coverage', 'period', 'day', 'filter', 'items', 'total', 'articleTotal', 'filteredTotal', 'counts', 'nextCursor'], ['sourceScope', 'selection', 'cityConfirmed', 'neighborhood', 'primaryCounts', 'geographicPositions', 'geographicPackages', 'editionExpiresAt'])
+        || !validEditionLease(value)
         || value.neighborhood !== undefined && (!validNewsNeighborhood(value.neighborhood, city) || value.cityConfirmed !== true)
         || value.cityConfirmed !== undefined && typeof value.cityConfirmed !== 'boolean' || value.cityConfirmed === true && (value.cityId === null || city === undefined)
         || value.sourceScope !== undefined && !validNewsSourceScope(value.sourceScope)
@@ -450,7 +461,8 @@ export function validNewsPage(value, now = Date.now(), city) {
     return declaredSources <= value.articleTotal && (value.items.length !== value.total || declaredSources === value.articleTotal) && observed.neighborhood <= Number(value.coverage.neighborhood ?? 0) && observed.national <= Number(value.coverage.national) && observed.local <= Number(value.coverage.local) && observed.international <= Number(value.coverage.international);
 }
 export function validNewsStorySourcesPage(value, now = Date.now(), city) {
-    if (!Number.isFinite(now) || !object(value) || !fields(value, ['version', 'epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'period', 'day', 'filter', 'storyKey', 'sourceTotal', 'offset', 'sources', 'nextCursor'], ['sourceScope', 'selection', 'cityConfirmed', 'neighborhood'])
+    if (!Number.isFinite(now) || !object(value) || !fields(value, ['version', 'epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'period', 'day', 'filter', 'storyKey', 'sourceTotal', 'offset', 'sources', 'nextCursor'], ['sourceScope', 'selection', 'cityConfirmed', 'neighborhood', 'editionExpiresAt'])
+        || !validEditionLease(value)
         || value.neighborhood !== undefined && (!validNewsNeighborhood(value.neighborhood, city) || value.cityConfirmed !== true)
         || value.cityConfirmed !== undefined && typeof value.cityConfirmed !== 'boolean' || value.cityConfirmed === true && (value.cityId === null || city === undefined)
         || value.sourceScope !== undefined && !validNewsSourceScope(value.sourceScope)

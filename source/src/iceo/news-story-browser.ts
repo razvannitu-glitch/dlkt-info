@@ -1,4 +1,4 @@
-import {validStoryCategories,newsBrowseProjection,validNewsPage,validNewsStorySourcesPage,newsOriginalLanguage,NEWS_SOURCE_PAGE_SIZE,type NewsPage,type NewsPageItem,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
+import {newsEditionExpiry,validStoryCategories,newsBrowseProjection,validNewsPage,validNewsStorySourcesPage,newsOriginalLanguage,NEWS_SOURCE_PAGE_SIZE,type NewsPage,type NewsPageItem,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
 import {fetchNewsStorySources,NewsStorySourcesError,type NewsReadingUpdate,type NewsReadingSourceContext} from './news-continuation.js';
 import {resolveLocale,t,type Locale} from '../i18n/locale.js';
 import type {City} from '../local/contracts.js';
@@ -62,8 +62,8 @@ export function presentReviewedEventBrief(card:HTMLElement,brief:NonNullable<Ret
 /** Optional presentation receives the exact original and its own fixed edition, never URL-derived identity. */
 export type NewsStorySourcePresentation=(row:HTMLLIElement,source:NewsStorySource,edition:NewsPage)=>void;
 
-const CONTEXT_FIELDS=['epoch','revision','generatedAt','startedAt','expiresAt','language','cityId','countryCode','period','filter'] as const;
-type NewsStoryContext=Pick<NewsPage,typeof CONTEXT_FIELDS[number]|'day'|'sourceScope'|'selection'|'cityConfirmed'|'neighborhood'>;
+const CONTEXT_FIELDS=['epoch','revision','generatedAt','startedAt','language','cityId','countryCode','period','filter'] as const;
+type NewsStoryContext=Pick<NewsPage,typeof CONTEXT_FIELDS[number]|'expiresAt'|'editionExpiresAt'|'day'|'sourceScope'|'selection'|'cityConfirmed'|'neighborhood'>;
 export interface NewsStorySourcesState {
  readonly categories?:readonly string[];
  readonly context:NewsStoryContext;readonly storyKey:string;readonly sourceTotal:number;
@@ -73,12 +73,12 @@ function original(item:NewsPageItem):NewsStorySource {
  return item.kind==='global'?{kind:'global',card:item.card}:{kind:'local',card:item.card};
 }
 function contextOf(page:NewsPage):NewsStoryContext {
- return Object.freeze({epoch:page.epoch,revision:page.revision,generatedAt:page.generatedAt,startedAt:page.startedAt,expiresAt:page.expiresAt,
+ return Object.freeze({epoch:page.epoch,revision:page.revision,generatedAt:page.generatedAt,startedAt:page.startedAt,expiresAt:page.expiresAt,...(page.editionExpiresAt!==undefined?{editionExpiresAt:page.editionExpiresAt}:{}),
   language:page.language,cityId:page.cityId,...(page.neighborhood?{neighborhood:page.neighborhood}:{}),cityConfirmed:page.cityConfirmed===true,countryCode:page.countryCode,period:page.period,filter:page.filter,sourceScope:page.sourceScope??'edition',selection:page.selection??'browse',
   day:page.day===null?null:Object.freeze({...page.day})});
 }
 function sameContext(expected:NewsStoryContext,page:NewsStorySourcesPage):boolean {
- if(expected.neighborhood!==page.neighborhood||(expected.cityConfirmed===true)!==(page.cityConfirmed===true)||(expected.sourceScope??'edition')!==(page.sourceScope??'edition')||(expected.selection??'browse')!==(page.selection??'browse')||CONTEXT_FIELDS.some(key=>expected[key]!==page[key]))return false;
+ if(newsEditionExpiry(expected)!==newsEditionExpiry(page)||(expected.editionExpiresAt!==undefined)!==(page.editionExpiresAt!==undefined)||expected.neighborhood!==page.neighborhood||(expected.cityConfirmed===true)!==(page.cityConfirmed===true)||(expected.sourceScope??'edition')!==(page.sourceScope??'edition')||(expected.selection??'browse')!==(page.selection??'browse')||CONTEXT_FIELDS.some(key=>expected[key]!==page[key]))return false;
  const a=expected.day,b=page.day;
  return a===null?b===null:b!==null&&a.date===b.date&&a.timeZone===b.timeZone&&a.start===b.start&&a.end===b.end;
 }

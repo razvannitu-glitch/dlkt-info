@@ -1,7 +1,7 @@
 import { parseNewsroomReadings, NEWSROOM_MAX_BYTES } from './newsroom-readings.js';
 import { pageItemEventTier } from './news-event-geography.js';
 import { validNewsNeighborhood } from './local-edition-area.js';
-import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsPresentationCategory, eventReadingOriginal, newsSelectionIdentity, geographicHomeAvailable, geographicPackageSlots, newsBrowseProjection, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
+import { newsEditionExpiry, validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsPresentationCategory, eventReadingOriginal, newsSelectionIdentity, geographicHomeAvailable, geographicPackageSlots, newsBrowseProjection, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
 import { validCity } from './local-contracts.js';
 import { currentNewsDayWindow } from './news-day.js';
 import { readingCard } from './reader.js';
@@ -9,7 +9,7 @@ import { editorialCategory } from './editorial-categories.js';
 import { compareNewsOrderPriority, compareNewsOrderStable } from './news-order-evidence.js';
 import { selectFiniteNewsEdition, finiteEditionKeys } from './news-edition-order.js';
 import { storyThreadKey, romanianIncidentRecord, romanianLocalIncidentRecord, romanianIncidentThreadKey, printedLocalIncidentPlace } from './story-grouping.js';
-const contextKey = (context, day) => JSON.stringify([context.language, context.cityId, context.neighborhood ?? null, context.cityConfirmed === true, context.geographicHome === true, context.city?.countryCode ?? context.countryCode ?? null, context.city?.timezone ?? 'UTC', context.filter, context.period ?? 'recent', context.sourceScope ?? 'edition', context.selection ?? 'browse', day?.date ?? null]);
+const contextKey = (context, day) => JSON.stringify([context.language, context.cityId, context.neighborhood ?? null, context.cityConfirmed === true, context.geographicHome === true, context.city?.countryCode ?? context.countryCode ?? null, context.city?.timezone ?? 'UTC', context.filter, context.period ?? 'recent', context.sourceScope ?? 'edition', context.selection ?? 'browse', context.pageLease === true, day?.date ?? null]);
 const MAX_PAGE_BYTES = NEWS_MAX_RESPONSE_BYTES;
 async function jsonBody(response, signal, limit = MAX_PAGE_BYTES) {
     if (!(response.headers.get('content-type') ?? '').toLowerCase().includes('application/json'))
@@ -449,7 +449,7 @@ export class NewsContinuation {
         // A prior calendar day's reading is never exposed as Today's edition, even before a new fetch starts.
         if (this.dayChanged(this.clock()))
             return Object.freeze({ page: null, items: Object.freeze([]), loading: false, error: null, initialized: false, activeReceivedCount: 0, retainedCount: 0, queuedCount: 0, readingId: this.readingId, rounds: Object.freeze([]), newsExhausted: false, manualContinuation: false, limitReached: false, canContinue: false });
-        const expired = this.error === 'expired' || this.activePage !== null && Date.parse(this.activePage.expiresAt) <= this.clock();
+        const expired = this.error === 'expired' || this.activePage !== null && Date.parse(newsEditionExpiry(this.activePage)) <= this.clock();
         return Object.freeze({ page: this.page, items: this.items, loading: this.loading,
             error: this.error ?? (expired ? 'expired' : null),
             initialized: this.context !== null, activeReceivedCount: this.activeItems.length, retainedCount: this.retainedCount, queuedCount: this.unseen.length, readingId: this.readingId, rounds: this.rounds,
@@ -470,7 +470,7 @@ export class NewsContinuation {
     /** Fresh source access is independent of a change's historical receipt and notice. */
     currentSourcesFor(key) { return this.currentSources.get(key) ?? null; }
     start(context, restart = false) {
-        if (context.geographicHome !== undefined && typeof context.geographicHome !== 'boolean' || context.geographicHome === true && !geographicHomeAvailable(context.filter, context.cityId, context.city?.countryCode ?? context.countryCode, true)
+        if (context.pageLease !== undefined && (context.pageLease !== true || context.selection === 'nf') || context.geographicHome !== undefined && typeof context.geographicHome !== 'boolean' || context.geographicHome === true && !geographicHomeAvailable(context.filter, context.cityId, context.city?.countryCode ?? context.countryCode, true)
             || context.neighborhood !== undefined && (context.cityConfirmed !== true || context.geographicHome !== true || !validNewsNeighborhood(context.neighborhood))
             || context.cityConfirmed !== undefined && typeof context.cityConfirmed !== 'boolean' || context.cityConfirmed === true && (context.cityId === null || context.city === undefined)
             || context.countryCode !== undefined && context.countryCode !== null && !validNewsCountryCode(context.countryCode)
@@ -516,7 +516,7 @@ export class NewsContinuation {
         this.error = null;
         this.pending = null;
         this.manualContinuation = false;
-        return this.next();
+        return this.next(context.pageLease === true);
     }
     /** An explicit NF refresh replaces the finite edition only after a complete valid response. */
     refreshFiniteEdition() {
@@ -602,7 +602,7 @@ export class NewsContinuation {
             return this.pending ?? Promise.resolve();
         if (!this.context || this.limitReached)
             return;
-        const expired = this.error === 'expired' || this.activePage !== null && Date.parse(this.activePage.expiresAt) <= this.clock();
+        const expired = this.error === 'expired' || this.activePage !== null && Date.parse(newsEditionExpiry(this.activePage)) <= this.clock();
         if (expired && !recoverExpired) {
             this.error = 'expired';
             this.changed();
@@ -636,7 +636,7 @@ export class NewsContinuation {
         const job = (async () => {
             try {
                 for (let scanned = 0; scanned < NEWS_REFRESH_MAX_PAGES; scanned++) {
-                    if (this.activePage && Date.parse(this.activePage.expiresAt) <= this.clock() && !recover()) {
+                    if (this.activePage && Date.parse(newsEditionExpiry(this.activePage)) <= this.clock() && !recover()) {
                         this.error = 'expired';
                         this.manualContinuation = true;
                         return;
@@ -646,6 +646,8 @@ export class NewsContinuation {
                         throw Error('NEWS_PAGE_INVALID');
                     const query = new URLSearchParams({ lang: context.language, category: context.filter, period: context.period ?? 'recent', sourceScope: context.sourceScope ?? 'edition' });
                     query.set('readingFields', '1');
+                    if (context.pageLease === true)
+                        query.set('lease', 'page');
                     if (context.selection === 'nf')
                         query.set('selection', 'nf');
                     if (context.neighborhood !== undefined)
@@ -694,7 +696,7 @@ export class NewsContinuation {
                         this.manualContinuation = true;
                         return;
                     }
-                    if (!validNewsPage(value, validationNow, context.city) || value.language !== context.language || value.cityId !== context.cityId || value.neighborhood !== context.neighborhood || (value.cityConfirmed === true) !== (context.cityConfirmed === true) || value.countryCode !== (context.city?.countryCode ?? context.countryCode ?? null) || value.filter !== context.filter || value.period !== (context.period ?? 'recent') || (value.sourceScope ?? 'edition') !== (context.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (context.selection ?? 'browse'))
+                    if (!validNewsPage(value, validationNow, context.city) || context.pageLease !== true && value.editionExpiresAt !== undefined || value.language !== context.language || value.cityId !== context.cityId || value.neighborhood !== context.neighborhood || (value.cityConfirmed === true) !== (context.cityConfirmed === true) || value.countryCode !== (context.city?.countryCode ?? context.countryCode ?? null) || value.filter !== context.filter || value.period !== (context.period ?? 'recent') || (value.sourceScope ?? 'edition') !== (context.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (context.selection ?? 'browse'))
                         throw Error('NEWS_PAGE_INVALID');
                     if (controller.signal.aborted)
                         throw Error('NEWS_PAGE_UNAVAILABLE');
@@ -733,7 +735,7 @@ export class NewsContinuation {
                     const prior = this.activePage;
                     if (prior && (value.epoch !== prior.epoch || value.revision !== prior.revision || value.generatedAt !== prior.generatedAt || value.startedAt !== prior.startedAt
                         || value.period !== prior.period || value.neighborhood !== prior.neighborhood || value.coverage.neighborhood !== prior.coverage.neighborhood || (value.cityConfirmed === true) !== (prior.cityConfirmed === true) || (value.sourceScope ?? 'edition') !== (prior.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (prior.selection ?? 'browse') || JSON.stringify(value.day) !== JSON.stringify(prior.day)
-                        || value.expiresAt !== prior.expiresAt || value.total !== prior.total || value.articleTotal !== prior.articleTotal || value.filteredTotal !== prior.filteredTotal || value.countryCode !== prior.countryCode
+                        || newsEditionExpiry(value) !== newsEditionExpiry(prior) || (value.editionExpiresAt !== undefined) !== (prior.editionExpiresAt !== undefined) || value.total !== prior.total || value.articleTotal !== prior.articleTotal || value.filteredTotal !== prior.filteredTotal || value.countryCode !== prior.countryCode
                         || JSON.stringify(value.geographicPackages) !== JSON.stringify(prior.geographicPackages)
                         || value.coverage.national !== prior.coverage.national || value.coverage.local !== prior.coverage.local || value.coverage.international !== prior.coverage.international
                         || Object.keys(prior.counts).some(key => value.counts[key] !== prior.counts[key] || (value.primaryCounts ?? value.counts)[key] !== (prior.primaryCounts ?? prior.counts)[key])))

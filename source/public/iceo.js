@@ -4,7 +4,7 @@ import { getLocale, hasReadingLanguageContext, translate as tr, translatedCatego
 import { sourceLanguage, selectNewsLanguage } from './news-sources.js';
 import { consistentCards } from './evidence-consistency.js';
 import { presentSourceReading, presentPublisherReading } from './news-reading-fields.js';
-import { confirmedReadingFields, newsReadingRevision, newsOriginalLanguage } from './news-page-contracts.js';
+import { newsEditionExpiry, confirmedReadingFields, newsReadingRevision, newsOriginalLanguage } from './news-page-contracts.js';
 import { photoNode, integratePhotoHeadline } from './card-photo-browser.js';
 import { setupExplore } from './explore-browser.js';
 import { contextForCard } from './context.js';
@@ -1342,7 +1342,7 @@ function renderDiscovery() {
     const contextKey = JSON.stringify([language, newsSourceScope, context.countryCode, city?.id ?? null, contextualNeighborhood ?? null, contextualLocation === 'selected' || contextualLocation === 'saved', newsPeriod, homeDayWindow?.date ?? null, [...interests].sort()]);
     const live = liveEdition.present(candidate, contextKey, now, applyPublicUpdate, newsReading.hasVisibleLocal(now));
     const today = live.selection, reading = newsReading.present(today, local.cards, contextKey, language, now, applyPublicUpdate);
-    void newsContinuation.start({ language, sourceScope: newsSourceScope, selection: newsSelection, cityId: contextualCity?.id ?? null, cityConfirmed: contextualCity !== null && (contextualLocation === 'selected' || contextualLocation === 'saved'), countryCode: context.countryCode, filter: newsFilter, period: newsPeriod, geographicHome: true, ...(contextualNeighborhood ? { neighborhood: contextualNeighborhood } : {}), ...(contextualCity ? { city: contextualCity } : {}) }, restartNewsEdition);
+    void newsContinuation.start({ language, sourceScope: newsSourceScope, selection: newsSelection, ...(newsSelection === 'browse' ? { pageLease: true } : {}), cityId: contextualCity?.id ?? null, cityConfirmed: contextualCity !== null && (contextualLocation === 'selected' || contextualLocation === 'saved'), countryCode: context.countryCode, filter: newsFilter, period: newsPeriod, geographicHome: true, ...(contextualNeighborhood ? { neighborhood: contextualNeighborhood } : {}), ...(contextualCity ? { city: contextualCity } : {}) }, restartNewsEdition);
     restartNewsEdition = false;
     applyPublicUpdate = false;
     const server = newsContinuation.view(), visible = continuationItems(server.items, now, { language, countryCode: context.countryCode, filter: newsFilter });
@@ -1413,7 +1413,7 @@ function renderDiscovery() {
             : contextualCountry ? countryLabel(contextualCountry) + ' · ' + tr('homeApproximate')
                 : contextualLocationPending ? tr('lookupLoading') : tr('chooseCity');
     const discoveryDelay = nextDailyEditionDelay(today, now), returnDelay = checkpoint ? nextReturnDelay(snapshot, selectReturnBrief(checkpoint, null, now, false).topics, now) : null;
-    const localBoundaries = [local.expiresAt, reading.expiresAt, homeDayWindow ? Date.parse(homeDayWindow.end) : null, server.page ? Date.parse(server.page.expiresAt) : null].filter((time) => time !== null && time > now);
+    const localBoundaries = [local.expiresAt, reading.expiresAt, homeDayWindow ? Date.parse(homeDayWindow.end) : null, server.page ? Date.parse(server.page.expiresAt) : null, server.page ? Date.parse(newsEditionExpiry(server.page)) : null].filter((time) => time !== null && time > now);
     const localDelay = localBoundaries.length ? Math.max(25, Math.min(...localBoundaries) - now + 25) : null;
     const knowledgeBoundary = nextKnowledgeBoundary(KNOWLEDGE_CARDS, now, server.page?.day?.timeZone ?? contextualCity?.timezone ?? 'UTC');
     const knowledgeDelay = knowledgeBoundary === null ? null : Math.max(25, knowledgeBoundary - now + 25);

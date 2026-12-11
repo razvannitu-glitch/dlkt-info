@@ -420,3 +420,31 @@ test('the compiled exposure callback alone writes bounded, idempotent history fo
  assert.equal(nearlyFull.seen.size,KNOWLEDGE_EXPOSURE_LIMIT);assert.equal(nearlyFull.writes.length,1);
  assert.equal(nearlyFull.seen.has(known[1]),false);assert.equal(nearlyFull.writes[0].length,KNOWLEDGE_EXPOSURE_LIMIT);
 });
+
+test('page-scoped order lease preserves visible reading across unrelated original expiry and a necessary renewal',async()=>{
+ const cards=Array.from({length:65},(_,i)=>article(i+1,{now:NOW,published:NOW-(i+1)*1000,observed:NOW-(i===64?3597000:0)}));
+ for(const Controller of [NewsContinuation,BrowserContinuation]){
+  let now=NOW;const store=new CorpusMemoryStore([epoch(cards,[],{now:NOW})]),service=new NewsPageService(store,KEY,()=>now),requests=[];
+  const model=new Controller(async url=>{
+   const query=parseNewsPageRequest(url);requests.push(query);
+   try{return reply(await service.read(query));}
+   catch(error){assert.equal(error.code,'NEWS_EDITION_EXPIRED');return new Response('',{status:410});}
+  },()=>now);
+  await model.start({...context,pageLease:true});assert.equal(model.view().error,null);
+  assert.equal(model.view().items.length,20);
+  const original=model.view().page,prefix=[...model.view().items];
+  now+=4000;
+  assert.equal(model.view().error,null);
+  await model.next(true);assert.equal(model.view().items.length,40);assert.equal(model.view().page.startedAt,original.startedAt);
+  await model.next(true);assert.equal(model.view().items.length,60);assert.equal(model.view().page.startedAt,original.startedAt);
+  assert.equal(requests.filter(q=>q.cursor===null).length,1);
+  // Only reaching the stale original triggers renewal; previous content is immutable.
+  for(let i=0;i<5&&model.view().canContinue;i++)await model.next(true);
+  assert.equal(model.view().error,null);assert.equal(model.view().items.length,64);
+  assert.deepEqual(model.view().items.slice(0,20),prefix);
+  assert.equal(new Set(model.view().items.map(item=>item.key)).size,64);
+  assert.equal(model.view().items.some(item=>item.card.id===cards[64].id),false);
+  assert.equal(model.view().newsExhausted,true);
+  assert.equal(requests.filter(q=>q.cursor===null).length,2);
+ }
+});
