@@ -37,7 +37,7 @@ export function countryHintFixture(city){
    pages.push({
     sequence:pages.length+1,attempt:attempt.sequence,query:Object.fromEntries(url.searchParams),language:page.language,cityId:page.cityId,countryCode:page.countryCode,
     coverage:page.coverage,selection:page.selection??'browse',day:page.day,period:page.period,nextCursor:page.nextCursor,
-    startedAt:page.startedAt,geographicPackages:page.geographicPackages,
+    total:page.total,startedAt:page.startedAt,geographicPackages:page.geographicPackages,
     identities:page.items.map(item=>newsSelectionIdentity(item)),
     published:page.items.map(item=>item.kind==='global'?item.card.date:item.card.news.publishedAt),
     ids:page.items?.map(item=>item.card.id)??[],
@@ -98,9 +98,12 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
      assert.equal(last.day,null,'the default rolling collection is not labelled as the calendar day');
      assert.equal(state.canExpand,Boolean(last.nextCursor),'rolling continuation reflects the actual next cursor');
      const at=Date.parse(last.startedAt);
-     assert.ok(Number.isFinite(at)&&last.published.every(value=>at-86400000<=Date.parse(value)&&Date.parse(value)<=at),'controlled originals are inside the rolling 24-hour window');
+     assert.ok(Number.isFinite(at)&&last.published.every(value=>at-86400000<Date.parse(value)&&Date.parse(value)<=at),'controlled originals are inside the rolling 24-hour window');
+     const urls=last.sources.flat();
+     assert.equal(new Set(urls).size,urls.length,'original sources are never duplicated across cards');
      assert.ok(last.geographicPackages,'the default uses geographic rounds');
      const slots=[...geographicPackageSlots(last.geographicPackages)];
+     assert.equal(slots.length,last.total,'geographic slots describe the complete inventory');
      assert.ok(slots.length>=last.identities.length,'geographic slots cover the actual first page');
      const used=new Map();
      for(const [index,identity] of last.identities.entries()){
@@ -226,6 +229,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
     assert.equal(actual.page.query.lang,locale);
     assert.deepEqual(actual.page.ids,initial.page.ids,locale+' retains the edition order');
     assert.deepEqual(actual.page.sources,initial.page.sources,locale+' retains all original URLs');
+    assert.deepEqual(actual.page.geographicPackages,initial.page.geographicPackages,locale+' retains geographic round evidence');
     selected.push(locale);
    }
    observations.push({case:'country-only-and-language-reload',initial,english,reloaded,hints:transport.hints.length,selected});
@@ -285,10 +289,16 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    assert.equal(district.state.ids[0],reports.cityId);
    assert.equal(district.page.day,null);
    assert.ok(district.page.ids.indexOf(reports.nationalId)>0,'the closer event comes first without dropping a distinct national report that shares a category or publisher');
+   const slots=[...geographicPackageSlots(district.page.geographicPackages)];
+   const localSlot=slots[district.page.ids.indexOf(reports.cityId)],nationalSlot=slots[district.page.ids.indexOf(reports.nationalId)];
+   assert.equal(localSlot.scope,'neighborhood');assert.equal(nationalSlot.scope,'national');
+   assert.ok(nationalSlot.round>localSlot.round,'shared identities occupy different geographic rounds');
    await chooseLanguage(call,'ro');
    const switched=await wait(call,{countryCode:'RO',cityId:fixture.city.id,locale:'ro',basis:'selected-city',after:district.page.attempt});
    assert.equal(switched.page.query.neighborhood,'Drumul Taberei');
    assert.deepEqual(switched.page.ids,district.page.ids);
+   assert.deepEqual(switched.page.sources,district.page.sources);
+   assert.deepEqual(switched.page.geographicPackages,district.page.geographicPackages);
    await chooseCity(call);
    const cityOnly=await wait(call,{countryCode:'RO',cityId:fixture.city.id,locale:'ro',basis:'selected-city',after:switched.page.attempt});
    assert.equal(cityOnly.page.query.neighborhood,undefined);
