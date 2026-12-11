@@ -26,3 +26,52 @@ test('return legacy software remains stored but mixed public scope is explicitly
 test('return unsupported legacy-only saved scope needs new interests without deleting baseline',()=>{const c={...card,topic:'technology',kind:'software-release'},s=snap([c],[{...source,topic:'technology'}]),b=captureCheckpoint(s,now,rev);assert.equal(selectReturnBrief(b,s,now,true).state,'invalid');assert.equal(b.records.length,1);});
 test('return expiry includes sources outside the discovery selection and exact inclusive boundary',()=>{const s=snap([card],[{...source,verifiedAt:new Date(now-3590000).toISOString()}]);assert.equal(nextReturnDelay(s,['world'],now),10001);assert.equal(nextReturnDelay(s,['world'],now+10000),1);assert.equal(nextReturnDelay(null,['world'],now),null);});
 test('return deadline day changes at Berlin midnight including DST date',()=>{for(const [time,delay]of [['2026-11-17T22:59:59.000Z',1000],['2026-03-29T21:59:59.000Z',1000]]){const t=Date.parse(time);assert.equal(nextReturnDelay(snap([card],[{...source,verifiedAt:new Date(t).toISOString()}]),['world'],t),delay);}});
+
+test('return highlights put a newer verified closing-date change ahead of metadata and new listings',()=>{
+ const original={...notice('2026-11-18'),date:'2026-11-10'};
+ const later=new Date(now+60_000).toISOString();
+ const renamed=notice('2026-11-25','Contract notice: station works','3');
+ const b=captureCheckpoint(notices([original,renamed]),now,rev);
+ const current=[
+  {...original,deadline:'2026-11-22',observedAt:later},
+  {...renamed,title:'Contract notice: revised wording',observedAt:later},
+  ...['4','5','6'].map(id=>({...notice('2026-11-26','Contract notice: new listing',id),date:'2026-11-17',observedAt:later})),
+ ];
+ const snapshot=notices(current);
+ snapshot.sources=snapshot.sources.map(s=>({...s,checkedAt:later,verifiedAt:later}));
+ const result=selectReturnBrief(b,snapshot,now+60_000,true);
+ assert.equal(result.highlights.length,3);
+ assert.equal(result.highlights[0].card.identity,original.identity);
+ assert.deepEqual(result.highlights[0].facts?.map(({field,before,after})=>[field,before,after]),[['deadline','2026-11-18','2026-11-22']]);
+ assert.equal(result.newCount,3);
+ assert.equal(result.updatedCount,2);
+ for(const patch of [{observedAt:stamp},{sourceUrl:'https://www.gov.uk/government/news/other'},{deadline:null},{deadline:'2026-11-18',title:'Contract notice: corrected wording'}]){
+  const observations={...snapshot,cards:[{...current[0],...patch},...current.slice(1)]};
+  assert.ok(selectReturnBrief(b,observations,now+60_000,true).highlights.every(item=>!item.facts?.length));
+ }
+ // A later transport fetch cannot introduce a change predating the saved publisher check.
+ const olderOld={...original,observedAt:new Date(now-120_000).toISOString()};
+ const prior=captureCheckpoint(notices([olderOld,renamed]),now,rev);
+ const olderNew={...current[0],observedAt:new Date(now-60_000).toISOString()};
+ assert.ok(selectReturnBrief(prior,{...snapshot,cards:[olderNew,...current.slice(1)]},now+60_000,true).highlights.every(item=>!item.facts?.length));
+ const awarded={...snapshot,cards:[{...current[0],title:'Contract award notice: station works'},...current.slice(1)]};
+ const resultAward=selectReturnBrief(b,awarded,now+60_000,true);
+ assert.deepEqual(resultAward.highlights[0].facts?.map(({field,before,after})=>[field,before,after]),[['notice-type','Contract notice','Contract award notice']]);
+});
+
+test('a verified change survives an unrelated failed check but never borrows a different source scope',()=>{
+ const old=notice('2026-11-18');
+ const later=new Date(now+60_000).toISOString();
+ const secondary={...source,id:'other',topic:'opportunities',count:0};
+ const b=captureCheckpoint(snap([old],[{...secondary,id:'tenders',count:1},secondary]),now,rev);
+ const current={...old,deadline:'2026-11-20',observedAt:later};
+ const healthy={...secondary,id:'tenders',count:1,checkedAt:later,verifiedAt:later};
+ const failed={...secondary,state:'unavailable',error:'OFFLINE',verifiedAt:null};
+ const partial=selectReturnBrief(b,snap([current],[healthy,failed]),now+60_000,true);
+ assert.equal(partial.state,'partial');
+ assert.equal(partial.highlights[0].facts[0].field,'deadline');
+ const differentSource={...current,sourceIds:['tenders','other']};
+ const changedScope={...healthy,scope:'Different region'};
+ const report=selectReturnBrief(b,snap([differentSource],[changedScope,{...healthy,id:'other'}]),now+60_000,true);
+ assert.equal(report.highlights[0].facts.length,0);
+});

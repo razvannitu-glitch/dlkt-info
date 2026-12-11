@@ -89,6 +89,13 @@ export function metadataChanges(before:EvidenceCard,after:EvidenceCard):readonly
   if(oldContext!==newContext)changes.push({field:'context',before:oldContext,after:newContext});
   return changes;
 }
+/** Both checks must represent the same publisher scope with a fresh, monotonic observation. */
+export function sourceComparisonIssue(old:SourceStamp,current:SourceHealth,now:number):string|null {
+  if(!usable(current,now))return `${current.label}: no recent successful source check.`;
+  if(old.topic!==current.topic||old.scope!==current.scope)return `${current.label}: source coverage changed; a new baseline is needed.`;
+  if(Date.parse(current.verifiedAt??'')<Date.parse(old.observedAt))return `${current.label}: the current snapshot is older than the saved check.`;
+  return null;
+}
 export function compareCheckpoint(baseline:ComparisonCheckpoint,snapshot:IceoSnapshot,now:number):ComparisonResult {
   const saved=parseCheckpoint(baseline);if(!saved)throw new Error('CHECKPOINT_INVALID');
   const unavailable=(reason:string):ComparisonResult=>({state:'unavailable',cards:[],unchanged:0,comparableSources:0,totalSources:Math.max(saved.sources.length,snapshot.sources.length),savedAt:saved.savedAt,oldestObservation:null,newestObservation:null,notes:[reason]});
@@ -99,9 +106,8 @@ export function compareCheckpoint(baseline:ComparisonCheckpoint,snapshot:IceoSna
   for(const id of ids){
     const old=saved.sources.find(s=>s.id===id),current=snapshot.sources.find(s=>s.id===id);
     if(!old||!current){notes.push(`${current?.label??old?.label??id}: not present in both source checks.`);continue;}
-    if(!usable(current,now)){notes.push(`${current.label}: no recent successful source check.`);continue;}
-    if(old.scope!==current.scope||old.topic!==current.topic){notes.push(`${current.label}: source coverage changed; a new baseline is needed.`);continue;}
-    if(Date.parse(current.verifiedAt??'')<Date.parse(old.observedAt)){notes.push(`${current.label}: the current snapshot is older than the saved check.`);continue;}
+    const issue=sourceComparisonIssue(old,current,now);
+    if(issue){notes.push(issue);continue;}
     if(current.count!==snapshot.cards.filter(c=>c.sourceIds.includes(id)).length){notes.push(`${current.label}: the accepted record count is inconsistent.`);continue;}
     comparable.set(id,current);
     if(old.partial||current.state==='partial'||current.rejected>0)notes.push(`${current.label}: some records were excluded from one of the source checks.`);

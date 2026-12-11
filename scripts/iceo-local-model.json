@@ -1,0 +1,127 @@
+{
+  "model": "google/madlad400-3b-mt",
+  "license": "Apache-2.0",
+  "source": "https://huggingface.co/google/madlad400-3b-mt",
+  "targets": {
+    "en": {
+      "tag": "en",
+      "conversion": null
+    },
+    "ro": {
+      "tag": "ro",
+      "conversion": null
+    },
+    "fr": {
+      "tag": "fr",
+      "conversion": null
+    },
+    "es": {
+      "tag": "es",
+      "conversion": null
+    },
+    "pt": {
+      "tag": "pt",
+      "conversion": null
+    },
+    "de": {
+      "tag": "de",
+      "conversion": null
+    },
+    "it": {
+      "tag": "it",
+      "conversion": null
+    },
+    "nl": {
+      "tag": "nl",
+      "conversion": null
+    },
+    "pl": {
+      "tag": "pl",
+      "conversion": null
+    },
+    "tr": {
+      "tag": "tr",
+      "conversion": null
+    },
+    "ru": {
+      "tag": "ru",
+      "conversion": null
+    },
+    "uk": {
+      "tag": "uk",
+      "conversion": null
+    },
+    "ar": {
+      "tag": "ar",
+      "conversion": null
+    },
+    "he": {
+      "tag": "he",
+      "conversion": null
+    },
+    "fa": {
+      "tag": "fa",
+      "conversion": null
+    },
+    "ur": {
+      "tag": "ur",
+      "conversion": null
+    },
+    "hi": {
+      "tag": "hi",
+      "conversion": null
+    },
+    "bn": {
+      "tag": "bn",
+      "conversion": null
+    },
+    "zh-Hans": {
+      "tag": "zh",
+      "conversion": "t2s"
+    },
+    "zh-Hant": {
+      "tag": "zh",
+      "conversion": "s2t"
+    },
+    "ja": {
+      "tag": "ja",
+      "conversion": null
+    },
+    "ko": {
+      "tag": "ko",
+      "conversion": null
+    },
+    "id": {
+      "tag": "id",
+      "conversion": null
+    },
+    "ms": {
+      "tag": "ms",
+      "conversion": null
+    },
+    "vi": {
+      "tag": "vi",
+      "conversion": null
+    },
+    "th": {
+      "tag": "th",
+      "conversion": null
+    },
+    "sw": {
+      "tag": "sw",
+      "conversion": null
+    },
+    "ta": {
+      "tag": "ta",
+      "conversion": null
+    },
+    "te": {
+      "tag": "te",
+      "conversion": null
+    },
+    "fil": {
+      "tag": "fil",
+      "conversion": null
+    }
+  }
+}

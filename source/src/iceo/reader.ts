@@ -43,7 +43,7 @@ function euroDay(now: number): string {
   const get = (type: Intl.DateTimeFormatPartTypes): string => parts.find(part=>part.type===type)?.value ?? '';
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
-function validDay(value: string | null): value is string {
+export function validDay(value: string | null): value is string {
   return value !== null && /^\d{4}-\d{2}-\d{2}$/u.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10)===value;
 }
 export function classifyNotice(card: EvidenceCard, now: number): NoticeState {

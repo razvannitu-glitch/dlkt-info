@@ -95,7 +95,10 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   const readingFields=query!==null&&new URL(request.url??'','https://www.dlkt.info').searchParams.get('readingFields')==='1';
   const source=reader===undefined?publicReader():reader;
   if(!source)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
-  const page=sourcesCursor===null?await source.read(query!,!readingFields&&query?.selection==='nf'):await source.readSources(sourcesCursor);
+  let afterDailyCursor:string|undefined;
+  const receiveCursor=readingFields&&query?.selection==='nf'&&query.geographicHome===true
+   ?(value:string):void=>{afterDailyCursor=value;}:undefined;
+  const page=sourcesCursor===null?await source.read(query!,!readingFields&&query?.selection==='nf',receiveCursor):await source.readSources(sourcesCursor);
   const city=page.cityId===null?undefined:findCity(page.cityId)??undefined,checkedAt=clock(),expiresAt=Date.parse(page.expiresAt);
   // A signed continuation can expire after the service returns. Verify its contents within
   // the lease so corruption still yields 503 and a valid, expired page can trigger recovery.
@@ -117,6 +120,7 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   if(remaining<=0)throw new NewsPageError('NEWS_EDITION_EXPIRED');
   response.setHeader('X-DLKT-News-Epoch',page.epoch);response.setHeader('X-DLKT-News-Revision',String(page.revision));
   response.setHeader('X-DLKT-News-Expires-At',page.expiresAt);
+  if(afterDailyCursor!==undefined)response.setHeader('X-DLKT-After-Daily-Cursor',afterDailyCursor);
   const headers=request.headers??{},ttl=Math.min(10,Math.floor(remaining/1000));
   // This route is public and never personalizes from credentials. Cache only
   // anonymous initial editions keyed by a catalog place. A typed area stays out of shared caches.

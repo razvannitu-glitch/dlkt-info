@@ -118,6 +118,35 @@ test('an expired cursor preserves the displayed edition until an explicit restar
  await model.next();assert.equal(calls,2);assert.deepEqual(model.view().items,prefix);
  await model.start(context,true);assert.equal(calls,3);assert.equal(model.view().error,null);assert.deepEqual(model.view().items,prefix);assert.equal(model.view().activeReceivedCount,20);
 });
+test('a lease expiring between the response checks follows the existing bounded recovery path',async()=>{
+ const expiry=now+1000,expiresAt=new Date(expiry).toISOString();
+ for(const allowRecovery of [true,false]){
+  const requests=[];let boundaryReads=0;
+  const renewed={epoch:'102',revision:4,startedAt:new Date(expiry).toISOString()};
+  const model=new NewsContinuation(async url=>{
+   requests.push(new URL(url,'https://www.dlkt.info'));
+   if(requests.length===1)return response(page(0,40,{expiresAt}));
+   if(requests.length===2)return response(page(20,40,{expiresAt}));
+   return response(page(requests.length===3?0:20,40,renewed));
+  },()=>requests.length<2?now:++boundaryReads===1?expiry-1:expiry);
+  await model.start(context);
+  const prefix=[...model.view().items];assert.equal(prefix.length,20);
+  await model.next(allowRecovery);
+  assert.deepEqual(model.view().items.slice(0,20),prefix);
+  if(!allowRecovery){
+   assert.equal(model.view().error,'expired');assert.equal(requests.length,2);
+   assert.equal(model.view().items.length,20);continue;
+  }
+  assert.equal(model.view().error,null);
+  assert.equal(model.view().page.epoch,'102');
+  assert.equal(requests.length,4,'one bounded three-request continuation');
+  assert.equal(requests[1].searchParams.get('cursor'),cursor(20));
+  assert.equal(requests[2].searchParams.has('cursor'),false);
+  assert.equal(requests[3].searchParams.get('cursor'),cursor(20));
+  assert.equal(model.view().items.length,40);
+  assert.equal(new Set(model.view().items.map(item=>item.key)).size,40);
+ }
+});
 test('mixed editions, changed context and duplicate pages fail closed without discarding the prefix',async()=>{
  for(const bad of [page(20,60,{epoch:'102'}),page(20,60,{startedAt:new Date(now+1000).toISOString()}),
    page(20,60,{filter:'04000000'}),page(0,60,{nextCursor:cursor(40)})]){
@@ -201,7 +230,7 @@ function continuationActions(model,selected){
  const footerStart=reader.indexOf("const streamEnd = document.createElement('div');"),footerEnd=reader.indexOf('controls.replaceChildren(...streamEnd.childNodes);',footerStart);
  assert.ok(actionStart>=0&&clickStart>actionStart&&filtersStart>clickStart&&header);
  assert.ok(start>=0&&end>start&&footerStart>=0&&footerEnd>footerStart);
- const selection=reader.match(/const newsSelection = newsFilter === 'all' && !completeNewsEdition \? 'nf' : 'browse', categoryBrowsing = newsFilter !== 'all';/u)?.[0];assert.ok(selection,'the compiled homepage selects browse and the explicit category intent');
+ const selection=reader.match(/const newsSelection = newsFilter === 'all' && !completeNewsEdition && newsPeriod === 'today' \? 'nf' : 'browse', categoryBrowsing = newsFilter !== 'all';/u)?.[0];assert.ok(selection,'the compiled homepage selects browse and the explicit category intent');
  const beginEdition='(()=>{'+selection+'\n'+reader.slice(start,end)+'})()',footer='(()=>{'+selection+'\n'+reader.slice(footerStart,footerEnd+'controls.replaceChildren(...streamEnd.childNodes);'.length)+'})()';
  const listeners=new Map(),pending=[],accepted=[];let sourceChecks=0,localChecks=0;
  class Element {

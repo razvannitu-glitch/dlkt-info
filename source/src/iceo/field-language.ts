@@ -1,4 +1,5 @@
 import {createRequire} from 'node:module';
+import {simplifiedEvidence,traditionalEvidence} from './unihan-variants.mjs';
 
 /** Server and QA only. Both callers read the actual field; neither trusts the other caller's result. */
 interface LanguageDetector {detectAll(text:string):readonly {readonly lang:string;readonly accuracy:number}[]}
@@ -41,12 +42,41 @@ function hasScriptEvidence(words:readonly Intl.SegmentData[],alphabet:RegExp):bo
   (matching*2>letters || matching*3>=letters && matchingWords*2>words.length);
 }
 
+/** The same conservative orthographic rule previously exercised by the reviewed-copy QA.
+ * The language model must also independently confirm Mandarin. Shared Han, mixed scripts,
+ * names and locale labels do not establish the requested orthography. */
+function hasChineseVariantEvidence(text:string,script:string):boolean {
+ if(script!=='Hans'&&script!=='Hant')return false;
+ const wanted=script==='Hans'?simplifiedEvidence:traditionalEvidence;
+ const opposite=script==='Hans'?traditionalEvidence:simplifiedEvidence;
+ const markers=new Set<string>();
+ for(const letter of text){
+  if(!/\p{L}/u.test(letter))continue;
+  if(!/\p{Unified_Ideograph}/u.test(letter)||opposite.has(letter))return false;
+  if(wanted.has(letter))markers.add(letter);
+ }
+ if(markers.size<2)return false;
+ const words=Array.from(new Intl.Segmenter('zh',{granularity:'word'}).segment(text))
+  .filter(part=>part.isWordLike&&/\p{Unified_Ideograph}/u.test(part.segment));
+ return words.length>=3;
+}
+
 function fieldLanguage(value:unknown,locale:string,publisherConfirmed=false):boolean {
  if(typeof value!=='string'||!value.trim()||typeof locale!=='string'||locale.length>24)return false;
  try {
   const requested=new Intl.Locale(locale);
-  // tinyld reports Mandarin, not the original's Simplified/Traditional script.
-  if(requested.language==='zh'&&requested.script)return false;
+  // tinyld identifies Mandarin, not its written variant. Require both types of
+  // evidence, identically for original and publisher wording; never relax this
+  // branch using the publisher's declared language or an alternate model score.
+  if(requested.language==='zh'&&requested.script){
+   const text=value.normalize('NFC').trim();
+   if(!hasChineseVariantEvidence(text,requested.script))return false;
+   if(detector===undefined){
+    try{detector=load('tinyld/heavy') as LanguageDetector;}catch{detector=null;}
+   }
+   const candidates=detector?.detectAll(text);
+   return candidates?.length===1&&candidates[0]!.lang==='zh';
+  }
   const text=value.normalize('NFC').replace(/(?:https?:\/\/|www\.)\S+/giu,' ').trim();
   let segmenter=segmenters.get(locale);
   if(!segmenter){

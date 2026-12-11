@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
 import {safeKnowledgeSource,validKnowledgeCard,knowledgeRightsForCard,validateKnowledgeCatalog,knowledgeEditorialPayload,matchesKnowledgeEditorialApproval,KNOWLEDGE_EDITORIAL_APPROVALS} from '../.build/src/iceo/knowledge.js';
 import {selectInlineKnowledge,interleaveKnowledge} from '../.build/src/iceo/knowledge-stream.js';
@@ -11,7 +12,7 @@ const now=Date.parse('2026-11-27T12:00:00.000Z');
 const select=(cards,at=now)=>selectInlineKnowledge(cards,ctx,at,'rights-lab');
 
 test('both laboratory payloads remain denied; only the separately reviewed NSW edition enters the catalogue',()=>{
- assert.equal(KNOWLEDGE_CARDS.length,26);
+ assert.equal(KNOWLEDGE_CARDS.length,27);
  assert.deepEqual(KNOWLEDGE_CARDS.filter(card=>knowledgeRightsForCard(card)!==null).map(card=>card.id),[nsw.id]);
  for(const card of knowledgeRightsCandidates){
   assert.equal(validKnowledgeCard(card),true);
@@ -88,9 +89,22 @@ test('committed editorial decisions carry verified SHA-256 and unique identities
   assert.ok(card,'no orphaned editorial approval');
   assert.equal(matchesKnowledgeEditorialApproval(card,approval),true);
  }
- assert.equal(KNOWLEDGE_EDITORIAL_APPROVALS.length,1,'only the exact NSW reviewed release candidate is admitted');
+ assert.deepEqual([...ids].sort(),['dlkt-elsewhere-nsw-fuelcheck','grace-hopper-born-december-9']);
  assert.equal(KNOWLEDGE_EDITORIAL_APPROVALS[0].digest,'d4c1df98ae87865402292c04c46811d60eee7ed3bde9583f1e16cd243611110e');
  for(const card of knowledgeRightsCandidates)assert.throws(()=>validateKnowledgeCatalog([card]),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
+});
+
+test('the anniversary permits its exact source, calendar and reviewed multilingual text only',async()=>{
+ const evidence=JSON.parse(await readFile(new URL('./evidence/hopper-calendar-20261208.json',import.meta.url),'utf8'));
+ const card=KNOWLEDGE_CARDS.find(item=>item.id===evidence.cardId),approval=KNOWLEDGE_EDITORIAL_APPROVALS.find(item=>item.id===evidence.cardId);
+ assert.equal(card.source.url,evidence.sourceUrl);assert.equal(card.source.publisher,evidence.credit);
+ assert.equal(card.reviewedAt,evidence.reviewedAt);assert.equal(card.reviewBy,evidence.reviewBy);
+ assert.equal(approval.digest,evidence.candidateDigest);assert.equal(digest(knowledgeEditorialPayload(card)),evidence.candidateDigest);
+ assert.equal(safeKnowledgeSource(evidence.sourceUrl),true);
+ assert.equal(safeKnowledgeSource(evidence.sourceUrl.replace('442304','442305')),false);
+ for(const changed of [{...card,id:'unreviewed-history'},{...card,calendarDay:'12-10'},{...card,source:nsw.source}])assert.equal(validKnowledgeCard(changed),false);
+ const changed=structuredClone(card);changed.readingEditions.ja.connection+=' X';
+ assert.throws(()=>validateKnowledgeCatalog([changed]),/KNOWLEDGE_EDITORIAL_APPROVAL_REQUIRED/);
 });
 
 test('denied fixtures never enter feed selection even within their review window',()=>{

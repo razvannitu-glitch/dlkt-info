@@ -1,0 +1,32 @@
+{
+  "cardId": "grace-hopper-born-december-9",
+  "revision": 1,
+  "candidateDigest": "f863ed046aea8315c15217c44dd7757d4f9157f1e321bc7077ede049234e6a62",
+  "reviewedAt": "2026-12-08T21:50:00.000Z",
+  "reviewBy": "2027-06-06T21:50:00.000Z",
+  "sourceUrl": "https://www.dvidshub.net/video/442304/rear-admiral-grace-hopper-honored-anc",
+  "sourceRecord": "DVIDS 442304 / VIRIN 151209-A-ZZ999-001",
+  "credit": "Mary Cochran, Arlington National Cemetery / DVIDS",
+  "sourcePublished": "2015-12-12",
+  "facts": [
+    "Born on 9 December 1906",
+    "Participated in programming Harvard Mark I in 1944",
+    "The Cray XE6 at Berkeley Lab (NERSC) was named for Hopper"
+  ],
+  "independentFactChecks": [
+    "https://miss.hsites.harvard.edu/map-contents",
+    "https://www.nersc.gov/news-and-events/news/petaflops-power-to-nersc",
+    "https://www.history.navy.mil/browse-by-topic/people/namesakes/grace-hopper.html"
+  ],
+  "use": {
+    "status": "Text-only original calendar brief in the internal release candidate.",
+    "publication": "Use the three biographical facts in independently written DLKT sentences and translations. Credit Mary Cochran, Arlington National Cemetery / DVIDS and link to the original record.",
+    "policies": [
+      "https://www.dvidshub.net/about/copyright",
+      "https://www.copyright.gov/help/faq/faq-protect.html"
+    ],
+    "limitations": "The exact record identifies its author and unit and marks the work PUBLIC DOMAIN. This card uses facts from the record description. No downloaded video, photos, screenshots, quotes, logos, insignia, audio, transcript, embed or endorsement. No permission is inferred for other assets, pages, feeds or commercially promotional uses of visual information.",
+    "revalidation": "If the source, wording, credited author or calendar changes, withdraw the approved payload and recheck before readmission."
+  },
+  "textReview": "All 30 language entries checked against the three factual claims, including dates, numerals and system identity. Traditional Chinese name consistency and Turkish wording were corrected. Independent editorial review in the internal candidate; no assertion of native-speaker review or public deployment."
+}

@@ -15,8 +15,8 @@ test('the shipped catalog identifies all30 locales and four RTL interfaces witho
   for(const value of LOCALES){assert.ok(Object.isFrozen(value));assert.ok(value.nativeName.trim());assert.equal(Intl.getCanonicalLocales(value.code)[0],value.code);}
 });
 
-test('all 30 dictionaries contain exactly 230 messages and 20 categories with identical placeholder contracts',()=>{
-  assert.equal(MESSAGE_KEYS.length,230);assert.equal(new Set(MESSAGE_KEYS).size,230);
+test('all 30 dictionaries contain exactly 234 messages and 20 categories with identical placeholder contracts',()=>{
+  assert.equal(MESSAGE_KEYS.length,234);assert.equal(new Set(MESSAGE_KEYS).size,234);
   assert.equal(PUBLIC_EDITORIAL_CATEGORIES.length,20);
   assert.deepEqual(Object.keys(MESSAGES),expected);assert.deepEqual(Object.keys(CATEGORY_LABELS),expected);
   for(const locale of expected){
@@ -35,7 +35,7 @@ test('all 30 dictionaries contain exactly 230 messages and 20 categories with id
 
 test('non-English locales supply their own reading, lookup and coverage copy instead of silent English inheritance',()=>{
   for(const locale of expected.filter(value=>value!=='en')){
-    for(const key of ['navToday','lookupError','coverage','openSource','originalContentNote','followExcludedConflicts','storyReports','storyReportsNote','storyCoverageAdded','photoDetailsLabel','photoEditorialLabel','photoEditorialNote','photoContextNote']){
+    for(const key of ['navToday','lookupError','coverage','openSource','originalContentNote','followExcludedConflicts','storyReports','storyReportsNote','storyCoverageAdded','returnClosingDate','returnContractNotice','returnContractAward','returnContractCancelled','photoDetailsLabel','photoEditorialLabel','photoEditorialNote','photoContextNote']){
       assert.notEqual(MESSAGES[locale][key],MESSAGES.en[key],locale+':'+key);
     }
   }

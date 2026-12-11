@@ -5,10 +5,11 @@ import {pathToFileURL} from 'node:url';
 import {prepareReviewedEventBriefs,reviewedEventBrief,reviewedEvidenceDigest} from '../source/.build/src/iceo/reviewed-event-briefs.js';
 import {newsOriginalLanguage,eventReadingOriginal,validNewsPage} from '../source/.build/src/iceo/news-page-contracts.js';
 import {isWithdrawnNewsUrl} from '../source/.build/src/iceo/news-sources.js';
-import {completeNativeOriginal} from '../source/.build/src/iceo/news-original-language.js';
+import {preferredNativeOriginal} from '../source/.build/src/iceo/news-original-language.js';
+import {availableReadingField} from './qa-reading-language.mjs';
 
 import {findCity} from '../source/.build/src/local/cities.js';
-import {localeFromPreference} from '../source/.build/src/i18n/locale.js';
+import {LOCALES,localeFromPreference} from '../source/.build/src/i18n/locale.js';
 import {NEWSROOM_MAX_BYTES,newsroomRevisionPayload,parseNewsroomReadings} from '../source/.build/src/iceo/newsroom-readings.js';
 
 // The editor supplies the wording and evidence. This tool binds that review to
@@ -52,6 +53,38 @@ export async function bindReviewedReadings(pages,drafts) {
  return output.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
 }
 
+
+const normalizedField=value=>typeof value==='string'?value.trim().replace(/\s+/gu,' '):'';
+const distinctExcerpt=source=>{
+ const title=normalizedField(source.card.title);
+ const summary=normalizedField(source.kind==='local'?source.card.news?.summary:source.card.summary);
+ return summary!==''&&summary!==title;
+};
+
+/** A source digest establishes identity, not language. Use the same independent
+ * per-field evidence as the reader acceptance audit; never combine fields from
+ * different presentation paths to declare a pair ready. */
+function preparationStatus(item,locale,now,original,allowPublisher=true) {
+ const brief=reviewedEventBrief(item,locale,now);
+ const publisher=allowPublisher&&!item.story&&original.kind==='global'&&item.publisherReading?.locale===locale
+  &&item.publisherReading.originalId===original.card.id&&item.publisherReading.originalRevision===original.card.contentHash
+  ?item.publisherReading:undefined;
+ const summary=original.kind==='local'?original.card.news?.summary:original.card.summary;
+ const expected={title:original.card.title,summary,language:newsOriginalLanguage(original),brief,publisherReading:publisher};
+ const mode=brief?'reviewed':publisher?'publisher':'source';
+ const status=field=>{
+  const result=availableReadingField(expected,field,locale);
+  if(mode==='publisher'){
+   if(field==='summary'&&normalizedField(publisher.summary)===normalizedField(publisher.title))return 'repeated-title';
+   // An original-language fallback cannot certify a publisher projection.
+   if(result!=='publisher')return normalizedField(publisher[field])?'unverified-language':'missing';
+  }
+  return result;
+ };
+ const titleStatus=status('title'),summaryStatus=status('summary');
+ return {titleStatus,summaryStatus,complete:titleStatus===mode&&summaryStatus===mode,mode};
+}
+
 export async function pendingFrenchOriginals(pages) {
  const result=new Map();
  for(const page of pages){
@@ -59,10 +92,10 @@ export async function pendingFrenchOriginals(pages) {
   if(!Number.isFinite(now)||!Array.isArray(page.items)||page.language!=='fr')throw Error('Expected a dated French edition');
   await prepareReviewedEventBriefs(page.items,'fr');
   for(const item of page.items){
-   if(item.story||isWithdrawnNewsUrl(item.card.sourceUrl)||reviewedEventBrief(item,'fr',now))continue;
+   if(item.story||isWithdrawnNewsUrl(item.card.sourceUrl))continue;
    const source=item.kind==='local'?item.card.news:item.card;
    const language=newsOriginalLanguage(item);
-   if(completeNativeOriginal(item,'fr'))continue;
+   if(preparationStatus(item,'fr',now,item,false).complete)continue;
    const digest=await reviewedEvidenceDigest([item]);
    result.set(digest,{url:item.card.sourceUrl,publisher:item.card.publisher,sourceLanguage:language,
     originalHasSummary:Boolean(source?.summary),evidenceSha256:digest});
@@ -228,11 +261,10 @@ export async function pendingReviewedReadings(pages, current) {
  for (const page of pages) await prepareReviewedEventBriefs(page.items, locale, 300, catalog);
  for (const {key, digest, sources, item, now, countryCode, withdrawn} of occurrences) {
   if (withdrawn) continue;
-  if (reviewedEventBrief(item, locale, now)) continue;
   const reading = eventReadingOriginal(item, locale, countryCode);
   const language = newsOriginalLanguage(reading);
   const summary = reading.kind === 'local' ? reading.card.news?.summary : reading.card.summary;
-  if (completeNativeOriginal(reading, locale)) continue;
+  if (preparationStatus(item,locale,now,reading).complete) continue;
   const entry = {url: item.card.sourceUrl, publisher: reading.card.publisher, sourceLanguage: language,
    originalHasSummary: Boolean(summary), evidenceSha256: digest};
   if (item.story) Object.assign(entry, {key, sourceUrls:sources.map(source => source.card.sourceUrl), sourceTotal:item.story.sourceTotal,
@@ -240,6 +272,51 @@ export async function pendingReviewedReadings(pages, current) {
   if (!missing.has(key)) missing.set(key, entry);
  }
  return [...missing.values()];
+}
+
+
+/** One captured edition, one evidence identity per event, all configured
+ * languages. This produces authoring work, never supplier calls or publication.
+ * Missing or invalid catalogs fail closed rather than becoming empty approvals. */
+export async function pendingMultilingualReadings(pages,currentFor) {
+ if(typeof currentFor!=='function')throw Error('Expected the current catalog for every reading language');
+ const {locale:capturedLocale,byKey,occurrences}=await captureIndex(pages);
+ const first=pages[0];
+ const context=page=>JSON.stringify([page.epoch,page.revision,page.generatedAt,page.startedAt,page.expiresAt,page.cityId,page.countryCode,page.cityConfirmed,
+  page.neighborhood,page.filter,page.selection,page.sourceScope,page.period,page.day,page.filteredTotal]);
+ if(pages.some(page=>context(page)!==context(first)))throw Error('Expected one captured edition for multilingual preparation');
+ if(byKey.size!==occurrences.length)throw Error('Repeated event in captured edition');
+ const locales=LOCALES.map(({code})=>code);
+ const catalogs=new Map(locales.map(locale=>{
+  const value=currentFor(locale);
+  if(value===undefined||value===null)throw Error('Missing current catalog for '+locale);
+  return [locale,checkedCatalog(value,locale)];
+ }));
+ const events=Array.from(byKey.values()),jobs=new Map(),coverage=[];
+ for(const locale of locales){
+  await prepareReviewedEventBriefs(events.map(entry=>entry.item),locale,0,catalogs.get(locale));
+  let ready=0;
+  for(const entry of events){
+   const {key,digest,sources,item,now,countryCode,withdrawn}=entry;
+   // The server's receipt is locale-specific. Recompute the native candidate
+   // from captured originals for other locales instead of relabeling it.
+   const original=locale===capturedLocale?eventReadingOriginal(item,locale,countryCode)
+    :preferredNativeOriginal(sources,locale).source??item;
+   const status=withdrawn?{titleStatus:'withdrawn',summaryStatus:'withdrawn',complete:false,mode:'source'}
+    :preparationStatus(item,locale,now,original,locale===capturedLocale);
+   if(status.complete){ready++;continue;}
+   const sourceEvidence=sources.some(distinctExcerpt);
+   const reason=withdrawn?'withdrawn':digest===null?(item.story?.basis==='shared-event'?'incomplete-membership':'matching-headlines')
+    :status.mode==='reviewed'?'reviewed-wording-unconfirmed':sourceEvidence?'prepared-wording-required':'source-evidence-required';
+   if(!jobs.has(key))jobs.set(key,{key,url:item.card.sourceUrl,sourceUrls:sources.map(source=>source.card.sourceUrl),
+    sourceTotal:entry.sourceTotal,evidenceSha256:digest,originalHasDistinctExcerpt:sourceEvidence,variants:[]});
+   jobs.get(key).variants.push({locale,titleStatus:status.titleStatus,summaryStatus:status.summaryStatus,reason});
+  }
+  coverage.push({locale,captured:events.length,ready,pending:events.length-ready});
+ }
+ return {version:'iceo-reading-preparation-1',capture:{epoch:first.epoch,revision:first.revision,generatedAt:first.generatedAt,startedAt:first.startedAt,expiresAt:first.expiresAt,
+  cityId:first.cityId,countryCode:first.countryCode,capturedLocale,capturedEvents:events.length,declaredFilteredTotal:first.filteredTotal,
+  complete:pages.at(-1).nextCursor===null&&events.length===first.filteredTotal},coverage,pending:[...jobs.values()]};
 }
 
 function readJson(path, limit) {
@@ -251,14 +328,15 @@ function readJson(path, limit) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
  const args = process.argv.slice(2);
  const [mode] = args;
- const usage = 'Usage: node scripts/prepare-reviewed-readings.mjs [--pending pages.json [catalog.json] | --catalog pages.json drafts.json [previous-catalog.json] | --multilingual pages.json stories.json existing-readings-directory | french-pages.json reviewed-copy.json]';
- const flagged = ['--pending','--catalog','--multilingual'].includes(mode);
- if ((mode === '--pending' && ![2,3].includes(args.length)) || (mode === '--catalog' && ![3,4].includes(args.length))
+ const usage = 'Usage: node scripts/prepare-reviewed-readings.mjs [--pending pages.json [catalog.json] | --pending-all pages.json existing-readings-directory | --catalog pages.json drafts.json [previous-catalog.json] | --multilingual pages.json stories.json existing-readings-directory | french-pages.json reviewed-copy.json]';
+ const flagged = ['--pending','--pending-all','--catalog','--multilingual'].includes(mode);
+ if ((mode === '--pending' && ![2,3].includes(args.length)) || (mode === '--pending-all' && args.length!==3) || (mode === '--catalog' && ![3,4].includes(args.length))
   || (mode === '--multilingual' && args.length !== 4) || (!flagged && (args.length !== 2 || mode?.startsWith('--')))) throw Error(usage);
  const pageData = readJson(args[flagged ? 1 : 0], maxCaptureBytes);
  const pages = Array.isArray(pageData) ? pageData : [pageData];
  let result;
  if (mode === '--pending') result = await pendingReviewedReadings(pages, args[2] === undefined ? undefined : readJson(args[2], NEWSROOM_MAX_BYTES));
+ else if (mode === '--pending-all') result = await pendingMultilingualReadings(pages,locale=>readJson(resolve(args[2],locale+'.json'),NEWSROOM_MAX_BYTES));
  else if (mode === '--catalog') result = await buildReviewedCatalog(pages, readJson(args[2], maxCaptureBytes), args[3] === undefined ? undefined : readJson(args[3], NEWSROOM_MAX_BYTES));
  else if (mode === '--multilingual') result = await buildMultilingualCatalogs(pages, readJson(args[2], maxCaptureBytes),
   locale => readJson(resolve(args[3],locale+'.json'),NEWSROOM_MAX_BYTES));

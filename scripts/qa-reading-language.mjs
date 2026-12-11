@@ -68,14 +68,22 @@ function nativeFieldStatus(text, sourceLanguage, locale, displayedLanguage = loc
   return displayedLanguage===locale?'source-language-unconfirmed':'unverified-language';
 }
 
+function reviewedFieldStatus(text, locale) {
+  // Matching the editorial record proves which wording was served. Check its language separately.
+  const confirmed = confirmsFieldLanguage(text,locale);
+  return confirmed ? 'reviewed' : 'unverified-language';
+}
+
 /** Availability in the captured public API and catalog, without a translation-provider request. */
 export function availableReadingField(expected, field, locale) {
-  if (expected.brief) return 'reviewed';
+  const brief = expected.brief;
   const publisher=expected.publisherReading;
-  if(publisher?.locale===locale && confirmsPublisherFieldLanguage(publisher[field],locale))return 'publisher';
-  const text = normalize(expected[field]);
+  if(!brief && publisher?.locale===locale && confirmsPublisherFieldLanguage(publisher[field],locale))return 'publisher';
+  const reading = brief ?? expected;
+  const text = normalize(reading[field]);
   if (!text) return 'missing';
-  if (field === 'summary' && text === normalize(expected.title)) return 'repeated-title';
+  if (field === 'summary' && text === normalize(reading.title)) return 'repeated-title';
+  if (brief) return reviewedFieldStatus(text, locale);
   return nativeFieldStatus(expected[field], expected.language, locale);
 }
 
@@ -86,7 +94,7 @@ function classify(field, row, expected, locale) {
   const language = field === 'title' ? row.titleLang : observed.lang;
   const text = normalize(observed.text), original = normalize(expected[field]), brief = expected.brief;
   if (brief && row.reviewed === brief.revision && normalize(row.credit) === normalize(brief.credit)
-      && text === normalize(brief[field]) && language === locale) return 'reviewed';
+      && text === normalize(brief[field]) && language === locale) return reviewedFieldStatus(text, locale);
   const publisher=expected.publisherReading,shown=row.publisher;
   if (publisher?.locale===locale && shown?.[field] && language===locale && text===normalize(publisher[field])
       && shown.url===publisher.url && shown.licenseUrl===publisher.licenseUrl && normalize(shown.credit)===normalize(publisher.credit)

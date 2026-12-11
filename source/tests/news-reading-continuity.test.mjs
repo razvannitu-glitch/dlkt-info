@@ -404,3 +404,113 @@ test('the compiled exposure callback alone writes bounded, idempotent history fo
  assert.equal(nearlyFull.seen.size,KNOWLEDGE_EXPOSURE_LIMIT);assert.equal(nearlyFull.writes.length,1);
  assert.equal(nearlyFull.seen.has(known[1]),false);assert.equal(nearlyFull.writes[0].length,KNOWLEDGE_EXPOSURE_LIMIT);
 });
+
+test('a retained publication is reused across slow pagination only after its current receipt and freshness have been rendered',()=>{
+ const source=browserSource(),first=source.indexOf('const publication = !categoryBrowsing'),last=source.indexOf('const existing = publication',first);
+ assert.ok(first>=0&&last>first);
+ const card={kind:'publication',sourceUrl:'https://example.test/one',contentHash:'one'};
+ const item={kind:'global',view:{card},key:'one',category:'other'};
+ const originalItem={kind:'global',key:item.key,card},now=NOW,originalPage={expiresAt:new Date(now+5).toISOString()};
+ const context={categoryBrowsing:false,item,originalItem,originalPage,currentSources:{item:originalItem,edition:originalPage},
+  reviewed:null,now,index:3,readingTotal:40,publicationContext:'ro:edition:42',newsContinuation:{updatesFor:()=>[]},displayPhotoFor:()=>({sha256:'reviewed-photo'})};
+ const block=source.slice(first,last)+'\nthis.receipt=publication;';
+ const read=overrides=>{const state={...context,...overrides};runInNewContext(block,state);return state.receipt;};
+ const expected=read({});assert.ok(expected);
+ for(const changed of [{categoryBrowsing:true},{item:{...item,kind:'local'}},{reviewed:{revision:'reviewed-copy'}},
+  {originalItem:{...originalItem,story:{key:'group'}}},{currentSources:{item:{...originalItem,story:{key:'group'}},edition:originalPage}},
+  {currentSources:{item:{...originalItem,card:{...card,contentHash:'corrected'}},edition:originalPage}},
+  {currentSources:{item:{...originalItem,card:{...card,sourceUrl:'https://example.test/two'}},edition:originalPage}},
+  {newsContinuation:{updatesFor:()=>[{}]}}])assert.equal(read(changed),null);
+ const a=source.indexOf('function matchesMountedPublication('),b=source.indexOf('function reconcileDiscovery(',a);
+ const environment={mountedPublications:new WeakMap()};runInNewContext(source.slice(a,b)+'\nthis.matches=matchesMountedPublication; this.sync=updateMountedPosition;',environment);
+ assert.equal(environment.matches(expected,read({})),true);
+ const expired=read({now:now+5});
+ assert.equal(expired.originalFresh,false);assert.equal(expired.currentFresh,false);
+ assert.equal(environment.matches(expected,expired),false,'expiry crosses a full presentation boundary once');
+ assert.equal(environment.matches(expired,read({now:now+6})),true);
+ const checked={item:{...originalItem},edition:{expiresAt:new Date(now+60).toISOString()}};
+ const renewed=read({now:now+7,currentSources:checked});
+ assert.equal(renewed.originalFresh,false);assert.equal(renewed.currentFresh,true);
+ assert.equal(environment.matches(expired,renewed),false);
+ const larger=read({now:now+8,currentSources:checked,readingTotal:60});
+ assert.equal(environment.matches(renewed,larger),true);
+ const positionStart=source.indexOf('function cardPosition('),positionEnd=source.indexOf('function cardNode(',positionStart);
+ runInNewContext(source.slice(positionStart,positionEnd),environment);
+ const counter={textContent:'04 / 40'},node={querySelector:key=>key==='.card-index'?counter:null};
+ environment.sync(node,renewed,larger);
+ assert.equal(counter.textContent,'04 / 60');assert.strictEqual(environment.mountedPublications.get(node),larger);
+ for(const change of [{item:{...expected.item}},{edition:{...expected.edition}},{current:{...expected.current}},{context:'ja:edition:42'},{index:2},{photo:null}]){
+  assert.equal(environment.matches(expected,{...expected,...change}),false);
+ }
+ const divider=source.lastIndexOf('if (server.retainedCount > 0 && index === server.retainedCount)',first);
+ assert.ok(divider>source.lastIndexOf('const currentSources =',first));
+ const labels=[],labelsContext={server:{retainedCount:40},host:{append:node=>labels.push(node)},tr:key=>key,make:(_tag,_class,text)=>text};
+ for(const index of [39,40,41])runInNewContext(source.slice(divider,first),{...labelsContext,index});
+ assert.deepEqual(labels,['homeUnseenUpdatedStories'],'exactly one boundary also precedes a reused article');
+});
+
+test('appending after a mixed prefix keeps focused articles mounted during reconciliation',()=>{
+ const source=browserSource(),first=source.indexOf('function reconcileDiscovery('),last=source.indexOf('function retainedNewsSourcesNode(',first);
+ assert.ok(first>=0&&last>first);
+ class Element{
+  constructor(id,children=[]){this.id=id;this.dataset={cardId:id};this.children=children;this.moves=[];this.removed=false;}
+  remove(){this.removed=true;}
+  insertBefore(child,before){this.moves.push(child);const i=this.children.indexOf(child);if(i!==-1)this.children.splice(i,1);this.children.splice(before?this.children.indexOf(before):this.children.length,0,child);}
+ }
+ const articles=Array.from({length:1009},(_,i)=>new Element('article-'+i)),existing=new Element('stream',articles.slice(0,1000));
+ const positions=new Map(existing.children.map((node,index)=>[index,node]));
+ const next=new Element('incoming',[...articles.slice(1000)]);
+ const env={HTMLElement:Element,target:existing,next,mounted:positions};
+ runInNewContext(source.slice(first,last)+'\nreconcileDiscovery(target,next,mounted);',env);
+ assert.deepEqual(existing.moves,articles.slice(1000));assert.deepEqual(existing.children,articles);
+ assert.ok(articles.every(node=>!node.removed));
+});
+
+test('general-feed pagination builds only the newly received publication after a mixed prefix',()=>{
+ const source=browserSource();
+ function section(start,end){
+  const first=source.indexOf(start),last=source.indexOf(end,first);
+  assert.ok(first>=0&&last>first,start);return source.slice(first,last);
+ }
+ // Execute the renderer's lookup, card loop, receipt registration and actual DOM reconciliation.
+ const render='(()=>{'+section('function cardPosition(','function cardNode(')
+  +section('function matchesMountedPublication(','function retainedNewsSourcesNode(')
+  +section('const pageItemByKey =','const stream =')
+  +section('const publicationContext =','const independentContext =')
+  +section('for (const entry of readingEntries) {','newsContinuation.setVisibleTailCategory(')
+  +section('displayedNewsReadingId = server.page && visible.length','reconcileDiscovery(support, supportHost)')+'})();';
+ class Element{
+  constructor(id=''){this.dataset={cardId:id};this.children=[];this.counter={textContent:''};}
+  get childElementCount(){return this.children.length;}
+  append(node){this.children.push(node);}
+  querySelector(selector){return selector==='.card-index'?this.counter:null;}
+  querySelectorAll(selector){return selector===':scope > article[data-news-stream-key]'?this.children.filter(node=>node.dataset.newsStreamKey):[];}
+  insertBefore(child,before){this.children.splice(before?this.children.indexOf(before):this.children.length,0,child);}
+ }
+ const originals=[entry(1),entry(2),entry(3)],edition={expiresAt:iso(NOW+60_000)};
+ const receipts=new Map(originals.map(item=>[item.key,{item,edition}]));
+ const news=originals.map(item=>({kind:'news',item:{kind:'global',key:item.key,category:item.category,view:{card:item.card}}}));
+ const knowledge={kind:'knowledge',item:{card:{id:'kitchen-fact'}}},built=[],target=new Element();
+ const environment={HTMLElement:Element,target,mountedPublications:new WeakMap(),currentCardByNode:new WeakMap(),displayedNewsReadingId:null,
+  categoryBrowsing:false,language:'ro',newsSourceScope:'all',newsInteractionRevision:0,contextualCity:null,now:NOW,
+  newsContinuation:{editionFor:()=>edition,currentSourcesFor:key=>receipts.get(key),updatesFor:()=>[]},
+  newsroomEdition:{},displayedBriefs:new Map(),reviewedBriefForCurrentSources:()=>null,displayPhotoFor:()=>null,
+  confirmedReadingFields:()=>null,editionCardSignature:card=>card.contentHash,editionStorySignature:()=>null,
+  newsReadingUpdatesNode:()=>null,sourcePresentation:()=>{},deferAutomatic:false,
+  syncNewsReadingUpdates:()=>{},editorialTranslations:{retain:()=>{}},knowledgeCardNode:card=>new Element(card.id),
+  cardNode(view){built.push(view.card.id);return new Element(view.card.id);}};
+ function present(selection,count){
+  const items=originals.slice(0,count),visible=news.slice(0,count);
+  Object.assign(environment,{server:{items,readingId:1,retainedCount:0,page:{selection}},visible,readingTotal:count,host:new Element(),
+   readingEntries:[visible[0],knowledge,...visible.slice(1)],newsIndex:0,visibleTailCategory:null});
+  runInNewContext(render,environment);
+ }
+ present('nf',2);
+ assert.deepEqual(built,originals.slice(0,2).map(item=>item.card.id));
+ const prefix=[...target.children];built.length=0;
+ present('browse',3);
+ assert.deepEqual(built,[originals[2].card.id],'the production card factory must see only the new story');
+ assert.deepEqual(target.children.map(node=>node.dataset.cardId),[originals[0].card.id,'kitchen-fact',originals[1].card.id,originals[2].card.id]);
+ prefix.forEach((node,index)=>assert.strictEqual(target.children[index],node));
+ assert.equal(target.children[0].counter.textContent,'01 / 03');
+});

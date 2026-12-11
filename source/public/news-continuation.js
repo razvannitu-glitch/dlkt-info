@@ -1,12 +1,13 @@
 import { parseNewsroomReadings, NEWSROOM_MAX_BYTES } from './newsroom-readings.js';
 import { pageItemEventTier } from './news-event-geography.js';
 import { validNewsNeighborhood } from './local-edition-area.js';
-import { validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsPresentationCategory, eventReadingOriginal, newsSelectionIdentity, geographicHomeAvailable, geographicPackageSlots, newsBrowseProjection, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
+import { validNewsCursor, validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsPresentationCategory, eventReadingOriginal, newsSelectionIdentity, geographicHomeAvailable, geographicPackageSlots, newsBrowseProjection, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
 import { validCity } from './local-contracts.js';
 import { currentNewsDayWindow } from './news-day.js';
 import { readingCard } from './reader.js';
 import { editorialCategory } from './editorial-categories.js';
 import { compareNewsOrderPriority, compareNewsOrderStable } from './news-order-evidence.js';
+import { planGeographicSlots } from './news-geographic-packages.js';
 import { selectFiniteNewsEdition, finiteEditionKeys } from './news-edition-order.js';
 import { storyThreadKey, romanianIncidentRecord, romanianLocalIncidentRecord, romanianIncidentThreadKey, printedLocalIncidentPlace } from './story-grouping.js';
 const contextKey = (context, day) => JSON.stringify([context.language, context.cityId, context.neighborhood ?? null, context.cityConfirmed === true, context.geographicHome === true, context.city?.countryCode ?? context.countryCode ?? null, context.city?.timezone ?? 'UTC', context.filter, context.period ?? 'recent', context.sourceScope ?? 'edition', context.selection ?? 'browse', day?.date ?? null]);
@@ -325,6 +326,12 @@ function emitReadingRounds(draft, queued, rounds, unscanned, baseLength, recompo
     const pending = queued.filter(entry => !consumed.has(entry));
     queued.splice(0, queued.length, ...pending);
 }
+function completeIdentityKeys(item) {
+    if (item.story && !item.story.citationKeys && item.story.sourceTotal > 1 + item.story.related.length)
+        return null;
+    const identity = newsSelectionIdentity(item);
+    return identity ? finiteEditionKeys(identity) : null;
+}
 /** Follow the server's rounds across scopes and pages, including when earlier
  * cards of a fresh edition are already visible in the retained reading. */
 function emitGeographicReading(draft, queued, rounds, baseLength, exhausted, boundaries) {
@@ -354,6 +361,42 @@ function emitGeographicReading(draft, queued, rounds, baseLength, exhausted, bou
     const final = rounds.at(-1);
     if (exhausted && final)
         final.complete = true;
+}
+/** Replan complete rounds from this verified response against the last actual displayed event.
+ * Keep fragments that straddle a signed page boundary in their original order and round. */
+function emitRenewedGeographicReading(draft, queued, rounds, baseLength, exhausted, boundaries, tail) {
+    const first = queued.findIndex(entry => boundaries.get(entry.item.key)?.starts === true);
+    let end = queued.length;
+    while (end > 0 && !boundaries.get(queued[end - 1].item.key)?.ends)
+        end--;
+    if (first < 0 || first >= end) {
+        emitGeographicReading(draft, queued, rounds, baseLength, exhausted, boundaries);
+        return;
+    }
+    const leading = queued.slice(0, first), window = queued.slice(first, end), trailing = queued.slice(end);
+    emitGeographicReading(draft, leading, rounds, baseLength, false, boundaries);
+    const previous = completeIdentityKeys(draft.additions.at(-1)?.item ?? tail);
+    const slots = window.flatMap(entry => {
+        const slot = boundaries.get(entry.item.key), keys = completeIdentityKeys(entry.item);
+        return slot && keys ? [{ item: entry, scope: slot.scope, round: slot.round, keys }] : [];
+    });
+    if (previous && slots.length === window.length) {
+        const unseen = slots.filter(({ item: entry }) => {
+            if (!knownReadingKeys(draft.seen, readingKeys(entry.item)))
+                return true;
+            acceptReadingEntry(draft, entry);
+            return false;
+        });
+        const planned = planGeographicSlots(unseen, new Set(previous));
+        for (const [index, slot] of planned.entries())
+            boundaries.set(slot.item.item.key, { round: slot.round, scope: slot.scope,
+                starts: planned[index - 1]?.round !== slot.round, ends: planned[index + 1]?.round !== slot.round });
+        emitGeographicReading(draft, planned.map(slot => slot.item), rounds, baseLength, false, boundaries);
+    }
+    else
+        emitGeographicReading(draft, window, rounds, baseLength, false, boundaries);
+    emitGeographicReading(draft, trailing, rounds, baseLength, exhausted, boundaries);
+    queued.length = 0;
 }
 /** Finite NF keeps every displayed identity reserved across refresh and recovery. */
 function emitFiniteReading(draft, queued, rounds, previous, geographicHome) {
@@ -433,6 +476,11 @@ export class NewsContinuation {
     manualContinuation = false;
     limitReached = false;
     freshStart = false;
+    expandedDailyReading = false;
+    supportsDailyOrder = true;
+    dailyStartCursor = null;
+    languageReplay = null;
+    restoredDepth = null;
     loading = false;
     error = null;
     controller = null;
@@ -448,14 +496,23 @@ export class NewsContinuation {
     view() {
         // A prior calendar day's reading is never exposed as Today's edition, even before a new fetch starts.
         if (this.dayChanged(this.clock()))
-            return Object.freeze({ page: null, items: Object.freeze([]), loading: false, error: null, initialized: false, activeReceivedCount: 0, retainedCount: 0, queuedCount: 0, readingId: this.readingId, rounds: Object.freeze([]), newsExhausted: false, manualContinuation: false, limitReached: false, canContinue: false });
+            return Object.freeze({ page: null, items: Object.freeze([]), loading: false, error: null, initialized: false, activeReceivedCount: 0, retainedCount: 0, queuedCount: 0, readingId: this.readingId, rounds: Object.freeze([]), newsExhausted: false, manualContinuation: false, limitReached: false, canContinue: false, canExpand: false });
         const expired = this.error === 'expired' || this.activePage !== null && Date.parse(this.activePage.expiresAt) <= this.clock();
-        return Object.freeze({ page: this.page, items: this.items, loading: this.loading,
+        // Localized fields can change the byte boundary of a transport page. Reveal
+        // only the previously read prefix until the next deliberate continuation.
+        const depth = this.restoredDepth;
+        const items = depth === null ? this.items : Object.freeze(this.items.slice(0, depth));
+        const rounds = depth === null ? this.rounds : Object.freeze(this.rounds.filter(round => round.start < depth).map(round => round.end <= depth ? round :
+            Object.freeze({ ...round, end: depth, complete: false, categories: Object.freeze(round.categories.slice(0, depth - round.start)) })));
+        return Object.freeze({ page: this.page, items, loading: this.loading,
             error: this.error ?? (expired ? 'expired' : null),
-            initialized: this.context !== null, activeReceivedCount: this.activeItems.length, retainedCount: this.retainedCount, queuedCount: this.unseen.length, readingId: this.readingId, rounds: this.rounds,
-            newsExhausted: !expired && this.error === null && this.activePage !== null && this.activePage.nextCursor === null && this.unseen.length === 0,
-            manualContinuation: this.manualContinuation, limitReached: this.limitReached,
-            canContinue: this.context !== null && !this.limitReached && (expired || this.unseen.length > 0 || this.activePage?.nextCursor !== null) });
+            initialized: this.context !== null, activeReceivedCount: this.activeItems.length, retainedCount: this.retainedCount, queuedCount: this.unseen.length + this.items.length - items.length, readingId: this.readingId, rounds,
+            newsExhausted: depth === null && !expired && this.error === null && this.activePage !== null && this.activePage.nextCursor === null && this.unseen.length === 0,
+            manualContinuation: this.manualContinuation, limitReached: this.limitReached && (depth === null || expired),
+            canExpand: !this.expandedDailyReading && !this.loading && !this.limitReached && (this.error === null || this.error === 'expired')
+                && this.context?.geographicHome === true && this.context.filter === 'all' && this.activePage?.selection === 'nf'
+                && this.activePage.nextCursor === null && this.items.length > 0,
+            canContinue: this.context !== null && (depth !== null && !expired || !this.limitReached && (expired || this.unseen.length > 0 || this.activePage?.nextCursor !== null)) });
     }
     /** The browser reports the actual mixed-feed frontier, including knowledge cards. */
     setVisibleTailCategory(category) {
@@ -469,6 +526,20 @@ export class NewsContinuation {
     updatesFor(key) { return this.updates.get(key) ?? NO_READING_UPDATES; }
     /** Fresh source access is independent of a change's historical receipt and notice. */
     currentSourcesFor(key) { return this.currentSources.get(key) ?? null; }
+    targetForLanguageChange(context, day) {
+        if (!this.context || context.sourceScope !== 'all' || context.selection !== 'nf' || this.context.language === context.language
+            || contextKey({ ...context, language: this.context.language }, day) !== this.key)
+            return null;
+        if (this.languageReplay)
+            return this.languageReplay;
+        const first = this.items[0], opening = first && this.itemEditions.get(first.key), browse = this.page;
+        if (!this.expandedDailyReading || !opening || opening.selection !== 'nf' || !browse || browse.selection === 'nf' || this.retainedCount > 0
+            || opening.epoch !== browse.epoch || opening.revision !== browse.revision)
+            return null;
+        const visible = this.restoredDepth === null ? this.items : this.items.slice(0, this.restoredDepth);
+        return { epoch: opening.epoch, revision: opening.revision, total: browse.total, articleTotal: browse.articleTotal,
+            keys: visible.map(item => item.key), pageBudget: 2 + this.usedCursors.size };
+    }
     start(context, restart = false) {
         if (context.geographicHome !== undefined && typeof context.geographicHome !== 'boolean' || context.geographicHome === true && !geographicHomeAvailable(context.filter, context.cityId, context.city?.countryCode ?? context.countryCode, true)
             || context.neighborhood !== undefined && (context.cityConfirmed !== true || context.geographicHome !== true || !validNewsNeighborhood(context.neighborhood))
@@ -486,16 +557,22 @@ export class NewsContinuation {
         const key = contextKey(context, day), same = this.key === key && this.context !== null;
         if (same && !restart)
             return this.pending ?? Promise.resolve();
+        const replay = !restart && !same ? this.targetForLanguageChange(context, day) : null;
+        this.languageReplay = replay;
+        this.restoredDepth = null;
+        this.dailyStartCursor = null;
         this.controller?.abort();
         this.generation++;
         this.context = Object.freeze({ ...context, sourceScope: context.sourceScope ?? 'edition', selection: context.selection ?? 'browse' });
         this.key = key;
         this.dayWindow = day;
         if (!same) {
+            this.expandedDailyReading = false;
             this.page = null;
             this.items = Object.freeze([]);
             this.rounds = Object.freeze([]);
-            this.readingId++;
+            if (!replay)
+                this.readingId++;
             this.visibleTailCategory = null;
             this.seen.clear();
             this.itemEditions.clear();
@@ -518,10 +595,22 @@ export class NewsContinuation {
         this.manualContinuation = false;
         return this.next();
     }
+    /** Continue the daily opening in the full collection, retaining its event aliases,
+     * original source receipts, reading ID and closed rounds. The next request starts
+     * a new browse cursor chain; an NF cursor must never enter that chain. */
+    expandDailyReading() {
+        if (!this.view().canExpand)
+            return this.pending ?? Promise.resolve();
+        this.expandedDailyReading = true;
+        this.activePage = null;
+        this.activeItems = Object.freeze([]);
+        this.usedCursors.clear();
+        return this.next(true);
+    }
     /** An explicit NF refresh replaces the finite edition only after a complete valid response. */
     refreshFiniteEdition() {
         const context = this.context;
-        if (context === null || context.selection !== 'nf')
+        if (context === null || context.selection !== 'nf' || this.expandedDailyReading)
             return Promise.resolve();
         this.controller?.abort();
         const generation = ++this.generation, key = this.key;
@@ -548,6 +637,7 @@ export class NewsContinuation {
                 this.context = staged.context;
                 this.key = staged.key;
                 this.dayWindow = staged.dayWindow;
+                this.dailyStartCursor = staged.dailyStartCursor;
                 this.page = staged.page;
                 this.activePage = staged.activePage;
                 this.activeItems = staged.activeItems;
@@ -600,9 +690,16 @@ export class NewsContinuation {
             return this.start(this.context, true);
         if (this.loading)
             return this.pending ?? Promise.resolve();
-        if (!this.context || this.limitReached)
+        if (!this.context)
             return;
         const expired = this.error === 'expired' || this.activePage !== null && Date.parse(this.activePage.expiresAt) <= this.clock();
+        if (this.restoredDepth !== null && !expired) {
+            this.restoredDepth = null;
+            this.changed();
+            return;
+        }
+        if (this.limitReached)
+            return;
         if (expired && !recoverExpired) {
             this.error = 'expired';
             this.changed();
@@ -610,7 +707,8 @@ export class NewsContinuation {
         }
         if (!expired && this.activePage?.nextCursor === null)
             return;
-        const generation = this.generation, context = this.context;
+        const generation = this.generation;
+        const requested = this.context;
         const controller = new AbortController();
         this.controller = controller;
         this.loading = true;
@@ -621,6 +719,7 @@ export class NewsContinuation {
             if (!recoverExpired || recovered || generation !== this.generation)
                 return false;
             recovered = true;
+            this.dailyStartCursor = null;
             this.retainedCount = this.items.length;
             this.activePage = null;
             this.activeItems = Object.freeze([]);
@@ -635,19 +734,27 @@ export class NewsContinuation {
         const timeout = setTimeout(() => controller.abort(), 12_000);
         const job = (async () => {
             try {
-                for (let scanned = 0; scanned < NEWS_REFRESH_MAX_PAGES; scanned++) {
+                // A language switch may revisit only the pages that the reader already
+                // requested. The same timeout and cancellation generation span the replay.
+                const maxPages = this.languageReplay?.pageBudget ?? NEWS_REFRESH_MAX_PAGES;
+                for (let scanned = 0; scanned < maxPages; scanned++) {
+                    const context = this.expandedDailyReading ? { ...requested, selection: 'browse' } : requested;
                     if (this.activePage && Date.parse(this.activePage.expiresAt) <= this.clock() && !recover()) {
                         this.error = 'expired';
                         this.manualContinuation = true;
                         return;
                     }
-                    const cursor = this.activePage?.nextCursor ?? null;
+                    const afterDaily = this.expandedDailyReading && this.supportsDailyOrder;
+                    const startingCursor = afterDaily && !this.activePage ? this.dailyStartCursor : null;
+                    const cursor = this.activePage?.nextCursor ?? startingCursor;
                     if (cursor !== null && this.usedCursors.has(cursor))
                         throw Error('NEWS_PAGE_INVALID');
                     const query = new URLSearchParams({ lang: context.language, category: context.filter, period: context.period ?? 'recent', sourceScope: context.sourceScope ?? 'edition' });
                     query.set('readingFields', '1');
                     if (context.selection === 'nf')
                         query.set('selection', 'nf');
+                    if (afterDaily)
+                        query.set('afterDaily', '1');
                     if (context.neighborhood !== undefined)
                         query.set('neighborhood', context.neighborhood);
                     if (context.cityConfirmed === true)
@@ -666,6 +773,21 @@ export class NewsContinuation {
                     if (generation !== this.generation) {
                         await response.body?.cancel();
                         return;
+                    }
+                    // A pre-upgrade API explicitly rejects the new query. Its ordinary browse chain remains readable.
+                    if (response.status === 400 && afterDaily && cursor === null) {
+                        const reason = await jsonBody(response, controller.signal, 256);
+                        if (generation !== this.generation)
+                            return;
+                        if (typeof reason === 'object' && reason !== null && Object.keys(reason).length === 1 && 'error' in reason && reason.error === 'NEWS_PAGE_QUERY_INVALID') {
+                            this.supportsDailyOrder = false;
+                            continue;
+                        }
+                        throw Error('NEWS_PAGE_INVALID');
+                    }
+                    if (response.status === 400 && startingCursor !== null) {
+                        await response.body?.cancel();
+                        throw Error('NEWS_PAGE_INVALID');
                     }
                     if (response.status === 410 || response.status === 400 && cursor !== null) {
                         await response.body?.cancel();
@@ -686,23 +808,62 @@ export class NewsContinuation {
                         return;
                     // An expired response is never accepted. At most one fresh cursor can be
                     // attempted within this same generation, timeout and three-request budget.
-                    if (typeof value === 'object' && value !== null && 'expiresAt' in value && typeof value.expiresAt === 'string' && Date.parse(value.expiresAt) <= this.clock()) {
+                    const validationNow = this.clock();
+                    if (typeof value === 'object' && value !== null && 'expiresAt' in value && typeof value.expiresAt === 'string' && Date.parse(value.expiresAt) <= validationNow) {
                         if (recover())
                             continue;
                         this.error = 'expired';
                         this.manualContinuation = true;
                         return;
                     }
-                    if (!validNewsPage(value, this.clock(), context.city) || value.language !== context.language || value.cityId !== context.cityId || value.neighborhood !== context.neighborhood || (value.cityConfirmed === true) !== (context.cityConfirmed === true) || value.countryCode !== (context.city?.countryCode ?? context.countryCode ?? null) || value.filter !== context.filter || value.period !== (context.period ?? 'recent') || (value.sourceScope ?? 'edition') !== (context.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (context.selection ?? 'browse'))
+                    if (!validNewsPage(value, validationNow, context.city) || value.language !== context.language || value.cityId !== context.cityId || value.neighborhood !== context.neighborhood || (value.cityConfirmed === true) !== (context.cityConfirmed === true) || value.countryCode !== (context.city?.countryCode ?? context.countryCode ?? null) || value.filter !== context.filter || value.period !== (context.period ?? 'recent') || (value.sourceScope ?? 'edition') !== (context.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (context.selection ?? 'browse'))
                         throw Error('NEWS_PAGE_INVALID');
+                    if ((value.afterDaily === true) !== afterDaily)
+                        throw Error('NEWS_PAGE_INVALID');
+                    const offeredCursor = response.headers.get('X-DLKT-After-Daily-Cursor');
+                    if (offeredCursor !== null && (value.selection !== 'nf' || !context.geographicHome || !validNewsCursor(offeredCursor)))
+                        throw Error('NEWS_PAGE_INVALID');
+                    if (startingCursor !== null && (!this.page || value.epoch !== this.page.epoch || value.revision !== this.page.revision
+                        || value.generatedAt !== this.page.generatedAt || value.startedAt !== this.page.startedAt))
+                        throw Error('NEWS_PAGE_INVALID');
+                    if (afterDaily && this.retainedCount === 0 && this.items.length) {
+                        const opening = this.itemEditions.get(this.items[0].key);
+                        if (opening?.selection === 'nf' && opening.epoch === value.epoch && opening.revision === value.revision) {
+                            // The canonical opening can span a byte-limited page. Compare before accepting any new events.
+                            const offset = this.activeItems.length;
+                            if (value.total < opening.items.length || value.items.some((item, index) => offset + index < opening.items.length && item.key !== opening.items[offset + index].key))
+                                throw Error('NEWS_PAGE_INVALID');
+                        }
+                    }
                     if (controller.signal.aborted)
                         throw Error('NEWS_PAGE_UNAVAILABLE');
                     if (this.dayWindow !== null && (value.day?.date !== this.dayWindow.date || value.day.timeZone !== this.dayWindow.timeZone || this.dayChanged(this.clock())))
                         throw Error('NEWS_PAGE_INVALID');
                     if (Date.parse(value.expiresAt) <= this.clock()) {
+                        if (recover())
+                            continue;
                         this.error = 'expired';
                         this.manualContinuation = true;
                         return;
+                    }
+                    const replay = this.languageReplay;
+                    const sameReplayEdition = replay !== null && value.epoch === replay.epoch && value.revision === replay.revision;
+                    if (replay && !sameReplayEdition) {
+                        this.languageReplay = null;
+                        this.readingId++;
+                        // A newer first browse page cannot restore this opening's old position.
+                        // Keep the freshly localized opening available for a new scroll gesture.
+                        if (context.selection === 'browse' && this.page?.selection === 'nf') {
+                            this.expandedDailyReading = false;
+                            this.activePage = this.page;
+                            this.activeItems = this.page.items;
+                            return;
+                        }
+                        if (context.selection === 'browse') {
+                            this.error = 'expired';
+                            this.manualContinuation = true;
+                            return;
+                        }
                     }
                     const geographicHome = context.geographicHome === true;
                     const boundaries = new Map();
@@ -723,7 +884,7 @@ export class NewsContinuation {
                             const slot = slots[position];
                             if (!slot || slot.scope !== pageItemEventTier(item, context.city ?? null, value.countryCode, value.neighborhood))
                                 throw Error('NEWS_PAGE_INVALID');
-                            boundaries.set(item.key, { starts: slot.round !== previousRound, ends: slot.round !== slots[position + 1]?.round });
+                            boundaries.set(item.key, { round: slot.round, scope: slot.scope, starts: slot.round !== previousRound, ends: slot.round !== slots[position + 1]?.round });
                             previousRound = slot.round;
                         }
                     }
@@ -782,16 +943,50 @@ export class NewsContinuation {
                         throw Error('NEWS_PAGE_INVALID');
                     if (context.selection === 'nf')
                         emitFiniteReading(draft, queued, rounds, this.items, geographicHome);
-                    else if (geographicHome)
-                        emitGeographicReading(draft, queued, rounds, this.items.length, value.nextCursor === null, boundaries);
+                    else if (geographicHome) {
+                        const tail = this.expandedDailyReading ? this.items.at(-1) : undefined, opening = tail && this.itemEditions.get(tail.key);
+                        const renewed = this.retainedCount > 0 || opening?.selection === 'nf' && (opening.epoch !== value.epoch || opening.revision !== value.revision);
+                        if (afterDaily && tail && renewed)
+                            emitRenewedGeographicReading(draft, queued, rounds, this.items.length, value.nextCursor === null, boundaries, tail);
+                        else
+                            emitGeographicReading(draft, queued, rounds, this.items.length, value.nextCursor === null, boundaries);
+                    }
                     else
                         emitReadingRounds(draft, queued, rounds, unscanned, this.items.length, this.retainedCount > 0, this.visibleTailCategory);
                     const reserved = new Set(draft.seen);
                     for (const entry of queued)
                         retainReadingKeys(reserved, readingKeys(entry.item));
+                    // A matching prefix cannot authenticate a shorter same-edition collection.
+                    // Keep the last validated page and cursor so an explicit retry can restore it.
+                    if (sameReplayEdition && replay && context.selection === 'browse' && (value.total !== replay.total || value.articleTotal !== replay.articleTotal ||
+                        value.nextCursor === null && this.items.length + draft.additions.length < replay.keys.length)) {
+                        this.readingId++;
+                        this.manualContinuation = true;
+                        throw Error('NEWS_PAGE_INVALID');
+                    }
                     if (this.items.length + draft.additions.length + queued.length + draft.updateUnits > NEWS_READING_MAX_ITEMS || reserved.size > NEWS_READING_MAX_KEYS) {
                         this.limitReached = true;
+                        if (this.languageReplay) {
+                            this.languageReplay = null;
+                            this.readingId++;
+                        }
                         return;
+                    }
+                    if (this.expandedDailyReading && this.page?.selection === 'nf' && (this.page.epoch !== value.epoch || this.page.revision !== value.revision)) {
+                        this.retainedCount = this.items.length;
+                    }
+                    if (sameReplayEdition && replay && draft.additions.some(({ item }, index) => {
+                        const expected = replay.keys[this.items.length + index];
+                        return expected !== undefined && expected !== item.key;
+                    })) {
+                        this.languageReplay = null;
+                        this.readingId++;
+                        // A different opening can be read normally. A mismatched continuation
+                        // must not be presented as the previously read sequence.
+                        if (context.selection !== 'nf') {
+                            this.manualContinuation = true;
+                            return;
+                        }
                     }
                     for (const entry of draft.additions)
                         this.itemEditions.set(entry.item.key, entry.edition);
@@ -805,13 +1000,33 @@ export class NewsContinuation {
                     this.items = Object.freeze([...this.items, ...additions]);
                     this.unseen = Object.freeze(queued);
                     this.rounds = Object.freeze(rounds.map(round => Object.freeze({ ...round, categories: Object.freeze(round.categories) })));
+                    this.dailyStartCursor = offeredCursor;
                     this.activeItems = activeItems;
                     this.activePage = value;
                     this.page = value;
                     this.freshStart = false;
-                    if (cursor !== null)
+                    if (cursor !== null && startingCursor === null)
                         this.usedCursors.add(cursor);
                     this.limitReached = this.items.length + this.unseen.length + this.updateUnits >= NEWS_READING_MAX_ITEMS || reserved.size >= NEWS_READING_MAX_KEYS;
+                    if (this.languageReplay) {
+                        const target = this.languageReplay;
+                        if (context.selection === 'nf' && this.items.length < target.keys.length) {
+                            this.expandedDailyReading = true;
+                            this.activePage = null;
+                            this.activeItems = Object.freeze([]);
+                            this.usedCursors.clear();
+                            continue;
+                        }
+                        if (this.items.length < target.keys.length) {
+                            if (!this.limitReached)
+                                continue;
+                            this.languageReplay = null;
+                            this.readingId++;
+                            return;
+                        }
+                        this.restoredDepth = this.items.length > target.keys.length ? target.keys.length : null;
+                        this.languageReplay = null;
+                    }
                     if (additions.length > 0 || value.nextCursor === null || this.limitReached) {
                         if (recovered && additions.length === 0)
                             this.manualContinuation = true;

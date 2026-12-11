@@ -27,7 +27,7 @@ test('language aliases and independent non-Latin fields keep ambiguous Chinese s
   ['bn','সরকার আজ দেশের সব বিদ্যালয়ের জন্য নতুন নীতিমালা ঘোষণা করেছে।'],
   ['fil','Ang pamahalaan ay naglabas ng bagong ulat tungkol sa kalusugan ng mga bata.'],
  ])assert.equal(confirmsFieldLanguage(text,locale),true,locale);
- for(const locale of ['zh-Hans','zh-Hant'])for(const text of ['记者今天报道了市政府采取的新措施。','記者今天報導了市政府採取的新措施。'])
+ for(const locale of ['zh-Hans','zh-Hant'])for(const text of ['市政府今天公布交通方案','東京','市政府今天公布交通方案。'])
   assert.equal(confirmsFieldLanguage(text,locale),false);
  assert.equal(confirmsFieldLanguage('A sentence with sufficient text.','invalid-locale-!'),false);
 });
@@ -48,6 +48,26 @@ test('both field checks reject overwhelming unrelated script while allowing nati
  }
 });
 
+
+test('native and publisher Chinese fields require the same positive language and variant evidence as reviewed copy',()=>{
+ const readings={
+  'zh-Hans':{title:'芬兰与乌克兰召集峰会，讨论平民避难设施',summary:'芬兰政府表示，12月8日的会议旨在筹集资金，并为支持乌克兰修建避难所的联盟争取更多成员。'},
+  'zh-Hant':{title:'芬蘭與烏克蘭召開峰會，討論平民避難設施',summary:'芬蘭政府表示，12月8日的會議旨在籌措資金，並為支持烏克蘭興建避難所的聯盟招募新成員。'},
+ };
+ for(const confirm of [confirmsFieldLanguage,confirmsPublisherFieldLanguage]){
+  for(const [locale,copy] of Object.entries(readings)){
+   const wrong=readings[locale==='zh-Hans'?'zh-Hant':'zh-Hans'];
+   for(const field of ['title','summary']){
+    assert.equal(confirm(copy[field],locale),true,locale+' '+field);
+    assert.equal(confirm(wrong[field],locale),false);
+   }
+   for(const text of ['市政府今天公布交通方案','東京',copy.summary+' のことです',
+    copy.summary+' A different language excerpt.',copy.summary+(locale==='zh-Hans'?'議':'议')])
+    assert.equal(confirm(text,locale),false,locale);
+  }
+ }
+});
+
 test('the news function can read both fields with only its explicitly packaged model files',async t=>{
  const {mkdtempSync,mkdirSync,copyFileSync,readFileSync,rmSync}=await import('node:fs');
  const {tmpdir}=await import('node:os'),{join,dirname}=await import('node:path'),{pathToFileURL}=await import('node:url');
@@ -63,7 +83,10 @@ test('the news function can read both fields with only its explicitly packaged m
  }
  const module=join(stage,'field-language.mts');
  copyFileSync(new URL('../source/src/iceo/field-language.ts',import.meta.url),module);
+ copyFileSync(new URL('../source/src/iceo/unihan-variants.mjs',import.meta.url),join(stage,'unihan-variants.mjs'));
  const deployed=await import(pathToFileURL(module));
  assert.equal(deployed.confirmsFieldLanguage('The city council has approved a new budget for schools.','en'),true);
  assert.equal(deployed.confirmsFieldLanguage('The city council has approved a new budget for schools.','ro'),false);
+ assert.equal(deployed.confirmsFieldLanguage('芬兰与乌克兰召集峰会，讨论平民避难设施','zh-Hans'),true);
+ assert.equal(deployed.confirmsFieldLanguage('芬蘭與烏克蘭召開峰會，討論平民避難設施','zh-Hant'),true);
 });

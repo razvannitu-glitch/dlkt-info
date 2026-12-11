@@ -5237,6 +5237,206 @@ const reviewed=[
   },
   "reviewedAt": "2026-11-26T20:33:43.000Z",
   "reviewBy": "2026-12-26T20:33:43.000Z"
+},
+{
+  "id": "grace-hopper-born-december-9",
+  "kind": "knowledge",
+  "revision": 1,
+  "category": "13000000",
+  "format": "on-this-day",
+  "calendarDay": "12-09",
+  "topic": {
+    "en": "Technology history",
+    "ro": "Istoria tehnologiei",
+    "it": "Storia della tecnologia"
+  },
+  "source": {
+    "publisher": "Mary Cochran, Arlington National Cemetery / DVIDS",
+    "url": "https://www.dvidshub.net/video/442304/rear-admiral-grace-hopper-honored-anc"
+  },
+  "copy": {
+    "en": {
+      "title": "Grace Hopper was born on 9 December 1906",
+      "explanation": "In 1944, Hopper helped program the Harvard Mark I computer.",
+      "connection": "Decades later, the Cray XE6 supercomputer at Berkeley Lab was named for her."
+    },
+    "ro": {
+      "title": "Grace Hopper s-a nascut pe 9 decembrie 1906",
+      "explanation": "In 1944, Hopper a contribuit la programarea calculatorului Harvard Mark I.",
+      "connection": "Cateva decenii mai tarziu, supercalculatorul Cray XE6 de la Berkeley Lab a primit numele ei."
+    },
+    "it": {
+      "title": "Grace Hopper nacque il 9 dicembre 1906",
+      "explanation": "Nel 1944 Hopper contribuì a programmare il computer Harvard Mark I.",
+      "connection": "Decenni dopo, il supercomputer Cray XE6 del Berkeley Lab ricevette il suo nome."
+    }
+  },
+  "readingEditions": {
+    "fr": {
+      "topic": "Histoire de l’informatique",
+      "title": "Grace Hopper est née le 9 décembre 1906",
+      "explanation": "En 1944, Hopper a contribué à programmer le calculateur Harvard Mark I.",
+      "connection": "Des décennies plus tard, le supercalculateur Cray XE6 du Berkeley Lab a reçu son nom."
+    },
+    "es": {
+      "topic": "Historia de la informática",
+      "title": "Grace Hopper nació el 9 de diciembre de 1906",
+      "explanation": "En 1944, Hopper participó en la programación del ordenador Harvard Mark I.",
+      "connection": "Décadas después, el superordenador Cray XE6 de Berkeley Lab recibió su nombre."
+    },
+    "pt": {
+      "topic": "História da informática",
+      "title": "Grace Hopper nasceu a 9 de dezembro de 1906",
+      "explanation": "Em 1944, Hopper ajudou a programar o computador Harvard Mark I.",
+      "connection": "Décadas mais tarde, o supercomputador Cray XE6 do Berkeley Lab recebeu o seu nome."
+    },
+    "de": {
+      "topic": "Computergeschichte",
+      "title": "Grace Hopper wurde am 9. Dezember 1906 geboren",
+      "explanation": "1944 arbeitete Hopper an der Programmierung des Rechners Harvard Mark I mit.",
+      "connection": "Jahrzehnte später wurde der Supercomputer Cray XE6 am Berkeley Lab nach ihr benannt."
+    },
+    "nl": {
+      "topic": "Computergeschiedenis",
+      "title": "Grace Hopper werd geboren op 9 december 1906",
+      "explanation": "In 1944 hielp Hopper bij het programmeren van de Harvard Mark I.",
+      "connection": "Tientallen jaren later werd de Cray XE6-supercomputer van Berkeley Lab naar haar vernoemd."
+    },
+    "pl": {
+      "topic": "Historia informatyki",
+      "title": "Grace Hopper urodziła się 9 grudnia 1906 roku",
+      "explanation": "W 1944 roku Hopper uczestniczyła w programowaniu komputera Harvard Mark I.",
+      "connection": "Po kilkudziesięciu latach jej nazwiskiem nazwano superkomputer Cray XE6 w Berkeley Lab."
+    },
+    "tr": {
+      "topic": "Bilişim tarihi",
+      "title": "Grace Hopper 9 Aralık 1906’da doğdu",
+      "explanation": "Hopper, 1944'te Harvard Mark I bilgisayarının programlanmasına katkıda bulundu.",
+      "connection": "On yıllar sonra Berkeley Lab'daki Cray XE6 süper bilgisayarına onun adı verildi."
+    },
+    "ru": {
+      "topic": "История вычислительной техники",
+      "title": "Грейс Хоппер родилась 9 декабря 1906 года",
+      "explanation": "В 1944 году Хоппер участвовала в программировании компьютера Harvard Mark I.",
+      "connection": "Спустя десятилетия в её честь назвали суперкомпьютер Cray XE6 в лаборатории Беркли."
+    },
+    "uk": {
+      "topic": "Історія обчислювальної техніки",
+      "title": "Грейс Гоппер народилася 9 грудня 1906 року",
+      "explanation": "У 1944 році Гоппер брала участь у програмуванні комп'ютера Harvard Mark I.",
+      "connection": "Через кілька десятиліть на її честь назвали суперкомп'ютер Cray XE6 у лабораторії Берклі."
+    },
+    "ar": {
+      "topic": "تاريخ الحوسبة",
+      "title": "وُلدت غريس هوبر في 9 ديسمبر 1906",
+      "explanation": "في عام 1944، ساهمت هوبر في برمجة حاسوب Harvard Mark I.",
+      "connection": "وبعد عقود، حمل الحاسوب الفائق Cray XE6 في مختبر بيركلي اسمها."
+    },
+    "he": {
+      "topic": "היסטוריה של המחשוב",
+      "title": "גרייס הופר נולדה ב־9 בדצמבר 1906",
+      "explanation": "בשנת 1944 השתתפה הופר בתכנות המחשב Harvard Mark I.",
+      "connection": "כעבור עשרות שנים נקרא מחשב העל Cray XE6 במעבדת ברקלי על שמה."
+    },
+    "fa": {
+      "topic": "تاریخ رایانه",
+      "title": "گریس هاپر در ۹ دسامبر ۱۹۰۶ به دنیا آمد",
+      "explanation": "هاپر در سال ۱۹۴۴ در برنامه‌نویسی رایانهٔ Harvard Mark I مشارکت داشت.",
+      "connection": "چند دهه بعد، ابررایانهٔ Cray XE6 در آزمایشگاه برکلی به افتخار او نام‌گذاری شد."
+    },
+    "ur": {
+      "topic": "کمپیوٹر کی تاریخ",
+      "title": "گریس ہوپر 9 دسمبر 1906 کو پیدا ہوئیں",
+      "explanation": "1944 میں ہوپر نے Harvard Mark I کمپیوٹر کی پروگرامنگ میں حصہ لیا۔",
+      "connection": "کئی دہائیوں بعد برکلے لیب کے Cray XE6 سپر کمپیوٹر کو ان کا نام دیا گیا۔"
+    },
+    "hi": {
+      "topic": "कंप्यूटर का इतिहास",
+      "title": "ग्रेस हॉपर का जन्म 9 दिसंबर 1906 को हुआ था",
+      "explanation": "1944 में हॉपर ने Harvard Mark I कंप्यूटर की प्रोग्रामिंग में योगदान दिया।",
+      "connection": "कई दशकों बाद बर्कले लैब के Cray XE6 सुपरकंप्यूटर का नाम उनके सम्मान में रखा गया।"
+    },
+    "bn": {
+      "topic": "কম্পিউটারের ইতিহাস",
+      "title": "১৯০৬ সালের ৯ ডিসেম্বর গ্রেস হপারের জন্ম",
+      "explanation": "১৯৪৪ সালে হপার Harvard Mark I কম্পিউটারের প্রোগ্রামিংয়ে অবদান রাখেন।",
+      "connection": "কয়েক দশক পরে বার্কলে ল্যাবের Cray XE6 সুপারকম্পিউটারের নাম তাঁর সম্মানে রাখা হয়।"
+    },
+    "zh-Hans": {
+      "topic": "计算机史",
+      "title": "格蕾丝·霍珀出生于1906年12月9日",
+      "explanation": "1944年，霍珀参与了 Harvard Mark I 计算机的编程工作。",
+      "connection": "几十年后，伯克利实验室的一台 Cray XE6 超级计算机以她的名字命名。"
+    },
+    "zh-Hant": {
+      "topic": "電腦史",
+      "title": "葛麗絲·霍普生於1906年12月9日",
+      "explanation": "1944年，霍普參與了 Harvard Mark I 電腦的程式設計工作。",
+      "connection": "數十年後，柏克萊實驗室的一台 Cray XE6 超級電腦以她的名字命名。"
+    },
+    "ja": {
+      "topic": "コンピューターの歴史",
+      "title": "1906年12月9日、グレース・ホッパーが誕生",
+      "explanation": "1944年、ホッパーは Harvard Mark I のプログラミングに携わりました。",
+      "connection": "数十年後、バークレー研究所のスーパーコンピューター Cray XE6 には彼女の名が付けられました。"
+    },
+    "ko": {
+      "topic": "컴퓨터의 역사",
+      "title": "1906년 12월 9일, 그레이스 호퍼가 태어났다",
+      "explanation": "1944년 호퍼는 Harvard Mark I 컴퓨터의 프로그래밍에 참여했습니다.",
+      "connection": "수십 년 뒤 버클리 연구소의 Cray XE6 슈퍼컴퓨터에 호퍼의 이름이 붙었습니다."
+    },
+    "id": {
+      "topic": "Sejarah komputer",
+      "title": "Grace Hopper lahir pada 9 Desember 1906",
+      "explanation": "Pada 1944, Hopper ikut memprogram komputer Harvard Mark I.",
+      "connection": "Beberapa dasawarsa kemudian, superkomputer Cray XE6 di Berkeley Lab diberi nama untuk menghormatinya."
+    },
+    "ms": {
+      "topic": "Sejarah komputer",
+      "title": "Grace Hopper lahir pada 9 Disember 1906",
+      "explanation": "Pada tahun 1944, Hopper membantu memprogramkan komputer Harvard Mark I.",
+      "connection": "Beberapa dekad kemudian, superkomputer Cray XE6 di Berkeley Lab dinamakan sempena beliau."
+    },
+    "fil": {
+      "topic": "Kasaysayan ng kompyuter",
+      "title": "Ipinanganak si Grace Hopper noong Disyembre 9, 1906",
+      "explanation": "Noong 1944, tumulong si Hopper sa pagprograma ng computer na Harvard Mark I.",
+      "connection": "Makalipas ang ilang dekada, ipinangalan sa kaniya ang supercomputer na Cray XE6 sa Berkeley Lab."
+    },
+    "sw": {
+      "topic": "Historia ya kompyuta",
+      "title": "Grace Hopper alizaliwa tarehe 9 Desemba 1906",
+      "explanation": "Mwaka 1944, Hopper alishiriki katika kuandika programu za kompyuta ya Harvard Mark I.",
+      "connection": "Miongo kadhaa baadaye, kompyuta kuu ya Cray XE6 katika maabara ya Berkeley ilipewa jina lake."
+    },
+    "ta": {
+      "topic": "கணினி வரலாறு",
+      "title": "கிரேஸ் ஹாப்பர் 1906 டிசம்பர் 9 அன்று பிறந்தார்",
+      "explanation": "1944 ஆம் ஆண்டில் Harvard Mark I கணினிக்கு நிரல் எழுதுவதில் ஹாப்பர் பங்காற்றினார்.",
+      "connection": "பல பத்தாண்டுகளுக்குப் பின் பெர்க்லி ஆய்வகத்தின் Cray XE6 மீத்திறன் கணினிக்கு அவரது பெயர் சூட்டப்பட்டது."
+    },
+    "te": {
+      "topic": "కంప్యూటర్ల చరిత్ర",
+      "title": "గ్రేస్ హాపర్ 1906 డిసెంబర్ 9న జన్మించారు",
+      "explanation": "1944లో Harvard Mark I కంప్యూటర్‌కు ప్రోగ్రామ్‌లు రాయడంలో హాపర్ పాల్గొన్నారు.",
+      "connection": "కొన్ని దశాబ్దాల తర్వాత బర్కిలీ ల్యాబ్‌లోని Cray XE6 సూపర్‌కంప్యూటర్‌కు ఆమె పేరు పెట్టారు."
+    },
+    "th": {
+      "topic": "ประวัติศาสตร์คอมพิวเตอร์",
+      "title": "เกรซ ฮอปเปอร์ เกิดเมื่อวันที่ 9 ธันวาคม ค.ศ. 1906",
+      "explanation": "ในปี 1944 ฮอปเปอร์มีส่วนร่วมในการเขียนโปรแกรมให้คอมพิวเตอร์ Harvard Mark I",
+      "connection": "หลายทศวรรษต่อมา ซูเปอร์คอมพิวเตอร์ Cray XE6 ของห้องปฏิบัติการเบิร์กลีย์ได้รับการตั้งชื่อตามเธอ"
+    },
+    "vi": {
+      "topic": "Lịch sử máy tính",
+      "title": "Grace Hopper sinh ngày 9 tháng 12 năm 1906",
+      "explanation": "Năm 1944, Hopper tham gia lập trình máy tính Harvard Mark I.",
+      "connection": "Nhiều thập kỷ sau, siêu máy tính Cray XE6 ở Phòng thí nghiệm Berkeley được đặt theo tên bà."
+    }
+  },
+  "reviewedAt": "2026-12-08T21:50:00.000Z",
+  "reviewBy": "2027-06-06T21:50:00.000Z"
 }
 ] as const satisfies readonly KnowledgeCard[];
 export const KNOWLEDGE_CARDS:readonly KnowledgeCard[]=Object.freeze(validateKnowledgeCatalog(reviewed));
