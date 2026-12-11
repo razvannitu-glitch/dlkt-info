@@ -97,3 +97,32 @@ test('FTC nested title links are accepted only for the exact reviewed source and
  assert.equal(extract(raw,s,now).cards.length,1);
  assert.equal(extract(raw.replace('href="https://consumer.ftc.gov/consumer-alerts/2026/11/controlled"','href="https://attacker.invalid/"'),s,now).cards.length,0);
 });
+
+test('EFF long reviewed publisher descriptions retain one complete attributed paragraph, never an arbitrary cut',()=>{
+ const s=source('eff-digital'),link='https://www.eff.org/deeplinks/2026/12/controlled-article';
+ // Controlled wording in the body structure observed in the public 11 Dec RSS.
+ const lead='The project has released a new version of its software. The update changes the default setting for most existing installations.';
+ const rest='Other information in the complete linked article. '.repeat(60);
+ const wrap=(first,tail='<p>'+rest+'</p>')=>'<div class="field field--name-body field--type-text-with-summary field--label-hidden"><div class="field__items"><div class="field__item even">'+first+tail+'</div></div></div>';
+ const read=(description,extra={})=>extract(rss(s,{link,description,...extra}),s,now).cards[0];
+ const good=read(wrap('<p><span>The project has released a new version of its software.</span> <a href="https://www.eff.org/deeplinks">The update</a> changes the default setting for most existing installations.</p>'));
+ assert.ok(good);assert.equal(good.summary,lead);assert.equal(good.byline,'By Controlled author');assert.equal(good.licenseUrl,s.feed.licenseUrl);assert.ok(validCard(good));
+ assert.match(good.boundary,/complete first publisher paragraph/);
+ assert.equal(good.sourceUrl,link);assert.doesNotMatch(good.summary,/Other information/);
+ const negatives=[
+  '<div><p>'+lead+'</p><p>'+rest+'</p></div>',
+  wrap('<blockquote><p>'+lead+'</p></blockquote>'),
+  wrap('<p>'+lead+' “Quoted words from another writer.”</p>'),
+  wrap('<p>'+lead+' […]</p>'),
+  wrap('<p>'+lead.replace(/\.$/,'')+'</p>'),
+  wrap('<p>'+lead+'</p>','<p>'+rest+' Used with permission.</p>'),
+  wrap('<p>'+lead+'</p>','<p>'+rest+' This is a guest post.</p>'),
+  wrap('<p>'+lead+' <script>untrusted()</script></p>'),
+  wrap('<p>'+('A long complete sentence. '.repeat(80))+'</p>'),
+  wrap('<p>'+lead+'</p>')+wrap('<p>'+lead+'</p>')
+ ];
+ for(const description of negatives){const card=read(description);assert.ok(card);assert.equal(card.summary,undefined);}
+ assert.equal(read(wrap('<p>'+lead+'</p>'),{link:'https://www.eff.org/deeplinks/unbound'}).summary,undefined);
+ const ordinary=read('<p>'+lead+'</p>');assert.equal(ordinary.summary,lead,'short legacy publisher excerpt remains available');
+ assert.equal(read(wrap('<p>'+lead+'</p>'),{author:'Anonymous / Guest'}).summary,undefined);
+});

@@ -103,6 +103,37 @@ function feedText(value: unknown, maximum: number): string {
   for(const node of DomUtils.findAll(n=>['script','style','iframe','object','template'].includes(n.name),document.children))DomUtils.removeElement(node);
   return text(DomUtils.textContent(document),maximum);
 }
+/** EFF's published copyright policy permits attributed original material,
+ * not material from third parties or explicitly excluded works.
+ * The reviewed RSS endpoint supplies the article body rather than a short
+ * description (observed 11 Dec 2026). Admit one intact author-attributed lead
+ * only from the known body structure. Never cut to a character limit or infer
+ * authority to transmit the article to a translation provider. */
+function effPublisherLead(value:unknown,source:SourceDefinition,credits:{readonly byline:string;readonly licenseUrl?:string}|null,sourceUrl:string):string|undefined {
+ if(source.id!=='eff-digital'||source.publisher!=='Electronic Frontier Foundation'||source.endpoint!=='https://www.eff.org/rss/updates.xml'
+  ||source.termsUrl!=='https://www.eff.org/copyright'||credits?.licenseUrl!=='https://creativecommons.org/licenses/by/4.0/'
+  ||!/^By \p{L}[\p{L}\p{M} .'-]{2,589}$/u.test(credits.byline)
+  ||!/^https:\/\/www\.eff\.org\/deeplinks\/20\d\d\/(?:0[1-9]|1[0-2])\/[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(sourceUrl)
+  ||typeof value!=='string'||value.length>20000)return undefined;
+ const document=parseDocument(value,{decodeEntities:true});
+ const hasClass=(node:{readonly attribs?:Record<string,string>},name:string):boolean=>(node.attribs?.class??'').split(/\s+/u).includes(name);
+ const bodies=DomUtils.findAll(n=>n.name==='div'&&hasClass(n,'field--name-body'),document.children);
+ if(bodies.length!==1)return undefined;
+ const body=bodies[0];
+ const items=DomUtils.findAll(n=>n.name==='div'&&hasClass(n,'field__item'),body.children);
+ if(items.length!==1)return undefined;
+ const entry=items[0];
+ const exception=/\b(?:all rights reserved|except (?:where|as) (?:otherwise )?(?:noted|indicated)|used with permission|reprinted (?:from|with)|republished (?:from|with)|reproduced (?:from|with)|no derivatives|not (?:licensed|covered) (?:under|by)|guest (?:post|author)|cross[- ]posted)\b/iu;
+ if(exception.test(DomUtils.textContent(document)))return undefined;
+ const first=entry.children.find(node=>node.type==='tag'||node.type==='text'&&Boolean(node.data.trim()));
+ if(first?.type!=='tag'||first.name!=='p'||DomUtils.findOne(n=>!['a','span','strong','em','b','i','br'].includes(n.name),first.children))return undefined;
+ const summary=feedText(DomUtils.getOuterHTML(first),1000);
+ // Links are not copied as markup; quotation, truncation and unclear text remain unadmitted.
+ if(/["“”„«»]|(?:^|\s)['‘][^\s]|\[\s*…\s*\]|\[\s*\.\.\.\s*\]|(?:\.\.\.|…)$/u.test(summary)
+  ||exception.test(summary)||(summary.match(/\p{L}+/gu)?.length??0)<12||!/[.!?]$/u.test(summary))return undefined;
+ return summary;
+}
+
 function feedLink(value:unknown,source:SourceDefinition,home=false):string {
   const config=source.feed;if(!config)throw new Error('SOURCE_FEED_CONFIG_INVALID');
   const raw=text(value,3000);
@@ -242,7 +273,7 @@ function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction
     }
     const sourceUrl=feedLink(linkValue,source);
     if((internalSelfLink||pairedEdition)&&row.guid!==sourceUrl)throw new Error('SOURCE_IDENTITY_MISMATCH');
-    let summary:string|undefined;
+    let summary:string|undefined,effLead=false;
     // Long or missing descriptions retain their listing; they are never cut mid-qualification.
     if(row[config.summary]!==undefined){try{
       const value=row[config.summary];
@@ -254,13 +285,15 @@ function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction
        const document=parseDocument(value,{decodeEntities:true});
        const paragraph=DomUtils.findOne(node=>node.name==='p',document.children);
        if(paragraph)summary=feedText(DomUtils.getOuterHTML(paragraph),1000);
+      }else if(source.id==='eff-digital'){
+        try{summary=feedText(value,1000);}catch{summary=effPublisherLead(value,source,credits,sourceUrl);effLead=summary!==undefined;}
       }else summary=feedText(value,1000);
     }catch{/* Headline and source remain available. */}}
     const title=feedText(titleValue,4000);
     if(source.id==='nasa-news'&&summary&&apodNavigationOnly(sourceUrl,title,summary))summary=undefined;
     const proof=readPublisherArticleProof(source,row,sourceUrl,title);
     const card=makeCard(source,now,{identity:sourceUrl,title,sourceUrl,date:published,dateLabel:config.dateLabel,
-      kind:'publication',deadline:null,version:null,boundary:config.boundary,...(summary!==undefined?{summary}:{}),...(credits??{}),...(proof??{}),...(context!==undefined?{context}:{})});
+      kind:'publication',deadline:null,version:null,boundary:effLead?'EFF complete first publisher paragraph, attributed under CC BY 4.0. Open the linked article for the full context; advocacy, not independent corroboration or legal advice.':config.boundary,...(summary!==undefined?{summary}:{}),...(credits??{}),...(proof??{}),...(context!==undefined?{context}:{})});
     cards.push(Object.freeze({...card,topic:editorialTopic(source.id,source.topic,title,countryTags)}));
   }catch{rejected++;}}
   return{cards,rejected,windowed:true};
