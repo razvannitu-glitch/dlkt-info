@@ -430,3 +430,19 @@ test('affected objects with directly attached admitted locations do not invent a
  ];
  for(const [title,place,country,expected] of cases)assert.equal(newsSourceEventTier(global(title),place,country),expected,title);
 });
+
+test('P0 2026-12-11: explicit facility incidents and territorial service withdrawals belong to their event place',()=>{
+ const zalau='Panică la spitalul din Zalău: A amenințat medicii cu un cuțit și a intrat în salon cu defibrilator propriu, după moartea mamei sale';
+ const domestic=(name)=>name==='Zalău';
+ assert.equal(newsSourceEventTier(global(zalau),city,'RO',undefined,domestic),'national');
+ assert.equal(cityTier('Panică la spitalul din București: incident în salon'),'local');
+ assert.equal(cityTier('Un cunoscut post de radio dispare din România începând de la 1 ianuarie. Un alt post de radio celebru reapare după 10 ani - HotNews.ro',{publisher:'HotNews.ro'}),'national');
+ assert.equal(cityTier('A radio station is withdrawn from Romania after the licence expires'),'national');
+ for(const title of [
+  'Reporters from Bucharest discuss an incident at a hospital in London',
+  'Panică la spitalul din Paris, Texas: incident în salon',
+  'Un post de radio din România relatează un incendiu în Londra',
+  'Un post de radio dispare din Franța începând de la 1 ianuarie',
+  'Police investigate series of doorbell camera thefts in Leicestershire'
+ ])assert.equal(cityTier(title),'international',title);
+});
