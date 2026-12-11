@@ -479,3 +479,38 @@ test('a malformed or wrongly signed daily start receipt never authorizes silent 
   assert.equal(model.view().page.epoch,'1');assert.equal(requests.length,2);
  }
 });
+
+
+test('rolling homepage replays the loaded prefix across language changes and starts fresh for a new edition',async()=>{
+ const cards=Array.from({length:85},(_,i)=>article(51000+i,{category:Object.keys(CATEGORIES)[i%17]}));
+ const city=findCity('683506');
+ for(const Controller of [NewsContinuation,PublicContinuation]){
+  const state=reading(cards,Controller),home={complete:false,period:'recent',selectedCity:city};
+  await homeStart(state.model,home);
+  await state.model.next();await state.model.next();
+  const original=state.model.view(),keys=original.items.map(item=>item.key);
+  assert.equal(original.error,null);assert.ok(keys.length>20&&keys.length<cards.length);
+  const links=original.items.map(item=>item.card.sourceUrl);
+  const oldCursors=new Set(state.requests.map(({query})=>query.cursor).filter(Boolean));
+  for(const language of ['fr','ro']){
+   const before=state.requests.length;
+   await homeStart(state.model,{...home,language});
+   const restored=state.model.view(),requests=state.requests.slice(before);
+   assert.equal(restored.error,null);assert.equal(restored.readingId,original.readingId);
+   assert.deepEqual(restored.items.map(item=>item.key),keys);
+   assert.deepEqual(restored.items.map(item=>item.card.sourceUrl),links);
+   assert.ok(requests.length>1&&requests.every(({query})=>query.language===language&&query.cityId===city.id&&query.period==='recent'&&(query.selection??'browse')==='browse'));
+   assert.equal(requests[0].query.cursor,null);
+   if(language==='fr')assert.ok(requests.slice(1).every(({query})=>!oldCursors.has(query.cursor)));
+   assert.ok(keys.every(key=>state.model.editionFor(key).language===language&&state.model.currentSourcesFor(key).edition.language===language));
+  }
+  state.publish([article(51999)]);
+  await homeStart(state.model,{...home,language:'fr'});
+  const fresh=state.model.view();
+  assert.equal(fresh.error,null);assert.equal(fresh.items.length,1);assert.notEqual(fresh.readingId,original.readingId);
+  assert.notEqual(fresh.page.revision,original.page.revision);
+  await homeStart(state.model,{...home,selectedCity:findCity('1850147'),countryCode:'JP',language:'ja'});
+  assert.equal(state.model.view().page.countryCode,'JP');
+  assert.equal(state.model.view().page.language,'ja');
+ }
+});

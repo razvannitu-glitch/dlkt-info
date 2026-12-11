@@ -443,12 +443,13 @@ export class NewsContinuation {
  /** Fresh source access is independent of a change's historical receipt and notice. */
  currentSourcesFor(key:string):NewsReadingSourceContext|null {return this.currentSources.get(key)??null;}
  private targetForLanguageChange(context:NewsContinuationContext,day:NewsDayWindow|null):LanguageReplay|null {
-  if(!this.context||context.sourceScope!=='all'||context.selection!=='nf'||this.context.language===context.language
+  if(!this.context||context.sourceScope!=='all'||(context.selection!=='nf'&&context.selection!=='browse')||this.context.language===context.language
    ||contextKey({...context,language:this.context.language},day)!==this.key)return null;
   if(this.languageReplay)return this.languageReplay;
   const first=this.items[0],opening=first&&this.itemEditions.get(first.key),browse=this.page;
-  if(!this.expandedDailyReading||!opening||opening.selection!=='nf'||!browse||browse.selection==='nf'||this.retainedCount>0
+  if(!opening||!browse||browse.selection==='nf'||this.retainedCount>0
    ||opening.epoch!==browse.epoch||opening.revision!==browse.revision)return null;
+  if(context.selection==='nf'?(!this.expandedDailyReading||opening.selection!=='nf'):(this.expandedDailyReading||opening.selection==='nf'))return null;
   const visible=this.restoredDepth===null?this.items:this.items.slice(0,this.restoredDepth);
   return {epoch:opening.epoch,revision:opening.revision,total:browse.total,articleTotal:browse.articleTotal,
    keys:visible.map(item=>item.key),pageBudget:2+this.usedCursors.size};
@@ -633,7 +634,7 @@ export class NewsContinuation {
       if(context.selection==='browse'&&this.page?.selection==='nf'){
        this.expandedDailyReading=false;this.activePage=this.page;this.activeItems=this.page.items;return;
       }
-      if(context.selection==='browse'){this.error='expired';this.manualContinuation=true;return;}
+      if(context.selection==='browse'&&this.page!==null){this.error='expired';this.manualContinuation=true;return;}
      }
      const geographicHome=context.geographicHome===true;
      const boundaries=new Map<string,GeographicRoundBoundary>();
@@ -721,7 +722,7 @@ export class NewsContinuation {
       this.languageReplay=null;this.readingId++;
       // A different opening can be read normally. A mismatched continuation
       // must not be presented as the previously read sequence.
-      if(context.selection!=='nf'){this.manualContinuation=true;return;}
+      if(context.selection!=='nf'){this.manualContinuation=true;if(requested.selection==='browse')throw Error('NEWS_PAGE_INVALID');return;}
      }
      for(const entry of draft.additions)this.itemEditions.set(entry.item.key,entry.edition);
      this.seen=draft.seen;this.owners=draft.owners;this.novelty=draft.novelty;this.updates=draft.updates;this.currentSources=draft.currentSources;this.updateUnits=draft.updateUnits;

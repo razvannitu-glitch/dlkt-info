@@ -527,14 +527,16 @@ export class NewsContinuation {
     /** Fresh source access is independent of a change's historical receipt and notice. */
     currentSourcesFor(key) { return this.currentSources.get(key) ?? null; }
     targetForLanguageChange(context, day) {
-        if (!this.context || context.sourceScope !== 'all' || context.selection !== 'nf' || this.context.language === context.language
+        if (!this.context || context.sourceScope !== 'all' || (context.selection !== 'nf' && context.selection !== 'browse') || this.context.language === context.language
             || contextKey({ ...context, language: this.context.language }, day) !== this.key)
             return null;
         if (this.languageReplay)
             return this.languageReplay;
         const first = this.items[0], opening = first && this.itemEditions.get(first.key), browse = this.page;
-        if (!this.expandedDailyReading || !opening || opening.selection !== 'nf' || !browse || browse.selection === 'nf' || this.retainedCount > 0
+        if (!opening || !browse || browse.selection === 'nf' || this.retainedCount > 0
             || opening.epoch !== browse.epoch || opening.revision !== browse.revision)
+            return null;
+        if (context.selection === 'nf' ? (!this.expandedDailyReading || opening.selection !== 'nf') : (this.expandedDailyReading || opening.selection === 'nf'))
             return null;
         const visible = this.restoredDepth === null ? this.items : this.items.slice(0, this.restoredDepth);
         return { epoch: opening.epoch, revision: opening.revision, total: browse.total, articleTotal: browse.articleTotal,
@@ -859,7 +861,7 @@ export class NewsContinuation {
                             this.activeItems = this.page.items;
                             return;
                         }
-                        if (context.selection === 'browse') {
+                        if (context.selection === 'browse' && this.page !== null) {
                             this.error = 'expired';
                             this.manualContinuation = true;
                             return;
@@ -985,6 +987,8 @@ export class NewsContinuation {
                         // must not be presented as the previously read sequence.
                         if (context.selection !== 'nf') {
                             this.manualContinuation = true;
+                            if (requested.selection === 'browse')
+                                throw Error('NEWS_PAGE_INVALID');
                             return;
                         }
                     }
