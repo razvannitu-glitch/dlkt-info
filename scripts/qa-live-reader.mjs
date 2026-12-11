@@ -264,17 +264,24 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
    const kind=url.pathname==='/api/places'?'places':url.searchParams.get('view')==='readings'?'readings':'news';
    if(entries.filter(entry=>entry.kind===kind).length>=(kind==='places'?16:kind==='news'?maxNewsRequests:48)){overBudget=true;return;}
    const entry={batch,id:params.requestId,kind,query:Object.fromEntries(url.searchParams),observedAt:Date.now(),
-    dispatchedAt:Number.isFinite(params.wallTime)?Math.floor(params.wallTime*1000):null,status:null,canceled:false,page:null,error:null};
+    dispatchedAt:Number.isFinite(params.wallTime)?Math.floor(params.wallTime*1000):null,completedAt:null,status:null,canceled:false,page:null,error:null};
    if(kind==='readings'&&(params.request.method!=='GET'||url.searchParams.size!==2||!url.searchParams.has('lang')))
     entry.error='LIVE_NEWSROOM_REQUEST_INVALID';
-   entries.push(entry);byId.set(params.requestId,entry);return;
+   entries.push(entry);byId.set(params.requestId,{entry,wallTime:params.wallTime,timestamp:params.timestamp});return;
   }
-  const entry=byId.get(params.requestId);if(!entry)return;
+  const request=byId.get(params.requestId);if(!request)return;
+  const {entry,wallTime,timestamp}=request;
   if(payload.method==='Network.responseReceived'){entry.status=params.response?.status??null;entry.mime=params.response?.mimeType??null;}
   if(payload.method==='Network.loadingFailed'){entry.canceled=Boolean(params.canceled);entry.error=entry.canceled?'canceled':'LIVE_BROWSE_TRANSPORT_FAILED';}
   if(payload.method!=='Network.loadingFinished'||entry.status!==200||entry.error||entry.kind==='readings'&&!captureReadingPage)return;
   const job=(async()=>{
    try{
+    if(entry.kind==='news'){
+     // Map CDP's body-completion time to the same request's wall clock before any QA-side waits.
+     assert.ok(Number.isFinite(wallTime)&&Number.isFinite(timestamp)&&Number.isFinite(params.timestamp)
+      &&params.timestamp>=timestamp,'LIVE_BROWSE_COMPLETION_TIME_INVALID');
+     entry.completedAt=Math.floor(wallTime*1000+(params.timestamp-timestamp)*1000);
+    }
     assert.equal(entry.mime,'application/json','LIVE_BROWSE_CONTENT_TYPE');
     const limit=entry.kind==='places'?16_384:entry.kind==='readings'?NEWSROOM_MAX_BYTES:contract.NEWS_MAX_RESPONSE_BYTES;
     assert.ok(params.encodedDataLength<=limit+65_536,'LIVE_BROWSE_TRANSFER_LIMIT');
@@ -310,7 +317,7 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
      assert.ok(city&&city.id===page.cityId&&city.countryCode===page.countryCode,'LIVE_BROWSE_CITY_NOT_OBSERVED');
     }
     const original=JSON.stringify(page);
-    assert.ok(contract.validNewsPage(page,Date.now(),city),'LIVE_BROWSE_PAGE_INVALID');
+    assert.ok(contract.validNewsPage(page,entry.completedAt,city),'LIVE_BROWSE_PAGE_INVALID');
     assert.equal(page.selection??'browse',entry.query.selection??'browse','LIVE_READER_WRONG_SELECTION');
     if(captureReadingPage)entry.readingPage=page;
     const items=page.items.map(item=>{
@@ -545,7 +552,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    gesture.anchorAfterResponse=anchorAfterResponse;page=chain.page;prior=current;follows++;
    observations.push({stories:current.stream.length,duplicateOnly,pages:served.length,items:served.reduce((sum,entry)=>sum+entry.page.items.length,0),
     responseBytes:served.reduce((sum,entry)=>sum+entry.page.responseBytes,0),hasNextCursor:page.nextCursor!==null,scroll:current.scroll,gesture,recovery:chain.recovery,
-    chain:served.map(entry=>({hasCursor:Object.hasOwn(entry.query,'cursor'),dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,
+    chain:served.map(entry=>({hasCursor:Object.hasOwn(entry.query,'cursor'),dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,completedAt:entry.completedAt,
      epoch:entry.page.epoch,revision:entry.page.revision,startedAt:entry.page.startedAt,expiresAt:entry.page.expiresAt,items:entry.page.items.length}))});
    continuationAttempt=null;
   }
@@ -593,7 +600,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    expectedCursorObservedAfter:requests.slice(attempt.requestStart).some(entry=>entry.query.cursor===attempt.cursor),scroll:attempt.scroll,...(attempt.prefixDifference?{prefixDifference:attempt.prefixDifference}:{})}:null,
    requestCount:requests.length,omittedRequests:offset,requests:requests.slice(offset).map((entry,index)=>({index:offset+index,
     beforeAttempt:attempt?offset+index<attempt.requestStart:null,hasCursor:Object.hasOwn(entry.query,'cursor'),
-    expectedCursor:attempt?entry.query.cursor===attempt.cursor:null,dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,status:entry.status,canceled:entry.canceled,error:entry.error,
+    expectedCursor:attempt?entry.query.cursor===attempt.cursor:null,dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,completedAt:entry.completedAt,status:entry.status,canceled:entry.canceled,error:entry.error,
     context:{language:entry.query.lang??null,selection:entry.query.selection??'browse',filter:entry.query.category??null,
      sourceScope:entry.query.sourceScope??null,period:entry.query.period??null,cityId:entry.query.city??null,countryCode:entry.query.country??null},
     page:entry.page?{items:entry.page.items.length,hasNextCursor:entry.page.nextCursor!==null,epoch:entry.page.epoch,revision:entry.page.revision,

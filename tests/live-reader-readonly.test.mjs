@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {checkDailyHome,defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
-import {defaultReaderVolume,defaultDuplicateOnlyScan} from '../scripts/qa-live-reader.mjs';
+import {defaultReaderVolume,defaultDuplicateOnlyScan,observeBrowseTraffic} from '../scripts/qa-live-reader.mjs';
+import * as browseContract from '../source/public/news-page-contracts.js';
+import {NEWS_CATEGORIES} from '../source/public/news-taxonomy.js';
 import {editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
 
 const ORIGIN='https://www.dlkt.info';
@@ -190,6 +192,32 @@ test('the daily homepage is tied to the local day, DOM order and all cited publi
  assert.throws(()=>checkDailyHome({...state,stream:[...state.stream].reverse()},entry),/DAILY_HOME_STORY_ORDER/);
  const collision=structuredClone(entry);collision.page.items[1].selectionIdentity.publisher='also-cited';
  assert.throws(()=>checkDailyHome(state,collision),/DAILY_HOME_REPEATED_publisher/);
+});
+
+
+test('a browse response must finish within its lease even when QA reads the completed body later',async()=>{
+ const ws=socket(),wallTime=Date.parse('2024-01-01T12:00:00Z')/1000,iso=offset=>new Date(wallTime*1000+offset).toISOString();
+ const page={version:browseContract.NEWS_PAGE_VERSION,epoch:'1',revision:1,generatedAt:iso(0),startedAt:iso(0),expiresAt:iso(625),
+  language:'en',cityId:null,countryCode:null,coverage:{national:0,local:0,international:0},period:'recent',day:null,filter:'all',
+  items:[],total:0,articleTotal:0,filteredTotal:0,counts:Object.fromEntries(['other',...NEWS_CATEGORIES.map(c=>c.id)].map(k=>[k,0])),nextCursor:null};
+ const traffic=observeBrowseTraffic(ws,async method=>{
+  assert.equal(method,'Network.getResponseBody');return {body:JSON.stringify(page),base64Encoded:false};
+ },browseContract,()=>false);
+ try{
+  for(const [id,finish,error] of [['timely',10.62475,null],['at-expiry',10.625,'LIVE_BROWSE_PAGE_INVALID'],
+    ['late',10.75,'LIVE_BROWSE_PAGE_INVALID'],['reversed',9,'LIVE_BROWSE_COMPLETION_TIME_INVALID'],
+    ['unknown',undefined,'LIVE_BROWSE_COMPLETION_TIME_INVALID']]){
+   const batch=traffic.next(),request={requestId:id};
+   ws.emit('Network.requestWillBeSent',{...request,wallTime,timestamp:10,request:{url:ORIGIN+'/api/news-page',method:'GET'}});
+   ws.emit('Network.responseReceived',{...request,timestamp:10.25,response:{status:200,mimeType:'application/json'}});
+   ws.emit('Network.loadingFinished',{...request,timestamp:finish,encodedDataLength:800});
+   await traffic.settle();
+   const [entry]=traffic.entries(batch);
+   assert.equal(entry.error,error,id);
+   assert.equal(entry.completedAt,finish>=10?Math.floor(wallTime*1000+(finish-10)*1000):null,id);
+   assert.equal(Boolean(entry.page),error===null,id);
+  }
+ }finally{traffic.close();}
 });
 
 
