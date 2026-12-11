@@ -155,7 +155,27 @@ export function namedCountryJurisdiction(value:string,code:string):boolean {
  return exactLocalizedCountry(value,code)||namesForCountry(code).some(name=>lower(name)===lower(value))&&countryMention('in '+value,code);
 }
 
+// A capitalized headline suffix is not itself a country. Reuse the existing
+// CLDR labels and ambiguity rules; build the bounded label set only on demand.
+let countryQualifierNames:ReadonlySet<string>|undefined;
+export function isNamedCountryQualifier(value:string):boolean {
+ if(!countryQualifierNames){
+  const names=new Set<string>(),regions=new Intl.DisplayNames(['en'],{type:'region',fallback:'none'});
+  for(const first of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')for(const second of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'){
+   const code=first+second;
+   if(code==='ZZ'||AMBIGUOUS_COUNTRIES.has(code)||!regions.of(code))continue;
+   for(const name of namesForCountry(code))if(namedCountryJurisdiction(name,code))names.add(lower(name));
+   for(const name of explicitNames.get(code)??[])names.add(lower(name));
+  }
+  countryQualifierNames=names;
+ }
+ return countryQualifierNames.has(lower(value));
+}
+
 /** Interpret only words in an original when a caller already established their role as event place. */
+export function isKnownGeographicName(value:string):boolean {
+ return isNamedCountryQualifier(value)||Object.values(CITY_NAMES).some(names=>names.some(name=>lower(name)===lower(value)));
+}
 export function eventPlaceMention(value:string,city:City|null,code:string):'city'|'country'|null {
  const domestic=exactLocalizedCountry(value,code)||countryMention(value,code);
  if(city&&cityMention(value,city,[],domestic))return 'city';
