@@ -162,7 +162,7 @@ export function newsSourceEvidenceEpoch(source, page) {
     if (!page)
         return null;
     const observed = Date.parse(source.kind === 'global' ? source.card.observedAt : source.card.checkedAt);
-    return page.editionExpiresAt !== undefined && observed > Date.parse(page.generatedAt) ? null : page.epoch;
+    return page.editionExpiresAt !== undefined && observed > Date.parse(page.generatedAt) ? null : page.epoch ?? null;
 }
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const exact = (value, keys) => Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));

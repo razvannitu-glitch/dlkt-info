@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import {newsSourceEvidenceEpoch} from '../.build/src/iceo/news-page-contracts.js';
 
 const source=readFileSync('.build/src/iceo/browser.js','utf8');
 const start=source.indexOf('function formatted('),end=source.indexOf('function make(',start);
@@ -68,10 +69,25 @@ test('the compiled news renderer keeps the original edition zone and accumulated
   [{day:null},null,'UTC'],
  ]){
   const view={card:{id:'original-publication'}},calls=[];
-  const context={server:{page:{day:{timeZone:'Pacific/Auckland'}}},originalPage:page,contextualCity:city,brief,publisherReading,native,deferAutomatic,newsSourceScope,item:{view},index:3,topCount:40,readingTotal:64,node:null,
+  const context={newsSourceEvidenceEpoch,source:{kind:'global',card:view.card},server:{page:{day:{timeZone:'Pacific/Auckland'}}},originalPage:page,contextualCity:city,brief,publisherReading,native,deferAutomatic,newsSourceScope,item:{view},index:3,topCount:40,readingTotal:64,node:null,
    cardNode:(...args)=>{calls.push(args);return {dataset:{}};}};
   runInNewContext(call,context);
   assert.equal(calls.length,1);assert.strictEqual(calls[0][0],view);
   assert.deepEqual(calls[0].slice(1),[3,64,undefined,false,'related',expected,newsSourceScope==='all',page?.epoch??null,brief===null&&!publisherReading,deferAutomatic,native]);
+ }
+});
+
+test('the compiled renderer resolves the exact source revision independently when a later committed observation renews its old order',()=>{
+ const renderStart=source.indexOf('function renderDiscovery()'),renderEnd=source.indexOf('async function showNewsPage(',renderStart);
+ const call=source.slice(renderStart,renderEnd).match(/node = cardNode\([^;]+;/u)?.[0];
+ assert.ok(call);
+ const page={epoch:'42',generatedAt:'2026-11-23T12:00:00.000Z',editionExpiresAt:'2026-11-23T13:00:00.000Z',day:{timeZone:'Europe/Bucharest'}};
+ for(const [observedAt,expected] of [['2026-11-23T11:59:00.000Z','42'],['2026-11-23T12:01:00.000Z',null]]){
+  const card={id:'exact-original',observedAt},view={card},calls=[];
+  runInNewContext(call,{newsSourceEvidenceEpoch,source:{kind:'global',card},originalPage:page,contextualCity:null,
+   brief:null,publisherReading:null,native:null,deferAutomatic:false,newsSourceScope:'all',item:{view},index:3,readingTotal:520,node:null,
+   cardNode:(...args)=>{calls.push(args);return {dataset:{}};}});
+  assert.equal(calls.length,1);assert.equal(calls[0][7],expected);
+  assert.strictEqual(calls[0][0].card,card);
  }
 });

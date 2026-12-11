@@ -210,7 +210,7 @@ export function newsEditionExpiry(page:Pick<NewsPage,'expiresAt'|'editionExpires
 export function newsSourceEvidenceEpoch(source:NewsStorySource,page:Pick<NewsPage,'epoch'|'generatedAt'|'editionExpiresAt'>|null):string|null {
  if(!page)return null;
  const observed=Date.parse(source.kind==='global'?source.card.observedAt:source.card.checkedAt);
- return page.editionExpiresAt!==undefined&&observed>Date.parse(page.generatedAt)?null:page.epoch;
+ return page.editionExpiresAt!==undefined&&observed>Date.parse(page.generatedAt)?null:page.epoch??null;
 }
 export type NewsPageErrorCode='NEWS_PAGE_QUERY_INVALID'|'NEWS_CURSOR_INVALID'|'NEWS_CONTEXT_MISMATCH'|'NEWS_EDITION_EXPIRED'|'NEWS_CORPUS_UNAVAILABLE';
 const object=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value);
