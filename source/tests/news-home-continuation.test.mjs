@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {NewsContinuation} from '../.build/src/iceo/news-continuation.js';
+import {findCity} from '../.build/src/local/cities.js';
 import {knowledgeCatalogForReading} from '../.build/src/iceo/knowledge.js';
 import {GeneralKnowledgeReadingOrder} from '../.build/src/iceo/knowledge-stream.js';
 import {NewsContinuation as PublicContinuation} from '../public/news-continuation.js';
@@ -41,8 +42,8 @@ function reading(cards,Controller=NewsContinuation,locals=[]){
  return {model,requests,stored,publish(next){revision++;const value=epoch(next,[],{id:String(revision),revision});store.epochs.set(value.epoch,value);store.latest=value.epoch;},
   failNext(){fail=true;}};
 }
-async function exhaust(model){
- for(let count=0;model.view().canContinue&&count<8;count++)await model.next(true);
+async function exhaust(model,maxPages=8){
+ for(let count=0;model.view().canContinue&&count<maxPages;count++)await model.next(true);
  assert.equal(model.view().error,null);assert.equal(model.view().newsExhausted,true);
  assert.equal(model.view().queuedCount,0);assert.equal(model.view().canContinue,false);
 }
@@ -56,7 +57,7 @@ function refreshHome(model){
  assert.equal(loads,1);return work;
 }
 
-test('default All requests the finite calendar edition while the complete calendar edition and category browsing remain accessible',async()=>{
+test('explicit Today opens the finite calendar edition while the complete calendar edition and category browsing remain accessible',async()=>{
  const cards=Array.from({length:4},(_,i)=>article(24000+i,{category:Object.keys(CATEGORIES)[i]}));
  const state=reading(cards);
  await homeStart(state.model,{complete:false,period:'today'});
@@ -66,6 +67,33 @@ test('default All requests the finite calendar edition while the complete calend
  await homeStart(state.model,{complete:false,filter:Object.keys(CATEGORIES)[0],period:'today'});
  assert.equal(state.requests.at(-1).query.selection??'browse','browse');assert.equal(state.requests.at(-1).query.filter,Object.keys(CATEGORIES)[0]);
 });
+
+test('bare homepage reads the complete rolling-day corpus across local midnight without a filter or finite cap',async()=>{
+ const initial=section('const entryNewsOptions = new URLSearchParams(location.search);','let homeDayWindow');
+ const defaults=runInNewContext(initial+'\n({complete:completeNewsEdition,period:newsPeriod})',{URLSearchParams,location:{search:''}});
+ assert.equal(defaults.period,'recent');assert.equal(defaults.complete,false);
+ const explicit=runInNewContext(initial+'\n({complete:completeNewsEdition,period:newsPeriod})',{URLSearchParams,location:{search:'?period=today'}});
+ assert.equal(explicit.period,'today');
+ const cards=Array.from({length:520},(_,i)=>article(49000+i,{category:Object.keys(CATEGORIES)[i%17],published:NOW-(i<9?10000:16*3600000)}));
+ const state=reading(cards),selectedCity=findCity('683506');
+ assert.ok(selectedCity);
+ await homeStart(state.model,{complete:defaults.complete,period:defaults.period,selectedCity});
+ const first=state.model.view(),prefix=first.items.map(item=>item.key);
+ assert.equal(state.requests[0].query.period,'recent');
+ assert.equal(state.requests[0].query.selection??'browse','browse');
+ assert.equal(first.page.total,cards.length);assert.ok(first.page.nextCursor);
+ await exhaust(state.model,Math.ceil(cards.length/20));
+ const result=state.model.view();
+ assert.equal(result.items.length,520);assert.equal(new Set(result.items.map(item=>item.key)).size,520);
+ assert.deepEqual(result.items.slice(0,prefix.length).map(item=>item.key),prefix);
+ assert.deepEqual(new Set(result.items.map(item=>item.card.sourceUrl)),new Set(cards.map(card=>card.sourceUrl)));
+ assert.ok(state.requests.every(({query})=>query.period==='recent'&&(query.selection??'browse')==='browse'&&query.sourceScope==='all'&&query.language==='ro'&&query.countryCode==='RO'&&query.cityId===selectedCity.id));
+ await homeStart(state.model,{complete:explicit.complete,period:explicit.period,selectedCity});
+ assert.equal(state.requests.at(-1).query.period,'today');assert.equal(state.requests.at(-1).query.selection,'nf');
+ assert.ok(state.model.view().items.length>0&&state.model.view().items.length<=9);
+ assert.ok(state.model.view().items.every(item=>Date.parse(item.card.date)>=Date.parse('2026-11-21T22:00:00.000Z')));
+});
+
 test('the explicit complete edition reads all-category international originals through four actual service pages',async()=>{
  for(const Controller of [NewsContinuation,PublicContinuation]){
   const categories=Object.keys(CATEGORIES),languages=['en','ro','de','ar'];

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {finiteEditionKeys} from '../source/.build/src/iceo/news-edition-order.js';
-import {newsSelectionIdentity} from '../source/.build/src/iceo/news-page-contracts.js';
+import {newsSelectionIdentity,geographicPackageSlots} from '../source/.build/src/iceo/news-page-contracts.js';
 
 /** Loopback transport only; never reads an external IP, publisher or location API. */
 export function countryHintFixture(city){
@@ -37,6 +37,7 @@ export function countryHintFixture(city){
    pages.push({
     sequence:pages.length+1,attempt:attempt.sequence,query:Object.fromEntries(url.searchParams),language:page.language,cityId:page.cityId,countryCode:page.countryCode,
     coverage:page.coverage,selection:page.selection??'browse',day:page.day,period:page.period,nextCursor:page.nextCursor,
+    total:page.total,startedAt:page.startedAt,geographicPackages:page.geographicPackages,
     identities:page.items.map(item=>newsSelectionIdentity(item)),
     published:page.items.map(item=>item.kind==='global'?item.card.date:item.card.news.publishedAt),
     ids:page.items?.map(item=>item.card.id)??[],
@@ -68,7 +69,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    pendingCardNodes:document.querySelectorAll('#discovery-cards article, #home-local-cards > *, #home-local-extras > *').length,
   };
  })()`);
- async function wait(call,{countryCode,cityId=null,locale='ro',basis='estimated-country',after=0}){
+ async function wait(call,{countryCode,cityId=null,locale='ro',basis='estimated-country',after=0,period='today'}){
   let state,last;
   for(let attempt=0;attempt<80;attempt++){
    state=await inspect(call);
@@ -78,13 +79,38 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
     &&state.newsroom==='ready'&&transport.catalogLocale===locale
     &&last.ids.length>0&&state.ids.length===last.ids.length&&last.ids.every(id=>state.ids.includes(id))){
     assert.deepEqual(state.ids,last.ids,'home renders the API selection in canonical order');
-    assert.deepEqual([state.selection,state.period,state.category,last.selection,last.period,last.query.selection,last.query.period],
-     ['nf','today','all','nf','today','nf','today']);
+    const mode=period==='today'?'nf':'browse';
+    assert.deepEqual([state.selection,state.period,state.category,last.selection,last.period,last.query.selection??'browse',last.query.period],
+     [mode,period,'all',mode,period,mode,period]);
     assert.equal(last.query.readingFields,'1','the current reader negotiates field receipts for every geography and language');
-    assert.equal(last.nextCursor,null);assert.equal(state.more,false,'finite home closes at the last eligible story');
-    const keys=last.identities.flatMap(identity=>{assert.ok(identity);return [...new Set(finiteEditionKeys(identity))];});
-    assert.equal(new Set(keys).size,keys.length,'no category, topic, publisher or canonical story is credited twice across the home');
-    assert.ok(last.published.every(value=>Date.parse(last.day.start)<=Date.parse(value)&&Date.parse(value)<Date.parse(last.day.end)),'every original is inside the selected edition day');
+    if(period==='today'){
+     assert.equal(last.nextCursor,null);assert.equal(state.more,false,'the explicit finite calendar edition closes at its last eligible story');
+     const keys=last.identities.flatMap(identity=>{assert.ok(identity);return [...new Set(finiteEditionKeys(identity))];});
+     assert.equal(new Set(keys).size,keys.length,'no category, topic, publisher or canonical story is credited twice across the finite opening');
+     assert.ok(last.published.every(value=>Date.parse(last.day.start)<=Date.parse(value)&&Date.parse(value)<Date.parse(last.day.end)),'every original is inside the selected edition day');
+    }else{
+     assert.equal(last.day,null,'rolling reading cannot mislabel prior-day news as Today');
+     assert.equal(state.more,last.nextCursor!==null,'the continuation control reflects actual remaining inventory');
+     const started=Date.parse(last.startedAt);
+     assert.ok(Number.isFinite(started)&&last.published.every(value=>Date.parse(value)>started-86_400_000&&Date.parse(value)<=started),'each rolling original is within its verified 24-hour window');
+     const stories=last.identities.map(identity=>{assert.ok(identity);return identity.story;});
+     assert.equal(new Set(stories).size,stories.length,'a canonical event appears only once');
+     const urls=last.sources.flat();
+     assert.equal(new Set(urls).size,urls.length,'original sources are never duplicated across cards');
+     assert.ok(last.geographicPackages,'the rolling homepage carries geographic round evidence');
+     const slots=[...geographicPackageSlots(last.geographicPackages)];
+     assert.equal(slots.length,last.total,'geographic slots describe the complete inventory');
+     const rounds=new Map();
+     for(const [index,identity] of last.identities.entries()){
+      const slot=slots[index];assert.ok(slot);
+      const used=rounds.get(slot.round)??new Set();
+      for(const key of new Set(finiteEditionKeys(identity))){
+       assert.ok(!used.has(key),'each rolling round keeps category, topic, source and story diversity');
+       used.add(key);
+      }
+      rounds.set(slot.round,used);
+     }
+    }
     return {state,page:last};
    }
    await pause(100);
@@ -136,7 +162,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
   }
   await focusSelector(call,selector);await keyboard(call,'Enter');
  }
- async function session(countryCode,work,{pendingHint=false,path='/?lang=ro',languageRegion=null,watchCards=false}={}){
+ async function session(countryCode,work,{pendingHint=false,path='/?lang=ro',languageRegion=null,watchCards=false,period='today'}={}){
   transport.configure(countryCode,{pendingHint,languageRegion});
   const isolated=await openIsolated(),call=isolated.call;
   try{
@@ -154,12 +180,39 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
     watched.observe(document,{childList:true,subtree:true});
     document.addEventListener('dlkt:location-settled',()=>watched.disconnect(),{once:true});
    `});
-   await call('Page.navigate',{url:origin+path});
+   const destination=period==='today'?path+(path.includes('?')?'&':'?')+'period=today':path;
+   await call('Page.navigate',{url:origin+destination});
    await loaded(call);
    return await work(call);
   }finally{transport.release();await isolated.close();}
  }
  try{
+  await session('RO',async call=>{
+   await settleHint(call);
+   const initial=await wait(call,{countryCode:'RO',period:'recent'});
+   assert.equal(initial.state.stored,null);
+   assert.equal(initial.page.query.city,undefined);
+   assert.equal(initial.page.query.country,'RO');
+   assert.equal(initial.page.nextCursor,null,'the small controlled inventory fits on one page');
+   assert.equal(initial.page.ids.length,initial.page.total);
+   assert.ok(initial.page.ids.includes(reports.cityId)&&initial.page.ids.includes(reports.nationalId),'distinct reports survive rolling selection');
+   await chooseCity(call,'Drumul Taberei');
+   const district=await wait(call,{countryCode:'RO',cityId:fixture.city.id,basis:'selected-city',period:'recent',after:initial.page.attempt});
+   assert.equal(district.page.query.neighborhood,'Drumul Taberei');
+   assert.equal(district.page.coverage.neighborhood,1);
+   assert.equal(district.page.ids[0],reports.cityId);
+   assert.ok(district.page.ids.includes(reports.nationalId),'a distinct national report is deferred, not discarded for sharing a source/category');
+   const slots=[...geographicPackageSlots(district.page.geographicPackages)];
+   const citySlot=slots[district.page.ids.indexOf(reports.cityId)],nationalSlot=slots[district.page.ids.indexOf(reports.nationalId)];
+   assert.equal(citySlot.scope,'neighborhood');assert.equal(nationalSlot.scope,'national');
+   assert.ok(nationalSlot.round>citySlot.round,'shared identities occupy different geographic rounds');
+   await chooseLanguage(call,'en');
+   const english=await wait(call,{countryCode:'RO',cityId:fixture.city.id,locale:'en',basis:'selected-city',period:'recent',after:district.page.attempt});
+   assert.deepEqual(english.page.ids,district.page.ids);
+   assert.deepEqual(english.page.sources,district.page.sources);
+   assert.deepEqual(english.page.geographicPackages,district.page.geographicPackages);
+   observations.push({case:'bare-rolling-home-country-district-language',initial,district,english});
+  },{path:'/',period:'recent'});
   await session('RO',async call=>{
    await settleHint(call);
    const initial=await wait(call,{countryCode:'RO'});
@@ -284,7 +337,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    await wait(call,{countryCode:'FR',locale:'ro'});
 
    transport.configure('RO',{pendingHint:true,includeCity:true});
-   await call('Page.navigate',{url:origin+'/'});await loaded(call);await pendingHint();
+   await call('Page.navigate',{url:origin+'/?period=today'});await loaded(call);await pendingHint();
    const saved=await expectPendingGeography(call,'ro','ro');
    assert.equal(await evaluate(call,'window.__dlktEarlyCards'),false);
    transport.release();await settleHint(call);
@@ -294,7 +347,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    assert.equal(transport.attempts[0].query.cursor,undefined);
    assert.equal(bucharest.page.ids[0],reports.cityId,'the saved-language arrival starts with the event located in the resolved city');
    transport.configure('JP',{pendingHint:true});
-   await call('Page.navigate',{url:origin+'/'});await loaded(call);await pendingHint();
+   await call('Page.navigate',{url:origin+'/?period=today'});await loaded(call);await pendingHint();
    await expectPendingGeography(call,'ro','ro');
    transport.release();await settleHint(call);
    const travel=await wait(call,{countryCode:'JP',locale:'ro'});

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {checkDailyHome,defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
+import {defaultReaderVolume} from '../scripts/qa-live-reader.mjs';
 import {editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
 
 const ORIGIN='https://www.dlkt.info';
@@ -189,4 +190,15 @@ test('the daily homepage is tied to the local day, DOM order and all cited publi
  assert.throws(()=>checkDailyHome({...state,stream:[...state.stream].reverse()},entry),/DAILY_HOME_STORY_ORDER/);
  const collision=structuredClone(entry);collision.page.items[1].selectionIdentity.publisher='also-cited';
  assert.throws(()=>checkDailyHome(state,collision),/DAILY_HOME_REPEATED_publisher/);
+});
+
+
+test('500-card acceptance distinguishes insufficient inventory from actual distinct visible reading',()=>{
+ assert.equal(defaultReaderVolume(9,9).status,'INVENTORY_INSUFFICIENT');
+ assert.equal(defaultReaderVolume(499,499).status,'INVENTORY_INSUFFICIENT');
+ assert.equal(defaultReaderVolume(1200,20).status,'SCROLL_UNVERIFIED');
+ assert.equal(defaultReaderVolume(1200,499).status,'SCROLL_UNVERIFIED');
+ assert.deepEqual(defaultReaderVolume(520,500),{minimum:500,inventoryAtStart:520,distinctNewsObserved:500,status:'PASS'});
+ assert.throws(()=>defaultReaderVolume(-1,500),/LIVE_DEFAULT_VOLUME_COUNT_INVALID/);
+ assert.throws(()=>defaultReaderVolume(520,NaN),/LIVE_DEFAULT_VOLUME_COUNT_INVALID/);
 });

@@ -105,7 +105,7 @@ let restartNewsEdition=false;
 let newsFilter:NewsStreamFilter='all',stopNewsObserver:()=>void=()=>{};
 const entryNewsOptions=new URLSearchParams(location.search);
 let completeNewsEdition=entryNewsOptions.get('selection')==='browse';
-let newsPeriod:NewsPeriod=entryNewsOptions.get('period')==='recent'?'recent':'today';
+let newsPeriod:NewsPeriod=entryNewsOptions.get('period')==='today'?'today':'recent';
 let homeDayWindow:NewsDayWindow|null=null;
 let newsSourceScope:NewsSourceScope='all';
 let newsInteractionKey='',newsInteractionRevision=0;
@@ -653,7 +653,7 @@ function retainedNewsSourcesNode(item:NewsPageItem,page:NewsPage,language:string
   details.append(summary,list,note);return details;
 }
 function renderDiscovery():void {
-  const newsSelection=newsFilter==='all'&&!completeNewsEdition?'nf':'browse',categoryBrowsing=newsFilter!=='all';
+  const newsSelection=newsFilter==='all'&&!completeNewsEdition&&newsPeriod==='today'?'nf':'browse',categoryBrowsing=newsFilter!=='all';
   clearTimeout(discoveryExpiry);stopNewsObserver();stopKnowledgeObserver();
   worldExplorer?.update();
   const interactionKey=JSON.stringify([getLocale(),newsSourceScope,newsSelection,newsFilter,newsPeriod,contextualCity?.id??null,contextualNeighborhood??null,contextualLocation==='selected'||contextualLocation==='saved',contextualCity?.countryCode??contextualCountry,document.body.dataset.entryView,document.body.dataset.worldExplore??null]);
