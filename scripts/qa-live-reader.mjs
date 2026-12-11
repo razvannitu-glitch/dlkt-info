@@ -7,6 +7,8 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {EDITORIAL_TRANSLATION_ROUTE,editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
 import {NEWSROOM_MAX_BYTES,newsroomRevisionPayload,parseNewsroomReadings} from '../source/public/newsroom-readings.js';
+import {LOCALES} from '../source/public/i18n-locale.js';
+import {editorialTranslationMessages} from '../source/public/i18n-editorial-translation-messages.js';
 
 const ORIGIN = 'https://www.dlkt.info';
 const HOST = '127.0.0.1';
@@ -457,6 +459,15 @@ export function defaultDuplicateOnlyScan(prior,current,entries,renewing,previous
  const seen=new Set(prior.stream.map(card=>card.key)),served=entries.flatMap(entry=>entry.page?.items??[]);
  return served.length>0&&served.every(item=>seen.has(item.key));
 }
+const translationStatusHeadlines=new Set(LOCALES.flatMap(({code})=>{
+ const messages=editorialTranslationMessages(code);
+ return [messages.unavailable,messages.loading,messages.pending].map(text=>text.trim());
+}));
+/** A translation status can be shown separately, never in the headline itself.
+ * This verifies content visibility, not language coverage or provider success. */
+export function assertReadableHeadline(title){
+ assert.ok(typeof title==='string'&&title.trim()&&!translationStatusHeadlines.has(title.trim()),'LIVE_DEFAULT_HEADLINE_UNREADABLE');
+}
 async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destination,seenIds,legacy,requireVolume=false){
  const observations=[],provedExpired=new Set(),doScroll=[390,1440].includes(view.width);
  const maxActions=requireVolume?40:doScroll?2:0;
@@ -471,6 +482,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   const originals=[],apiStories=[];
   for(const field of ['key','id','domStory'])check(new Set(state.stream.map(item=>item[field])).size===state.stream.length,'LIVE_DEFAULT_REPEATED_'+field.toUpperCase());
   for(const card of state.stream){
+   assertReadableHeadline(card.title);
    const item=known.find(value=>value.key===card.key&&(!retained||value.id===card.id&&value.domStory===card.domStory&&value.category===card.category
     &&JSON.stringify([...value.urls].sort())===JSON.stringify([...card.urls].sort())));check(Boolean(item),'LIVE_DEFAULT_UNKNOWN_STORY');
    check(item.id===card.id&&item.domStory===card.domStory&&item.category===card.category,'LIVE_DEFAULT_IDENTITY');
