@@ -1,4 +1,4 @@
-import {eventPlaceMention,isEditionTerritoryName,namedCountryJurisdiction} from '../explore/geography.js';
+import {eventPlaceMention,isEditionTerritoryName,namedCountryJurisdiction,isNamedCountryQualifier,isKnownGeographicName} from '../explore/geography.js';
 import type {City} from '../local/contracts.js';
 import {newsFeed} from '../local/news-policy.js';
 import type {EvidenceCard} from './contracts.js';
@@ -74,6 +74,14 @@ const foldPlace=(value:string):string=>value.normalize('NFKD').replace(/(\p{Scri
 const nearest=(tiers:readonly NewsEventTier[]):NewsEventTier=>tiers.includes('neighborhood')?'neighborhood':tiers.includes('local')?'local':tiers.includes('national')?'national':'international';
 type PlaceScope=(value:string)=>NewsEventTier;
 const qualifier=/^\s*(?:,\s*|\(\s*|(?:din|in|în)\s+)([\p{Lu}][\p{L}\p{M}'’-]*(?:\s+[\p{Lu}][\p{L}\p{M}'’-]*){0,2})/u;
+// An explicit reporting clause or complete editorial marker is not a parent territory.
+function placeQualifier(after:string):string|undefined {
+ if(/^\s*\((?:VIDEO|PHOTO|FOTO|IMAGINI)\)/iu.test(after))return undefined;
+ if(/^\s*,\s*(?:mayor|officials?|police|reuters|afp|associated press|primarul|autoritățile|autoritatile|poliția|politia)\s+(?:confirms?|says?|reports?|announces?|states?|confirm[ăa]|anun[țt][ăa]|spune|declar[ăa])(?![\p{L}\p{M}])/iu.test(after))return undefined;
+ const match=qualifier.exec(after);
+ if(match&&/^\s*,/u.test(after)&&isNamedCountryQualifier(match[1]!)&&/^\s+(?:confirms?|says?|reports?|announces?|states?|sends?|offers?|pledges?|promises?|provides?|confirm[ăa]|anun[țt][ăa]|spune|declar[ăa]|trimite|ofer[ăa])(?![\p{L}\p{M}])/iu.test(after.slice(match[0].length)))return undefined;
+ return match?.[1];
+}
 const locationPrefix=/^(?:in|near|outside|across|throughout|to|în|la|lângă|langa|près de|dans|à)\s+/iu;
 const districtPrefix=/^(?:(?:cartierul|cartier|zona|district|neighborhood|neighbourhood|quartier)\s+)/u;
 function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null,country:string,neighborhood?:string,localAnchor?:string,domesticPlace?:(name:string)=>boolean):{tier:NewsEventTier;located:boolean} {
@@ -104,6 +112,7 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
   }
   const phrases=[...wording.matchAll(locationPhrase)];
   const scopes:NewsEventTier[]=[];
+  const attachedLocations:number[]=[];
   for(const phrase of phrases){
    // Proximity is not administrative membership. An explicitly named parent
    // territory or a second location clause can still establish its own scope.
@@ -116,7 +125,7 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
    const explicitSite=/^(?:in|în)\s/iu.test(phrase[0])&&(transitLaunch.test(before)||excavationSite.test(before));
    if(!explicitSite&&!development.test(preceding)&&!development.test(following.split(/\s+/u).slice(0,before?2:6).join(' ')))continue;
    const reference=phrase[0].replace(locationPrefix,'').replace(districtPrefix,'');
-   const after=wording.slice(phrase.index+phrase[0].length),parent=qualifier.exec(after)?.[1];
+   const after=wording.slice(phrase.index+phrase[0].length),parent=placeQualifier(after);
    const cityPrefix=/^([^:|]{2,80}):\s*/u.exec(wording)?.[1];
    const parentScope=parent===undefined?null:scope(parent);
    const verifiedCity=parentScope===null?cityPrefix!==undefined&&scope(cityPrefix)==='local':parentScope==='local';
@@ -125,20 +134,38 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
    if(sameDistrict&&(verifiedCity||!parent&&localAnchor!==undefined&&equivalentNeighborhood(localAnchor,reference)))scopes.push('neighborhood');
    else if(parentScope!==null)scopes.push(parentScope==='international'?'international':nearest([matched,parentScope]));
    else scopes.push(matched);
+   if(scopes.at(-1)!=='international'&&/^(?:in|în|la|dans|à)\s/iu.test(phrase[0]))attachedLocations.push(phrase.index);
   }
   for(const incident of wording.matchAll(incidentLocation)){
-   const place=incident[1]!,after=wording.slice(incident.index+incident[0].length),parent=qualifier.exec(after)?.[1];
+   const place=incident[1]!,after=wording.slice(incident.index+incident[0].length),parent=placeQualifier(after);
    scopes.push(parent!==undefined&&scope(parent)==='international'?'international':locatedScope(place,place));
   }
-  const subjects=[...wording.matchAll(affectedPlace),...wording.matchAll(governingPlace),...wording.matchAll(jurisdiction)];
+  const affected=[...wording.matchAll(affectedPlace)];
+  const governing=[...wording.matchAll(governingPlace)];
+  const subjects=[...affected,...governing,...wording.matchAll(jurisdiction)];
   // An ordinary subject such as “Hospital reopens” is not a second place.
+  // Preserve unresolved affected places and independently named geographic
+  // governing subjects when a separate development supplies nearer scope.
+  // Reuse existing place aliases; unmatched ordinary subjects are not places.
+  let unresolvedAffected=false;
   for(const part of subjects){
    const subject=locatedScope(part[1]!);
    const after=wording.slice(part.index+part[0].length);
-   const parent=part[0].endsWith(part[1]!)&&/^\s*[,(]/u.test(after)?qualifier.exec(after)?.[1]:undefined;
-   if(subject!=='international')scopes.push(parent!==undefined&&scope(parent)==='international'?'international':subject);
-   else if(parent!==undefined)scopes.push(namedCountryJurisdiction(parent,country)?'national':'international');
+   const parent=part[0].endsWith(part[1]!)&&/^\s*[,(]/u.test(after)?placeQualifier(after):undefined;
+   const domesticParent=parent!==undefined&&namedCountryJurisdiction(parent,country);
+   const foreignParent=parent!==undefined&&!domesticParent&&isNamedCountryQualifier(parent);
+   if(subject!=='international')scopes.push(foreignParent?'international':subject);
+   else if(domesticParent||foreignParent)scopes.push(domesticParent?'national':'international');
+   // A named affected object with its own attached, admitted locative is not
+   // independent geographic evidence. Known places and separate clauses remain conservative.
+   else if(affected.includes(part)){
+    const end=part.index+part[0].length;
+    const attached=attachedLocations.some(start=>start>=end&&/^\s+(?:(?:hospital|clinic|school|university|theatre|theater|museum|building|centre|center|station|office|facility|campus|market|warehouse|factory|church|stadium|library|store|hotel|spital|școală|clădire|muzeu)\s+){0,2}$/iu.test(wording.slice(end,start)));
+    if(isKnownGeographicName(part[1]!)||!attached)unresolvedAffected=true;
+   }
+   else if(governing.includes(part)&&isKnownGeographicName(part[1]!))unresolvedAffected=true;
   }
+  if(unresolvedAffected&&scopes.some(tier=>tier!=='international'))scopes.push('international');
   // Multiple independently located developments of different geographic scope
   // cannot establish a single local event from this original.
   return {tier:scopes.includes('international')?'international':nearest(scopes),located:phrases.length>0||scopes.length>0};

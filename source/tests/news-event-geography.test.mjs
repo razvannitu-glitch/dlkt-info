@@ -208,6 +208,13 @@ test('the public page binds the four package levels, their counts and its cursor
  assert.deepEqual([...new Set(slots)],['neighborhood','local','national','international']);
  await assert.rejects(service.read({...query,neighborhood:'Pajura',cursor:first.nextCursor}),/NEWS_CONTEXT_MISMATCH/);
  await assert.rejects(service.read({...query,cursor:first.nextCursor}),/NEWS_CONTEXT_MISMATCH/);
+ // A previously issued geographic cursor must not resume a differently classified edition.
+ const {createHmac}=await import('node:crypto');
+ const previous=JSON.parse(Buffer.from(first.nextCursor.split('.')[0],'base64url').toString('utf8'));
+ const encoded=Buffer.from(JSON.stringify({...previous,orderVersion:'dlkt-home-diversity-20261208-r30'}),'utf8').toString('base64url');
+ const fixtureKey=createHmac('sha256','test-only-news-cursor-writer-123456789012345678901234567890').update('dlkt-info/news-page/cursor-key/v1').digest();
+ const previousCursor=encoded+'.'+createHmac('sha256',fixtureKey).update('dlkt-info/news-page/cursor/v1:'+encoded).digest('base64url');
+ await assert.rejects(service.read({...query,neighborhood,cursor:previousCursor}),/NEWS_EDITION_EXPIRED/);
  const continuation=await service.read({...query,neighborhood,cursor:first.nextCursor});
  assert.equal(continuation.neighborhood,neighborhood);assert.ok(validNewsPage(continuation,NOW+1000,city));
  const estimated=await service.read({...query,cityConfirmed:false});
@@ -324,8 +331,102 @@ test('explicit parent country constrains a directly affected place across homony
   ['Floods hit Nairobi, Kenya; storms hit Mombasa, Kenya',null,'KE','national'],
   ['Hospital reopens; floods hit Bucharest',city,'RO','local'],
   ['Floods hit London, United Kingdom',null,'KE','international'],
+  ['Floods hit Bucharest (VIDEO)',city,'RO','local'],
+  ['Floods hit Bucharest, Thousands evacuated',city,'RO','local'],
+  ['Floods hit Bucharest (PHOTO)',city,'RO','local'],
+  ['Floods hit London; storms hit Nairobi, Kenya',null,'KE','international'],
+  ['Storms hit Nairobi, Kenya; floods hit London',null,'KE','international'],
+  ['Floods hit London; storms hit Nairobi, Kenya',nairobi,'KE','international'],
+  ['Hospital reopens; floods hit Nairobi, Kenya',null,'KE','national'],
+  ['Floods hit Richmond, Canada',richmondUS,'US','international'],
  ];
  for(const [title,place,code,expected] of cases){
   assert.equal(newsSourceEventTier(global(title),place,code),expected,`${title} / ${place?.id??'country'} / ${code}`);
  }
+});
+
+test('reporting clauses and editorial markers are not parent territories, but foreign qualifiers remain authoritative',()=>{
+ const paris=findCity('2988507'),richmondUS=findCity('4781708'),richmondCA=findCity('6122085');
+ const cases=[
+  ["Fire in Bucharest, Mayor confirms closure",city,"RO","local"],
+  ["Fire in Bucharest, Romania",city,"RO","local"],
+  ["Fire in Bucharest, Hungary",city,"RO","international"],
+  ["Fire in Bucharest, Officials confirm closure",city,"RO","local"],
+  ["Fire in Bucharest, Reuters reports",city,"RO","local"],
+  ["Fire in Bucharest, another fire in Rome",city,"RO","international"],
+  ["Incendiu în București, Primarul confirmă",city,"RO","local"],
+  ["Incendiu în București, România",city,"RO","local"],
+  ["Fire in Bucharest",city,"RO","local"],
+  ["Fire in Bucharest (VIDEO)",city,"RO","local"],
+  ["Incendiu în București (FOTO)",city,"RO","local"],
+  ["Fire in Paris, Texas",paris,"FR","international"],
+  ["Fire in Richmond, Canada",richmondUS,"US","international"],
+  ["Fire in Richmond, Canada",richmondCA,"CA","local"],
+  ["Fire in Bucharest, Texas mayor confirms closure",city,"RO","international"],
+  ["Fire in Bucharest (Hungary)",city,"RO","international"],
+  ["Fire in Bucharest, Mayor confirms closure; fire in Rome",city,"RO","international"],
+  ["Fire in Bucharest, Mayor",city,"RO","international"],
+  ["Fire in Bucharest, Mayor of Rome confirms closure",city,"RO","international"],
+  ["Incendiu în București, Autoritățile anunță restricții",city,"RO","local"],
+ ];
+ for(const [title,place,country,expected] of cases)assert.equal(newsSourceEventTier(global(title),place,country),expected,title);
+});
+
+test('country-led reporting clauses and separate geographic governing subjects retain their distinct roles',()=>{
+ const nairobi=findCity('184745'),richmondUS=findCity('4781708'),richmondCA=findCity('6122085'),paris=findCity('2988507');
+ const cases=[
+  ["Floods hit Bucharest, France confirms aid",city,"RO","local"],
+  ["Floods hit Bucharest, Hungary sends rescue teams",city,"RO","local"],
+  ["Fire in Bucharest, France confirms aid",city,"RO","local"],
+  ["Floods hit Bucharest, United States pledges aid",city,"RO","local"],
+  ["Incendiu în București, Franța trimite ajutoare",city,"RO","local"],
+  ["London reopens schools; storms hit Nairobi, Kenya",null,"KE","international"],
+  ["Storms hit Nairobi, Kenya; London reopens schools",null,"KE","international"],
+  ["France opens schools; storms hit Nairobi, Kenya",null,"KE","international"],
+  ["Paris reopens schools; storms hit Nairobi, Kenya",nairobi,"KE","international"],
+  ["Hospital reopens; storms hit Nairobi, Kenya",null,"KE","national"],
+  ["Hospital reopens; floods hit Bucharest",city,"RO","local"],
+  ["Floods hit Richmond, Canada",richmondUS,"US","international"],
+  ["Floods hit Richmond, Canada",richmondCA,"CA","local"],
+  ["Fire in Paris, Texas",paris,"FR","international"],
+  ["Fire in Bucharest, Hungary",city,"RO","international"],
+  ["Fire in Bucharest (Hungary)",city,"RO","international"],
+  ["Floods hit Bucharest, France; storms hit Nairobi, Kenya",city,"RO","international"],
+  ["Floods hit London; storms hit Nairobi, Kenya",null,"KE","international"],
+  ["Fire in Bucharest, Mayor confirms closure",city,"RO","local"],
+  ["Fire in Bucharest, Mayor of Rome confirms closure",city,"RO","international"],
+  ["Floods hit Bucharest (VIDEO)",city,"RO","local"],
+  ["Floods hit Bucharest, Thousands evacuated",city,"RO","local"],
+  ["Floods hit Nairobi, Kenya",nairobi,"KE","local"],
+  ["Floods hit Nairobi, Kenya",null,"KE","national"],
+  ["Floods hit Kenya",nairobi,"KE","national"]
+ ];
+ for(const [title,place,country,expected] of cases)assert.equal(newsSourceEventTier(global(title),place,country),expected,title);
+});
+
+test('affected objects with directly attached admitted locations do not invent a separate territory',()=>{
+ const nairobi=findCity('184745'),paris=findCity('2988507');
+ const cases=[
+  ["Fire damages National Theatre in Bucharest",city,"RO","local"],
+  ["Floods hit Red Cross hospital in Bucharest",city,"RO","local"],
+  ["Fire damages National Theatre in Bucharest, Romania",city,"RO","local"],
+  ["Fire damages National Theatre building in Bucharest",city,"RO","local"],
+  ["Fire damages National Theatre in Romania",city,"RO","national"],
+  ["Floods hit Red Cross hospital in Nairobi",nairobi,"KE","local"],
+  ["Fire damages National Theatre in Paris",paris,"FR","local"],
+  ["Fire damages National Theatre in Paris",city,"RO","international"],
+  ["Fire damages National Theatre in Bucharest; floods hit London",city,"RO","international"],
+  ["Floods hit Oxfordshire; storms hit Nairobi, Kenya",null,"KE","international"],
+  ["Floods hit Oxfordshire and homes in Bucharest",city,"RO","international"],
+  ["Floods hit London in Bucharest",city,"RO","international"],
+  ["Floods hit London; storms hit Red Cross hospital in Nairobi",nairobi,"KE","international"],
+  ["Fire damages National Theatre in Bucharest, Hungary",city,"RO","international"],
+  ["Floods hit Red Cross hospital in Bucharest; storms hit Paris",city,"RO","international"],
+  ["Floods hit Unknownville",city,"RO","international"],
+  ["Fire damages National Theatre near Bucharest",city,"RO","international"],
+  ["Fire damages National Theatre in Bucharest (VIDEO)",city,"RO","local"],
+  ["Floods hit Oxfordshire causing chaos in Bucharest",city,"RO","international"],
+  ["Floods hit Oxfordshire then storms hit homes in Bucharest",city,"RO","international"]
+ ];
+ for(const [title,place,country,expected] of cases)assert.equal(newsSourceEventTier(global(title),place,country),expected,title);
 });

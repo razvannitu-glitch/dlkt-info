@@ -31,8 +31,8 @@ const NEWS_CURSOR_VERSION='news-cursor-11' as const;
 const NEWS_COUNTRY_ORDER_VERSION='dlkt-nf-v2-finite-selection-20261208-r30' as const;
 const LEGACY_HOME_ORDER_VERSION='dlkt-geographic-home-legacy-20261208-r30' as const;
 const SINGLE_HOME_ORDER_VERSION='dlkt-geographic-home-single-20261208-r30' as const;
-const NEWS_HOME_ORDER_VERSION='dlkt-home-adjacency-20261208-r31' as const;
-const AFTER_DAILY_ORDER_VERSION='dlkt-home-after-daily-20261208-r31' as const;
+const NEWS_HOME_ORDER_VERSION='dlkt-home-adjacency-20261211-r32-geo4' as const;
+const AFTER_DAILY_ORDER_VERSION='dlkt-home-after-daily-20261211-r32-geo4' as const;
 const currentHomeOrder=(version:unknown):boolean=>version===NEWS_HOME_ORDER_VERSION||version===AFTER_DAILY_ORDER_VERSION;
 function pageOrderVersion(geographicHome:NewsPageRequest['geographicHome'],afterDaily?:true) {
  if(afterDaily)return AFTER_DAILY_ORDER_VERSION;
