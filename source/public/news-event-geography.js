@@ -37,6 +37,11 @@ const incidentLocation = new RegExp(String.raw `(?<![\p{L}\p{N}])(?:` +
     String.raw `(?:Brand|Brände|Erdbeben|Überschwemmung(?:en)?)\s+in|` +
     String.raw `(?:[Ll]anza|[Ii]naugura)\s+(?:(?:una|dos|tres|\d{1,3})\s+)?(?:nuevas?\s+)?(?:rutas?|l[ií]neas?)\s+de\s+(?:autob[uú]s|tranv[ií]a)\s+en|` +
     String.raw `(?:[Ll]ance|[Ii]naugure)\s+(?:(?:une|deux|trois|\d{1,3})\s+)?(?:nouvelles?\s+)?lignes?\s+de\s+(?:bus|tramway)\s+à)\s+(${properPlace})`, 'gu');
+// An explicitly named incident site or a territorial service withdrawal is
+// stronger than the publisher's nationality. Keep the affected place separate
+// from an audience, origin of an actor, or an adjacent foreign jurisdiction.
+const explicitFacilityIncident = new RegExp(String.raw `^(?:[Pp]anic[ăa]|[Ii]ncident|[Aa]tac|[Ii]ncendiu|[Ee]xplozie)\s+la\s+(?:spitalul|clinica|[șşs]coala|gara|aeroportul|fabrica)\s+din\s+(${properPlace})`, 'u');
+const territorialWithdrawal = new RegExp(String.raw `^(?:(?:[Uu]n|[Uu]na|[Aa]|[Tt]he)\s+)?(?:[\p{L}]+\s+){0,3}(?:post de radio|canal TV|serviciu|radio station|TV channel|service)\s+(?:dispare din|se retrage din|is withdrawn from|withdraws from|ceases operations in)\s+(${properPlace})`, 'u');
 // A directly affected place (“floods hit Bucharest”) or a governing subject
 // (“Romania adopts …”, “Bucharest City Council approves …”) is also eligible.
 const affectedPlace = new RegExp(String.raw `(?:^|[^\p{L}])(?:hit|hits|strikes|struck|damages|affects|inundates|floods|evacuates|a lovit|a afectat|a inundat)\s+(${properPlace})`, 'gu');
@@ -111,6 +116,13 @@ function wordingTier(raw, publisher, scope, city, country, neighborhood, localAn
             }
             return { tier: 'international', located: true };
         }
+    }
+    const exactSite = explicitFacilityIncident.exec(wording) ?? territorialWithdrawal.exec(wording);
+    if (exactSite) {
+        const place = exactSite[1], parent = placeQualifier(wording.slice(exactSite[0].length));
+        if (parent !== undefined && scope(parent) === 'international')
+            return { tier: 'international', located: true };
+        return { tier: locatedScope(place, place), located: true };
     }
     const phrases = [...wording.matchAll(locationPhrase)];
     const scopes = [];
