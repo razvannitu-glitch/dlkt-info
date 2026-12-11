@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {checkDailyHome,defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,observeBrowseTraffic,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
+import {checkDailyHome,defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,observeBrowseTraffic,verifyProducerManifest,defaultReaderVolume} from '../scripts/qa-live-reader.mjs';
 import * as browseContract from '../source/public/news-page-contracts.js';
 import {NEWS_CATEGORIES} from '../source/public/news-taxonomy.js';
 import {editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
@@ -217,4 +217,15 @@ test('a browse response must finish within its lease even when QA reads the comp
    assert.equal(Boolean(entry.page),error===null,id);
   }
  }finally{traffic.close();}
+});
+
+
+test('500-card acceptance distinguishes insufficient inventory from actual distinct visible reading',()=>{
+ assert.equal(defaultReaderVolume(9,9).status,'INVENTORY_INSUFFICIENT');
+ assert.equal(defaultReaderVolume(499,499).status,'INVENTORY_INSUFFICIENT');
+ assert.equal(defaultReaderVolume(1200,20).status,'SCROLL_UNVERIFIED');
+ assert.equal(defaultReaderVolume(1200,499).status,'SCROLL_UNVERIFIED');
+ assert.deepEqual(defaultReaderVolume(520,500),{minimum:500,inventoryAtStart:520,distinctNewsObserved:500,status:'PASS'});
+ assert.throws(()=>defaultReaderVolume(-1,500),/LIVE_DEFAULT_VOLUME_COUNT_INVALID/);
+ assert.throws(()=>defaultReaderVolume(520,NaN),/LIVE_DEFAULT_VOLUME_COUNT_INVALID/);
 });

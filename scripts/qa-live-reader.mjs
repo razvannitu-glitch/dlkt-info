@@ -252,7 +252,8 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
 }
 
 /** Observe only requests the normal homepage makes; never request a publisher or add a browse API fetch. */
-export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPage=false){
+export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPage=false,maxNewsRequests=48){
+ assert.ok(maxNewsRequests===48||maxNewsRequests===144,'LIVE_BROWSE_REQUEST_BUDGET_INVALID');
  let batch=0,overBudget=false;const entries=[],byId=new Map(),pending=new Set(),cities=new Map();
  const listener=event=>{
   let payload;try{payload=JSON.parse(String(event.data));}catch{return;}
@@ -261,7 +262,7 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
    let url;try{url=new URL(params.request?.url);}catch{return;}
    if(url.origin!==ORIGIN||!['/api/news-page','/api/places'].includes(url.pathname))return;
    const kind=url.pathname==='/api/places'?'places':url.searchParams.get('view')==='readings'?'readings':'news';
-   if(entries.filter(entry=>entry.kind===kind).length>=(kind==='places'?16:48)){overBudget=true;return;}
+   if(entries.filter(entry=>entry.kind===kind).length>=(kind==='places'?16:kind==='news'?maxNewsRequests:48)){overBudget=true;return;}
    const entry={batch,id:params.requestId,kind,query:Object.fromEntries(url.searchParams),observedAt:Date.now(),
     dispatchedAt:Number.isFinite(params.wallTime)?Math.floor(params.wallTime*1000):null,completedAt:null,status:null,canceled:false,page:null,error:null};
    if(kind==='readings'&&(params.request.method!=='GET'||url.searchParams.size!==2||!url.searchParams.has('lang')))
@@ -452,8 +453,15 @@ export function defaultPrefixDifference(prior,current){
  }
  return null;
 }
-async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destination,seenIds,legacy){
+export function defaultReaderVolume(available,observed){
+ assert.ok(Number.isSafeInteger(available)&&available>=0&&Number.isSafeInteger(observed)&&observed>=0,'LIVE_DEFAULT_VOLUME_COUNT_INVALID');
+ const minimum=500;
+ return {minimum,inventoryAtStart:available,distinctNewsObserved:observed,status:available<minimum?'INVENTORY_INSUFFICIENT':observed<minimum?'SCROLL_UNVERIFIED':'PASS'};
+}
+async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destination,seenIds,legacy,requireVolume=false){
  const observations=[],provedExpired=new Set(),doScroll=[390,1440].includes(view.width);
+ const maxActions=requireVolume?40:doScroll?2:0;
+ let inventoryAtStart=null,distinctObserved=0;
  let continuationAttempt=null,eligible=[];
  const check=(condition,code)=>{if(!condition)throw Error(code);};
  const assertState=(state,known,retained=false)=>{
@@ -486,6 +494,8 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   }
   check(Boolean(first)&&stable===2,'LIVE_DEFAULT_FIRST_PAGE_NOT_OBSERVED');
   let page=first.page,prior=initial,known=[...page.items];
+  inventoryAtStart=page.total;distinctObserved=initial.stream.length;
+  if(requireVolume)check(defaultReaderVolume(inventoryAtStart,distinctObserved).status!=='INVENTORY_INSUFFICIENT','LIVE_DEFAULT_INVENTORY_BELOW_500');
   const initialContext={...page.context};
   check(page.context.language===initial.locale,'LIVE_DEFAULT_LANGUAGE');
   if(!legacy){
@@ -495,7 +505,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   assertState(initial,known);
   observations.push({stories:initial.stream.length,items:page.items.length,responseBytes:page.responseBytes,hasNextCursor:page.nextCursor!==null,scroll:initial.scroll});
   let follows=0,recoveries=0;
-  while(doScroll&&page.nextCursor!==null&&follows<2){
+  while(doScroll&&page.nextCursor!==null&&follows<maxActions&&(!requireVolume||prior.stream.length<500)){
    const cursor=page.nextCursor,requestStart=traffic.entries(batch).length;
    continuationAttempt={action:follows+1,phase:'scroll',cursor,requestStart,priorStories:prior.stream.length,scroll:{}};
    const hasRequest=()=>{const entry=traffic.entries(batch)[requestStart];if(!entry)return false;
@@ -524,6 +534,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    const served=actionEntries.filter(entry=>entry.page);known.push(...served.flatMap(entry=>entry.page.items));
    check(recoveries>0?current.stream.length<=known.length:current.stream.length===known.length,'LIVE_DEFAULT_CURSOR_ITEMS');
    assertState(current,known,recoveries>0);
+   distinctObserved=current.stream.length;
    const anchorAfterResponse=await evaluate(call,'window.__dlktDefaultScrollTrace?.release()??null');
    check(anchorAfterResponse?.sameNode===true,'LIVE_DEFAULT_ANCHOR_REPLACED_AFTER_RESPONSE');
    gesture.anchorAfterResponse=anchorAfterResponse;page=chain.page;prior=current;follows++;
@@ -535,7 +546,9 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   }
   await traffic.settle();
   const requests=traffic.entries(batch);
-  check(!traffic.exceeded()&&requests.length>0&&requests.length<=12,'LIVE_DEFAULT_REQUEST_BUDGET');
+  check(!traffic.exceeded()&&requests.length>0&&requests.length<=(requireVolume?124:12),'LIVE_DEFAULT_REQUEST_BUDGET');
+  const volume=defaultReaderVolume(inventoryAtStart,distinctObserved);
+  if(requireVolume)check(volume.status==='PASS','LIVE_DEFAULT_VOLUME_NOT_OBSERVED');
   for(const entry of requests){
    check((entry.query.selection??'browse')==='browse'&&entry.query.category==='all'&&entry.query.period==='recent'&&entry.query.sourceScope==='all','LIVE_DEFAULT_REQUEST_CONTEXT');
    if(!entry.canceled&&entry.error)throw Error(entry.error);
@@ -551,15 +564,16 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    writeFileSync(join(destination,screenshot),Buffer.from(picture.data,'base64'),{mode:0o600});
   }
   return {status:'LIVE_DEFAULT_BROWSE_PASS',selection:'browse',filter:'all',sourceScope:'all',context:initialContext,
-   pageBudget:doScroll?7:1,maxContinuationActions:doScroll?2:0,maxRequestsPerAction:3,actionsObserved:follows,
+   pageBudget:requireVolume?124:doScroll?7:1,maxContinuationActions:maxActions,maxRequestsPerAction:3,actionsObserved:follows,
+   volume:requireVolume?volume:{...volume,status:'NOT_FULL_VOLUME_RUN'},
    pagesObserved:observations.reduce((sum,item)=>sum+(item.pages??1),0),requests:requests.length,observedCityResponses:traffic.cityEvidence(batch),storiesObserved:prior.stream.length,recoveries,
    paginationEvidence:recoveries>0?'OBSERVED_DEFAULT_SCROLL_WITH_EXPIRY_RECOVERY':follows>0?'OBSERVED_DEFAULT_SCROLL':doScroll?'NOT_OBSERVED_NO_NEXT_CURSOR':'NOT_REQUESTED_VIEWPORT_SMOKE',
-   serverExhausted:exhausted,boundedStop:doScroll&&!exhausted&&follows===2,
+   serverExhausted:exhausted,boundedStop:doScroll&&!exhausted&&follows===maxActions,
    observations,originalPrefixRetained:true,originalLinksRetained:true,
    editorial:{status:legacy?'PRE_CADENCE_PUBLIC_BUILD':'VERIFIED',eligibleUnseen:legacy?null:eligible.length,
     positions:prior.discoveries.map(card=>card.afterNews),formats:prior.discoveries.map(card=>card.format)},screenshot,
    anchorScope:'Live checks actual anchor DOM identity, original prefix, native progress and no reset; exact pixel anchoring is checked offline with controlled transport.',
-   limitation:exhausted?'Only the eligible delivered corpus was exhausted; this does not establish worldwide completeness.':doScroll?'Stopped after two continuations; unvisited pages and worldwide source coverage are not verified.':'This viewport checks the first default page; continuation is observed separately at390px and1440px.'};
+   limitation:requireVolume?'At least 500 distinct news cards were observed in this mobile reading; other locations, languages, dates and complete worldwide coverage remain unverified.':exhausted?'Only the eligible delivered corpus was exhausted; this does not establish worldwide completeness.':doScroll?'Stopped after two continuations; unvisited pages and worldwide source coverage are not verified.':'This viewport checks the first default page; continuation is observed separately at390px and1440px.'};
  }catch(error){
   let state=null,stateError=null;
   try{
@@ -580,6 +594,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
     page:entry.page?{items:entry.page.items.length,hasNextCursor:entry.page.nextCursor!==null,epoch:entry.page.epoch,revision:entry.page.revision,
      startedAt:entry.page.startedAt,expiresAt:entry.page.expiresAt,context:entry.page.context}:null}))};
   return {status:'LIVE_DEFAULT_BROWSE_BLOCKED',selection:'browse',filter:'all',observations,diagnostics,
+   volume:inventoryAtStart===null?{status:'NOT_OBSERVED',minimum:500}:defaultReaderVolume(inventoryAtStart,distinctObserved),
    reason:String(error?.message??'LIVE_DEFAULT_UNEXPECTED_FAILURE').split('\n')[0].slice(0,200)};
  }finally{
   if(continuationAttempt!==null)try{await evaluate(call,'window.__dlktDefaultScrollTrace?.release()??null');}catch{/* A failed CDP connection must not conceal the original failure. */}
@@ -622,9 +637,12 @@ export function checkDailyHome(state, entry) {
 function deployedDailyHome(){
  return readFileSync(new URL('../source/public/iceo.html',import.meta.url),'utf8').includes('<option value="today" selected>');
 }
+function deployedRollingHome(){
+ return readFileSync(new URL('../source/public/iceo.html',import.meta.url),'utf8').includes('<option value="recent" selected>')&&readFileSync(new URL('../source/public/iceo.js',import.meta.url),'utf8').includes("entryNewsOptions.get('period') === 'today' ? 'today' : 'recent'");
+}
 async function inspectPublicFiniteEdition(countryCode=null){
   assert.ok(countryCode===null||typeof countryCode==='string'&&/^[A-Z]{2}$/u.test(countryCode));
-  const url=ORIGIN+'/api/news-page?lang=ro&category=all&period=recent&sourceScope=all&selection=nf'+(deployedDailyHome()?'&readingFields=1':'')+(countryCode===null?'':'&country='+countryCode);
+  const url=ORIGIN+'/api/news-page?lang=ro&category=all&period=recent&sourceScope=all&selection=nf'+(deployedDailyHome()||deployedRollingHome()?'&readingFields=1':'')+(countryCode===null?'':'&country='+countryCode);
   const limit=1_572_864,checkedAt=new Date().toISOString();
   let requests=0,httpStatus=null,responseBytes=0,stage='transport',response=null;
   const check=(condition,code)=>{if(!condition)throw Error(code);};
@@ -862,7 +880,7 @@ async function main(){
     const verifySameRelease=async()=>verifyProducerManifest(await readOfficialRelease(receipt.gitCommitSha),manifestBytes);
     const legacy=PRE_DISCOVERY_MANIFESTS.has(receipt.manifestSha256);
     // CI restores the deployed HTML before running the observer, including on pre-promotion PRs.
-    const dailyHome=deployedDailyHome();
+    const dailyHome=deployedDailyHome(),rollingHome=deployedRollingHome();
     const finiteEdition=semantic?null:await inspectPublicFiniteEdition();
     const countryContext=semantic?null:await inspectPublicCountryContext();
     if(!semantic)writeFileSync(join(destination,'finite-edition.json'),JSON.stringify(finiteEdition,null,2)+'\n',{mode:0o600});
@@ -889,7 +907,7 @@ async function main(){
     translationBoundary=await installReadOnlyTranslationBoundary(ws,cdp);
     const [browseContract,{validCity}]=await Promise.all([import('../source/public/news-page-contracts.js'),import('../source/public/local-contracts.js')]);
     assert.equal(browseContract.NEWS_MAX_RESPONSE_BYTES,1_572_864);
-    traffic=observeBrowseTraffic(ws,cdp,browseContract,validCity,Boolean(semantic));
+    traffic=observeBrowseTraffic(ws,cdp,browseContract,validCity,Boolean(semantic),!semantic&&rollingHome?144:48);
     await cdp('Network.enable');await cdp('Page.bringToFront');await cdp('Emulation.setFocusEmulationEnabled',{enabled:true});
     if(semantic){
       await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
@@ -960,7 +978,7 @@ async function main(){
         await cdp('Page.navigate',{url:ORIGIN+'/?selection=browse&period=recent'});
         browseState=await waitForEdition(cdp);
       }
-      const defaultBrowse=await inspectDefaultBrowseReader(cdp,traffic,batch,browseState,view,destination,seenIds,legacy);
+      const defaultBrowse=await inspectDefaultBrowseReader(cdp,traffic,batch,browseState,view,destination,seenIds,legacy,rollingHome&&view.width===390);
       if(defaultBrowse.status!=='LIVE_DEFAULT_BROWSE_PASS')failures.push('default-browse:'+defaultBrowse.reason);
       results.push({
         viewport:view.width,documentWidth:state.scrollWidth,cards:state.cards,
@@ -974,14 +992,14 @@ async function main(){
       ?'LIVE_READER_PASS':'LIVE_READER_BLOCKED';
     const report={
       version:'dlkt-info-live-browser-smoke-1',status,origin:ORIGIN,release:receipt.manifestSha256,gitCommitSha:receipt.gitCommitSha,
-      anonymous:true,mutatingFirstPartyRequests,blockedTranslationRequests,translationBlockingErrors,defaultReader:{selection:dailyHome?'nf':'browse',period:dailyHome?'today':'recent',filter:'all',sourceScope:'all',continuationViewports:[390,1440],maxContinuationActionsPerViewport:2},
+      anonymous:true,mutatingFirstPartyRequests,blockedTranslationRequests,translationBlockingErrors,defaultReader:{selection:dailyHome?'nf':'browse',period:dailyHome?'today':'recent',filter:'all',sourceScope:'all',continuationViewports:[390,1440],maxContinuationActionsPerViewport:2,fullVolumeViewport:rollingHome?390:null,minimumDistinct:rollingHome?500:null,fullVolumeActionLimit:rollingHome?40:null},
       finiteEditionScope:'legacy-explicit-nf-service-contract',finiteEdition,countryContext,viewports:results,
       limitations:[
         'Anonymous public homepage only; no OTP, wallet, payments, precise geolocation or third-party article accuracy checked.',
         'Same-origin POST /api/news-translate is intercepted at the request stage and receives a synthetic TRANSLATION_DISABLED response. Blocked attempts are counted separately; this QA does not verify real translation, provider or storage behavior. Other first-party mutations remain a failing gate.',
         'Country probes use one real approximate connection hint for this GitHub runner and at most two cookie-free country-only edition requests. They do not establish the end user location or worldwide local source coverage.',
         'The separate legacy NF API probe makes exactly one cookie-free public request. It checks the finite NF service and provenance; it is not evidence for the default browse reader and does not fetch original articles or recompute corpus ranking or translation accuracy.',
-        'The complete browse view is checked against actual traffic and visible cards. At390px and1440px at most two scroll continuations are requested; absent cursors are reported as eligible corpus exhaustion, never as proof of unlimited or worldwide coverage.',
+        'The complete browse view is checked against actual traffic and visible cards. The rolling homepage requires a real 500-distinct-news mobile reading at390px, bounded to40 scroll continuations and124 requests. Other scroll smoke checks retain at most two continuations; neither an API count nor exhaustion is full volume acceptance.',
         'Screenshots and browser DOM checks do not replace human visual review.',
       ],
     };
