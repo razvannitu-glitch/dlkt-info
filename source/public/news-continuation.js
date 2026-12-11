@@ -9,7 +9,7 @@ import { editorialCategory } from './editorial-categories.js';
 import { compareNewsOrderPriority, compareNewsOrderStable } from './news-order-evidence.js';
 import { selectFiniteNewsEdition, finiteEditionKeys } from './news-edition-order.js';
 import { storyThreadKey, romanianIncidentRecord, romanianLocalIncidentRecord, romanianIncidentThreadKey, printedLocalIncidentPlace } from './story-grouping.js';
-const contextKey = (context, day) => JSON.stringify([context.language, context.cityId, context.neighborhood ?? null, context.cityConfirmed === true, context.geographicHome === true, context.city?.countryCode ?? context.countryCode ?? null, context.city?.timezone ?? 'UTC', context.filter, context.period ?? 'recent', context.sourceScope ?? 'edition', context.selection ?? 'browse', context.pageLease === true, day?.date ?? null]);
+const contextKey = (context, day) => JSON.stringify([context.language, context.cityId, context.neighborhood ?? null, context.cityConfirmed === true, context.geographicHome === true, context.city?.countryCode ?? context.countryCode ?? null, context.city?.timezone ?? 'UTC', context.filter, context.period ?? 'recent', context.sourceScope ?? 'edition', context.selection ?? 'browse', day?.date ?? null]);
 const MAX_PAGE_BYTES = NEWS_MAX_RESPONSE_BYTES;
 async function jsonBody(response, signal, limit = MAX_PAGE_BYTES) {
     if (!(response.headers.get('content-type') ?? '').toLowerCase().includes('application/json'))

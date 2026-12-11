@@ -23,7 +23,7 @@ export interface NewsContinuationView {
  readonly activeReceivedCount:number;readonly retainedCount:number;readonly queuedCount:number;readonly readingId:number;
  readonly rounds:readonly NewsReadingRound[];readonly newsExhausted:boolean;readonly manualContinuation:boolean;readonly limitReached:boolean;readonly canContinue:boolean;
 }
-const contextKey=(context:NewsContinuationContext,day:NewsDayWindow|null):string=>JSON.stringify([context.language,context.cityId,context.neighborhood??null,context.cityConfirmed===true,context.geographicHome===true,context.city?.countryCode??context.countryCode??null,context.city?.timezone??'UTC',context.filter,context.period??'recent',context.sourceScope??'edition',context.selection??'browse',context.pageLease===true,day?.date??null]);
+const contextKey=(context:NewsContinuationContext,day:NewsDayWindow|null):string=>JSON.stringify([context.language,context.cityId,context.neighborhood??null,context.cityConfirmed===true,context.geographicHome===true,context.city?.countryCode??context.countryCode??null,context.city?.timezone??'UTC',context.filter,context.period??'recent',context.sourceScope??'edition',context.selection??'browse',day?.date??null]);
 const MAX_PAGE_BYTES=NEWS_MAX_RESPONSE_BYTES;
 async function jsonBody(response:Response,signal:AbortSignal,limit=MAX_PAGE_BYTES):Promise<unknown>{
  if(!(response.headers.get('content-type')??'').toLowerCase().includes('application/json'))throw Error('NEWS_PAGE_INVALID');
