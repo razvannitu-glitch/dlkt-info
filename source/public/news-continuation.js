@@ -454,7 +454,7 @@ export class NewsContinuation {
             error: this.error ?? (expired ? 'expired' : null),
             initialized: this.context !== null, activeReceivedCount: this.activeItems.length, retainedCount: this.retainedCount, queuedCount: this.unseen.length, readingId: this.readingId, rounds: this.rounds,
             newsExhausted: !expired && this.error === null && this.activePage !== null && this.activePage.nextCursor === null && this.unseen.length === 0,
-            manualContinuation: this.manualContinuation, limitReached: this.limitReached,
+            manualContinuation: this.manualContinuation && (!expired || this.error !== null), limitReached: this.limitReached,
             canContinue: this.context !== null && !this.limitReached && (expired || this.unseen.length > 0 || this.activePage?.nextCursor !== null) });
     }
     /** The browser reports the actual mixed-feed frontier, including knowledge cards. */

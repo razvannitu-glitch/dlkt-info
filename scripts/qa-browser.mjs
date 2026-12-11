@@ -2912,16 +2912,16 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
      client:node.clientWidth,scroll:node.scrollWidth,button:node.tagName==='BUTTON'};
    })};
  })()`);
- async function wait(locale,phase,filter='complete'){
+ async function wait(locale,phase,filter='complete',independentCount=filter==='complete'?0:1){
   let state;
   for(let attempt=0;attempt<120;attempt++){
    state=await read();
-   if(state.locale===locale&&state.phase===phase&&state.selection==='browse'&&state.filter===filter&&state.independent.length===(filter==='complete'?0:1))return state;
+   if(state.locale===locale&&state.phase===phase&&state.selection==='browse'&&state.filter===filter&&state.independent.length===independentCount)return state;
    await pause(100);
   }
   throw Error('DLKT_LOADING_PHASE_TIMEOUT_'+JSON.stringify({locale,phase,state}));
  }
- function expectSelection(state,newsCount,filter='complete'){
+ function expectSelection(state,newsCount,filter='complete',independentCount=filter==='complete'?0:1){
   assert.equal(state.period,'recent','the active loading and discovery scenarios use the last24-hours period');
   assert.equal(state.selection,'browse');assert.equal(state.filter,filter);assert.equal(state.news,newsCount,'explicit discoveries preserve the actual selected news count');
   assert.equal(state.cards,newsCount+state.inlineOwned.length,'news and editorial facts are counted separately');
@@ -2934,8 +2934,8 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   assert.equal(new Set(state.reading.map(item=>item.key)).size,state.reading.length,'explicit browsing retains unique visible identities');
   assert.ok(state.reading.every(item=>item.category==='13000000'),'explicit Science browsing preserves the requested category');
   assert.ok(state.inlineOwned.every(id=>fixture.owned.excludedIds.includes(id)&&!state.independent.some(card=>card.id===id)),'inline facts are disjoint from the independent discovery');
-  assert.equal(state.independent.length,1,'an explicit Science browse has one eligible independent discovery');
-  assert.ok(fixture.owned.excludedIds.includes(state.independent[0].id),'the discovery uses the controlled prior-day or undated catalogue');
+  assert.equal(state.independent.length,independentCount,'an explicit Science browse displays exactly the remaining eligible independent format');
+  assert.ok(state.independent.every(card=>fixture.owned.excludedIds.includes(card.id)),'the discovery uses the controlled prior-day or undated catalogue');
   for(const card of state.independent){
    assert.equal(card.rendered,true);assert.ok(card.width>0&&card.height>0);
    assert.ok(card.left>=-1&&card.right<=391,'explicit discovery stays inside the mobile viewport');
@@ -3098,8 +3098,14 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   await emitVisualPreview(call,'independent-knowledge',390);
   await reloadDocument(call);
   await wait('ar','hidden');
+  const historyBeforeReturn=(await read()).seen;
+  const remaining=fixture.owned.excludedIds.filter(id=>!historyBeforeReturn.includes(id));
+  const expectedIndependentCount=Math.min(1,remaining.length);
   await fixture.owned.browse('13000000');await selectControlledEdition(call,fixture,'13000000','ar','recent');
-  const returned=await wait('ar','hidden','13000000');expectSelection(returned,fixture.storyCount,'13000000');
+  const returned=await wait('ar','hidden','13000000',expectedIndependentCount);
+  expectSelection(returned,fixture.storyCount,'13000000',expectedIndependentCount);
+  assert.ok(returned.independent.every(card=>remaining.includes(card.id)),'never recycle exposed discoveries on revisit');
+  if(expectedIndependentCount===0)assert.ok(fixture.owned.excludedIds.every(id=>historyBeforeReturn.includes(id)),'empty independent section requires actual exhaustion of eligible IDs');
   assert.ok(returned.seen.includes(independentId),'independent exposure survives the next visit');
   assert.ok(returned.independent.every(card=>card.id!==independentId),'the next visit suppresses the exposed independent ID');
     // Independent fresh contexts prove desktop/mobile parity; geometry scaling remains intentional.
