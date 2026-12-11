@@ -1107,7 +1107,7 @@
     "tests/knowledge-share-browser.test.mjs": "834cc8da91c095522f582b89fbf546c070921aef59daacdbac037bf983cfea05",
     "tests/knowledge-share.test.mjs": "40d7a28cc074d173f1891a81a9ba14b5b5d0c72ca046ba476038922557300a35",
     "tests/knowledge-stream.test.mjs": "a9d1f510cddc71de722d2e59768b87c28ab6b574f9d3ac4c2c570e6e52eec7cd",
-    "tests/knowledge.test.mjs": "3f810fd54f814242e436c48b780a3076f5e581d3ed7f0be37ec71b59b46f25ba",
+    "tests/knowledge.test.mjs": "f0ef2de80115594ebf298f4f1fdd5cc7217ddffa8ecd8ef9d585f38088e08a47",
     "tests/legal-footer.test.mjs": "e8e247f886ea02693caf48beffc7be7b309aaf588cb6a8d82f3f8c6e019bd0a9",
     "tests/live-edition.test.mjs": "dad54334957e0c3bb176f1d210e96ae0a2be08d4ab9ccc5b912562b9aee53e49",
     "tests/live-official-ui.test.mjs": "c674a8b238b0abcb663203faa810644e7da1fd70b0f8ce878c2ebd7d6441adce",

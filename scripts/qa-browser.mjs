@@ -1390,7 +1390,7 @@ async function verifyVisibleSourceLanguage(call,format){
  await toggleDetails(call,'#home-news-options',true);
  assert.equal((await read()).advanced,false,'each opening starts with the concise controls');
  await focusSelector(call,'#home-news-reset');await keyboard(call,'Enter');
- const reset=await read();assert.equal(reset.category,'all');assert.equal(reset.period,'today');assert.equal(reset.source,'all');assert.equal(reset.scope,nextScope,'Reset edits only the draft');
+ const reset=await read();assert.equal(reset.category,'all');assert.equal(reset.period,'recent');assert.equal(reset.source,'all');assert.equal(reset.scope,nextScope,'Reset edits only the draft');
  await focusSelector(call,'#home-news-apply');await keyboard(call,'Enter');await waitForScope('all');
  await toggleDetails(call,'#home-news-options',true);
  await evaluate(call,'(()=>{document.getElementById("home-news-period").value='+JSON.stringify(opened.period)+';document.getElementById("home-news-category").value='+JSON.stringify(opened.category)+';document.getElementById("home-news-source-scope").value='+JSON.stringify(opened.scope)+';return true;})()');
