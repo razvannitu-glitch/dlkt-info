@@ -24,7 +24,8 @@ jobs:
   anonymous-public-reader:
     name: Live website screenshots and responsive interaction QA
     runs-on: ubuntu-24.04
-    timeout-minutes: 7
+    # A real 500-card mobile journey needs time for trusted gestures, not programmatic jumps.
+    timeout-minutes: 20
     steps:
       - name: Checkout the QA observer and main history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

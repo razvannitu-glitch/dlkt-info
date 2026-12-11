@@ -1,6 +1,6 @@
 import type {Locale} from '../i18n/locale.js';
 import type {NewsroomReading, NewsroomReadings} from './newsroom-readings.js';
-import type {NewsPage, NewsPageItem, NewsStorySource} from './news-page-contracts.js';
+import {newsEditionExpiry, type NewsPage, type NewsPageItem, type NewsStorySource} from './news-page-contracts.js';
 
 export interface EventBrief {
   readonly title: string;
@@ -163,7 +163,9 @@ interface EditionReadings {
 export class NewsroomEditionReadings {
   private edition: EditionReadings | null = null;
   constructor(private readonly load: (locale: Locale, signal: AbortSignal) => Promise<NewsroomReadings>,
-    private readonly changed: () => void) {}
+    private readonly changed: () => void, private readonly deadlineMs = 5000) {
+    if (!Number.isSafeInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > 5000) throw Error('NEWSROOM_DEADLINE_INVALID');
+  }
 
   reset(): void {
     this.edition?.controller.abort();
@@ -172,7 +174,7 @@ export class NewsroomEditionReadings {
 
   sync(page: NewsPage | null, items: readonly NewsPageItem[]): ReadingsState {
     if (!page) { this.reset(); return 'unavailable'; }
-    const key = JSON.stringify([page.language, page.epoch, page.revision, page.generatedAt, page.startedAt, page.expiresAt,
+    const key = JSON.stringify([page.language, page.epoch, page.revision, page.generatedAt, page.startedAt, newsEditionExpiry(page),
       page.cityId, page.cityConfirmed, page.neighborhood, page.countryCode, page.period, page.filter, page.selection, page.sourceScope, page.day]);
     if (this.edition?.key !== key) {
       this.reset();
@@ -191,9 +193,15 @@ export class NewsroomEditionReadings {
     currentBrief(this.edition?.verified.get(item), locale, asOf);
 
   private async loadEdition(edition: EditionReadings): Promise<void> {
-    const timeout = setTimeout(() => edition.controller.abort(), 5000);
+    // Cancellation must settle the view even if a transport ignores its AbortSignal.
+    let cancelLoad: () => void = () => undefined;
+    const cancelled = new Promise<never>((_resolve, reject) => {
+      cancelLoad = () => reject(Error('NEWSROOM_LOAD_CANCELLED'));
+      edition.controller.signal.addEventListener('abort', cancelLoad, {once: true});
+    });
+    const timeout = setTimeout(() => edition.controller.abort(), this.deadlineMs);
     try {
-      const catalog = await this.load(edition.locale, edition.controller.signal);
+      const catalog = await Promise.race([cancelled, this.load(edition.locale, edition.controller.signal)]);
       if (this.edition !== edition) return;
       edition.controller.signal.throwIfAborted();
       if (catalog.locale !== edition.locale) throw Error('NEWSROOM_LOCALE_INVALID');
@@ -204,6 +212,7 @@ export class NewsroomEditionReadings {
       edition.status = 'unavailable';
     } finally {
       clearTimeout(timeout);
+      edition.controller.signal.removeEventListener('abort', cancelLoad);
     }
     if (edition.status === 'ready') this.verify(edition);
     this.changed();
@@ -219,10 +228,17 @@ export class NewsroomEditionReadings {
     }
     if (!candidates.length) return;
     edition.pendingBatches++;
-    void Promise.all(candidates.map(async item => {
+    // A failed or hung verification is a missing reading, not a blocked feed.
+    let accepting = true;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<void>(resolve => { timeout = setTimeout(resolve, this.deadlineMs); });
+    const checked = Promise.allSettled(candidates.map(async item => {
       const value = await checkedBrief(item, edition.locale, edition.rows);
-      if (value) edition.verified.set(item, value);
-    })).finally(() => {
+      if (value && accepting && this.edition === edition && !edition.controller.signal.aborted) edition.verified.set(item, value);
+    }));
+    void Promise.race([checked, deadline]).finally(() => {
+      accepting = false;
+      clearTimeout(timeout);
       edition.pendingBatches--;
       if (this.edition === edition) this.changed();
     });
