@@ -142,6 +142,22 @@ test('refresh scans at most three duplicate pages and continues only from the ne
  assert.deepEqual(model.view().items.slice(0,80),prefix);assert.equal(model.view().activeReceivedCount,100);assert.equal(model.view().manualContinuation,false);
 });
 
+test('natural expiry after a duplicate-only scan remains scrollable, unlike a failed renewal',async()=>{
+ let time=NOW,edition=1;const requests=[];
+ const model=new NewsContinuation(async(url,init)=>{requests.push({url,init});return reply(page(offsetOf(url),edition===1?80:100,{epoch:String(edition),revision:edition}));},()=>time);
+ await model.start(context);for(let i=0;i<3;i++)await model.next();
+ const prefix=[...model.view().items];assert.equal(prefix.length,80);
+ edition=2;await model.start(context,true);
+ assert.equal(model.view().error,null);assert.equal(model.view().manualContinuation,true);assert.equal(model.view().activeReceivedCount,60);
+ time=NOW+900001;
+ assert.equal(model.view().error,'expired');assert.equal(model.view().manualContinuation,false);
+ assert.deepEqual(model.view().items,prefix);
+ const source=browserSource(),start=source.indexOf('if (sentinel &&'),end=source.indexOf('const detailParts = [];',start);assert.ok(start>=0&&end>start);
+ let observed=0;const before=requests.length;
+ runInNewContext(source.slice(start,end),{sentinel:{},server:model.view(),observeNewsStream(){observed++;return()=>{};},showNewsPage(){throw Error('No gesture yet');}});
+ assert.equal(observed,1);assert.equal(requests.length,before,'rearming is not a request');
+});
+
 test('a failed page after a duplicate-only first page retries its new cursor and preserves old cards',async()=>{
  let edition=1,fail=true;const requests=[];
  const model=new NewsContinuation(async(url,init)=>{

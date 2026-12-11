@@ -71,9 +71,20 @@ test('320px viewports use one unbroken column and append positions keep the firs
  const before=nodes.map(node=>[node.style.top,node.style.insetInlineStart]);
  h.root.cards.push(h.card(180,5));h.layout.update();assert.deepEqual(nodes.map(node=>[node.style.top,node.style.insetInlineStart]),before);
  h.root.columns=1;h.root.width=292;h.events.get('resize')();h.flush();
- assert.ok(h.root.cards.every(node=>node.style.width==='292px'&&node.style.insetInlineStart==='0px'));
- h.root.cards.forEach((node,index)=>{if(index)assert.equal(Number.parseFloat(node.style.top),Number.parseFloat(h.root.cards[index-1].style.top)+h.root.cards[index-1].height+16);});
+ assert.equal(h.root.dataset.newsMasonry,undefined,'single-column reading uses the existing native grid');
+ assert.equal(h.root.style.height,undefined);
+ assert.ok(h.root.cards.every(node=>node.style.width===undefined&&node.style.insetInlineStart===undefined&&node.style.top===undefined));
  assert.deepEqual(h.root.cards.slice(0,4),nodes);
+ h.scrollTo(200);const beforeReflow=h.scroll();
+ h.root.cards[0].height=80;h.root.listeners.get('load')();h.flush();
+ assert.equal(h.scroll(),beforeReflow,'mobile resize cannot issue JavaScript scroll compensation');
+ for(let i=5;i<520;i++)h.root.cards.push(h.card(180,i));
+ h.layout.update();
+ assert.equal(h.root.cards.length,520);assert.deepEqual(h.root.cards.slice(0,4),nodes);
+ assert.ok(h.root.cards.every(node=>node.style.top===undefined&&node.style.width===undefined),'long native column does not acquire absolute placement');
+ h.root.columns=2;h.root.width=784;h.events.get('resize')();h.flush();
+ assert.equal(h.root.dataset.newsMasonry,'true');
+ assert.ok(h.root.cards.every(node=>node.style.width==='384px'&&Number.isFinite(Number.parseFloat(node.style.top))));
  h.layout.disconnect();
 });
 test('image/detail reflow retains the focused visible article and disconnect releases every observer and listener',t=>{
@@ -134,6 +145,9 @@ test('News has one compact accessible toolbar and separate continuation/supporti
  assert.doesNotMatch(module,/\.sort\(|appendChild|insertBefore|gridRow|gridColumn|innerHTML/u);
  assert.match(css,/\.photo-editorial \.card-photo-frame\{aspect-ratio:16\/9;min-width:0;min-height:0/u);
  assert.match(css,/@media\(max-width:700px\)\{[\s\S]*?#discovery-cards\{--news-columns:1\}/u);
+ const knowledgeCss=readFileSync('public/knowledge.css','utf8');
+ assert.match(knowledgeCss,/#discovery-cards:not\(\[data-news-masonry=true\]\)>\.knowledge-card\{position:relative;margin:0\}/u,'native editorial cards participate in the single-column flow');
+ assert.match(knowledgeCss,/#discovery-cards\[data-news-masonry=true\]>\.knowledge-card\{position:absolute;margin:0\}/u,'the approved desktop masonry keeps its placement');
  const compiled=readFileSync('.build/src/iceo/news-masonry.js','utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'');
  assert.equal(readFileSync('public/news-masonry.js','utf8'),compiled);
 });

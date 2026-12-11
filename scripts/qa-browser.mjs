@@ -2608,11 +2608,43 @@ async function verifyAllCategoryKnowledgeBoundary(call,format,fixture,origin,out
   const periods=await evaluate(call,"[...document.querySelectorAll('#home-news-period option')].map(option=>option.value)");
   assert.deepEqual(periods,['today','recent'],'the local calendar day is first and rolling 24-hour browse remains selectable');
   fixture.owned.setMode('all');
-  await call('Page.navigate',{url:origin+completeEditionPath});await loaded(call);await selectControlledEdition(call,fixture);
-  await evaluate(call,'(()=>{window.scrollTo({top:0,behavior:"instant"});return true;})()');
-  const initial=await read();assert.equal(initial.focused,true);assert.equal(initial.visibility,'visible');
+  const freshDocument=await call('Page.addScriptToEvaluateOnNewDocument',{source:'('+function resetControlledExposure(key){
+   if(window===window.top&&location.hostname==='127.0.0.1'&&location.pathname==='/')localStorage.removeItem(key);
+  }.toString()+')('+JSON.stringify(seenKey)+')'});
+  assert.ok(freshDocument.identifier);
+  try{
+   await call('Page.navigate',{url:origin+completeEditionPath});await loaded(call);
+  }finally{await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:freshDocument.identifier});}
+  // The full-catalogue case begins in the explicit rolling URL, without filter
+  // focus or a scroll command. The first and final cases still exercise Today.
+  let initial=null;
+  for(let attempt=0;attempt<80;attempt++){
+   const current=await read();
+   if(current.selection==='browse'&&current.filter==='complete'&&current.news.length===20&&current.ownedIds.length===2
+    &&await evaluate(call,"document.documentElement.lang==='ro'&&document.querySelector('#discovery-cards')?.getAttribute('aria-busy')==='false'")){initial=current;break;}
+   await pause(100);
+  }
+  assert.ok(initial,'the fresh full catalogue renders its complete rolling edition');
+  assert.equal(initial.focused,true);assert.equal(initial.visibility,'visible');
+  assert.ok(initial.ownedIds.every(id=>!initial.seen.includes(id)),'the independent full-catalogue journey starts with unseen cards');
+  assert.equal(await evaluate(call,'scrollY<=1'),true,'the fresh reading starts naturally at the top');
   const articles=assertAllCategoryNews(initial,fixture);
   assert.equal(initial.ownedIds.length,2,'twenty original stories yield two distinct editorial cards');
+  if(format.mobile){
+   const geometry=await evaluate(call,'('+function inspectNativeColumn(){
+    const root=document.querySelector('#discovery-cards'),nodes=[...root.querySelectorAll(':scope > [data-news-stream-key]')];
+    return {masonry:root.dataset.newsMasonry??null,cards:nodes.map(node=>{
+     const rect=node.getBoundingClientRect();
+     return {key:node.dataset.newsStreamKey,position:getComputedStyle(node).position,top:rect.top,bottom:rect.bottom,width:rect.width,height:rect.height};
+    })};
+   }.toString()+')()');
+   assert.equal(geometry.masonry,null,'mobile uses native document flow');
+   assert.equal(geometry.cards.length,22,'twenty news and two editorial nodes participate in layout');
+   for(const [index,card] of geometry.cards.entries()){
+    assert.ok(card.width>0&&card.height>0&&['static','relative'].includes(card.position),'each mobile article occupies its own natural flow box: '+JSON.stringify(card));
+    if(index)assert.ok(card.top>=geometry.cards[index-1].bottom-.75,'consecutive mobile cards cannot overlap: '+JSON.stringify([geometry.cards[index-1],card]));
+   }
+  }
   const originalNews=cards=>cards.map(({surface,background,...content})=>content);
   const before=initial.news;
   const assertPalette=current=>{
@@ -2626,10 +2658,28 @@ async function verifyAllCategoryKnowledgeBoundary(call,format,fixture,origin,out
   assertPalette(initial);
   const output=await call('Runtime.evaluate',{expression:'[...document.querySelectorAll("#discovery-cards article[data-news-stream-key]:not([data-knowledge-id])")]',objectGroup:group,returnByValue:false});
   assert.equal(output.exceptionDetails,undefined);assert.ok(output.result?.objectId);heldNews=output.result.objectId;
-  await pause(2300);
+  // Observe actual geometry throughout the entire dwell interval instead of
+  // assuming the first two editorial cards are offscreen after layout changes.
+  const exposure=await evaluate(call,'('+async function observeOffscreenDwell(ids){
+   const started=performance.now();let samples=0;const violations=[];
+   do{
+    samples++;
+    for(const id of ids){
+     const node=[...document.querySelectorAll('#discovery-cards article[data-knowledge-id]')].find(card=>card.dataset.knowledgeId===id);
+     const rect=node?.getBoundingClientRect();
+     if(!rect||rect.top<innerHeight&&rect.bottom>0&&rect.left<innerWidth&&rect.right>0){
+      if(violations.length<8)violations.push({id,top:rect?.top??null,bottom:rect?.bottom??null,scroll:scrollY,at:performance.now()-started});
+     }
+    }
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+   }while(performance.now()-started<2300);
+   return {samples,elapsed:performance.now()-started,violations};
+  }.toString()+')('+JSON.stringify(initial.ownedIds)+')');
+  assert.ok(exposure.samples>0&&exposure.elapsed>=2300);
+  assert.deepEqual(exposure.violations,[],'both editorial cards must actually stay offscreen during the whole measured dwell');
   const settled=await read();assertAllCategoryNews(settled,fixture);assert.deepEqual(settled.ownedIds,initial.ownedIds);
   assert.deepEqual(settled.news,before,'foreground settling preserves actual selected headlines, order, original dates, evidence and palette');
-  assert.ok(settled.ownedIds.every(id=>!settled.seen.includes(id)),'the two offscreen cards create no exposure history');
+  assert.ok(settled.ownedIds.every(id=>!settled.seen.includes(id)),'the two verified offscreen cards create no exposure history');
   const retained=await call('Runtime.callFunctionOn',{objectId:heldNews,
    functionDeclaration:'function(){const current=[...document.querySelectorAll("#discovery-cards article[data-news-stream-key]:not([data-knowledge-id])")];return current.length===this.length&&this.every((node,index)=>node.isConnected&&current[index]===node);}',
    returnByValue:true});
@@ -2912,16 +2962,16 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
      client:node.clientWidth,scroll:node.scrollWidth,button:node.tagName==='BUTTON'};
    })};
  })()`);
- async function wait(locale,phase,filter='complete'){
+ async function wait(locale,phase,filter='complete',independentCount=filter==='complete'?0:1){
   let state;
   for(let attempt=0;attempt<120;attempt++){
    state=await read();
-   if(state.locale===locale&&state.phase===phase&&state.selection==='browse'&&state.filter===filter&&state.independent.length===(filter==='complete'?0:1))return state;
+   if(state.locale===locale&&state.phase===phase&&state.selection==='browse'&&state.filter===filter&&state.independent.length===independentCount)return state;
    await pause(100);
   }
   throw Error('DLKT_LOADING_PHASE_TIMEOUT_'+JSON.stringify({locale,phase,state}));
  }
- function expectSelection(state,newsCount,filter='complete'){
+ function expectSelection(state,newsCount,filter='complete',independentCount=filter==='complete'?0:1){
   assert.equal(state.period,'recent','the active loading and discovery scenarios use the last24-hours period');
   assert.equal(state.selection,'browse');assert.equal(state.filter,filter);assert.equal(state.news,newsCount,'explicit discoveries preserve the actual selected news count');
   assert.equal(state.cards,newsCount+state.inlineOwned.length,'news and editorial facts are counted separately');
@@ -2934,8 +2984,8 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   assert.equal(new Set(state.reading.map(item=>item.key)).size,state.reading.length,'explicit browsing retains unique visible identities');
   assert.ok(state.reading.every(item=>item.category==='13000000'),'explicit Science browsing preserves the requested category');
   assert.ok(state.inlineOwned.every(id=>fixture.owned.excludedIds.includes(id)&&!state.independent.some(card=>card.id===id)),'inline facts are disjoint from the independent discovery');
-  assert.equal(state.independent.length,1,'an explicit Science browse has one eligible independent discovery');
-  assert.ok(fixture.owned.excludedIds.includes(state.independent[0].id),'the discovery uses the controlled prior-day or undated catalogue');
+  assert.equal(state.independent.length,independentCount,'an explicit Science browse displays exactly the remaining eligible independent format');
+  assert.ok(state.independent.every(card=>fixture.owned.excludedIds.includes(card.id)),'the discovery uses the controlled prior-day or undated catalogue');
   for(const card of state.independent){
    assert.equal(card.rendered,true);assert.ok(card.width>0&&card.height>0);
    assert.ok(card.left>=-1&&card.right<=391,'explicit discovery stays inside the mobile viewport');
@@ -3098,8 +3148,14 @@ async function verifyLocalizedDiscoveryLoading({openIsolated,origin,fixture,outp
   await emitVisualPreview(call,'independent-knowledge',390);
   await reloadDocument(call);
   await wait('ar','hidden');
+  const historyBeforeReturn=(await read()).seen;
+  const remaining=fixture.owned.excludedIds.filter(id=>!historyBeforeReturn.includes(id));
+  const expectedIndependentCount=Math.min(1,remaining.length);
   await fixture.owned.browse('13000000');await selectControlledEdition(call,fixture,'13000000','ar','recent');
-  const returned=await wait('ar','hidden','13000000');expectSelection(returned,fixture.storyCount,'13000000');
+  const returned=await wait('ar','hidden','13000000',expectedIndependentCount);
+  expectSelection(returned,fixture.storyCount,'13000000',expectedIndependentCount);
+  assert.ok(returned.independent.every(card=>remaining.includes(card.id)),'never recycle exposed discoveries on revisit');
+  if(expectedIndependentCount===0)assert.ok(fixture.owned.excludedIds.every(id=>historyBeforeReturn.includes(id)),'empty independent section requires actual exhaustion of eligible IDs');
   assert.ok(returned.seen.includes(independentId),'independent exposure survives the next visit');
   assert.ok(returned.independent.every(card=>card.id!==independentId),'the next visit suppresses the exposed independent ID');
     // Independent fresh contexts prove desktop/mobile parity; geometry scaling remains intentional.

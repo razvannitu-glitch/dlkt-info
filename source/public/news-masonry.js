@@ -80,11 +80,25 @@ export class NewsMasonry {
             this.root.style.removeProperty('height');
             return;
         }
+        const columns = Math.max(1, Math.min(4, Math.trunc(Number(this.win.getComputedStyle(this.root).getPropertyValue('--news-columns'))) || 1));
+        // The existing one-column grid supplies natural browser anchoring on touch devices.
+        // Avoid competing with native gesture scrolling when an image or detail changes height.
+        if (columns === 1) {
+            if (this.root.dataset.newsMasonry === 'true') {
+                for (const card of cards) {
+                    card.style.removeProperty('width');
+                    card.style.removeProperty('inset-inline-start');
+                    card.style.removeProperty('top');
+                }
+                delete this.root.dataset.newsMasonry;
+                this.root.style.removeProperty('height');
+            }
+            return;
+        }
         const focused = this.root.ownerDocument.activeElement?.closest('[data-news-stream-key]');
         const visible = (card) => { const rect = card.getBoundingClientRect(); return rect.top < this.win.innerHeight && rect.bottom > 0; };
         const anchor = preserveAnchor ? (focused && this.cards.has(focused) && visible(focused) ? focused : cards.find(visible)) : undefined;
         const before = anchor?.getBoundingClientRect().top;
-        const columns = Math.max(1, Math.min(4, Math.trunc(Number(this.win.getComputedStyle(this.root).getPropertyValue('--news-columns'))) || 1));
         const available = this.root.getBoundingClientRect().width;
         if (available <= 0)
             return;

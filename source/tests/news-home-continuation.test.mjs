@@ -276,3 +276,49 @@ test('a named category keeps national and international stories in geographic or
   assert.deepEqual(reordered.view().items,prefix);
  }
 });
+
+
+test('trusted scroll re-arms after bounded duplicate-only recovery and reaches 520 distinct real-service fixture events',async()=>{
+ const city=findCity('683506');assert.ok(city);
+ const cards=Array.from({length:520},(_,i)=>article(61000+i,{category:Object.keys(CATEGORIES)[i%17]}));
+ const initial=epoch(cards),store=new CorpusMemoryStore([initial]),requests=[];
+ let revision=1,expireNext=false,rollovers=0;
+ const service=new NewsPageService(store,KEY,()=>NOW+1000);
+ const model=new NewsContinuation(async(url,init)=>{
+  const query=parseNewsPageRequest(url);requests.push({query,cache:init.cache});
+  if(expireNext&&query.cursor!==null){
+   expireNext=false;rollovers++;revision++;
+   const renewed=epoch(cards,[],{id:String(revision),revision});store.epochs.set(renewed.epoch,renewed);store.latest=renewed.epoch;
+   return Response.json({error:'NEWS_EDITION_EXPIRED'},{status:410});
+  }
+  return Response.json(await service.read(query));
+ },()=>NOW+1000);
+ await homeStart(model,{complete:false,period:'recent',selectedCity:city});
+ const action=section('async function showNewsPage(',"required('#discovery').addEventListener('click'");
+ const wiring=section("const sentinel = controls.querySelector('#home-more-button');",'// Edition generation');
+ const env={document:{visibilityState:'visible',body:{dataset:{entryView:'start'}}},newsContinuation:model,
+  required:()=>({querySelectorAll:()=>[],dataset:{}}),getLocale:()=> 'ro',
+  newsSourceScope:'all',newsFilter:'all',newsPeriod:'recent',contextualCity:city,contextualCountry:'RO',
+  newsInteractionRevision:0,renderDiscovery(){},announcement:{set textContent(value){throw Error('automatic reading cannot focus');}},tr:key=>key};
+ runInNewContext(action+'\nthis.advance=showNewsPage;',env);
+ let actions=0,duplicateOnly=0,triggered=new Set();
+ while(model.view().items.length<520&&actions<80){
+  const before=model.view(),prior=before.items.map(item=>item.key),calls=requests.length;
+  for(const threshold of [100,260])if(before.items.length>=threshold&&!triggered.has(threshold)){expireNext=true;triggered.add(threshold);}
+  let callback=null,work=null;
+  runInNewContext(wiring,{controls:{querySelector:()=>({})},server:before,stopNewsObserver:null,
+    observeNewsStream(_sentinel,next){callback=next;return()=>{};},showNewsPage(focus){assert.equal(focus,false);work=env.advance(false);}});
+  assert.equal(typeof callback,'function','a live cursor must rearm automatic scroll even after duplicate-only scan');
+  callback();await work;actions++;
+  const after=model.view();assert.equal(after.error,null);
+  assert.ok(requests.length>calls&&requests.length-calls<=3,'each fresh reader gesture has the existing three-request budget');
+  assert.deepEqual(after.items.slice(0,prior.length).map(item=>item.key),prior);
+  if(after.items.length===prior.length){assert.equal(after.manualContinuation,true);duplicateOnly++;}
+ }
+ const final=model.view();
+ assert.equal(rollovers,2);assert.ok(duplicateOnly>0,'the regression must cross the former manual-only stop');
+ assert.equal(final.items.length,520);assert.equal(new Set(final.items.map(item=>item.key)).size,520);
+ assert.deepEqual(new Set(final.items.map(item=>item.card.sourceUrl)),new Set(cards.map(card=>card.sourceUrl)));
+ assert.equal(final.page.nextCursor,null);assert.equal(final.newsExhausted,true);
+ assert.ok(requests.every(({query})=>query.cityId===city.id&&query.countryCode==='RO'&&query.language==='ro'&&query.period==='recent'&&query.geographicHome===true));
+});

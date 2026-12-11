@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {checkDailyHome,defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
-import {defaultReaderVolume} from '../scripts/qa-live-reader.mjs';
+import {defaultReaderVolume,defaultDuplicateOnlyScan} from '../scripts/qa-live-reader.mjs';
 import {editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
 
 const ORIGIN='https://www.dlkt.info';
@@ -201,4 +201,21 @@ test('500-card acceptance distinguishes insufficient inventory from actual disti
  assert.deepEqual(defaultReaderVolume(520,500),{minimum:500,inventoryAtStart:520,distinctNewsObserved:500,status:'PASS'});
  assert.throws(()=>defaultReaderVolume(-1,500),/LIVE_DEFAULT_VOLUME_COUNT_INVALID/);
  assert.throws(()=>defaultReaderVolume(520,NaN),/LIVE_DEFAULT_VOLUME_COUNT_INVALID/);
+});
+
+test('bounded duplicate-only scans are transport progress, never visible volume acceptance',()=>{
+ const card={key:'article:a',id:'a',domStory:'article:a',category:'other',title:'Original',dates:['2026-12-11'],urls:['https://example.org/a']};
+ const prior={stream:[card]},current={stream:[{...card}],more:true,restart:false,busy:'false'};
+ const previous={nextCursor:'old'},next={nextCursor:'new'};
+ const entries=[{page:{items:[{key:card.key}]}}];
+ assert.equal(defaultDuplicateOnlyScan(prior,current,entries,true,previous,next),true);
+ assert.equal(defaultReaderVolume(1000,current.stream.length).status,'SCROLL_UNVERIFIED');
+ assert.equal(defaultDuplicateOnlyScan(prior,current,entries,false,previous,next),false);
+ assert.equal(defaultDuplicateOnlyScan(prior,current,entries,true,previous,previous),false);
+ assert.equal(defaultDuplicateOnlyScan(prior,current,entries,true,previous,{nextCursor:null}),false);
+ assert.equal(defaultDuplicateOnlyScan(prior,{...current,busy:'true'},entries,true,previous,next),false);
+ assert.equal(defaultDuplicateOnlyScan(prior,{...current,more:false},entries,true,previous,next),false);
+ assert.equal(defaultDuplicateOnlyScan(prior,{...current,stream:[{...card,title:'Changed'}]},entries,true,previous,next),false);
+ assert.equal(defaultDuplicateOnlyScan(prior,current,[{page:{items:[{key:'article:unseen'}]}}],true,previous,next),false);
+ assert.equal(defaultDuplicateOnlyScan(prior,current,[],true,previous,next),false);
 });

@@ -375,7 +375,7 @@ export class NewsContinuation {
    error:this.error??(expired?'expired':null),
    initialized:this.context!==null,activeReceivedCount:this.activeItems.length,retainedCount:this.retainedCount,queuedCount:this.unseen.length,readingId:this.readingId,rounds:this.rounds,
    newsExhausted:!expired&&this.error===null&&this.activePage!==null&&this.activePage.nextCursor===null&&this.unseen.length===0,
-   manualContinuation:this.manualContinuation,limitReached:this.limitReached,
+   manualContinuation:this.manualContinuation&&(!expired||this.error!==null),limitReached:this.limitReached,
    canContinue:this.context!==null&&!this.limitReached&&(expired||this.unseen.length>0||this.activePage?.nextCursor!==null)});
  }
  /** The browser reports the actual mixed-feed frontier, including knowledge cards. */
@@ -502,14 +502,18 @@ export class NewsContinuation {
      if(generation!==this.generation)return;
      // An expired response is never accepted. At most one fresh cursor can be
      // attempted within this same generation, timeout and three-request budget.
-     if(typeof value==='object'&&value!==null&&'expiresAt' in value&&typeof value.expiresAt==='string'&&Date.parse(value.expiresAt)<=this.clock()){
+     const validationNow=this.clock();
+     if(typeof value==='object'&&value!==null&&'expiresAt' in value&&typeof value.expiresAt==='string'&&Date.parse(value.expiresAt)<=validationNow){
       if(recover())continue;
       this.error='expired';this.manualContinuation=true;return;
      }
-     if(!validNewsPage(value,this.clock(),context.city)||value.language!==context.language||value.cityId!==context.cityId||value.neighborhood!==context.neighborhood||(value.cityConfirmed===true)!==(context.cityConfirmed===true)||value.countryCode!==(context.city?.countryCode??context.countryCode??null)||value.filter!==context.filter||value.period!==(context.period??'recent')||(value.sourceScope??'edition')!==(context.sourceScope??'edition')||(value.selection??'browse')!==(context.selection??'browse'))throw Error('NEWS_PAGE_INVALID');
+     if(!validNewsPage(value,validationNow,context.city)||value.language!==context.language||value.cityId!==context.cityId||value.neighborhood!==context.neighborhood||(value.cityConfirmed===true)!==(context.cityConfirmed===true)||value.countryCode!==(context.city?.countryCode??context.countryCode??null)||value.filter!==context.filter||value.period!==(context.period??'recent')||(value.sourceScope??'edition')!==(context.sourceScope??'edition')||(value.selection??'browse')!==(context.selection??'browse'))throw Error('NEWS_PAGE_INVALID');
      if(controller.signal.aborted)throw Error('NEWS_PAGE_UNAVAILABLE');
      if(this.dayWindow!==null&&(value.day?.date!==this.dayWindow.date||value.day.timeZone!==this.dayWindow.timeZone||this.dayChanged(this.clock())))throw Error('NEWS_PAGE_INVALID');
-     if(Date.parse(value.expiresAt)<=this.clock()){this.error='expired';this.manualContinuation=true;return;}
+     if(Date.parse(value.expiresAt)<=this.clock()){
+      if(recover())continue;
+      this.error='expired';this.manualContinuation=true;return;
+     }
      const geographicHome=context.geographicHome===true;
      const boundaries=new Map<string,GeographicRoundBoundary>();
      if(geographicHome){
