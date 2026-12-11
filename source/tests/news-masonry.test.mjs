@@ -145,6 +145,9 @@ test('News has one compact accessible toolbar and separate continuation/supporti
  assert.doesNotMatch(module,/\.sort\(|appendChild|insertBefore|gridRow|gridColumn|innerHTML/u);
  assert.match(css,/\.photo-editorial \.card-photo-frame\{aspect-ratio:16\/9;min-width:0;min-height:0/u);
  assert.match(css,/@media\(max-width:700px\)\{[\s\S]*?#discovery-cards\{--news-columns:1\}/u);
+ const knowledgeCss=readFileSync('public/knowledge.css','utf8');
+ assert.match(knowledgeCss,/#discovery-cards:not\(\[data-news-masonry=true\]\)>\.knowledge-card\{position:relative;margin:0\}/u,'native editorial cards participate in the single-column flow');
+ assert.match(knowledgeCss,/#discovery-cards\[data-news-masonry=true\]>\.knowledge-card\{position:absolute;margin:0\}/u,'the approved desktop masonry keeps its placement');
  const compiled=readFileSync('.build/src/iceo/news-masonry.js','utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'');
  assert.equal(readFileSync('public/news-masonry.js','utf8'),compiled);
 });

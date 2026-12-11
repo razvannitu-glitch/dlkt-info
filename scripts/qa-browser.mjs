@@ -2630,6 +2630,21 @@ async function verifyAllCategoryKnowledgeBoundary(call,format,fixture,origin,out
   assert.equal(await evaluate(call,'scrollY<=1'),true,'the fresh reading starts naturally at the top');
   const articles=assertAllCategoryNews(initial,fixture);
   assert.equal(initial.ownedIds.length,2,'twenty original stories yield two distinct editorial cards');
+  if(format.mobile){
+   const geometry=await evaluate(call,'('+function inspectNativeColumn(){
+    const root=document.querySelector('#discovery-cards'),nodes=[...root.querySelectorAll(':scope > [data-news-stream-key]')];
+    return {masonry:root.dataset.newsMasonry??null,cards:nodes.map(node=>{
+     const rect=node.getBoundingClientRect();
+     return {key:node.dataset.newsStreamKey,position:getComputedStyle(node).position,top:rect.top,bottom:rect.bottom,width:rect.width,height:rect.height};
+    })};
+   }.toString()+')()');
+   assert.equal(geometry.masonry,null,'mobile uses native document flow');
+   assert.equal(geometry.cards.length,22,'twenty news and two editorial nodes participate in layout');
+   for(const [index,card] of geometry.cards.entries()){
+    assert.ok(card.width>0&&card.height>0&&['static','relative'].includes(card.position),'each mobile article occupies its own natural flow box: '+JSON.stringify(card));
+    if(index)assert.ok(card.top>=geometry.cards[index-1].bottom-.75,'consecutive mobile cards cannot overlap: '+JSON.stringify([geometry.cards[index-1],card]));
+   }
+  }
   const originalNews=cards=>cards.map(({surface,background,...content})=>content);
   const before=initial.news;
   const assertPalette=current=>{
