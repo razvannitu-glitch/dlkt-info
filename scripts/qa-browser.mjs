@@ -1390,7 +1390,7 @@ async function verifyVisibleSourceLanguage(call,format){
  await toggleDetails(call,'#home-news-options',true);
  assert.equal((await read()).advanced,false,'each opening starts with the concise controls');
  await focusSelector(call,'#home-news-reset');await keyboard(call,'Enter');
- const reset=await read();assert.equal(reset.category,'all');assert.equal(reset.period,'today');assert.equal(reset.source,'all');assert.equal(reset.scope,nextScope,'Reset edits only the draft');
+ const reset=await read();assert.equal(reset.category,'all');assert.equal(reset.period,'recent');assert.equal(reset.source,'all');assert.equal(reset.scope,nextScope,'Reset edits only the draft');
  await focusSelector(call,'#home-news-apply');await keyboard(call,'Enter');await waitForScope('all');
  await toggleDetails(call,'#home-news-options',true);
  await evaluate(call,'(()=>{document.getElementById("home-news-period").value='+JSON.stringify(opened.period)+';document.getElementById("home-news-category").value='+JSON.stringify(opened.category)+';document.getElementById("home-news-source-scope").value='+JSON.stringify(opened.scope)+';return true;})()');
@@ -2408,7 +2408,7 @@ function continuationProbe(anchorKey=null){
     .filter(link=>!link.closest('[data-news-updates]')).map(link=>link.href))]}))};
 }
 
-/** Uses the explicit complete edition URL, intersection observer, signed cursors and rendered original nodes. */
+/** Uses the bare rolling homepage, intersection observer, signed cursors and rendered original nodes. */
 async function verifyDefaultContinuation({openIsolated,origin,fixture,format,outputDir}){
  const transport=fixture.continuation,results=[];
  const read=(call,key=null)=>evaluate(call,'('+continuationProbe.toString()+')('+JSON.stringify(key)+')');
@@ -2420,7 +2420,7 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
   throw Error('DLKT_DEFAULT_CONTINUATION_TIMEOUT_'+label+'_'+JSON.stringify(state));
  };
  const assertArticles=(state,expected=transport.expected)=>{
-  assert.equal(state.selection,'browse');assert.equal(state.filter,'complete');assert.equal(state.scope,'all');
+  assert.equal(state.selection,'browse');assert.equal(state.filter,'all');assert.equal(state.scope,'all');
   assert.equal(state.language,'ro');assert.equal(state.period,'recent');assert.equal(state.city,'Bucuresti');
   assertEditorialPositions(state.reading);
   assert.ok(state.documentWidth<=format.width+2,'continued reading fits the actual viewport');
@@ -2458,7 +2458,7 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
    await call('Page.bringToFront');await call('Emulation.setFocusEmulationEnabled',{enabled:true});
    await call('Emulation.setDeviceMetricsOverride',{width:format.width,height:format.height,deviceScaleFactor:1,mobile:format.mobile,scale:1});
    await call('Emulation.setTouchEmulationEnabled',{enabled:format.mobile,maxTouchPoints:1});
-   await call('Page.navigate',{url:origin+completeEditionPath+'&lang=ro'});await loaded(call);
+   await call('Page.navigate',{url:origin+'/?lang=ro'});await loaded(call);
    const first=await wait(call,state=>state.busy==='false'&&state.cards.length===initial.pageSize&&state.city==='Bucuresti'&&transport.receipts.at(-1)?.cityId===fixture.city.id,'first');
    assertArticles(first);assert.equal(first.more,true);assert.equal(first.publicMore,true);assert.equal(first.restart,false);
    assert.deepEqual(first.cards.map(card=>card.key),transport.expected.slice(0,initial.pageSize).map(item=>item.key));
@@ -3471,14 +3471,14 @@ async function run(){
   const result={version:'dlkt-info-offline-browser-smoke-3',status:'OFFLINE_BROWSER_PASS',
    scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',articleLayout:{selectedStories:7,selectedOriginals:9},legacyFiniteNf:{layoutStories:7,layoutOriginals:9,observedCorpusStories:fixture.observedNfStoryCount},viewports:observations,knowledgeDistribution,audienceChoice,editorialTranslation,localNewsHeadline,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,countryContext,localRequestCancellation,locationBoundary:locationBoundaryResult,localizedLoading,defaultContinuation,cardMotion,reviewedEventBrief,newsroomEdition,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
    limitations:['News pages use the actual service over controlled corpus fixtures. The additional private phase uses synthetic account identities; no external publisher request, hosted authentication, payment or production runtime availability is tested.',
-    'The three grouped publisher headlines and four reviewed-source originals reproduce observed metadata and remain unchanged in an explicit browse scenario. Main article layout adds six explicitly synthetic stories with valid source/topic bindings; the finite default and its geographic priority are exercised in the plain homepage; source-check and publication dates are controlled fixtures.',
+    'The three grouped publisher headlines and four reviewed-source originals reproduce observed metadata and remain unchanged in an explicit browse scenario. Main article layout adds six explicitly synthetic stories with valid source/topic bindings; the explicit Today finite selection and its geographic priority are exercised separately from the bare rolling homepage; source-check and publication dates are controlled fixtures.',
     'Local weather and CMTEB records are synthetic controlled fixtures validated by the actual city/source contracts, not live operator or forecast checks.',
     'The 440px DPR 3 scenario is Chrome at visual scale 1. Font-size doubling is a test-only typography stress, not physical Safari zoom or Safari text autosizing.',
     'The original anonymous account-layout checks remain unchanged. The private Wallet and account-preference phases use synthetic loopback profiles; login, OTP delivery and hosted account isolation are not claimed as verified.',
     'Palette checks use actual computed card paints and visible text at 390 and 1440px. Existing body copy is measured where rendered; source-only articles are not given fabricated excerpts.',
     'One exact local-event reference serves a real synthetic PNG in the loopback fixture; other photo requests fail. Loaded and failed local-photo layouts are measured separately from live publisher image verification.',
     'Same-card update scenarios use controlled edition publication through the real page service and real refresh handler; no external publisher change is attested.',
-    'All-category browsing runs at390 and1440px over20 controlled originals sharing a raw topic and publisher; it retains all20 stories with reviewed editorial cards after news seven and sixteen. The default finite edition selects one eligible story from the same-source scenario. Independent knowledge tests retain real foreground dwell and local history, without claiming actual reading.',
+    'All-category browsing runs at390 and1440px over20 controlled originals sharing a raw topic and publisher; it retains all20 stories with reviewed editorial cards after news seven and sixteen. The explicit finite Today selection selects one eligible story from the same-source scenario. Independent knowledge tests retain real foreground dwell and local history, without claiming actual reading.',
     'The translation phase is an isolated page importing unchanged compiled public modules with enabled:true only in its test constructor and synthetic responses. Public activation, provider access, linguistic accuracy, private storage and hosted translation availability are not claimed.',
     'Programmatic layout metrics and screenshots do not replace manual visual review.']};
   writeFileSync(join(outputDir,'report.json'),JSON.stringify(result,null,2)+'\n',{mode:0o600});
