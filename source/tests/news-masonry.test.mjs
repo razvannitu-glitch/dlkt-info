@@ -9,7 +9,7 @@ import {KNOWLEDGE_CARDS} from '../.build/src/iceo/knowledge-catalog.js';
 import {newsReadingUpdatesNode,reviewedBriefForCurrentSources} from '../.build/src/iceo/news-story-browser.js';
 import {selectInlineKnowledge,orderGeneralKnowledge,GeneralKnowledgeReadingOrder,KnowledgeReadingOrder,appendEligibleKnowledge,isInlineKnowledgeCurrent} from '../.build/src/iceo/knowledge-stream.js';
 import {newsPublishedInDay} from '../.build/src/iceo/news-day.js';
-import {newsOriginalLanguage} from '../.build/src/iceo/news-page-contracts.js';
+import {newsOriginalLanguage,newsSourceEvidenceEpoch} from '../.build/src/iceo/news-page-contracts.js';
 import {t as translateMessage} from '../.build/src/i18n/locale.js';
 import {newsFilterControls} from './news-filter-controls-fixture.mjs';
 
@@ -247,7 +247,7 @@ test('the mixed reader keeps category rounds and inserts separate general-intere
    writeKnowledgeSeen:seen=>{assert.ok(seen instanceof Set);context.historyWrites++;return true;},
    knowledgeCardNode:(card,scope)=>({fixtureKind:'knowledge',card,scope,dataset:{newsCategory:card.category}}),
    cardNode:view=>newsNode(view.card),localCardNode:card=>newsNode(card),
-   newsOriginalLanguage,languageLabel:language=>language,make:(_tag,className,textContent)=>({className,textContent,dataset:{}}),
+   newsOriginalLanguage,newsSourceEvidenceEpoch,languageLabel:language=>language,make:(_tag,className,textContent)=>({className,textContent,dataset:{}}),
    editionCardSignature:card=>card.id,editionStorySignature:view=>view.card.id,newsCategoryLabel:category=>category,tr:key=>key,
   };
   runInNewContext('function renderInline(){\n'+body+'\n}',context);

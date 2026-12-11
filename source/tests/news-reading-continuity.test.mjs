@@ -448,3 +448,30 @@ test('page-scoped order lease preserves visible reading across unrelated origina
   assert.equal(requests.filter(q=>q.cursor===null).length,2);
  }
 });
+
+test('P0 a 520-story geographic reading crosses real evidence deadlines without restarting an unchanged order',async()=>{
+ const cards=Array.from({length:520},(_,i)=>article(i+1,{now:NOW,published:NOW-(i+1)*1000,observed:NOW-(i>=460?3597000:0)}));
+ for(const Controller of [NewsContinuation,BrowserContinuation]){
+  let now=NOW;const old=epoch(cards,[],{now}),store=new CorpusMemoryStore([old]),service=new NewsPageService(store,KEY,()=>now),requests=[];
+  const model=new Controller(async url=>{
+   const query=parseNewsPageRequest(url);requests.push(query);
+   try{return reply(await service.read(query));}
+   catch(error){assert.equal(error.code,'NEWS_EDITION_EXPIRED');return new Response('',{status:410});}
+  },()=>now);
+  await model.start({...context,countryCode:'RO',geographicHome:true,pageLease:true});
+  for(let i=1;i<23;i++)await model.next(true);
+  assert.equal(model.view().error,null);assert.equal(model.view().items.length,460);
+  const first=model.view().page,prefix=[...model.view().items];
+  now+=4000;
+  const newer=epoch(cards.map(card=>({...card,observedAt:iso(now)})),[],{now,id:'2',revision:2});
+  store.epochs.set('2',newer);store.latest='2';
+  for(let i=0;i<3;i++)await model.next(true);
+  const result=model.view();
+  assert.equal(result.error,null);assert.equal(result.items.length,520);assert.equal(result.newsExhausted,true);
+  assert.deepEqual(result.items.slice(0,460),prefix);
+  assert.equal(new Set(result.items.map(item=>item.key)).size,520);
+  assert.equal(result.page.epoch,first.epoch);assert.equal(result.page.startedAt,first.startedAt);
+  assert.equal(requests.filter(q=>q.cursor===null).length,1);assert.equal(requests.length,26);
+  assert.equal(result.items.slice(460).every(item=>item.card.observedAt===iso(now)),true);
+ }
+});

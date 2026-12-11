@@ -4,7 +4,7 @@ import {getLocale,hasReadingLanguageContext,translate as tr,translatedCategory,c
 import {sourceLanguage,selectNewsLanguage} from './news-sources.js';
 import {consistentCards} from './evidence-consistency.js';
 import {presentSourceReading,presentPublisherReading,type OriginalReadingFields} from './news-reading-fields.js';
-import {newsEditionExpiry,confirmedReadingFields,newsReadingRevision,newsOriginalLanguage,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySource} from './news-page-contracts.js';
+import {newsEditionExpiry,newsSourceEvidenceEpoch,confirmedReadingFields,newsReadingRevision,newsOriginalLanguage,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySource} from './news-page-contracts.js';
 import {photoNode,integratePhotoHeadline} from '../media/browser.js';
 import {setupExplore,type ExploreController} from '../explore/browser.js';
 import {contextForCard} from './context.js';
@@ -121,8 +121,8 @@ let lastLocalLanguageRefresh=0;
 const currentCardByNode=new WeakMap<HTMLElement,EvidenceCard>();
 const editorialTranslations=createEditorialTranslationReader({host:document.body,locale:getLocale(),enabled:EDITORIAL_TRANSLATION_READER_ENABLED,automatic:true,
  branding:{badgeUrl:'/google-translate-attribution.png',nightBadgeUrl:'/google-translate-attribution-night.png',noticeUrl:'/translation-notice.html'}});
-const presentEditorialSource:NewsStorySourcePresentation=(node,source,edition)=>editorialTranslations.register(node,source,edition.epoch);
-const presentEditorialSourceOnRequest:NewsStorySourcePresentation=(node,source,edition)=>editorialTranslations.register(node,source,edition.epoch,'on-request');
+const presentEditorialSource:NewsStorySourcePresentation=(node,source,edition)=>editorialTranslations.register(node,source,newsSourceEvidenceEpoch(source,edition));
+const presentEditorialSourceOnRequest:NewsStorySourcePresentation=(node,source,edition)=>editorialTranslations.register(node,source,newsSourceEvidenceEpoch(source,edition),'on-request');
 function schedulePublicRefresh():void {
   clearTimeout(publicRefreshTimer);
   if(document.visibilityState!=='visible')return;
@@ -873,12 +873,12 @@ function renderDiscovery():void {
     const publisherReading=!brief&&candidate?.locale===language&&candidate.originalId===source.card.id&&candidate.originalRevision===newsReadingRevision(source)?candidate:null;
     let node:HTMLElement;
     if(item.kind==='global'){
-      node=cardNode(item.view,index,readingTotal,undefined,false,'related',originalPage?.day?.timeZone??contextualCity?.timezone??'UTC',newsSourceScope==='all',originalPage?.epoch??null,brief===null&&!publisherReading,deferAutomatic,native);node.dataset.liveSignature=JSON.stringify([language,newsSourceScope,native,editionCardSignature(item.view.card),editionStorySignature(item.view)]);
+      node=cardNode(item.view,index,readingTotal,undefined,false,'related',originalPage?.day?.timeZone??contextualCity?.timezone??'UTC',newsSourceScope==='all',newsSourceEvidenceEpoch(source,originalPage),brief===null&&!publisherReading,deferAutomatic,native);node.dataset.liveSignature=JSON.stringify([language,newsSourceScope,native,editionCardSignature(item.view.card),editionStorySignature(item.view)]);
     }else{
       if(!contextualCity)continue;
       node=localCardNode(item.card,contextualCity,now,{sourceReadingPrepared:Boolean(brief),nativeReading:native});node.dataset.homeLocalId=item.card.id;node.dataset.cityId=contextualCity.id;
       node.dataset.liveSignature=JSON.stringify([language,newsSourceScope,native,item.card]);
-      if(!brief)editorialTranslations.register(node,{kind:'local',card:item.card},originalPage?.epoch??null,deferAutomatic?'on-request':'automatic');
+      if(!brief)editorialTranslations.register(node,{kind:'local',card:item.card},newsSourceEvidenceEpoch(source,originalPage),deferAutomatic?'on-request':'automatic');
       const originalLanguage=newsOriginalLanguage({kind:'local',card:item.card});
       const title=node.querySelector<HTMLElement>('h3');if(title&&!node.dataset.readingFields){title.lang=originalLanguage??'';title.dir='auto';title.setAttribute('translate','no');}
       if(newsSourceScope==='all'&&!brief){const sourceLanguageNote=make('p','card-date',originalLanguage?languageLabel(originalLanguage):tr('homeUnknownSourceLanguage'));sourceLanguageNote.dataset.originalLanguage=originalLanguage??'unknown';title?.after(sourceLanguageNote);}

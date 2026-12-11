@@ -155,6 +155,15 @@ export function newsBrowseProjection(page, items) {
 }
 /** A cursor's order lease is independent of the current page's evidence deadline. */
 export function newsEditionExpiry(page) { return page.editionExpiresAt ?? page.expiresAt; }
+/** The page epoch identifies its immutable order, not a later source check.
+ * A source actually reobserved after that epoch must resolve its exact
+ * ID/revision across committed corpora, never falsely claim the old receipt. */
+export function newsSourceEvidenceEpoch(source, page) {
+    if (!page)
+        return null;
+    const observed = Date.parse(source.kind === 'global' ? source.card.observedAt : source.card.checkedAt);
+    return page.editionExpiresAt !== undefined && observed > Date.parse(page.generatedAt) ? null : page.epoch ?? null;
+}
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const exact = (value, keys) => Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const fields = (value, required, optional = []) => required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));

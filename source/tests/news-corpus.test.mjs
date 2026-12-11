@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page.js';
-import {validNewsPage,validNewsPageItem} from '../.build/src/iceo/news-page-contracts.js';
+import {validNewsPage,validNewsPageItem,newsSourceEvidenceEpoch} from '../.build/src/iceo/news-page-contracts.js';
 import {buildNewsCorpus,validNewsCorpus,NEWS_CORPUS_MAX_BYTES} from '../.build/src/iceo/news-corpus.js';
 import {publicSnapshotDigest} from '../.build/src/iceo/refresh-ledger.js';
 import {newsCategory} from '../.build/src/iceo/news-taxonomy.js';
@@ -181,4 +181,70 @@ test('page lease opt-in cannot be applied to finite editions or forged query val
  for(const suffix of ['lease=long','lease=page&lease=page','lease=page&selection=nf','lease=page&geographicHome=1']){
   assert.throws(()=>parseNewsPageRequest('/api/news-page?lang=ro&'+suffix),/NEWS_PAGE_QUERY_INVALID/);
  }
+});
+
+test('P0 same-order page recovers independently reobserved exact originals without rescanning or inventing evidence',async()=>{
+ const cards=Array.from({length:65},(_,i)=>article(i+1,{published:NOW-(i+1)*1000,observed:NOW-(i===64?3597000:0)}));
+ let now=NOW;const old=epoch(cards),store=new CorpusMemoryStore([old]),service=new NewsPageService(store,KEY,()=>now);
+ const query={...request(),sourceScope:'all',pageLease:true};
+ const first=await service.read(query);assert.equal(first.total,65);assert.ok(first.nextCursor);
+ assert.equal(store.reads.length,1);
+ now+=4000;
+ const replacement={...cards[64],observedAt:iso(now)};
+ const newer=epoch([...cards.slice(0,64),replacement],[],{now,id:'2',revision:2});store.epochs.set('2',newer);store.latest='2';
+ const received=[...first.items];let cursor=first.nextCursor;
+ while(cursor){
+  const next=await service.read({...query,cursor});
+  assert.equal(next.epoch,first.epoch);assert.equal(next.revision,first.revision);assert.equal(next.startedAt,first.startedAt);
+  assert.equal(next.editionExpiresAt,first.editionExpiresAt);assert.equal(next.total,65);assert.equal(validNewsPage(next,now),true);
+  for(const item of next.items)assert.equal(newsSourceEvidenceEpoch(item,next),item.card.id===replacement.id?null:'1');
+  received.push(...next.items);cursor=next.nextCursor;
+ }
+ assert.equal(received.length,65);assert.equal(new Set(received.map(item=>item.key)).size,65);
+ assert.deepEqual(received.find(item=>item.card.id===replacement.id).card,replacement);
+ assert.equal(store.reads.filter(id=>id===null).length,2,'only initial inventory and the one expired delivery read latest');
+ assert.deepEqual(old.corpus.cards[64],cards[64]);assert.equal(old.corpus.cards[64].observedAt,iso(NOW-3597000));
+});
+
+test('a different original, absent source, or non-new observation cannot renew an expired signed order position',async()=>{
+ const cards=Array.from({length:45},(_,i)=>article(i+1,{published:NOW-(i+1)*1000,observed:NOW-(i===44?3597000:0)}));
+ for(const mode of ['changed','absent','not-reobserved']){
+  let now=NOW;const old=epoch(cards),store=new CorpusMemoryStore([old]),service=new NewsPageService(store,KEY,()=>now);
+  const query={...request(),sourceScope:'all',pageLease:true};
+  const first=await service.read(query),second=await service.read({...query,cursor:first.nextCursor});
+  now+=4000;
+  let next=cards.slice(0,44);
+  if(mode==='changed')next=[...next,article(45,{published:NOW-45000,observed:now,category:'15000000'})];
+  if(mode==='not-reobserved')next=[...next,{...cards[44],observedAt:iso(NOW-1000)}];
+  const newer=epoch(next,[],{now,id:'2',revision:2});store.epochs.set('2',newer);store.latest='2';
+  await assert.rejects(service.read({...query,cursor:second.nextCursor}),/NEWS_EDITION_EXPIRED/);
+ }
+});
+
+test('page reobservation does not extend an original publication window',async()=>{
+ let now=NOW;
+ const cards=[...Array.from({length:20},(_,i)=>article(i+1,{published:NOW-(i+1)*1000})),article(21,{published:NOW-86400000+3000})];
+ const old=epoch(cards),store=new CorpusMemoryStore([old]),service=new NewsPageService(store,KEY,()=>now);
+ const query={...request(),sourceScope:'all',pageLease:true},first=await service.read(query);assert.equal(first.items.length,20);
+ now+=4000;
+ const newer=epoch(cards.map(card=>({...card,observedAt:iso(now)})),[],{now,id:'2',revision:2});store.epochs.set('2',newer);store.latest='2';
+ await assert.rejects(service.read({...query,cursor:first.nextCursor}),/NEWS_EDITION_EXPIRED/);
+});
+
+test('a later committed check renews the identical local original without changing the city or event order',async()=>{
+ const published=NOW-310000,previous=local(25,{now:NOW-297000,published});
+ let now=NOW;const old=epoch([], [previous]),store=new CorpusMemoryStore([old]),service=new NewsPageService(store,KEY,()=>now);
+ const query={...request('ro','683506'),sourceScope:'all',pageLease:true};
+ const first=await service.read(query);assert.equal(first.total,25);assert.equal(first.expiresAt,iso(NOW+3000));
+ now+=4000;
+ const current=local(25,{now,published}),newer=epoch([], [current],{now,id:'2',revision:2});
+ store.epochs.set('2',newer);store.latest='2';
+ const second=await service.read({...query,cursor:first.nextCursor});
+ assert.equal(second.epoch,first.epoch);assert.equal(second.startedAt,first.startedAt);assert.equal(second.cityId,'683506');
+ assert.equal(second.items.length,5);assert.equal(second.nextCursor,null);assert.ok(validNewsPage(second,now,previous.city));
+ for(const item of second.items){
+  const fresh=current.snapshot.articles.find(article=>article.id===item.card.id);assert.ok(fresh);
+  assert.deepEqual(item.card.news,fresh);assert.equal(newsSourceEvidenceEpoch(item,second),null);
+ }
+ assert.equal(new Set([...first.items,...second.items].map(item=>item.key)).size,25);
 });

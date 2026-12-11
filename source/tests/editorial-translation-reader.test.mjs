@@ -210,13 +210,14 @@ test('the renderer threads exact epochs through global, local, related, retained
  assert.match(browser,/const sourcePresentation=deferAutomatic\?presentEditorialSourceOnRequest:presentEditorialSource/u);
  assert.match(browser,/if\(registerMainSource\)editorialTranslations\.register\(node,\{kind:'global',card\},editionEpoch,deferAutomatic\?'on-request':'automatic'\)/u);
  assert.match(browser,/editorialTranslations\.register\(row,\{kind:'global',card:item\},editionEpoch,registerMainSource&&!deferAutomatic\?'automatic':'on-request'\)/u);
- assert.match(browser,/editorialTranslations\.register\(node,\{kind:'local',card:item\.card\},originalPage\?\.epoch\?\?null,deferAutomatic\?'on-request':'automatic'\)/u);
- assert.match(browser,/newsSourceScope==='all',originalPage\?\.epoch\?\?null,brief===null&&!publisherReading,deferAutomatic,native\)/u);
+ assert.match(browser,/editorialTranslations\.register\(node,\{kind:'local',card:item\.card\},newsSourceEvidenceEpoch\(source,originalPage\),deferAutomatic\?'on-request':'automatic'\)/u);
+ assert.match(browser,/newsSourceScope==='all',newsSourceEvidenceEpoch\(source,originalPage\),brief===null&&!publisherReading,deferAutomatic,native\)/u);
+ assert.match(browser,/presentEditorialSource:NewsStorySourcePresentation=.*editorialTranslations\.register\(node,source,newsSourceEvidenceEpoch\(source,edition\)\)/u);
  assert.match(browser,/presentSource:NewsStorySourcePresentation=presentEditorialSource/u);
  assert.match(browser,/presentSource\(row,source,page\)/u);
  assert.match(browser,/retainedNewsSourcesNode\(currentSources\.item,currentSources\.edition,language,presentEditorialSourceOnRequest\)/u);
  assert.match(browser,/newsStorySourcesNode\(originalItem,originalPage,language,contextualCity\?\?undefined,sourcePresentation\)/u);
- assert.match(browser,/presentEditorialSourceOnRequest:NewsStorySourcePresentation=.*editorialTranslations\.register\(node,source,edition\.epoch,'on-request'\)/u);
+ assert.match(browser,/presentEditorialSourceOnRequest:NewsStorySourcePresentation=.*editorialTranslations\.register\(node,source,newsSourceEvidenceEpoch\(source,edition\),'on-request'\)/u);
  assert.match(browser,/reviewed&&originalItem\?\.story&&currentSources\s*\?newsStorySourcesNode\(currentSources\.item,currentSources\.edition,language,contextualCity\?\?undefined,presentEditorialSourceOnRequest\)/u);
  assert.match(browser,/newsReadingUpdatesNode\(newsContinuation\.updatesFor\(item\.key\),language,contextualCity\?\?undefined,currentSources,brief\?presentEditorialSourceOnRequest:sourcePresentation\)/u);
  assert.match(browser,/syncNewsReadingUpdates\(existing,node\);\s*editorialTranslations\.retain\(existing,node\)/u);
