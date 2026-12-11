@@ -559,6 +559,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
     responseBytes:served.reduce((sum,entry)=>sum+entry.page.responseBytes,0),hasNextCursor:page.nextCursor!==null,scroll:current.scroll,gesture,recovery:chain.recovery,
     chain:served.map(entry=>({hasCursor:Object.hasOwn(entry.query,'cursor'),dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,
      epoch:entry.page.epoch,revision:entry.page.revision,startedAt:entry.page.startedAt,expiresAt:entry.page.expiresAt,items:entry.page.items.length}))});
+   console.log('DLKT_LIVE_SCROLL_PROGRESS '+JSON.stringify({viewport:view.width,requiredDistinct:requireVolume?500:null,distinct:distinctObserved,action:follows,epoch:page.epoch,revision:page.revision,status:'OBSERVED_PREFIX_NOT_ACCEPTANCE'}));
    continuationAttempt=null;
   }
   await traffic.settle();

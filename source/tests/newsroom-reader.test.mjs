@@ -143,3 +143,52 @@ test('a successful French catalog retracts bundled copy, including after an outa
  await prepareReviewedEventBriefs(items,'fr',300,batch('fr',[mismatch]));assert.equal(reviewedEventBrief(item,'fr',now),null);
  reader.reset();
 });
+
+test('P0 page evidence deadlines do not reload the same immutable editorial edition',async t=>{
+ const items=structuredClone(fixture.items),rows=await Promise.all(items.map(item=>editorialRow(item,'ro')));
+ const {reader,requests,until}=stream(items);t.after(()=>reader.reset());
+ const first={...edition,editionExpiresAt:new Date(now+300000).toISOString()};
+ const next={...first,expiresAt:new Date(now+120000).toISOString(),nextCursor:'later'};
+ assert.equal(reader.sync(first,[items[0]]),'pending');
+ requests[0].resolve(batch('ro',rows));assert.equal(await until(first,[items[0]]),'ready');
+ const previous=reader.reading(items[0],'ro',now);assert.ok(previous);
+ assert.equal(reader.sync(next,[items[0]]),'ready','a page deadline is not a new editorial edition');
+ assert.equal(requests.length,1);assert.deepEqual(reader.reading(items[0],'ro',now),previous);
+ assert.equal(await until(next,items),'ready');
+ assert.equal(requests.length,1);assert.equal(reader.reading(items[1],'ro',now).title,rows[1].title);
+ const renewal={...next,startedAt:new Date(now+1000).toISOString()};
+ assert.equal(reader.sync(renewal,items),'pending');
+ assert.equal(requests.length,2,'a genuine order renewal still rechecks the catalog');
+ requests[1].resolve(batch('ro',[]));assert.equal(await until(renewal),'ready');
+ assert.equal(reader.reading(items[0],'ro',now),null,'withdrawn copy does not survive renewal');
+});
+
+test('P0 an uncooperative catalog loader cannot indefinitely suspend rendering',async t=>{
+ const [item]=structuredClone(fixture.items),row=await editorialRow(item,'ro');
+ let resolve,signal,changes=0;
+ const reader=new NewsroomEditionReadings((_locale,s)=>{signal=s;return new Promise(done=>{resolve=done;});},()=>{changes++;},10);
+ t.after(()=>reader.reset());
+ assert.equal(reader.sync(edition,[item]),'pending');
+ await delay(50);
+ assert.equal(reader.sync(edition,[item]),'unavailable');
+ assert.equal(signal.aborted,true);assert.equal(changes,1);
+ resolve(batch('ro',[row]));await delay(5);
+ assert.equal(reader.reading(item,'ro',now),null,'a late response cannot silently revive an expired load');
+ assert.equal(reader.sync(edition,[item]),'unavailable');assert.equal(changes,1);
+});
+
+test('P0 one hung digest cannot suspend the feed or publish a late verification',async t=>{
+ const [item]=structuredClone(fixture.items),row=await editorialRow(item,'ro');
+ let complete;
+ t.mock.method(globalThis.crypto.subtle,'digest',()=>new Promise(resolve=>{complete=resolve;}));
+ const reader=new NewsroomEditionReadings(async()=>batch('ro',[row]),()=>{},20);
+ t.after(()=>reader.reset());
+ assert.equal(reader.sync(edition,[item]),'pending');
+ await delay(60);
+ assert.equal(reader.sync(edition,[item]),'ready');
+ assert.equal(reader.reading(item,'ro',now),null);
+ assert.equal(typeof complete,'function');
+ complete(Uint8Array.from(Buffer.from(row.evidenceSha256,'hex')).buffer);
+ await delay(5);
+ assert.equal(reader.reading(item,'ro',now),null);
+});

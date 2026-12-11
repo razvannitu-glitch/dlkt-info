@@ -1,3 +1,4 @@
+import { newsEditionExpiry } from './news-page-contracts.js';
 // DLKT-authored copy. The digest covers the exact reviewed articles, independent
 // of their display order and of unrelated changes elsewhere in a publisher feed.
 // The source URLs and revisions are reproducible from worksite-fire-originals.json.
@@ -129,10 +130,14 @@ export function reviewedEventBrief(item, locale, asOf) {
 export class NewsroomEditionReadings {
     load;
     changed;
+    deadlineMs;
     edition = null;
-    constructor(load, changed) {
+    constructor(load, changed, deadlineMs = 5000) {
         this.load = load;
         this.changed = changed;
+        this.deadlineMs = deadlineMs;
+        if (!Number.isSafeInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > 5000)
+            throw Error('NEWSROOM_DEADLINE_INVALID');
     }
     reset() {
         this.edition?.controller.abort();
@@ -143,7 +148,7 @@ export class NewsroomEditionReadings {
             this.reset();
             return 'unavailable';
         }
-        const key = JSON.stringify([page.language, page.epoch, page.revision, page.generatedAt, page.startedAt, page.expiresAt,
+        const key = JSON.stringify([page.language, page.epoch, page.revision, page.generatedAt, page.startedAt, newsEditionExpiry(page),
             page.cityId, page.cityConfirmed, page.neighborhood, page.countryCode, page.period, page.filter, page.selection, page.sourceScope, page.day]);
         if (this.edition?.key !== key) {
             this.reset();
@@ -161,9 +166,15 @@ export class NewsroomEditionReadings {
     }
     reading = (item, locale, asOf) => currentBrief(this.edition?.verified.get(item), locale, asOf);
     async loadEdition(edition) {
-        const timeout = setTimeout(() => edition.controller.abort(), 5000);
+        // Cancellation must settle the view even if a transport ignores its AbortSignal.
+        let cancelLoad = () => undefined;
+        const cancelled = new Promise((_resolve, reject) => {
+            cancelLoad = () => reject(Error('NEWSROOM_LOAD_CANCELLED'));
+            edition.controller.signal.addEventListener('abort', cancelLoad, { once: true });
+        });
+        const timeout = setTimeout(() => edition.controller.abort(), this.deadlineMs);
         try {
-            const catalog = await this.load(edition.locale, edition.controller.signal);
+            const catalog = await Promise.race([cancelled, this.load(edition.locale, edition.controller.signal)]);
             if (this.edition !== edition)
                 return;
             edition.controller.signal.throwIfAborted();
@@ -179,6 +190,7 @@ export class NewsroomEditionReadings {
         }
         finally {
             clearTimeout(timeout);
+            edition.controller.signal.removeEventListener('abort', cancelLoad);
         }
         if (edition.status === 'ready')
             this.verify(edition);
@@ -197,11 +209,18 @@ export class NewsroomEditionReadings {
         if (!candidates.length)
             return;
         edition.pendingBatches++;
-        void Promise.all(candidates.map(async (item) => {
+        // A failed or hung verification is a missing reading, not a blocked feed.
+        let accepting = true;
+        let timeout;
+        const deadline = new Promise(resolve => { timeout = setTimeout(resolve, this.deadlineMs); });
+        const checked = Promise.allSettled(candidates.map(async (item) => {
             const value = await checkedBrief(item, edition.locale, edition.rows);
-            if (value)
+            if (value && accepting && this.edition === edition && !edition.controller.signal.aborted)
                 edition.verified.set(item, value);
-        })).finally(() => {
+        }));
+        void Promise.race([checked, deadline]).finally(() => {
+            accepting = false;
+            clearTimeout(timeout);
             edition.pendingBatches--;
             if (this.edition === edition)
                 this.changed();
