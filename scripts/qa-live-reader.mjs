@@ -141,6 +141,29 @@ async function waitForEdition(call){
   return last;
 }
 
+/** Scroll offsets are document coordinates, not reading coordinates. A native
+ * continuation can shrink content above the retained anchor during a gesture.
+ * Accept that compensation only with actual positive scroll events, a fresh
+ * trusted gesture, and the expected automatic continuation already observed. */
+export function nativeGestureProgress(start,end,continuationObserved=false){
+ if(!start||!end||start.reset!==false||end.reset!==false||!Number.isFinite(start.scroll)||!Number.isFinite(end.scroll))return null;
+ if(end.scroll>start.scroll+1)return 'document';
+ if(continuationObserved!==true||end.near!==true||!Number.isSafeInteger(start.trusted)||!Number.isSafeInteger(end.trusted)
+  ||end.trusted<=start.trusted||!Number.isSafeInteger(start.positiveScrolls)||!Number.isSafeInteger(end.positiveScrolls)
+  ||end.positiveScrolls<=start.positiveScrolls)return null;
+ const a=start.anchor,b=end.anchor;
+ if(a?.sameNode!==true||b?.sameNode!==true||typeof a.key!=='string'||!a.key||a.key!==b.key)return null;
+ const origin=a.before,prior=b.before,after=b.after;
+ if(!origin||!prior||!after)return null;
+ if(![origin.top,origin.scroll,origin.documentY,prior.top,prior.scroll,prior.documentY,after.top,after.scroll,after.documentY].every(Number.isFinite))return null;
+ // A mark from a previous gesture or a replaced anchor cannot attest movement.
+ if(origin.top!==prior.top||origin.scroll!==prior.scroll||origin.documentY!==prior.documentY||Math.abs(origin.scroll-start.scroll)>1
+  ||Math.abs(after.scroll-end.scroll)>1||Math.abs(origin.documentY-origin.top-origin.scroll)>1
+  ||Math.abs(after.documentY-after.top-after.scroll)>1)return null;
+ if(origin.top-after.top<=1||after.documentY>=origin.documentY-1)return null;
+ return 'anchor-compensated';
+}
+
 /** Real CDP reader input; observes intent and proximity without calling application pagination. */
 async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
  const read=()=>evaluate(call,'window.__dlktDefaultScrollTrace.read()');
@@ -220,12 +243,16 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
    }else{
     await call('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:stride});
    }
-   let end=null;
+   let end=null,progress=null;
    for(let attempt=0;attempt<20;attempt++){
-    end=await read();if(end.scroll>start.scroll+1)break;await pause(50);
+    end=await read();
+    assert.equal(end.reset,false,'a page-top reset cannot be compensated by more scrolling');
+    progress=nativeGestureProgress(start,end,end.scroll<=start.scroll+1&&await hasRequest());
+    if(progress)break;
+    await pause(50);
    }
-   strokes.push({requested:stride,before:start.scroll,after:end?.scroll});
-   assert.ok(end&&end.scroll>start.scroll+1,'every trusted gesture must advance the document: '+JSON.stringify(strokes.slice(-6)));
+   strokes.push({requested:stride,before:start.scroll,after:end?.scroll,progress});
+   assert.ok(end&&progress,'every trusted gesture must advance the reading: '+JSON.stringify(strokes.slice(-6)));
    assert.equal(end.reset,false,'trusted reading must not be reset to the page top');
    await pause(50);
   }
@@ -242,7 +269,8 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
   try{trace=await evaluate(call,'window.__dlktDefaultScrollTrace?.finish()??null');}
   finally{Object.assign(diagnostics,{gestures:strokes.length,first:strokes[0]??null,last:strokes.at(-1)??null,lastStrokes:strokes.slice(-6),final:trace});}
  }
- assert.ok(trace&&trace.trusted>0&&trace.positiveScrolls>0&&trace.scroll>before.scroll+1,'actual trusted input produced positive reader scrolling');
+ assert.ok(trace&&trace.trusted>0&&trace.positiveScrolls>0
+  &&(trace.scroll>before.scroll+1||strokes.some(stroke=>stroke.progress==='anchor-compensated')),'actual trusted input produced positive reader scrolling');
  assert.equal(trace.near,true,'the actual continuation sentinel entered the observer margin');
  assert.equal(trace.reset,false);
  assert.equal(trace.manualRefreshes,0,'scroll continuation must not be initiated by refresh or reset clicks');
@@ -250,7 +278,7 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
  if(view.mobile)assert.ok(trace.touch>0);else assert.ok(trace.wheel>0);
  return {input:view.mobile?'touch':'wheel',gestures:strokes.length,first:strokes[0],last:strokes.at(-1),
   before:before.scroll,after:trace.scroll,trustedInputs:trace.trusted,positiveScrollEvents:trace.positiveScrolls,sentinelNear:true,reset:false,
-  sentinelReplacements:trace.replacements,anchor:trace.anchor,anchorGeometry:'DIAGNOSTIC_ONLY_DURING_NATIVE_SCROLL'};
+  sentinelReplacements:trace.replacements,anchor:trace.anchor,anchorGeometry:'NATIVE_SCROLL_AND_PROVED_ANCHOR_COMPENSATION'};
 }
 
 /** Observe only requests the normal homepage makes; never request a publisher or add a browse API fetch. */
