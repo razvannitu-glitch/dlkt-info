@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
+import {existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -139,6 +139,11 @@ async function waitForEdition(call){
   return last;
 }
 
+// A longer, still overlapping native touch stroke reduces observer overhead within the existing job budget.
+export function defaultScrollStride(height,mobile){
+ assert.ok(Number.isFinite(height)&&height>0,'LIVE_DEFAULT_VIEWPORT_HEIGHT');
+ return Math.floor(height*(mobile?.60:.45));
+}
 /** Real CDP reader input; observes intent and proximity without calling application pagination. */
 async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
  const read=()=>evaluate(call,'window.__dlktDefaultScrollTrace.read()');
@@ -195,7 +200,7 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
   assert.equal(before.visible,true,'the scrolling reader is actually visible');
   assert.equal(await hasRequest(),false,'the expected continuation starts only after the observed reader input');
   assert.ok(before.sentinelTop!==null);
-  const stride=Math.floor(before.height*.45),distance=Math.max(0,before.sentinelTop-before.height-500);
+  const stride=defaultScrollStride(before.height,view.mobile),distance=Math.max(0,before.sentinelTop-before.height-500);
   const limit=Math.ceil((distance+before.height)/stride)+3,deadline=Date.now()+60_000;
   diagnostics.stride=stride;diagnostics.gestureLimit=limit;
   assert.ok(stride>32&&limit<=128,'the physical reading journey has a finite gesture budget');
@@ -464,11 +469,29 @@ export function defaultDuplicateOnlyScan(prior,current,entries,renewing,previous
  const seen=new Set(prior.stream.map(card=>card.key)),served=entries.flatMap(entry=>entry.page?.items??[]);
  return served.length>0&&served.every(item=>seen.has(item.key));
 }
-async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destination,seenIds,legacy,requireVolume=false){
+// A canceled job must preserve its last fully validated action, never a successful release receipt.
+export function defaultVolumeCheckpoint(receipt,view,context,available,observed,observations){
+ const volume=defaultReaderVolume(available,observed);
+ return {version:'dlkt-info-live-browser-volume-checkpoint-1',status:'NEVERIFICAT',origin:ORIGIN,
+  observedAt:new Date().toISOString(),gitCommitSha:receipt.gitCommitSha,manifestSha256:receipt.manifestSha256,
+  viewport:{width:view.width,height:view.height,mobile:view.mobile},context,
+  volume:{minimum:volume.minimum,inventoryAtStart:available,distinctNewsObserved:observed,
+   thresholdObserved:volume.status==='PASS'},
+  actionsObserved:Math.max(0,observations.length-1),observations,
+  limitation:'Partial evidence only; final release identity, full browser checks, language and geography acceptance are not established by this checkpoint.'};
+}
+async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destination,seenIds,legacy,requireVolume=false,receipt=null){
  const observations=[],provedExpired=new Set(),doScroll=[390,1440].includes(view.width);
  const maxActions=requireVolume?40:doScroll?2:0;
  let inventoryAtStart=null,distinctObserved=0;
  let continuationAttempt=null,eligible=[];
+ const checkpoint=context=>{
+  if(!requireVolume)return;
+  assert.ok(receipt?.gitCommitSha&&receipt?.manifestSha256,'LIVE_DEFAULT_CHECKPOINT_RELEASE_REQUIRED');
+  const filename=join(destination,'mobile-volume-checkpoint.json'),temporary=filename+'.tmp';
+  writeFileSync(temporary,JSON.stringify(defaultVolumeCheckpoint(receipt,view,context,inventoryAtStart,distinctObserved,observations),null,2)+'\n',{mode:0o600});
+  renameSync(temporary,filename);
+ };
  const check=(condition,code)=>{if(!condition)throw Error(code);};
  const assertState=(state,known,retained=false)=>{
   check(state.selection==='browse'&&state.filter==='all'&&state.sourceScope==='all'&&state.period==='recent','LIVE_DEFAULT_CONTEXT');
@@ -510,6 +533,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   }
   assertState(initial,known);
   observations.push({stories:initial.stream.length,items:page.items.length,responseBytes:page.responseBytes,hasNextCursor:page.nextCursor!==null,scroll:initial.scroll});
+  checkpoint(initialContext);
   let follows=0,recoveries=0;
   while(doScroll&&page.nextCursor!==null&&follows<maxActions&&(!requireVolume||prior.stream.length<500)){
    const cursor=page.nextCursor,requestStart=traffic.entries(batch).length;
@@ -555,6 +579,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
     chain:served.map(entry=>({hasCursor:Object.hasOwn(entry.query,'cursor'),dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,completedAt:entry.completedAt,
      epoch:entry.page.epoch,revision:entry.page.revision,startedAt:entry.page.startedAt,expiresAt:entry.page.expiresAt,items:entry.page.items.length}))});
    continuationAttempt=null;
+   checkpoint(initialContext);
   }
   await traffic.settle();
   const requests=traffic.entries(batch);
@@ -990,7 +1015,7 @@ async function main(){
         await cdp('Page.navigate',{url:ORIGIN+'/?selection=browse&period=recent'});
         browseState=await waitForEdition(cdp);
       }
-      const defaultBrowse=await inspectDefaultBrowseReader(cdp,traffic,batch,browseState,view,destination,seenIds,legacy,rollingHome&&view.width===390);
+      const defaultBrowse=await inspectDefaultBrowseReader(cdp,traffic,batch,browseState,view,destination,seenIds,legacy,rollingHome&&view.width===390,receipt);
       if(defaultBrowse.status!=='LIVE_DEFAULT_BROWSE_PASS')failures.push('default-browse:'+defaultBrowse.reason);
       results.push({
         viewport:view.width,documentWidth:state.scrollWidth,cards:state.cards,

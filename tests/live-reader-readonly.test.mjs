@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {checkDailyHome,defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
-import {defaultReaderVolume,defaultDuplicateOnlyScan,observeBrowseTraffic} from '../scripts/qa-live-reader.mjs';
+import {defaultReaderVolume,defaultDuplicateOnlyScan,observeBrowseTraffic,defaultVolumeCheckpoint,defaultScrollStride} from '../scripts/qa-live-reader.mjs';
 import * as browseContract from '../source/public/news-page-contracts.js';
 import {NEWS_CATEGORIES} from '../source/public/news-taxonomy.js';
 import {editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
@@ -220,6 +220,24 @@ test('a browse response must finish within its lease even when QA reads the comp
  }finally{traffic.close();}
 });
 
+
+test('mobile volume interruption preserves verified action evidence without granting acceptance',()=>{
+ const receipt={gitCommitSha:'a'.repeat(40),manifestSha256:'b'.repeat(64)},view={width:390,height:844,mobile:true};
+ const context={language:'ro',cityId:'683506',countryCode:'RO',period:'recent'},observations=[{stories:20},{stories:40}];
+ const partial=defaultVolumeCheckpoint(receipt,view,context,909,40,observations);
+ assert.equal(partial.status,'NEVERIFICAT');assert.equal(partial.gitCommitSha,receipt.gitCommitSha);
+ assert.equal(partial.manifestSha256,receipt.manifestSha256);assert.deepEqual(partial.context,context);
+ assert.equal(partial.actionsObserved,1);assert.deepEqual(partial.observations,observations);
+ assert.equal(partial.volume.thresholdObserved,false);
+ const threshold=defaultVolumeCheckpoint(receipt,view,context,909,500,[...observations,{stories:500}]);
+ assert.equal(threshold.volume.thresholdObserved,true);assert.equal(threshold.status,'NEVERIFICAT');
+ for(const height of [750,844]){
+  const stride=defaultScrollStride(height,true),start=Math.round(height*.75);
+  assert.ok(stride>Math.floor(height*.45)&&stride<=height*.6&&start-stride>=24);
+  assert.ok(height-stride>=height*.4);
+ }
+ assert.equal(defaultScrollStride(900,false),405);
+});
 
 test('500-card acceptance distinguishes insufficient inventory from actual distinct visible reading',()=>{
  assert.equal(defaultReaderVolume(9,9).status,'INVENTORY_INSUFFICIENT');
