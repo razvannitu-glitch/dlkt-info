@@ -74,12 +74,27 @@ async function evaluate(call,expression) {
   return result.result.value;
 }
 
-function browserProbe() {
+/** Keep verified update disclosures separate from the immutable original-date projection. */
+export function defaultReadingDateEvidence(node){
+ const rows=new Map([...node.querySelectorAll('[data-news-updates] [data-update-source-id]')].map(row=>[row,{
+  id:row.dataset.updateSourceId,epoch:row.dataset.updateEpoch,url:row.querySelector('a.news-story-source-link[href]')?.href??null,
+  published:[],checked:[]}]));
+ const dates=[];
+ for(const time of node.querySelectorAll('time')){
+  const update=rows.get(time.closest('[data-update-source-id]'));
+  if(update)(time.hasAttribute('data-update-checked')?update.checked:update.published).push(time.dateTime);
+  else dates.push(time.dateTime);
+ }
+ return {dates,updates:[...rows.values()]};
+}
+
+function browserProbe(readingDates) {
   const get=id=>document.getElementById(id);
   const visible=n=>Boolean(n)&&!n.hidden&&getComputedStyle(n).display!=='none'
     &&n.getBoundingClientRect().width>0;
   const cards=[...document.querySelectorAll('#discovery-cards article')],root=get('discovery-cards');
   const stream=cards.filter(node=>node.hasAttribute('data-news-stream-key')&&!node.hasAttribute('data-knowledge-id'));
+  const dateEvidence=stream.map(readingDates);
   let newsBefore=0;
   const discoveries=[];
   for(const card of cards){
@@ -116,9 +131,10 @@ function browserProbe() {
     sourceScope:root?.dataset.sourceScope,period:get('home-news-period')?.value,scroll:scrollY,
     more:Boolean(more),restart:Boolean(document.querySelector('[data-news-restart]')),
     discoveries,extraDiscoveries:document.querySelectorAll('#home-local-extras article[data-knowledge-id]').length,
-    stream:stream.map(node=>({key:node.dataset.newsStreamKey,id:node.dataset.cardId??node.dataset.homeLocalId??node.dataset.localId,domStory:node.dataset.storyKey??node.dataset.newsStreamKey,
+    updates:stream.flatMap((node,index)=>dateEvidence[index].updates.map(update=>({...update,key:node.dataset.newsStreamKey}))),
+    stream:stream.map((node,index)=>({key:node.dataset.newsStreamKey,id:node.dataset.cardId??node.dataset.homeLocalId??node.dataset.localId,domStory:node.dataset.storyKey??node.dataset.newsStreamKey,
       category:node.dataset.newsCategory,title:node.querySelector('h3')?.textContent,
-      dates:[...node.querySelectorAll('time')].map(time=>time.dateTime),
+      dates:dateEvidence[index].dates,
       urls:[...new Set([...node.querySelectorAll('a.source-link[href],a.news-story-source-link[href]')].filter(link=>!link.closest('[data-news-updates],.local-card details.evidence')).map(link=>link.href))]})),
     editionState:get('discovery-cards')?.dataset.editionState??null,
     busy:get('discovery-cards')?.getAttribute('aria-busy')??null,
@@ -127,7 +143,7 @@ function browserProbe() {
     title:document.title==='DLKT INFO — Daily Life. Key Things.',
   };
 }
-const PROBE='('+browserProbe.toString()+')()';
+const PROBE='('+browserProbe.toString()+')('+defaultReadingDateEvidence.toString()+')';
 async function waitForEdition(call){
   const deadline=Date.now()+MAX_WAIT_MS;
   let last;
@@ -351,7 +367,9 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
      const identity=contract.newsSelectionIdentity(item,item.story?.key??item.key);assert.ok(identity,'LIVE_BROWSE_IDENTITY_MISSING');
      return {key:item.key,id:item.card.id,apiStory:identity.story,selectionIdentity:identity,
       domStory:item.story?.key??(item.kind==='global'?'article:'+item.card.identity:item.key),category:item.category??'other',
-      urls:[...new Set([item.card,...(item.story?.related??[]).map(source=>source.card)].map(card=>card.sourceUrl))]};
+      urls:[...new Set([item.card,...(item.story?.related??[]).map(source=>source.card)].map(card=>card.sourceUrl))],
+      sourceReceipts:[{kind:item.kind,card:item.card},...(item.story?.related??[])].map(({kind,card})=>({id:card.id,epoch:page.epoch,
+       url:card.sourceUrl,published:kind==='global'?card.date:card.news?.publishedAt,checked:kind==='global'?card.observedAt:card.checkedAt}))};
     });
     assert.equal(JSON.stringify(page),original,'LIVE_BROWSE_ORIGINAL_MUTATION');
     entry.page={selection:page.selection??'browse',epoch:page.epoch,revision:page.revision,startedAt:page.startedAt,expiresAt:page.expiresAt,
@@ -480,6 +498,26 @@ export function defaultPrefixDifference(prior,current){
  }
  return null;
 }
+/** An update does not replace original dates; independently require its observed source receipt. */
+export function assertDefaultUpdateEvidence(state,known){
+ const owners=new Map(state.stream.map(card=>[card.key,card]));
+ const receipts=new Map();
+ for(const item of known)for(const source of item.sourceReceipts??[]){
+  const identity=JSON.stringify([source.id,source.epoch,source.url,source.published,source.checked]);
+  const matches=receipts.get(identity)??[];matches.push(item);receipts.set(identity,matches);
+ }
+ for(const update of state.updates??[]){
+  const owner=owners.get(update.key);
+  assert.ok(owner&&typeof update.id==='string'&&update.id&&typeof update.epoch==='string'&&update.epoch
+   &&typeof update.url==='string'&&update.published.length===1&&update.checked.length===1
+   &&Number.isFinite(Date.parse(update.published[0]))&&Number.isFinite(Date.parse(update.checked[0])),
+   'LIVE_DEFAULT_UPDATE_FIELDS_INVALID');
+  const identity=JSON.stringify([update.id,update.epoch,update.url,update.published[0],update.checked[0]]);
+  assert.ok(receipts.get(identity)?.some(item=>item.key===owner.key||item.urls.some(url=>owner.urls.includes(url))),
+   'LIVE_DEFAULT_UPDATE_RECEIPT_UNVERIFIED');
+ }
+}
+
 export function defaultReaderVolume(available,observed){
  assert.ok(Number.isSafeInteger(available)&&available>=0&&Number.isSafeInteger(observed)&&observed>=0,'LIVE_DEFAULT_VOLUME_COUNT_INVALID');
  const minimum=500;
@@ -532,6 +570,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   }
   check(new Set(apiStories).size===apiStories.length,'LIVE_DEFAULT_REPEATED_API_STORY');
   check(new Set(originals).size===originals.length,'LIVE_DEFAULT_REPEATED_ORIGINAL');
+  assertDefaultUpdateEvidence(state,known);
  };
  try{
   const initialDeadline=Date.now()+MAX_WAIT_MS;let first=null,stable=0,previous=null;

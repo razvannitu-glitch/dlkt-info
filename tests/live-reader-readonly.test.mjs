@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {checkDailyHome,defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
-import {defaultReaderVolume,defaultDuplicateOnlyScan,observeBrowseTraffic,defaultVolumeCheckpoint,defaultScrollStride,defaultScrollGeometry} from '../scripts/qa-live-reader.mjs';
+import {defaultReaderVolume,defaultDuplicateOnlyScan,observeBrowseTraffic,defaultVolumeCheckpoint,defaultScrollStride,defaultScrollGeometry,defaultReadingDateEvidence,assertDefaultUpdateEvidence} from '../scripts/qa-live-reader.mjs';
 import * as browseContract from '../source/public/news-page-contracts.js';
 import {NEWS_CATEGORIES} from '../source/public/news-taxonomy.js';
 import {editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
@@ -282,4 +282,31 @@ test('scroll diagnostic distinguishes a knowledge-only viewport from a replaced 
  const second=defaultScrollGeometry(doc,95263,844);
  assert.equal(second.visibleNews.key,'new');assert.equal(second.visibleNews.documentTop,95263);
  assert.equal(second.newsCount,3);assert.equal(second.knowledgeCount,2);
+});
+
+test('verified update dates are distinct from the original prefix, with fail-closed observed source receipts',()=>{
+ const published='2026-12-11T17:48:55.000Z',checked='2026-12-11T18:36:25.919Z';
+ const url='https://example.org/update',original='https://example.org/original',key='article:owner';
+ const row={dataset:{updateSourceId:'source1',updateEpoch:'12238'},querySelector:()=>({href:url})};
+ const time=(dateTime,owner=null,isCheck=false)=>({dateTime,closest:()=>owner,hasAttribute:name=>name==='data-update-checked'&&isCheck});
+ const node=(rows,times)=>({querySelectorAll:selector=>selector==='time'?times:rows});
+ const baseline=defaultReadingDateEvidence(node([],[]));
+ const after=defaultReadingDateEvidence(node([row],[time(published,row),time(checked,row,true)]));
+ assert.deepEqual(baseline.dates,[]);assert.deepEqual(after.dates,baseline.dates);
+ assert.deepEqual(after.updates,[{id:'source1',epoch:'12238',url,published:[published],checked:[checked]}]);
+ const card={key,id:'owner',domStory:key,category:'science',title:'Original',urls:[original],dates:baseline.dates};
+ assert.equal(defaultPrefixDifference([card],[{...card,dates:after.dates}]),null);
+ const state={stream:[card],updates:after.updates.map(update=>({...update,key}))};
+ const receipt={id:'source1',epoch:'12238',url,published,checked};
+ const known=[{key,urls:[original,url],sourceReceipts:[receipt]}];
+ assert.doesNotThrow(()=>assertDefaultUpdateEvidence(state,known));
+ assert.throws(()=>assertDefaultUpdateEvidence(state,[]),/LIVE_DEFAULT_UPDATE_RECEIPT_UNVERIFIED/);
+ assert.throws(()=>assertDefaultUpdateEvidence(state,[{...known[0],key:'unrelated',urls:[url]}]),/LIVE_DEFAULT_UPDATE_RECEIPT_UNVERIFIED/);
+ for(const replacement of [{epoch:'12239'},{url:'https://example.org/other'},{published:[checked]},{checked:[published]}]){
+  assert.throws(()=>assertDefaultUpdateEvidence({...state,updates:[{...state.updates[0],...replacement}]},known),/LIVE_DEFAULT_UPDATE_RECEIPT_UNVERIFIED/);
+ }
+ assert.throws(()=>assertDefaultUpdateEvidence({...state,updates:[{...state.updates[0],checked:[]}]},known),/LIVE_DEFAULT_UPDATE_FIELDS_INVALID/);
+ const changed=defaultReadingDateEvidence(node([row],[time(published,row),time(checked,row,true),time(checked)]));
+ assert.deepEqual(defaultPrefixDifference([card],[{...card,dates:changed.dates}]).fields,['dates']);
+ assert.deepEqual(defaultReadingDateEvidence(node([],[time(published,row)])).dates,[published]);
 });
