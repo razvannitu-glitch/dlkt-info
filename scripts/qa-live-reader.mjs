@@ -451,6 +451,12 @@ export function defaultReaderVolume(available,observed){
  const minimum=500;
  return {minimum,inventoryAtStart:available,distinctNewsObserved:observed,status:available<minimum?'INVENTORY_INSUFFICIENT':observed<minimum?'SCROLL_UNVERIFIED':'PASS'};
 }
+export function defaultDuplicateOnlyScan(prior,current,entries,renewing,previous,next){
+ if(!renewing||!previous?.nextCursor||!next?.nextCursor||next.nextCursor===previous.nextCursor||current.stream.length!==prior.stream.length||!current.more||current.restart||current.busy!=='false')return false;
+ if(defaultPrefixDifference(prior.stream,current.stream)!==null)return false;
+ const seen=new Set(prior.stream.map(card=>card.key)),served=entries.flatMap(entry=>entry.page?.items??[]);
+ return served.length>0&&served.every(item=>seen.has(item.key));
+}
 async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destination,seenIds,legacy,requireVolume=false){
  const observations=[],provedExpired=new Set(),doScroll=[390,1440].includes(view.width);
  const maxActions=requireVolume?40:doScroll?2:0;
@@ -506,18 +512,24 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
     check(entry.query.cursor===cursor||observedExpiredRestart(entry,page),'LIVE_DEFAULT_UNPROVED_RESTART');return true;};
    const gesture=await scrollDefaultSentinel(call,view,hasRequest,continuationAttempt.scroll);
    continuationAttempt.phase='response';
-   const deadline=Date.now()+MAX_WAIT_MS;let current=null,next=null,actionEntries=[];
+   const deadline=Date.now()+MAX_WAIT_MS;let current=null,next=null,actionEntries=[],duplicateOnly=false;
    while(Date.now()<deadline){
     current=await evaluate(call,PROBE);
     await traffic.settle();
     actionEntries=traffic.entries(batch).slice(requestStart);
     check(actionEntries.length<=3,'LIVE_DEFAULT_ACTION_REQUEST_BUDGET');
     next=actionEntries.at(-1)?.page&&actionEntries.every((entry,index)=>entry.page||index===0&&expiredCursorResponse(entry,cursor))?actionEntries.at(-1):null;
-    if(next&&current.busy==='false'&&current.stream.length>prior.stream.length)break;
+    duplicateOnly=false;
+    if(next&&current.busy==='false'){
+     if(current.stream.length>prior.stream.length)break;
+     const renewalObserved=recoveries>0||actionEntries.some(entry=>entry.page&&!Object.hasOwn(entry.query,'cursor'));
+     duplicateOnly=defaultDuplicateOnlyScan(prior,current,actionEntries,renewalObserved,page,next.page);
+     if(duplicateOnly)break;
+    }
     await pause(150);
    }
    continuationAttempt.phase='validation';
-   check(Boolean(next)&&Boolean(current)&&current.stream.length>prior.stream.length,'LIVE_DEFAULT_PAGINATION_NOT_OBSERVED');
+   check(Boolean(next)&&Boolean(current)&&(current.stream.length>prior.stream.length||duplicateOnly),'LIVE_DEFAULT_PAGINATION_NOT_OBSERVED');
    check(current.scroll>100,'LIVE_DEFAULT_SCROLL_NOT_OBSERVED');
    const chain=defaultContinuationChain(actionEntries,page,initialContext);if(chain.recovery){recoveries++;if(expiredCursorResponse(actionEntries[0],cursor))provedExpired.add(actionEntries[0]);}
    check(current.more===(chain.page.nextCursor!==null)&&current.restart===(chain.page.nextCursor===null),'LIVE_DEFAULT_CONTINUATION_CONTROL');
@@ -531,7 +543,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    const anchorAfterResponse=await evaluate(call,'window.__dlktDefaultScrollTrace?.release()??null');
    check(anchorAfterResponse?.sameNode===true,'LIVE_DEFAULT_ANCHOR_REPLACED_AFTER_RESPONSE');
    gesture.anchorAfterResponse=anchorAfterResponse;page=chain.page;prior=current;follows++;
-   observations.push({stories:current.stream.length,pages:served.length,items:served.reduce((sum,entry)=>sum+entry.page.items.length,0),
+   observations.push({stories:current.stream.length,duplicateOnly,pages:served.length,items:served.reduce((sum,entry)=>sum+entry.page.items.length,0),
     responseBytes:served.reduce((sum,entry)=>sum+entry.page.responseBytes,0),hasNextCursor:page.nextCursor!==null,scroll:current.scroll,gesture,recovery:chain.recovery,
     chain:served.map(entry=>({hasCursor:Object.hasOwn(entry.query,'cursor'),dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,
      epoch:entry.page.epoch,revision:entry.page.revision,startedAt:entry.page.startedAt,expiresAt:entry.page.expiresAt,items:entry.page.items.length}))});

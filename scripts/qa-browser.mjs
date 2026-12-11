@@ -2608,9 +2608,26 @@ async function verifyAllCategoryKnowledgeBoundary(call,format,fixture,origin,out
   const periods=await evaluate(call,"[...document.querySelectorAll('#home-news-period option')].map(option=>option.value)");
   assert.deepEqual(periods,['today','recent'],'the local calendar day is first and rolling 24-hour browse remains selectable');
   fixture.owned.setMode('all');
-  await call('Page.navigate',{url:origin+completeEditionPath});await loaded(call);await selectControlledEdition(call,fixture);
-  await evaluate(call,'(()=>{window.scrollTo({top:0,behavior:"instant"});return true;})()');
-  const initial=await read();assert.equal(initial.focused,true);assert.equal(initial.visibility,'visible');
+  const freshDocument=await call('Page.addScriptToEvaluateOnNewDocument',{source:'('+function resetControlledExposure(key){
+   if(window===window.top&&location.hostname==='127.0.0.1'&&location.pathname==='/')localStorage.removeItem(key);
+  }.toString()+')('+JSON.stringify(seenKey)+')'});
+  assert.ok(freshDocument.identifier);
+  try{
+   await call('Page.navigate',{url:origin+completeEditionPath});await loaded(call);
+  }finally{await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:freshDocument.identifier});}
+  // The full-catalogue case begins in the explicit rolling URL, without filter
+  // focus or a scroll command. The first and final cases still exercise Today.
+  let initial=null;
+  for(let attempt=0;attempt<80;attempt++){
+   const current=await read();
+   if(current.selection==='browse'&&current.filter==='complete'&&current.news.length===20&&current.ownedIds.length===2
+    &&await evaluate(call,"document.documentElement.lang==='ro'&&document.querySelector('#discovery-cards')?.getAttribute('aria-busy')==='false'")){initial=current;break;}
+   await pause(100);
+  }
+  assert.ok(initial,'the fresh full catalogue renders its complete rolling edition');
+  assert.equal(initial.focused,true);assert.equal(initial.visibility,'visible');
+  assert.ok(initial.ownedIds.every(id=>!initial.seen.includes(id)),'the independent full-catalogue journey starts with unseen cards');
+  assert.equal(await evaluate(call,'scrollY<=1'),true,'the fresh reading starts naturally at the top');
   const articles=assertAllCategoryNews(initial,fixture);
   assert.equal(initial.ownedIds.length,2,'twenty original stories yield two distinct editorial cards');
   const originalNews=cards=>cards.map(({surface,background,...content})=>content);
@@ -2626,10 +2643,28 @@ async function verifyAllCategoryKnowledgeBoundary(call,format,fixture,origin,out
   assertPalette(initial);
   const output=await call('Runtime.evaluate',{expression:'[...document.querySelectorAll("#discovery-cards article[data-news-stream-key]:not([data-knowledge-id])")]',objectGroup:group,returnByValue:false});
   assert.equal(output.exceptionDetails,undefined);assert.ok(output.result?.objectId);heldNews=output.result.objectId;
-  await pause(2300);
+  // Observe actual geometry throughout the entire dwell interval instead of
+  // assuming the first two editorial cards are offscreen after layout changes.
+  const exposure=await evaluate(call,'('+async function observeOffscreenDwell(ids){
+   const started=performance.now();let samples=0;const violations=[];
+   do{
+    samples++;
+    for(const id of ids){
+     const node=[...document.querySelectorAll('#discovery-cards article[data-knowledge-id]')].find(card=>card.dataset.knowledgeId===id);
+     const rect=node?.getBoundingClientRect();
+     if(!rect||rect.top<innerHeight&&rect.bottom>0&&rect.left<innerWidth&&rect.right>0){
+      if(violations.length<8)violations.push({id,top:rect?.top??null,bottom:rect?.bottom??null,scroll:scrollY,at:performance.now()-started});
+     }
+    }
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+   }while(performance.now()-started<2300);
+   return {samples,elapsed:performance.now()-started,violations};
+  }.toString()+')('+JSON.stringify(initial.ownedIds)+')');
+  assert.ok(exposure.samples>0&&exposure.elapsed>=2300);
+  assert.deepEqual(exposure.violations,[],'both editorial cards must actually stay offscreen during the whole measured dwell');
   const settled=await read();assertAllCategoryNews(settled,fixture);assert.deepEqual(settled.ownedIds,initial.ownedIds);
   assert.deepEqual(settled.news,before,'foreground settling preserves actual selected headlines, order, original dates, evidence and palette');
-  assert.ok(settled.ownedIds.every(id=>!settled.seen.includes(id)),'the two offscreen cards create no exposure history');
+  assert.ok(settled.ownedIds.every(id=>!settled.seen.includes(id)),'the two verified offscreen cards create no exposure history');
   const retained=await call('Runtime.callFunctionOn',{objectId:heldNews,
    functionDeclaration:'function(){const current=[...document.querySelectorAll("#discovery-cards article[data-news-stream-key]:not([data-knowledge-id])")];return current.length===this.length&&this.every((node,index)=>node.isConnected&&current[index]===node);}',
    returnByValue:true});
