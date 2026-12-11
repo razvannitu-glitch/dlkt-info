@@ -87,7 +87,7 @@ test('the compiled renderer resolves the exact source revision independently whe
   runInNewContext(call,{newsSourceEvidenceEpoch,source:{kind:'global',card},originalPage:page,contextualCity:null,
    brief:null,publisherReading:null,native:null,deferAutomatic:false,newsSourceScope:'all',item:{view},index:3,readingTotal:520,node:null,
    cardNode:(...args)=>{calls.push(args);return {dataset:{}};}});
-  assert.equal(calls.length,1);assert.equal(calls[0][7],expected);
+  assert.equal(calls.length,1);assert.equal(calls[0][8],expected);
   assert.strictEqual(calls[0][0].card,card);
  }
 });
