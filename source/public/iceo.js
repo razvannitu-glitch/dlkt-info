@@ -108,7 +108,7 @@ let restartNewsEdition = false;
 let newsFilter = 'all', stopNewsObserver = () => { };
 const entryNewsOptions = new URLSearchParams(location.search);
 let completeNewsEdition = entryNewsOptions.get('selection') === 'browse';
-let newsPeriod = entryNewsOptions.get('period') === 'recent' ? 'recent' : 'today';
+let newsPeriod = entryNewsOptions.get('period') === 'today' ? 'today' : 'recent';
 let homeDayWindow = null;
 let newsSourceScope = 'all';
 let newsInteractionKey = '', newsInteractionRevision = 0;
@@ -1343,7 +1343,7 @@ function retainedNewsSourcesNode(item, page, language, presentSource = presentEd
     return details;
 }
 function renderDiscovery() {
-    const newsSelection = newsFilter === 'all' && !completeNewsEdition ? 'nf' : 'browse', categoryBrowsing = newsFilter !== 'all';
+    const newsSelection = newsFilter === 'all' && !completeNewsEdition && newsPeriod === 'today' ? 'nf' : 'browse', categoryBrowsing = newsFilter !== 'all';
     clearTimeout(discoveryExpiry);
     stopNewsObserver();
     stopKnowledgeObserver();

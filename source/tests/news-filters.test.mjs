@@ -48,7 +48,7 @@ test('editing or resetting draft controls cannot apply filters or change current
  e.period.value='recent';e.period.dispatchEvent(new Event('change'));
  e.category.value=NEWS_CATEGORIES[0].id;e.source.value='edition';
  assert.deepEqual(f.read(),{category:'all',period:'today',sourceScope:'all'});assert.deepEqual(f.commits,[]);
- e.reset.click();assert.equal(e.category.value,'all');assert.equal(e.period.value,'today');assert.equal(e.source.value,'all');
+ e.reset.click();assert.equal(e.category.value,'all');assert.equal(e.period.value,'recent');assert.equal(e.source.value,'all');
  assert.deepEqual(f.commits,[]);assert.equal(f.read().period,'today');
 });
 test('Apply commits one validated draft and closes with focus restored',()=>{
@@ -85,7 +85,7 @@ test('duplicate open gestures do not replace an in-progress draft or create a se
 test('Apply and Reset have explicit copy in every shipped reader locale',()=>{
  for(const {code} of LOCALES){const labels=newsFilterActionLabels(code);assert.ok(labels.apply.trim());assert.ok(labels.reset.trim());}
  assert.deepEqual(newsFilterActionLabels('ro'),{apply:'Aplică',reset:'Resetează'});
- assert.deepEqual(DEFAULT_NEWS_FILTERS,{category:'all',period:'today',sourceScope:'all'});
+ assert.deepEqual(DEFAULT_NEWS_FILTERS,{category:'all',period:'recent',sourceScope:'all'});
 });
 
 function tabEvent(f,target,properties={}){

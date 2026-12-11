@@ -1,5 +1,5 @@
 import { isNewsCategoryId } from './news-taxonomy.js';
-export const DEFAULT_NEWS_FILTERS = Object.freeze({ category: 'all', period: 'today', sourceScope: 'all' });
+export const DEFAULT_NEWS_FILTERS = Object.freeze({ category: 'all', period: 'recent', sourceScope: 'all' });
 /** A draft cannot change reader language, geography or the live selection before Apply. */
 export function readNewsFilterSelection(category, period, sourceScope) {
     if (category !== 'complete' && category !== 'all' && category !== 'other' && !isNewsCategoryId(category))

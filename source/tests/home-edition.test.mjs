@@ -144,7 +144,7 @@ test('homepage renders paginated all-category or explicit-category news and keep
   assert.match(body,/if\(lastLoadFailed&&snapshot\)detailParts\.push\(tr\('homeRefreshRetained'\)\)/u,'failed refresh must disclose retained source-check provenance');
   assert.match(t('en','homeRefreshRetained'),/earlier source checks have not been renewed/u);
   const newsLoop=body.indexOf('for(const entry of readingEntries)');
-  assert.match(body,/const newsSelection=newsFilter==='all'&&!completeNewsEdition\?'nf':'browse',categoryBrowsing=newsFilter!=='all'/u,'all homepage contexts use the existing paginated reader');
+  assert.match(body,/const newsSelection=newsFilter==='all'&&!completeNewsEdition&&newsPeriod==='today'\?'nf':'browse',categoryBrowsing=newsFilter!=='all'/u,'all homepage contexts use the existing paginated reader');
   assert.match(body,/generalReadingOrder\.present\(inlineContext,visible,inlineKnowledgeSelection,inlineKnowledgeSeen\)/u,'the general feed places eligible interludes among the same paginated news');
   const localLoop=body.indexOf('local.supporting.forEach(');
   assert.ok(newsLoop>=0&&localLoop>newsLoop,'both rendering paths exist and operational records stay separate from server-ordered news');
@@ -154,7 +154,7 @@ test('homepage renders paginated all-category or explicit-category news and keep
   assert.match(body,/aria-busy',String\(loading\|\|newsContinuation.view\(\).loading\)/u);
   assert.match(body,/server.page\?Date.parse\(server.page.expiresAt\):null/u);
   assert.match(body,/homeDayWindow\?Date.parse\(homeDayWindow.end\):null/u,'schedule the local midnight boundary independently of source expiry');
-  assert.match(source,/entryNewsOptions\.get\('period'\)==='recent'\?'recent':'today'/u,'the calendar day is the default and an explicit rolling-day link still opens the complete period');
+  assert.match(source,/entryNewsOptions\.get\('period'\)==='today'\?'today':'recent'/u,'the default rolling day is not truncated at local midnight; Today remains explicit');
   assert.match(body,/newsPublishedInDay\(card.date,homeDayWindow\)/u,'staged global updates must also belong to the selected calendar day');
   assert.match(body,/nextDailyEditionDelay\(today,now\)/u);
   assert.match(source,/if\(document.visibilityState!=='visible'\)return/u);
