@@ -143,3 +143,42 @@ test('a new reading after the registry rights-review cutoff excludes expired sou
  const fresh=await service.read(request());assert.equal(fresh.epoch,first.epoch);assert.equal(fresh.total,0);assert.equal(fresh.nextCursor,null);
  assert.equal(fresh.generatedAt,first.generatedAt);assert.equal(fresh.startedAt,iso(now));assert.ok(validNewsPage(fresh,now));
 });
+
+test('P0 edition order lease is independent of evidence expiring on a later page; no expired original is delivered',async()=>{
+ const cards=Array.from({length:65},(_,i)=>article(i+1,{published:NOW-(i+1)*1000,observed:NOW-(i===64?3597000:0)}));
+ let now=NOW;const store=new CorpusMemoryStore([epoch(cards)]),service=new NewsPageService(store,KEY,()=>now);
+ const query={...request(),sourceScope:'all'};
+ const legacy=await service.read(query);
+ assert.equal(legacy.expiresAt,iso(NOW+3000),'legacy whole-edition lease is shortened by the last original');
+ const first=await service.read({...query,pageLease:true});
+ assert.equal(first.total,65);assert.ok(first.nextCursor);
+ assert.equal(first.editionExpiresAt,iso(NOW+3600000));
+ assert.ok(Date.parse(first.expiresAt)>NOW+3000);
+ assert.equal(validNewsPage(first,now),true);
+ assert.equal(validNewsPage({...first,editionExpiresAt:iso(NOW+3600001)},now),false);
+ assert.equal(validNewsPage({...first,editionExpiresAt:iso(NOW+1)},now),false);
+ assert.equal(first.items.some(item=>item.card.id===cards[64].id),false);
+ await assert.rejects(service.read({...query,cursor:first.nextCursor}),/NEWS_CONTEXT_MISMATCH/);
+ now+=4000;
+ await assert.rejects(service.read({...query,cursor:legacy.nextCursor}),/NEWS_EDITION_EXPIRED/);
+ const second=await service.read({...query,pageLease:true,cursor:first.nextCursor});
+ assert.equal(second.epoch,first.epoch);assert.equal(second.startedAt,first.startedAt);
+ assert.equal(second.editionExpiresAt,first.editionExpiresAt);assert.equal(second.total,65);
+ assert.equal(validNewsPage(second,now),true);
+ assert.equal(second.items.some(item=>item.card.id===cards[64].id),false);
+ const third=await service.read({...query,pageLease:true,cursor:second.nextCursor});
+ assert.equal(validNewsPage(third,now),true);
+ await assert.rejects(service.read({...query,pageLease:true,cursor:third.nextCursor}),/NEWS_EDITION_EXPIRED/);
+ const renewed=await service.read({...query,pageLease:true});
+ assert.equal(renewed.total,64);assert.notEqual(renewed.startedAt,first.startedAt);
+ assert.equal(renewed.editionExpiresAt,first.editionExpiresAt);
+ assert.equal(renewed.items.some(item=>item.card.id===cards[64].id),false);
+ assert.equal(validNewsPage(renewed,now),true);
+});
+
+test('page lease opt-in cannot be applied to finite editions or forged query values',()=>{
+ assert.equal(parseNewsPageRequest('/api/news-page?lang=ro&lease=page').pageLease,true);
+ for(const suffix of ['lease=long','lease=page&lease=page','lease=page&selection=nf','lease=page&geographicHome=1']){
+  assert.throws(()=>parseNewsPageRequest('/api/news-page?lang=ro&'+suffix),/NEWS_PAGE_QUERY_INVALID/);
+ }
+});

@@ -1,4 +1,4 @@
-import { validStoryCategories, newsBrowseProjection, validNewsPage, validNewsStorySourcesPage, newsOriginalLanguage, NEWS_SOURCE_PAGE_SIZE } from './news-page-contracts.js';
+import { newsEditionExpiry, validStoryCategories, newsBrowseProjection, validNewsPage, validNewsStorySourcesPage, newsOriginalLanguage, NEWS_SOURCE_PAGE_SIZE } from './news-page-contracts.js';
 import { fetchNewsStorySources, NewsStorySourcesError } from './news-continuation.js';
 import { resolveLocale, t } from './i18n-locale.js';
 import { localNewsPublisherTerms } from './local-news-policy.js';
@@ -80,17 +80,17 @@ export function presentReviewedEventBrief(card, brief, locale) {
     card.dataset.readingFields = 'reviewed';
     card.dataset.eventBriefRevision = brief.revision;
 }
-const CONTEXT_FIELDS = ['epoch', 'revision', 'generatedAt', 'startedAt', 'expiresAt', 'language', 'cityId', 'countryCode', 'period', 'filter'];
+const CONTEXT_FIELDS = ['epoch', 'revision', 'generatedAt', 'startedAt', 'language', 'cityId', 'countryCode', 'period', 'filter'];
 function original(item) {
     return item.kind === 'global' ? { kind: 'global', card: item.card } : { kind: 'local', card: item.card };
 }
 function contextOf(page) {
-    return Object.freeze({ epoch: page.epoch, revision: page.revision, generatedAt: page.generatedAt, startedAt: page.startedAt, expiresAt: page.expiresAt,
+    return Object.freeze({ epoch: page.epoch, revision: page.revision, generatedAt: page.generatedAt, startedAt: page.startedAt, expiresAt: page.expiresAt, ...(page.editionExpiresAt !== undefined ? { editionExpiresAt: page.editionExpiresAt } : {}),
         language: page.language, cityId: page.cityId, ...(page.neighborhood ? { neighborhood: page.neighborhood } : {}), cityConfirmed: page.cityConfirmed === true, countryCode: page.countryCode, period: page.period, filter: page.filter, sourceScope: page.sourceScope ?? 'edition', selection: page.selection ?? 'browse',
         day: page.day === null ? null : Object.freeze({ ...page.day }) });
 }
 function sameContext(expected, page) {
-    if (expected.neighborhood !== page.neighborhood || (expected.cityConfirmed === true) !== (page.cityConfirmed === true) || (expected.sourceScope ?? 'edition') !== (page.sourceScope ?? 'edition') || (expected.selection ?? 'browse') !== (page.selection ?? 'browse') || CONTEXT_FIELDS.some(key => expected[key] !== page[key]))
+    if (newsEditionExpiry(expected) !== newsEditionExpiry(page) || (expected.editionExpiresAt !== undefined) !== (page.editionExpiresAt !== undefined) || expected.neighborhood !== page.neighborhood || (expected.cityConfirmed === true) !== (page.cityConfirmed === true) || (expected.sourceScope ?? 'edition') !== (page.sourceScope ?? 'edition') || (expected.selection ?? 'browse') !== (page.selection ?? 'browse') || CONTEXT_FIELDS.some(key => expected[key] !== page[key]))
         return false;
     const a = expected.day, b = page.day;
     return a === null ? b === null : b !== null && a.date === b.date && a.timeZone === b.timeZone && a.start === b.start && a.end === b.end;
