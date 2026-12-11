@@ -204,6 +204,14 @@ export interface NewsStorySourcesPage {
 }
 /** A cursor's order lease is independent of the current page's evidence deadline. */
 export function newsEditionExpiry(page:Pick<NewsPage,'expiresAt'|'editionExpiresAt'>):string {return page.editionExpiresAt??page.expiresAt;}
+/** The page epoch identifies its immutable order, not a later source check.
+ * A source actually reobserved after that epoch must resolve its exact
+ * ID/revision across committed corpora, never falsely claim the old receipt. */
+export function newsSourceEvidenceEpoch(source:NewsStorySource,page:Pick<NewsPage,'epoch'|'generatedAt'|'editionExpiresAt'>|null):string|null {
+ if(!page)return null;
+ const observed=Date.parse(source.kind==='global'?source.card.observedAt:source.card.checkedAt);
+ return page.editionExpiresAt!==undefined&&observed>Date.parse(page.generatedAt)?null:page.epoch;
+}
 export type NewsPageErrorCode='NEWS_PAGE_QUERY_INVALID'|'NEWS_CURSOR_INVALID'|'NEWS_CONTEXT_MISMATCH'|'NEWS_EDITION_EXPIRED'|'NEWS_CORPUS_UNAVAILABLE';
 const object=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const exact=(value:Record<string,unknown>,keys:readonly string[]):boolean=>Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));

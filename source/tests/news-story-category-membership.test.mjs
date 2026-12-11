@@ -104,3 +104,19 @@ test('a byte-limited category page preserves three distinct witnesses and every 
  const state=controller.view();assert.equal(state.error,null);assert.equal(state.newsExhausted,true);
  assert.equal(state.items.length,seenStories.size);assert.deepEqual(new Set(state.items.map(item=>item.key)),seenStories);
 });
+
+test('source drawers preserve the exact signed group when an original receives a new independently verified observation',async()=>{
+ const cards=mixed.map(card=>({...card,observedAt:iso(NOW-3597000)}));
+ let at=NOW;const old=epoch(cards),store=new CorpusMemoryStore([old]);
+ const reader=new NewsPageService(store,'verified-category-membership-012345678901234567890123456789',()=>at);
+ const first=await reader.read({...request,pageLease:true});assert.equal(first.items.length,1);
+ const item=first.items[0];assert.ok(item.story?.nextSourcesCursor);assert.equal(item.story.sourceTotal,7);
+ at+=4000;
+ const latest=epoch(cards.map(card=>({...card,observedAt:iso(at)})),[],{now:at,id:'2',revision:2});
+ store.epochs.set('2',latest);store.latest='2';
+ const next=await reader.readSources(item.story.nextSourcesCursor);
+ assert.equal(next.epoch,first.epoch);assert.equal(next.storyKey,item.story.key);assert.equal(next.editionExpiresAt,first.editionExpiresAt);
+ assert.equal(next.sources.length,7-1-item.story.related.length);assert.equal(next.nextCursor,null);
+ assert.ok(next.sources.every(source=>source.card.observedAt===iso(at)));
+ assert.equal(new Set([item.card.id,...item.story.related.map(source=>source.card.id),...next.sources.map(source=>source.card.id)]).size,7);
+});
