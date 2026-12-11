@@ -230,7 +230,7 @@ function continuationActions(model,selected){
  const footerStart=reader.indexOf("const streamEnd = document.createElement('div');"),footerEnd=reader.indexOf('controls.replaceChildren(...streamEnd.childNodes);',footerStart);
  assert.ok(actionStart>=0&&clickStart>actionStart&&filtersStart>clickStart&&header);
  assert.ok(start>=0&&end>start&&footerStart>=0&&footerEnd>footerStart);
- const selection=reader.match(/const newsSelection = newsFilter === 'all' && !completeNewsEdition \? 'nf' : 'browse', categoryBrowsing = newsFilter !== 'all';/u)?.[0];assert.ok(selection,'the compiled homepage selects browse and the explicit category intent');
+ const selection=reader.match(/const newsSelection = newsFilter === 'all' && !completeNewsEdition && newsPeriod === 'today' \? 'nf' : 'browse', categoryBrowsing = newsFilter !== 'all';/u)?.[0];assert.ok(selection,'the compiled homepage selects browse and the explicit category intent');
  const beginEdition='(()=>{'+selection+'\n'+reader.slice(start,end)+'})()',footer='(()=>{'+selection+'\n'+reader.slice(footerStart,footerEnd+'controls.replaceChildren(...streamEnd.childNodes);'.length)+'})()';
  const listeners=new Map(),pending=[],accepted=[];let sourceChecks=0,localChecks=0;
  class Element {
