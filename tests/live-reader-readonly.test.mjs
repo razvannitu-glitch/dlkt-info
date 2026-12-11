@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {checkDailyHome,defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,observeBrowseTraffic,verifyProducerManifest,defaultReaderVolume} from '../scripts/qa-live-reader.mjs';
+import {defaultGestureProgress,checkDailyHome,defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,observeBrowseTraffic,verifyProducerManifest,defaultReaderVolume} from '../scripts/qa-live-reader.mjs';
 import * as browseContract from '../source/public/news-page-contracts.js';
 import {NEWS_CATEGORIES} from '../source/public/news-taxonomy.js';
 import {editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
@@ -228,4 +228,12 @@ test('500-card acceptance distinguishes insufficient inventory from actual disti
  assert.deepEqual(defaultReaderVolume(520,500),{minimum:500,inventoryAtStart:520,distinctNewsObserved:500,status:'PASS'});
  assert.throws(()=>defaultReaderVolume(-1,500),/LIVE_DEFAULT_VOLUME_COUNT_INVALID/);
  assert.throws(()=>defaultReaderVolume(520,NaN),/LIVE_DEFAULT_VOLUME_COUNT_INVALID/);
+});
+
+
+test('native scroll uses retained reading geometry when document coordinates shrink, without accepting a stalled gesture',()=>{
+  // Geometry from live job 149694081377; per-stroke event counters are controlled fixture inputs.
+  const start={"scroll":5681,"trusted":180,"positiveScrolls":195,"reset":false,"anchor":{"key":"retained","sameNode":true,"before":{"top":-87.125,"scroll":5681,"documentY":5593.875},"after":{"top":-87.125,"scroll":5681,"documentY":5593.875}}};
+  const cases=[[{"scroll":5331,"trusted":190,"positiveScrolls":203,"reset":false,"anchor":{"key":"retained","sameNode":true,"before":{"top":-87.125,"scroll":5681,"documentY":5593.875},"after":{"top":-451.1875,"scroll":5331,"documentY":4879.8125}}},"retained-anchor"],[{"scroll":6045,"trusted":190,"positiveScrolls":203,"reset":false,"anchor":{"key":"retained","sameNode":true,"before":{"top":-87.125,"scroll":5681,"documentY":5593.875},"after":{"top":-451.1875,"scroll":5331,"documentY":4879.8125}}},"document"],[{"scroll":5331,"trusted":190,"positiveScrolls":203,"reset":true,"anchor":{"key":"retained","sameNode":true,"before":{"top":-87.125,"scroll":5681,"documentY":5593.875},"after":{"top":-451.1875,"scroll":5331,"documentY":4879.8125}}},null],[{"scroll":5331,"trusted":180,"positiveScrolls":203,"reset":false,"anchor":{"key":"retained","sameNode":true,"before":{"top":-87.125,"scroll":5681,"documentY":5593.875},"after":{"top":-451.1875,"scroll":5331,"documentY":4879.8125}}},null],[{"scroll":5331,"trusted":190,"positiveScrolls":195,"reset":false,"anchor":{"key":"retained","sameNode":true,"before":{"top":-87.125,"scroll":5681,"documentY":5593.875},"after":{"top":-451.1875,"scroll":5331,"documentY":4879.8125}}},null],[{"scroll":5331,"trusted":190,"positiveScrolls":203,"reset":false,"anchor":{"key":"retained","sameNode":false,"before":{"top":-87.125,"scroll":5681,"documentY":5593.875},"after":{"top":-451.1875,"scroll":5331,"documentY":4879.8125}}},null],[{"scroll":5331,"trusted":190,"positiveScrolls":203,"reset":false,"anchor":{"key":"different","sameNode":true,"before":{"top":-87.125,"scroll":5681,"documentY":5593.875},"after":{"top":-451.1875,"scroll":5331,"documentY":4879.8125}}},null],[{"scroll":5331,"trusted":190,"positiveScrolls":203,"reset":false,"anchor":{"key":"retained","sameNode":true,"before":{"top":-87.125,"scroll":5681,"documentY":5593.875},"after":{"top":-80,"scroll":5331,"documentY":5251}}},null],[{"scroll":5331,"trusted":190,"positiveScrolls":203,"reset":false,"anchor":{"key":"retained","sameNode":true,"before":{"top":-87.125,"scroll":5600,"documentY":5593.875},"after":{"top":-451.1875,"scroll":5331,"documentY":4879.8125}}},null]];
+  for(const [end,expected] of cases)assert.equal(defaultGestureProgress(start,end),expected);
 });

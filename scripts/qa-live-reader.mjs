@@ -139,6 +139,16 @@ async function waitForEdition(call){
   return last;
 }
 
+/** A retained visible card can prove forward reading even when content above it shrinks. */
+export function defaultGestureProgress(start,end){
+ if(!start||!end||end.reset||!Number.isFinite(start.scroll)||!Number.isFinite(end.scroll)||!(end.trusted>start.trusted))return null;
+ if(end.scroll>start.scroll+1)return 'document';
+ const a=start.anchor,b=end.anchor;
+ if(!(end.positiveScrolls>start.positiveScrolls)||!a?.sameNode||!b?.sameNode||a.key!==b.key||a.before.scroll!==start.scroll||b.before.scroll!==start.scroll||a.before.top!==b.before.top||b.after.scroll!==end.scroll)return null;
+ if(![b.before.top,b.after.top,b.before.documentY,b.after.documentY].every(Number.isFinite))return null;
+ return b.after.documentY<b.before.documentY-1&&b.after.top<b.before.top-1?'retained-anchor':null;
+}
+
 /** Real CDP reader input; observes intent and proximity without calling application pagination. */
 async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
  const read=()=>evaluate(call,'window.__dlktDefaultScrollTrace.read()');
@@ -220,10 +230,10 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
    }
    let end=null;
    for(let attempt=0;attempt<20;attempt++){
-    end=await read();if(end.scroll>start.scroll+1)break;await pause(50);
+    end=await read();if(defaultGestureProgress(start,end))break;await pause(50);
    }
-   strokes.push({requested:stride,before:start.scroll,after:end?.scroll});
-   assert.ok(end&&end.scroll>start.scroll+1,'every trusted gesture must advance the document: '+JSON.stringify(strokes.slice(-6)));
+   strokes.push({requested:stride,before:start.scroll,after:end?.scroll,progress:defaultGestureProgress(start,end)});
+   assert.ok(defaultGestureProgress(start,end),'every trusted gesture must advance the document or retained reading anchor: '+JSON.stringify(strokes.slice(-6)));
    assert.equal(end.reset,false,'trusted reading must not be reset to the page top');
    await pause(50);
   }
