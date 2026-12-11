@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {checkDailyHome,defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
-import {defaultReaderVolume,defaultDuplicateOnlyScan,observeBrowseTraffic,defaultVolumeCheckpoint,defaultScrollStride} from '../scripts/qa-live-reader.mjs';
+import {defaultReaderVolume,defaultDuplicateOnlyScan,observeBrowseTraffic,defaultVolumeCheckpoint,defaultScrollStride,defaultScrollGeometry} from '../scripts/qa-live-reader.mjs';
 import * as browseContract from '../source/public/news-page-contracts.js';
 import {NEWS_CATEGORIES} from '../source/public/news-taxonomy.js';
 import {editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
@@ -264,4 +264,22 @@ test('bounded duplicate-only scans are transport progress, never visible volume 
  assert.equal(defaultDuplicateOnlyScan(prior,{...current,stream:[{...card,title:'Changed'}]},entries,true,previous,next),false);
  assert.equal(defaultDuplicateOnlyScan(prior,current,[{page:{items:[{key:'article:unseen'}]}}],true,previous,next),false);
  assert.equal(defaultDuplicateOnlyScan(prior,current,[],true,previous,next),false);
+});
+
+test('scroll diagnostic distinguishes a knowledge-only viewport from a replaced news anchor and preserves document coordinates',()=>{
+ const node=(key,kind,top,bottom,isConnected=true)=>({dataset:kind==='news'?{newsStreamKey:key}:{knowledgeId:key},isConnected,getBoundingClientRect:()=>({top,bottom})});
+ const news=[node('old','news',-2100,-1700),node('last','news',-600,-10)];
+ const knowledge=[node('current','knowledge',10,500),node('detached','knowledge',20,200,false)];
+ const control={id:'home-more-controls',dataset:{},isConnected:true,getBoundingClientRect:()=>({top:518,bottom:562})};
+ const doc={querySelectorAll:selector=>selector.includes(':not(')?news:knowledge,getElementById:id=>id==='home-more-controls'?control:null};
+ const first=defaultScrollGeometry(doc,82917,844);
+ assert.equal(first.visibleNews,null);
+ assert.deepEqual(first.visibleKnowledge.map(item=>item.key),['current']);
+ assert.equal(first.tailNews.at(-1).documentBottom,82907);
+ assert.equal(first.controls.documentTop,83435);
+ assert.equal(first.sentinel,null);
+ news.push(node('new','news',0,320));
+ const second=defaultScrollGeometry(doc,95263,844);
+ assert.equal(second.visibleNews.key,'new');assert.equal(second.visibleNews.documentTop,95263);
+ assert.equal(second.newsCount,3);assert.equal(second.knowledgeCount,2);
 });

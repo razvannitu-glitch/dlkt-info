@@ -144,6 +144,21 @@ export function defaultScrollStride(height,mobile){
  assert.ok(Number.isFinite(height)&&height>0,'LIVE_DEFAULT_VIEWPORT_HEIGHT');
  return Math.floor(height*(mobile?.60:.45));
 }
+export function defaultScrollGeometry(doc,scroll,height){
+ const news=[...doc.querySelectorAll('#discovery-cards [data-news-stream-key]:not([data-knowledge-id])')];
+ const knowledge=[...doc.querySelectorAll('#discovery-cards [data-knowledge-id]')];
+ const measure=node=>{
+  if(!node||!node.isConnected)return null;
+  const rect=node.getBoundingClientRect();
+  return {key:node.dataset.newsStreamKey??node.dataset.knowledgeId??node.id??null,top:rect.top,bottom:rect.bottom,documentTop:rect.top+scroll,documentBottom:rect.bottom+scroll};
+ };
+ const visible=rect=>rect!==null&&rect.top<height&&rect.bottom>0&&rect.bottom>rect.top;
+ return {scroll,height,newsCount:news.length,knowledgeCount:knowledge.length,
+  visibleNews:news.map(measure).find(visible)??null,visibleKnowledge:knowledge.map(measure).filter(visible).slice(0,6),
+  tailNews:news.slice(-3).map(measure),tailKnowledge:knowledge.slice(-3).map(measure),
+  controls:measure(doc.getElementById('home-more-controls')),sentinel:measure(doc.getElementById('home-more-button'))};
+}
+
 /** Real CDP reader input; observes intent and proximity without calling application pagination. */
 async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
  const read=()=>evaluate(call,'window.__dlktDefaultScrollTrace.read()');
@@ -151,6 +166,7 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
   const sentinel=document.querySelector('#home-more-button');if(!sentinel)throw Error('DLKT_DEFAULT_SENTINEL_MISSING');
   if(window.__dlktDefaultScrollTrace)throw Error('DLKT_DEFAULT_SCROLL_TRACE_ACTIVE');
   let trusted=0,wheel=0,touch=0,positiveScrolls=0,highest=scrollY,lastTop=scrollY,reset=false,near=false,manualRefreshes=0,replacements=0,watched=sentinel,anchor=null;
+  const measureGeometry=${defaultScrollGeometry.toString()},geometry=()=>measureGeometry(document,scrollY,innerHeight),largeScrollEvents=[];
   const retained=[...document.querySelectorAll('#discovery-cards [data-news-stream-key]:not([data-knowledge-id])')];
   const observe=event=>{
    if(event.type==='click'&&event.target instanceof Element&&event.target.closest('#discovery-refresh,[data-news-restart],[data-news-reset]'))manualRefreshes++;
@@ -162,6 +178,7 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
    if(event.isTrusted&&event.type==='touchmove'){trusted++;touch++;}
    if(event.type==='scroll'){
     if(scrollY>lastTop+1)positiveScrolls++;
+    if(Math.abs(scrollY-lastTop)>innerHeight){largeScrollEvents.push({at:Date.now(),from:lastTop,to:scrollY,height:innerHeight});largeScrollEvents.sort((a,b)=>Math.abs(b.to-b.from)-Math.abs(a.to-a.from));if(largeScrollEvents.length>8)largeScrollEvents.pop();}
     highest=Math.max(highest,scrollY);if(trusted>0&&highest>10&&scrollY<1)reset=true;lastTop=scrollY;
    }
   };
@@ -184,14 +201,14 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
     anchor:anchor?{key:anchor.key,before:anchor.before,sameNode:anchor.node.isConnected&&anchor.node.dataset.newsStreamKey===anchor.key&&document.getElementById('discovery-cards').contains(anchor.node),
      after:{top:anchorRect.top,scroll:scrollY,documentY:anchorRect.top+scrollY}}:null};
   };
-  window.__dlktDefaultScrollTrace={read(){follow();return state();},mark(){
+  window.__dlktDefaultScrollTrace={read(){follow();return state();},geometry,mark(){
    follow();const node=retained.find(card=>{const rect=card.getBoundingClientRect();return card.isConnected&&rect.top<innerHeight&&rect.bottom>0;});
    if(node)anchor={node,key:node.dataset.newsStreamKey,before:{top:node.getBoundingClientRect().top,scroll:scrollY,documentY:node.getBoundingClientRect().top+scrollY}};
-   return state();
+   return {...state(),geometry:geometry()};
   },finish(){
    follow();mutations.disconnect();observer.disconnect();for(const name of ['wheel','touchmove','scroll','click'])window.removeEventListener(name,observe,true);
-   return state();
-  },release(){try{return state().anchor;}finally{delete window.__dlktDefaultScrollTrace;}}};
+   return {...state(),geometry:geometry(),largeScrollEvents};
+  },release(){try{return {anchor:state().anchor,geometry:geometry()};}finally{delete window.__dlktDefaultScrollTrace;}}};
   return state();
  })()`);
  const strokes=[];let trace=null;
@@ -227,7 +244,12 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
    for(let attempt=0;attempt<20;attempt++){
     end=await read();if(end.scroll>start.scroll+1)break;await pause(50);
    }
-   strokes.push({requested:stride,before:start.scroll,after:end?.scroll});
+   const strokeEvidence={requested:stride,before:start.scroll,after:end?.scroll};
+   if(!start.geometry.visibleNews||end&&Math.abs(end.scroll-start.scroll)>start.height){
+    strokeEvidence.geometryBefore=start.geometry;
+    strokeEvidence.geometryAfter=await evaluate(call,'window.__dlktDefaultScrollTrace.geometry()');
+   }
+   strokes.push(strokeEvidence);
    assert.ok(end&&end.scroll>start.scroll+1,'every trusted gesture must advance the document: '+JSON.stringify(strokes.slice(-6)));
    assert.equal(end.reset,false,'trusted reading must not be reset to the page top');
    await pause(50);
@@ -571,7 +593,9 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    check(recoveries>0?current.stream.length<=known.length:current.stream.length===known.length,'LIVE_DEFAULT_CURSOR_ITEMS');
    assertState(current,known,recoveries>0);
    distinctObserved=current.stream.length;
-   const anchorAfterResponse=await evaluate(call,'window.__dlktDefaultScrollTrace?.release()??null');
+   const afterResponse=await evaluate(call,'window.__dlktDefaultScrollTrace?.release()??null');
+   const anchorAfterResponse=afterResponse?.anchor??null;
+   continuationAttempt.scroll.geometryAfterResponse=afterResponse?.geometry??null;
    check(anchorAfterResponse?.sameNode===true,'LIVE_DEFAULT_ANCHOR_REPLACED_AFTER_RESPONSE');
    gesture.anchorAfterResponse=anchorAfterResponse;page=chain.page;prior=current;follows++;
    observations.push({stories:current.stream.length,duplicateOnly,pages:served.length,items:served.reduce((sum,entry)=>sum+entry.page.items.length,0),
