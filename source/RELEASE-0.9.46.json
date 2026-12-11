@@ -62,7 +62,7 @@
   "expectedSchemaFingerprint": "af4e9cb578e708e31a157df38f220df664396abcc1ce717456ecb253b0c9c223",
   "reviewPublicationMode": "human-review-private-no-auto-publication",
   "revision": "iceo-primary-mesh-1",
-  "createdAt": "2026-12-11T21:53:18.416Z",
+  "createdAt": "2026-12-11T21:59:53.001Z",
   "palette": {
     "black": "#000000",
     "white": "#FFFFFF",
@@ -640,7 +640,7 @@
     "src/iceo/editorial-translation.ts": "e8b9d0aa27a8c6b77f348a75f0c5f909e639e9fb3a4d1db5e098150cb69a9889",
     "src/iceo/engine.ts": "4b3653bfebb841ccc0e5f127af0cae2e3ee2593618b010113c661b72cdb1cc13",
     "src/iceo/evidence-consistency.ts": "8c6b485e6d75a47159944192239f0da71eab14d255f4511322d898813a52359d",
-    "src/iceo/extract.ts": "20dfd300a55f21bc28e088372c955142e66fadf8da4e237b1b66623aff1af50c",
+    "src/iceo/extract.ts": "04830df12cecdbabe0be4ad079f7616e5db7e39f1cd0b918d4aeb141f35cba3b",
     "src/iceo/field-language.ts": "03e57ff5c50a641e539c27c325643a9005e52d10f8097a9629ddf644766519a3",
     "src/iceo/follow-browser.ts": "a761fc9e23f8f7f993172f39579c63b2637e52797997abc89b8b2c23755d1fb5",
     "src/iceo/follow-stories.ts": "f41a8098d4c38551d5aff4585004a8ba6be4dbd47c2dcb4d70e9fec15943d25f",

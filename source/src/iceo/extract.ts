@@ -119,10 +119,10 @@ function effPublisherLead(value:unknown,source:SourceDefinition,credits:{readonl
  const hasClass=(node:{readonly attribs?:Record<string,string>},name:string):boolean=>(node.attribs?.class??'').split(/\s+/u).includes(name);
  const bodies=DomUtils.findAll(n=>n.name==='div'&&hasClass(n,'field--name-body'),document.children);
  if(bodies.length!==1)return undefined;
- const body=bodies[0];
+ const body=bodies[0];if(!body)return undefined;
  const items=DomUtils.findAll(n=>n.name==='div'&&hasClass(n,'field__item'),body.children);
  if(items.length!==1)return undefined;
- const entry=items[0];
+ const entry=items[0];if(!entry)return undefined;
  const exception=/\b(?:all rights reserved|except (?:where|as) (?:otherwise )?(?:noted|indicated)|used with permission|reprinted (?:from|with)|republished (?:from|with)|reproduced (?:from|with)|no derivatives|not (?:licensed|covered) (?:under|by)|guest (?:post|author)|cross[- ]posted)\b/iu;
  if(exception.test(DomUtils.textContent(document)))return undefined;
  const first=entry.children.find(node=>node.type==='tag'||node.type==='text'&&Boolean(node.data.trim()));
