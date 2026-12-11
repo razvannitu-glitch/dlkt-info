@@ -644,7 +644,7 @@ test('local original dialog retains the byline and publisher terms without infer
  assert.equal(JSON.stringify(original),before);assert.equal(h.calls.length,2);
 });
 
-test('partial verified headline survives a guarded reading, a translated excerpt, and provider expiry without exposing the foreign excerpt',async t=>{
+test('partial verified headline survives a guarded reading, a translated excerpt, and provider expiry with an exact original fallback',async t=>{
  const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
   const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
   const reply=await response(query).json();
@@ -657,12 +657,12 @@ test('partial verified headline survives a guarded reading, a translated excerpt
  Object.assign(row.dataset,{readingFields:'unavailable',readingGuard:'true',readingTitle:'original',readingSummary:'unavailable'});
  heading.dataset.readingField='title';summary.dataset.readingField='summary';summary.textContent=missing;
  h.reader.register(row,original,'19');h.reader.afterRender();
- assert.equal(summary.textContent,missing);assert.equal(heading.textContent,title);
+ assert.equal(summary.textContent,raw);assert.equal(heading.textContent,title);
  h.intersect(row);await flush();
  assert.equal(h.calls.length,1);assert.equal(heading.textContent,title);assert.equal(row.dataset.readingTitle,'original');
  assert.equal(row.dataset.readingSummary,'translated');assert.equal(row.dataset.readingFields,'translated');
  assert.equal(summary.textContent,'Primăria va publica mâine toate documentele aprobate.');
- h.reader.dispose();assert.equal(summary.textContent,missing);assert.equal(heading.textContent,title);
+ h.reader.dispose();assert.equal(summary.textContent,raw);assert.equal(heading.textContent,title);
  assert.equal(row.dataset.readingFields,'unavailable');assert.equal(row.dataset.readingSummary,'unavailable');
 });
 
@@ -787,4 +787,40 @@ test('a publisher localized projection still certifies the exact localized text,
  const fields=row.querySelectorAll('[data-publisher-reading-field]');
  assert.deepEqual(fields.map(field=>field.textContent),[reading.title,reading.summary]);assert.ok(fields.every(field=>field.lang==='ro'));
  assert.equal(fields[0].getAttribute('href'),reading.url);assert.equal(row.querySelector('[data-reading-original-note]'),null);
+});
+
+test('P0 screenshot regression: retained fallback headings and excerpts are restored from the exact source even before intersection',async t=>{
+ const h=mounted(t,{automatic:true,fetcher:async url=>{
+  h.calls.push(parseEditorialTranslationQuery(url));
+  return Response.json(editorialTranslationFailure('TRANSLATION_NO_REVIEWED_GRANT'),{status:403});
+ }});
+ const cases=[
+  {locale:'ro',title:'Poliția publică date despre transportul local.',summary:undefined},
+  {locale:'en',title:'The council published its transport plan',summary:'The next meeting will take place on Monday.'}
+ ];
+ const rows=[];
+ for(const [index,entry] of cases.entries()){
+  const original=source(5100+index);
+  original.card={...original.card,title:entry.title,summary:entry.summary};
+  const row=readingCard(h.document,original);presentSourceReading(row,original,'ro',entry.locale==='ro'?'title':null);
+  const title=row.querySelector('[data-reading-field="title"]'),summary=row.querySelector('[data-reading-field="summary"]');
+  title.textContent=editorialTranslationMessages('ro').unavailable;
+  summary.textContent=editorialTranslationMessages('ro').unavailable;
+  h.reader.register(row,original,'19');
+  rows.push({row,original,title,summary});
+  assert.equal(title.textContent,entry.title);
+  assert.equal(summary.textContent,entry.summary??'');
+  assert.equal(row.dataset.readingTitle,'unavailable','damaged proof cannot certify a language');
+  assert.equal(row.dataset.readingSummary,'unavailable');
+  assert.equal(row.dataset.readingFields,'unavailable');
+ }
+ h.reader.afterRender();
+ for(const {row} of rows)h.intersect(row);
+ await flush();
+ for(const {original,row,title,summary} of rows){
+  assert.equal(title.textContent,original.card.title);
+  assert.equal(summary.textContent,original.card.summary??'');
+  assert.equal(row.dataset.readingFields,'unavailable');
+  assert.ok(row.querySelectorAll('a').some(a=>a.href===original.card.sourceUrl));
+ }
 });

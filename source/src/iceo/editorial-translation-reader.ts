@@ -59,6 +59,29 @@ interface RegisteredOriginal {
  readonly provenance:OriginalProvenance;readonly reference:string;readonly fingerprint:string;readonly button:HTMLButtonElement;
 }
 
+/** A retained original is restored from its exact admitted receipt, never
+ * from a previous UI placeholder. Reviewed and translated projections belong
+ * to their own presentation owner and must not be overwritten. */
+function reconcileOriginalFields(node:HTMLElement,context:EditorialTranslationBrowserContext):void {
+ if(node.dataset.readingGuard!=='true'&&node.dataset.readingFields!=='original')return;
+ const normalize=(text:string):string=>text.trim().replace(/\s+/gu,' ');
+ let repaired=false;
+ for(const element of node.querySelectorAll<HTMLElement>('[data-reading-field]')){
+  const field=element.dataset.readingField;
+  if((field!=='title'&&field!=='summary')||element.dataset.editorialOriginalField!==field
+   ||element.closest('[data-editorial-reference]')!==node||element.childElementCount!==0)continue;
+  const status=field==='title'?'readingTitle':'readingSummary';
+  if(node.dataset[status]!=='original'&&node.dataset[status]!=='unavailable')continue;
+  const source=context.originalFields[field]??'';
+  const original=field==='summary'&&normalize(source)===normalize(context.originalFields.title??'')?'':source;
+  if(element.textContent===original)continue;
+  element.textContent=original;element.lang='und';element.dir='auto';element.setAttribute('translate','no');
+  // Damaged visible wording is not an independent language receipt.
+  node.dataset[status]='unavailable';repaired=true;
+ }
+ if(repaired){node.dataset.readingGuard='true';node.dataset.readingFields='unavailable';}
+}
+
 // Only the reviewed edition or local source can establish that an original already matches the reader.
 function nativeOriginal(record:RegisteredOriginal,locale:Locale):boolean {
  const language=record.provenance.language;
@@ -471,6 +494,8 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
     attribution:source.kind==='global'?source.card.attribution:'',byline:byline??null,publisherTermsUrl:localFeed?localNewsPublisherTerms(localFeed.id):null,
     licenseUrl:source.kind==='global'&&source.card.licenseUrl?safeLink(source.card.licenseUrl):null,language:newsOriginalLanguage(source)??''});
    const reference=JSON.stringify([source.kind,context.query.id,context.query.revision,context.query.cityId,epoch]);
+   node.dataset.editorialReference=reference;
+   reconcileOriginalFields(node,context);
    const guarded=node.dataset.readingGuard==='true';
    // A missing source excerpt is a coverage gap, not text a provider can translate.
    const confirmedLocale=node.dataset.readingFields==='original'||(guarded&&node.dataset.readingTitle==='original'&&context.originalFields.summary===undefined&&Array.from(node.querySelectorAll<HTMLElement>('[data-reading-field]')).some(element=>element.dataset.readingField==='title'&&element.lang===locale&&element.textContent===context.originalFields.title))?locale:null;

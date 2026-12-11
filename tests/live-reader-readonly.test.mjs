@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {checkDailyHome,defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
-import {defaultReaderVolume,defaultDuplicateOnlyScan} from '../scripts/qa-live-reader.mjs';
+import {defaultReaderVolume,defaultDuplicateOnlyScan,assertReadableHeadline} from '../scripts/qa-live-reader.mjs';
+import {LOCALES} from '../source/public/i18n-locale.js';
+import {editorialTranslationMessages} from '../source/public/i18n-editorial-translation-messages.js';
 import {editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
 
 const ORIGIN='https://www.dlkt.info';
@@ -218,4 +220,15 @@ test('bounded duplicate-only scans are transport progress, never visible volume 
  assert.equal(defaultDuplicateOnlyScan(prior,{...current,stream:[{...card,title:'Changed'}]},entries,true,previous,next),false);
  assert.equal(defaultDuplicateOnlyScan(prior,current,[{page:{items:[{key:'article:unseen'}]}}],true,previous,next),false);
  assert.equal(defaultDuplicateOnlyScan(prior,current,[],true,previous,next),false);
+});
+
+test('the actual visible headline cannot be a translation status in any supported locale',()=>{
+ for(const {code} of LOCALES){
+  const messages=editorialTranslationMessages(code);
+  for(const status of [messages.unavailable,messages.loading,messages.pending])
+   assert.throws(()=>assertReadableHeadline(status),/LIVE_DEFAULT_HEADLINE_UNREADABLE/);
+ }
+ for(const missing of [undefined,null,'','  '])assert.throws(()=>assertReadableHeadline(missing),/LIVE_DEFAULT_HEADLINE_UNREADABLE/);
+ assert.doesNotThrow(()=>assertReadableHeadline('The council published its transport plan'));
+ assert.doesNotThrow(()=>assertReadableHeadline('Consiliul a publicat planul de transport.'));
 });
