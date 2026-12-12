@@ -47,8 +47,8 @@ function contextCopy(value:EditorialTranslationBrowserContext):EditorialTranslat
   throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
  const binding=value.contentBinding;
  if(Object.hasOwn(value,'contentBinding')&&(!editorialObject(binding)||
-  !(editorialExact(binding,['hash'])&&editorialHash(binding.hash)&&value.query.cityId===null&&binding.hash===value.query.revision
-   ||editorialExact(binding,['localPayload'])&&typeof binding.localPayload==='string'&&binding.localPayload.length>0&&binding.localPayload.length<=32768&&value.query.cityId!==null)))
+  !('hash' in binding&&editorialExact(binding,['hash'])&&editorialHash(binding.hash)&&value.query.cityId===null&&binding.hash===value.query.revision
+   ||'localPayload' in binding&&editorialExact(binding,['localPayload'])&&typeof binding.localPayload==='string'&&binding.localPayload.length>0&&binding.localPayload.length<=32768&&value.query.cityId!==null)))
   throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
  return Object.freeze({query:Object.freeze({...value.query}),originalFields:Object.freeze({...value.originalFields}),
   ...(binding===undefined?{}:{contentBinding:Object.freeze({...binding})})});

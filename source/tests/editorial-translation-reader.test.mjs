@@ -13,6 +13,7 @@ import {NOW,article,local} from './fixtures/news-corpus.mjs';
 const TIME=NOW+1000;
 const branding={badgeUrl:'/google-translate-attribution.png',nightBadgeUrl:'/google-translate-attribution-night.png',noticeUrl:'/translation-notice.html'};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
+async function settled(predicate){const deadline=Date.now()+1500;while(!predicate()&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,5));assert.ok(predicate(),'Expected reading projection did not settle');}
 const source=id=>({kind:'global',card:article(id)});
 function response(query){
  const value={version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query,key:'a'.repeat(64),expiresAt:new Date(TIME+60000).toISOString(),
@@ -567,7 +568,7 @@ test('expiry and missing provider attribution restore the original without anoth
 
 test('automatic translation applies local originals with exact city identity and target direction',async t=>{
  const h=mounted(t,{automatic:true,locale:'ar'}),localRecord=local(2),card=newsCard(localRecord.snapshot.articles[0],localRecord.city),original={kind:'local',card};
- const row=node(h.document,original);h.reader.register(row,original,'256');h.reader.afterRender();h.intersect(row);await flush();
+ const row=node(h.document,original);h.reader.register(row,original,'256');h.reader.afterRender();h.intersect(row);await settled(()=>h.calls.length===1&&row.querySelector('h3').dir==='rtl');
  assert.equal(h.calls.length,1);assert.equal(h.calls[0].query.cityId,card.news.cityId);assert.equal(h.calls[0].query.revision,card.news.documentHash);
  assert.equal(h.calls[0].query.targetLanguage,'ar');assert.equal(row.querySelector('h3').dir,'rtl');
  h.document.documentElement.dataset.readerTheme='night';h.documentEvent('dlkt:theme-changed');
@@ -633,9 +634,9 @@ test('local original dialog retains the byline and publisher terms without infer
   title:'Bucuresti: programul unei expozitii',publisher:feed.publisher,url:'https://buletin.de/bucuresti/programul-unei-expozitii/',
   documentUrl:feed.endpoint,attribution:'Legacy source attribution claiming CC BY 4.0',licenseUrl:'https://creativecommons.org/licenses/by/4.0/',byline:'By Controlled Author'};
  const card=newsCard(article,localRecord.city),original={kind:'local',card},before=JSON.stringify(original),row=node(h.document,original);
- h.reader.register(row,original,null);h.reader.afterRender();h.intersect(row);await flush();
+ h.reader.register(row,original,null);h.reader.afterRender();h.intersect(row);await settled(()=>h.calls.length===1&&row.querySelector('h3').textContent!==article.title);
  assert.equal(h.calls.length,1);assert.notEqual(row.querySelector('h3').textContent,article.title);
- trigger(row).fire('click');await flush();
+ trigger(row).fire('click');await settled(()=>h.calls.length===2);
  const copy=h.document.body.querySelector('[data-editorial-original-copy]');assert.ok(copy);
  const links=copy.querySelectorAll('a');assert.ok(links.some(link=>link.href===article.url));assert.ok(links.some(link=>link.href===feed.termsUrl&&link.textContent===translateLabel('ar','localNewsTerms')));
  assert.equal(links.some(link=>link.href===article.licenseUrl),false);

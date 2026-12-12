@@ -5,6 +5,7 @@ import {editorialTranslationMessages} from '../.build/src/i18n/editorial-transla
 import {LOCALES} from '../.build/src/i18n/locale.js';
 import {editorialTranslationFailure} from '../.build/src/iceo/editorial-translation-contracts.js';
 import {NOW,iso,fixture,success,deferred,until} from './fixtures/editorial-translation.mjs';
+import {editorialTranslationReaderContext} from '../.build/src/iceo/editorial-translation-reader.js';
 
 const response=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json'}});
 const context=item=>({query:{...item.query},originalFields:{...item.request.input.fields}});
@@ -293,4 +294,38 @@ test('keyboard retry keeps focus in the reading dialog while the request disable
  await retry;
  assert.equal(view.document.activeElement,view.translate);
  assert.equal(view.translate.disabled,false);
+});
+
+
+test('P0 a pending local content digest cannot dispatch a request after its reader context is replaced',async t=>{
+ const item=await fixture({kind:'local'}),other=await fixture(),hold=deferred(),digestStarted=deferred();
+ const subtle=globalThis.crypto.subtle;
+ const originalDigest=subtle.digest.bind(subtle);
+ t.mock.method(subtle,'digest',async(algorithm,bytes)=>{
+  digestStarted.resolve();await hold.promise;return originalDigest(algorithm,bytes);
+ });
+ const calls=[];
+ const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async(url,options)=>{
+  calls.push({url,options});return response(success(other.query));
+ }});
+ t.after(()=>controller.dispose());
+ controller.setContext(editorialTranslationReaderContext(item.source,item.query.epoch,item.query.targetLanguage));
+ const pending=controller.load();await digestStarted.promise;
+ controller.setContext(editorialTranslationReaderContext(other.source,other.query.epoch,other.query.targetLanguage));
+ await controller.load();
+ assert.equal(controller.state.status,'ready');assert.equal(calls.length,1);
+ hold.resolve();await pending;
+ assert.equal(calls.length,1,'the old local digest must not dispatch');
+ assert.equal(controller.state.reply.query.id,other.query.id);
+});
+
+test('P0 exact original binding rejects ambiguous shapes, global hash mismatch and local payload on global identity',async()=>{
+ const item=await fixture(),controller=createEditorialTranslationController({enabled:true,fetcher:async()=>assert.fail('Invalid binding must never dispatch')});
+ const valid=context(item);
+ for(const contentBinding of [undefined,null,{}, {hash:'a'.repeat(64)}, {hash:item.query.revision,localPayload:'extra'},
+   {localPayload:'unexpected'}, {hash:item.query.revision,extra:true}]){
+  assert.throws(()=>controller.setContext({...valid,contentBinding}),{code:'TRANSLATION_INVALID_REQUEST'});
+ }
+ controller.setContext({...valid,contentBinding:{hash:item.query.revision}});
+ controller.dispose();
 });
