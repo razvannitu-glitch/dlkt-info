@@ -85,7 +85,7 @@ test('three server pages preserve the exact prefix and fetch continuation only o
  assert.deepEqual(continuationItems(model.view().items,now).map(v=>v.key),model.view().items.map(v=>v.key));
  assert.equal(new URL(requests[1].url,'https://www.dlkt.info').searchParams.get('cursor'),cursor(20));
  assert.equal(new URL(requests[1].url,'https://www.dlkt.info').searchParams.get('lang'),'en');
- for(const entry of requests)assert.equal(new URL(entry.url,'https://www.dlkt.info').searchParams.get('readingFields'),'1','initial editions and their continuations negotiate the same wire format');
+ for(const entry of requests)assert.equal(new URL(entry.url,'https://www.dlkt.info').searchParams.get('readingFields'),'2','initial editions and their continuations negotiate the same wire format');
  assert.equal(requests.every(r=>r.init.credentials==='omit'),true);
  await model.next();assert.equal(requests.length,3);
 });

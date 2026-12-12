@@ -13,7 +13,7 @@ test('all supported reading languages remain independent of the same confirmed g
   const q=newsEditionPageQuery(value.context,'opaque-cursor');
   assert.equal(q.get('lang'),code);assert.equal(q.get('city'),city.id);assert.equal(q.get('country'),'RO');
   assert.equal(q.get('cityConfirmed'),'1');assert.equal(q.get('geographicHome'),'3');assert.equal(q.get('lease'),'page');
-  assert.equal(q.get('readingFields'),'1');assert.equal(q.get('sourceScope'),'all');assert.equal(q.get('cursor'),'opaque-cursor');
+  assert.equal(q.get('readingFields'),'2');assert.equal(q.get('sourceScope'),'all');assert.equal(q.get('cursor'),'opaque-cursor');
   assert.equal(value.context.language,code);keys.add(value.key);
  }
  assert.equal(keys.size,30);

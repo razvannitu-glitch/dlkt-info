@@ -68,7 +68,7 @@ export function parseNewsPageRequest(input:string|URL):NewsPageRequest {
  const keys=['lang','category','city','cityConfirmed','neighborhood','geographicHome','country','cursor','period','sourceScope','selection','readingFields','lease'],entries=[...url.searchParams];
  if(url.href.length>4096||url.hash||entries.some(([key])=>!keys.includes(key))||keys.some(key=>url.searchParams.getAll(key).length>1)
   ||url.searchParams.has('lease')&&url.searchParams.get('lease')!=='page'
-  ||url.searchParams.has('readingFields')&&url.searchParams.get('readingFields')!=='1'
+  ||url.searchParams.has('readingFields')&&!['1','2'].includes(url.searchParams.get('readingFields')??'')
   ||url.searchParams.getAll('lang').length!==1||url.searchParams.has('cityConfirmed')&&url.searchParams.get('cityConfirmed')!=='1'
    ||url.searchParams.has('geographicHome')&&!['1','2','3'].includes(url.searchParams.get('geographicHome')??''))throw new NewsPageError('NEWS_PAGE_QUERY_INVALID');
  const value={language:url.searchParams.get('lang'),cityId:url.searchParams.get('city'),filter:url.searchParams.get('category')??'all',cursor:url.searchParams.get('cursor'),

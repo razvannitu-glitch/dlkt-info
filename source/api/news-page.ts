@@ -8,7 +8,7 @@ import {findCity} from '../src/local/cities.js';
 import {localeFromPreference, type Locale} from '../src/i18n/locale.js';
 import {NEWSROOM_MAX_BYTES, newsroomRevisionPayload, parseNewsroomReadings, type NewsroomReadings} from '../src/iceo/newsroom-readings.js';
 import {readBounded} from '../src/iceo/transport.js';
-import {prepareNewsroomCatalog} from '../src/iceo/newsroom-preparation.js';
+import {prepareNewsroomCatalog,withPreparedEditorialReadings} from '../src/iceo/newsroom-preparation.js';
 import {withPreparedNativeReadings} from '../src/iceo/news-original-language.js';
 
 const NEWSROOM_ORIGIN = 'https://raw.githubusercontent.com/razvannitu-glitch/dlkt-info/refs/heads/dlkt-newsroom/readings/';
@@ -45,10 +45,12 @@ async function readNewsroom(locale: Locale, fetcher: typeof fetch): Promise<News
   } catch { return null; }
 }
 
-// The source and its credentials policy are independent of the incoming reader.
-// Only simultaneous reads share a snapshot. A later request can observe an editorial correction.
+// One bounded upstream read per locale and transport. Modern edition pages
+// can reuse the same snapshot for the existing 30-second public catalogue
+// lifetime. The explicit legacy catalogue route still sees sequential edits.
 const pendingNewsroomReads = new WeakMap<typeof fetch, Map<Locale, Promise<NewsroomReadings | null>>>();
-function sharedNewsroomRead(locale: Locale, fetcher: typeof fetch): Promise<NewsroomReadings | null> {
+const recentNewsroomReads = new WeakMap<typeof fetch, Map<Locale,{value:NewsroomReadings;checkedAt:number;until:number}>>();
+function sharedNewsroomRead(locale: Locale, fetcher: typeof fetch, clock:()=>number=Date.now,reuse=false): Promise<NewsroomReadings | null> {
   let pending = pendingNewsroomReads.get(fetcher);
   if (!pending) {
     pending = new Map();
@@ -56,14 +58,23 @@ function sharedNewsroomRead(locale: Locale, fetcher: typeof fetch): Promise<News
   }
   const existing = pending.get(locale);
   if (existing) return existing;
-  const read = readNewsroom(locale, fetcher).finally(() => pending.delete(locale));
+  let recent=recentNewsroomReads.get(fetcher);
+  if(!recent){recent=new Map();recentNewsroomReads.set(fetcher,recent);}
+  const cache=recent,cached=cache.get(locale),now=clock();
+  if(reuse&&cached&&now>=cached.checkedAt&&now<cached.until)return Promise.resolve(cached.value);
+  const read = readNewsroom(locale, fetcher).then(value=>{
+    const checkedAt=clock();
+    if(value&&Number.isFinite(checkedAt))cache.set(locale,{value,checkedAt,until:checkedAt+30_000});
+    else cache.delete(locale);
+    return value;
+  }).finally(() => pending.delete(locale));
   pending.set(locale, read);
   return read;
 }
 
 // Earlier readers enforce exact wire keys and require a matching publisher edition for native pairs.
 function legacyPageItem(item:NewsPageItem):NewsPageItem {
- const {nativeReading:_singleton,publisherReading:_publisher,story,...original}=item;
+ const {nativeReading:_singleton,publisherReading:_publisher,editorialReading:_editorial,story,...original}=item;
  if(!story)return original;
  const {citationKeys:_citations,nativeReading,...group}=story;
  if(nativeReading===undefined)return {...original,story:group};
@@ -86,7 +97,7 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
  try{
   const reading = newsroomRequest(request.url ?? '');
   if (reading) {
-   const snapshot = await sharedNewsroomRead(reading.locale, newsroomFetch);
+   const snapshot = await sharedNewsroomRead(reading.locale, newsroomFetch,clock);
    if (!snapshot) {
     response.setHeader('Retry-After','30');
     send(503,{error:'NEWSROOM_READINGS_UNAVAILABLE'});return;
@@ -101,7 +112,8 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
    send(200,result);return;
   }
   const sourcesCursor=parseNewsSourcesRequest(request.url??''),query=sourcesCursor===null?parseNewsPageRequest(request.url??''):null;
-  const readingFields=query!==null&&new URL(request.url??'','https://www.dlkt.info').searchParams.get('readingFields')==='1';
+  const readingMode=query===null?null:new URL(request.url??'','https://www.dlkt.info').searchParams.get('readingFields');
+  const readingFields=readingMode==='1'||readingMode==='2';
   const source=reader===undefined?publicReader():reader;
   if(!source)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
   const page=sourcesCursor===null?await source.read(query!,!readingFields&&query?.selection==='nf'):await source.readSources(sourcesCursor);
@@ -116,14 +128,26 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   if(Buffer.byteLength(body,'utf8')>NEWS_MAX_RESPONSE_BYTES)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
   if('items' in page&&!readingFields)body=JSON.stringify(legacyNewsPage(page));
   if('items' in page&&readingFields){
+   // The optional catalogue fetch overlaps existing language verification.
+   // Do not start it on a page about to expire. No provider dispatch occurs.
+   const catalogue=readingMode==='2'&&page.items.length>0&&expiresAt-checkedAt>4500
+    ?sharedNewsroomRead(page.language,newsroomFetch,clock,true):Promise.resolve(null);
    const prepared=await withPreparedNativeReadings(page);
    if(!validNewsPage(prepared,validateAt,city))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+   let delivery=prepared;
    body=JSON.stringify(prepared);
    if(Buffer.byteLength(body,'utf8')>NEWS_MAX_RESPONSE_BYTES)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
    const projected=await withCommissionReadings(prepared,newsroomFetch,clock);
    if(projected!==prepared && validNewsPage(projected,validateAt,city)){
     const enriched=JSON.stringify(projected);
-    if(Buffer.byteLength(enriched,'utf8')<=NEWS_MAX_RESPONSE_BYTES)body=enriched;
+    if(Buffer.byteLength(enriched,'utf8')<=NEWS_MAX_RESPONSE_BYTES){delivery=projected;body=enriched;}
+   }
+   if(readingMode==='2'){
+    const ready=await withPreparedEditorialReadings(delivery,await catalogue,clock);
+    if(ready!==delivery&&validNewsPage(ready,validateAt,city)){
+     const enriched=JSON.stringify(ready);
+     if(Buffer.byteLength(enriched,'utf8')<=NEWS_MAX_RESPONSE_BYTES)body=enriched;
+    }
    }
   }
   const now=clock(),remaining=expiresAt-now;

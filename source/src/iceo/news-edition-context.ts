@@ -64,7 +64,7 @@ export function newsEditionSession(input:NewsContinuationContext,now:number,prev
 /** URL construction and the response envelope use the same normalized fields. */
 export function newsEditionPageQuery(context:NewsEditionContext,cursor:string|null):URLSearchParams {
  const query=new URLSearchParams({lang:context.language,category:context.filter,period:context.period,sourceScope:context.sourceScope});
- query.set('readingFields','1');
+ query.set('readingFields','2');
  if(context.pageLease===true)query.set('lease','page');
  if(context.selection==='nf')query.set('selection','nf');
  if(context.neighborhood!==undefined)query.set('neighborhood',context.neighborhood);
