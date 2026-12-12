@@ -1,9 +1,8 @@
-import {createHash} from 'node:crypto';
 import type {Locale} from '../i18n/locale.js';
 import {NEWS_MAX_RESPONSE_BYTES,newsReadingRevision,type NewsPage,type NewsPageItem,type NewsStorySource,type NativeReadingField,type NativeNewsReading} from './news-page-contracts.js';
 
 import {confirmsFieldLanguage} from './field-language.js';
-import {confirmsExpandedFieldLanguage} from './field-language-expanded.js';
+import {prepareReadingLanguage} from './reading-language-preparation.js';
 
 const checked=new WeakMap<NewsStorySource['card'],Map<Locale,readonly NativeReadingField[]>>();
 
@@ -24,33 +23,10 @@ export function completeNativeOriginal(source:NewsStorySource,locale:Locale):boo
  return nativeOriginalFields(source,locale).length===2;
 }
 
-const MAX_NATIVE_RECEIPTS=4096,RETRY_AFTER_MS=30_000;
-const preparedFields=new Map<string,{readonly promise:Promise<readonly NativeReadingField[]>;readonly until:number}>();
-const normalized=(text:string):string=>text.normalize('NFC').trim().replace(/\s+/gu,' ');
-/** Exact field bytes, not a publisher tag or a mutable object identity, own the
- * prepared evidence. The source receipt is bound separately when delivered.
- * Concurrent readers share inference; inconclusive results are retried later. */
+/** Source identity/revision is bound separately; the shared language engine
+ * owns exact field inference and receipt lifetimes for every reading path. */
 export function prepareNativeOriginalFields(source:NewsStorySource,locale:Locale):Promise<readonly NativeReadingField[]>{
- const title=source.card.title,summary=source.kind==='local'?source.card.news?.summary:source.card.summary;
- const key=createHash('sha256').update(JSON.stringify([locale,title,summary??null])).digest('hex'),now=Date.now();
- const previous=preparedFields.get(key);if(previous&&previous.until>now)return previous.promise;
- if(previous)preparedFields.delete(key);
- if(preparedFields.size>=MAX_NATIVE_RECEIPTS){
-  const first=preparedFields.keys().next().value;if(first!==undefined)preparedFields.delete(first);
- }
- const promise=(async()=>{
-  const fields:NativeReadingField[]=[];
-  if(await confirmsExpandedFieldLanguage(title,locale))fields.push('title');
-  if(summary?.trim()&&normalized(summary)!==normalized(title)&&await confirmsExpandedFieldLanguage(summary,locale))fields.push('summary');
-  return Object.freeze(fields);
- })();
- const receipt={promise,until:now+RETRY_AFTER_MS};preparedFields.set(key,receipt);
- // Complete immutable positive evidence can be reused for a longer bounded
- // interval. A partial result can acquire newly available model evidence.
- void promise.then(fields=>{
-  if(fields.length===2&&preparedFields.get(key)===receipt)preparedFields.set(key,{promise,until:Date.now()+600_000});
- },()=>{if(preparedFields.get(key)===receipt)preparedFields.delete(key);});
- return promise;
+ return prepareReadingLanguage(source.card.title,source.kind==='local'?source.card.news?.summary:source.card.summary,locale);
 }
 function withNativeProof(item:NewsPageItem,nativeReading:NativeNewsReading|null):NewsPageItem{
  return item.story?Object.freeze({...item,story:Object.freeze({...item.story,nativeReading})}):Object.freeze({...item,nativeReading});

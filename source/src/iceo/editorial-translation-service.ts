@@ -1,6 +1,7 @@
 import {grantListsTarget,grantForOriginal,reviewedSourceRule} from './editorial-article-grant.js';
 import {assessFieldLanguage} from './field-language.js';
-import {confirmsExpandedFieldLanguage,needsExpandedLanguageEvidence} from './field-language-expanded.js';
+import {needsExpandedLanguageEvidence} from './field-language-expanded.js';
+import {confirmPreparedReadingField,prepareReadingLanguage} from './reading-language-preparation.js';
 import type {NewsStorySource} from './news-page-contracts.js';
 import {createNewsCorpusStore,type NewsCorpusStore} from './news-corpus-store.js';
 import type {OperationalLedgerStorage} from '../operational-ledger/contracts.js';
@@ -156,7 +157,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   if(needsExpandedLanguageEvidence(value.query.targetLanguage)){
    for(const field of EDITORIAL_TRANSLATION_FIELDS){
     const text=value.fields[field];
-    if(text!==undefined&&value.outcomes[field]!=='unchanged'&&!await confirmsExpandedFieldLanguage(text,value.query.targetLanguage))
+    if(text!==undefined&&value.outcomes[field]!=='unchanged'&&!await confirmPreparedReadingField(text,value.query.targetLanguage))
      throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
    }
   }
@@ -173,8 +174,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   * counted as ready. This is not a semantic/accuracy certification. */
  async function prepared(value:EditorialTranslationSuccess):Promise<EditorialTranslationSuccess|null> {
   const {title,summary}=value.fields,locale=value.query.targetLanguage;
-  if(title===undefined||summary===undefined||title.normalize('NFC').trim().replace(/\s+/gu,' ')===summary.normalize('NFC').trim().replace(/\s+/gu,' '))return null;
-  if(!await confirmsExpandedFieldLanguage(title,locale)||!await confirmsExpandedFieldLanguage(summary,locale))return null;
+  if(title===undefined||summary===undefined||(await prepareReadingLanguage(title,summary,locale)).length!==2)return null;
   return validEditorialTranslationReply(value,value.query,clock())?value:null;
  }
  async function read(query:EditorialTranslationQuery,externalSignal?:AbortSignal,cacheOnly=false,expectedContentHash?:string):Promise<EditorialTranslationSuccess|null>{
