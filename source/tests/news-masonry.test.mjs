@@ -328,3 +328,29 @@ test('the mixed reader keeps category rounds and inserts separate general-intere
  assert.ok(todayInterludes.every(node=>node.dataset.editionPart==='knowledge'),'current evergreen and prior publications are separately labelled from today’s news');
  assert.equal(JSON.stringify(originals),originalsBefore);
 });
+
+
+test('automatic single-column continuation reveals an appended news tail skipped by native anchoring, without focusing or overriding navigation',async()=>{
+ const source=readFileSync('.build/src/iceo/browser.js','utf8'),start=source.indexOf('async function showNewsPage(focus)'),end=source.indexOf("required('#discovery').addEventListener('click'",start);
+ assert.ok(start>=0&&end>start);
+ const body=source.slice(start,end);
+ async function scenario({endBottom=-645,tailBottom=-734,delta=1069,desktop=false,away=false,changed=false,deferred=false,empty=false,initialTop=-214}={}){
+  const reveals=[],old={dataset:{newsStreamKey:'old'},getBoundingClientRect:()=>({bottom:-800})};
+  const added={dataset:{newsStreamKey:'new'},isConnected:true,getBoundingClientRect:()=>({top:tailBottom-400,bottom:tailBottom}),scrollIntoView:options=>reveals.push({...options}),querySelector(){throw Error('automatic continuation must not focus a heading');}};
+  let nodes=[old],appended=false,state={loading:false,error:null,canContinue:true,limitReached:false,manualContinuation:false,page:{nextCursor:'next'},items:[old]};
+  const viewport={scrollY:168596,innerHeight:844},documentBody={dataset:{entryView:'start'}};
+  const control={getBoundingClientRect:()=>appended?{top:endBottom-77,bottom:endBottom}:{top:initialTop-17,bottom:initialTop+44}};
+  const doc={visibilityState:'visible',body:documentBody,documentElement:{},defaultView:viewport,activeElement:documentBody,getElementById:id=>id==='home-more-controls'?control:null};
+  const target={ownerDocument:doc,dataset:{newsMasonry:desktop?'true':undefined,newsroomReadings:deferred?'pending':'ready'},querySelectorAll:()=>nodes,contains:()=>false};
+  const context={document:doc,newsSourceScope:'all',newsFilter:'all',newsPeriod:'today',newsInteractionRevision:0,contextualCity:{id:'683506'},contextualCountry:null,focusAfterNewsroomPresentation:null,getLocale:()=> 'ro',
+   newsContinuation:{view:()=>state,next:async()=>{viewport.scrollY+=delta;if(away)doc.activeElement={};if(changed)context.newsInteractionRevision++;state={...state,items:empty?[old]:[old,added]};}},
+   required:()=>target,renderDiscovery:()=>{if(!deferred){nodes=[...state.items];appended=true;}}};
+  runInNewContext(body+'\nthis.automatic = showNewsPage(false);',context);
+  await context.automatic;
+  if(deferred&&!changed){assert.equal(reveals.length,0);nodes=[...state.items];appended=true;target.dataset.newsroomReadings='ready';context.focusAfterNewsroomPresentation?.();}
+  return reveals;
+ }
+ assert.deepEqual(await scenario(),[{block:'start',behavior:'instant'}]);
+ assert.deepEqual(await scenario({deferred:true}),[{block:'start',behavior:'instant'}]);
+ for(const options of [{desktop:true},{endBottom:20},{tailBottom:20},{delta:-100},{delta:2000},{away:true},{changed:true},{empty:true},{endBottom:-900},{initialTop:1700}])assert.deepEqual(await scenario(options),[],JSON.stringify(options));
+});
