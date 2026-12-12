@@ -588,3 +588,52 @@ test('canonical geographic page uses direct catalog subjects without modifying s
  }
  assert.equal(JSON.stringify(stored),before);
 });
+
+test('direct weather and police reports require an exact location in the same clause',()=>{
+ for(const title of ['Vremea se înrăutățește în România. Sunt anunțate ninsori.',
+  'Un nou episod de iarnă grea în România. Cod galben de viscol','Severe weather across Romania']){
+  assert.equal(cityTier(title),'national',title);
+ }
+ for(const title of ['Urmărire ca în filme în București. Un șofer a fost oprit.',
+  'Ninsori abundente în București','High-speed police chase in Bucharest']){
+  assert.equal(cityTier(title),'local',title);
+ }
+ for(const title of ['Vremea se înrăutățește în Ungaria. Turiști din România',
+  'Bucureștenii urmăresc imagini cu ninsori abundente în Paris',
+  'Urmărire ca în filme lângă București','Severe weather in Romania expected next week',
+  'Heavy snowfall in Bucharest forecast for tomorrow','Heavy snowfall in Bucharest?','Heavy snowfall in Bucharest, Ohio',
+  'Forecast: Heavy snowfall in Bucharest','Prognoză: Ninsori abundente în București',
+  'Simulation | Police chase in Bucharest','Readers in Tokyo: Heavy snowfall in Bucharest',
+  'Severe weather in Romania. Severe weather in Tokyo',
+  'Police chase in Bucharest Square','Severe weather in Romania. Floods in Tokyo']){
+  assert.equal(cityTier(title),'international',title);
+ }
+ const tokyo=findCity('1850147');
+ assert.equal(newsSourceEventTier(global('Heavy snowfall in Tokyo'),tokyo,'JP'),'local');
+ assert.equal(newsSourceEventTier(global('Weather worsens in Japan'),tokyo,'JP'),'national');
+ assert.equal(newsSourceEventTier(global('Weather worsens in Japan Airlines'),tokyo,'JP'),'international');
+});
+
+test('direct reports reach the same geographic packages across reader languages',async()=>{
+ const {NewsPageService}=await import('../.build/src/iceo/news-page.js');
+ const {validNewsPage}=await import('../.build/src/iceo/news-page-contracts.js');
+ const {epoch,CorpusMemoryStore,NOW}=await import('./fixtures/news-corpus.mjs');
+ const titles=['Urmărire ca în filme în București. Un șofer a fost oprit.',
+  'Vremea se înrăutățește în România. Sunt anunțate ninsori.','Heavy snowfall in Tokyo'];
+ const cards=titles.map((title,index)=>{
+  const card={...article(7500+index,{published:NOW-1000*(index+1)}),title};
+  card.contentHash=hash(cardContent(card));return card;
+ });
+ const stored=epoch(cards),before=JSON.stringify(stored);
+ const service=new NewsPageService(new CorpusMemoryStore([stored]),'test-only-weather-edition-signing-key-not-for-production',()=>NOW+1000);
+ let order;
+ for(const language of ['ro','en','ja']){
+  const page=await service.read({language,sourceScope:'all',geographicHome:true,filter:'all',cityId:city.id,cityConfirmed:true,countryCode:'RO',cursor:null,period:'recent'});
+  assert.ok(validNewsPage(page,NOW+1000,city));assert.equal(page.language,language);
+  assert.deepEqual(page.coverage,{local:1,national:1,international:1});
+  const keys=page.items.map(item=>[item.key,item.card.sourceUrl]);
+  if(order)assert.deepEqual(keys,order);
+  order=keys;
+ }
+ assert.equal(JSON.stringify(stored),before);
+});

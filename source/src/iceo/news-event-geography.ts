@@ -28,6 +28,10 @@ const locationPhrase=/(?<![\p{L}\p{N}])(?:[Ii]n|[Nn]ear|[Oo]utside|[Aa]cross|[Tt
 // in one city does not move the subject of that reaction into that city's feed.
 const commentary=/\b(?:comments? on|commented on|reacts? to|reacted to|speaks? about|spoke about|discuss(?:es|ed)?|refers? to|offers? condolences|(?:watch(?:es|ed)?|view(?:s|ed)?) (?:a |the )?(?:live ?stream|footage|video)|messages? of (?:support|solidarity)|comenteaz[aă]|comentarii despre|reac[tț]ioneaz[aă]|vorbe[sș]te despre|a vorbit despre|discut[aă] despre)\b/iu;
 const development=/(?:^|[^\p{L}])(?:flood\w*|quakes?|earthquakes?|fires?|accidents?|crash\w*|attacks?|bomb\w*|protest\w*|strikes?|elections?|votes?|concerts?|festival\w*|forecasts?|storm\w*|rains?|evacuat\w*|open(?:s|ed|ing)?|reopen(?:s|ed|ing)?|clos(?:e[sd]?|ing|ure)|restrict\w*|launch\w*|approve\w*|adopt\w*|ban(?:s|ned)?|arrest\w*|outbreak\w*|outage\w*|hospitali[sz]ed|incendiu\w*|incendii\w*|inunda[\p{L}]*|seism\w*|cutremur\w*|accident\w*|prognoz[\p{L}]*|grev[\p{L}]*|alegeri\w*|redeschi[ds][\p{L}]*|deschi[ds][\p{L}]*|[iî]nchi[ds][\p{L}]*|aprob[\p{L}]*|adopt[\p{L}]*|restric[țt][\p{L}]*|avari[\p{L}]*|exploz[\p{L}]*|lovit\w*|inaugur[\p{L}]*)(?=$|[^\p{L}])/iu;
+// A direct incident or weather report needs the complete place name at
+// the end of the clause. Comparisons, predicted locations and nearby
+// places do not establish where this report applies.
+const directReport=/^(?:(?:un (?:nou )?episod de )?(?:iarn[ăa] grea|vreme sever[ăa]|ninsori abundente|viscol puternic)|vremea se [îi]nr[ăa]ut[ăa][țt]e[șs]te|urm[ăa]rire (?:[îi]n trafic|ca [îi]n filme|a poli[țt]iei)|severe weather|heavy snowfall|weather worsens|(?:high-speed )?police chase)$/iu;
 // Long descriptions can separate a development from its place. Admit only an
 // explicitly launched transit service or the physical site of an excavation.
 const transitLaunch=/(?:^|[^\p{L}])(?:lanseaz[ăa]|inaugureaz[ăa])\s+(?:(?:un|o|doi|dou[ăa]|trei|patru|\d{1,3})\s+)?(?:noi\s+)?(?:autobuze|tramvaie|linii|rute|curse)(?:\s+(?:noi|electrice|speciale|tematice)){0,3}(?:\s+de\s+[\p{L}]+)?$/iu;
@@ -157,8 +161,16 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
    // Connect the place to the development in this clause, not an event
    // mentioned elsewhere in a headline about readers, onlookers or reactions.
    const explicitSite=/^(?:in|în)\s/iu.test(phrase[0])&&(transitLaunch.test(before)||excavationSite.test(before));
-   if(!explicitSite&&!development.test(preceding)&&!development.test(following.split(/\s+/u).slice(0,before?2:6).join(' ')))continue;
+   const direct=directReport.test(before);
+   if(direct&&(phrases.length!==1||before!==wording.slice(0,phrase.index).trim()
+    ||!/^(?:in|în|across)\s/iu.test(phrase[0])||!/^(?:[.!](?:\s|$)|$)/u.test(wording.slice(phrase.index+phrase[0].length)))){
+    scopes.push('international');continue;
+   }
+   if(!explicitSite&&!direct&&!development.test(preceding)&&!development.test(following.split(/\s+/u).slice(0,before?2:6).join(' ')))continue;
    const reference=phrase[0].replace(locationPrefix,'').replace(districtPrefix,'');
+   if(direct&&!(city&&isEditionTerritoryName(reference,city))&&!namedCountryJurisdiction(reference,country)&&!domesticPlace?.(reference)){
+    scopes.push('international');continue;
+   }
    const after=wording.slice(phrase.index+phrase[0].length),parent=placeQualifier(after);
    const cityPrefix=/^([^:|]{2,80}):\s*/u.exec(wording)?.[1];
    const parentScope=parent===undefined?null:scope(parent);
