@@ -292,3 +292,42 @@ test('known same-language fast path independently rejects a contradicted origina
  await assert.rejects(reader.read(item.query),{code:'TRANSLATION_OUTPUT_REJECTED'});
  assert.equal(provider.calls.length,0);assert.equal((await item.budget()).charges.length,0);
 });
+
+test('prepared editorial reading reuses only complete independently confirmed cached content and never invokes the provider',async()=>{
+ const originalPatch={title:'The council approved a new public transport plan after a lengthy debate on Tuesday.',summary:'Local residents will receive additional public transport services under the new investment programme.'};
+ const item=await fixture({originalPatch,grantPatch:{fields:['title','summary']}});let calls=0;
+ const fields={title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',summary:'Autoritățile au publicat astăzi condițiile actualizate pentru școlile care solicită finanțare în această perioadă.'};
+ const provider={async translate(request){calls++;return providerReply(request,fields);}};
+ const reader=service(item,provider);
+ assert.equal(await reader.readPrepared(item.query),null);
+ assert.equal(calls,0);assert.equal((await item.budget()).charges.length,0);
+ assert.equal(item.storage.list().some(value=>value.pathname.includes('/bucket-')||value.pathname.includes('/paid/')),false);
+ const first=await reader.read(item.query),prepared=await reader.readPrepared(item.query);
+ assert.deepEqual(prepared,first);assert.deepEqual(prepared.fields,fields);
+ assert.equal(calls,1);assert.equal((await item.budget()).charges.length,1);
+ const counters=(await item.budget()).counters;assert.equal(counters.find(value=>value.key.startsWith('M:')).reads,3);
+ item.setSource(null);await assert.rejects(reader.readPrepared(item.query),{code:'TRANSLATION_SOURCE_UNAVAILABLE'});
+ assert.equal(calls,1);
+});
+test('prepared mode never counts a single approved field or duplicated/ambiguous summary as complete',async()=>{
+ const cases=[
+  {grantPatch:{fields:['title']},fields:{title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.'}},
+  {grantPatch:{fields:['title','summary']},fields:{title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',summary:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.'}},
+  {grantPatch:{fields:['title','summary']},fields:{title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',summary:'DLKT'}},
+ ];
+ for(const {grantPatch,fields} of cases){
+  const item=await fixture({grantPatch});let calls=0;
+  const reader=service(item,{async translate(request){calls++;return providerReply(request,fields);}});
+  await reader.read(item.query);
+  assert.equal(await reader.readPrepared(item.query),null);assert.equal(calls,1);
+  assert.equal((await item.budget()).charges.length,1);
+ }
+});
+test('prepared native fields need no translation but remain bound to current rights and both actual fields',async()=>{
+ const item=await fixture({grantPatch:{targetLanguage:'en',fields:['title','summary']},originalPatch:{
+  title:'The city council approved a new public transport plan after a lengthy debate on Tuesday.',
+  summary:'Local residents will receive additional public transport services under the new investment programme.'}});
+ const provider=callsProvider(),reader=service(item,provider);
+ const prepared=await reader.readPrepared(item.query);assert.equal(prepared.status,'original');assert.equal(prepared.provider,null);
+ assert.equal(provider.calls.length,0);assert.equal((await item.budget()).charges.length,0);
+});
