@@ -1,4 +1,5 @@
 import {grantListsTarget,grantForOriginal,reviewedSourceRule} from './editorial-article-grant.js';
+import {assessFieldLanguage} from './field-language.js';
 import type {NewsStorySource} from './news-page-contracts.js';
 import {createNewsCorpusStore,type NewsCorpusStore} from './news-corpus-store.js';
 import type {OperationalLedgerStorage} from '../operational-ledger/contracts.js';
@@ -126,7 +127,11 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   if(projection){Object.assign(outcomes,projection.outcomes);Object.assign(sourceLanguages,projection.sourceLanguages);}
   else{
    const language=request.input.sourceLanguage;if(language===null||!editorialSameLanguage(language,query.targetLanguage))return sourceUnavailable();
-   for(const field of EDITORIAL_TRANSLATION_FIELDS)if(fields[field]!==undefined){outcomes[field]='original';sourceLanguages[field]=language;}
+   for(const field of EDITORIAL_TRANSLATION_FIELDS){
+    const text=fields[field];if(text===undefined)continue;
+    if(assessFieldLanguage(text,query.targetLanguage)==='contradicted')throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
+    outcomes[field]='original';sourceLanguages[field]=language;
+   }
   }
   const status=Object.values(outcomes).some(value=>value==='translated')?'translated'
    :Object.values(outcomes).some(value=>value==='unchanged')?'reviewed':'original';

@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {assessFieldLanguage} from './field-language.js';
 import {editorialLanguage as language,editorialPlainText as plain,editorialSameLanguage,EDITORIAL_TRANSLATION_OUTPUT_LIMITS} from './editorial-translation-contracts.js';
 import {localeFromPreference,type Locale} from '../i18n/locale.js';
 import {findCity} from '../local/cities.js';
@@ -207,7 +208,9 @@ export const editorialTranslationFieldHash=(field:TranslationField,value:string)
 /**
  * Revalidate source and rights on every response/cache read. Provider field outcomes
  * are untrusted; unchanged wording requires a separate current human-review record
- * bound to the exact request and exact bytes. This does not certify translated meaning.
+ * bound to the exact request and exact bytes. Independently contradicted output
+ * is withheld; ambiguous language is not independent proof of readiness. This
+ * does not certify translated meaning.
  */
 export function acceptEditorialTranslation(original:EditorialTranslationOriginal,grant:unknown,target:unknown,translatorVersion:unknown,now:number,response:unknown,trustedUnchangedReviews:readonly unknown[]=[]):EditorialTranslationProjection|null {
  const request=prepareEditorialTranslation(original,grant,target,translatorVersion,now);
@@ -246,6 +249,9 @@ export function acceptEditorialTranslation(original:EditorialTranslationOriginal
    if(value!==input||editorialSameLanguage(sourceLanguage,request.input.targetLanguage)||!review||review.outputHash!==editorialTranslationFieldHash(field,value))return null;
    unchangedReviewIds[field]=review.decisionId;expires=Math.min(expires,Date.parse(review.expiresAt));
   }else return null;
+  // The same server boundary rechecks fresh and cached bytes. A reviewed
+  // invariant name/identifier follows its separate exact human-review path.
+  if(outcome!=='unchanged'&&assessFieldLanguage(value,request.input.targetLanguage)==='contradicted')return null;
   translated[field]=value;outcomes[field]=outcome;
  }
  return Object.freeze({...request.reference,key:request.key,sourceMode:request.sourceMode,sourceLanguage:request.input.sourceLanguage,sourceLanguages:Object.freeze(sourceLanguages),targetLanguage:request.input.targetLanguage,

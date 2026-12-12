@@ -60,7 +60,8 @@ export function registry(config,grants,{now=NOW,...patch}={}){
    decisionId:config.providerApprovalId,reviewedAt:iso(now-6000),expiresAt:iso(now+3600000),transmissionApproved:true,billingApproved:true,storageApproved:true},
   grants,unchangedReviews:[],...patch};
 }
-export const providerReply=(request,fields={title:'Titlu tradus pentru verificare.'},sourceLanguages)=>({
+const fixtureTitles=Object.freeze({en:'A headline translated for verification.',ro:'Titlu tradus pentru verificare.',it:'Un titolo tradotto per la verifica.'});
+export const providerReply=(request,fields={title:fixtureTitles[request.input.targetLanguage]??'Titlu tradus pentru verificare.'},sourceLanguages)=>({
  key:request.key,targetLanguage:request.input.targetLanguage,fields,outcomes:Object.fromEntries(Object.keys(fields).map(field=>[field,'translated'])),
  ...(sourceLanguages===undefined?{}:{sourceLanguages}),
 });

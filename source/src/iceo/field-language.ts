@@ -6,6 +6,10 @@ interface LanguageDetector {detectAll(text:string):readonly {readonly lang:strin
 const load=createRequire(import.meta.url);
 let detector:LanguageDetector|null|undefined;
 const segmenters=new Map<string,Intl.Segmenter>();
+function languageDetector():LanguageDetector|null {
+ if(detector===undefined){try{detector=load('tinyld/heavy') as LanguageDetector;}catch{detector=null;}}
+ return detector;
+}
 
 const scriptPatterns=new Map<string,RegExp>();
 function localeAlphabet(locale:Intl.Locale):RegExp {
@@ -13,7 +17,7 @@ function localeAlphabet(locale:Intl.Locale):RegExp {
  if(!script)throw Error('Unknown locale script');
  const cached=scriptPatterns.get(script);
  if(cached)return cached;
- const codes=script==='Jpan'?['Hani','Hira','Kana']:script==='Kore'?['Hang','Hani']:[script];
+ const codes=script==='Jpan'?['Hani','Hira','Kana']:script==='Kore'?['Hang','Hani']:script==='Hans'||script==='Hant'?['Hani']:[script];
  const alphabet=new RegExp('['+codes.map(code=>'\\p{Script_Extensions='+code+'}').join('')+']','u');
  scriptPatterns.set(script,alphabet);
  return alphabet;
@@ -71,10 +75,7 @@ function fieldLanguage(value:unknown,locale:string,publisherConfirmed=false):boo
   if(requested.language==='zh'&&requested.script){
    const text=value.normalize('NFC').trim();
    if(!hasChineseVariantEvidence(text,requested.script))return false;
-   if(detector===undefined){
-    try{detector=load('tinyld/heavy') as LanguageDetector;}catch{detector=null;}
-   }
-   const candidates=detector?.detectAll(text);
+   const candidates=languageDetector()?.detectAll(text);
    return candidates?.length===1&&candidates[0]!.lang==='zh';
   }
   const text=value.normalize('NFC').replace(/(?:https?:\/\/|www\.)\S+/giu,' ').trim();
@@ -85,10 +86,7 @@ function fieldLanguage(value:unknown,locale:string,publisherConfirmed=false):boo
   }
   const words=Array.from(segmenter.segment(text)).filter(part=>part.isWordLike&&/\p{L}/u.test(part.segment));
   if(words.length<3||!hasScriptEvidence(words,localeAlphabet(requested)))return false;
-  if(detector===undefined){
-   try{detector=load('tinyld/heavy') as LanguageDetector;}catch{detector=null;}
-  }
-  const candidates=detector?.detectAll(text);
+  const candidates=languageDetector()?.detectAll(text);
   if(!candidates?.length)return false;
   if(!publisherConfirmed)return candidates.length===1&&new Intl.Locale(candidates[0]!.lang).language===requested.language;
   // A first-party parallel edition separately proves the requested language and exact document.
@@ -108,4 +106,44 @@ export function confirmsFieldLanguage(value:unknown,locale:string):boolean {
 /** Only for a publisher-declared translation independently bound to its verified original. */
 export function confirmsPublisherFieldLanguage(value:unknown,locale:string):boolean {
  return fieldLanguage(value,locale,true);
+}
+
+export type FieldLanguageEvidence='confirmed'|'contradicted'|'inconclusive';
+
+/** Independent evidence about actual displayed bytes, not a provider label.
+ * A strong contradiction is a publication veto. Inconclusive is intentionally
+ * NOT proof of the requested language: short names, shared scripts, ambiguous
+ * model results and a missing detector cannot establish full reading readiness.
+ * Only existing confirmed-field checks establish positive language evidence.
+ * This boundary does not evaluate factual or semantic translation quality. */
+export function assessFieldLanguage(value:unknown,locale:string):FieldLanguageEvidence {
+ if(typeof value!=='string'||value.length>12000||!value.trim()||typeof locale!=='string'||locale.length>24)return 'inconclusive';
+ try{
+  const requested=new Intl.Locale(locale),alphabet=localeAlphabet(requested);
+  const text=value.normalize('NFC').replace(/(?:https?:\/\/|www\.)\S+/giu,' ').trim();
+  let letters=0,matching=0;
+  for(const letter of text){
+   if(!/\p{L}/u.test(letter))continue;
+   letters++;if(alphabet.test(letter))matching++;
+  }
+  // Sufficient substantive text entirely outside the requested writing system
+  // is a contradiction even without the optional model. Short labels and
+  // digits alone are not positive or negative language proof.
+  if(letters>=12&&matching===0)return 'contradicted';
+  if(requested.language==='zh'&&(requested.script==='Hans'||requested.script==='Hant')){
+   const opposite=requested.script==='Hans'?'zh-Hant':'zh-Hans';
+   if(confirmsFieldLanguage(text,opposite))return 'contradicted';
+  }
+  if(confirmsFieldLanguage(value,locale))return 'confirmed';
+  if(letters<24)return 'inconclusive';
+  const words=Array.from(new Intl.Segmenter(locale,{granularity:'word'}).segment(text))
+   .filter(part=>part.isWordLike&&/\p{L}/u.test(part.segment));
+  if(words.length<5)return 'inconclusive';
+  const candidates=languageDetector()?.detectAll(text);
+  if(candidates?.length!==1)return 'inconclusive';
+  const detected=new Intl.Locale(candidates[0]!.lang).language;
+  // Do not infer a written Chinese variant from a Mandarin-only model result.
+  if(detected===requested.language)return 'inconclusive';
+  return confirmsFieldLanguage(text,detected)?'contradicted':'inconclusive';
+ }catch{return 'inconclusive';}
 }

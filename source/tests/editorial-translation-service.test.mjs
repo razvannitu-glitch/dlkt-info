@@ -278,3 +278,17 @@ test('the diagnostic boundary accepts only fixed phase code and boolean values a
  await assert.rejects(service(item,provider,{observeFailure(){throw Error('sink unavailable');}}).read(item.query),{code:'TRANSLATION_NO_REVIEWED_GRANT'});
  assert.equal(provider.calls.length,0);
 });
+
+test('foreign-script supplier output is never published, including private cache reuse without another paid attempt',async()=>{
+ const item=await fixture();let calls=0;
+ const provider={async translate(request){calls++;return providerReply(request,{title:'أعلنت الحكومة اليوم عن خطة جديدة لتحسين خدمات النقل العام.'});}};
+ const reader=service(item,provider);
+ for(let attempt=0;attempt<2;attempt++)await assert.rejects(reader.read(item.query),{code:'TRANSLATION_OUTPUT_REJECTED'});
+ assert.equal(calls,1);assert.equal((await item.budget()).charges.length,1);
+});
+test('known same-language fast path independently rejects a contradicted original without charging translation',async()=>{
+ const item=await fixture({originalPatch:{title:'The city council approved a new public transport plan after a lengthy debate on Tuesday.'},grantPatch:{sourceLanguage:'ro',targetLanguage:'ro'}});
+ const provider=callsProvider(),reader=service(item,provider);
+ await assert.rejects(reader.read(item.query),{code:'TRANSLATION_OUTPUT_REJECTED'});
+ assert.equal(provider.calls.length,0);assert.equal((await item.budget()).charges.length,0);
+});
