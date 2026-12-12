@@ -49,7 +49,7 @@ async function jsonBody(response, signal, limit = MAX_PAGE_BYTES) {
     }
 }
 export async function fetchNewsroomReadings(locale, signal, fetcher = fetch) {
-    const query = new URLSearchParams({ view: 'readings', lang: locale });
+    const query = new URLSearchParams({ view: 'readings', lang: locale, prepared: '1' });
     const response = await fetcher('/api/news-page?' + query.toString(), { method: 'GET', credentials: 'omit', redirect: 'error', cache: 'no-store', headers: { Accept: 'application/json' }, signal });
     if (!response.ok) {
         await response.body?.cancel();
