@@ -173,8 +173,19 @@ function fairNewsOrder(values:readonly NewsCandidate[],limit:number,featuredUrls
   // Give each observed, reviewed edition one acquisition opportunity. Unknown
   // languages remain unknown; a single-language supply keeps its existing order.
   const firstByLanguage=new Map<NewsSourceLanguage,NewsCandidate>();
+  // At transport saturation only, protect the last discovery opportunity of
+  // a reviewed publication country. This is supply provenance, not event
+  // geography, article admission, or a new publisher permission.
+  const countryByRow=new Map<NewsCandidate,string>(),firstByCountry=new Map<string,NewsCandidate>();
+  const saturated=values.length>limit;
   for(const row of values){
-    const language=sourceLanguage(row.sourceUrl);if(language===null)continue;
+    const publication=sourcePublicationContext(row.sourceUrl),language=publication?.language??null;
+    if(saturated&&publication){
+      const country=publication.publisherCountryCode,previous=firstByCountry.get(country);
+      countryByRow.set(row,country);
+      if(!previous||compare(row,previous)<0)firstByCountry.set(country,row);
+    }
+    if(language===null)continue;
     const previous=firstByLanguage.get(language);
     if(!previous||compare(row,previous)<0)firstByLanguage.set(language,row);
   }
@@ -220,7 +231,26 @@ function fairNewsOrder(values:readonly NewsCandidate[],limit:number,featuredUrls
   }
   // Removing only the promoted row references preserves the previous remaining
   // order and leaves canonical-URL deduplication to mergeNewsCandidates.
-  return languageFirst.length?[...languageFirst,...selected.filter(row=>!promoted.has(row))].slice(0,limit):selected;
+  const result=languageFirst.length?[...languageFirst,...selected.filter(row=>!promoted.has(row))].slice(0,limit):selected;
+  if(!saturated||firstByCountry.size===0)return result;
+  // Do not displace a promoted language, or the only retained candidate of
+  // another reviewed country. Leave the existing ranked order untouched
+  // unless a country would otherwise disappear from the capped durable pool.
+  const protectedRows=new Set(languageFirst),present=new Set<string>();
+  for(const row of result){
+    const country=countryByRow.get(row);
+    if(country!==undefined&&!present.has(country)){present.add(country);protectedRows.add(row);}
+  }
+  const missing=[...firstByCountry].filter(([country])=>!present.has(country)).map(([,row])=>row).sort(compare);
+  if(!missing.length)return result;
+  const replaced=new Set<NewsCandidate>(),additions:NewsCandidate[]=[];
+  let tail=result.length-1;
+  for(const row of missing){
+    while(tail>=0&&protectedRows.has(result[tail]!))tail--;
+    if(tail<0)break; // no opportunity can exceed the existing capacity
+    replaced.add(result[tail--]!);additions.push(row);
+  }
+  return [...result.filter(row=>!replaced.has(row)),...additions];
 }
 /** A global bounded pool includes uncategorized topics and lends unused capacity to any subject. */
 /** Preserve urgent/language opportunities, then rotate the remaining finite queue.

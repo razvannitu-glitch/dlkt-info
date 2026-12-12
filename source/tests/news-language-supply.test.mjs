@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {NEWS_INDEX_URL,NEWS_SOURCES,sourceLanguage} from '../.build/src/iceo/news-sources.js';
+import {NEWS_INDEX_URL,NEWS_SOURCES,sourceLanguage,sourcePublicationContext} from '../.build/src/iceo/news-sources.js';
 import {classifyNewsHeadline,headlineDiscoveryPriority} from '../.build/src/iceo/editorial-categories.js';
 import {mergeNewsCandidates,discoverNews} from '../.build/src/iceo/news-discovery.js';
 
@@ -31,6 +31,34 @@ test('rare Arabic and Romanian editions survive a6000-item English supply at the
   assert.ok(pool.some(row=>row.sourceUrl===romanian.sourceUrl));
   assert.deepEqual(new Set(pool.slice(0,3).map(row=>sourceLanguage(row))),new Set(['en','ar','ro']));
   assert.equal(new Set(pool.map(row=>row.sourceUrl)).size,5000);
+  assert.ok(pool.every(row=>Object.keys(row).sort().join('|')==='category|indexedAt|publisher|sourceUrl|title'));
+});
+
+test('saturated same-language supply cannot erase a reviewed publication country from the bounded discovery pool',()=>{
+  const arabic=candidate('ar',6000),romanian=candidate('ro',6001);
+  const title='New artificial intelligence software launches for laptops';
+  const rare=[
+    ['https://www.abc.net.au/news/controlled-technology-coverage','ABC Australia','AU'],
+    ['https://www.japantimes.co.jp/news/controlled-technology-coverage','The Japan Times','JP'],
+    ['https://www.aljazeera.com/news/controlled-technology-coverage','Al Jazeera','QA'],
+  ].map(([sourceUrl,publisher,country])=>{
+    const row={sourceUrl,publisher,title,indexedAt:new Date(now).toISOString(),category:classifyNewsHeadline(title,sourceUrl)};
+    assert.equal(sourcePublicationContext(sourceUrl)?.publisherCountryCode,country);
+    assert.equal(sourceLanguage(sourceUrl),'en');
+    assert.equal(row.category,'technology');
+    assert.ok(headlineDiscoveryPriority(titles.en,'technology')>headlineDiscoveryPriority(title,'technology'));
+    return row;
+  });
+  const rows=[...english(6000),arabic,romanian,...rare];
+  const before=JSON.stringify(rows);
+  const pool=mergeNewsCandidates(rows,now);
+  assert.equal(pool.length,5000);
+  assert.equal(new Set(pool.map(row=>row.sourceUrl)).size,5000);
+  assert.deepEqual(new Set(pool.slice(0,3).map(row=>sourceLanguage(row))),new Set(['en','ar','ro']));
+  for(const row of rare)assert.ok(pool.some(value=>value.sourceUrl===row.sourceUrl),'retains '+row.publisher);
+  assert.deepEqual(new Set(pool.map(row=>sourcePublicationContext(row.sourceUrl)?.publisherCountryCode)),new Set(['DE','AU','JP','QA']));
+  assert.deepEqual(mergeNewsCandidates([...rows].reverse(),now),pool,'deterministic transport retention');
+  assert.equal(JSON.stringify(rows),before,'candidate evidence remains immutable');
   assert.ok(pool.every(row=>Object.keys(row).sort().join('|')==='category|indexedAt|publisher|sourceUrl|title'));
 });
 
