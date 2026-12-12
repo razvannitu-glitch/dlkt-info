@@ -183,7 +183,8 @@ function mergeReviewedDrafts(index, locale, drafts, previous) {
 
 /** Bind independently authored language variants to the same unchanged source evidence.
  * The captured page keeps its original locale. Each destination uses its own previous catalog.
- * A complete result is returned only after validating every story and destination.
+ * A complete result is returned only after validating every submitted story,
+ * destination and actual title/summary language. No supplier is called.
  */
 export async function buildMultilingualCatalogs(pages, stories, previousFor) {
  if (!Array.isArray(stories) || !stories.length || stories.length > maxCatalogRows)
@@ -213,7 +214,19 @@ export async function buildMultilingualCatalogs(pages, stories, previousFor) {
  for (const [locale, drafts] of byLocale) {
   const prior = previousFor(locale);
   if (!prior) throw Error('Missing previous catalog for ' + locale);
-  catalogs[locale] = mergeReviewedDrafts(index, locale, drafts, prior);
+  const catalog=mergeReviewedDrafts(index,locale,drafts,prior);
+  // Only newly submitted variants must pass the preparation gate here.
+  // Existing rows outside this batch remain byte-identical. The runtime
+  // independently checks every delivered row, including historical content.
+  const amended=new Set(drafts.map(draft=>recordedSource(index,draft.url).key));
+  const submitted=catalog.rows.filter(row=>amended.has(row.key));
+  const prepared=await prepareNewsroomCatalog({version:1,locale,rows:submitted});
+  const ready=new Set(prepared.rows.map(row=>row.key));
+  if(submitted.length!==amended.size)throw Error('Missing submitted reading: '+locale);
+  for(const row of submitted){
+   if(!ready.has(row.key))throw Error('Unconfirmed editorial language: '+locale+' '+row.key);
+  }
+  catalogs[locale]=catalog;
  }
  return catalogs;
 }

@@ -135,9 +135,9 @@ test('one captured edition binds distinct language variants for multiple stories
  const makeStory=async(item,readings)=>({url:item.card.sourceUrl,evidenceSha256:await reviewedEvidenceDigest([item]),
   evidence:review(item).evidence,readings});
  const first=await makeStory(one,[
-  {locale:'de',title:'Der Bericht zur Lage ist erschienen',summary:'Die Auswertung erläutert die neuen Daten.'},
-  {locale:'fr',title:'Le rapport sur la situation est paru',summary:'Les auteurs expliquent les nouvelles données.'}]);
- const second=await makeStory(two,[{locale:'de',title:'Der zweite Bericht ist erschienen',summary:'Der Bericht stellt eine weitere Untersuchung vor.'}]);
+  {locale:'de',title:review(one,'de').title,summary:review(one,'de').summary},
+  {locale:'fr',title:review(one,'fr').title,summary:review(one,'fr').summary}]);
+ const second=await makeStory(two,[{locale:'de',title:review(two,'de').title,summary:review(two,'de').summary}]);
  const prior={de:{version:1,locale:'de',rows:[]},fr:await buildReviewedCatalog([await capture([two.card],NOW,'fr')],[review(two)])};
  const readPrior=locale=>prior[locale];
  const catalogs=await buildMultilingualCatalogs([page],[first,second],readPrior);
@@ -168,7 +168,7 @@ test('multilingual CLI writes all reviewed locales together and writes nothing i
  const page=await capture([article(80)]), item=page.items[0], draft=review(item);
  const story={url:draft.url,evidenceSha256:await reviewedEvidenceDigest([item]),evidence:draft.evidence,readings:[
   {locale:'ro',title:draft.title,summary:draft.summary},
-  {locale:'en',title:'The report is available',summary:'The authors explain the new results in detail.'}]};
+  {locale:'en',title:'The city council approved a new public transport plan after a lengthy debate on Tuesday.',summary:'Local residents will receive additional public transport services under the new investment programme.'}]};
  const pages=join(dir,'pages.json'), copy=join(dir,'copy.json');
  writeFileSync(pages,JSON.stringify(page));writeFileSync(copy,JSON.stringify([story]));
  for(const locale of ['ro','en'])writeFileSync(join(dir,locale+'.json'),JSON.stringify({version:1,locale,rows:[]}));
@@ -214,4 +214,43 @@ test('P0 upstream single-locale queue independently recognises expanded native S
  const page=await capture(cards,NOW,'sw');
  assert.equal(page.items.length,1);assert.equal(page.items[0].nativeReading,null);
  assert.deepEqual(await pendingReviewedReadings([page],{version:1,locale:'sw',rows:[]}),[]);
+});
+
+
+test('P0 multilingual authoring rejects a wrong-language or ambiguous submitted variant before emitting a batch',async()=>{
+ const page=await capture([article(181),article(182,{category:'06000000'})],NOW,'ro');
+ const [first,other]=page.items;
+ const original=review(first),french=review(first,'fr');
+ const story={url:original.url,evidenceSha256:await reviewedEvidenceDigest([first]),evidence:original.evidence,readings:[
+  {locale:'ro',title:original.title,summary:original.summary},
+  {locale:'fr',title:french.title,summary:french.summary}]};
+ const prior={ro:await buildReviewedCatalog([page],[review(other)]),
+  fr:{version:1,locale:'fr',rows:[]}};
+ const before=JSON.stringify(prior),sourceBefore=JSON.stringify(page);
+ const good=await buildMultilingualCatalogs([page],[story],locale=>prior[locale]);
+ assert.equal(good.ro.rows.length,2);
+ assert.deepEqual(good.ro.rows.find(row=>row.key===other.key),prior.ro.rows[0]);
+ assert.equal(good.fr.rows[0].title,french.title);
+ assert.deepEqual(await buildMultilingualCatalogs([page],[story],locale=>good[locale]),good);
+ for(const fields of [{title:original.title},{summary:original.summary},{summary:'DLKT'}]){
+  const broken={...story,readings:[story.readings[0],{...story.readings[1],...fields}]};
+  await assert.rejects(buildMultilingualCatalogs([page],[broken],locale=>prior[locale]),/Unconfirmed editorial language: fr/);
+ }
+ assert.equal(JSON.stringify(prior),before);
+ assert.equal(JSON.stringify(page),sourceBefore);
+});
+
+test('P0 multilingual CLI emits no catalog when a later submitted language is not independently confirmed',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'dlkt-language-gate-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const page=await capture([article(183)],NOW,'ro'),item=page.items[0],draft=review(item);
+ const story={url:draft.url,evidenceSha256:await reviewedEvidenceDigest([item]),evidence:draft.evidence,readings:[
+  {locale:'ro',title:draft.title,summary:draft.summary},
+  {locale:'en',title:draft.title,summary:draft.summary}]};
+ const pages=join(dir,'pages.json'),copy=join(dir,'copy.json');
+ writeFileSync(pages,JSON.stringify(page));writeFileSync(copy,JSON.stringify([story]));
+ for(const locale of ['ro','en'])writeFileSync(join(dir,locale+'.json'),JSON.stringify({version:1,locale,rows:[]}));
+ const result=spawnSync(process.execPath,[program,'--multilingual',pages,copy,dir],{encoding:'utf8'});
+ assert.notEqual(result.status,0);assert.equal(result.stdout,'');
+ assert.match(result.stderr,/Unconfirmed editorial language: en/);
+ for(const locale of ['ro','en'])assert.equal(JSON.parse(readFileSync(join(dir,locale+'.json'))).rows.length,0);
 });
