@@ -92,7 +92,7 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
    }
    if (request.headers?.authorization === undefined && request.headers?.cookie === undefined)
     response.setHeader('Cache-Control','public, max-age=0, s-maxage=30, must-revalidate');
-   const result=reading.prepared?prepareNewsroomCatalog(snapshot):snapshot;
+   const result=reading.prepared?await prepareNewsroomCatalog(snapshot):snapshot;
    if(reading.prepared){
     response.setHeader('X-DLKT-Catalog-Rows',String(snapshot.rows.length));
     response.setHeader('X-DLKT-Prepared-Rows',String(result.rows.length));

@@ -1,5 +1,6 @@
 import {grantListsTarget,grantForOriginal,reviewedSourceRule} from './editorial-article-grant.js';
-import {assessFieldLanguage,confirmsFieldLanguage} from './field-language.js';
+import {assessFieldLanguage} from './field-language.js';
+import {confirmsExpandedFieldLanguage,needsExpandedLanguageEvidence} from './field-language-expanded.js';
 import type {NewsStorySource} from './news-page-contracts.js';
 import {createNewsCorpusStore,type NewsCorpusStore} from './news-corpus-store.js';
 import type {OperationalLedgerStorage} from '../operational-ledger/contracts.js';
@@ -147,6 +148,19 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   if(!validEditorialTranslationReply(value,query,now))throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
   return value;
  }
+ /** An unsupported or confusable target needs positive expanded evidence
+  * before a fresh or cached result crosses the public service boundary.
+  * An exact separately reviewed invariant name retains its existing exception. */
+ async function delivered(value:EditorialTranslationSuccess):Promise<EditorialTranslationSuccess>{
+  if(needsExpandedLanguageEvidence(value.query.targetLanguage)){
+   for(const field of EDITORIAL_TRANSLATION_FIELDS){
+    const text=value.fields[field];
+    if(text!==undefined&&value.outcomes[field]!=='unchanged'&&!await confirmsExpandedFieldLanguage(text,value.query.targetLanguage))
+     throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
+   }
+  }
+  return value;
+ }
  function accept(state:Context,response:unknown):EditorialTranslationProjection{
   const reviews=state.rights.unchangedReviews.filter(value=>editorialObject(value)&&value.requestKey===state.request.key);
   const projection=acceptEditorialTranslation(state.original,state.authority,state.request.input.targetLanguage,EDITORIAL_TRANSLATION_TRANSLATOR_VERSION,clock(),response,reviews);
@@ -155,10 +169,10 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
  /** A prepared edition requires both actual fields and independent positive
   * language evidence. Missing, ambiguous or invariant-only fields cannot be
   * counted as ready. This is not a semantic/accuracy certification. */
- function prepared(value:EditorialTranslationSuccess):EditorialTranslationSuccess|null {
+ async function prepared(value:EditorialTranslationSuccess):Promise<EditorialTranslationSuccess|null> {
   const {title,summary}=value.fields,locale=value.query.targetLanguage;
   if(title===undefined||summary===undefined||title.normalize('NFC').trim().replace(/\s+/gu,' ')===summary.normalize('NFC').trim().replace(/\s+/gu,' '))return null;
-  if(!confirmsFieldLanguage(title,locale)||!confirmsFieldLanguage(summary,locale))return null;
+  if(!await confirmsExpandedFieldLanguage(title,locale)||!await confirmsExpandedFieldLanguage(summary,locale))return null;
   return value;
  }
  async function read(query:EditorialTranslationQuery,externalSignal?:AbortSignal,cacheOnly=false):Promise<EditorialTranslationSuccess|null>{
@@ -185,7 +199,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
     if(cacheOnly&&(initial.request.input.fields.title===undefined||initial.request.input.fields.summary===undefined))return null;
     if(initial.request.input.sourceLanguage!==null&&editorialSameLanguage(initial.request.input.sourceLanguage,query.targetLanguage)){
      phase='service-revalidation';const fresh=await current(query,markFailure);active();
-     phase='service-context-check';sameContext(initial,fresh);phase='service-output';const value=reply(query,fresh,null);return cacheOnly?prepared(value):value;
+     phase='service-context-check';sameContext(initial,fresh);phase='service-output';const value=reply(query,fresh,null);const output=await (cacheOnly?prepared(value):delivered(value));active();return output;
     }
     phase='service-claim';
     const points=editorialInputCodepoints(initial.request);
@@ -209,7 +223,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
      phase='service-context-check';sameContext(initial,fresh);
      phase='service-output';
      const response=paid&&!historic?rebindResponse(claim.response,paid.key,fresh.request.key):claim.response;
-     const value=reply(query,fresh,accept(fresh,response));return cacheOnly?prepared(value):value;
+     const value=reply(query,fresh,accept(fresh,response));const output=await (cacheOnly?prepared(value):delivered(value));active();return output;
     }
     // Defense in depth: a prepared reader may never enter the dispatch path.
     if(cacheOnly)return null;
@@ -228,7 +242,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
     await store.complete(reservation,paid?rebindResponse(response,before.request.key,paid.key):response);active();
     phase='service-revalidation';const final=await current(query,markFailure);active();
     phase='service-context-check';sameContext(initial,final);
-    phase='service-output';return reply(query,final,accept(final,response));
+    phase='service-output';const output=await delivered(reply(query,final,accept(final,response)));active();return output;
    }catch(error){
     const code=error instanceof EditorialTranslationError?error.code:'TRANSLATION_STORAGE_UNAVAILABLE';
     report(code);
