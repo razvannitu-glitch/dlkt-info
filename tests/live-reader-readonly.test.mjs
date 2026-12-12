@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {checkDailyHome,defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
-import {defaultReaderVolume,defaultDuplicateOnlyScan,assertReadableHeadline,nativeGestureProgress} from '../scripts/qa-live-reader.mjs';
+import {defaultReaderVolume,defaultDuplicateOnlyScan,assertReadableHeadline,nativeGestureProgress,observeBrowseTraffic,defaultVolumeCheckpoint,defaultScrollStride,defaultScrollGeometry,defaultReadingDateEvidence,assertDefaultUpdateEvidence} from '../scripts/qa-live-reader.mjs';
+import * as browseContract from '../source/public/news-page-contracts.js';
+import {NEWS_CATEGORIES} from '../source/public/news-taxonomy.js';
 import {LOCALES} from '../source/public/i18n-locale.js';
 import {editorialTranslationMessages} from '../source/public/i18n-editorial-translation-messages.js';
 import {editorialTranslationFailure} from '../source/public/editorial-translation-contracts.js';
@@ -195,6 +197,50 @@ test('the daily homepage is tied to the local day, DOM order and all cited publi
 });
 
 
+test('a browse response must finish within its lease even when QA reads the completed body later',async()=>{
+ const ws=socket(),wallTime=Date.parse('2024-01-01T12:00:00Z')/1000,iso=offset=>new Date(wallTime*1000+offset).toISOString();
+ const page={version:browseContract.NEWS_PAGE_VERSION,epoch:'1',revision:1,generatedAt:iso(0),startedAt:iso(0),expiresAt:iso(625),
+  language:'en',cityId:null,countryCode:null,coverage:{national:0,local:0,international:0},period:'recent',day:null,filter:'all',
+  items:[],total:0,articleTotal:0,filteredTotal:0,counts:Object.fromEntries(['other',...NEWS_CATEGORIES.map(c=>c.id)].map(k=>[k,0])),nextCursor:null};
+ const traffic=observeBrowseTraffic(ws,async method=>{
+  assert.equal(method,'Network.getResponseBody');return {body:JSON.stringify(page),base64Encoded:false};
+ },browseContract,()=>false);
+ try{
+  for(const [id,finish,error] of [['timely',10.62475,null],['at-expiry',10.625,'LIVE_BROWSE_PAGE_INVALID'],
+    ['late',10.75,'LIVE_BROWSE_PAGE_INVALID'],['reversed',9,'LIVE_BROWSE_COMPLETION_TIME_INVALID'],
+    ['unknown',undefined,'LIVE_BROWSE_COMPLETION_TIME_INVALID']]){
+   const batch=traffic.next(),request={requestId:id};
+   ws.emit('Network.requestWillBeSent',{...request,wallTime,timestamp:10,request:{url:ORIGIN+'/api/news-page',method:'GET'}});
+   ws.emit('Network.responseReceived',{...request,timestamp:10.25,response:{status:200,mimeType:'application/json'}});
+   ws.emit('Network.loadingFinished',{...request,timestamp:finish,encodedDataLength:800});
+   await traffic.settle();
+   const [entry]=traffic.entries(batch);
+   assert.equal(entry.error,error,id);
+   assert.equal(entry.completedAt,finish>=10?Math.floor(wallTime*1000+(finish-10)*1000):null,id);
+   assert.equal(Boolean(entry.page),error===null,id);
+  }
+ }finally{traffic.close();}
+});
+
+
+test('mobile volume interruption preserves verified action evidence without granting acceptance',()=>{
+ const receipt={gitCommitSha:'a'.repeat(40),manifestSha256:'b'.repeat(64)},view={width:390,height:844,mobile:true};
+ const context={language:'ro',cityId:'683506',countryCode:'RO',period:'recent'},observations=[{stories:20},{stories:40}];
+ const partial=defaultVolumeCheckpoint(receipt,view,context,909,40,observations);
+ assert.equal(partial.status,'NEVERIFICAT');assert.equal(partial.gitCommitSha,receipt.gitCommitSha);
+ assert.equal(partial.manifestSha256,receipt.manifestSha256);assert.deepEqual(partial.context,context);
+ assert.equal(partial.actionsObserved,1);assert.deepEqual(partial.observations,observations);
+ assert.equal(partial.volume.thresholdObserved,false);
+ const threshold=defaultVolumeCheckpoint(receipt,view,context,909,500,[...observations,{stories:500}]);
+ assert.equal(threshold.volume.thresholdObserved,true);assert.equal(threshold.status,'NEVERIFICAT');
+ for(const height of [750,844]){
+  const stride=defaultScrollStride(height,true),start=Math.round(height*.75);
+  assert.ok(stride>Math.floor(height*.45)&&stride<=height*.6&&start-stride>=24);
+  assert.ok(height-stride>=height*.4);
+ }
+ assert.equal(defaultScrollStride(900,false),405);
+});
+
 test('500-card acceptance distinguishes insufficient inventory from actual distinct visible reading',()=>{
  assert.equal(defaultReaderVolume(9,9).status,'INVENTORY_INSUFFICIENT');
  assert.equal(defaultReaderVolume(499,499).status,'INVENTORY_INSUFFICIENT');
@@ -220,6 +266,51 @@ test('bounded duplicate-only scans are transport progress, never visible volume 
  assert.equal(defaultDuplicateOnlyScan(prior,{...current,stream:[{...card,title:'Changed'}]},entries,true,previous,next),false);
  assert.equal(defaultDuplicateOnlyScan(prior,current,[{page:{items:[{key:'article:unseen'}]}}],true,previous,next),false);
  assert.equal(defaultDuplicateOnlyScan(prior,current,[],true,previous,next),false);
+});
+
+test('scroll diagnostic distinguishes a knowledge-only viewport from a replaced news anchor and preserves document coordinates',()=>{
+ const node=(key,kind,top,bottom,isConnected=true)=>({dataset:kind==='news'?{newsStreamKey:key}:{knowledgeId:key},isConnected,getBoundingClientRect:()=>({top,bottom})});
+ const news=[node('old','news',-2100,-1700),node('last','news',-600,-10)];
+ const knowledge=[node('current','knowledge',10,500),node('detached','knowledge',20,200,false)];
+ const control={id:'home-more-controls',dataset:{},isConnected:true,getBoundingClientRect:()=>({top:518,bottom:562})};
+ const doc={querySelectorAll:selector=>selector.includes(':not(')?news:knowledge,getElementById:id=>id==='home-more-controls'?control:null};
+ const first=defaultScrollGeometry(doc,82917,844);
+ assert.equal(first.visibleNews,null);
+ assert.deepEqual(first.visibleKnowledge.map(item=>item.key),['current']);
+ assert.equal(first.tailNews.at(-1).documentBottom,82907);
+ assert.equal(first.controls.documentTop,83435);
+ assert.equal(first.sentinel,null);
+ news.push(node('new','news',0,320));
+ const second=defaultScrollGeometry(doc,95263,844);
+ assert.equal(second.visibleNews.key,'new');assert.equal(second.visibleNews.documentTop,95263);
+ assert.equal(second.newsCount,3);assert.equal(second.knowledgeCount,2);
+});
+
+test('verified update dates are distinct from the original prefix, with fail-closed observed source receipts',()=>{
+ const published='2026-12-11T17:48:55.000Z',checked='2026-12-11T18:36:25.919Z';
+ const url='https://example.org/update',original='https://example.org/original',key='article:owner';
+ const row={dataset:{updateSourceId:'source1',updateEpoch:'12238'},querySelector:()=>({href:url})};
+ const time=(dateTime,owner=null,isCheck=false)=>({dateTime,closest:()=>owner,hasAttribute:name=>name==='data-update-checked'&&isCheck});
+ const node=(rows,times)=>({querySelectorAll:selector=>selector==='time'?times:rows});
+ const baseline=defaultReadingDateEvidence(node([],[]));
+ const after=defaultReadingDateEvidence(node([row],[time(published,row),time(checked,row,true)]));
+ assert.deepEqual(baseline.dates,[]);assert.deepEqual(after.dates,baseline.dates);
+ assert.deepEqual(after.updates,[{id:'source1',epoch:'12238',url,published:[published],checked:[checked]}]);
+ const card={key,id:'owner',domStory:key,category:'science',title:'Original',urls:[original],dates:baseline.dates};
+ assert.equal(defaultPrefixDifference([card],[{...card,dates:after.dates}]),null);
+ const state={stream:[card],updates:after.updates.map(update=>({...update,key}))};
+ const receipt={id:'source1',epoch:'12238',url,published,checked};
+ const known=[{key,urls:[original,url],sourceReceipts:[receipt]}];
+ assert.doesNotThrow(()=>assertDefaultUpdateEvidence(state,known));
+ assert.throws(()=>assertDefaultUpdateEvidence(state,[]),/LIVE_DEFAULT_UPDATE_RECEIPT_UNVERIFIED/);
+ assert.throws(()=>assertDefaultUpdateEvidence(state,[{...known[0],key:'unrelated',urls:[url]}]),/LIVE_DEFAULT_UPDATE_RECEIPT_UNVERIFIED/);
+ for(const replacement of [{epoch:'12239'},{url:'https://example.org/other'},{published:[checked]},{checked:[published]}]){
+  assert.throws(()=>assertDefaultUpdateEvidence({...state,updates:[{...state.updates[0],...replacement}]},known),/LIVE_DEFAULT_UPDATE_RECEIPT_UNVERIFIED/);
+ }
+ assert.throws(()=>assertDefaultUpdateEvidence({...state,updates:[{...state.updates[0],checked:[]}]},known),/LIVE_DEFAULT_UPDATE_FIELDS_INVALID/);
+ const changed=defaultReadingDateEvidence(node([row],[time(published,row),time(checked,row,true),time(checked)]));
+ assert.deepEqual(defaultPrefixDifference([card],[{...card,dates:changed.dates}]).fields,['dates']);
+ assert.deepEqual(defaultReadingDateEvidence(node([],[time(published,row)])).dates,[published]);
 });
 
 test('the actual visible headline cannot be a translation status in any supported locale',()=>{
