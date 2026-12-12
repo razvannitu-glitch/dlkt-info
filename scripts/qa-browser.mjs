@@ -222,6 +222,15 @@ async function loaded(call){
 }
 
 
+// The owned-card fixture requests Today. Keep all synthetic timestamps in
+// its local day, including the first seconds after midnight. Never change
+// real originals, the service clock or the reader's calendar boundaries.
+function ownedPublicationTimes(checked,start,count){
+ const firstAge=10,oldestAge=firstAge+count-1;
+ const step=Math.min(1000,Math.floor((checked-start)/oldestAge));
+ return Array.from({length:count},(_,index)=>checked-(firstAge+index)*step);
+}
+
 /** Controlled evidence exercises the real page service; it is never a claim of a live source check. */
 async function newsFixture(){
  const [{NewsPageService,NewsPageError,parseNewsPageRequest,parseNewsSourcesRequest},{article,local:localNewsFixture,epoch,CorpusMemoryStore,snapshot,hash},{cardContent},{findCity},{SPECIALIST_ROWS},{pressReviewCitation},{currentLocalSnapshot},{selectHomeLocal},{localReading}]=await Promise.all([
@@ -235,9 +244,21 @@ async function newsFixture(){
  const {newsSelectionIdentity}=await import('../source/.build/src/iceo/news-page-contracts.js');
  const {newsCategory}=await import('../source/.build/src/iceo/news-taxonomy.js');
  const {parseArticlePhotoReference}=await import('../source/.build/src/media/article-photo-reference.js');
- const {newsDayWindow}=await import('../source/.build/src/iceo/news-day.js');
+ const {newsDayWindow,newsPublishedInDay}=await import('../source/.build/src/iceo/news-day.js');
  const {validateKnowledgeCatalog}=await import('../source/.build/src/iceo/knowledge.js');
  const now=Date.now(),city=findCity('683506');assert.ok(city,'controlled Bucharest city is registered');
+ // Reproduce the observed 00:00:15 failure using the real city calendar.
+ const midnight=Date.parse('2026-12-12T22:00:00.000Z');
+ for(const elapsed of [0,1,15000,29000,60000]){
+  const checked=midnight+elapsed,day=newsDayWindow(checked,city.timezone);
+  assert.equal(Date.parse(day.start),midnight);
+  const times=ownedPublicationTimes(checked,Date.parse(day.start),20);
+  assert.equal(times.length,20);
+  assert.ok(times.every(at=>at<=checked&&newsPublishedInDay(new Date(at).toISOString(),day)));
+  assert.equal(newsPublishedInDay(new Date(midnight-1).toISOString(),day),false);
+  if(elapsed>=15000)assert.equal(new Set(times).size,20);
+  if(elapsed>=29000)assert.deepEqual(times,Array.from({length:20},(_,i)=>checked-10000-i*1000));
+ }
  const countryHint=countryHintFixture(city);
  const cmtebUrl='https://www.cmteb.ro/functionare_sistem_termoficare.php';
  const weatherUrl='https://api.met.no/weatherapi/locationforecast/2.0/compact?lat='+city.lat.toFixed(4)+'&lon='+city.lon.toFixed(4);
@@ -529,8 +550,9 @@ async function newsFixture(){
     'Controlled fixture: Hazel foundation translates a medieval poetry volume',
     'Controlled fixture: Slate researchers measure glacier sediment layers',
    ];
+   const published=ownedPublicationTimes(checked,start,newsCount);
    activeCards=titles.slice(0,newsCount).map((title,index)=>{
-    const original=article(2000+index,{now:checked,language:'en',published:checked-10_000-index*1000});
+    const original=article(2000+index,{now:checked,language:'en',published:published[index]});
     const science=motion?NEWS_SOURCES.find(source=>source.id==='news-science'&&source.topic==='science'):null;
     if(motion)assert.ok(science,'motion fixtures use the actual registered science/topic binding');
     const card={...original,title,...(science?{topic:science.topic,sourceIds:[science.id]}:{}),boundary:'Synthetic distinct event for controlled browser acceptance; not a real article or live source check.'};
