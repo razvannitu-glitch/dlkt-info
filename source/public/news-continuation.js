@@ -1,15 +1,12 @@
 import { parseNewsroomReadings, NEWSROOM_MAX_BYTES } from './newsroom-readings.js';
 import { pageItemEventTier } from './news-event-geography.js';
-import { validNewsNeighborhood } from './local-edition-area.js';
-import { newsEditionExpiry, validNewsPage, validNewsStorySourcesPage, validNewsCountryCode, newsPresentationCategory, eventReadingOriginal, newsSelectionIdentity, geographicHomeAvailable, geographicPackageSlots, newsBrowseProjection, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
-import { validCity } from './local-contracts.js';
-import { currentNewsDayWindow } from './news-day.js';
+import { newsEditionExpiry, validNewsPage, validNewsStorySourcesPage, newsPresentationCategory, eventReadingOriginal, newsSelectionIdentity, geographicPackageSlots, newsBrowseProjection, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
+import { newsEditionSession, newsEditionPageQuery, matchesNewsEditionContext } from './news-edition-context.js';
 import { readingCard } from './reader.js';
 import { editorialCategory } from './editorial-categories.js';
 import { compareNewsOrderPriority, compareNewsOrderStable } from './news-order-evidence.js';
 import { selectFiniteNewsEdition, finiteEditionKeys } from './news-edition-order.js';
 import { storyThreadKey, romanianIncidentRecord, romanianLocalIncidentRecord, romanianIncidentThreadKey, printedLocalIncidentPlace } from './story-grouping.js';
-const contextKey = (context, day) => JSON.stringify([context.language, context.cityId, context.neighborhood ?? null, context.cityConfirmed === true, context.geographicHome === true, context.city?.countryCode ?? context.countryCode ?? null, context.city?.timezone ?? 'UTC', context.filter, context.period ?? 'recent', context.sourceScope ?? 'edition', context.selection ?? 'browse', day?.date ?? null]);
 const MAX_PAGE_BYTES = NEWS_MAX_RESPONSE_BYTES;
 async function jsonBody(response, signal, limit = MAX_PAGE_BYTES) {
     if (!(response.headers.get('content-type') ?? '').toLowerCase().includes('application/json'))
@@ -411,6 +408,7 @@ export class NewsContinuation {
     changed;
     context = null;
     key = '';
+    readingKey = '';
     generation = 0;
     dayWindow = null;
     page = null;
@@ -470,28 +468,22 @@ export class NewsContinuation {
     /** Fresh source access is independent of a change's historical receipt and notice. */
     currentSourcesFor(key) { return this.currentSources.get(key) ?? null; }
     start(context, restart = false) {
-        if (context.pageLease !== undefined && (context.pageLease !== true || context.selection === 'nf') || context.geographicHome !== undefined && typeof context.geographicHome !== 'boolean' || context.geographicHome === true && !geographicHomeAvailable(context.filter, context.cityId, context.city?.countryCode ?? context.countryCode, true)
-            || context.neighborhood !== undefined && (context.cityConfirmed !== true || context.geographicHome !== true || !validNewsNeighborhood(context.neighborhood))
-            || context.cityConfirmed !== undefined && typeof context.cityConfirmed !== 'boolean' || context.cityConfirmed === true && (context.cityId === null || context.city === undefined)
-            || context.countryCode !== undefined && context.countryCode !== null && !validNewsCountryCode(context.countryCode)
-            || context.city !== undefined && (!validCity(context.city) || context.city.id !== context.cityId
-                || context.countryCode !== undefined && context.countryCode !== null && context.countryCode !== context.city.countryCode))
+        const session = newsEditionSession(context, this.clock(), this.dayWindow);
+        if (session === null)
             return Promise.reject(Error('NEWS_CONTEXT_INVALID'));
-        if (context.city && context.neighborhood !== undefined && !validNewsNeighborhood(context.neighborhood, context.city)) {
-            const { neighborhood: _parentLabel, ...cityEdition } = context;
-            context = cityEdition;
-        }
-        const day = context.period === 'today' ? currentNewsDayWindow(this.clock(), context.city?.timezone ?? 'UTC', this.dayWindow) : null;
+        const { key, day, readingKey } = session;
         const rollover = this.dayWindow !== null && day !== null && this.dayWindow.date !== day.date;
-        const key = contextKey(context, day), same = this.key === key && this.context !== null;
+        const same = this.key === key && this.context !== null;
+        const sameReading = this.readingKey === readingKey && this.context !== null;
         if (same && !restart)
             return this.pending ?? Promise.resolve();
         this.controller?.abort();
         this.generation++;
-        this.context = Object.freeze({ ...context, sourceScope: context.sourceScope ?? 'edition', selection: context.selection ?? 'browse' });
+        this.context = session.context;
         this.key = key;
+        this.readingKey = readingKey;
         this.dayWindow = day;
-        if (!same) {
+        if (!sameReading) {
             this.page = null;
             this.items = Object.freeze([]);
             this.rounds = Object.freeze([]);
@@ -506,17 +498,17 @@ export class NewsContinuation {
             this.updateUnits = 0;
             this.limitReached = false;
         }
-        this.retainedCount = same ? this.items.length : 0;
+        this.retainedCount = sameReading ? this.items.length : 0;
         this.activePage = null;
         this.activeItems = Object.freeze([]);
         this.unseen = Object.freeze([]);
         this.usedCursors.clear();
-        this.freshStart = restart || rollover;
+        this.freshStart = restart || rollover || sameReading && !same;
         this.loading = false;
         this.error = null;
         this.pending = null;
         this.manualContinuation = false;
-        return this.next(context.pageLease === true);
+        return this.next(session.context.pageLease === true);
     }
     /** An explicit NF refresh replaces the finite edition only after a complete valid response. */
     refreshFiniteEdition() {
@@ -547,6 +539,7 @@ export class NewsContinuation {
                 // Move the validated edition as one unit. No changed event exposes a half-replaced prefix.
                 this.context = staged.context;
                 this.key = staged.key;
+                this.readingKey = staged.readingKey;
                 this.dayWindow = staged.dayWindow;
                 this.page = staged.page;
                 this.activePage = staged.activePage;
@@ -592,6 +585,7 @@ export class NewsContinuation {
         if (context === null)
             return Promise.resolve();
         this.key = '';
+        this.readingKey = '';
         return this.start(context, true);
     }
     async next(recoverExpired = false) {
@@ -644,24 +638,7 @@ export class NewsContinuation {
                     const cursor = this.activePage?.nextCursor ?? null;
                     if (cursor !== null && this.usedCursors.has(cursor))
                         throw Error('NEWS_PAGE_INVALID');
-                    const query = new URLSearchParams({ lang: context.language, category: context.filter, period: context.period ?? 'recent', sourceScope: context.sourceScope ?? 'edition' });
-                    query.set('readingFields', '1');
-                    if (context.pageLease === true)
-                        query.set('lease', 'page');
-                    if (context.selection === 'nf')
-                        query.set('selection', 'nf');
-                    if (context.neighborhood !== undefined)
-                        query.set('neighborhood', context.neighborhood);
-                    if (context.cityConfirmed === true)
-                        query.set('cityConfirmed', '1');
-                    if (context.geographicHome === true)
-                        query.set('geographicHome', '3');
-                    if (context.cityId !== null)
-                        query.set('city', context.cityId);
-                    if (context.countryCode !== undefined && context.countryCode !== null)
-                        query.set('country', context.countryCode);
-                    if (cursor !== null)
-                        query.set('cursor', cursor);
+                    const query = newsEditionPageQuery(context, cursor);
                     const fetcher = this.fetcher;
                     const response = await fetcher('/api/news-page?' + query.toString(), { method: 'GET', credentials: 'omit', cache: cursor === null && !this.freshStart ? 'default' : 'no-store',
                         headers: { Accept: 'application/json' }, signal: controller.signal });
@@ -696,7 +673,7 @@ export class NewsContinuation {
                         this.manualContinuation = true;
                         return;
                     }
-                    if (!validNewsPage(value, validationNow, context.city) || context.pageLease !== true && value.editionExpiresAt !== undefined || value.language !== context.language || value.cityId !== context.cityId || value.neighborhood !== context.neighborhood || (value.cityConfirmed === true) !== (context.cityConfirmed === true) || value.countryCode !== (context.city?.countryCode ?? context.countryCode ?? null) || value.filter !== context.filter || value.period !== (context.period ?? 'recent') || (value.sourceScope ?? 'edition') !== (context.sourceScope ?? 'edition') || (value.selection ?? 'browse') !== (context.selection ?? 'browse'))
+                    if (!validNewsPage(value, validationNow, context.city) || !matchesNewsEditionContext(value, context))
                         throw Error('NEWS_PAGE_INVALID');
                     if (controller.signal.aborted)
                         throw Error('NEWS_PAGE_UNAVAILABLE');
