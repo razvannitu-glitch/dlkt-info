@@ -5,6 +5,8 @@ import {handleNewsPage} from '../.build/api/news-page.js';
 import {NewsPageService,NewsPageError,parseNewsPageRequest} from '../.build/src/iceo/news-page.js';
 import {confirmedReadingFields,eventReadingOriginal} from '../.build/src/iceo/news-page-contracts.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
+import {withPreparedNativeReadings,prepareNativeOriginalFields} from '../.build/src/iceo/news-original-language.js';
+import {NEWS_MAX_RESPONSE_BYTES,validNewsPage} from '../.build/src/iceo/news-page-contracts.js';
 import {NOW,iso,hash,article,epoch,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
 
 const KEY='story-api-test-writer-key-'.repeat(3);
@@ -158,4 +160,46 @@ test('edition field opt-in is strict and transports the same signed page with re
    '/api/news-page?sources='+group.story.nextSourcesCursor+'&readingFields=1']){
   const result=await fetch(bad);assert.equal(result.statusCode,400);assert.equal(result.headers['Cache-Control'],'no-store');
  }
+});
+
+test('modern news delivery independently confirms original Swahili wording even when the compact detector has no model',async()=>{
+ const title='Kwa mujibu wa serikali ya Uingereza, majukwaa yanayohusika yatalazimika kuthibitisha umri wa watumiaji na kuwazuia walio chini ya miaka 16 kuyatumia.';
+ const card={...article(910),title};card.contentHash=hash(cardContent(card));
+ const source=reader([card]),raw=await source.read({...query,language:'sw',sourceScope:'all'}),before=JSON.stringify(raw);
+ assert.equal(raw.items.length,1);assert.equal(raw.items[0].nativeReading,null);
+ const result=response();
+ await handleNewsPage(request('/api/news-page?lang=sw&sourceScope=all&readingFields=1'),result,source,()=>NOW);
+ assert.equal(result.statusCode,200,result.body);
+ const page=JSON.parse(result.body),item=page.items[0];
+ assert.equal(confirmedReadingFields(item,item,'sw'),'title');
+ assert.deepEqual(item.card,raw.items[0].card);
+ assert.equal(item.nativeReading.revision,card.contentHash);
+ assert.equal(item.nativeReading.sourceId,card.id);
+ assert.equal(confirmedReadingFields(item,item,'id'),null);
+ assert.equal(JSON.stringify(raw),before);
+ assert.equal(page.total,raw.total);assert.equal(page.nextCursor,raw.nextCursor);
+ assert.equal(validNewsPage(page,NOW),true);
+ assert.ok(Buffer.byteLength(result.body)<=NEWS_MAX_RESPONSE_BYTES);
+});
+test('prepared original proof preserves signed source continuation and never joins unrelated fields',async()=>{
+ const cards=Array.from({length:7},(_,i)=>event(940+i,{published:NOW-10000-i*60000}));
+ const source=reader(cards),raw=await source.read({...query,sourceScope:'all'}),before=JSON.stringify(raw);
+ const one=await withPreparedNativeReadings(raw),two=await withPreparedNativeReadings(raw);
+ const clean=page=>({...page,items:page.items.map(({nativeReading,story,...item})=>story?{...item,story:Object.fromEntries(Object.entries(story).filter(([key])=>key!=='nativeReading'))}:item)});
+ assert.deepEqual(clean(one),clean(raw));assert.deepEqual(one,two);assert.equal(JSON.stringify(raw),before);
+ const item=one.items[0];assert.ok(item.story?.nextSourcesCursor);assert.equal(item.story.nextSourcesCursor,raw.items[0].story.nextSourcesCursor);
+ const tail=await source.readSources(item.story.nextSourcesCursor),ids=[item.card.id,...item.story.related.map(entry=>entry.card.id),...tail.sources.map(entry=>entry.card.id)];
+ assert.equal(ids.length,new Set(ids).size);assert.deepEqual(ids.slice().sort(),cards.map(card=>card.id).sort());
+});
+test('exact original language evidence is isolated by field bytes and target, not an earlier mutable source object',async()=>{
+ const title='The city council approved a new public transport plan after a lengthy debate on Tuesday.';
+ const summary='Local residents will receive additional public transport services under the new investment programme.';
+ const item={kind:'global',card:{...article(999),title,summary}};
+ assert.deepEqual(await prepareNativeOriginalFields(item,'en'),['title','summary']);
+ assert.deepEqual(await prepareNativeOriginalFields(item,'ro'),[]);
+ item.card.summary=title;assert.deepEqual(await prepareNativeOriginalFields(item,'en'),['title']);
+ item.card.title='Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.';
+ item.card.summary='Locuitorii vor beneficia de servicii suplimentare de transport public în cadrul noului program de investiții.';
+ assert.deepEqual(await prepareNativeOriginalFields(item,'ro'),['title','summary']);
+ assert.deepEqual(await prepareNativeOriginalFields(item,'en'),[]);
 });

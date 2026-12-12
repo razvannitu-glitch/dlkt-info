@@ -9,6 +9,7 @@ import {localeFromPreference, type Locale} from '../src/i18n/locale.js';
 import {NEWSROOM_MAX_BYTES, newsroomRevisionPayload, parseNewsroomReadings, type NewsroomReadings} from '../src/iceo/newsroom-readings.js';
 import {readBounded} from '../src/iceo/transport.js';
 import {prepareNewsroomCatalog} from '../src/iceo/newsroom-preparation.js';
+import {withPreparedNativeReadings} from '../src/iceo/news-original-language.js';
 
 const NEWSROOM_ORIGIN = 'https://raw.githubusercontent.com/razvannitu-glitch/dlkt-info/refs/heads/dlkt-newsroom/readings/';
 
@@ -115,8 +116,12 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   if(Buffer.byteLength(body,'utf8')>NEWS_MAX_RESPONSE_BYTES)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
   if('items' in page&&!readingFields)body=JSON.stringify(legacyNewsPage(page));
   if('items' in page&&readingFields){
-   const projected=await withCommissionReadings(page,newsroomFetch,clock);
-   if(projected!==page && validNewsPage(projected,validateAt,city)){
+   const prepared=await withPreparedNativeReadings(page);
+   if(!validNewsPage(prepared,validateAt,city))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+   body=JSON.stringify(prepared);
+   if(Buffer.byteLength(body,'utf8')>NEWS_MAX_RESPONSE_BYTES)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+   const projected=await withCommissionReadings(prepared,newsroomFetch,clock);
+   if(projected!==prepared && validNewsPage(projected,validateAt,city)){
     const enriched=JSON.stringify(projected);
     if(Buffer.byteLength(enriched,'utf8')<=NEWS_MAX_RESPONSE_BYTES)body=enriched;
    }
