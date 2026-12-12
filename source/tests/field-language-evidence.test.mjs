@@ -26,3 +26,19 @@ test('actual requested text and Chinese variants require independent evidence; a
   assert.equal(assessFieldLanguage(value,'ro'),'inconclusive',String(value));
  assert.equal(assessFieldLanguage('公共交通','zh-Hant'),'inconclusive');
 });
+
+test('shared Han and a confident Japanese model label cannot contradict a plausible simplified Chinese field',()=>{
+ const summary='当地居民将获得更多公共交通服务。'.repeat(100);
+ // Reproduced on the actual detector: tinyld/heavy reports Japanese with
+ // accuracy 1 for these simplified Chinese bytes. No kana or Hangul is present.
+ assert.equal(confirmsFieldLanguage(summary,'ja'),false);
+ assert.equal(confirmsFieldLanguage(summary,'ko'),false);
+ assert.equal(assessFieldLanguage(summary,'zh-Hans'),'inconclusive');
+ assert.equal(assessFieldLanguage(summary,'zh-Hant'),'contradicted');
+ const japanese='市議会は火曜日の長い議論の末、新しい公共交通計画を承認しました。';
+ const korean='시의회는 화요일에 오랜 토론 끝에 새로운 대중교통 계획을 승인했습니다.';
+ assert.equal(confirmsFieldLanguage(japanese,'ja'),true);
+ assert.equal(confirmsFieldLanguage(korean,'ko'),true);
+ assert.equal(assessFieldLanguage(japanese,'zh-Hans'),'contradicted');
+ assert.equal(assessFieldLanguage(korean,'zh-Hans'),'contradicted');
+});

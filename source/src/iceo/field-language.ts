@@ -79,6 +79,11 @@ function fieldLanguage(value:unknown,locale:string,publisherConfirmed=false):boo
    return candidates?.length===1&&candidates[0]!.lang==='zh';
   }
   const text=value.normalize('NFC').replace(/(?:https?:\/\/|www\.)\S+/giu,' ').trim();
+  // Han is shared by Mandarin, Japanese and Korean. A model can identify
+  // Han-only Chinese as Japanese with maximum confidence. Require specific
+  // kana/Hangul letters before accepting Japanese/Korean language evidence.
+  if(requested.language==='ja'&&!/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text))return false;
+  if(requested.language==='ko'&&!/\p{Script=Hangul}/u.test(text))return false;
   let segmenter=segmenters.get(locale);
   if(!segmenter){
    segmenter=new Intl.Segmenter(locale,{granularity:'word'});
@@ -131,8 +136,10 @@ export function assessFieldLanguage(value:unknown,locale:string):FieldLanguageEv
   // digits alone are not positive or negative language proof.
   if(letters>=12&&matching===0)return 'contradicted';
   if(requested.language==='zh'&&(requested.script==='Hans'||requested.script==='Hant')){
-   const opposite=requested.script==='Hans'?'zh-Hant':'zh-Hans';
-   if(confirmsFieldLanguage(text,opposite))return 'contradicted';
+   const opposite=requested.script==='Hans'?'Hant':'Hans';
+   // Several exclusive opposite-variant characters establish a writing-system
+   // mismatch, even when the language model cannot distinguish shared Han.
+   if(hasChineseVariantEvidence(text,opposite))return 'contradicted';
   }
   if(confirmsFieldLanguage(value,locale))return 'confirmed';
   if(letters<24)return 'inconclusive';
