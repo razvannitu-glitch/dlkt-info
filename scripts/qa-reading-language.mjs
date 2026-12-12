@@ -1,12 +1,14 @@
 import {createHash} from 'node:crypto';
 import {NEWS_SERVER_PAGE_SIZE, validNewsCityId, newsOriginalLanguage, eventReadingOriginal, newsPresentationCategory, newsReadingRevision, newsSourcePublisher} from '../source/public/news-page-contracts.js';
 import * as reviewedReadings from '../source/public/reviewed-event-briefs.js';
+import * as pageContracts from '../source/public/news-page-contracts.js';
+import * as translationContracts from '../source/public/editorial-translation-contracts.js';
 const {prepareReviewedEventBriefs,reviewedEventBrief,reviewedEvidenceDigest}=reviewedReadings;
 import {LOCALES} from '../source/public/i18n-locale.js';
 import {confirmsFieldLanguage,confirmsPublisherFieldLanguage} from './qa-field-language.mjs';
 
 const normalize = value => typeof value === 'string' ? value.trim().replace(/\s+/gu, ' ') : '';
-const successful = new Set(['source', 'reviewed', 'publisher']);
+const successful = new Set(['source', 'reviewed', 'publisher', 'prepared']);
 const signature = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 export function readingLocales(args) {
@@ -44,6 +46,9 @@ export function readVisibleNews() {
       const wording = heading?.querySelector('[data-editorial-original-field="title"],[data-publisher-reading-field="title"]');
       const publisherSource=elements('a[data-publisher-reading-source]')[0];
       const publisherLicense=elements('a[data-publisher-reading-license]')[0];
+      const attribution=elements('[data-editorial-reading-attribution]')[0];
+      const badge=attribution?.querySelector('a[href="https://translate.google.com/"] img[alt="Google Translate"]');
+      const notice=attribution?.querySelector('a[href$="/translation-notice.html"]');
       const links = [...card.querySelectorAll('a.source-link[href],a.news-story-source-link[href]')]
         .filter(link => !link.matches('[data-publisher-reading-source]') && !link.closest('[data-news-updates],.local-card details.evidence')).map(link => link.href);
       return {
@@ -55,6 +60,9 @@ export function readVisibleNews() {
           title:heading?.matches('[data-publisher-reading-field="title"]') || Boolean(heading?.querySelector('[data-publisher-reading-field="title"]')),
           summary:summaries.length===1 && summaries[0].matches('[data-publisher-reading-field="summary"]'),
         },
+        machine:{status:card.dataset.editorialReadingStatus,fields:card.dataset.readingFields,
+          title:card.dataset.readingTitle,summary:card.dataset.readingSummary,
+          attribution:Boolean(visible(badge)&&badge.complete&&badge.naturalWidth>0&&visible(notice)&&new URL(notice.href).origin===location.origin)},
         credit: elements('[data-event-brief-credit]')[0]?.innerText ?? '',
         sources: [...new Set(links)].sort(),
       };
@@ -69,18 +77,41 @@ function nativeFieldStatus(text, sourceLanguage, locale, displayedLanguage = loc
   return displayedLanguage===locale?'source-language-unconfirmed':'unverified-language';
 }
 
+/** Validate captured API evidence, not a DOM flag or a mocked provider response.
+ * Legacy releases without the exact contract cannot certify prepared delivery.
+ * This proves read-only delivery of an existing receipt, not new provider
+ * execution or independent review of the publisher's rights. */
+export function verifiedPreparedReading(item,page,at) {
+  const receipt=item?.preparedTranslation;
+  if(!receipt||!Number.isFinite(at)||typeof pageContracts.newsTranslationContext!=='function'
+    ||typeof pageContracts.newsSourceEvidenceEpoch!=='function'||typeof translationContracts.validPreparedTranslationReading!=='function')return null;
+  try {
+    const source=eventReadingOriginal(item,page.language,page.countryCode);
+    const context=pageContracts.newsTranslationContext(source,pageContracts.newsSourceEvidenceEpoch(source,page),page.language);
+    if(!context||!translationContracts.validPreparedTranslationReading(receipt,context,at))return null;
+    const binding=context.contentBinding,expiry=Date.parse(receipt.reading.expiresAt),pageExpiry=Date.parse(page.expiresAt);
+    if(!binding||!Number.isFinite(pageExpiry)||expiry>pageExpiry||expiry>at+300000)return null;
+    const digest='hash' in binding?binding.hash:createHash('sha256').update(binding.localPayload,'utf8').digest('hex');
+    if(digest!==receipt.contentHash)return null;
+    const {fields,outcomes,sourceLanguages}=receipt.reading;
+    if(!confirmsFieldLanguage(fields.title,page.language)||!confirmsFieldLanguage(fields.summary,page.language))return null;
+    return Object.freeze({locale:page.language,expiry,fields:Object.freeze({...fields}),outcomes:Object.freeze({...outcomes}),sourceLanguages:Object.freeze({...sourceLanguages})});
+  }catch{return null;}
+}
+
 /** Availability in the captured public API and catalog, without a translation-provider request. */
-export function availableReadingField(expected, field, locale) {
+export function availableReadingField(expected, field, locale, at=Date.now()) {
   if (expected.brief) return 'reviewed';
   const publisher=expected.publisherReading;
   if(publisher?.locale===locale && confirmsPublisherFieldLanguage(publisher[field],locale))return 'publisher';
+  if(expected.prepared?.locale===locale&&expected.prepared.expiry>at)return 'prepared';
   const text = normalize(expected[field]);
   if (!text) return 'missing';
   if (field === 'summary' && text === normalize(expected.title)) return 'repeated-title';
   return nativeFieldStatus(expected[field], expected.language, locale);
 }
 
-function classify(field, row, expected, locale) {
+function classify(field, row, expected, locale, at) {
   const observed = row?.[field];
   if (!normalize(observed?.text)) return 'missing';
   if (field === 'summary' && normalize(observed.text) === normalize(row.title?.text)) return 'repeated-title';
@@ -93,16 +124,20 @@ function classify(field, row, expected, locale) {
       && shown.url===publisher.url && shown.licenseUrl===publisher.licenseUrl && normalize(shown.credit)===normalize(publisher.credit)
       && confirmsPublisherFieldLanguage(observed.text,locale)) return 'publisher';
   if (original && text === original) return nativeFieldStatus(observed.text, expected.language, locale, language);
-  // No provider reply is admitted by this read-only probe. Formatting, a locale attribute or a status
-  // badge alone cannot authenticate a machine translation, a placeholder, or a missing excerpt.
+  const prepared=expected.prepared,machine=row.machine;
+  if(prepared?.locale===locale&&prepared.expiry>at&&prepared.outcomes[field]==='translated'
+    &&text===normalize(prepared.fields[field])&&language===locale+'-x-mtfrom-'+prepared.sourceLanguages[field]
+    &&machine?.status==='ready'&&machine.fields==='translated'&&machine[field]==='translated'&&machine.attribution===true
+    &&confirmsFieldLanguage(observed.text,locale))return 'prepared';
+  // Unbound provider wording, labels and synthetic responses are not proof.
   return 'unverified-copy';
 }
 
-export function assessReading(locale, expected, snapshot, eligibleEditionTotal=expected.length) {
+export function assessReading(locale, expected, snapshot, eligibleEditionTotal=expected.length,at=Date.now()) {
   const byKey = new Map(snapshot.cards.map(row => [row.key, row]));
   const rows = expected.map(item => {
     const row = byKey.get(item.key);
-    return {key:item.key, title:classify('title', row, item, locale), summary:classify('summary', row, item, locale),
+    return {key:item.key, title:classify('title', row, item, locale,at), summary:classify('summary', row, item, locale,at),
       sourcesMatch: Boolean(row) && JSON.stringify(row.sources) === JSON.stringify(item.sources)};
   });
   const title = rows.filter(row => successful.has(row.title)).length;
@@ -135,6 +170,7 @@ export async function expectedReadings(page, catalog, observedAt) {
     }
     return {
       key:item.key, title:original.card.title, summary:text?.summary, language:newsOriginalLanguage(original),
+      prepared:verifiedPreparedReading(item,page,at),
       sources:[...new Set(sources.map(source => source.card.sourceUrl))].sort(),
       brief,
       publisherReading:!item.story && original.kind==='global' && item.publisherReading?.locale===page.language &&
@@ -324,12 +360,15 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
           const published = new Set((attachedRows??previousCatalog?.rows??[]).map(row=>row.revision));
           const applicable = expected.filter(item=>published.has(item.brief?.revision));
           const shown = new Set(assessed.rows.filter(row=>row.title==='reviewed' && row.summary==='reviewed').map(row=>row.key));
-          receipt = {reader:snapshot.newsroom,mode:attached?'attached':'catalogue',status:attached?entry.status:observed?.status??null,
+          const preparedRows=expected.filter(item=>item.prepared!==null);
+          const preparedShown=preparedRows.filter(item=>{const row=assessed.rows.find(value=>value.key===item.key);return row&&successful.has(row.title)&&successful.has(row.summary);}).length;
+          receipt = {prepared:{attached:page.items.filter(item=>item.preparedTranslation!==undefined).length,verified:preparedRows.length,shown:preparedShown},
+            reader:snapshot.newsroom,mode:attached?'attached':'catalogue',status:attached?entry.status:observed?.status??null,
             error:attached?entry.error:observed?.error??null,rows:attachedRows?.length??previousCatalog?.rows.length??null,
             invalid:attached?attachedRows.length-applicable.length:0,
             applicable:applicable.length,shown:applicable.filter(item=>shown.has(item.key)).length};
           if (receipt.reader !== 'pending' && (attached?receipt.reader==='ready':receipt.reader!=='ready'||previousCatalog)
-              &&receipt.invalid===0&&receipt.shown===receipt.applicable) break;
+              &&receipt.invalid===0&&receipt.shown===receipt.applicable&&receipt.prepared.shown===receipt.prepared.verified) break;
         } else { page=undefined; }
         await pause(100);
       }

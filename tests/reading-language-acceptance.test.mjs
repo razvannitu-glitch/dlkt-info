@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {assessReading, availableReadingField, assessReadingJourney, readingLocales, readingJourneyOptions, readingEditionEvidence, readingPageIdentity, readingJourneyPageMatches, selectReadingCity} from '../scripts/qa-reading-language.mjs';
+import {verifiedPreparedReading, assessReading, availableReadingField, assessReadingJourney, readingLocales, readingJourneyOptions, readingEditionEvidence, readingPageIdentity, readingJourneyPageMatches, selectReadingCity} from '../scripts/qa-reading-language.mjs';
 
 const native={key:'a',language:'ro',title:'Consiliul local din București va aproba luni bugetul pentru școlile din oraș',summary:'Primăria București a publicat astăzi programul lucrărilor pentru ședința de luni, la care sunt așteptați reprezentanții tuturor școlilor.',sources:['https://example.org/a']};
 const foreign={key:'b',language:'en',title:'The meeting opens on Monday',summary:null,sources:['https://example.org/b']};
@@ -233,4 +233,27 @@ test('a failed identity or incomplete sample cannot also return a passing journe
     assert.equal(result.status,reason);
     assert.equal(result.pass,false);
   }
+});
+
+test('read-only prepared delivery binds exact API evidence and independently checks visible translated fields',async()=>{
+ const {newsTranslationContext}=await import('../source/public/news-page-contracts.js');
+ const {EDITORIAL_TRANSLATION_VERSION,EDITORIAL_TRANSLATION_PROVIDER}=await import('../source/public/editorial-translation-contracts.js');
+ const at=Date.parse('2026-12-12T12:00:00.000Z'),contentHash='b'.repeat(64);
+ const item={kind:'global',key:'article:'+ 'a'.repeat(24),card:{kind:'publication',dateLabel:'Published',id:'a'.repeat(24),contentHash,sourceIds:['ecb-news'],sourceUrl:'https://www.ecb.europa.eu/example',publisher:'ECB',title:'The council will discuss transport plans on Monday',summary:'The council has published the agenda for the next meeting and invited local representatives.',observedAt:new Date(at-1000).toISOString()}};
+ const page={language:'ro',countryCode:'RO',epoch:'21',generatedAt:new Date(at-2000).toISOString(),expiresAt:new Date(at+120000).toISOString()};
+ const context=newsTranslationContext(item,'21','ro');assert.ok(context);
+ const reading={version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query:context.query,key:'c'.repeat(64),expiresAt:new Date(at+60000).toISOString(),provider:EDITORIAL_TRANSLATION_PROVIDER,
+  fields:{title:native.title,summary:native.summary},outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:'en',summary:'en'}};
+ const receipt={contentHash,reading},record={...item,preparedTranslation:receipt};
+ const prepared=verifiedPreparedReading(record,page,at);assert.ok(prepared);
+ const expected={...foreign,key:item.key,title:item.card.title,summary:item.card.summary,sources:[item.card.sourceUrl],prepared};
+ const row=card({...expected,...reading.fields},'ro-x-mtfrom-en',{machine:{status:'ready',fields:'translated',title:'translated',summary:'translated',attribution:true}});
+ const assess=(candidate=row,when=at)=>assessReading('ro',[expected],{locale:'ro',cards:[candidate]},1,when);
+ assert.equal(availableReadingField(expected,'summary','ro',at),'prepared');
+ assert.equal(assess().pass,true);
+ for(const change of [{titleLang:'ro'},{sources:[]},{machine:{...row.machine,attribution:false}},{machine:{...row.machine,status:'loading'}},{summary:{text:'The meeting will take place on Monday.',lang:'ro-x-mtfrom-en'}}])assert.equal(assess({...row,...change}).pass,false);
+ assert.equal(assess(row,at+60000).pass,false);
+ for(const change of [{contentHash:'d'.repeat(64)},{reading:{...reading,query:{...reading.query,epoch:'22'}}},{reading:{...reading,query:{...reading.query,targetLanguage:'fr'}}},{reading:{...reading,expiresAt:new Date(at-1).toISOString()}},{reading:{...reading,fields:{...reading.fields,summary:item.card.summary}}},{reading:{...reading,fields:{...reading.fields,summary:reading.fields.title}}},{reading:{...reading,expiresAt:new Date(at+180000).toISOString()}}])assert.equal(verifiedPreparedReading({...item,preparedTranslation:{...receipt,...change}},page,at),null);
+ assert.equal(verifiedPreparedReading(record,{...page,epoch:'22'},at),null);
+ assert.equal(verifiedPreparedReading({...record,card:{...record.card,contentHash:'e'.repeat(64)}},page,at),null);
 });

@@ -846,3 +846,44 @@ test('ICEO 2 automatic presentation uses an attached complete pair and retains p
  assert.equal(row.querySelector('[data-editorial-reading-attribution]').hidden,false);
  assert.equal(original.card.summary,'A controlled excerpt.');assert.equal(calls,0);
 });
+
+test('expired attached readings use only the ordinary bounded authorization path, including expiry while queued',async t=>{
+ const {original:translationOriginal}=await import('./fixtures/editorial-translation.mjs');
+ let now=TIME;const held=[],calls=[];
+ const h=mounted(t,{automatic:true,now:()=>now,fetcher:async url=>{
+  const query=parseEditorialTranslationQuery(url);calls.push(query.id);
+  if(held.length<2)return new Promise(resolve=>held.push({query,resolve}));
+  return new Response(JSON.stringify(editorialTranslationFailure('TRANSLATION_NO_REVIEWED_GRANT')),{status:403,headers:{'content-type':'application/json'}});
+ }});
+ for(const id of [8200,8201]){const original=source(id),row=node(h.document,original);h.reader.register(row,original,'11');h.reader.afterRender();h.intersect(row);}
+ assert.equal(held.length,2);
+ const original=translationOriginal('global'),row=node(h.document,original),context=editorialTranslationReaderContext(original,'11','ro');assert.ok(context);
+ const prepared={contentHash:original.card.contentHash,reading:{version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query:context.query,key:'a'.repeat(64),expiresAt:new Date(now+1000).toISOString(),
+  provider:EDITORIAL_TRANSLATION_PROVIDER,fields:{title:'Titlu tradus pentru verificare.',summary:'Rezumat tradus pentru verificarea articolului.'},
+  outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:'en',summary:'en'}}};
+ h.reader.register(row,original,'11','automatic',prepared);h.reader.afterRender();h.intersect(row);
+ assert.equal(calls.length,2,'queued receipt makes no additional request');
+ now+=2000;held[0].resolve(response(held[0].query));
+ await settled(()=>calls.includes(original.card.id));await flush();
+ assert.equal(row.querySelector('h3').textContent,original.card.title,'expired receipt and denied rights cannot publish translated wording');
+ assert.equal(calls.filter(id=>id===original.card.id).length,1);
+ h.intersect(row,false);h.intersect(row);await flush();
+ assert.equal(calls.filter(id=>id===original.card.id).length,1,'denied receipt cannot repeatedly screen on intersection');
+ held[1].resolve(response(held[1].query));await flush();
+});
+
+test('expired attached readings cannot bypass the lifetime automatic attempt limit',async t=>{
+ const {original:translationOriginal}=await import('./fixtures/editorial-translation.mjs');
+ let calls=0;const h=mounted(t,{automatic:true,fetcher:async url=>{calls++;return response(parseEditorialTranslationQuery(url));}});
+ for(let i=0;i<EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts;i++){
+  const original=source(9000+i),row=node(h.document,original);h.reader.register(row,original,'11');h.reader.afterRender();h.intersect(row);await flush();h.intersect(row,false);
+ }
+ assert.equal(calls,EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts);
+ const original=translationOriginal('global'),row=node(h.document,original),context=editorialTranslationReaderContext(original,'11','ro');assert.ok(context);
+ const prepared={contentHash:original.card.contentHash,reading:{version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query:context.query,key:'a'.repeat(64),expiresAt:new Date(TIME-1).toISOString(),
+  provider:EDITORIAL_TRANSLATION_PROVIDER,fields:{title:'Titlu tradus pentru verificare.',summary:'Rezumat tradus pentru verificarea articolului.'},
+  outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:'en',summary:'en'}}};
+ h.reader.register(row,original,'11','automatic',prepared);h.reader.afterRender();h.intersect(row);await flush();
+ assert.equal(calls,EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts);
+ assert.equal(row.querySelector('h3').textContent,original.card.title);
+});
