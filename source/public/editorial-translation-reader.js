@@ -250,20 +250,30 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             }, Math.max(1, (minute + 1) * 60000 - now));
         return false;
     };
+    // A cache receipt can expire while its card is offscreen or waiting for a
+    // bounded automatic slot. It must not bypass the ordinary attempt budget.
+    const usablePrepared = (job) => job.prepared && job.prepared.reading.query.targetLanguage === job.context.query.targetLanguage
+        && Date.parse(job.prepared.reading.expiresAt) > clock() ? job.prepared : undefined;
     const pump = () => {
         if (disposed || document.visibilityState === 'hidden')
             return;
         prune();
         while (active < EDITORIAL_TRANSLATION_AUTO_LIMITS.concurrent && queue.length) {
             // A prepared pair does not consume the network/provider attempt allowance.
-            const preparedIndex = queue.findIndex(job => job.prepared !== undefined);
+            const preparedIndex = queue.findIndex(job => usablePrepared(job) !== undefined);
             if (preparedIndex < 0 && (attempts >= EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts || !canScreen()))
                 break;
             const job = queue.splice(preparedIndex < 0 ? 0 : preparedIndex, 1)[0];
             if (job.started || job.settled || ![...job.nodes].some(node => { const entry = nodes.get(node); return entry?.visible === true && valid(entry) && entry.node.getClientRects().length > 0; }))
                 continue;
+            const prepared = usablePrepared(job);
+            // Recheck the selected receipt at dispatch, not only at queue insertion.
+            if (!prepared && (attempts >= EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts || !canScreen())) {
+                queue.unshift(job);
+                break;
+            }
             job.started = true;
-            if (!job.prepared) {
+            if (!prepared) {
                 attempts++;
                 screenings++;
             }
@@ -279,11 +289,11 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
                 job.state = state;
                 update(job);
             } });
-            void controller.load(job.prepared).finally(() => {
+            void controller.load(prepared).finally(() => {
                 if (disposed || token !== generation)
                     return;
                 // Only the explicitly preflight-only response releases a potential provider attempt.
-                if (!job.prepared && job.state?.reply?.status === 'unavailable' && job.state.reply.code === 'TRANSLATION_NO_REVIEWED_GRANT') {
+                if (!prepared && job.state?.reply?.status === 'unavailable' && job.state.reply.code === 'TRANSLATION_NO_REVIEWED_GRANT') {
                     attempts--;
                     for (const node of job.nodes)
                         preflightDenied.set(node, job.key);
