@@ -336,7 +336,7 @@ function emitFiniteReading(
 /** Fresh editions are validated independently; an explicit refresh preserves the reading prefix. */
 export class NewsContinuation {
  private context:NewsEditionContext|null=null;
- private key='';private generation=0;
+ private key='';private readingKey='';private generation=0;
  private dayWindow:NewsDayWindow|null=null;
  private page:NewsPage|null=null;
  private activePage:NewsPage|null=null;
@@ -391,16 +391,17 @@ export class NewsContinuation {
  start(context:NewsContinuationContext,restart=false):Promise<void>{
   const session=newsEditionSession(context,this.clock(),this.dayWindow);
   if(session===null)return Promise.reject(Error('NEWS_CONTEXT_INVALID'));
-  const {key,day}=session;
+  const {key,day,readingKey}=session;
   const rollover=this.dayWindow!==null&&day!==null&&this.dayWindow.date!==day.date;
   const same=this.key===key&&this.context!==null;
+  const sameReading=this.readingKey===readingKey&&this.context!==null;
   if(same&&!restart)return this.pending??Promise.resolve();
-  this.controller?.abort();this.generation++;this.context=session.context;this.key=key;this.dayWindow=day;
-  if(!same){
+  this.controller?.abort();this.generation++;this.context=session.context;this.key=key;this.readingKey=readingKey;this.dayWindow=day;
+  if(!sameReading){
    this.page=null;this.items=Object.freeze([]);this.rounds=Object.freeze([]);this.readingId++;this.visibleTailCategory=null;this.seen.clear();this.itemEditions.clear();this.owners.clear();this.novelty.clear();this.updates.clear();this.currentSources.clear();this.updateUnits=0;this.limitReached=false;
   }
-  this.retainedCount=same?this.items.length:0;
-  this.activePage=null;this.activeItems=Object.freeze([]);this.unseen=Object.freeze([]);this.usedCursors.clear();this.freshStart=restart||rollover;
+  this.retainedCount=sameReading?this.items.length:0;
+  this.activePage=null;this.activeItems=Object.freeze([]);this.unseen=Object.freeze([]);this.usedCursors.clear();this.freshStart=restart||rollover||sameReading&&!same;
   this.loading=false;this.error=null;this.pending=null;this.manualContinuation=false;
   return this.next(session.context.pageLease===true);
  }
@@ -424,7 +425,7 @@ export class NewsContinuation {
      this.error=value.error??'invalid';return;
     }
     // Move the validated edition as one unit. No changed event exposes a half-replaced prefix.
-    this.context=staged.context;this.key=staged.key;this.dayWindow=staged.dayWindow;
+    this.context=staged.context;this.key=staged.key;this.readingKey=staged.readingKey;this.dayWindow=staged.dayWindow;
     this.page=staged.page;this.activePage=staged.activePage;this.activeItems=staged.activeItems;
     this.items=staged.items;this.unseen=staged.unseen;this.rounds=staged.rounds;this.readingId++;
     this.visibleTailCategory=null;this.seen=staged.seen;this.itemEditions=staged.itemEditions;
@@ -444,7 +445,7 @@ export class NewsContinuation {
  /** Only the explicit reading-limit action discards same-context reading memory. */
  reset():Promise<void>{
   const context=this.context;if(context===null)return Promise.resolve();
-  this.key='';return this.start(context,true);
+  this.key='';this.readingKey='';return this.start(context,true);
  }
  async next(recoverExpired=false):Promise<void>{
   // Midnight changes the context, not merely the cursor; reset all previous-day aliases and evidence.

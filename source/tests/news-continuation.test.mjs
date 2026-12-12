@@ -511,3 +511,19 @@ test('invalid language, filter and transport policy cannot cancel the valid pend
  jobs[0].resolve(response(page(0,20)));await valid;
  assert.equal(model.view().error,null);assert.equal(model.view().items.length,20);
 });
+
+test('a wire lease migration preserves the existing reading and fences an in-flight legacy cursor',async()=>{
+ const jobs=[];const model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url,init,resolve})),()=>now);
+ const initial=model.start(context);jobs[0].resolve(response(page(0,40)));await initial;
+ const old=model.view(),prior=model.next();
+ const migrated=model.start({...context,pageLease:true});
+ assert.equal(jobs.length,3);assert.equal(jobs[1].init.signal.aborted,true);
+ assert.equal(model.view().readingId,old.readingId);assert.equal(model.view().items,old.items);assert.equal(model.view().page,old.page);
+ const query=new URL(jobs[2].url,'https://www.dlkt.info').searchParams;
+ assert.equal(query.get('lease'),'page');assert.equal(query.has('cursor'),false);assert.equal(jobs[2].init.cache,'no-store');
+ jobs[2].resolve(response(page(0,20,{epoch:'102',revision:4,editionExpiresAt:new Date(now+1800000).toISOString()})));await migrated;
+ jobs[1].resolve(response(page(20,40)));await prior;
+ const after=model.view();assert.equal(after.error,null);assert.equal(after.page.epoch,'102');assert.equal(after.readingId,old.readingId);
+ assert.equal(after.items.length,20);for(let index=0;index<old.items.length;index++)assert.equal(after.items[index],old.items[index]);
+ assert.equal(after.retainedCount,20);assert.equal(after.activeReceivedCount,20);
+});

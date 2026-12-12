@@ -24,7 +24,10 @@ test('equivalent defaults share a key; every independent context dimension fence
  for(const patch of [{language:'en'},{language:'zh-Hans'},{language:'zh-Hant'},{countryCode:'RO'},{period:'today'},{sourceScope:'all'},{selection:'nf'},{geographicHome:true},{pageLease:true},{filter:'other'}])
   assert.notEqual(initial.key,session({...base,...patch}).key);
  const leased=session({...base,pageLease:true});
- assert.notEqual(leased.key,initial.key);assert.equal(newsEditionPageQuery(leased.context,null).get('lease'),'page');
+ assert.notEqual(leased.key,initial.key);assert.equal(leased.readingKey,initial.readingKey);
+ assert.notEqual(session({...base,language:'en'}).readingKey,initial.readingKey);
+ assert.notEqual(session({...base,countryCode:'RO'}).readingKey,initial.readingKey);
+ assert.equal(newsEditionPageQuery(leased.context,null).get('lease'),'page');
  assert.equal(newsEditionPageQuery(initial.context,null).has('lease'),false);
 });
 test('city metadata is snapshotted, parent labels are not neighborhoods and mismatched country is rejected',()=>{

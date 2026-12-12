@@ -17,7 +17,7 @@ export interface NewsEditionContext extends NewsContinuationContext {
  readonly period:NewsPeriod;readonly sourceScope:NewsSourceScope;readonly selection:NewsSelection;
 }
 export interface NewsEditionSession {
- readonly context:NewsEditionContext;readonly day:NewsDayWindow|null;readonly key:string;
+ readonly context:NewsEditionContext;readonly day:NewsDayWindow|null;readonly readingKey:string;readonly key:string;
 }
 
 /** Snapshot caller-owned objects before any asynchronous request. Reject unknown
@@ -46,16 +46,19 @@ export function normalizeNewsEditionContext(input:NewsContinuationContext):NewsE
   ...(city===undefined?{}:{city:Object.freeze({...city})}),...(pageLease===true?{pageLease:true as const}:{})});
 }
 
-/** One canonical session identity: changing the wire lease cannot reuse an old cursor.
+/** One canonical edition context has two deliberately different identities.
+ * The reading key owns the retained prefix; the request key also binds transport
+ * policy. A lease change fences old requests/cursors without erasing the reading.
  * The rolling edition has no calendar day; Today uses the reviewed city timezone. */
 export function newsEditionSession(input:NewsContinuationContext,now:number,previousDay:NewsDayWindow|null=null):NewsEditionSession|null {
  const context=normalizeNewsEditionContext(input);if(context===null)return null;
  const timezone=context.city?.timezone??'UTC';
  const day=context.period==='today'?currentNewsDayWindow(now,timezone,previousDay):null;
- const key=JSON.stringify([context.language,context.cityId,context.neighborhood??null,context.cityConfirmed,
+ const readingKey=JSON.stringify([context.language,context.cityId,context.neighborhood??null,context.cityConfirmed,
   context.geographicHome,context.countryCode,timezone,context.filter,context.period,context.sourceScope,
-  context.selection,context.pageLease===true,day?.date??null]);
- return Object.freeze({context,day,key});
+  context.selection,day?.date??null]);
+ const key=JSON.stringify([readingKey,context.pageLease===true]);
+ return Object.freeze({context,day,readingKey,key});
 }
 
 /** URL construction and the response envelope use the same normalized fields. */
