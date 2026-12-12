@@ -53,11 +53,11 @@
     },
     "api/news-page.ts": {
       "maxDuration": 15,
-      "includeFiles": "{node_modules/tinyld/package.json,node_modules/tinyld/dist/tinyld.heavy.node.js,node_modules/fasttext.wasm.js/**}"
+      "includeFiles": "{node_modules/tinyld/package.json,node_modules/tinyld/dist/tinyld.heavy.node.js,node_modules/fasttext.wasm.js/**,node_modules/franc/**,node_modules/trigram-utils/**,node_modules/collapse-white-space/**,node_modules/n-gram/**}"
     },
     "api/news-translate.ts": {
       "maxDuration": 60,
-      "includeFiles": "{node_modules/tinyld/package.json,node_modules/tinyld/dist/tinyld.heavy.node.js,node_modules/fasttext.wasm.js/**}"
+      "includeFiles": "{node_modules/tinyld/package.json,node_modules/tinyld/dist/tinyld.heavy.node.js,node_modules/fasttext.wasm.js/**,node_modules/franc/**,node_modules/trigram-utils/**,node_modules/collapse-white-space/**,node_modules/n-gram/**}"
     },
     "api/admin.ts": {
       "maxDuration": 45

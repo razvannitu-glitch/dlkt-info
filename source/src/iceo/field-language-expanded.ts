@@ -24,6 +24,24 @@ function offlineModel():Promise<OfflineModel|null>{
   }catch{return null;}
  })();
 }
+interface Corroborator {francAll(text:string,options:{minLength:number}):readonly (readonly [string,number])[]}
+let corroborator:Promise<Corroborator|null>|undefined;
+function secondModel():Promise<Corroborator|null>{
+ return corroborator??=(async()=>{
+  try{
+   // franc is an independently trained trigram model (MIT), not another
+   // call to the original model and not a provider-declared language label.
+   const dependency=await import('franc');
+   return typeof dependency.francAll==='function'?dependency:null;
+  }catch{return null;}
+ })();
+}
+async function corroborates(text:string,language:string):Promise<boolean>{
+ const model=await secondModel();if(!model)return false;
+ const candidates=model.francAll(text,{minLength:10}),first=candidates[0],second=candidates[1];
+ if(!first||!second||!Number.isFinite(first[1])||!Number.isFinite(second[1]))return false;
+ return canonicalModelLanguage(first[0])===language&&first[1]-second[1]>=0.05;
+}
 /** The compact original model omits Malay and Swahili. Indonesian shares
  * substantially overlapping text with Malay, so use the expanded model for
  * that family instead of treating absent competitors as certainty. */
@@ -44,7 +62,16 @@ export async function confirmsExpandedFieldLanguage(value:unknown,locale:Locale)
   const model=await offlineModel();if(!model)return false;
   const results=await model.identify(input.text.replace(/[\r\n]+/gu,' '),3);
   const first=results[0],top=score(first),second=score(results[1]);
-  if(!first||top===null||second===null||top<0.90||top<6*second)return false;
-  return canonicalModelLanguage(first.alpha2??first.alpha3)===input.language;
+  if(!first||top===null||second===null||canonicalModelLanguage(first.alpha2??first.alpha3)!==input.language)return false;
+  const confusable=input.language==='id'||input.language==='ms';
+  // Malay/Indonesian are an empirically measured overlapping model family:
+  // both classifiers can agree on the wrong label. Do not admit them through
+  // the lower-confidence consensus path. Require both high separation and
+  // independent corroboration for that family.
+  if(top>=0.90&&top>=6*second)return !confusable||await corroborates(input.text,input.language);
+  if(confusable||top<0.40||top<3*second)return false;
+  // Moderate evidence alone is not enough. This policy admits a field only
+  // when independent trigram evidence also selects it with a clear margin.
+  return await corroborates(input.text,input.language);
  }catch{return false;}
 }
