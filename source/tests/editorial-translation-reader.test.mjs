@@ -379,7 +379,9 @@ test('native global and local cards skip the translation control, automatic pref
  for(const row of rows)assert.equal(row.querySelector('[data-editorial-reading-status-text]'),null);
  h.reader.setLocale('it');
  for(const row of rows){assert.equal(trigger(row).hidden,false);h.intersect(row);}
- await flush();assert.equal(h.calls.length,3);assert.ok(h.calls.every(call=>call.query.targetLanguage==='it'));
+ // Local source binding uses asynchronous WebCrypto. Await the actual
+ // three authorized requests, not a single event-loop tick.
+ await settled(()=>h.calls.length===3);assert.equal(h.calls.length,3);assert.ok(h.calls.every(call=>call.query.targetLanguage==='it'));
  h.reader.setLocale('ro');
  for(const [index,row] of rows.entries()){
   assert.equal(trigger(row).hidden,true);assert.equal(row.querySelector('[data-editorial-reading-status-text]'),null);

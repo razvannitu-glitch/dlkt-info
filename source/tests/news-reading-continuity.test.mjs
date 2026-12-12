@@ -535,13 +535,18 @@ test('P0 sparse renewal retains accepted pages when a later request fails and re
  const selected={...context,countryCode:'RO',geographicHome:true,pageLease:true};
  for(const Controller of [NewsContinuation,BrowserContinuation]){
   let now=NOW,fail=false;
-  const store=new CorpusMemoryStore([epoch(retained)]),service=new NewsPageService(store,KEY,()=>now),requests=[];
+  // The shared corpus fixture defaults to November 22, whereas this suite
+  // deliberately reads November 23. Bind the corpus to the controlled clock.
+  const store=new CorpusMemoryStore([epoch(retained,[],{now})]),service=new NewsPageService(store,KEY,()=>now),requests=[];
   const model=new Controller(async url=>{
    const query=parseNewsPageRequest(url);requests.push(query);
    if(fail&&query.cursor!==null){fail=false;return new Response('',{status:503});}
    return reply(await service.read(query));
   },()=>now);
-  await model.start(selected);await model.next(true);
+  await model.start(selected);
+  assert.equal(model.view().error,null);assert.equal(model.view().items.length,20);
+  await model.next(true);
+  assert.equal(model.view().error,null);assert.equal(model.view().newsExhausted,true);
   const prefix=[...model.view().items];assert.equal(prefix.length,36);
   now+=1000;const fresh=epoch(cards,[],{now,id:'2',revision:2});
   store.epochs.set('2',fresh);store.latest='2';fail=true;
