@@ -19,6 +19,7 @@ import {verifyCardMotion} from './qa-card-motion.mjs';
 import {countryHintFixture,verifyCountryContext} from './qa-country-context.mjs';
 import {localCancellationFixture,verifyLocalRequestCancellation} from './qa-local-request-cancellation.mjs';
 import {locationBoundaryFixture,verifyLocationBoundary} from './qa-location-boundary.mjs';
+import {verifyMobileTailReplay} from './qa-mobile-tail-replay.mjs';
 
 const root=resolve(fileURLToPath(new URL('..',import.meta.url)));
 const publicDir=join(root,'.dlkt-local-build','public-launch');
@@ -3483,6 +3484,7 @@ async function run(){
   });
   const defaultContinuation=[];
   for(const format of formats.filter(format=>[390,1440].includes(format.width)))defaultContinuation.push(await verifyDefaultContinuation({openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,format,outputDir}));
+  const mobileTailReplay=await verifyMobileTailReplay({openIsolated:()=>openIsolatedChrome(port),evaluate,browserSource:readFileSync(join(publicDir,'iceo.js'),'utf8')});
   await fixture.layout.activate();
   const reviewedEventBrief=await verifyReviewedEventBrief({openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,evaluate,loaded});
   const cardMotion=await verifyCardMotion({openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,evaluate,loaded,focusSelector,keyboard,pause,outputDir});
@@ -3585,7 +3587,7 @@ async function run(){
   const localRequestCancellation=await verifyLocalRequestCancellation({transport:localCancellation,openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,evaluate,loaded,focusSelector,keyboard,pause});
   const locationBoundaryResult=await verifyLocationBoundary({transport:locationBoundary,openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,evaluate,loaded,focusSelector,keyboard,pause});
   const result={version:'dlkt-info-offline-browser-smoke-3',status:'OFFLINE_BROWSER_PASS',
-   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',articleLayout:{selectedStories:7,selectedOriginals:9},legacyFiniteNf:{layoutStories:7,layoutOriginals:9,observedCorpusStories:fixture.observedNfStoryCount},viewports:observations,knowledgeDistribution,audienceChoice,editorialTranslation,localNewsHeadline,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,countryContext,localRequestCancellation,locationBoundary:locationBoundaryResult,localizedLoading,defaultContinuation,cardMotion,reviewedEventBrief,newsroomEdition,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
+   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',articleLayout:{selectedStories:7,selectedOriginals:9},legacyFiniteNf:{layoutStories:7,layoutOriginals:9,observedCorpusStories:fixture.observedNfStoryCount},viewports:observations,knowledgeDistribution,audienceChoice,editorialTranslation,localNewsHeadline,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,countryContext,localRequestCancellation,locationBoundary:locationBoundaryResult,localizedLoading,defaultContinuation,mobileTailReplay,cardMotion,reviewedEventBrief,newsroomEdition,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
    limitations:['News pages use the actual service over controlled corpus fixtures. The additional private phase uses synthetic account identities; no external publisher request, hosted authentication, payment or production runtime availability is tested.',
     'The three grouped publisher headlines and four reviewed-source originals reproduce observed metadata and remain unchanged in an explicit browse scenario. Main article layout adds six explicitly synthetic stories with valid source/topic bindings; the explicit Today finite selection and its geographic priority are exercised separately from the bare rolling homepage; source-check and publication dates are controlled fixtures.',
     'Local weather and CMTEB records are synthetic controlled fixtures validated by the actual city/source contracts, not live operator or forecast checks.',
