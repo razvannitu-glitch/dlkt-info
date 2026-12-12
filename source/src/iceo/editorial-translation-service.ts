@@ -52,6 +52,13 @@ export interface PreparedEditorialTranslationReader extends EditorialTranslation
  /** Bind the captured exact article bytes independently of a local feed document revision. */
  readPrepared(query:EditorialTranslationQuery,signal?:AbortSignal,expectedContentHash?:string):Promise<EditorialTranslationSuccess|null>;
 }
+/** Explicit private upstream preparation. Never exposed as an anonymous route.
+ * The same pinned rights, source lookups, stable paid identity and shared budget
+ * govern every dispatch. An operator cannot supply arbitrary text or a new grant. */
+export interface EditorialTranslationPreparationReader extends PreparedEditorialTranslationReader {
+ prepareAuthorized(query:EditorialTranslationQuery,signal:AbortSignal|undefined,expectedContentHash:string):Promise<EditorialTranslationSuccess|null>;
+}
+type ReadingMode='reader'|'cache'|'prepare';
 export interface EditorialTranslationDependencies {
  readonly corpus?:Pick<NewsCorpusStore,'lookup'>;
  readonly storage?:OperationalLedgerStorage;
@@ -91,7 +98,7 @@ function candidateAuthorities(rights:EditorialTranslationRightsSnapshot,query:Ed
  return candidates;
 }
 /** Creates no credentials, registry records or budgets. An incomplete configuration has no outbound work. */
-export function createEditorialTranslationService(environment:Readonly<Record<string,string|undefined>>,dependencies:EditorialTranslationDependencies={}):PreparedEditorialTranslationReader|null {
+export function createEditorialTranslationService(environment:Readonly<Record<string,string|undefined>>,dependencies:EditorialTranslationDependencies={}):EditorialTranslationPreparationReader|null {
  const configuration=readEditorialTranslationConfiguration(environment);if(configuration.state!=='ready')return null;
  const clock=dependencies.now??Date.now,corpus=dependencies.corpus??createNewsCorpusStore(environment,fetch,clock);
  if(!corpus||typeof corpus.lookup!=='function')return null;
@@ -177,8 +184,10 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   if(title===undefined||summary===undefined||(await prepareReadingLanguage(title,summary,locale)).length!==2)return null;
   return validEditorialTranslationReply(value,value.query,clock())?value:null;
  }
- async function read(query:EditorialTranslationQuery,externalSignal?:AbortSignal,cacheOnly=false,expectedContentHash?:string):Promise<EditorialTranslationSuccess|null>{
-  if(!validEditorialTranslationQuery(query)||expectedContentHash!==undefined&&!editorialHash(expectedContentHash))throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
+ async function read(query:EditorialTranslationQuery,externalSignal?:AbortSignal,mode:ReadingMode='reader',expectedContentHash?:string):Promise<EditorialTranslationSuccess|null>{
+  const cacheOnly=mode==='cache',completePair=mode!=='reader';
+  if(!validEditorialTranslationQuery(query)||expectedContentHash!==undefined&&!editorialHash(expectedContentHash)
+   ||mode==='prepare'&&!editorialHash(expectedContentHash))throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
   const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined,rejectDeadline:((error:Error)=>void)|undefined;
   const stop=():void=>{controller.abort();rejectDeadline?.(new EditorialTranslationError('TRANSLATION_TIMEOUT'));};
   if(externalSignal?.aborted)throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
@@ -192,8 +201,16 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
    try{
     // Prove provider/storage authority before budget writes; limit admitted reads before corpus RPCs.
     phase='service-registry-read';const rights=await registry.read(clock());active();
-    phase='service-grant-selection';candidateAuthorities(rights,query,clock(),true);
+    phase='service-grant-selection';const eligible=candidateAuthorities(rights,query,clock(),true);
+    // A proactive job is never allowed to buy a title-only reading. The
+    // resolved original and full exact authority are checked again below.
+    if(mode==='prepare'&&!eligible.some(grant=>Array.isArray(grant.fields)&&grant.fields.length===2
+      &&grant.fields.includes('title')&&grant.fields.includes('summary')))return null;
     phase='service-read-limit';const fence=await store.permitRead();active();
+    // Require the existing stable paid-article ledger, including historical
+    // spend fencing. A freshness-dependent legacy key must not initiate an
+    // additional proactive provider charge.
+    if(mode==='prepare'&&fence===null)throw new EditorialTranslationError('TRANSLATION_DISABLED');
     phase='service-source-lookup';const original=await lookup(query);
     phase='service-grant-selection';const initial=context(original,rights,query);active();
     // The local document hash describes a feed, not necessarily the exact
@@ -201,10 +218,14 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
     if(expectedContentHash!==undefined&&initial.request.reference.contentHash!==expectedContentHash)return sourceUnavailable();
     // Partial authority cannot produce a complete prepared reading. Avoid the
     // cache lookup altogether in this case, retaining the shared read budget.
-    if(cacheOnly&&(initial.request.input.fields.title===undefined||initial.request.input.fields.summary===undefined))return null;
+    const {title,summary}=initial.request.input.fields;
+    if(completePair&&(title===undefined||summary===undefined))return null;
+    if(mode==='prepare'&&title!==undefined&&summary!==undefined&&(
+      title.normalize('NFC').trim().replace(/\s+/gu,' ')===summary.normalize('NFC').trim().replace(/\s+/gu,' ')
+      ||Date.parse(initial.request.expiresAt)-clock()<=15_000))return null;
     if(initial.request.input.sourceLanguage!==null&&editorialSameLanguage(initial.request.input.sourceLanguage,query.targetLanguage)){
      phase='service-revalidation';const fresh=await current(query,markFailure);active();
-     phase='service-context-check';sameContext(initial,fresh);phase='service-output';const value=reply(query,fresh,null);const output=await (cacheOnly?prepared(value):delivered(value));active();return output;
+     phase='service-context-check';sameContext(initial,fresh);phase='service-output';const value=reply(query,fresh,null);const output=await (completePair?prepared(value):delivered(value));active();return output;
     }
     phase='service-claim';
     const points=editorialInputCodepoints(initial.request);
@@ -228,7 +249,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
      phase='service-context-check';sameContext(initial,fresh);
      phase='service-output';
      const response=paid&&!historic?rebindResponse(claim.response,paid.key,fresh.request.key):claim.response;
-     const value=reply(query,fresh,accept(fresh,response));const output=await (cacheOnly?prepared(value):delivered(value));active();return output;
+     const value=reply(query,fresh,accept(fresh,response));const output=await (completePair?prepared(value):delivered(value));active();return output;
     }
     // Defense in depth: a prepared reader may never enter the dispatch path.
     if(cacheOnly)return null;
@@ -247,7 +268,8 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
     await store.complete(reservation,paid?rebindResponse(response,before.request.key,paid.key):response);active();
     phase='service-revalidation';const final=await current(query,markFailure);active();
     phase='service-context-check';sameContext(initial,final);
-    phase='service-output';const output=await delivered(reply(query,final,accept(final,response)));active();return output;
+    phase='service-output';const value=reply(query,final,accept(final,response));
+    const output=await (completePair?prepared(value):delivered(value));active();return output;
    }catch(error){
     const code=error instanceof EditorialTranslationError?error.code:'TRANSLATION_STORAGE_UNAVAILABLE';
     report(code);
@@ -262,6 +284,10 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   finally{clearTimeout(timer);externalSignal?.removeEventListener('abort',stop);controller.abort();}
  }
  return Object.freeze({async read(query:EditorialTranslationQuery,signal?:AbortSignal,expectedContentHash?:string):Promise<EditorialTranslationSuccess>{
-  const value=await read(query,signal,false,expectedContentHash);if(value===null)return sourceUnavailable();return value;
- },readPrepared(query:EditorialTranslationQuery,signal?:AbortSignal,expectedContentHash?:string):Promise<EditorialTranslationSuccess|null>{return read(query,signal,true,expectedContentHash);}});
+  const value=await read(query,signal,'reader',expectedContentHash);if(value===null)return sourceUnavailable();return value;
+ },readPrepared(query:EditorialTranslationQuery,signal?:AbortSignal,expectedContentHash?:string):Promise<EditorialTranslationSuccess|null>{
+  return read(query,signal,'cache',expectedContentHash);
+ },prepareAuthorized(query:EditorialTranslationQuery,signal:AbortSignal|undefined,expectedContentHash:string):Promise<EditorialTranslationSuccess|null>{
+  return read(query,signal,'prepare',expectedContentHash);
+ }});
 }

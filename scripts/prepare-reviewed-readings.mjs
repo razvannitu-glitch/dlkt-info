@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {readFileSync,statSync,writeFileSync} from 'node:fs';
+import {readFileSync,statSync,writeFileSync,openSync,closeSync,fsyncSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {prepareReviewedEventBriefs,reviewedEventBrief,reviewedEvidenceDigest} from '../source/.build/src/iceo/reviewed-event-briefs.js';
@@ -314,6 +314,9 @@ export async function pendingMultilingualReadings(pages,previousFor) {
 
 const preparedReuseLimit=20;
 const preparedReuseDeadlineMs=20_000;
+// The existing service has a 40-second overall deadline. Never begin a paid
+// preparation unless the capture and the batch can accommodate that window.
+const authorizedPreparationLimit=4,authorizedPreparationDeadlineMs=60_000,dispatchWindowMs=41_000;
 const budgetStops=new Set(['TRANSLATION_RATE_LIMITED','TRANSLATION_BUDGET_EXHAUSTED','TRANSLATION_STORAGE_UNAVAILABLE','TRANSLATION_DISABLED','TRANSLATION_TIMEOUT']);
 const distinctText=(a,b)=>a.normalize('NFC').trim().replace(/\s+/gu,' ')!==b.normalize('NFC').trim().replace(/\s+/gu,' ');
 
@@ -322,22 +325,36 @@ const distinctText=(a,b)=>a.normalize('NFC').trim().replace(/\s+/gu,' ')!==b.nor
  * cache identity and field acceptance. This is not a public catalogue, a new
  * grant, or an instruction to dispatch a translation. Never relabel supplier
  * wording as a DLKT-authored brief. */
-export async function reusePreparedEditionReadings(pages,locale,catalog,reader,{clock=Date.now,maxReads=preparedReuseLimit,signal}={}){
- if(!localeFromPreference(locale)||!reader||typeof reader.readPrepared!=='function'
-  ||!Number.isSafeInteger(maxReads)||maxReads<1||maxReads>preparedReuseLimit)
-  throw Error('Invalid prepared reuse configuration');
+export function reusePreparedEditionReadings(pages,locale,catalog,reader,options={}){
+ return collectPreparedEditionReadings(pages,locale,catalog,reader,'private-cache-only',options);
+}
+/** Explicit private preparation of already authorized pairs. Shares the
+ * ordinary reader's budget and durable cache; no new publication authority. */
+export function prepareAuthorizedEditionReadings(pages,locale,catalog,reader,options={}){
+ return collectPreparedEditionReadings(pages,locale,catalog,reader,'private-authorized',options);
+}
+async function collectPreparedEditionReadings(pages,locale,catalog,reader,mode,{clock=Date.now,maxReads=mode==='private-authorized'?authorizedPreparationLimit:preparedReuseLimit,signal}={}){
+ const dispatch=mode==='private-authorized',method=dispatch?'prepareAuthorized':'readPrepared';
+ const limit=dispatch?authorizedPreparationLimit:preparedReuseLimit;
+ if(!localeFromPreference(locale)||!reader||typeof reader[method]!=='function'
+  ||!Number.isSafeInteger(maxReads)||maxReads<1||maxReads>limit)
+  throw Error(dispatch?'Invalid authorized preparation configuration':'Invalid prepared reuse configuration');
  const index=await captureIndex(pages);
  const fresh=()=>pages.every(page=>page.sourceScope==='all'&&validNewsPage(page,clock(),page.cityId?findCity(page.cityId)??undefined:undefined));
  if(!fresh())throw Error('Prepared reuse requires a current all-source capture');
  const missing=await missingForLocale(index,locale,checkedCatalog(catalog,locale));
  const prepared=[],unresolved=[],deferred=[],seen=new Set();
- const deadline=AbortSignal.timeout(preparedReuseDeadlineMs);
+ const duration=dispatch?authorizedPreparationDeadlineMs:preparedReuseDeadlineMs;
+ const deadline=AbortSignal.timeout(duration),wallDeadline=performance.now()+duration;
  const active=signal?AbortSignal.any([signal,deadline]):deadline;
  let attempts=0,stopped=null;
  const validUntil=()=>Math.min(...pages.map(page=>Date.parse(page.expiresAt)));
  for(const [key] of missing){
   if(stopped||active.aborted||attempts>=maxReads||clock()>=validUntil()){
    deferred.push(key);continue;
+  }
+  if(dispatch&&(validUntil()-clock()<=dispatchWindowMs||wallDeadline-performance.now()<=dispatchWindowMs)){
+   stopped='insufficient-preparation-window';deferred.push(key);continue;
   }
   const entry=index.byKey.get(key);
   // A grouped original may be read individually, but a prepared translation
@@ -350,6 +367,9 @@ export async function reusePreparedEditionReadings(pages,locale,catalog,reader,{
   if(!original||typeof original.fields.summary!=='string'||!distinctText(original.fields.title,original.fields.summary)){
    unresolved.push({key,reason:'missing-original-pair'});continue;
   }
+  if(dispatch&&Date.parse(original.availableUntil)-clock()<=dispatchWindowMs){
+   deferred.push(key);continue;
+  }
   const marked=source.kind==='global'&&source.card.sourceIds.length===1&&source.card.sourceIds[0]==='360-news'
    &&source.card.version?.startsWith(ARTICLE_TEXT_POLICY+':');
   const query={id:original.cardId,revision:original.revision,cityId:original.cityId,
@@ -359,7 +379,7 @@ export async function reusePreparedEditionReadings(pages,locale,catalog,reader,{
   if(seen.has(identity)){unresolved.push({key,reason:'duplicate-reference'});continue;}
   seen.add(identity);attempts++;
   try{
-   const value=await reader.readPrepared(query,active,original.contentHash);
+   const value=await reader[method](query,active,original.contentHash);
    if(active.aborted||clock()>=validUntil()){deferred.push(key);stopped='expired-or-cancelled';continue;}
    if(value===null){unresolved.push({key,reason:'not-prepared'});continue;}
    const now=clock(),title=value.fields?.title,summary=value.fields?.summary;
@@ -387,7 +407,7 @@ export async function reusePreparedEditionReadings(pages,locale,catalog,reader,{
   if(active.aborted||editorialInstant(receipt.reading.expiresAt)<=now)unresolved.push({key:receipt.key,reason:'expired-output'});
   else current.push(receipt);
  }
- return {version:1,locale,mode:'private-cache-only',attempts,missingPairs:missing.size,
+ return {version:1,locale,mode,attempts,missingPairs:missing.size,
   prepared:current,unresolved,deferred,stopped:stopped??(active.aborted?'expired-or-cancelled':null)};
 }
 
@@ -400,25 +420,30 @@ function readJson(path, limit) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
  const args = process.argv.slice(2);
  const [mode] = args;
- const usage = 'Usage: node scripts/prepare-reviewed-readings.mjs [--pending pages.json [catalog.json] | --pending-multilingual pages.json existing-readings-directory | --reuse-prepared pages.json locale catalog.json private-output.json | --catalog pages.json drafts.json [previous-catalog.json] | --multilingual pages.json stories.json existing-readings-directory | french-pages.json reviewed-copy.json]';
- const flagged = ['--pending','--pending-multilingual','--reuse-prepared','--catalog','--multilingual'].includes(mode);
- if ((mode === '--pending' && ![2,3].includes(args.length)) || (mode === '--pending-multilingual' && args.length!==3) || (mode === '--reuse-prepared' && args.length!==5) || (mode === '--catalog' && ![3,4].includes(args.length))
+ const usage = 'Usage: node scripts/prepare-reviewed-readings.mjs [--pending pages.json [catalog.json] | --pending-multilingual pages.json existing-readings-directory | --reuse-prepared pages.json locale catalog.json private-output.json | --prepare-authorized pages.json locale catalog.json private-output.json | --catalog pages.json drafts.json [previous-catalog.json] | --multilingual pages.json stories.json existing-readings-directory | french-pages.json reviewed-copy.json]';
+ const flagged = ['--pending','--pending-multilingual','--reuse-prepared','--prepare-authorized','--catalog','--multilingual'].includes(mode);
+ if ((mode === '--pending' && ![2,3].includes(args.length)) || (mode === '--pending-multilingual' && args.length!==3) || (['--reuse-prepared','--prepare-authorized'].includes(mode) && args.length!==5) || (mode === '--catalog' && ![3,4].includes(args.length))
   || (mode === '--multilingual' && args.length !== 4) || (!flagged && (args.length !== 2 || mode?.startsWith('--')))) throw Error(usage);
  const pageData = readJson(args[flagged ? 1 : 0], maxCaptureBytes);
  const pages = Array.isArray(pageData) ? pageData : [pageData];
  let result;
- if(mode==='--reuse-prepared'){
+ if(mode==='--reuse-prepared'||mode==='--prepare-authorized'){
   const locale=localeFromPreference(args[2]);
   if(!locale)throw Error('Invalid prepared reuse language');
   const catalog=readJson(args[3],NEWSROOM_MAX_BYTES);
   const reader=createEditorialTranslationService(process.env,{observeFailure:()=>{}});
   if(!reader)throw Error('Prepared reuse configuration unavailable');
-  result=await reusePreparedEditionReadings(pages,locale,catalog,reader);
-  // Refuse to overwrite any existing path; keep private provider output out
-  // of stdout and CI logs. Nothing is published or sent to another provider.
-  const json=JSON.stringify(result)+'\n';
-  if(Buffer.byteLength(json)>2*1024*1024)throw Error('Prepared reuse receipt too large');
-  writeFileSync(args[4],json,{mode:0o600,flag:'wx'});
+  // Reserve the private output before any provider-capable operation. An
+  // existing, unwritable or symlinked destination cannot waste a paid attempt.
+  const descriptor=openSync(args[4],'wx',0o600);
+  try{
+   result=await (mode==='--prepare-authorized'?prepareAuthorizedEditionReadings:reusePreparedEditionReadings)(pages,locale,catalog,reader);
+   const json=JSON.stringify(result)+'\n';
+   if(Buffer.byteLength(json)>2*1024*1024)throw Error('Prepared reuse receipt too large');
+   writeFileSync(descriptor,json,{encoding:'utf8'});fsyncSync(descriptor);
+  }finally{closeSync(descriptor);}
+  // Never publish supplier text or print it to stdout; the durable budget
+  // retains the true outcome even if writing the private receipt fails.
   process.stdout.write(JSON.stringify({version:1,locale,mode:result.mode,attempts:result.attempts,
    missingPairs:result.missingPairs,prepared:result.prepared.length,unresolved:result.unresolved.length,
    deferred:result.deferred.length,stopped:result.stopped})+'\n');
