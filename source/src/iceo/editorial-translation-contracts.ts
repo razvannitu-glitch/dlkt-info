@@ -146,3 +146,38 @@ export function editorialTranslationFailure(code:EditorialTranslationErrorCode):
  return Object.freeze({version:EDITORIAL_TRANSLATION_VERSION,status:code==='TRANSLATION_PENDING'?'pending':'unavailable',code,
   retryAfter:code==='TRANSLATION_PENDING'?3:code==='TRANSLATION_RATE_LIMITED'?60:null});
 }
+
+/** A prepared provider pair is neither an authored brief nor a translation grant. */
+export interface PreparedTranslationReading {
+ readonly contentHash:string;
+ readonly reading:EditorialTranslationSuccess;
+}
+export type EditorialOriginalContentBinding=Readonly<{hash:string}>|Readonly<{localPayload:string}>;
+export interface EditorialTranslationReferenceContext {
+ readonly query:EditorialTranslationQuery;
+ readonly originalFields:Readonly<Partial<Record<TranslationField,string>>>;
+ readonly contentBinding?:EditorialOriginalContentBinding;
+}
+export function matchesEditorialOriginal(reply:EditorialTranslationSuccess,context:EditorialTranslationReferenceContext):boolean {
+ return EDITORIAL_TRANSLATION_FIELDS.every(field=>{
+  const text=reply.fields[field];if(text===undefined)return true;
+  const original=context.originalFields[field];if(original===undefined)return false;
+  return reply.outcomes[field]==='translated'?text.normalize('NFC').trim()!==original.normalize('NFC').trim():text===original;
+ });
+}
+/** Local article content hashes also require the asynchronous digest check
+ * at presentation; a feed document hash alone does not establish a binding. */
+export function validPreparedTranslationReading(value:unknown,context:EditorialTranslationReferenceContext,now:number):value is PreparedTranslationReading {
+ if(!editorialObject(value)||!editorialExact(value,['contentHash','reading'])||!editorialHash(value.contentHash)
+  ||!context.contentBinding||('hash' in context.contentBinding&&value.contentHash!==context.contentBinding.hash)
+  ||!validEditorialTranslationReply(value.reading,context.query,now))return false;
+ const reading=value.reading;
+ if(reading.status!=='translated'&&reading.status!=='original'||reading.status==='original'&&reading.provider!==null)return false;
+ const {title,summary}=reading.fields;
+ const distinct=(a:string,b:string):boolean=>a.normalize('NFC').trim().replace(/\s+/gu,' ')!==b.normalize('NFC').trim().replace(/\s+/gu,' ');
+ return typeof title==='string'&&typeof summary==='string'&&distinct(title,summary)
+  &&typeof context.originalFields.title==='string'&&typeof context.originalFields.summary==='string'
+  &&distinct(context.originalFields.title,context.originalFields.summary)
+  &&EDITORIAL_TRANSLATION_FIELDS.every(field=>reading.outcomes[field]==='translated'||reading.outcomes[field]==='original')
+  &&matchesEditorialOriginal(reading,context);
+}

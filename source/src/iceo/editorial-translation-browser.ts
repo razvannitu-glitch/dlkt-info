@@ -1,19 +1,15 @@
 import {LOCALES,type Locale} from '../i18n/locale.js';
 import {editorialTranslationMessages} from '../i18n/editorial-translation-messages.js';
-import type {TranslationField} from './editorial-translation.js';
 import {
  EDITORIAL_TRANSLATION_FIELDS,EDITORIAL_TRANSLATION_MARKER,EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES,EDITORIAL_ORIGINAL_CONTENT_HEADER,editorialHash,
  EditorialTranslationError,editorialExact,editorialInstant,editorialObject,editorialPlainText,
  editorialTranslationFailure,editorialTranslationUrl,sameEditorialQuery,validEditorialTranslationQuery,validEditorialTranslationReply,
+ matchesEditorialOriginal,validPreparedTranslationReading,type PreparedTranslationReading,type EditorialTranslationReferenceContext,
  type EditorialTranslationQuery,type EditorialTranslationReply,type EditorialTranslationSuccess,
 } from './editorial-translation-contracts.js';
 
-export type EditorialOriginalContentBinding=Readonly<{hash:string}>|Readonly<{localPayload:string}>;
-export interface EditorialTranslationBrowserContext {
- readonly query:EditorialTranslationQuery;
- readonly originalFields:Readonly<Partial<Record<TranslationField,string>>>;
- readonly contentBinding?:EditorialOriginalContentBinding;
-}
+export type {EditorialOriginalContentBinding} from './editorial-translation-contracts.js';
+export type EditorialTranslationBrowserContext=EditorialTranslationReferenceContext;
 export interface EditorialTranslationBrowserState {
  readonly status:'idle'|'loading'|'ready'|'pending'|'unavailable'|'expired';
  readonly query:EditorialTranslationQuery|null;
@@ -22,7 +18,7 @@ export interface EditorialTranslationBrowserState {
 export interface EditorialTranslationController {
  readonly state:EditorialTranslationBrowserState;
  setContext(context:EditorialTranslationBrowserContext|null):void;
- load():Promise<void>;
+ load(prepared?:PreparedTranslationReading):Promise<void>;
  showOriginal():void;
  subscribe(listener:(state:EditorialTranslationBrowserState)=>void):()=>void;
  dispose():void;
@@ -84,13 +80,6 @@ async function responseJson(response:Response,signal:AbortSignal):Promise<unknow
 }
 const successfulReply=(reply:EditorialTranslationReply):reply is EditorialTranslationSuccess=>
  reply.status==='translated'||reply.status==='original'||reply.status==='reviewed';
-function matchesOriginal(reply:EditorialTranslationSuccess,context:EditorialTranslationBrowserContext):boolean {
- return EDITORIAL_TRANSLATION_FIELDS.every(field=>{
-  const text=reply.fields[field];if(text===undefined)return true;
-  const original=context.originalFields[field];if(original===undefined)return false;
-  return reply.outcomes[field]==='translated'?text.normalize('NFC').trim()!==original.normalize('NFC').trim():text===original;
- });
-}
 /** A view-scoped request owner. It never writes original news records, locale preferences, or persistent caches. */
 export function createEditorialTranslationController(options:EditorialTranslationBrowserOptions={}):EditorialTranslationController {
  const enabled=options.enabled===true,fetcher=options.fetcher??fetch,clock=options.now??Date.now,schedule=options.schedule??scheduleDefault;
@@ -110,7 +99,7 @@ export function createEditorialTranslationController(options:EditorialTranslatio
   showOriginal(){if(disposed)return;invalidate();emit(idle(context?.query??null));},
   subscribe(listener){if(disposed)return ()=>undefined;listeners.add(listener);listener(state);return ()=>{listeners.delete(listener);};},
   dispose(){if(disposed)return;disposed=true;invalidate();context=null;listeners.clear();state=idle(null);},
-  load(){
+  load(prepared){
    if(disposed||context===null)return Promise.resolve();if(running!==null)return running;
    invalidate();const source=context,token=generation,requestAbort=new AbortController();abort=requestAbort;
    if(!enabled){emit({status:'unavailable',query:source.query,reply:editorialTranslationFailure('TRANSLATION_DISABLED')});return Promise.resolve();}
@@ -126,6 +115,11 @@ export function createEditorialTranslationController(options:EditorialTranslatio
       const binding=source.contentBinding;
       const contentHash=binding===undefined?undefined:'hash' in binding?binding.hash:await localContentHash(binding.localPayload);
       if(!current())throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
+      if(prepared!==undefined){
+       if(contentHash!==prepared.contentHash||!validPreparedTranslationReading(prepared,source,clock())||editorialInstant(prepared.reading.expiresAt)>clock()+300000)
+        throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
+       return prepared.reading;
+      }
       const response=await fetcher(editorialTranslationUrl(source.query),{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
        headers:{Accept:'application/json','x-dlkt-info-request':EDITORIAL_TRANSLATION_MARKER,
         ...(contentHash===undefined?{}:{[EDITORIAL_ORIGINAL_CONTENT_HEADER]:contentHash})},signal:requestAbort.signal});
@@ -137,7 +131,7 @@ export function createEditorialTranslationController(options:EditorialTranslatio
        ||successfulReply(value)&&(response.status!==200
         ||editorialInstant(value.expiresAt)>now+300000))
        throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
-      if(successfulReply(value)&&!matchesOriginal(value,source))
+      if(successfulReply(value)&&!matchesEditorialOriginal(value,source))
        throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
       return value;
      })();

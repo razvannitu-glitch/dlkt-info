@@ -3,11 +3,11 @@ import {languageLabel} from '../i18n/browser.js';
 import {editorialTranslationMessages} from '../i18n/editorial-translation-messages.js';
 import {safeLink} from './card-validation.js';
 import {newsSourceForUrl,localNewsPublisherTerms} from '../local/news-policy.js';
-import {newsOriginalLanguage,type NewsStorySource} from './news-page-contracts.js';
-import {ARTICLE_TEXT_POLICY,editorialLocalContentPayload,editorialPlainText,editorialSameLanguage,validEditorialTranslationQuery,type EditorialTranslationQuery} from './editorial-translation-contracts.js';
+import {newsOriginalLanguage,newsTranslationContext,type NewsStorySource} from './news-page-contracts.js';
+import {editorialSameLanguage,type PreparedTranslationReading} from './editorial-translation-contracts.js';
 import {
  createEditorialTranslationController,mountEditorialTranslationView,validEditorialTranslationBranding,
- type EditorialTranslationBranding,type EditorialTranslationBrowserContext,type EditorialTranslationBrowserOptions,type EditorialOriginalContentBinding,
+ type EditorialTranslationBranding,type EditorialTranslationBrowserContext,type EditorialTranslationBrowserOptions,
 } from './editorial-translation-browser.js';
 
 /** Reviewed build choice. URL parameters, browser storage and DOM data cannot enable this feature. */
@@ -25,7 +25,7 @@ export interface EditorialTranslationReaderOptions {
 }
 type TranslationActivation='automatic'|'on-request';
 export interface EditorialTranslationReader {
- register(node:HTMLElement,source:NewsStorySource,epoch:string|null,activation?:TranslationActivation):void;
+ register(node:HTMLElement,source:NewsStorySource,epoch:string|null,activation?:TranslationActivation,prepared?:PreparedTranslationReading):void;
  retain(current:HTMLElement,incoming:HTMLElement):void;
  setLocale(locale:Locale):void;
  setContext(key:string):void;
@@ -35,19 +35,7 @@ export interface EditorialTranslationReader {
 }
 /** Build a public reference only. The server independently resolves the original and its current rights. */
 export function editorialTranslationReaderContext(source:NewsStorySource,epoch:string|null,targetLanguage:Locale):EditorialTranslationBrowserContext|null {
- let query:EditorialTranslationQuery,title:string,summary:string|undefined,contentBinding:EditorialOriginalContentBinding;
- if(source.kind==='global'){
-  const card=source.card;if(card.kind!=='publication'||card.dateLabel!=='Published')return null;
-  const marked=card.sourceIds.length===1&&card.sourceIds[0]==='360-news'&&card.version?.startsWith(ARTICLE_TEXT_POLICY+':');
-  query={id:card.id,revision:card.contentHash,cityId:null,epoch,targetLanguage,...(marked?{articlePolicy:ARTICLE_TEXT_POLICY}:{})};title=card.title;summary=card.summary;contentBinding={hash:card.contentHash};
- }else{
-  const article=source.card.news;
-  if(!article||source.card.kind!=='local-news'||source.card.id!==article.id)return null;
-  query={id:article.id,revision:article.documentHash,cityId:article.cityId,epoch,targetLanguage};
-  title=article.title;summary=article.summary;contentBinding={localPayload:editorialLocalContentPayload(article)};
- }
- if(!validEditorialTranslationQuery(query)||!editorialPlainText(title,4000)||summary!==undefined&&!editorialPlainText(summary,1000))return null;
- return Object.freeze({query:Object.freeze(query),originalFields:Object.freeze({title,...(summary===undefined?{}:{summary})}),contentBinding:Object.freeze(contentBinding)});
+ return newsTranslationContext(source,epoch,targetLanguage);
 }
 interface OriginalProvenance {
  readonly publisher:string;readonly url:string;readonly publishedAt:string;readonly attribution:string;
@@ -55,7 +43,7 @@ interface OriginalProvenance {
 }
 interface RegisteredOriginal {
  readonly confirmedLocale:Locale|null;readonly guarded:boolean;readonly activation:TranslationActivation;
- readonly source:NewsStorySource;readonly epoch:string|null;readonly context:EditorialTranslationBrowserContext;
+ readonly source:NewsStorySource;readonly epoch:string|null;readonly context:EditorialTranslationBrowserContext;readonly prepared?:PreparedTranslationReading;
  readonly provenance:OriginalProvenance;readonly reference:string;readonly fingerprint:string;readonly button:HTMLButtonElement;
 }
 
@@ -104,7 +92,7 @@ interface AutomaticOriginal {
  job:string|null;visible:boolean;badgeFailed:boolean;
 }
 interface AutomaticJob {
- readonly key:string;readonly context:EditorialTranslationBrowserContext;
+ readonly key:string;readonly context:EditorialTranslationBrowserContext;readonly prepared?:PreparedTranslationReading;
  readonly nodes:Set<HTMLElement>;controller:ReturnType<typeof createEditorialTranslationController>|null;
  state:ReturnType<typeof createEditorialTranslationController>['state']|null;
  unsubscribe:(()=>void)|null;started:boolean;settled:boolean;
@@ -244,19 +232,22 @@ function createAutomaticReader(
  };
  const pump=():void=>{
   if(disposed||document.visibilityState==='hidden')return;prune();
-  while(active<EDITORIAL_TRANSLATION_AUTO_LIMITS.concurrent&&queue.length&&attempts<EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts&&canScreen()){
-   const job=queue.shift()!;if(job.started||job.settled||![...job.nodes].some(node=>{const entry=nodes.get(node);return entry?.visible===true&&valid(entry)&&entry.node.getClientRects().length>0;}))continue;
-   job.started=true;attempts++;screenings++;active++;const token=generation;
+  while(active<EDITORIAL_TRANSLATION_AUTO_LIMITS.concurrent&&queue.length){
+   // A prepared pair does not consume the network/provider attempt allowance.
+   const preparedIndex=queue.findIndex(job=>job.prepared!==undefined);
+   if(preparedIndex<0&&(attempts>=EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts||!canScreen()))break;
+   const job=queue.splice(preparedIndex<0?0:preparedIndex,1)[0]!;if(job.started||job.settled||![...job.nodes].some(node=>{const entry=nodes.get(node);return entry?.visible===true&&valid(entry)&&entry.node.getClientRects().length>0;}))continue;
+   job.started=true;if(!job.prepared){attempts++;screenings++;}active++;const token=generation;
    const controller=createEditorialTranslationController({enabled:true,
     ...(options.fetcher===undefined?{}:{fetcher:options.fetcher}),
     ...(options.now===undefined?{}:{now:options.now}),
     ...(options.schedule===undefined?{}:{schedule:options.schedule})});
    job.controller=controller;controller.setContext(job.context);
    job.unsubscribe=controller.subscribe(state=>{if(!disposed&&token===generation){job.state=state;update(job);}});
-   void controller.load().finally(()=>{
+   void controller.load(job.prepared).finally(()=>{
     if(disposed||token!==generation)return;
     // Only the explicitly preflight-only response releases a potential provider attempt.
-    if(job.state?.reply?.status==='unavailable'&&job.state.reply.code==='TRANSLATION_NO_REVIEWED_GRANT'){
+    if(!job.prepared&&job.state?.reply?.status==='unavailable'&&job.state.reply.code==='TRANSLATION_NO_REVIEWED_GRANT'){
      attempts--;for(const node of job.nodes)preflightDenied.set(node,job.key);
     }
     job.settled=true;active--;update(job);pump();
@@ -273,7 +264,7 @@ function createAutomaticReader(
   let job=jobs.get(key);
   if(!job){
    if(queue.length>=EDITORIAL_TRANSLATION_AUTO_LIMITS.queued)return;
-   job={key,context,nodes:new Set(),controller:null,state:null,unsubscribe:null,started:false,settled:false};
+   job={key,context,...(record.prepared?.reading.query.targetLanguage===query.targetLanguage?{prepared:record.prepared}:{}),nodes:new Set(),controller:null,state:null,unsubscribe:null,started:false,settled:false};
    jobs.set(key,job);queue.push(job);
   }
   job.nodes.add(entry.node);entry.job=key;show(entry,job.state);
@@ -466,7 +457,7 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
   if(typeof win.MutationObserver==='function'){observer=new win.MutationObserver(refresh);observer.observe(host,{childList:true,subtree:true});}
   dialog?.showModal();
   // This is reached only from the user's delegated button click.
-  void controller.load();
+  void controller.load(record.prepared?.reading.query.targetLanguage===locale&&Date.parse(record.prepared.reading.expiresAt)>(options.now??Date.now)()?record.prepared:undefined);
  };
  const click=(event:Event):void=>{
   if(disposed||!(event.target instanceof win.Element))return;
@@ -477,7 +468,7 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
  };
  host.addEventListener('click',click);
  const reader:EditorialTranslationReader={
-  register(node,source,epoch,activation='automatic'){
+  register(node,source,epoch,activation='automatic',prepared){
    if(disposed)return;
    const context=editorialTranslationReaderContext(source,epoch,locale),article=source.kind==='local'?source.card.news:undefined;
    const localFeed=article?newsSourceForUrl(source.card.sourceUrl):undefined;
@@ -499,24 +490,24 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
    const guarded=node.dataset.readingGuard==='true';
    // A missing source excerpt is a coverage gap, not text a provider can translate.
    const confirmedLocale=node.dataset.readingFields==='original'||(guarded&&node.dataset.readingTitle==='original'&&context.originalFields.summary===undefined&&Array.from(node.querySelectorAll<HTMLElement>('[data-reading-field]')).some(element=>element.dataset.readingField==='title'&&element.lang===locale&&element.textContent===context.originalFields.title))?locale:null;
-   const fingerprint=JSON.stringify([reference,context.originalFields,context.contentBinding,provenance,guarded,confirmedLocale]);
+   const fingerprint=JSON.stringify([reference,context.originalFields,context.contentBinding,provenance,guarded,confirmedLocale,prepared??null]);
    const previous=originals.get(node),button=previous?.button??document.createElement('button');
    button.type='button';button.className='text-button';button.dataset.editorialTranslationOpen='true';button.textContent=editorialTranslationMessages(locale).translate;
    if(!previous)node.append(button);
-   const record=Object.freeze({source,epoch,context,provenance,reference,fingerprint,button,activation,guarded,confirmedLocale});
+   const record=Object.freeze({source,epoch,context,provenance,reference,fingerprint,button,activation,guarded,confirmedLocale,...(prepared===undefined?{}:{prepared})});
    button.hidden=nativeOriginal(record,locale);originals.set(node,record);owners.set(button,node);
    node.dataset.editorialReference=reference;automatic.refresh();refresh();
   },
   retain(current,incoming){
    if(disposed)return;
-   const root=originals.get(incoming);if(root)reader.register(current,root.source,root.epoch,root.activation);
+   const root=originals.get(incoming);if(root)reader.register(current,root.source,root.epoch,root.activation,root.prepared);
    const fresh=new Map<string,RegisteredOriginal>();
    for(const node of incoming.querySelectorAll<HTMLElement>('[data-editorial-reference]')){
     const value=originals.get(node);if(value)fresh.set(value.reference,value);
    }
    // Extra source pages already open in the retained DOM keep their own exact receipt.
    for(const node of current.querySelectorAll<HTMLElement>('[data-editorial-reference]')){
-    const value=fresh.get(node.dataset.editorialReference??'');if(value)reader.register(node,value.source,value.epoch,value.activation);
+    const value=fresh.get(node.dataset.editorialReference??'');if(value)reader.register(node,value.source,value.epoch,value.activation,value.prepared);
    }
    refresh();
   },
