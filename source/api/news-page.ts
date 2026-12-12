@@ -8,20 +8,23 @@ import {findCity} from '../src/local/cities.js';
 import {localeFromPreference, type Locale} from '../src/i18n/locale.js';
 import {NEWSROOM_MAX_BYTES, newsroomRevisionPayload, parseNewsroomReadings, type NewsroomReadings} from '../src/iceo/newsroom-readings.js';
 import {readBounded} from '../src/iceo/transport.js';
+import {prepareNewsroomCatalog} from '../src/iceo/newsroom-preparation.js';
 
 const NEWSROOM_ORIGIN = 'https://raw.githubusercontent.com/razvannitu-glitch/dlkt-info/refs/heads/dlkt-newsroom/readings/';
 
-function newsroomLocale(input: string): Locale | null {
+function newsroomRequest(input: string): {readonly locale:Locale;readonly prepared:boolean} | null {
   let url: URL;
   try { url = new URL(input, 'https://www.dlkt.info'); }
   catch { throw new NewsPageError('NEWS_PAGE_QUERY_INVALID'); }
   if (!url.searchParams.has('view')) return null;
   const fields = [...url.searchParams];
-  const locale = localeFromPreference(url.searchParams.get('lang'));
+  const locale = localeFromPreference(url.searchParams.get('lang')),prepared=url.searchParams.has('prepared');
   if (url.href.length > 4096 || url.hash || url.pathname !== '/api/news-page'
-      || fields.length !== 2 || url.searchParams.get('view') !== 'readings' || !locale)
+      || fields.length !== (prepared?3:2) || new Set(fields.map(([key])=>key)).size!==fields.length
+      || fields.some(([key])=>key!=='view'&&key!=='lang'&&key!=='prepared')
+      || prepared&&url.searchParams.get('prepared')!=='1' || url.searchParams.get('view') !== 'readings' || !locale)
     throw new NewsPageError('NEWS_PAGE_QUERY_INVALID');
-  return locale;
+  return {locale,prepared};
 }
 
 async function readNewsroom(locale: Locale, fetcher: typeof fetch): Promise<NewsroomReadings | null> {
@@ -80,16 +83,21 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
  const send=(status:number,value:unknown):void=>{response.statusCode=status;response.end(request.method==='HEAD'?'':JSON.stringify(value));};
  if(!['GET','HEAD'].includes(request.method??'')){response.setHeader('Allow','GET, HEAD');send(405,{error:'METHOD_NOT_ALLOWED'});return;}
  try{
-  const language = newsroomLocale(request.url ?? '');
-  if (language) {
-   const snapshot = await sharedNewsroomRead(language, newsroomFetch);
+  const reading = newsroomRequest(request.url ?? '');
+  if (reading) {
+   const snapshot = await sharedNewsroomRead(reading.locale, newsroomFetch);
    if (!snapshot) {
     response.setHeader('Retry-After','30');
     send(503,{error:'NEWSROOM_READINGS_UNAVAILABLE'});return;
    }
    if (request.headers?.authorization === undefined && request.headers?.cookie === undefined)
     response.setHeader('Cache-Control','public, max-age=0, s-maxage=30, must-revalidate');
-   send(200,snapshot);return;
+   const result=reading.prepared?prepareNewsroomCatalog(snapshot):snapshot;
+   if(reading.prepared){
+    response.setHeader('X-DLKT-Catalog-Rows',String(snapshot.rows.length));
+    response.setHeader('X-DLKT-Prepared-Rows',String(result.rows.length));
+   }
+   send(200,result);return;
   }
   const sourcesCursor=parseNewsSourcesRequest(request.url??''),query=sourcesCursor===null?parseNewsPageRequest(request.url??''):null;
   const readingFields=query!==null&&new URL(request.url??'','https://www.dlkt.info').searchParams.get('readingFields')==='1';

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {handleNewsPage} from '../.build/api/news-page.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fetchNewsroomReadings} from '../.build/src/iceo/news-continuation.js';
-import {parseNewsroomReadings} from '../.build/src/iceo/newsroom-readings.js';
+import {parseNewsroomReadings,newsroomRevisionPayload} from '../.build/src/iceo/newsroom-readings.js';
 import {NewsroomEditionReadings,prepareReviewedEventBriefs,reviewedEventBrief,reviewedEvidenceDigest} from '../.build/src/iceo/reviewed-event-briefs.js';
 import {reviewedBriefForCurrentSources} from '../.build/src/iceo/news-story-browser.js';
 
@@ -37,7 +39,7 @@ test('the reader fetches only the selected public catalog and rejects wrong loca
  const json=(body,status=200,headers={})=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json',...headers}});
  const empty=batch('ro',[]);
  assert.deepEqual(await fetchNewsroomReadings('ro',signal,async(url,options)=>{
-  assert.equal(url,'/api/news-page?view=readings&lang=ro');assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
+  assert.equal(url,'/api/news-page?view=readings&lang=ro&prepared=1');assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
   assert.equal(options.signal,signal);return json(empty);
  }),empty);
  for(const response of [json(batch('fr',[])),json(empty,503),json(empty,200,{'content-length':'2000000'}),json({...empty,rows:[{}]})]){
@@ -191,4 +193,40 @@ test('P0 one hung digest cannot suspend the feed or publish a late verification'
  complete(Uint8Array.from(Buffer.from(row.evidenceSha256,'hex')).buffer);
  await delay(5);
  assert.equal(reader.reading(item,'ro',now),null);
+});
+
+test('actual prepared API and reader deliver a confirmed Romanian brief bound to its unchanged local original',async()=>{
+ const items=structuredClone(fixture.items),before=JSON.stringify(items),requests=[];
+ const correct=await editorialRow(items[0],'ro',{
+  title:'Primarul Sectorului 1 răspunde întrebărilor cetățenilor despre parcările din zonă',
+  summary:'George Cristian Tuță a lansat o serie de discuții cu locuitorii despre problemele parcărilor și modalitățile de plată.'});
+ const wrong=await editorialRow(items[1],'ro',{
+  title:'An astronomical event will take place on the evening before Christmas',
+  summary:'The phenomenon will also be visible from Romania according to the original publication.'});
+ const rows=[correct,wrong].map(row=>({...row,revision:'ro-'+createHash('sha256').update(newsroomRevisionPayload(row)).digest('hex').slice(0,24)}));
+ const upstream=async(url,options)=>{
+  requests.push(url);assert.equal(options.credentials,'omit');
+  return new Response(JSON.stringify(batch('ro',rows)),{headers:{'content-type':'application/json'}});
+ };
+ const fetcher=async(url,options)=>{
+  assert.equal(url,'/api/news-page?view=readings&lang=ro&prepared=1');
+  const response={headers:{},setHeader(key,value){this.headers[key]=value;},end(body){this.body=body;}};
+  await handleNewsPage({url,method:options.method,headers:{}},response,null,()=>now,upstream);
+  assert.equal(response.statusCode,200);assert.equal(response.headers['X-DLKT-Catalog-Rows'],'2');assert.equal(response.headers['X-DLKT-Prepared-Rows'],'1');
+  return new Response(response.body,{status:response.statusCode,headers:response.headers});
+ };
+ const reader=new NewsroomEditionReadings((locale,signal)=>fetchNewsroomReadings(locale,signal,fetcher),()=>{});
+ assert.equal(reader.sync(edition,items),'pending');
+ for(let turn=0;turn<100&&reader.sync(edition,items)==='pending';turn++)await delay(1);
+ assert.equal(reader.sync(edition,items),'ready');
+ assert.equal(reader.reading(items[0],'ro',now)?.title,correct.title);
+ assert.equal(reader.reading(items[0],'ro',now)?.summary,correct.summary);
+ assert.equal(reader.reading(items[1],'ro',now),null);
+ assert.equal(reader.reading(items[0],'en',now),null);
+ assert.equal(JSON.stringify(items),before);assert.equal(requests.length,1);
+ // A different original at the same item key must not inherit the prepared row.
+ const changed=structuredClone(items[0]);changed.card.title+=' actualizat';changed.card.news.title=changed.card.title;
+ const replacement=[changed,items[1]];
+ for(let turn=0;turn<100&&reader.sync(edition,replacement)==='pending';turn++)await delay(1);
+ assert.equal(reader.reading(changed,'ro',now),null);assert.equal(requests.length,1);
 });

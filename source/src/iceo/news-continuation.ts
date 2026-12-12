@@ -40,7 +40,7 @@ async function jsonBody(response:Response,signal:AbortSignal,limit=MAX_PAGE_BYTE
  }finally{signal.removeEventListener('abort',cancel);reader.releaseLock();}
 }
 export async function fetchNewsroomReadings(locale:Locale,signal:AbortSignal,fetcher:typeof fetch=fetch):Promise<NewsroomReadings>{
- const query=new URLSearchParams({view:'readings',lang:locale});
+ const query=new URLSearchParams({view:'readings',lang:locale,prepared:'1'});
  const response=await fetcher('/api/news-page?'+query.toString(),{method:'GET',credentials:'omit',redirect:'error',cache:'no-store',headers:{Accept:'application/json'},signal});
  if(!response.ok){await response.body?.cancel();throw Error('NEWSROOM_UNAVAILABLE');}
  const catalog=parseNewsroomReadings(await jsonBody(response,signal,NEWSROOM_MAX_BYTES),locale);
