@@ -209,10 +209,11 @@ test('the renderer threads exact epochs through global, local, related, retained
  const browser=readFileSync(new URL('../src/iceo/browser.ts',import.meta.url),'utf8');
  assert.match(browser,/const deferAutomatic=newsroomState==='pending'/u);
  assert.match(browser,/const sourcePresentation=deferAutomatic\?presentEditorialSourceOnRequest:presentEditorialSource/u);
- assert.match(browser,/if\(registerMainSource\)editorialTranslations\.register\(node,\{kind:'global',card\},editionEpoch,deferAutomatic\?'on-request':'automatic'\)/u);
+ assert.match(browser,/const prepared=!brief&&!publisherReading&&\(!currentSources\|\|currentSources\.item===originalItem\)\?originalItem\?\.preparedTranslation:undefined/u);
+ assert.match(browser,/if\(registerMainSource\)editorialTranslations\.register\(node,\{kind:'global',card\},editionEpoch,deferAutomatic\?'on-request':'automatic',prepared\)/u);
  assert.match(browser,/editorialTranslations\.register\(row,\{kind:'global',card:item\},editionEpoch,registerMainSource&&!deferAutomatic\?'automatic':'on-request'\)/u);
- assert.match(browser,/editorialTranslations\.register\(node,\{kind:'local',card:item\.card\},newsSourceEvidenceEpoch\(source,originalPage\),deferAutomatic\?'on-request':'automatic'\)/u);
- assert.match(browser,/newsSourceScope==='all',newsSourceEvidenceEpoch\(source,originalPage\),brief===null&&!publisherReading,deferAutomatic,native\)/u);
+ assert.match(browser,/editorialTranslations\.register\(node,\{kind:'local',card:item\.card\},newsSourceEvidenceEpoch\(source,originalPage\),deferAutomatic\?'on-request':'automatic',prepared\)/u);
+ assert.match(browser,/newsSourceScope==='all',newsSourceEvidenceEpoch\(source,originalPage\),brief===null&&!publisherReading,deferAutomatic,native,prepared\)/u);
  assert.match(browser,/presentEditorialSource:NewsStorySourcePresentation=.*editorialTranslations\.register\(node,source,newsSourceEvidenceEpoch\(source,edition\)\)/u);
  assert.match(browser,/presentSource:NewsStorySourcePresentation=presentEditorialSource/u);
  assert.match(browser,/presentSource\(row,source,page\)/u);
