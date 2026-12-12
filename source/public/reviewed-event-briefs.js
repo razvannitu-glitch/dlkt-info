@@ -131,17 +131,25 @@ export class NewsroomEditionReadings {
     load;
     changed;
     deadlineMs;
+    retryDelayMs;
     edition = null;
-    constructor(load, changed, deadlineMs = 5000) {
+    constructor(load, changed, deadlineMs = 5000, retryDelayMs = 30_000) {
         this.load = load;
         this.changed = changed;
         this.deadlineMs = deadlineMs;
+        this.retryDelayMs = retryDelayMs;
         if (!Number.isSafeInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > 5000)
             throw Error('NEWSROOM_DEADLINE_INVALID');
+        if (!Number.isSafeInteger(retryDelayMs) || retryDelayMs < 1 || retryDelayMs > 30_000)
+            throw Error('NEWSROOM_RETRY_INVALID');
     }
     reset() {
-        this.edition?.controller.abort();
+        const previous = this.edition;
         this.edition = null;
+        if (previous) {
+            clearTimeout(previous.retryTimer);
+            previous.controller.abort();
+        }
     }
     sync(page, items) {
         if (!page) {
@@ -153,6 +161,7 @@ export class NewsroomEditionReadings {
         if (this.edition?.key !== key) {
             this.reset();
             const edition = { key, locale: page.language, controller: new AbortController(), items,
+                expiresAt: Date.parse(newsEditionExpiry(page)), attempts: 0, retryTimer: undefined,
                 checked: new WeakSet(), verified: new WeakMap(), pendingBatches: 0, status: 'pending' };
             this.edition = edition;
             void this.loadEdition(edition);
@@ -165,21 +174,47 @@ export class NewsroomEditionReadings {
         return this.edition.pendingBatches > 0 ? 'pending' : this.edition.status;
     }
     reading = (item, locale, asOf) => currentBrief(this.edition?.verified.get(item), locale, asOf);
+    /** A transient catalogue outage must not poison the current edition. One
+     * bounded recovery uses the same public prepared-catalogue endpoint, never
+     * a translation provider. Keep rendering originals while recovery waits.
+     * Each attempt has its own cancellation fence; the edition owns its life. */
+    scheduleRecovery(edition) {
+        if (this.edition !== edition || edition.controller.signal.aborted || edition.attempts !== 1 ||
+            edition.retryTimer !== undefined || !Number.isFinite(edition.expiresAt) ||
+            edition.expiresAt <= Date.now() + this.retryDelayMs + this.deadlineMs)
+            return;
+        edition.retryTimer = setTimeout(() => {
+            edition.retryTimer = undefined;
+            if (this.edition !== edition || edition.controller.signal.aborted ||
+                edition.status !== 'unavailable' || edition.expiresAt <= Date.now() + this.deadlineMs)
+                return;
+            void this.loadEdition(edition);
+        }, this.retryDelayMs);
+    }
     async loadEdition(edition) {
+        if (this.edition !== edition || edition.controller.signal.aborted || edition.attempts >= 2)
+            return;
+        edition.attempts++;
+        const attempt = new AbortController();
+        const abortAttempt = () => attempt.abort();
+        edition.controller.signal.addEventListener('abort', abortAttempt, { once: true });
         // Cancellation must settle the view even if a transport ignores its AbortSignal.
         let cancelLoad = () => undefined;
         const cancelled = new Promise((_resolve, reject) => {
             cancelLoad = () => reject(Error('NEWSROOM_LOAD_CANCELLED'));
-            edition.controller.signal.addEventListener('abort', cancelLoad, { once: true });
+            attempt.signal.addEventListener('abort', cancelLoad, { once: true });
         });
-        const timeout = setTimeout(() => edition.controller.abort(), this.deadlineMs);
+        const timeout = setTimeout(abortAttempt, this.deadlineMs);
         try {
-            const catalog = await Promise.race([cancelled, this.load(edition.locale, edition.controller.signal)]);
+            const catalog = await Promise.race([cancelled, this.load(edition.locale, attempt.signal)]);
             if (this.edition !== edition)
                 return;
-            edition.controller.signal.throwIfAborted();
+            attempt.signal.throwIfAborted();
             if (catalog.locale !== edition.locale)
                 throw Error('NEWSROOM_LOCALE_INVALID');
+            // A retry is never allowed to install a catalogue after the edition lease.
+            if (edition.attempts > 1 && edition.expiresAt <= Date.now())
+                throw Error('NEWSROOM_EDITION_EXPIRED');
             edition.rows = new Map(catalog.rows.map(row => [row.key, row]));
             edition.status = 'ready';
         }
@@ -190,10 +225,14 @@ export class NewsroomEditionReadings {
         }
         finally {
             clearTimeout(timeout);
-            edition.controller.signal.removeEventListener('abort', cancelLoad);
+            attempt.signal.removeEventListener('abort', cancelLoad);
+            edition.controller.signal.removeEventListener('abort', abortAttempt);
+            attempt.abort();
         }
         if (edition.status === 'ready')
             this.verify(edition);
+        else
+            this.scheduleRecovery(edition);
         this.changed();
     }
     verify(edition) {
