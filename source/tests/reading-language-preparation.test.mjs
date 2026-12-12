@@ -39,8 +39,10 @@ test('positive and inconclusive receipts expire independently; a failed model ca
 test('untrusted locale, empty or oversized fields and invalid limits fail closed without inference',async()=>{
  let calls=0;const engine=new ReadingLanguagePreparation(async()=>{calls++;return true;},()=>1,2,1);
  for(const value of [null,undefined,123,{},' ','x'.repeat(12001)])assert.equal(await engine.confirm(value,'ro'),false);
- assert.equal(await engine.confirm(ro,'not-a-locale'),false);
- assert.deepEqual(await engine.fields(ro,summary,'not-a-locale'),[]);
+ for(const locale of [null,undefined,123,{},'not-a-locale']){
+  assert.equal(await engine.confirm(ro,locale),false);
+  assert.deepEqual(await engine.fields(ro,summary,locale),[]);
+ }
  assert.equal(calls,0);
  assert.throws(()=>new ReadingLanguagePreparation(async()=>true,()=>0,1,2),/ICEO2_LANGUAGE_LIMITS/);
  await engine.confirm(ro,'ro');await engine.confirm(summary,'ro');await engine.confirm(en,'en');await engine.confirm(ro,'ro');

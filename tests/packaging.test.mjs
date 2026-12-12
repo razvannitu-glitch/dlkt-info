@@ -172,10 +172,20 @@ test('private phone build checks a matched VAPID pair and four distinct purpose-
   const {createECDH,randomBytes}=await import('node:crypto');
   const {validPrivatePhoneKeys}=await import('../lib/production-attestation.mjs');
   const p=createECDH('prime256v1');p.generateKeys();
+  // Node ECDH emits a minimal-width scalar. VAPID uses a fixed-width 32-byte
+  // encoding, so a randomly generated leading zero must not make this fixture fail.
+  const raw=p.getPrivateKey(),privateKey=Buffer.alloc(32);raw.copy(privateKey,32-raw.length);
   const e={DLKT_INFO_PUSH_WORKER_KEY:randomBytes(32).toString('base64url'),DLKT_INFO_PUSH_STORAGE_KEY:randomBytes(32).toString('base64url'),
-    DLKT_INFO_PUSH_RUN_SECRET:randomBytes(32).toString('base64url'),DLKT_INFO_PUSH_VAPID_PRIVATE_KEY:p.getPrivateKey().toString('base64url'),
+    DLKT_INFO_PUSH_RUN_SECRET:randomBytes(32).toString('base64url'),DLKT_INFO_PUSH_VAPID_PRIVATE_KEY:privateKey.toString('base64url'),
     DLKT_INFO_PUSH_VAPID_PUBLIC_KEY:p.getPublicKey().toString('base64url'),DLKT_INFO_PUSH_VAPID_SUBJECT:'https://www.dlkt.info/'};
   assert.equal(validPrivatePhoneKeys(e),true);
+  // Public synthetic test scalar; not a deployed key. Preserve the security
+  // boundary: only the canonical fixed-width representation is accepted.
+  const leading=createECDH('prime256v1'),scalar=Buffer.alloc(32);scalar[31]=1;leading.setPrivateKey(scalar);
+  const pair={...e,DLKT_INFO_PUSH_VAPID_PRIVATE_KEY:scalar.toString('base64url'),DLKT_INFO_PUSH_VAPID_PUBLIC_KEY:leading.getPublicKey().toString('base64url')};
+  assert.equal(leading.getPrivateKey().length,1);
+  assert.equal(validPrivatePhoneKeys(pair),true);
+  assert.equal(validPrivatePhoneKeys({...pair,DLKT_INFO_PUSH_VAPID_PRIVATE_KEY:leading.getPrivateKey().toString('base64url')}),false);
   for(const change of [{CRON_SECRET:e.DLKT_INFO_PUSH_RUN_SECRET},{DLKT_INFO_PUSH_WORKER_KEY:e.DLKT_INFO_PUSH_STORAGE_KEY},
     {DLKT_INFO_PUSH_VAPID_PUBLIC_KEY:'invalid'},{DLKT_INFO_PUSH_VAPID_SUBJECT:'https://other.invalid/'}])assert.equal(validPrivatePhoneKeys({...e,...change}),false);
 });

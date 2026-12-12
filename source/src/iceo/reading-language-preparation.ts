@@ -26,7 +26,7 @@ export class ReadingLanguagePreparation {
    ||!Number.isSafeInteger(activeLimit)||activeLimit<1||activeLimit>MAX_ACTIVE||activeLimit>capacity)throw Error('ICEO2_LANGUAGE_LIMITS');
  }
  confirm(value:unknown,locale:Locale):Promise<boolean>{
-  if(!text(value)||localeFromPreference(locale)!==locale)return no;
+  if(!text(value)||typeof locale!=='string'||localeFromPreference(locale)!==locale)return no;
   const now=this.clock();if(!Number.isFinite(now))return no;
   const key=createHash('sha256').update(JSON.stringify([locale,value])).digest('hex');
   const current=this.receipts.get(key);
@@ -51,7 +51,7 @@ export class ReadingLanguagePreparation {
   this.receipts.set(key,receipt);return receipt.promise;
  }
  async fields(title:unknown,summary:unknown,locale:Locale):Promise<readonly PreparedReadingField[]>{
-  if(localeFromPreference(locale)!==locale)return empty;
+  if(typeof locale!=='string'||localeFromPreference(locale)!==locale)return empty;
   const fields:PreparedReadingField[]=[];
   if(await this.confirm(title,locale))fields.push('title');
   if(text(summary)&&(!text(title)||normalized(summary)!==normalized(title))&&await this.confirm(summary,locale))fields.push('summary');
