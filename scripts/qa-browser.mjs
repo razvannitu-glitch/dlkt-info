@@ -370,20 +370,26 @@ async function newsFixture(){
  assert.equal(observedNf.items.length,1);assert.equal(observedNf.nextCursor,null);activeNf=observedNf;activeBrowse=selected;activeStoryCount=selected.items.length;
  const {newsroomRevisionPayload,parseNewsroomReadings}=await import('../source/.build/src/iceo/newsroom-readings.js');
  const {reviewedEvidenceDigest}=await import('../source/.build/src/iceo/reviewed-event-briefs.js');
- let newsroomRows=[],releaseNewsroom,heldNewsroomLocale=null;
+ const {prepareNewsroomCatalog,withPreparedEditorialReadings}=await import('../source/.build/src/iceo/newsroom-preparation.js');
+ let newsroomRows=[],releaseNewsroom,heldNewsroomLocale=null,newsroomMode='attached',catalogueRequests=0;
  const newsroom={
-  async activate(){
+  get catalogueRequests(){return catalogueRequests;},
+  async activate(mode='legacy'){
+   assert.ok(['legacy','attached'].includes(mode));newsroomMode=mode;catalogueRequests=0;
    const targets=[selected.items.find(item=>item.card.id===english.id),grouped];
    assert.equal(grouped.story.basis,'matching-headlines','similar headlines alone cannot authorize a shared editorial reading');
    newsroomRows=await Promise.all(targets.map(async(item,index)=>{
     const sources=[item,...(item.story?.related??[])];
     const row={key:item.story?.key??item.key,url:item.card.sourceUrl,evidenceSha256:await reviewedEvidenceDigest(sources),
-     title:index?'Trei surse descriu acelasi eveniment in scenariul de test':'Cititorul primeste versiunea in romana a articolului de test',
-     summary:'Acest rezumat controlat verifica textul afisat pe card si pastreaza accesul la publicatiile originale.',
+     title:index?'Trei surse descriu același eveniment în scenariul de test':'Cercetătorii au prezentat rezultatele unui nou studiu despre calculul cuantic',
+     summary:index?'Acest rezumat controlat verifică textul afișat pe card și păstrează accesul la publicațiile originale.':'Articolul de test prezintă un rezultat al cercetării în domeniul calculului cuantic și trimite cititorii la publicația originală.',
      evidence:sources.map(source=>({url:source.card.sourceUrl,note:'Controlled loopback fixture.'}))};
     return {...row,revision:'ro-'+createHash('sha256').update(newsroomRevisionPayload(row)).digest('hex').slice(0,24)};
    }));
-   this.hold('ro');
+   if(mode==='legacy')this.hold('ro');
+   else this.release();
+   const checked=await prepareNewsroomCatalog({version:1,locale:'ro',rows:newsroomRows});
+   assert.deepEqual(checked.rows.map(row=>row.revision),newsroomRows.map(row=>row.revision),'both controlled rows must pass actual language preparation before testing evidence admission');
    return targets.map((item,index)=>({...newsroomRows[index],cardKey:item.key,applicable:!item.story,
     sources:[...new Set([item,...(item.story?.related??[])].map(source=>source.card.sourceUrl))].sort()}));
   },
@@ -393,12 +399,24 @@ async function newsFixture(){
   },
   hold(locale){this.release();heldNewsroomLocale=locale;this.pending=new Promise(resolve=>{releaseNewsroom=resolve;});},
   release(){releaseNewsroom?.();heldNewsroomLocale=null;this.pending=null;},
-  reset(){this.release();newsroomRows=[];memory.latest=stored.epoch;},
+  reset(){this.release();newsroomRows=[];newsroomMode='attached';catalogueRequests=0;memory.latest=stored.epoch;},
   async response(url){
-   const locale=url.searchParams.get('lang');
+   catalogueRequests++;
+   const locale=url.searchParams.get('lang'),prepared=url.searchParams.has('prepared'),keys=[...url.searchParams.keys()];
+   const valid=keys.length===(prepared?3:2)&&new Set(keys).size===keys.length&&keys.every(key=>['view','lang','prepared'].includes(key))
+    &&url.searchParams.get('view')==='readings'&&(!prepared||url.searchParams.get('prepared')==='1');
+   const value=valid?parseNewsroomReadings({version:1,locale,rows:locale==='ro'?newsroomRows:[]},locale):null;
+   if(!value)return {status:400,value:{error:'NEWSROOM_INVALID'}};
    if(locale===heldNewsroomLocale)await this.pending;
-   const value=parseNewsroomReadings({version:1,locale,rows:locale==='ro'?newsroomRows:[]},locale);
-   return url.searchParams.size===2&&value?{status:200,value}:{status:400,value:{error:'NEWSROOM_INVALID'}};
+   return {status:200,value:prepared?await prepareNewsroomCatalog(value):value};
+  },
+  async prepare(page,url){
+   // Explicit legacy-transport compatibility scenario only. Ordinary reader
+   // fixtures exercise the negotiated preparation code, not fabricated receipts.
+   if(newsroomMode==='legacy'||url.searchParams.get('readingFields')!=='2')return page;
+   const value=parseNewsroomReadings({version:1,locale:page.language,rows:page.language==='ro'?newsroomRows:[]},page.language);
+   assert.ok(value);
+   return withPreparedEditorialReadings(page,value);
   },
  };
  const observedBrowse={
@@ -659,7 +677,8 @@ async function newsFixture(){
    if(url.pathname==='/api/news-page'){
     try{
      const cursor=parseNewsSourcesRequest(url);
-     const value=cursor===null?await service.read(parseNewsPageRequest(url)):await service.readSources(cursor);
+     const original=cursor===null?await service.read(parseNewsPageRequest(url)):await service.readSources(cursor);
+     const value=cursor===null?await newsroom.prepare(original,url):original;
      if(cursor===null){
       lastNewsEpoch=value.epoch;if(value.selection==='nf'&&value.filter==='all')activeNf=value;
       if((value.selection??'browse')==='browse'&&value.filter==='all')activeBrowse=value;
@@ -754,6 +773,44 @@ async function verifyNewsroomEdition(call,origin,fixture){
   }
   return {locales:['ro','fr','ro'],drawnReviewedCards:expected.filter(row=>row.applicable).length,
    matchingHeadlinesExcluded:true,firstPaintChecked:true,sourceDisclosurePreserved:true,sameOrderAndOriginals:true};
+ }finally{fixture.newsroom.reset();}
+}
+/** Exercise the real compiled preparation and presentation paths with modern
+ * page-bound evidence. Keep the legacy pending/disclosure regression separate. */
+async function verifyAttachedNewsroomEdition(call,origin,fixture){
+ const expected=await fixture.newsroom.activate('attached');
+ const read=()=>evaluate(call,'('+readVisibleNews.toString()+')()');
+ const wait=async(locale)=>{
+  const deadline=Date.now()+12_000;
+  do{
+   const state=await read();
+   if(state.locale===locale&&state.newsroom==='ready'&&state.busy==='false'
+     &&expected.every(row=>state.cards.some(card=>card.key===row.cardKey)))return state;
+   await pause(50);
+  }while(Date.now()<deadline);
+  throw Error('DLKT_QA_ATTACHED_NEWSROOM_TIMEOUT_'+locale);
+ };
+ try{
+  await call('Page.navigate',{url:origin+completeEditionPath+'&lang=ro'});
+  let identities;
+  for(const [index,locale] of ['ro','fr','ro'].entries()){
+   if(index>0){
+    await focusSelector(call,'#reader-language');
+    await evaluate(call,'(()=>{const picker=document.querySelector("#reader-language");picker.value='+JSON.stringify(locale)+';picker.dispatchEvent(new Event("change",{bubbles:true}));return picker.value;})()');
+    await keyboard(call,'Escape');
+   }
+   const state=await wait(locale),actual=state.cards.map(card=>[card.key,card.sources]);
+   if(index===0)identities=actual;else assert.deepEqual(actual,identities,'prepared reading does not reorder originals');
+   for(const row of expected){
+    const card=state.cards.find(card=>card.key===row.cardKey);
+    if(locale!=='ro'||!row.applicable){assert.notEqual(card.reviewed,row.revision);continue;}
+    assert.deepEqual([card.title?.text,card.titleLang,card.summary?.text,card.summary?.lang,card.reviewed],
+      [row.title,locale,row.summary,locale,row.revision]);
+    assert.deepEqual(card.sources,row.sources);assert.ok(card.credit.includes('DLKT'));
+   }
+   assert.equal(fixture.newsroom.catalogueRequests,0,'the negotiated attached reading never requests a separate catalogue');
+  }
+  return {locales:['ro','fr','ro'],preparedPairs:expected.filter(row=>row.applicable).length,matchingHeadlinesExcluded:true,independentCatalogueRequests:0,sameOrderAndOriginals:true};
  }finally{fixture.newsroom.reset();}
 }
 /** Run inside Chrome: actual layout and computed styles, without replacing production DOM. */
@@ -3418,6 +3475,9 @@ async function run(){
   let newsroomEdition;
   try{newsroomEdition=await verifyNewsroomEdition(newsroomSession.call,'http://'+HOST+':'+binding.port,fixture);}
   finally{await newsroomSession.close();}
+  const attachedSession=await openIsolatedChrome(port);
+  try{newsroomEdition={...newsroomEdition,attached:await verifyAttachedNewsroomEdition(attachedSession.call,'http://'+HOST+':'+binding.port,fixture)};}
+  finally{await attachedSession.close();}
   const localizedLoading=await verifyLocalizedDiscoveryLoading({
    openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,outputDir,
   });

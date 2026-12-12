@@ -4,7 +4,7 @@ import {newsSelectionIdentity,geographicPackageSlots} from '../source/.build/src
 
 /** Loopback transport only; never reads an external IP, publisher or location API. */
 export function countryHintFixture(city){
- let active=false,code=null,hold=false,pending=null,serial=0,catalogLocale=null,region=null,estimatedCity=null;
+ let active=false,code=null,hold=false,pending=null,serial=0,catalogLocale=null,catalogRequests=0,region=null,estimatedCity=null;
  const pages=[],hints=[],attempts=[];
  const release=()=>{hold=false;const resolve=pending;pending=null;resolve?.();};
  return {
@@ -13,9 +13,10 @@ export function countryHintFixture(city){
   get hints(){return [...hints];},
   get attempts(){return [...attempts];},
   get catalogLocale(){return catalogLocale;},
-  recordCatalog(reply){if(active&&reply.status===200)catalogLocale=reply.value.locale;},
+  get catalogRequests(){return catalogRequests;},
+  recordCatalog(reply){if(active){catalogRequests++;if(reply.status===200)catalogLocale=reply.value.locale;}},
   configure(countryCode,{pendingHint=false,languageRegion=null,includeCity=false}={}){
-   release();active=true;catalogLocale=null;code=countryCode;region=languageRegion;estimatedCity=includeCity?city:null;hold=pendingHint;pages.splice(0);hints.splice(0);attempts.splice(0);
+   release();active=true;catalogLocale=null;catalogRequests=0;code=countryCode;region=languageRegion;estimatedCity=includeCity?city:null;hold=pendingHint;pages.splice(0);hints.splice(0);attempts.splice(0);
   },
   reset(){release();active=false;code=null;pages.splice(0);hints.splice(0);attempts.splice(0);},
   release,
@@ -37,6 +38,7 @@ export function countryHintFixture(city){
    pages.push({
     sequence:pages.length+1,attempt:attempt.sequence,query:Object.fromEntries(url.searchParams),language:page.language,cityId:page.cityId,countryCode:page.countryCode,
     coverage:page.coverage,selection:page.selection??'browse',day:page.day,period:page.period,nextCursor:page.nextCursor,
+    preparedEditorial:page.items.every(item=>Object.hasOwn(item,'editorialReading')&&(item.editorialReading===null||item.editorialReading?.locale===page.language)),
     total:page.total,startedAt:page.startedAt,geographicPackages:page.geographicPackages,
     identities:page.items.map(item=>newsSelectionIdentity(item)),
     published:page.items.map(item=>item.kind==='global'?item.card.date:item.card.news.publishedAt),
@@ -76,13 +78,14 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    last=transport.pages.at(-1);
    if(last&&last.attempt>after&&last.language===locale&&last.cityId===cityId&&last.countryCode===countryCode
     &&state.locale===locale&&state.basis===basis&&state.busy==='false'
-    &&state.newsroom==='ready'&&transport.catalogLocale===locale
+    &&state.newsroom==='ready'&&last.preparedEditorial===true
     &&last.ids.length>0&&state.ids.length===last.ids.length&&last.ids.every(id=>state.ids.includes(id))){
     assert.deepEqual(state.ids,last.ids,'home renders the API selection in canonical order');
     const mode=period==='today'?'nf':'browse';
     assert.deepEqual([state.selection,state.period,state.category,last.selection,last.period,last.query.selection??'browse',last.query.period],
      [mode,period,'all',mode,period,mode,period]);
-    assert.equal(last.query.readingFields,'1','the current reader negotiates field receipts for every geography and language');
+    assert.equal(last.query.readingFields,'2','the current reader negotiates prepared field receipts for every geography and language');
+    assert.equal(transport.catalogRequests,0,'the attached response owns editorial preparation, including an explicit missing reading');
     if(period==='today'){
      assert.equal(last.nextCursor,null);assert.equal(state.more,false,'the explicit finite calendar edition closes at its last eligible story');
      const keys=last.identities.flatMap(identity=>{assert.ok(identity);return [...new Set(finiteEditionKeys(identity))];});
@@ -140,7 +143,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
   assert.equal(state.stored,stored);
   assert.equal(state.pendingCardNodes,0,'a reading preference cannot display an edition without its geography');
   assert.equal(transport.attempts.length,0,'no global first page or cursor before the geographic hint');
-  assert.equal(transport.catalogLocale,null);
+  assert.equal(transport.catalogLocale,null);assert.equal(transport.catalogRequests,0);
   return state;
  }
  async function chooseLanguage(call,locale){
@@ -295,7 +298,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    assert.equal(pending.locationSettled,0,'the explicit content city precedes the actual connection hint');
    assert.equal(pending.pendingCardNodes,0,'the entire home stream, local support and extras await an automatic reading language');
    assert.equal(transport.attempts.length,0);
-   assert.equal(transport.catalogLocale,null);
+   assert.equal(transport.catalogLocale,null);assert.equal(transport.catalogRequests,0);
    transport.release();await settleHint(call);
    const reading=await wait(call,{countryCode:'RO',cityId:fixture.city.id,locale:'fr',basis:'selected-city'});
    assert.deepEqual(reading.state.countryEvents,['FR']);
@@ -327,7 +330,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
    assert.equal(pending.pendingCardNodes,0);
    assert.equal(await evaluate(call,'window.__dlktEarlyCards'),false,'no article, local item or extra appeared during the entire wait');
    assert.equal(transport.attempts.length,0,'the browser language never started a speculative edition');
-   assert.equal(transport.catalogLocale,null);
+   assert.equal(transport.catalogLocale,null);assert.equal(transport.catalogRequests,0);
    transport.release();await settleHint(call);
    const automatic=await wait(call,{countryCode:'FR',locale:'fr'});
    assert.equal(transport.hints.length,1);
