@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {checkDailyHome,defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
-import {defaultReaderVolume,defaultDuplicateOnlyScan,assertReadableHeadline,nativeGestureProgress,observeBrowseTraffic,defaultVolumeCheckpoint,defaultScrollStride,defaultScrollGeometry,defaultReadingDateEvidence,assertDefaultUpdateEvidence} from '../scripts/qa-live-reader.mjs';
+import {defaultReaderVolume,defaultDuplicateOnlyScan,assertReadableHeadline,nativeGestureProgress,observeBrowseTraffic,defaultVolumeCheckpoint,defaultScrollStride,defaultScrollGeometry,defaultReadingAnchor,defaultMobileTailReachable,defaultReadingDateEvidence,assertDefaultUpdateEvidence} from '../scripts/qa-live-reader.mjs';
 import * as browseContract from '../source/public/news-page-contracts.js';
 import {NEWS_CATEGORIES} from '../source/public/news-taxonomy.js';
 import {LOCALES} from '../source/public/i18n-locale.js';
@@ -346,4 +346,26 @@ test('live mobile native gesture accepts only proved forward reading under ancho
  }
  const noMove={...start,near:true,anchor:{...anchor,after:before}};
  assert.equal(nativeGestureProgress(start,noMove,true),null);
+});
+
+
+test('mobile renewal preserves actual original identity at a bounded continuation boundary and rejects a skipped new tail',()=>{
+ const node=(key,top,bottom,isConnected=true)=>({dataset:{newsStreamKey:key},isConnected,getBoundingClientRect:()=>({top,bottom})});
+ // Actual public run 48913606301, job 150511635844, action 30 at 390px.
+ const original=node('article:6accfca10e00d7ef8d8cfc29',-1300,-900);
+ const tail=node('article:05f3201c496899b8485f2a09',-753.375,-242.765625);
+ const sentinel=node('control',-213.765625,-169.765625),visible=node('article:visible',20,400);
+ assert.equal(defaultReadingAnchor([original,tail],844,sentinel).node,tail);
+ assert.equal(defaultReadingAnchor([original,tail],844,sentinel).scope,'continuation-boundary');
+ assert.equal(defaultReadingAnchor([tail,visible],844,sentinel).node,visible);
+ assert.equal(defaultReadingAnchor([original],844,sentinel),null);
+ assert.equal(defaultReadingAnchor([tail],844,node('control',-800,-750)),null);
+ assert.equal(defaultReadingAnchor([tail,node('later',900,1300)],844,sentinel),null);
+ assert.equal(defaultReadingAnchor([node('detached',-700,-100,false)],844,sentinel),null);
+ assert.equal(defaultReadingAnchor([tail],844,null),null);
+ assert.equal(defaultMobileTailReachable({tailNews:[{key:'article:new',top:-1297.765625,bottom:-734.46875}]}),false);
+ assert.equal(defaultMobileTailReachable({tailNews:[{key:'article:new',top:20,bottom:400}]}),true);
+ assert.equal(defaultMobileTailReachable({tailNews:[{key:'article:new',top:950,bottom:1450}]}),true);
+ assert.equal(defaultMobileTailReachable({tailNews:[]}),false);
+ assert.equal(defaultMobileTailReachable({tailNews:[{key:'article:new',top:20,bottom:NaN}]}),false);
 });

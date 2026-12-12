@@ -168,6 +168,8 @@ export function nativeGestureProgress(start,end,continuationObserved=false){
   ||end.trusted<=start.trusted||!Number.isSafeInteger(start.positiveScrolls)||!Number.isSafeInteger(end.positiveScrolls)
   ||end.positiveScrolls<=start.positiveScrolls)return null;
  const a=start.anchor,b=end.anchor;
+ // A preceding off-screen boundary is identity evidence, not visible-anchor compensation evidence.
+ if(a?.scope==='continuation-boundary'||b?.scope==='continuation-boundary')return null;
  if(a?.sameNode!==true||b?.sameNode!==true||typeof a.key!=='string'||!a.key||a.key!==b.key)return null;
  const origin=a.before,prior=b.before,after=b.after;
  if(!origin||!prior||!after)return null;
@@ -200,6 +202,31 @@ export function defaultScrollGeometry(doc,scroll,height){
   controls:measure(doc.getElementById('home-more-controls')),sentinel:measure(doc.getElementById('home-more-button'))};
 }
 
+/** Choose a real original at the actual continuation boundary, never a fabricated visible card.
+ * A blank or knowledge-only viewport away from this boundary cannot establish an anchor. */
+export function defaultReadingAnchor(retained,height,sentinel){
+ if(!Number.isFinite(height)||height<=0)return null;
+ let boundary=null,bottom=-Infinity,allBefore=true;
+ for(const node of retained){
+  if(!node.isConnected)continue;
+  const key=node.dataset.newsStreamKey,rect=node.getBoundingClientRect();
+  if(typeof key!=='string'||!key||!Number.isFinite(rect.top)||!Number.isFinite(rect.bottom)||rect.bottom<=rect.top)return null;
+  if(rect.top<height&&rect.bottom>0)return {node,scope:'visible'};
+  if(rect.bottom>0)allBefore=false;
+  if(rect.bottom<=0&&rect.bottom>=-height&&rect.bottom>bottom){boundary=node;bottom=rect.bottom;}
+ }
+ if(!allBefore||!boundary||!sentinel?.isConnected)return null;
+ const rect=sentinel.getBoundingClientRect();
+ if(!Number.isFinite(rect.top)||!Number.isFinite(rect.bottom)||rect.bottom<=rect.top||rect.top>height+600||rect.bottom< -600)return null;
+ return {node:boundary,scope:'continuation-boundary'};
+}
+
+/** A new mobile suffix must not end completely above the reader after the response. */
+export function defaultMobileTailReachable(geometry){
+ const tail=geometry?.tailNews?.at(-1);
+ return Boolean(tail&&typeof tail.key==='string'&&tail.key&&Number.isFinite(tail.top)&&Number.isFinite(tail.bottom)&&tail.bottom>tail.top&&tail.bottom>0);
+}
+
 /** Real CDP reader input; observes intent and proximity without calling application pagination. */
 async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
  const read=()=>evaluate(call,'window.__dlktDefaultScrollTrace.read()');
@@ -207,7 +234,7 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
   const sentinel=document.querySelector('#home-more-button');if(!sentinel)throw Error('DLKT_DEFAULT_SENTINEL_MISSING');
   if(window.__dlktDefaultScrollTrace)throw Error('DLKT_DEFAULT_SCROLL_TRACE_ACTIVE');
   let trusted=0,wheel=0,touch=0,positiveScrolls=0,highest=scrollY,lastTop=scrollY,reset=false,near=false,manualRefreshes=0,replacements=0,watched=sentinel,anchor=null;
-  const measureGeometry=${defaultScrollGeometry.toString()},geometry=()=>measureGeometry(document,scrollY,innerHeight),largeScrollEvents=[];
+  const measureGeometry=${defaultScrollGeometry.toString()},pickAnchor=${defaultReadingAnchor.toString()},geometry=()=>measureGeometry(document,scrollY,innerHeight),largeScrollEvents=[];
   const retained=[...document.querySelectorAll('#discovery-cards [data-news-stream-key]:not([data-knowledge-id])')];
   const observe=event=>{
    if(event.type==='click'&&event.target instanceof Element&&event.target.closest('#discovery-refresh,[data-news-restart],[data-news-reset]'))manualRefreshes++;
@@ -239,12 +266,12 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
     currentSentinel:current?{top:current.getBoundingClientRect().top,bottom:current.getBoundingClientRect().bottom,
      disabled:current instanceof HTMLButtonElement?current.disabled:null,text:current.textContent?.trim().slice(0,160)??''}:null,
     visible:document.visibilityState==='visible',trusted,wheel,touch,positiveScrolls,highest,reset,near,manualRefreshes,replacements,
-    anchor:anchor?{key:anchor.key,before:anchor.before,sameNode:anchor.node.isConnected&&anchor.node.dataset.newsStreamKey===anchor.key&&document.getElementById('discovery-cards').contains(anchor.node),
+    anchor:anchor?{key:anchor.key,scope:anchor.scope,before:anchor.before,sameNode:anchor.node.isConnected&&anchor.node.dataset.newsStreamKey===anchor.key&&document.getElementById('discovery-cards').contains(anchor.node),
      after:{top:anchorRect.top,scroll:scrollY,documentY:anchorRect.top+scrollY}}:null};
   };
   window.__dlktDefaultScrollTrace={read(){follow();return state();},geometry,mark(){
-   follow();const node=retained.find(card=>{const rect=card.getBoundingClientRect();return card.isConnected&&rect.top<innerHeight&&rect.bottom>0;});
-   if(node)anchor={node,key:node.dataset.newsStreamKey,before:{top:node.getBoundingClientRect().top,scroll:scrollY,documentY:node.getBoundingClientRect().top+scrollY}};
+   follow();const selected=pickAnchor(retained,innerHeight,document.querySelector('#home-more-button'));
+   if(selected){const {node,scope}=selected;const top=node.getBoundingClientRect().top;anchor={node,scope,key:node.dataset.newsStreamKey,before:{top,scroll:scrollY,documentY:top+scrollY}};}
    return {...state(),geometry:geometry()};
   },finish(){
    follow();mutations.disconnect();observer.disconnect();for(const name of ['wheel','touchmove','scroll','click'])window.removeEventListener(name,observe,true);
@@ -317,7 +344,7 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
  assert.equal(trace.near,true,'the actual continuation sentinel entered the observer margin');
  assert.equal(trace.reset,false);
  assert.equal(trace.manualRefreshes,0,'scroll continuation must not be initiated by refresh or reset clicks');
- assert.ok(trace.anchor?.sameNode,'the visible original anchor keeps its actual DOM node and identity');
+ assert.ok(trace.anchor?.sameNode,'the visible or bounded continuation-boundary original anchor keeps its actual DOM node and identity');
  if(view.mobile)assert.ok(trace.touch>0);else assert.ok(trace.wheel>0);
  return {input:view.mobile?'touch':'wheel',gestures:strokes.length,first:strokes[0],last:strokes.at(-1),
   before:before.scroll,after:trace.scroll,trustedInputs:trace.trusted,positiveScrollEvents:trace.positiveScrolls,sentinelNear:true,reset:false,
@@ -676,6 +703,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    const anchorAfterResponse=afterResponse?.anchor??null;
    continuationAttempt.scroll.geometryAfterResponse=afterResponse?.geometry??null;
    check(anchorAfterResponse?.sameNode===true,'LIVE_DEFAULT_ANCHOR_REPLACED_AFTER_RESPONSE');
+   if(view.mobile&&current.stream.length>prior.stream.length)check(defaultMobileTailReachable(afterResponse?.geometry),'LIVE_DEFAULT_MOBILE_NEW_TAIL_BEHIND_VIEWPORT');
    gesture.anchorAfterResponse=anchorAfterResponse;page=chain.page;prior=current;follows++;
    observations.push({stories:current.stream.length,duplicateOnly,pages:served.length,items:served.reduce((sum,entry)=>sum+entry.page.items.length,0),
     responseBytes:served.reduce((sum,entry)=>sum+entry.page.responseBytes,0),hasNextCursor:page.nextCursor!==null,scroll:current.scroll,gesture,recovery:chain.recovery,
@@ -713,7 +741,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    observations,originalPrefixRetained:true,originalLinksRetained:true,
    editorial:{status:legacy?'PRE_CADENCE_PUBLIC_BUILD':'VERIFIED',eligibleUnseen:legacy?null:eligible.length,
     positions:prior.discoveries.map(card=>card.afterNews),formats:prior.discoveries.map(card=>card.format)},screenshot,
-   anchorScope:'Live checks actual anchor DOM identity, original prefix, native progress and no reset; exact pixel anchoring is checked offline with controlled transport.',
+   anchorScope:'Live checks actual visible or bounded continuation-boundary original DOM identity, original prefix, native progress, no reset, and a reachable new mobile tail; exact pixel anchoring is checked offline with controlled transport.',
    limitation:requireVolume?'At least 500 distinct news cards were observed in this mobile reading; other locations, languages, dates and complete worldwide coverage remain unverified.':exhausted?'Only the eligible delivered corpus was exhausted; this does not establish worldwide completeness.':doScroll?'Stopped after two continuations; unvisited pages and worldwide source coverage are not verified.':'This viewport checks the first default page; continuation is observed separately at390px and1440px.'};
  }catch(error){
   let state=null,stateError=null;
