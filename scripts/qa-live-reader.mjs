@@ -351,6 +351,44 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
   sentinelReplacements:trace.replacements,anchor:trace.anchor,anchorGeometry:'NATIVE_SCROLL_AND_PROVED_ANCHOR_COMPENSATION'};
 }
 
+/** Project the exact display identity from a validated page and the contracts
+ * of the deployed release. The ranked original remains the owner of the
+ * event and its citation identity; the selected native report supplies the
+ * visible card ID. Never accept arbitrary alternative originals. */
+export function observedStoryProjection(item,page,contract){
+ const identity=contract.newsSelectionIdentity(item,item.story?.key??item.key);
+ assert.ok(identity,'LIVE_BROWSE_IDENTITY_MISSING');
+ const originals=[{kind:item.kind,card:item.card},...(item.story?.related??[])];
+ const selected=contract.eventReadingOriginal(item,page.language,page.countryCode);
+ assert.ok(originals.some(source=>source.kind===selected.kind&&source.card===selected.card),'LIVE_BROWSE_READING_ORIGINAL_UNBOUND');
+ return {key:item.key,id:selected.card.id,rankedId:item.card.id,apiStory:identity.story,selectionIdentity:identity,
+  domStory:item.story?.key??(selected.kind==='global'?'article:'+selected.card.identity:item.key),
+  category:contract.newsPresentationCategory(item,page.filter)??'other',
+  urls:[...new Set(originals.map(source=>source.card.sourceUrl))],
+  sourceReceipts:originals.map(({kind,card})=>({id:card.id,epoch:page.epoch,
+   url:card.sourceUrl,published:kind==='global'?card.date:card.news?.publishedAt,checked:kind==='global'?card.observedAt:card.checkedAt}))};
+}
+
+const sameObservedLinks=(a,b)=>JSON.stringify([...a].sort())===JSON.stringify([...b].sort());
+/** Require one exact previously observed projection, not a combination of
+ * fields from different responses. Retained cards may refer to an earlier
+ * edition; this does not relax source links, identity or category. */
+export function observedStoryMatch(card,known,retained=false){
+ const candidates=known.filter(value=>value.key===card.key);
+ const matches=value=>value.id===card.id&&value.domStory===card.domStory&&value.category===card.category;
+ const item=retained?candidates.find(value=>matches(value)&&sameObservedLinks(value.urls,card.urls)):candidates[0];
+ if(item&&matches(item)&&sameObservedLinks(item.urls,card.urls))return {item,mismatch:null,code:null};
+ // Bounded metadata only: no headline, original link, publisher prose or cursor.
+ const mismatch={key:card.key,observedCount:candidates.length,displayedId:card.id,displayedCategory:card.category,
+  displayedStory:card.domStory,displayedLinks:card.urls.length,candidates:candidates.slice(0,4).map(value=>({
+   id:value.id,rankedId:value.rankedId??null,category:value.category,story:value.domStory,
+   links:value.urls.length,idMatches:value.id===card.id,storyMatches:value.domStory===card.domStory,
+   categoryMatches:value.category===card.category,linksMatch:sameObservedLinks(value.urls,card.urls)}))};
+ const code=candidates.length===0?'LIVE_DEFAULT_UNKNOWN_STORY':
+  candidates.some(matches)?'LIVE_DEFAULT_ORIGINAL_LINKS':'LIVE_DEFAULT_IDENTITY';
+ return {item:null,mismatch,code};
+}
+
 /** Observe only requests the normal homepage makes; never request a publisher or add a browse API fetch. */
 export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPage=false,maxNewsRequests=48){
  assert.ok(maxNewsRequests===48||maxNewsRequests===144,'LIVE_BROWSE_REQUEST_BUDGET_INVALID');
@@ -424,14 +462,7 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
     assert.ok(contract.validNewsPage(page,entry.completedAt,city),'LIVE_BROWSE_PAGE_INVALID');
     assert.equal(page.selection??'browse',entry.query.selection??'browse','LIVE_READER_WRONG_SELECTION');
     if(captureReadingPage)entry.readingPage=page;
-    const items=page.items.map(item=>{
-     const identity=contract.newsSelectionIdentity(item,item.story?.key??item.key);assert.ok(identity,'LIVE_BROWSE_IDENTITY_MISSING');
-     return {key:item.key,id:item.card.id,apiStory:identity.story,selectionIdentity:identity,
-      domStory:item.story?.key??(item.kind==='global'?'article:'+item.card.identity:item.key),category:item.category??'other',
-      urls:[...new Set([item.card,...(item.story?.related??[]).map(source=>source.card)].map(card=>card.sourceUrl))],
-      sourceReceipts:[{kind:item.kind,card:item.card},...(item.story?.related??[])].map(({kind,card})=>({id:card.id,epoch:page.epoch,
-       url:card.sourceUrl,published:kind==='global'?card.date:card.news?.publishedAt,checked:kind==='global'?card.observedAt:card.checkedAt}))};
-    });
+    const items=page.items.map(item=>observedStoryProjection(item,page,contract));
     assert.equal(JSON.stringify(page),original,'LIVE_BROWSE_ORIGINAL_MUTATION');
     entry.page={selection:page.selection??'browse',epoch:page.epoch,revision:page.revision,startedAt:page.startedAt,expiresAt:page.editionExpiresAt??page.expiresAt,deliveryExpiresAt:page.expiresAt,pageScopedLease:page.editionExpiresAt!==undefined,
      context:{language:page.language,cityId:page.cityId,countryCode:page.countryCode,filter:page.filter,sourceScope:page.sourceScope,period:page.period,day:page.day},
@@ -614,7 +645,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
  const observations=[],provedExpired=new Set(),doScroll=[390,1440].includes(view.width);
  const maxActions=requireVolume?40:doScroll?2:0;
  let inventoryAtStart=null,distinctObserved=0;
- let continuationAttempt=null,eligible=[];
+ let continuationAttempt=null,eligible=[],storyMismatch=null;
  const checkpoint=context=>{
   if(!requireVolume)return;
   assert.ok(receipt?.gitCommitSha&&receipt?.manifestSha256,'LIVE_DEFAULT_CHECKPOINT_RELEASE_REQUIRED');
@@ -632,11 +663,9 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   for(const field of ['key','id','domStory'])check(new Set(state.stream.map(item=>item[field])).size===state.stream.length,'LIVE_DEFAULT_REPEATED_'+field.toUpperCase());
   for(const card of state.stream){
    assertReadableHeadline(card.title);
-   const item=known.find(value=>value.key===card.key&&(!retained||value.id===card.id&&value.domStory===card.domStory&&value.category===card.category
-    &&JSON.stringify([...value.urls].sort())===JSON.stringify([...card.urls].sort())));check(Boolean(item),'LIVE_DEFAULT_UNKNOWN_STORY');
-   check(item.id===card.id&&item.domStory===card.domStory&&item.category===card.category,'LIVE_DEFAULT_IDENTITY');
-   apiStories.push(item.apiStory);
-   check(JSON.stringify([...item.urls].sort())===JSON.stringify([...card.urls].sort()),'LIVE_DEFAULT_ORIGINAL_LINKS');
+   const result=observedStoryMatch(card,known,retained);
+   if(!result.item){storyMismatch=result.mismatch;throw Error(result.code);}
+   apiStories.push(result.item.apiStory);
    originals.push(...card.urls);
   }
   check(new Set(apiStories).size===apiStories.length,'LIVE_DEFAULT_REPEATED_API_STORY');
@@ -756,7 +785,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
     locale:current.locale,selection:current.selection,filter:current.filter,sourceScope:current.sourceScope,period:current.period};
   }catch(probeError){stateError=String(probeError?.message??'LIVE_DEFAULT_DIAGNOSTIC_FAILED').split('\n')[0].slice(0,200);}
   const requests=traffic.entries(batch),attempt=continuationAttempt,offset=Math.max(0,requests.length-12);
-  const diagnostics={state,stateError,continuation:attempt?{action:attempt.action,phase:attempt.phase,priorStories:attempt.priorStories,
+  const diagnostics={state,stateError,...(storyMismatch?{storyMismatch}:{}),continuation:attempt?{action:attempt.action,phase:attempt.phase,priorStories:attempt.priorStories,
    requestStart:attempt.requestStart,expectedCursorObservedBefore:requests.slice(0,attempt.requestStart).some(entry=>entry.query.cursor===attempt.cursor),
    expectedCursorObservedAfter:requests.slice(attempt.requestStart).some(entry=>entry.query.cursor===attempt.cursor),scroll:attempt.scroll,...(attempt.prefixDifference?{prefixDifference:attempt.prefixDifference}:{})}:null,
    requestCount:requests.length,omittedRequests:offset,requests:requests.slice(offset).map((entry,index)=>({index:offset+index,

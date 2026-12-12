@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {checkDailyHome,defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
-import {defaultReaderVolume,defaultDuplicateOnlyScan,assertReadableHeadline,nativeGestureProgress,observeBrowseTraffic,defaultVolumeCheckpoint,defaultScrollStride,defaultScrollGeometry,defaultReadingAnchor,defaultMobileTailReachable,defaultReadingDateEvidence,assertDefaultUpdateEvidence} from '../scripts/qa-live-reader.mjs';
+import {defaultReaderVolume,defaultDuplicateOnlyScan,assertReadableHeadline,nativeGestureProgress,observeBrowseTraffic,defaultVolumeCheckpoint,defaultScrollStride,defaultScrollGeometry,defaultReadingAnchor,defaultMobileTailReachable,defaultReadingDateEvidence,assertDefaultUpdateEvidence,observedStoryProjection,observedStoryMatch} from '../scripts/qa-live-reader.mjs';
 import * as browseContract from '../source/public/news-page-contracts.js';
 import {NEWS_CATEGORIES} from '../source/public/news-taxonomy.js';
 import {LOCALES} from '../source/public/i18n-locale.js';
@@ -368,4 +368,44 @@ test('mobile renewal preserves actual original identity at a bounded continuatio
  assert.equal(defaultMobileTailReachable({tailNews:[{key:'article:new',top:950,bottom:1450}]}),true);
  assert.equal(defaultMobileTailReachable({tailNews:[]}),false);
  assert.equal(defaultMobileTailReachable({tailNews:[{key:'article:new',top:20,bottom:NaN}]}),false);
+});
+
+
+test('live browse observer binds the actually selected native original while retaining ranked identity and all original citations',()=>{
+ const ranked={id:'a'.repeat(24),identity:'https://www.dw.com/de/bericht/a-1234567',sourceUrl:'https://www.dw.com/de/bericht/a-1234567',publisher:'DW',topic:'culture',contentHash:'a'.repeat(64),date:'2026-12-12T10:00:00.000Z',observedAt:'2026-12-12T11:00:00.000Z'};
+ const native={...ranked,id:'b'.repeat(24),identity:'https://www.bbc.com/news/articles/fixture',sourceUrl:'https://www.bbc.com/news/articles/fixture',publisher:'BBC',contentHash:'b'.repeat(64)};
+ const story={key:'story:'+'c'.repeat(64),basis:'shared-event',related:[{kind:'global',card:native}],sourceTotal:2,nextSourcesCursor:null,categories:['08000000'],nativeReading:{locale:'en',sourceId:native.id,revision:native.contentHash}};
+ const item={kind:'global',key:story.key,category:null,card:ranked,story},page={language:'en',countryCode:'RO',filter:'all',epoch:'7'};
+ const before=JSON.stringify(item);
+ const projected=observedStoryProjection(item,page,browseContract);
+ assert.equal(projected.key,item.key);assert.equal(projected.rankedId,ranked.id);
+ assert.equal(projected.id,native.id);assert.equal(projected.apiStory,story.key);
+ assert.equal(projected.domStory,story.key);assert.equal(projected.category,'08000000');
+ assert.equal(projected.selectionIdentity.publisher,'dw');
+ assert.deepEqual(projected.urls,[ranked.sourceUrl,native.sourceUrl]);
+ assert.deepEqual(projected.sourceReceipts.map(source=>[source.id,source.epoch]),[[ranked.id,'7'],[native.id,'7']]);
+ assert.equal(JSON.stringify(item),before);
+ const displayed={key:item.key,id:native.id,domStory:story.key,category:'08000000',urls:[native.sourceUrl,ranked.sourceUrl]};
+ assert.strictEqual(observedStoryMatch(displayed,[projected]).item,projected);
+ for(const wrong of [
+  {...displayed,id:ranked.id},{...displayed,id:'d'.repeat(24)},{...displayed,category:'other'},
+  {...displayed,domStory:'story:'+'d'.repeat(64)},{...displayed,urls:[native.sourceUrl]},
+  {...displayed,urls:[native.sourceUrl,'https://www.bbc.com/news/articles/other']},
+ ]){
+  assert.equal(observedStoryMatch(wrong,[projected]).item,null);
+  assert.equal(observedStoryMatch(wrong,[projected],true).item,null);
+ }
+ assert.equal(observedStoryMatch({...displayed,key:'absent'},[projected]).code,'LIVE_DEFAULT_UNKNOWN_STORY');
+ assert.equal(observedStoryMatch({...displayed,urls:[]},[projected]).code,'LIVE_DEFAULT_ORIGINAL_LINKS');
+ // A new epoch may choose the former ranked report; the old visible projection
+ // must still match its original evidence, not the latest source selection.
+ const later=observedStoryProjection({...item,story:{...story,nativeReading:null}},{...page,epoch:'8'},browseContract);
+ assert.equal(later.id,ranked.id);
+ assert.strictEqual(observedStoryMatch(displayed,[later,projected],true).item,projected);
+ assert.equal(observedStoryMatch(displayed,[later]).item,null);
+ const mixed={...displayed,id:ranked.id,urls:[native.sourceUrl]};
+ assert.equal(observedStoryMatch(mixed,[later,projected],true).item,null);
+ const evidence=observedStoryMatch({...displayed,id:'d'.repeat(24)},[projected],true).mismatch;
+ assert.equal(evidence.candidates[0].idMatches,false);assert.equal(evidence.candidates[0].linksMatch,true);
+ assert.equal(JSON.stringify(evidence).includes('https://'),false);
 });
