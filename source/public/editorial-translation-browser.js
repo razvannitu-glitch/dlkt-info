@@ -1,19 +1,31 @@
 import { LOCALES } from './i18n-locale.js';
 import { editorialTranslationMessages } from './i18n-editorial-translation-messages.js';
-import { EDITORIAL_TRANSLATION_FIELDS, EDITORIAL_TRANSLATION_MARKER, EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES, EditorialTranslationError, editorialExact, editorialInstant, editorialObject, editorialPlainText, editorialTranslationFailure, editorialTranslationUrl, sameEditorialQuery, validEditorialTranslationQuery, validEditorialTranslationReply, } from './editorial-translation-contracts.js';
+import { EDITORIAL_TRANSLATION_FIELDS, EDITORIAL_TRANSLATION_MARKER, EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES, EDITORIAL_ORIGINAL_CONTENT_HEADER, editorialHash, EditorialTranslationError, editorialExact, editorialInstant, editorialObject, editorialPlainText, editorialTranslationFailure, editorialTranslationUrl, sameEditorialQuery, validEditorialTranslationQuery, validEditorialTranslationReply, } from './editorial-translation-contracts.js';
 const idle = (query) => Object.freeze({ status: 'idle', query, reply: null });
 const scheduleDefault = (callback, delay) => {
     const timer = setTimeout(callback, delay);
     return () => clearTimeout(timer);
 };
 function contextCopy(value) {
-    if (!editorialObject(value) || !editorialExact(value, ['query', 'originalFields']) || !validEditorialTranslationQuery(value.query) || !editorialObject(value.originalFields))
+    if (!editorialObject(value) || !editorialExact(value, ['query', 'originalFields', ...(Object.hasOwn(value, 'contentBinding') ? ['contentBinding'] : [])]) || !validEditorialTranslationQuery(value.query) || !editorialObject(value.originalFields))
         throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
     const names = Object.keys(value.originalFields);
     if (names.length === 0 || names.length > 2 || names.some(name => name !== 'title' && name !== 'summary')
         || EDITORIAL_TRANSLATION_FIELDS.some(field => Object.hasOwn(value.originalFields, field) && !editorialPlainText(value.originalFields[field], field === 'title' ? 4000 : 1000)))
         throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
-    return Object.freeze({ query: Object.freeze({ ...value.query }), originalFields: Object.freeze({ ...value.originalFields }) });
+    const binding = value.contentBinding;
+    if (Object.hasOwn(value, 'contentBinding') && (!editorialObject(binding) ||
+        !('hash' in binding && editorialExact(binding, ['hash']) && editorialHash(binding.hash) && value.query.cityId === null && binding.hash === value.query.revision
+            || 'localPayload' in binding && editorialExact(binding, ['localPayload']) && typeof binding.localPayload === 'string' && binding.localPayload.length > 0 && binding.localPayload.length <= 32768 && value.query.cityId !== null)))
+        throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
+    return Object.freeze({ query: Object.freeze({ ...value.query }), originalFields: Object.freeze({ ...value.originalFields }),
+        ...(binding === undefined ? {} : { contentBinding: Object.freeze({ ...binding }) }) });
+}
+async function localContentHash(payload) {
+    if (!globalThis.crypto?.subtle)
+        throw new EditorialTranslationError('TRANSLATION_SOURCE_UNAVAILABLE');
+    const bytes = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload));
+    return Array.from(new Uint8Array(bytes), value => value.toString(16).padStart(2, '0')).join('');
 }
 async function responseJson(response, signal) {
     if (!/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type') ?? '')) {
@@ -131,8 +143,13 @@ export function createEditorialTranslationController(options = {}) {
                         cancelTimeout = schedule(() => { requestAbort.abort(); reject(new EditorialTranslationError('TRANSLATION_TIMEOUT')); }, 45000);
                     });
                     const fetchReply = (async () => {
+                        const binding = source.contentBinding;
+                        const contentHash = binding === undefined ? undefined : 'hash' in binding ? binding.hash : await localContentHash(binding.localPayload);
+                        if (!current())
+                            throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
                         const response = await fetcher(editorialTranslationUrl(source.query), { method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
-                            headers: { Accept: 'application/json', 'x-dlkt-info-request': EDITORIAL_TRANSLATION_MARKER }, signal: requestAbort.signal });
+                            headers: { Accept: 'application/json', 'x-dlkt-info-request': EDITORIAL_TRANSLATION_MARKER,
+                                ...(contentHash === undefined ? {} : { [EDITORIAL_ORIGINAL_CONTENT_HEADER]: contentHash }) }, signal: requestAbort.signal });
                         if (!current()) {
                             void response.body?.cancel().catch(() => undefined);
                             throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
