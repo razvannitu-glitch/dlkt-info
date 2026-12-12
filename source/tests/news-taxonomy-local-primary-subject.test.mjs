@@ -10,6 +10,7 @@ const apis=[compiled,publicReader],contexts=[compiledContext,publicContext],edit
 const urls=['https://example.test/local/controlled-subject','https://buletin.de/bucuresti/controlled-subject/'];
 // Classifier inputs observed in the reader; these are not reconstructed source records or source hashes.
 const observed=[
+ {title:"Un bărbat fără permis a fugit de polițiști și a lovit un autobuz în Sectorul 2. Tânărul de 26 de ani ar fi furat scule electrice și un laptop din două mașini",category:'03000000',editorial:'weather',rule:'road-vehicle-impact-ro'},
  {title:'Unde iesim in perioada 1-6 decembrie. Programul complet al institutiilor de cultura',category:'01000000',editorial:'culture',rule:'cultural-institution-programme-ro'},
  {title:'Primaria Capitalei face apel la cetateni sa semnaleze persoanele fara adapost din mijloacele de transport in comun. Cate locuri sunt disponibile in centrele din Bucuresti',category:'14000000',editorial:'family',rule:'homeless-assistance-appeal-ro'},
  {title:'VIDEO | PMB ii cheama la hora pe bucuresteni, in Piata Constitutiei. Ce program are Targul de Craciun in aceasta seara',category:'01000000',editorial:'culture',rule:'festive-event-programme-ro'},
@@ -92,5 +93,20 @@ test('two independent supported developments remain ambiguous',()=>{
  ])for(const api of apis){
   assert.equal(api.explainNewsSubject(title,urls[0]).state,'ambiguous',title);
   assert.equal(api.newsCategory(localInput(title,urls[0])),null,title);assert.equal(api.newsCategory(evidenceInput(title,urls[0])),null,title);
+ }
+});
+
+test('road impacts require an asserted driving actor and a vehicle object, never merely an incidental device',()=>{
+ for(const title of ["Un șofer fără permis de conducere a izbit un autoturism","Un autoturism a lovit o mașină","Un camion a tamponat un autobuz"])for(const api of apis){
+  assert.equal(api.newsCategory(localInput(title,urls[0])),'03000000',title);
+  assert.equal(api.newsCategory(evidenceInput(title,urls[0])),'03000000',title);
+ }
+ for(const title of ["Un șofer nu a lovit un autobuz","Un șofer a lovit un autobuz cu pumnul","Un bărbat a lovit un autobuz cu o bâtă","Un șofer vinde un laptop și vorbește despre autobuze","Un șofer a evitat să lovească un autobuz"])for(const api of apis){
+  assert.notEqual(api.classifyNewsSubject(title,urls[0])?.category,'03000000',title);
+ }
+ for(const api of contexts){
+  const decision=api.analyzeSubjectContext('Un film recreează scena în care un șofer fără permis a lovit un autobuz');
+  assert.ok(decision.evidence.some(item=>item.rule==='road-vehicle-impact-ro'));
+  assert.ok(decision.evidence.every(item=>item.rule!=='road-vehicle-impact-ro'||item.role==='context'));
  }
 });

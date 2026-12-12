@@ -126,7 +126,7 @@ test('the signed cursor binds national context and old cursor versions expire wi
  const service=new NewsPageService(new CorpusMemoryStore([edition]),KEY,()=>NOW+1000),page=await service.read(request('en',london.id));
  const [encoded]=page.nextCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));
  assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261208-r30');
- assert.equal(payload.version,'news-cursor-11');assert.equal(payload.selection,'browse');assert.equal(payload.sourceScope,'edition');assert.equal(payload.countryCode,'GB');assert.equal(payload.kind,'page');assert.equal(payload.storyKey,null);
+ assert.equal(payload.version,'news-cursor-12');assert.equal(payload.selection,'browse');assert.equal(payload.sourceScope,'edition');assert.equal(payload.countryCode,'GB');assert.equal(payload.kind,'page');assert.equal(payload.storyKey,null);
  const sign=value=>{const body=Buffer.from(JSON.stringify(value)).toString('base64url'),key=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
   return body+'.'+createHmac('sha256',key).update('dlkt-info/news-page/cursor/v1:'+body).digest('base64url');};
  const changed=sign({...payload,countryCode:'IT'});
@@ -276,7 +276,7 @@ test('country-only page cursors bind the country and preserve legacy unlocated c
  const service=new NewsPageService(new CorpusMemoryStore([epoch(Array.from({length:45},(_,i)=>article(i+1501)))]),KEY,()=>NOW+1000);
  const query={...request('ro',null,'all',null,'all'),countryCode:'RO'},first=await service.read(query);
  assert.ok(first.nextCursor);const [encoded]=first.nextCursor.split('.'),payload=JSON.parse(Buffer.from(encoded,'base64url'));
- assert.equal(payload.version,'news-cursor-11');assert.equal(payload.cityId,null);assert.equal(payload.countryCode,'RO');
+ assert.equal(payload.version,'news-cursor-12');assert.equal(payload.cityId,null);assert.equal(payload.countryCode,'RO');
  const next=await service.read({...query,cursor:first.nextCursor});assert.equal(next.countryCode,'RO');assert.equal(next.language,'ro');
  assert.equal(new Set([...first.items,...next.items].map(item=>item.key)).size,40);
  for(const countryCode of ['GB','DE',null,undefined])await assert.rejects(service.read({...query,countryCode,cursor:first.nextCursor}),/NEWS_CONTEXT_MISMATCH/);
@@ -432,6 +432,9 @@ test('geographic Home opts in independently of location confirmation and binds o
  const signingKey=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
  const staleCursor=staleBody+'.'+createHmac('sha256',signingKey).update('dlkt-info/news-page/cursor/v1:'+staleBody).digest('base64url');
  await assert.rejects(service.read({...home,cursor:staleCursor}),/NEWS_EDITION_EXPIRED/,'signed pre-Core 15 geographic offsets cannot be replayed');
+ const oldVersionBody=Buffer.from(JSON.stringify({...meta(geo),version:'news-cursor-11'})).toString('base64url');
+ const oldVersionCursor=oldVersionBody+'.'+createHmac('sha256',signingKey).update('dlkt-info/news-page/cursor/v1:'+oldVersionBody).digest('base64url');
+ await assert.rejects(service.read({...home,cursor:oldVersionCursor}),/NEWS_EDITION_EXPIRED/,'pre-subject-correction offsets cannot replay under a new classification');
  await assert.rejects(service.read({...home,cursor:priorHome.nextCursor}),/NEWS_EDITION_EXPIRED/);
  await assert.rejects(service.read({...legacy,cursor:geo.nextCursor}),/NEWS_EDITION_EXPIRED/);
  await assert.rejects(service.read({...home,cursor:old.nextCursor}),/NEWS_EDITION_EXPIRED/);
@@ -620,6 +623,9 @@ test('v3 keeps a deep native report on the shared-event card and follows its sig
  const signingKey=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
  const staleCursor=staleBody+'.'+createHmac('sha256',signingKey).update('dlkt-info/news-page/cursor/v1:'+staleBody).digest('base64url');
  await assert.rejects(reader.readSources(staleCursor),/NEWS_EDITION_EXPIRED/,'signed pre-Core 15 source offsets cannot be replayed');
+ const oldVersionBody=Buffer.from(JSON.stringify({...sourceReceipt,version:'news-cursor-11'})).toString('base64url');
+ const oldVersionCursor=oldVersionBody+'.'+createHmac('sha256',signingKey).update('dlkt-info/news-page/cursor/v1:'+oldVersionBody).digest('base64url');
+ await assert.rejects(reader.readSources(oldVersionCursor),/NEWS_EDITION_EXPIRED/,'pre-subject-correction source offsets cannot replay');
  while(cursor){
   const next=await reader.readSources(cursor);
   assert.equal(next.offset,ids.length);ids.push(...next.sources.map(source=>source.card.id));cursor=next.nextCursor;
