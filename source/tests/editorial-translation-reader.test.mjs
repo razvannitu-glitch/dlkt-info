@@ -13,6 +13,7 @@ import {NOW,article,local} from './fixtures/news-corpus.mjs';
 const TIME=NOW+1000;
 const branding={badgeUrl:'/google-translate-attribution.png',nightBadgeUrl:'/google-translate-attribution-night.png',noticeUrl:'/translation-notice.html'};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
+async function settled(predicate){const deadline=Date.now()+1500;while(!predicate()&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,5));assert.ok(predicate(),'Expected reading projection did not settle');}
 const source=id=>({kind:'global',card:article(id)});
 function response(query){
  const value={version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query,key:'a'.repeat(64),expiresAt:new Date(TIME+60000).toISOString(),
@@ -208,10 +209,11 @@ test('the renderer threads exact epochs through global, local, related, retained
  const browser=readFileSync(new URL('../src/iceo/browser.ts',import.meta.url),'utf8');
  assert.match(browser,/const deferAutomatic=newsroomState==='pending'/u);
  assert.match(browser,/const sourcePresentation=deferAutomatic\?presentEditorialSourceOnRequest:presentEditorialSource/u);
- assert.match(browser,/if\(registerMainSource\)editorialTranslations\.register\(node,\{kind:'global',card\},editionEpoch,deferAutomatic\?'on-request':'automatic'\)/u);
+ assert.match(browser,/const prepared=!brief&&!publisherReading&&\(!currentSources\|\|currentSources\.item===originalItem\)\?originalItem\?\.preparedTranslation:undefined/u);
+ assert.match(browser,/if\(registerMainSource\)editorialTranslations\.register\(node,\{kind:'global',card\},editionEpoch,deferAutomatic\?'on-request':'automatic',prepared\)/u);
  assert.match(browser,/editorialTranslations\.register\(row,\{kind:'global',card:item\},editionEpoch,registerMainSource&&!deferAutomatic\?'automatic':'on-request'\)/u);
- assert.match(browser,/editorialTranslations\.register\(node,\{kind:'local',card:item\.card\},newsSourceEvidenceEpoch\(source,originalPage\),deferAutomatic\?'on-request':'automatic'\)/u);
- assert.match(browser,/newsSourceScope==='all',newsSourceEvidenceEpoch\(source,originalPage\),brief===null&&!publisherReading,deferAutomatic,native\)/u);
+ assert.match(browser,/editorialTranslations\.register\(node,\{kind:'local',card:item\.card\},newsSourceEvidenceEpoch\(source,originalPage\),deferAutomatic\?'on-request':'automatic',prepared\)/u);
+ assert.match(browser,/newsSourceScope==='all',newsSourceEvidenceEpoch\(source,originalPage\),brief===null&&!publisherReading,deferAutomatic,native,prepared\)/u);
  assert.match(browser,/presentEditorialSource:NewsStorySourcePresentation=.*editorialTranslations\.register\(node,source,newsSourceEvidenceEpoch\(source,edition\)\)/u);
  assert.match(browser,/presentSource:NewsStorySourcePresentation=presentEditorialSource/u);
  assert.match(browser,/presentSource\(row,source,page\)/u);
@@ -378,7 +380,9 @@ test('native global and local cards skip the translation control, automatic pref
  for(const row of rows)assert.equal(row.querySelector('[data-editorial-reading-status-text]'),null);
  h.reader.setLocale('it');
  for(const row of rows){assert.equal(trigger(row).hidden,false);h.intersect(row);}
- await flush();assert.equal(h.calls.length,3);assert.ok(h.calls.every(call=>call.query.targetLanguage==='it'));
+ // Local source binding uses asynchronous WebCrypto. Await the actual
+ // three authorized requests, not a single event-loop tick.
+ await settled(()=>h.calls.length===3);assert.equal(h.calls.length,3);assert.ok(h.calls.every(call=>call.query.targetLanguage==='it'));
  h.reader.setLocale('ro');
  for(const [index,row] of rows.entries()){
   assert.equal(trigger(row).hidden,true);assert.equal(row.querySelector('[data-editorial-reading-status-text]'),null);
@@ -567,7 +571,7 @@ test('expiry and missing provider attribution restore the original without anoth
 
 test('automatic translation applies local originals with exact city identity and target direction',async t=>{
  const h=mounted(t,{automatic:true,locale:'ar'}),localRecord=local(2),card=newsCard(localRecord.snapshot.articles[0],localRecord.city),original={kind:'local',card};
- const row=node(h.document,original);h.reader.register(row,original,'256');h.reader.afterRender();h.intersect(row);await flush();
+ const row=node(h.document,original);h.reader.register(row,original,'256');h.reader.afterRender();h.intersect(row);await settled(()=>h.calls.length===1&&row.querySelector('h3').dir==='rtl');
  assert.equal(h.calls.length,1);assert.equal(h.calls[0].query.cityId,card.news.cityId);assert.equal(h.calls[0].query.revision,card.news.documentHash);
  assert.equal(h.calls[0].query.targetLanguage,'ar');assert.equal(row.querySelector('h3').dir,'rtl');
  h.document.documentElement.dataset.readerTheme='night';h.documentEvent('dlkt:theme-changed');
@@ -633,9 +637,9 @@ test('local original dialog retains the byline and publisher terms without infer
   title:'Bucuresti: programul unei expozitii',publisher:feed.publisher,url:'https://buletin.de/bucuresti/programul-unei-expozitii/',
   documentUrl:feed.endpoint,attribution:'Legacy source attribution claiming CC BY 4.0',licenseUrl:'https://creativecommons.org/licenses/by/4.0/',byline:'By Controlled Author'};
  const card=newsCard(article,localRecord.city),original={kind:'local',card},before=JSON.stringify(original),row=node(h.document,original);
- h.reader.register(row,original,null);h.reader.afterRender();h.intersect(row);await flush();
+ h.reader.register(row,original,null);h.reader.afterRender();h.intersect(row);await settled(()=>h.calls.length===1&&row.querySelector('h3').textContent!==article.title);
  assert.equal(h.calls.length,1);assert.notEqual(row.querySelector('h3').textContent,article.title);
- trigger(row).fire('click');await flush();
+ trigger(row).fire('click');await settled(()=>h.calls.length===2);
  const copy=h.document.body.querySelector('[data-editorial-original-copy]');assert.ok(copy);
  const links=copy.querySelectorAll('a');assert.ok(links.some(link=>link.href===article.url));assert.ok(links.some(link=>link.href===feed.termsUrl&&link.textContent===translateLabel('ar','localNewsTerms')));
  assert.equal(links.some(link=>link.href===article.licenseUrl),false);
@@ -824,4 +828,21 @@ test('P0 screenshot regression: retained fallback headings and excerpts are rest
   assert.equal(row.dataset.readingFields,'unavailable');
   assert.ok(row.querySelectorAll('a').some(a=>a.href===original.card.sourceUrl));
  }
+});
+
+test('ICEO 2 automatic presentation uses an attached complete pair and retains provider attribution without another HTTP request',async t=>{
+ const {original:translationOriginal}=await import('./fixtures/editorial-translation.mjs');
+ const original=translationOriginal('global');
+ let calls=0;
+ const env=mounted(t,{automatic:true,fetcher:async()=>{calls++;assert.fail('attached prepared content must not fetch');}});
+ const row=node(env.document,original),context=editorialTranslationReaderContext(original,'11','ro');
+ assert.ok(context);
+ const value={version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query:context.query,key:'a'.repeat(64),expiresAt:new Date(TIME+60000).toISOString(),
+  provider:EDITORIAL_TRANSLATION_PROVIDER,fields:{title:'Titlu tradus pentru verificare.',summary:'Rezumat tradus pentru verificarea articolului.'},
+  outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:'en',summary:'en'}};
+ env.reader.register(row,original,'11','automatic',{contentHash:original.card.contentHash,reading:value});env.reader.afterRender();env.intersect(row);
+ await settled(()=>row.querySelector('h3').textContent===value.fields.title);
+ assert.equal(row.querySelector('[data-editorial-original-field="summary"]').textContent,value.fields.summary);
+ assert.equal(row.querySelector('[data-editorial-reading-attribution]').hidden,false);
+ assert.equal(original.card.summary,'A controlled excerpt.');assert.equal(calls,0);
 });

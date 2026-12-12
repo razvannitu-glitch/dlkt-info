@@ -85,7 +85,7 @@ test('three server pages preserve the exact prefix and fetch continuation only o
  assert.deepEqual(continuationItems(model.view().items,now).map(v=>v.key),model.view().items.map(v=>v.key));
  assert.equal(new URL(requests[1].url,'https://www.dlkt.info').searchParams.get('cursor'),cursor(20));
  assert.equal(new URL(requests[1].url,'https://www.dlkt.info').searchParams.get('lang'),'en');
- for(const entry of requests)assert.equal(new URL(entry.url,'https://www.dlkt.info').searchParams.get('readingFields'),'1','initial editions and their continuations negotiate the same wire format');
+ for(const entry of requests)assert.equal(new URL(entry.url,'https://www.dlkt.info').searchParams.get('readingFields'),'2','initial editions and their continuations negotiate the same wire format');
  assert.equal(requests.every(r=>r.init.credentials==='omit'),true);
  await model.next();assert.equal(requests.length,3);
 });
@@ -488,4 +488,42 @@ test('compiled homepage sends city confirmation only for an explicitly selected 
   assert.equal(requests.length,1);assert.equal(requests[0].searchParams.get('cityConfirmed'),confirmed?'1':null,locationOrigin);
   assert.equal(model.view().error,null);assert.equal(model.view().page.cityConfirmed===true,confirmed);
  }
+});
+
+test('changing page-lease policy starts a new context and fences a late old response',async()=>{
+ const jobs=[];const model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url,signal:init.signal,resolve})),()=>now);
+ const old=model.start(context),leased=model.start({...context,pageLease:true});
+ assert.equal(jobs.length,2,'lease is an independent session identity dimension');
+ assert.equal(jobs[0].signal.aborted,true);
+ assert.equal(new URL(jobs[1].url,'https://www.dlkt.info').searchParams.get('lease'),'page');
+ jobs[1].resolve(response(page(0,20,{epoch:'102',revision:4,editionExpiresAt:new Date(now+1800000).toISOString()})));await leased;
+ jobs[0].resolve(response(page(0,40)));await old;
+ assert.equal(model.view().error,null);assert.equal(model.view().page.epoch,'102');assert.equal(model.view().items.length,20);
+ await model.start({...context,pageLease:true});assert.equal(jobs.length,2);
+});
+test('invalid language, filter and transport policy cannot cancel the valid pending reading',async()=>{
+ const jobs=[];const model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url,signal:init.signal,resolve})),()=>now);
+ const valid=model.start(context);
+ for(const invalid of [{language:'xx'},{language:'zh'},{filter:'unknown'},{period:'yesterday'},{sourceScope:'other'},{selection:'unknown'},{selection:'nf',pageLease:true}]){
+  await assert.rejects(model.start({...context,...invalid}),/NEWS_CONTEXT_INVALID/);
+  assert.equal(jobs.length,1);assert.equal(jobs[0].signal.aborted,false);
+ }
+ jobs[0].resolve(response(page(0,20)));await valid;
+ assert.equal(model.view().error,null);assert.equal(model.view().items.length,20);
+});
+
+test('a wire lease migration preserves the existing reading and fences an in-flight legacy cursor',async()=>{
+ const jobs=[];const model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url,init,resolve})),()=>now);
+ const initial=model.start(context);jobs[0].resolve(response(page(0,40)));await initial;
+ const old=model.view(),prior=model.next();
+ const migrated=model.start({...context,pageLease:true});
+ assert.equal(jobs.length,3);assert.equal(jobs[1].init.signal.aborted,true);
+ assert.equal(model.view().readingId,old.readingId);assert.equal(model.view().items,old.items);assert.equal(model.view().page,old.page);
+ const query=new URL(jobs[2].url,'https://www.dlkt.info').searchParams;
+ assert.equal(query.get('lease'),'page');assert.equal(query.has('cursor'),false);assert.equal(jobs[2].init.cache,'no-store');
+ jobs[2].resolve(response(page(0,20,{epoch:'102',revision:4,editionExpiresAt:new Date(now+1800000).toISOString()})));await migrated;
+ jobs[1].resolve(response(page(20,40)));await prior;
+ const after=model.view();assert.equal(after.error,null);assert.equal(after.page.epoch,'102');assert.equal(after.readingId,old.readingId);
+ assert.equal(after.items.length,20);for(let index=0;index<old.items.length;index++)assert.equal(after.items[index],old.items[index]);
+ assert.equal(after.retainedCount,20);assert.equal(after.activeReceivedCount,20);
 });

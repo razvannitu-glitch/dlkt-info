@@ -300,15 +300,16 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
  // Candidate facts are immutable for this call. Never cache queue coverage or
  // attempted counts: those change as opportunities are assigned below.
  const candidateFacts=new Map<NewsCandidate,{
-  readonly language:NewsSourceLanguage|null;readonly subject:NewsCategoryId|undefined;
+  readonly language:NewsSourceLanguage|null;readonly subject:NewsCategoryId|undefined;readonly country:string|null;
   readonly priority:number;readonly publisher:ReturnType<typeof publisherForNewsUrl>;
   readonly headline:string;readonly unchanged:boolean;
  }>();
  const facts=(row:NewsCandidate)=>{
   const cached=candidateFacts.get(row);if(cached!==undefined)return cached;
   const title=row.title,prior=fresh.get(row.sourceUrl),headline=publisherHeadline(title,row.publisher);
+  const publication=sourcePublicationContext(row.sourceUrl);
   const value={
-   language:sourceLanguage(row.sourceUrl),subject:classifyNewsSubject(title,row.sourceUrl)?.category,
+   language:publication?.language??null,country:publication?.publisherCountryCode??null,subject:classifyNewsSubject(title,row.sourceUrl)?.category,
    priority:candidatePriority(row),publisher:publisherForNewsUrl(row.sourceUrl),headline,
    unchanged:prior!==undefined&&prior.publisher===row.publisher
     &&(publisherHeadline(prior.title,prior.publisher)===headline||verificationCache?.matches(row,prior,now)===true),
@@ -411,11 +412,18 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
   const scheduled=due.length?due.slice(0,Math.max(1,Math.floor(limit/2))):renewals.slice(0,1);
   for(const renewal of scheduled)take(renewal.row);
  }
- // Many language editions of one publisher must not consume the first pass.
- // Reserve at least one quarter of the finite batch for language/category gaps.
- const publisherCoverage=new Map<string,number>(),byPublisher=new Map<string,NewsCandidate[]>();
+ // Geographic supply is a scheduling dimension, not event-location evidence.
+ // Keep the existing publisher stock priority and finite language/category
+ // reservation. Within equally supplied publishers, allocate opportunities
+ // across distinct reviewed publication countries before repeating a country.
+ // Unreviewed provenance gets its own bucket, never a guessed country.
+ const publisherCoverage=new Map<string,number>(),countryCoverage=new Map<string,number>(),byPublisher=new Map<string,NewsCandidate[]>();
+ const countryBucket=(country:string|null):string=>country===null?'unreviewed':'country:'+country;
  for(const card of fresh.values()){
-  const publisher=publisherForNewsUrl(card.sourceUrl);if(publisher)publisherCoverage.set(publisher.id,(publisherCoverage.get(publisher.id)??0)+1);
+  const publisher=publisherForNewsUrl(card.sourceUrl);if(!publisher)continue;
+  publisherCoverage.set(publisher.id,(publisherCoverage.get(publisher.id)??0)+1);
+  const country=countryBucket(sourcePublicationContext(card.sourceUrl)?.publisherCountryCode??null);
+  countryCoverage.set(country,(countryCoverage.get(country)??0)+1);
  }
  for(const row of ordered){
   const publisher=facts(row).publisher;
@@ -423,8 +431,18 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
   const rows=byPublisher.get(publisher.id)??[];rows.push(row);byPublisher.set(publisher.id,rows);
  }
  const publisherKeys=[...byPublisher.keys()].sort(),publisherOffset=slot%Math.max(1,publisherKeys.length);
- const publisherOrder=[...publisherKeys.slice(publisherOffset),...publisherKeys.slice(0,publisherOffset)]
-  .sort((a,b)=>(publisherCoverage.get(a)??0)-(publisherCoverage.get(b)??0));
+ const rotatedPublishers=[...publisherKeys.slice(publisherOffset),...publisherKeys.slice(0,publisherOffset)];
+ const publisherRank=new Map(rotatedPublishers.map((id,index)=>[id,index]));
+ const countryForPublisher=(id:string):string=>countryBucket(facts(byPublisher.get(id)![0]!).country);
+ const countryAttempts=new Map<string,number>();
+ const reserveCountry=(row:NewsCandidate):void=>{
+  const country=countryBucket(facts(row).country);
+  countryAttempts.set(country,(countryAttempts.get(country)??0)+1);
+ };
+ // Urgent/renewal requests already scheduled are counted; they are not moved.
+ for(const row of selected)reserveCountry(row);
+ const represented=new Set(selected.flatMap(row=>{const publisher=facts(row).publisher;return publisher?[publisher.id]:[];}));
+ const remainingPublishers=rotatedPublishers.filter(id=>!represented.has(id));
  // Reserve part of durable discovery for distinct originals that priority, language or
  // headline coverage can otherwise keep out of every batch. Earlier renewal and
  // development commitments, and the unknown-subject opportunity, keep their slots.
@@ -436,9 +454,19 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
   const queue=language!==null&&subject!==undefined?queues.get(language+'|'+subject):undefined;
   return queue?Math.min(NEWS_CATEGORY_ACQUISITION_POLICY.target+1,queue.covered+queue.attempted):NEWS_CATEGORY_ACQUISITION_POLICY.target+1;
  };
- for(const publisherId of publisherOrder){
-  if(selected.length>=publisherLimit)break;
-  if(selected.some(row=>facts(row).publisher?.id===publisherId))continue;
+ while(remainingPublishers.length&&selected.length<publisherLimit){
+  // The number of publisher families is bounded by the existing registry.
+  // Rank fresh opportunities again after each selection rather than trusting
+  // a precomputed country order that ignores previous allocations.
+  remainingPublishers.sort((a,b)=>{
+   const stock=(publisherCoverage.get(a)??0)-(publisherCoverage.get(b)??0);
+   if(stock!==0)return stock;
+   const left=countryForPublisher(a),right=countryForPublisher(b);
+   return (countryAttempts.get(left)??0)-(countryAttempts.get(right)??0)
+    ||(countryCoverage.get(left)??0)-(countryCoverage.get(right)??0)
+    ||publisherRank.get(a)!-publisherRank.get(b)!;
+  });
+  const publisherId=remainingPublishers.shift()!;
   const rows=byPublisher.get(publisherId)!,offset=slot%rows.length;
   const available=[...rows.slice(offset),...rows.slice(0,offset)].filter(row=>{
    if(selectedUrls.has(row.sourceUrl))return false;
@@ -447,7 +475,7 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
    const key=language+'|'+subject,headline=facts(row).headline;
    return !coveredHeadlines.get(key)?.has(headline)&&!plannedSubjects.has(key+'|'+headline);
   }).sort((a,b)=>opportunity(a)-opportunity(b)||facts(b).priority-facts(a).priority);
-  const row=available[0];if(row)take(row);
+  const row=available[0];if(row&&take(row))reserveCountry(row);
  }
  const languages=[...byLanguage.keys()].filter((language):language is NewsSourceLanguage=>language!==null),start=languages.length?slot%languages.length:0,languageOrder=[...languages.slice(start),...languages.slice(0,start)];
  // Give reviewed editions their first opportunity before a larger language can

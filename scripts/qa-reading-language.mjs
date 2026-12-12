@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {NEWS_SERVER_PAGE_SIZE, validNewsCityId, newsOriginalLanguage, eventReadingOriginal, newsPresentationCategory, newsReadingRevision, newsSourcePublisher} from '../source/public/news-page-contracts.js';
-import {prepareReviewedEventBriefs, reviewedEventBrief, reviewedEvidenceDigest} from '../source/public/reviewed-event-briefs.js';
+import * as reviewedReadings from '../source/public/reviewed-event-briefs.js';
+const {prepareReviewedEventBriefs,reviewedEventBrief,reviewedEvidenceDigest}=reviewedReadings;
 import {LOCALES} from '../source/public/i18n-locale.js';
 import {confirmsFieldLanguage,confirmsPublisherFieldLanguage} from './qa-field-language.mjs';
 
@@ -116,20 +117,31 @@ export function assessReading(locale, expected, snapshot, eligibleEditionTotal=e
 }
 
 export async function expectedReadings(page, catalog, observedAt) {
-  await prepareReviewedEventBriefs(page.items, page.language, 300, catalog);
-  return page.items.map(item => {
+  const at=observedAt??Date.now();
+  // Public assets are restored to the exact deployed release by the live QA
+  // workflow. Legacy releases may not export the attached-receipt verifier.
+  const legacy=page.items.filter(item=>!Object.hasOwn(item,'editorialReading'));
+  if(legacy.length)await prepareReviewedEventBriefs(legacy,page.language,300,catalog);
+  return Promise.all(page.items.map(async item => {
     const sources = [item, ...(item.story?.related ?? [])];
     const original = eventReadingOriginal(item, page.language, page.countryCode);
     const text = original.kind === 'local' ? original.card.news : original.card;
+    let brief=null;
+    if(!Object.hasOwn(item,'editorialReading'))brief=reviewedEventBrief(item,page.language,at);
+    else if(item.editorialReading!==null&&typeof reviewedReadings.verifyPreparedEditorialReading==='function'){
+      const checked=await reviewedReadings.verifyPreparedEditorialReading(item,page.language,item.editorialReading);
+      if(checked&&Number.isFinite(at)&&checked.expiry>at&&confirmsFieldLanguage(checked.brief.title,page.language)
+        &&confirmsFieldLanguage(checked.brief.summary,page.language))brief=checked.brief;
+    }
     return {
       key:item.key, title:original.card.title, summary:text?.summary, language:newsOriginalLanguage(original),
       sources:[...new Set(sources.map(source => source.card.sourceUrl))].sort(),
-      brief:reviewedEventBrief(item, page.language, observedAt ?? Date.now()),
+      brief,
       publisherReading:!item.story && original.kind==='global' && item.publisherReading?.locale===page.language &&
         item.publisherReading.originalId===original.card.id && item.publisherReading.originalRevision===original.card.contentHash
           ? item.publisherReading : undefined,
     };
-  });
+  }));
 }
 
 // Export only reproducible editorial work from the measured DOM. No publisher prose or pagination tokens.
@@ -300,26 +312,30 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
             && entry.readingPage.items.length && entry.readingPage.items.every((item,i) => item.key === snapshot.cards[i]?.key)
             && entry.readingPage.items.length === snapshot.cards.length) {
           const observed = traffic.readings(batch,locale);
-          const catalog = observed?.catalog ?? (snapshot.newsroom === null ? undefined : null);
+          const attached=entry.query.readingFields==='2'&&entry.readingPage.items.every(item=>Object.hasOwn(item,'editorialReading'));
+          const attachedRows=attached?entry.readingPage.items.flatMap(item=>item.editorialReading===null?[]:[item.editorialReading.row]):null;
+          const catalog=attached?null:observed?.catalog??(snapshot.newsroom===null?undefined:null);
           if (page !== entry.readingPage || previousCatalog !== catalog) {
             page = entry.readingPage;
             previousCatalog = catalog;
             expected = await expectedReadings(page,previousCatalog);
           }
           assessed = assessReading(locale, expected, snapshot, page.filteredTotal);
-          const published = new Set(previousCatalog?.rows.map(row=>row.revision));
+          const published = new Set((attachedRows??previousCatalog?.rows??[]).map(row=>row.revision));
           const applicable = expected.filter(item=>published.has(item.brief?.revision));
           const shown = new Set(assessed.rows.filter(row=>row.title==='reviewed' && row.summary==='reviewed').map(row=>row.key));
-          receipt = {reader:snapshot.newsroom,status:observed?.status??null,error:observed?.error??null,
-            rows:previousCatalog?.rows.length??null,applicable:applicable.length,shown:applicable.filter(item=>shown.has(item.key)).length};
-          if (receipt.reader !== 'pending' && (receipt.reader !== 'ready' || previousCatalog)
-              && receipt.shown === receipt.applicable) break;
+          receipt = {reader:snapshot.newsroom,mode:attached?'attached':'catalogue',status:attached?entry.status:observed?.status??null,
+            error:attached?entry.error:observed?.error??null,rows:attachedRows?.length??previousCatalog?.rows.length??null,
+            invalid:attached?attachedRows.length-applicable.length:0,
+            applicable:applicable.length,shown:applicable.filter(item=>shown.has(item.key)).length};
+          if (receipt.reader !== 'pending' && (attached?receipt.reader==='ready':receipt.reader!=='ready'||previousCatalog)
+              &&receipt.invalid===0&&receipt.shown===receipt.applicable) break;
         } else { page=undefined; }
         await pause(100);
       }
       if (!page) throw Error('READING_PUBLIC_PAGE_AND_DOM_NOT_MATCHED_' + locale);
-      const delivered = receipt.reader !== 'pending' && (receipt.reader !== 'ready' || receipt.rows !== null)
-        && receipt.shown === receipt.applicable;
+      const delivered = receipt.reader !== 'pending' && (receipt.mode==='attached'?receipt.reader==='ready':receipt.reader!=='ready'||receipt.rows!==null)
+        &&receipt.invalid===0&&receipt.shown===receipt.applicable;
       if(saveStage)await saveStage(page,await newsroomQueue(page,assessed));
       stages.push({...assessed,pass:assessed.pass && delivered,newsroom:receipt,epoch:page.epoch,revision:page.revision,generatedAt:page.generatedAt,
         cityId:page.cityId,countryCode:page.countryCode,filter:page.filter,period:page.period,sourceScope:page.sourceScope,

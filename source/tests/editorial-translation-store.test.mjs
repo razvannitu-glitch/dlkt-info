@@ -187,3 +187,21 @@ test('ambiguous claim creation cannot be taken over or dispatch without a durabl
  item.advance(45001);await assert.rejects(store.claim(key(1),100,NOW+120000),{code:'TRANSLATION_PREVIOUS_ATTEMPT'});
  assert.equal((await item.budget()).charges.length,0);
 });
+
+test('prepared cache inspection never creates or mutates a reservation, debit or cache record',async()=>{
+ const item=await fixture(),store=new EditorialTranslationStore(item.storage,item.config,item.clock),expires=NOW+120000;
+ const snapshot=()=>JSON.stringify(item.storage.list());
+ let before=snapshot();assert.equal(await store.cachedReading(key(1),10,expires),null);assert.equal(snapshot(),before);
+ const claim=await store.claim(key(1),10,expires);before=snapshot();
+ assert.equal(await store.cachedReading(key(1),10,expires),null);assert.equal(snapshot(),before);
+ await store.dispatch(claim.reservation);before=snapshot();
+ assert.equal(await store.cachedReading(key(1),10,expires),null);assert.equal(snapshot(),before);
+ const value={fields:{title:'Stored text',summary:'Stored summary'}};
+ await store.complete(claim.reservation,value);before=snapshot();
+ assert.deepEqual(await store.cachedReading(key(1),10,expires),{state:'cached',response:value});
+ await assert.rejects(store.cachedReading(key(1),11,expires),{code:'TRANSLATION_STORAGE_UNAVAILABLE'});
+ await assert.rejects(store.cachedReading(key(1),10,expires+1),{code:'TRANSLATION_STORAGE_UNAVAILABLE'});
+ assert.equal(snapshot(),before);
+ item.advance(120001);await assert.rejects(store.cachedReading(key(1),10,expires),{code:'TRANSLATION_SOURCE_UNAVAILABLE'});
+ assert.equal(snapshot(),before);
+});

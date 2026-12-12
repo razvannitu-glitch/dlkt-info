@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {handleNewsPage} from '../.build/api/news-page.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fetchNewsroomReadings} from '../.build/src/iceo/news-continuation.js';
-import {parseNewsroomReadings} from '../.build/src/iceo/newsroom-readings.js';
+import {parseNewsroomReadings,newsroomRevisionPayload} from '../.build/src/iceo/newsroom-readings.js';
 import {NewsroomEditionReadings,prepareReviewedEventBriefs,reviewedEventBrief,reviewedEvidenceDigest} from '../.build/src/iceo/reviewed-event-briefs.js';
 import {reviewedBriefForCurrentSources} from '../.build/src/iceo/news-story-browser.js';
 
@@ -37,7 +39,7 @@ test('the reader fetches only the selected public catalog and rejects wrong loca
  const json=(body,status=200,headers={})=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json',...headers}});
  const empty=batch('ro',[]);
  assert.deepEqual(await fetchNewsroomReadings('ro',signal,async(url,options)=>{
-  assert.equal(url,'/api/news-page?view=readings&lang=ro');assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
+  assert.equal(url,'/api/news-page?view=readings&lang=ro&prepared=1');assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
   assert.equal(options.signal,signal);return json(empty);
  }),empty);
  for(const response of [json(batch('fr',[])),json(empty,503),json(empty,200,{'content-length':'2000000'}),json({...empty,rows:[{}]})]){
@@ -191,4 +193,109 @@ test('P0 one hung digest cannot suspend the feed or publish a late verification'
  complete(Uint8Array.from(Buffer.from(row.evidenceSha256,'hex')).buffer);
  await delay(5);
  assert.equal(reader.reading(item,'ro',now),null);
+});
+
+test('actual prepared API and reader deliver a confirmed Romanian brief bound to its unchanged local original',async()=>{
+ const items=structuredClone(fixture.items),before=JSON.stringify(items),requests=[];
+ const correct=await editorialRow(items[0],'ro',{
+  title:'Primarul Sectorului 1 răspunde întrebărilor cetățenilor despre parcările din zonă',
+  summary:'George Cristian Tuță a lansat o serie de discuții cu locuitorii despre problemele parcărilor și modalitățile de plată.'});
+ const wrong=await editorialRow(items[1],'ro',{
+  title:'An astronomical event will take place on the evening before Christmas',
+  summary:'The phenomenon will also be visible from Romania according to the original publication.'});
+ const rows=[correct,wrong].map(row=>({...row,revision:'ro-'+createHash('sha256').update(newsroomRevisionPayload(row)).digest('hex').slice(0,24)}));
+ const upstream=async(url,options)=>{
+  requests.push(url);assert.equal(options.credentials,'omit');
+  return new Response(JSON.stringify(batch('ro',rows)),{headers:{'content-type':'application/json'}});
+ };
+ const fetcher=async(url,options)=>{
+  assert.equal(url,'/api/news-page?view=readings&lang=ro&prepared=1');
+  const response={headers:{},setHeader(key,value){this.headers[key]=value;},end(body){this.body=body;}};
+  await handleNewsPage({url,method:options.method,headers:{}},response,null,()=>now,upstream);
+  assert.equal(response.statusCode,200);assert.equal(response.headers['X-DLKT-Catalog-Rows'],'2');assert.equal(response.headers['X-DLKT-Prepared-Rows'],'1');
+  return new Response(response.body,{status:response.statusCode,headers:response.headers});
+ };
+ const reader=new NewsroomEditionReadings((locale,signal)=>fetchNewsroomReadings(locale,signal,fetcher),()=>{});
+ assert.equal(reader.sync(edition,items),'pending');
+ for(let turn=0;turn<100&&reader.sync(edition,items)==='pending';turn++)await delay(1);
+ assert.equal(reader.sync(edition,items),'ready');
+ assert.equal(reader.reading(items[0],'ro',now)?.title,correct.title);
+ assert.equal(reader.reading(items[0],'ro',now)?.summary,correct.summary);
+ assert.equal(reader.reading(items[1],'ro',now),null);
+ assert.equal(reader.reading(items[0],'en',now),null);
+ assert.equal(JSON.stringify(items),before);assert.equal(requests.length,1);
+ // A different original at the same item key must not inherit the prepared row.
+ const changed=structuredClone(items[0]);changed.card.title+=' actualizat';changed.card.news.title=changed.card.title;
+ const replacement=[changed,items[1]];
+ for(let turn=0;turn<100&&reader.sync(edition,replacement)==='pending';turn++)await delay(1);
+ assert.equal(reader.reading(changed,'ro',now),null);assert.equal(requests.length,1);
+});
+
+
+test('P0 a transient prepared-catalogue outage recovers in the same edition without replacing originals or restarting the feed',async t=>{
+ const items=structuredClone(fixture.items),before=JSON.stringify(items),row=await editorialRow(items[0],'ro');
+ const active={...edition,editionExpiresAt:new Date(Date.now()+60_000).toISOString()};
+ const requests=[];
+ const reader=new NewsroomEditionReadings((locale,signal)=>new Promise((resolve,reject)=>requests.push({locale,signal,resolve,reject})),()=>{},1000,10);
+ t.after(()=>reader.reset());
+ assert.equal(reader.sync(active,items),'pending');
+ requests[0].reject(Error('temporary catalogue outage'));
+ await delay(0);
+ assert.equal(reader.sync(active,items),'unavailable');
+ assert.equal(reader.reading(items[0],'ro',now),null);
+ for(let turn=0;turn<100&&requests.length<2;turn++)await delay(2);
+ assert.equal(requests.length,2);
+ assert.equal(requests[0].signal.aborted,true);
+ assert.equal(requests[1].signal.aborted,false);
+ assert.equal(requests[1].locale,'ro');
+ assert.equal(reader.sync({...active,nextCursor:'later'},items),'unavailable','recovery does not suspend the visible original feed');
+ requests[1].resolve(batch('ro',[row]));
+ for(let turn=0;turn<100&&!reader.reading(items[0],'ro',now);turn++)await delay(2);
+ assert.equal(reader.sync(active,items),'ready');
+ assert.equal(reader.reading(items[0],'ro',now)?.title,row.title);
+ assert.equal(reader.reading(items[0],'ro',now)?.summary,row.summary);
+ assert.equal(reader.reading(items[0],'en',now),null);
+ assert.equal(reader.reading(items[1],'ro',now),null);
+ assert.equal(JSON.stringify(items),before);
+ assert.equal(requests.length,2);
+});
+
+test('P0 prepared-catalogue recovery is single-use, cancels on locale change and never installs a late old result',async t=>{
+ const items=structuredClone(fixture.items),ro=await editorialRow(items[0],'ro'),en=await editorialRow(items[0],'en');
+ const active={...edition,editionExpiresAt:new Date(Date.now()+60_000).toISOString()};
+ const requests=[];
+ const reader=new NewsroomEditionReadings((locale,signal)=>new Promise((resolve,reject)=>requests.push({locale,signal,resolve,reject})),()=>{},1000,10);
+ t.after(()=>reader.reset());
+ const waitFor=async n=>{for(let turn=0;turn<100&&requests.length<n;turn++)await delay(2);assert.equal(requests.length,n);};
+ reader.sync(active,items);requests[0].reject(Error('temporary failure'));await waitFor(2);
+ const english={...active,language:'en'};
+ reader.sync(english,items);await waitFor(3);
+ assert.equal(requests[1].signal.aborted,true);
+ requests[1].resolve(batch('ro',[ro]));
+ requests[2].reject(Error('first failure'));await waitFor(4);
+ requests[3].reject(Error('second failure'));await delay(35);
+ assert.equal(reader.sync(english,items),'unavailable');
+ assert.equal(requests.length,4,'a failed recovery must not create an unbounded retry loop');
+ assert.equal(reader.reading(items[0],'ro',now),null);
+ assert.equal(reader.reading(items[0],'en',now),null);
+ const renewed={...english,revision:2};
+ reader.sync(renewed,items);await waitFor(5);
+ requests[4].resolve(batch('en',[en]));
+ for(let turn=0;turn<100&&!reader.reading(items[0],'en',now);turn++)await delay(2);
+ assert.equal(reader.reading(items[0],'en',now)?.revision,en.revision);
+ await delay(35);assert.equal(requests.length,5,'successful response must not trigger retry');
+});
+
+test('P0 catalogue recovery is fenced by edition lease and reset',async t=>{
+ const items=structuredClone(fixture.items),requests=[];
+ const reader=new NewsroomEditionReadings((locale,signal)=>new Promise((resolve,reject)=>requests.push({locale,signal,resolve,reject})),()=>{},100,20);
+ t.after(()=>reader.reset());
+ const expiring={...edition,editionExpiresAt:new Date(Date.now()+50).toISOString()};
+ reader.sync(expiring,items);requests[0].reject(Error('outage'));await delay(30);
+ assert.equal(reader.sync(expiring,items),'unavailable');assert.equal(requests.length,1);
+ const active={...edition,revision:2,editionExpiresAt:new Date(Date.now()+60_000).toISOString()};
+ reader.sync(active,items);requests[1].reject(Error('outage'));await delay(0);
+ reader.reset();await delay(35);assert.equal(requests.length,2,'reset clears the scheduled recovery');
+ reader.sync(active,items);requests[2].resolve(batch('ro',[]));await delay(35);
+ assert.equal(reader.sync(active,items),'ready');assert.equal(requests.length,3,'authoritative empty catalogue is not an outage');
 });

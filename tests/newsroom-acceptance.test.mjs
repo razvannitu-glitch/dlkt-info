@@ -20,10 +20,10 @@ test('the audit admits only observed locale-matched revisions and compares their
  const traffic=observeBrowseTraffic(socket,async(method,{requestId})=>{
   assert.equal(method,'Network.getResponseBody');return {body:JSON.stringify(bodies.get(requestId)),base64Encoded:false};
  },{NEWS_MAX_RESPONSE_BYTES:1_572_864},()=>false,true);
- async function observe(id,lang,value,status=200){
+ async function observe(id,lang,value,status=200,suffix=''){
   const batch=traffic.next();
   bodies.set(id,value);
-  const requestUrl='https://www.dlkt.info/api/news-page?view=readings&lang='+lang;
+  const requestUrl='https://www.dlkt.info/api/news-page?view=readings&lang='+lang+suffix;
   emit('Network.requestWillBeSent',{requestId:id,request:{url:requestUrl,method:'GET'}});
   emit('Network.responseReceived',{requestId:id,response:{status,mimeType:'application/json'}});
   emit('Network.loadingFinished',{requestId:id,encodedDataLength:200});
@@ -36,6 +36,11 @@ test('the audit admits only observed locale-matched revisions and compares their
   assert.equal((await observe('bad-digest','ro',{...envelope,rows:[{...row,summary:'Un alt rezumat redactat ulterior.'}]})).catalog,undefined);
   assert.equal((await observe('offline','ro',null,503)).catalog,undefined);
   assert.deepEqual((await observe('empty','ro',{...envelope,rows:[]})).catalog.rows,[]);
+  for(const [id,suffix] of [['invalid-prepared','&prepared=0'],['duplicated-prepared','&prepared=1&prepared=1'],['unknown-field','&other=1']]){
+   const rejected=await observe(id,'ro',envelope,200,suffix);
+   assert.equal(rejected.error,'LIVE_NEWSROOM_REQUEST_INVALID');assert.equal(rejected.catalog,undefined);
+  }
+  assert.deepEqual((await observe('prepared','ro',envelope,200,'&prepared=1')).catalog,envelope);
   const {catalog}=await observe('correct','ro',envelope);
   const expected=await expectedReadings(page,catalog);
   const brief=expected[0].brief;
@@ -51,4 +56,32 @@ test('the audit admits only observed locale-matched revisions and compares their
   assert.deepEqual((await newsroomQueue(page,measure(shown))).missing,[]);
   assert.equal((await expectedReadings({...page,items:[{...item,card:{...item.card,title:'A subsequent source correction'}}]},catalog))[0].brief,null);
  }finally{traffic.close();}
+});
+
+test('the modern audit binds attached fields to the original and locale without substituting a legacy row',async()=>{
+ const id='b'.repeat(24),url='https://www.dw.com/en/controlled-article/a-12345679',date=new Date().toISOString();
+ const item={key:'article:'+id,kind:'global',card:{id,identity:url,sourceUrl:url,sourceIds:['news-unclassified'],publisher:'DW',
+  title:'An English language title',summary:'An English language excerpt.',date,observedAt:date,contentHash:'b'.repeat(64)}};
+ const row={key:item.key,url,title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',
+  summary:'Locuitorii vor beneficia de servicii suplimentare de transport public în cadrul noului program de investiții.',
+  evidenceSha256:await reviewedEvidenceDigest([item]),evidence:[{url,note:'Controlled synthetic evidence for language acceptance.'}]};
+ const resign=value=>({...value,revision:'ro-'+createHash('sha256').update(newsroomRevisionPayload(value)).digest('hex').slice(0,24)});
+ const valid=resign(row),receipt={locale:'ro',row:valid},catalogue={version:1,locale:'ro',rows:[valid]};
+ const page={items:[{...item,editorialReading:receipt}],language:'ro',countryCode:'RO'};
+ const [expected]=await expectedReadings(page,null);
+ assert.equal(expected.brief?.revision,valid.revision);
+ const visible={key:item.key,title:{text:valid.title,lang:'ro'},titleLang:'ro',summary:{text:valid.summary,lang:'ro'},
+  credit:expected.brief.credit,reviewed:valid.revision,sources:[url]};
+ assert.equal(assessReading('ro',[expected],{locale:'ro',cards:[visible]}).pass,true);
+ for(const variant of [
+  {...item,editorialReading:null},
+  {...item,editorialReading:{...receipt,row:{...valid,revision:'ro-'+'0'.repeat(24)}}},
+  {...item,card:{...item.card,title:'A subsequent source correction'},editorialReading:receipt},
+  {...item,editorialReading:{...receipt,row:resign({...row,summary:'Local residents will receive additional public transport services under the new investment programme.'})}},
+  {...item,editorialReading:{...receipt,locale:'fr'}},
+ ]){
+  const [unavailable]=await expectedReadings({...page,items:[variant]},catalogue);
+  assert.equal(unavailable.brief,null);
+  assert.equal(assessReading('ro',[unavailable],{locale:'ro',cards:[visible]}).pass,false);
+ }
 });

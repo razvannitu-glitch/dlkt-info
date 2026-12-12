@@ -1,6 +1,10 @@
 import{test,before,after}from'node:test';import assert from'node:assert/strict';import{createServer}from'node:http';import{once}from'node:events';
 import{coarseLocationRequest}from'../.build/src/local/startup.js';
 import{handlePlaces}from'../.build/api/places.js';import{handleLocal}from'../.build/api/local.js';
+import{LOCALES,resolveLocale,localeFromPreference}from'../.build/src/i18n/locale.js';
+import{listCountries,findCity,suggestCity}from'../.build/src/local/cities.js';
+import{initializeCurrentCity,currentCountryHint}from'../.build/src/local/startup.js';
+import{newsEditionSession,newsEditionPageQuery,matchesNewsEditionContext}from'../.build/src/iceo/news-edition-context.js';
 let server,base,calls=0;
 before(async()=>{server=createServer(async(req,res)=>{try{if(req.url.startsWith('/api/places'))await handlePlaces(req,res);else await handleLocal(req,res,{snapshot:async city=>{calls++;return{version:'dlkt-local-1',city,checkedAt:new Date().toISOString(),state:'unavailable',weatherState:'unavailable',transportState:'not-covered',cards:[]};}});}catch{res.statusCode=500;res.end('unexpected');}}).listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;});
 after(()=>new Promise(resolve=>server.close(resolve)));
@@ -79,5 +83,75 @@ test('the IP region hint is country-bound, optional, and works without a recogni
   assert.equal(hint.countryCode,country==='ZZ'?null:country);
   assert.equal(hint.languageRegion,wanted);
   assert.match(response.headers.get('cache-control'),/private, no-store/);
+ }
+});
+
+
+/** Exhaust the actual configured country catalog with the real hint endpoint
+ * and all shipped reader-language choices. These are controlled connection
+ * headers; they do not establish real worldwide IP precision or news supply. */
+test('all catalog countries retain country-only geography through every supported reading-language choice',async()=>{
+ const catalog=listCountries(),now=Date.parse('2026-12-12T12:00:00Z'),url='https://www.dlkt.info/';
+ assert.ok(catalog.length>150&&catalog.length<=300);assert.equal(LOCALES.length,30);
+ let combinations=0;
+ for(const {code} of catalog){
+  const res=await fetch(base+'/api/places?hint=1',{headers:{'x-vercel-ip-country':code}});
+  assert.equal(res.status,200,code);assert.equal(res.headers.get('set-cookie'),null);
+  const hint=await res.json();
+  assert.deepEqual(hint,{city:null,countryCode:code,estimated:true},code);
+  const country=currentCountryHint({countryCode:hint.countryCode,estimated:true},null);
+  assert.equal(country,code);
+  const automatic=resolveLocale(url,['en-US'],{countryCode:country});
+  assert.equal(localeFromPreference(automatic),automatic);
+  const languages=[automatic,...LOCALES.map(value=>value.code)];
+  for(const language of languages){
+   const chosen=resolveLocale(url,['en-US'],{countryCode:country,manualLocale:language});
+   assert.equal(chosen,language);
+   const session=newsEditionSession({language:chosen,cityId:null,countryCode:country,geographicHome:true,sourceScope:'all',filter:'all',period:'recent',pageLease:true},now);
+   assert.ok(session,code+':'+language);
+   const query=newsEditionPageQuery(session.context,null);
+   assert.equal(query.get('lang'),language);assert.equal(query.get('country'),code);
+   assert.equal(query.get('geographicHome'),'3');assert.equal(query.get('sourceScope'),'all');
+   assert.equal(query.get('city'),null);assert.equal(query.get('neighborhood'),null);assert.equal(query.get('cityConfirmed'),null);
+   const receipt={language,cityId:null,countryCode:code,filter:'all',period:'recent',sourceScope:'all'};
+   assert.equal(matchesNewsEditionContext(receipt,session.context),true);
+   assert.equal(matchesNewsEditionContext({...receipt,countryCode:code==='RO'?'JP':'RO'},session.context),false);
+   assert.equal(matchesNewsEditionContext({...receipt,language:language==='ro'?'ja':'ro'},session.context),false);
+   combinations++;
+  }
+ }
+ assert.equal(combinations,catalog.length*31);
+});
+
+test('estimated cities across continental regions remain country-bound when all thirty reading preferences change',async()=>{
+ const fixtures=[['683506','RO'],['1850147','JP'],['6167865','CA'],['3688689','CO'],['2253354','SN'],['2147714','AU']];
+ const now=Date.parse('2026-12-12T12:00:00Z');
+ for(const [id,code] of fixtures){
+  const city=findCity(id);assert.ok(city);assert.equal(city.countryCode,code);
+  const res=await fetch(base+'/api/places?hint=1',{headers:{'x-vercel-ip-country':code,'x-vercel-ip-city':encodeURIComponent(city.name)}});
+  assert.equal(res.status,200);const hint=await res.json();
+  // Exact aliases may be ambiguous in the underlying catalog. This case must
+  // stay country-only rather than silently choose the most populated city.
+  const resolved=suggestCity(city.name,code);
+  assert.deepEqual(hint.city,resolved);assert.equal(hint.countryCode,code);
+  const selected=[];
+  const status=await initializeCurrentCity({readHint:async()=>hint,maySelect:()=>true,select:async value=>selected.push(value)});
+  assert.equal(status,resolved?'selected':'unavailable');assert.deepEqual(selected,resolved?[resolved]:[]);
+  if(!resolved)continue;
+  for(const {code:language} of LOCALES){
+   const session=newsEditionSession({language,city:resolved,cityId:resolved.id,countryCode:code,cityConfirmed:false,geographicHome:true,sourceScope:'all',filter:'all',period:'recent',pageLease:true},now);
+   assert.ok(session);
+   const query=newsEditionPageQuery(session.context,'opaque-cursor');
+   assert.equal(query.get('country'),code);assert.equal(query.get('city'),resolved.id);assert.equal(query.get('lang'),language);
+   assert.equal(query.get('cityConfirmed'),null);assert.equal(query.get('neighborhood'),null);
+   assert.equal(query.get('geographicHome'),'3');assert.equal(query.get('sourceScope'),'all');
+   assert.equal(query.get('cursor'),'opaque-cursor');
+   const receipt={language,cityId:resolved.id,countryCode:code,filter:'all',period:'recent',sourceScope:'all'};
+   assert.equal(matchesNewsEditionContext(receipt,session.context),true);
+   assert.equal(matchesNewsEditionContext({...receipt,cityConfirmed:true},session.context),false);
+  }
+  const rejected=[];
+  assert.equal(await initializeCurrentCity({readHint:async()=>({...hint,countryCode:code==='RO'?'JP':'RO'}),maySelect:()=>true,select:async value=>rejected.push(value)}),'unavailable');
+  assert.deepEqual(rejected,[]);
  }
 });

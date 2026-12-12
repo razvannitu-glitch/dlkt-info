@@ -48,14 +48,33 @@ test('mixed-language fields preserve exact originals and have individual detecte
  assert.equal(acceptEditorialTranslation(source,approval,'ro',VERSION,NOW,{...response,sourceLanguages:{title:'ro',summary:'en',body:'en'}}),null);
 });
 
-test('bounded expanded CJK and RTL output is admitted without widening public input or enabling arbitrary markup',()=>{
- const source=original(),approval=grant(source,{fields:['title','summary']});
- const request=prepareEditorialTranslation(source,approval,'ro',VERSION,NOW);
- for(const fields of [{title:'漢'.repeat(5000),summary:'語'.repeat(2000)},{title:'عنوان '.repeat(1000),summary:'متن '.repeat(500)}]){
-  const projection=acceptEditorialTranslation(source,approval,'ro',VERSION,NOW,providerReply(request,fields));assert.ok(projection);
+
+test('bounded expanded CJK and RTL output requires the corresponding target without widening input or markup limits',()=>{
+ const source=original();
+ const examples=[
+  ['zh-Hans',{title:'中国政府公布了一项新的公共交通计划。'.repeat(250),summary:'当地居民将获得更多公共交通服务。'.repeat(100)}],
+  ['ar',{title:'أعلنت الحكومة اليوم عن خطة جديدة لتحسين خدمات النقل العام. '.repeat(85),summary:'سيتم تحسين خدمات النقل العام في المناطق السكنية. '.repeat(30)}],
+ ];
+ for(const [target,fields] of examples){
+  assert.ok(fields.title.length>4000&&fields.title.length<=12000);
+  assert.ok(fields.summary.length>1000&&fields.summary.length<=4000);
+  const approval=grant(source,{targetLanguage:target,fields:['title','summary']});
+  const request=prepareEditorialTranslation(source,approval,target,VERSION,NOW);
+  const projection=acceptEditorialTranslation(source,approval,target,VERSION,NOW,providerReply(request,fields));assert.ok(projection);
   assert.deepEqual(projection.translated,fields);
+  const romanian=grant(source,{fields:['title','summary']}),wrong=prepareEditorialTranslation(source,romanian,'ro',VERSION,NOW);
+  assert.equal(acceptEditorialTranslation(source,romanian,'ro',VERSION,NOW,providerReply(wrong,fields)),null,'provider locale cannot legalize a foreign script');
  }
+ const approval=grant(source,{fields:['title','summary']}),request=prepareEditorialTranslation(source,approval,'ro',VERSION,NOW);
  for(const fields of [{title:'x'.repeat(12001),summary:'Summary'},{title:'Title',summary:'x'.repeat(4001)},
   {title:'Title',summary:'<svg onload=alert(1)>'},{title:'Title',summary:'hidden\u2066control'}])
   assert.equal(acceptEditorialTranslation(source,approval,'ro',VERSION,NOW,providerReply(request,fields)),null);
+});
+test('a provider cannot present a clearly English translated field or a contradicted detected original as Romanian',()=>{
+ const english='The city council approved a new public transport plan after a lengthy debate on Tuesday.';
+ const source=original(),approval=grant(source),request=prepareEditorialTranslation(source,approval,'ro',VERSION,NOW);
+ assert.equal(acceptEditorialTranslation(source,approval,'ro',VERSION,NOW,providerReply(request,{title:english})),null);
+ const detectedSource=original('global',{title:english}),detected=grant(detectedSource,{detect:true}),same=prepareEditorialTranslation(detectedSource,detected,'ro',VERSION,NOW);
+ const response={...providerReply(same,{title:english},{title:'ro'}),outcomes:{title:'original'}};
+ assert.equal(acceptEditorialTranslation(detectedSource,detected,'ro',VERSION,NOW,response),null);
 });

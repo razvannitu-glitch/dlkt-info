@@ -1,4 +1,4 @@
-import {eventPlaceMention,isEditionTerritoryName,namedCountryJurisdiction,isNamedCountryQualifier,isKnownGeographicName} from '../explore/geography.js';
+import {eventPlaceMention,exactNativeEventPlace,isEditionTerritoryName,namedCountryJurisdiction,isNamedCountryQualifier,isKnownGeographicName} from '../explore/geography.js';
 import type {City} from '../local/contracts.js';
 import {newsFeed} from '../local/news-policy.js';
 import type {EvidenceCard} from './contracts.js';
@@ -87,6 +87,24 @@ function placeQualifier(after:string):string|undefined {
  if(match&&/^\s*,/u.test(after)&&isNamedCountryQualifier(match[1]!)&&/^\s+(?:confirms?|says?|reports?|announces?|states?|sends?|offers?|pledges?|promises?|provides?|confirm[ăa]|anun[țt][ăa]|spune|declar[ăa]|trimite|ofer[ăa])(?![\p{L}\p{M}])/iu.test(after.slice(match[0].length)))return undefined;
  return match?.[1];
 }
+// Non-Latin originals need their own grammatical evidence. A complete,
+// directly located incident is intentionally narrower than a place mention:
+// forecasts, commentary, newspaper names, proximity and mixed developments
+// must not inherit the nearest city. These rules read only the original.
+const nativeIncidentPatterns:readonly RegExp[]=Object.freeze([
+ /^(?<place>[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{2,40})で(?:火災|地震|洪水|停電|交通事故)(?:が)?(?:発生(?:した)?|起きた|起きる)?[。！？]?$/u,
+ /^(?:在)?(?<place>[\p{Script=Han}]{2,40})(?:发生|發生)(?:一起|一宗)?(?:火灾|火災|地震|洪水|停电|停電|交通事故)[。！？]?$/u,
+ /^(?<place>[\p{Script=Hangul}]{2,40})에서\s*(?:화재|지진|홍수|정전|교통사고)(?:가|이)?\s*(?:발생(?:했다|해)?|일어났다)?[.!?]?$/u,
+ /^(?:اندلاع\s+حريق|وقوع\s+(?:زلزال|حادث(?:\s+مروري)?)|انقطاع\s+الكهرباء|حدوث\s+فيضانات|حريق)\s+في\s+(?<place>[\p{Script=Arabic}\p{M}][\p{Script=Arabic}\p{M} ]{1,79})[.!؟،]?$/u,
+]);
+function nativeIncidentPlace(wording:string):string|null {
+ if(wording.length>240)return null;
+ for(const pattern of nativeIncidentPatterns){
+  const place=pattern.exec(wording)?.groups?.place?.trim();
+  if(place)return place;
+ }
+ return null;
+}
 const locationPrefix=/^(?:in|near|outside|across|throughout|to|în|la|lângă|langa|près de|dans|à)\s+/iu;
 const districtPrefix=/^(?:(?:cartierul|cartier|zona|district|neighborhood|neighbourhood|quartier)\s+)/u;
 function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null,country:string,neighborhood?:string,localAnchor?:string,domesticPlace?:(name:string)=>boolean):{tier:NewsEventTier;located:boolean} {
@@ -99,6 +117,11 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
    return matched==='local'&&full==='local'?'local':'national';
   };
   if(commentary.test(wording))return {tier:'international',located:true};
+  const nativePlace=nativeIncidentPlace(wording);
+  if(nativePlace!==null){
+   const verified=exactNativeEventPlace(nativePlace,city,country);
+   return {tier:verified==='city'?'local':verified==='country'?'national':'international',located:true};
+  }
   const court=courtJurisdiction(wording);
   if(court)return {tier:namedCountryJurisdiction(court,country)?'national':'international',located:true};
   const observation=observationSubject.exec(wording);
@@ -153,15 +176,30 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
   }
   const affected=[...wording.matchAll(affectedPlace)];
   const governing=[...wording.matchAll(governingPlace)];
-  const subjects=[...affected,...governing,...wording.matchAll(jurisdiction)];
+  const civicJurisdictions=[...wording.matchAll(jurisdiction)];
+  const subjects=[...affected,...governing,...civicJurisdictions];
   // An ordinary subject such as “Hospital reopens” is not a second place.
   // Preserve unresolved affected places and independently named geographic
   // governing subjects when a separate development supplies nearer scope.
   // Reuse existing place aliases; unmatched ordinary subjects are not places.
   let unresolvedAffected=false;
   for(const part of subjects){
-   const subject=locatedScope(part[1]!);
+   const place=part[1]!;
+   let subject=locatedScope(place);
    const after=wording.slice(part.index+part[0].length);
+   // Direct named geographic subjects previously bypassed the canonical city
+   // resolver. Permit only a complete incident site, explicit civic service,
+   // or a single unqualified municipal decision. A name of a person, company,
+   // facility, audience, another clause or conflicting qualifier is not enough.
+   if(subject==='international'&&domesticPlace&&subjects.length===1){
+    const terminal=/^[.!?]?$/u.test(after.trim());
+    const incident=terminal&&affected.includes(part)
+     &&/^(?:(?:the|un|o)\s+)?(?:floods?|storms?|earthquakes?|quakes?|wildfires?|fires?|tornadoes?|inunda[țt]ii|furtuni|cutremur(?:ul|e)?|incendii|incendiul)$/iu.test(wording.slice(0,part.index).trim());
+    const civic=terminal&&civicJurisdictions.includes(part)&&part.index===0;
+    const council=governing.includes(part)&&part.index===0&&phrases.length===0
+     &&/^\s+city council\s+/iu.test(part[0].slice(place.length));
+    if((incident||civic||council)&&domesticPlace(place))subject='national';
+   }
    const parent=part[0].endsWith(part[1]!)&&/^\s*[,(]/u.test(after)?placeQualifier(after):undefined;
    const domesticParent=parent!==undefined&&namedCountryJurisdiction(parent,country);
    const foreignParent=parent!==undefined&&!domesticParent&&isNamedCountryQualifier(parent);

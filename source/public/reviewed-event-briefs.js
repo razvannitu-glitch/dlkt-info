@@ -1,3 +1,4 @@
+import { newsroomRevisionPayload, validPreparedEditorialReading } from './newsroom-readings.js';
 import { newsEditionExpiry } from './news-page-contracts.js';
 // DLKT-authored copy. The digest covers the exact reviewed articles, independent
 // of their display order and of unrelated changes elsewhere in a publisher feed.
@@ -65,9 +66,12 @@ function evidenceExpiry(source) {
 export function reviewedEvidencePayload(sources) {
     return JSON.stringify(sources.map(articleEvidence).sort());
 }
-export async function reviewedEvidenceDigest(sources) {
-    const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(reviewedEvidencePayload(sources)));
+async function textDigest(value) {
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
     return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+export async function reviewedEvidenceDigest(sources) {
+    return textDigest(reviewedEvidencePayload(sources));
 }
 function completeSources(item) {
     const story = item.story;
@@ -106,6 +110,23 @@ async function checkedBrief(item, locale, newsroom, bundled) {
         // A reader without WebCrypto can still access the original reports.
     }
 }
+/** The page carries the reviewed row, but both sides still bind its exact revision
+ * and complete original evidence before presentation. Never accept a partially
+ * disclosed story or a row copied from a different event, revision or locale. */
+export async function verifyPreparedEditorialReading(item, locale, receipt) {
+    const sources = completeSources(item), key = item.story?.key ?? item.key;
+    if (!sources || !validPreparedEditorialReading(receipt, key, sources.map(source => source.card.sourceUrl)) || receipt.locale !== locale)
+        return;
+    try {
+        const row = receipt.row, digest = await textDigest(newsroomRevisionPayload(row));
+        if (row.revision !== locale + '-' + digest.slice(0, 24))
+            return;
+        return await checkedBrief(item, locale, new Map([[key, row]]));
+    }
+    catch {
+        return;
+    }
+}
 /** Only validated news-page originals reach this stage. No translation provider is contacted. */
 export async function prepareReviewedEventBriefs(items, locale, maxWaitMs = 300, catalog) {
     // Omitting the catalog explicitly selects the legacy bundled fixtures. A current
@@ -131,31 +152,46 @@ export class NewsroomEditionReadings {
     load;
     changed;
     deadlineMs;
+    retryDelayMs;
     edition = null;
-    constructor(load, changed, deadlineMs = 5000) {
+    constructor(load, changed, deadlineMs = 5000, retryDelayMs = 30_000) {
         this.load = load;
         this.changed = changed;
         this.deadlineMs = deadlineMs;
+        this.retryDelayMs = retryDelayMs;
         if (!Number.isSafeInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > 5000)
             throw Error('NEWSROOM_DEADLINE_INVALID');
+        if (!Number.isSafeInteger(retryDelayMs) || retryDelayMs < 1 || retryDelayMs > 30_000)
+            throw Error('NEWSROOM_RETRY_INVALID');
     }
     reset() {
-        this.edition?.controller.abort();
+        const previous = this.edition;
         this.edition = null;
+        if (previous) {
+            clearTimeout(previous.retryTimer);
+            previous.controller.abort();
+        }
     }
     sync(page, items) {
         if (!page) {
             this.reset();
             return 'unavailable';
         }
-        const key = JSON.stringify([page.language, page.epoch, page.revision, page.generatedAt, page.startedAt, newsEditionExpiry(page),
+        const attached = Array.isArray(page.items) && page.items.every(item => item.editorialReading !== undefined);
+        const key = JSON.stringify([attached, page.language, page.epoch, page.revision, page.generatedAt, page.startedAt, newsEditionExpiry(page),
             page.cityId, page.cityConfirmed, page.neighborhood, page.countryCode, page.period, page.filter, page.selection, page.sourceScope, page.day]);
         if (this.edition?.key !== key) {
             this.reset();
             const edition = { key, locale: page.language, controller: new AbortController(), items,
-                checked: new WeakSet(), verified: new WeakMap(), pendingBatches: 0, status: 'pending' };
+                expiresAt: Date.parse(newsEditionExpiry(page)), attempts: 0, retryTimer: undefined,
+                checked: new WeakSet(), verified: new WeakMap(), pendingBatches: 0, status: attached ? 'ready' : 'pending' };
             this.edition = edition;
-            void this.loadEdition(edition);
+            // Modern pages already own the editorial delivery. The catalogue
+            // loader is retained only for an explicitly older representation.
+            if (attached)
+                this.verify(edition);
+            else
+                void this.loadEdition(edition);
         }
         else {
             this.edition.items = items;
@@ -165,21 +201,47 @@ export class NewsroomEditionReadings {
         return this.edition.pendingBatches > 0 ? 'pending' : this.edition.status;
     }
     reading = (item, locale, asOf) => currentBrief(this.edition?.verified.get(item), locale, asOf);
+    /** A transient catalogue outage must not poison the current edition. One
+     * bounded recovery uses the same public prepared-catalogue endpoint, never
+     * a translation provider. Keep rendering originals while recovery waits.
+     * Each attempt has its own cancellation fence; the edition owns its life. */
+    scheduleRecovery(edition) {
+        if (this.edition !== edition || edition.controller.signal.aborted || edition.attempts !== 1 ||
+            edition.retryTimer !== undefined || !Number.isFinite(edition.expiresAt) ||
+            edition.expiresAt <= Date.now() + this.retryDelayMs + this.deadlineMs)
+            return;
+        edition.retryTimer = setTimeout(() => {
+            edition.retryTimer = undefined;
+            if (this.edition !== edition || edition.controller.signal.aborted ||
+                edition.status !== 'unavailable' || edition.expiresAt <= Date.now() + this.deadlineMs)
+                return;
+            void this.loadEdition(edition);
+        }, this.retryDelayMs);
+    }
     async loadEdition(edition) {
+        if (this.edition !== edition || edition.controller.signal.aborted || edition.attempts >= 2)
+            return;
+        edition.attempts++;
+        const attempt = new AbortController();
+        const abortAttempt = () => attempt.abort();
+        edition.controller.signal.addEventListener('abort', abortAttempt, { once: true });
         // Cancellation must settle the view even if a transport ignores its AbortSignal.
         let cancelLoad = () => undefined;
         const cancelled = new Promise((_resolve, reject) => {
             cancelLoad = () => reject(Error('NEWSROOM_LOAD_CANCELLED'));
-            edition.controller.signal.addEventListener('abort', cancelLoad, { once: true });
+            attempt.signal.addEventListener('abort', cancelLoad, { once: true });
         });
-        const timeout = setTimeout(() => edition.controller.abort(), this.deadlineMs);
+        const timeout = setTimeout(abortAttempt, this.deadlineMs);
         try {
-            const catalog = await Promise.race([cancelled, this.load(edition.locale, edition.controller.signal)]);
+            const catalog = await Promise.race([cancelled, this.load(edition.locale, attempt.signal)]);
             if (this.edition !== edition)
                 return;
-            edition.controller.signal.throwIfAborted();
+            attempt.signal.throwIfAborted();
             if (catalog.locale !== edition.locale)
                 throw Error('NEWSROOM_LOCALE_INVALID');
+            // A retry is never allowed to install a catalogue after the edition lease.
+            if (edition.attempts > 1 && edition.expiresAt <= Date.now())
+                throw Error('NEWSROOM_EDITION_EXPIRED');
             edition.rows = new Map(catalog.rows.map(row => [row.key, row]));
             edition.status = 'ready';
         }
@@ -190,10 +252,14 @@ export class NewsroomEditionReadings {
         }
         finally {
             clearTimeout(timeout);
-            edition.controller.signal.removeEventListener('abort', cancelLoad);
+            attempt.signal.removeEventListener('abort', cancelLoad);
+            edition.controller.signal.removeEventListener('abort', abortAttempt);
+            attempt.abort();
         }
         if (edition.status === 'ready')
             this.verify(edition);
+        else
+            this.scheduleRecovery(edition);
         this.changed();
     }
     verify(edition) {
@@ -203,7 +269,11 @@ export class NewsroomEditionReadings {
             if (edition.checked.has(item))
                 continue;
             edition.checked.add(item);
-            if (edition.rows?.has(key))
+            if (item.editorialReading !== undefined) {
+                if (item.editorialReading !== null)
+                    candidates.push(item);
+            }
+            else if (edition.rows?.has(key))
                 candidates.push(item);
         }
         if (!candidates.length)
@@ -214,7 +284,9 @@ export class NewsroomEditionReadings {
         let timeout;
         const deadline = new Promise(resolve => { timeout = setTimeout(resolve, this.deadlineMs); });
         const checked = Promise.allSettled(candidates.map(async (item) => {
-            const value = await checkedBrief(item, edition.locale, edition.rows);
+            const value = item.editorialReading !== undefined
+                ? item.editorialReading === null ? undefined : await verifyPreparedEditorialReading(item, edition.locale, item.editorialReading)
+                : await checkedBrief(item, edition.locale, edition.rows);
             if (value && accepting && this.edition === edition && !edition.controller.signal.aborted)
                 edition.verified.set(item, value);
         }));

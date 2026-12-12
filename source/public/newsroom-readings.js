@@ -53,3 +53,12 @@ export function parseNewsroomReadings(value, locale) {
     }
     return { version: 1, locale, rows };
 }
+export function validPreparedEditorialReading(value, key, urls) {
+    if (!exact(value, ['locale', 'row']) || typeof value.locale !== 'string')
+        return false;
+    const locale = localeFromPreference(value.locale);
+    if (locale === null || locale !== value.locale || !validRow(value.row, locale) || value.row.key !== key)
+        return false;
+    const row = value.row, refs = new Set(row.evidence.map(entry => entry.url));
+    return urls.length > 0 && urls.includes(row.url) && urls.every(url => refs.has(url));
+}

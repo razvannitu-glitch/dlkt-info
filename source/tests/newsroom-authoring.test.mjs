@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {bindReviewedReadings, buildReviewedCatalog, buildMultilingualCatalogs, pendingFrenchOriginals, pendingReviewedReadings} from '../../scripts/prepare-reviewed-readings.mjs';
+import {bindReviewedReadings, buildReviewedCatalog, buildMultilingualCatalogs, pendingFrenchOriginals, pendingReviewedReadings, pendingMultilingualReadings} from '../../scripts/prepare-reviewed-readings.mjs';
 import {LOCALES} from '../.build/src/i18n/locale.js';
 import {NewsPageService} from '../.build/src/iceo/news-page.js';
 import {prepareReviewedEventBriefs, reviewedEventBrief, reviewedEvidenceDigest} from '../.build/src/iceo/reviewed-event-briefs.js';
@@ -21,9 +21,11 @@ function capture(cards, time = NOW, language = 'ro') {
  return new NewsPageService(new CorpusMemoryStore([snapshot]),key,()=>time + 1)
   .read({language,cityId:null,countryCode:'RO',filter:'all',sourceScope:'all',cursor:null});
 }
-function review(item) {
- return {url:item.card.sourceUrl, title:'O nouă ediție a raportului a fost publicată',
-  summary:'Cititorii pot consulta datele și explicațiile din raportul publicat.',
+function review(item,locale='ro') {
+ const fields={ro:{title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',summary:'Locuitorii vor beneficia de servicii suplimentare de transport public în cadrul noului program de investiții.'},
+  fr:{title:'Le conseil municipal publie les résultats de la consultation publique.',summary:'Les habitants peuvent consulter les documents à la mairie dès lundi.'},
+  de:{title:'Der Stadtrat hat nach einer langen Debatte einen neuen Plan für den öffentlichen Nahverkehr beschlossen.',summary:'Die Einwohner erhalten im Rahmen des neuen Investitionsprogramms zusätzliche öffentliche Verkehrsmittel.'}}[locale];
+ return {url:item.card.sourceUrl,...fields,
   evidence:[item,...(item.story?.related ?? [])].map(x=>({url:x.card.sourceUrl,note:'Articolul identifică informația verificată.'}))};
 }
 
@@ -57,7 +59,8 @@ test('all thirty home languages bind copy to an exact source revision without a 
   const catalog = await buildReviewedCatalog([localized],[review(item)]);
   assert.equal(catalog.locale,locale);
   assert.equal(catalog.rows[0].evidenceSha256,missing.evidenceSha256);
-  assert.deepEqual(await pendingReviewedReadings([localized],catalog),[]);
+  const pending=await pendingReviewedReadings([localized],catalog);
+  assert.equal(pending.length,locale==='ro'?0:1,locale+' actual field language, not a row label');
  }
  const french = {...page,language:'fr'};
  assert.deepEqual((await buildReviewedCatalog([french],[review(item)])).rows,await bindReviewedReadings([french],[review(item)]));
@@ -92,7 +95,7 @@ test('a shared event binds all distinct originals independently of their represe
  const page = await capture(sourceFixture.global,time,'de');
  const item = page.items.find(row=>row.story?.basis === 'shared-event');
  assert.ok(item);
- const draft = review(item), catalog = await buildReviewedCatalog([page],[draft]);
+ const draft = review(item,'de'), catalog = await buildReviewedCatalog([page],[draft]);
  const row = catalog.rows[0];
  assert.equal(row.key,item.story.key);
  assert.equal(row.evidenceSha256,await reviewedEvidenceDigest([item,...item.story.related]));
@@ -113,7 +116,7 @@ test('a shared event binds all distinct originals independently of their represe
 test('CLI emits JSON, accepts its own previous catalog, and retains the French row-array format',async t=>{
  const dir = mkdtempSync(join(tmpdir(),'dlkt-readings-'));
  t.after(()=>rmSync(dir,{recursive:true,force:true}));
- const page = await capture([article(80)],NOW,'fr'), draft = review(page.items[0]);
+ const page = await capture([article(80)],NOW,'fr'), draft = review(page.items[0],'fr');
  const pagesFile=join(dir,'pages.json'), draftsFile=join(dir,'drafts.json'), catalogFile=join(dir,'catalog.json');
  writeFileSync(pagesFile,JSON.stringify(page));
  writeFileSync(draftsFile,JSON.stringify([draft]));
@@ -132,9 +135,9 @@ test('one captured edition binds distinct language variants for multiple stories
  const makeStory=async(item,readings)=>({url:item.card.sourceUrl,evidenceSha256:await reviewedEvidenceDigest([item]),
   evidence:review(item).evidence,readings});
  const first=await makeStory(one,[
-  {locale:'de',title:'Der Bericht zur Lage ist erschienen',summary:'Die Auswertung erläutert die neuen Daten.'},
-  {locale:'fr',title:'Le rapport sur la situation est paru',summary:'Les auteurs expliquent les nouvelles données.'}]);
- const second=await makeStory(two,[{locale:'de',title:'Der zweite Bericht ist erschienen',summary:'Der Bericht stellt eine weitere Untersuchung vor.'}]);
+  {locale:'de',title:review(one,'de').title,summary:review(one,'de').summary},
+  {locale:'fr',title:review(one,'fr').title,summary:review(one,'fr').summary}]);
+ const second=await makeStory(two,[{locale:'de',title:review(two,'de').title,summary:review(two,'de').summary}]);
  const prior={de:{version:1,locale:'de',rows:[]},fr:await buildReviewedCatalog([await capture([two.card],NOW,'fr')],[review(two)])};
  const readPrior=locale=>prior[locale];
  const catalogs=await buildMultilingualCatalogs([page],[first,second],readPrior);
@@ -165,7 +168,7 @@ test('multilingual CLI writes all reviewed locales together and writes nothing i
  const page=await capture([article(80)]), item=page.items[0], draft=review(item);
  const story={url:draft.url,evidenceSha256:await reviewedEvidenceDigest([item]),evidence:draft.evidence,readings:[
   {locale:'ro',title:draft.title,summary:draft.summary},
-  {locale:'en',title:'The report is available',summary:'The authors explain the new results in detail.'}]};
+  {locale:'en',title:'The city council approved a new public transport plan after a lengthy debate on Tuesday.',summary:'Local residents will receive additional public transport services under the new investment programme.'}]};
  const pages=join(dir,'pages.json'), copy=join(dir,'copy.json');
  writeFileSync(pages,JSON.stringify(page));writeFileSync(copy,JSON.stringify([story]));
  for(const locale of ['ro','en'])writeFileSync(join(dir,locale+'.json'),JSON.stringify({version:1,locale,rows:[]}));
@@ -177,4 +180,77 @@ test('multilingual CLI writes all reviewed locales together and writes nothing i
  writeFileSync(join(dir,'en.json'),JSON.stringify(invalid));
  const rejected=run();assert.notEqual(rejected.status,0);assert.equal(rejected.stdout,'');assert.match(rejected.stderr,/Invalid catalog revision/);
  assert.equal(JSON.parse(readFileSync(join(dir,'ro.json'))).rows.length,0);
+});
+
+
+test('P0 upstream multilingual worklist checks all actual language pairs against one exact source inventory',async()=>{
+ const page=await capture([article(180)],NOW,'ro'),item=page.items[0],before=JSON.stringify(page);
+ const ro=await buildReviewedCatalog([page],[review(item)]);
+ const french=await buildReviewedCatalog([{...page,language:'fr'}],[review(item,'fr')]);
+ // The binding tool preserves a reviewed row identity even if its copy is
+ // wrongly labelled. Neither a valid digest nor a target label is readiness.
+ const wrong=await buildReviewedCatalog([{...page,language:'en'}],[review(item)]);
+ const catalogs=Object.fromEntries(LOCALES.map(({code})=>[code,{version:1,locale:code,rows:[]}]));
+ Object.assign(catalogs,{ro,fr:french,en:wrong});
+ const result=await pendingMultilingualReadings([page],locale=>catalogs[locale]);
+ assert.equal(result.eventCount,1);assert.equal(result.requiredPairs,30);assert.equal(result.missingPairs,28);
+ assert.equal(result.pending.length,1);assert.equal(result.pending[0].key,item.key);
+ assert.equal(result.pending[0].evidenceSha256,await reviewedEvidenceDigest([item]));
+ assert.deepEqual(result.pending[0].sourceUrls,[item.card.sourceUrl]);
+ assert.deepEqual(result.pending[0].missingLocales,LOCALES.map(x=>x.code).filter(x=>x!=='ro'&&x!=='fr'));
+ assert.equal(JSON.stringify(page),before);
+ await assert.rejects(pendingMultilingualReadings([page],locale=>locale==='sw'?undefined:catalogs[locale]),/Missing previous catalog for sw/);
+ const revised=structuredClone(page);revised.items[0].card.contentHash='e'.repeat(64);
+ const changed=await pendingMultilingualReadings([revised],locale=>catalogs[locale]);
+ assert.equal(changed.missingPairs,30,'a changed original cannot reuse the previous review');
+});
+
+test('P0 upstream single-locale queue independently recognises expanded native Swahili without needing editorial copy',async()=>{
+ const source=DAILY_FEEDS.find(feed=>feed.id==='ec-press');
+ const title='Kwa mujibu wa serikali ya Uingereza, majukwaa yanayohusika yatalazimika kuthibitisha umri wa watumiaji na kuwazuia walio chini ya miaka 16 kuyatumia.';
+ const summary='Serikali imesema kwamba sheria hizo mpya zitaanza kutekelezwa mwaka ujao ili kuhakikisha usalama wa watoto wanaotumia mitandao ya kijamii.';
+ const feed='<rss version="2.0"><channel><title>'+source.feed.title+'</title><link>'+source.endpoint+'</link><item><title>'+title+'</title><link>https://ec.europa.eu/commission/presscorner/detail/en/ip_26_181</link><pubDate>'+new Date(NOW-10000).toUTCString()+'</pubDate><description>'+summary+'</description></item></channel></rss>';
+ const {cards}=extract(feed,source,NOW);assert.equal(cards.length,1);
+ const page=await capture(cards,NOW,'sw');
+ assert.equal(page.items.length,1);assert.equal(page.items[0].nativeReading,null);
+ assert.deepEqual(await pendingReviewedReadings([page],{version:1,locale:'sw',rows:[]}),[]);
+});
+
+
+test('P0 multilingual authoring rejects a wrong-language or ambiguous submitted variant before emitting a batch',async()=>{
+ const page=await capture([article(181),article(182,{category:'06000000'})],NOW,'ro');
+ const [first,other]=page.items;
+ const original=review(first),french=review(first,'fr');
+ const story={url:original.url,evidenceSha256:await reviewedEvidenceDigest([first]),evidence:original.evidence,readings:[
+  {locale:'ro',title:original.title,summary:original.summary},
+  {locale:'fr',title:french.title,summary:french.summary}]};
+ const prior={ro:await buildReviewedCatalog([page],[review(other)]),
+  fr:{version:1,locale:'fr',rows:[]}};
+ const before=JSON.stringify(prior),sourceBefore=JSON.stringify(page);
+ const good=await buildMultilingualCatalogs([page],[story],locale=>prior[locale]);
+ assert.equal(good.ro.rows.length,2);
+ assert.deepEqual(good.ro.rows.find(row=>row.key===other.key),prior.ro.rows[0]);
+ assert.equal(good.fr.rows[0].title,french.title);
+ assert.deepEqual(await buildMultilingualCatalogs([page],[story],locale=>good[locale]),good);
+ for(const fields of [{title:original.title},{summary:original.summary},{summary:'DLKT'}]){
+  const broken={...story,readings:[story.readings[0],{...story.readings[1],...fields}]};
+  await assert.rejects(buildMultilingualCatalogs([page],[broken],locale=>prior[locale]),/Unconfirmed editorial language: fr/);
+ }
+ assert.equal(JSON.stringify(prior),before);
+ assert.equal(JSON.stringify(page),sourceBefore);
+});
+
+test('P0 multilingual CLI emits no catalog when a later submitted language is not independently confirmed',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'dlkt-language-gate-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const page=await capture([article(183)],NOW,'ro'),item=page.items[0],draft=review(item);
+ const story={url:draft.url,evidenceSha256:await reviewedEvidenceDigest([item]),evidence:draft.evidence,readings:[
+  {locale:'ro',title:draft.title,summary:draft.summary},
+  {locale:'en',title:draft.title,summary:draft.summary}]};
+ const pages=join(dir,'pages.json'),copy=join(dir,'copy.json');
+ writeFileSync(pages,JSON.stringify(page));writeFileSync(copy,JSON.stringify([story]));
+ for(const locale of ['ro','en'])writeFileSync(join(dir,locale+'.json'),JSON.stringify({version:1,locale,rows:[]}));
+ const result=spawnSync(process.execPath,[program,'--multilingual',pages,copy,dir],{encoding:'utf8'});
+ assert.notEqual(result.status,0);assert.equal(result.stdout,'');
+ assert.match(result.stderr,/Unconfirmed editorial language: en/);
+ for(const locale of ['ro','en'])assert.equal(JSON.parse(readFileSync(join(dir,locale+'.json'))).rows.length,0);
 });
