@@ -344,7 +344,9 @@ export async function reusePreparedEditionReadings(pages,locale,catalog,reader,{
   // is never a synthesized event. Bind only the same chosen report.
   if(!entry||!entry.digest){unresolved.push({key,reason:'incomplete-evidence'});continue;}
   const source=eventReadingOriginal(entry.item,locale,entry.countryCode);
-  const original=normalizeEditorialTranslationSource(source,clock());
+  // Edition items include rank, key and category. The strict original
+  // validator deliberately accepts only the source envelope, not presentation metadata.
+  const original=normalizeEditorialTranslationSource({kind:source.kind,card:source.card},clock());
   if(!original||typeof original.fields.summary!=='string'||!distinctText(original.fields.title,original.fields.summary)){
    unresolved.push({key,reason:'missing-original-pair'});continue;
   }
@@ -357,7 +359,7 @@ export async function reusePreparedEditionReadings(pages,locale,catalog,reader,{
   if(seen.has(identity)){unresolved.push({key,reason:'duplicate-reference'});continue;}
   seen.add(identity);attempts++;
   try{
-   const value=await reader.readPrepared(query,active);
+   const value=await reader.readPrepared(query,active,original.contentHash);
    if(active.aborted||clock()>=validUntil()){deferred.push(key);stopped='expired-or-cancelled';continue;}
    if(value===null){unresolved.push({key,reason:'not-prepared'});continue;}
    const now=clock(),title=value.fields?.title,summary=value.fields?.summary;
@@ -371,7 +373,7 @@ export async function reusePreparedEditionReadings(pages,locale,catalog,reader,{
    // narrowed by the capture and source lease; it can never be extended.
    const expiresAt=Math.min(editorialInstant(value.expiresAt),validUntil(),Date.parse(original.availableUntil));
    if(expiresAt<=clock()){unresolved.push({key,reason:'expired-output'});continue;}
-   prepared.push({key,evidenceSha256:entry.digest,sourceUrl:original.sourceUrl,reading:{...value,expiresAt:new Date(expiresAt).toISOString()}});
+   prepared.push({key,evidenceSha256:entry.digest,sourceUrl:original.sourceUrl,contentHash:original.contentHash,reading:{...value,expiresAt:new Date(expiresAt).toISOString()}});
   }catch(error){
    const code=editorialErrorCode(error?.code)?error.code:'TRANSLATION_STORAGE_UNAVAILABLE';
    unresolved.push({key,reason:code});

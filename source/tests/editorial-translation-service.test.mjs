@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createEditorialTranslationService,reportEditorialTranslationFailure} from '../.build/src/iceo/editorial-translation-service.js';
 import {EditorialTranslationError} from '../.build/src/iceo/editorial-translation-contracts.js';
-import {editorialTranslationFieldHash} from '../.build/src/iceo/editorial-translation.js';
+import {editorialTranslationFieldHash,normalizeEditorialTranslationSource} from '../.build/src/iceo/editorial-translation.js';
 import {reusePreparedEditionReadings} from '../../scripts/prepare-reviewed-readings.mjs';
 import {NewsPageService} from '../.build/src/iceo/news-page.js';
 import {epoch,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
@@ -372,6 +372,7 @@ test('P0 upstream edition preparation reuses a complete cached authorized pair w
  assert.equal(result.prepared.length,1);assert.equal(result.unresolved.length,0);
  const receipt=result.prepared[0];
  assert.equal(receipt.key,page.items[0].key);assert.equal(receipt.sourceUrl,item.source.card.sourceUrl);
+ assert.equal(receipt.contentHash,item.source.card.contentHash);
  assert.deepEqual(receipt.reading.fields,fields);assert.equal(receipt.reading.provider,paid.provider);
  assert.deepEqual(receipt.reading.outcomes,paid.outcomes);assert.deepEqual(receipt.reading.sourceLanguages,paid.sourceLanguages);
  assert.equal(receipt.reading.query.revision,item.query.revision);assert.equal(receipt.reading.query.epoch,item.query.epoch);
@@ -397,4 +398,28 @@ test('P0 upstream reuse keeps budget refusal and deferred work visible without d
  await assert.rejects(reusePreparedEditionReadings([page],'ro',catalog,reader,{clock:()=>Date.parse(page.expiresAt)}),/current all-source capture/);
  await assert.rejects(reusePreparedEditionReadings([page],'ro',catalog,reader,{clock:item.clock,maxReads:21}),/Invalid prepared reuse configuration/);
  assert.equal(calls,1);
+});
+
+
+test('P0 prepared reuse refuses different local article bytes even under the same feed document revision',async()=>{
+ const originalPatch={summary:'Locuitorii vor beneficia de servicii suplimentare de transport public în cadrul noului program de investiții.'};
+ const item=await fixture({kind:'local',originalPatch,grantPatch:{fields:['title','summary']}});
+ const captured=normalizeEditorialTranslationSource(item.source,NOW);
+ const modified=original('local',{...originalPatch,summary:'Autoritățile locale au prezentat un program diferit pentru modernizarea serviciilor de transport public.'});
+ const different=normalizeEditorialTranslationSource(modified,NOW);
+ assert.ok(captured);assert.ok(different);
+ assert.equal(captured.cardId,different.cardId);assert.equal(captured.revision,different.revision);
+ assert.notEqual(captured.contentHash,different.contentHash);
+ let calls=0;
+ const reader=service(item,{async translate(request){calls++;return providerReply(request,{
+  title:'Bucharest metro operator has announced the schedule for the public transport route.',
+  summary:'Local residents will receive additional public transport services under the new investment programme.'});}});
+ await reader.read(item.query);
+ const accepted=await reader.readPrepared(item.query,undefined,captured.contentHash);
+ assert.ok(accepted);assert.equal(accepted.query.revision,captured.revision);
+ await assert.rejects(reader.readPrepared(item.query,undefined,different.contentHash),{code:'TRANSLATION_SOURCE_UNAVAILABLE'});
+ const budgetBefore=await item.budget();
+ await assert.rejects(reader.readPrepared(item.query,undefined,'bad'),{code:'TRANSLATION_INVALID_REQUEST'});
+ assert.deepEqual(await item.budget(),budgetBefore);
+ assert.equal(calls,1);assert.equal((await item.budget()).charges.length,1);
 });

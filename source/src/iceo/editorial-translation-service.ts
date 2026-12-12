@@ -11,7 +11,7 @@ import {
 } from './editorial-translation.js';
 import {
  EDITORIAL_TRANSLATION_FIELDS,EDITORIAL_TRANSLATION_PROVIDER,EDITORIAL_TRANSLATION_VERSION,
- EditorialTranslationError,editorialErrorCode,editorialInstant,editorialObject,editorialSameLanguage,validEditorialTranslationQuery,validEditorialTranslationReply,
+ EditorialTranslationError,editorialErrorCode,editorialHash,editorialInstant,editorialObject,editorialSameLanguage,validEditorialTranslationQuery,validEditorialTranslationReply,
  type EditorialTranslationErrorCode,type EditorialTranslationQuery,type EditorialTranslationSuccess,
 } from './editorial-translation-contracts.js';
 import {readEditorialTranslationConfiguration,EDITORIAL_TRANSLATION_TRANSLATOR_VERSION} from './editorial-translation-configuration.js';
@@ -48,7 +48,8 @@ export interface EditorialTranslationReader {
 }
 /** Internal prepared-edition consumer. Not an additional public route. */
 export interface PreparedEditorialTranslationReader extends EditorialTranslationReader {
- readPrepared(query:EditorialTranslationQuery,signal?:AbortSignal):Promise<EditorialTranslationSuccess|null>;
+ /** Bind the captured exact article bytes independently of a local feed document revision. */
+ readPrepared(query:EditorialTranslationQuery,signal?:AbortSignal,expectedContentHash?:string):Promise<EditorialTranslationSuccess|null>;
 }
 export interface EditorialTranslationDependencies {
  readonly corpus?:Pick<NewsCorpusStore,'lookup'>;
@@ -176,8 +177,8 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   if(!await confirmsExpandedFieldLanguage(title,locale)||!await confirmsExpandedFieldLanguage(summary,locale))return null;
   return validEditorialTranslationReply(value,value.query,clock())?value:null;
  }
- async function read(query:EditorialTranslationQuery,externalSignal?:AbortSignal,cacheOnly=false):Promise<EditorialTranslationSuccess|null>{
-  if(!validEditorialTranslationQuery(query))throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
+ async function read(query:EditorialTranslationQuery,externalSignal?:AbortSignal,cacheOnly=false,expectedContentHash?:string):Promise<EditorialTranslationSuccess|null>{
+  if(!validEditorialTranslationQuery(query)||expectedContentHash!==undefined&&(!cacheOnly||!editorialHash(expectedContentHash)))throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
   const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined,rejectDeadline:((error:Error)=>void)|undefined;
   const stop=():void=>{controller.abort();rejectDeadline?.(new EditorialTranslationError('TRANSLATION_TIMEOUT'));};
   if(externalSignal?.aborted)throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
@@ -195,6 +196,9 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
     phase='service-read-limit';const fence=await store.permitRead();active();
     phase='service-source-lookup';const original=await lookup(query);
     phase='service-grant-selection';const initial=context(original,rights,query);active();
+    // The local document hash describes a feed, not necessarily the exact
+    // selected text. Do not bind a cached result to a different captured article.
+    if(expectedContentHash!==undefined&&initial.request.reference.contentHash!==expectedContentHash)return sourceUnavailable();
     // Partial authority cannot produce a complete prepared reading. Avoid the
     // cache lookup altogether in this case, retaining the shared read budget.
     if(cacheOnly&&(initial.request.input.fields.title===undefined||initial.request.input.fields.summary===undefined))return null;
@@ -259,5 +263,5 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
  }
  return Object.freeze({async read(query:EditorialTranslationQuery,signal?:AbortSignal):Promise<EditorialTranslationSuccess>{
   const value=await read(query,signal);if(value===null)return sourceUnavailable();return value;
- },readPrepared(query:EditorialTranslationQuery,signal?:AbortSignal):Promise<EditorialTranslationSuccess|null>{return read(query,signal,true);}});
+ },readPrepared(query:EditorialTranslationQuery,signal?:AbortSignal,expectedContentHash?:string):Promise<EditorialTranslationSuccess|null>{return read(query,signal,true,expectedContentHash);}});
 }
