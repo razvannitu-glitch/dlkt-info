@@ -5,10 +5,13 @@ import {pathToFileURL} from 'node:url';
 import {prepareReviewedEventBriefs,reviewedEventBrief,reviewedEvidenceDigest} from '../source/.build/src/iceo/reviewed-event-briefs.js';
 import {newsOriginalLanguage,eventReadingOriginal,validNewsPage} from '../source/.build/src/iceo/news-page-contracts.js';
 import {isWithdrawnNewsUrl} from '../source/.build/src/iceo/news-sources.js';
-import {completeNativeOriginal} from '../source/.build/src/iceo/news-original-language.js';
+import {prepareNativeOriginalFields} from '../source/.build/src/iceo/news-original-language.js';
+import {confirmsExpandedFieldLanguage} from '../source/.build/src/iceo/field-language-expanded.js';
+import {confirmsPublisherFieldLanguage} from '../source/.build/src/iceo/field-language.js';
+import {prepareNewsroomCatalog} from '../source/.build/src/iceo/newsroom-preparation.js';
 
 import {findCity} from '../source/.build/src/local/cities.js';
-import {localeFromPreference} from '../source/.build/src/i18n/locale.js';
+import {LOCALES,localeFromPreference} from '../source/.build/src/i18n/locale.js';
 import {NEWSROOM_MAX_BYTES,newsroomRevisionPayload,parseNewsroomReadings} from '../source/.build/src/iceo/newsroom-readings.js';
 
 // The editor supplies the wording and evidence. This tool binds that review to
@@ -59,10 +62,10 @@ export async function pendingFrenchOriginals(pages) {
   if(!Number.isFinite(now)||!Array.isArray(page.items)||page.language!=='fr')throw Error('Expected a dated French edition');
   await prepareReviewedEventBriefs(page.items,'fr');
   for(const item of page.items){
-   if(item.story||isWithdrawnNewsUrl(item.card.sourceUrl)||reviewedEventBrief(item,'fr',now))continue;
+   if(item.story||isWithdrawnNewsUrl(item.card.sourceUrl)||await confirmedBrief(item,'fr',now))continue;
    const source=item.kind==='local'?item.card.news:item.card;
    const language=newsOriginalLanguage(item);
-   if(completeNativeOriginal(item,'fr'))continue;
+   if((await prepareNativeOriginalFields(item,'fr')).length===2)continue;
    const digest=await reviewedEvidenceDigest([item]);
    result.set(digest,{url:item.card.sourceUrl,publisher:item.card.publisher,sourceLanguage:language,
     originalHasSummary:Boolean(source?.summary),evidenceSha256:digest});
@@ -220,26 +223,77 @@ function exactFields(object, fields) {
   && Object.keys(object).length === fields.length && fields.every(field => Object.hasOwn(object, field));
 }
 
-/** List unique missing readings. Multiple appearances must all qualify before an item leaves the queue. */
-export async function pendingReviewedReadings(pages, current) {
- const {locale, occurrences} = await captureIndex(pages);
- const catalog = current === undefined ? undefined : checkedCatalog(current, locale);
- const missing = new Map();
- for (const page of pages) await prepareReviewedEventBriefs(page.items, locale, 300, catalog);
- for (const {key, digest, sources, item, now, countryCode, withdrawn} of occurrences) {
-  if (withdrawn) continue;
-  if (reviewedEventBrief(item, locale, now)) continue;
-  const reading = eventReadingOriginal(item, locale, countryCode);
-  const language = newsOriginalLanguage(reading);
-  const summary = reading.kind === 'local' ? reading.card.news?.summary : reading.card.summary;
-  if (completeNativeOriginal(reading, locale)) continue;
-  const entry = {url: item.card.sourceUrl, publisher: reading.card.publisher, sourceLanguage: language,
-   originalHasSummary: Boolean(summary), evidenceSha256: digest};
-  if (item.story) Object.assign(entry, {key, sourceUrls:sources.map(source => source.card.sourceUrl), sourceTotal:item.story.sourceTotal,
-   ...(digest === null ? {reason:item.story.basis === 'shared-event' ? 'incomplete-membership' : 'matching-headlines'} : {})});
-  if (!missing.has(key)) missing.set(key, entry);
+/** Source binding is not evidence that the actual wording is in the requested
+ * language. Legacy bundled reviews must meet the same positive field proof. */
+async function confirmedBrief(item, locale, now) {
+ const brief=reviewedEventBrief(item,locale,now);
+ return Boolean(brief && await confirmsExpandedFieldLanguage(brief.title,locale)
+  && await confirmsExpandedFieldLanguage(brief.summary,locale));
+}
+
+async function missingForLocale(index,locale,current) {
+ // Reuse the production preparation gate; never infer readiness from a signed
+ // row, target label, publisher language, or a stale original receipt alone.
+ const catalog=current===undefined?undefined:await prepareNewsroomCatalog(checkedCatalog(current,locale));
+ const missing=new Map();
+ await prepareReviewedEventBriefs(index.occurrences.map(entry=>entry.item),locale,300,catalog);
+ for(const {key,digest,sources,item,now,countryCode,withdrawn} of index.occurrences){
+  if(withdrawn)continue;
+  if(await confirmedBrief(item,locale,now))continue;
+  const reading=eventReadingOriginal(item,locale,countryCode);
+  // Core 06 can select any one admitted original with a complete verified pair.
+  // Never combine a title from one report with a summary from another.
+  const candidates=[reading,...sources.filter(source=>source!==reading)];
+  let native=false;
+  for(const source of candidates){
+   if((await prepareNativeOriginalFields(source,locale)).length===2){native=true;break;}
+  }
+  if(native)continue;
+  const publisher=item.publisherReading;
+  if(publisher?.locale===locale&&confirmsPublisherFieldLanguage(publisher.title,locale)
+   &&confirmsPublisherFieldLanguage(publisher.summary,locale))continue;
+  const summary=reading.kind==='local'?reading.card.news?.summary:reading.card.summary;
+  const entry={url:item.card.sourceUrl,publisher:reading.card.publisher,sourceLanguage:newsOriginalLanguage(reading),
+   originalHasSummary:Boolean(summary),evidenceSha256:digest};
+  if(item.story)Object.assign(entry,{key,sourceUrls:sources.map(source=>source.card.sourceUrl),sourceTotal:item.story.sourceTotal,
+   ...(digest===null?{reason:item.story.basis==='shared-event'?'incomplete-membership':'matching-headlines'}:{})});
+  if(!missing.has(key))missing.set(key,entry);
  }
- return [...missing.values()];
+ return missing;
+}
+
+/** All appearances must qualify before an item leaves the queue. */
+export async function pendingReviewedReadings(pages,current) {
+ const index=await captureIndex(pages);
+ return [...(await missingForLocale(index,index.locale,current)).values()];
+}
+
+/** Read-only upstream worklist across all shipped languages, from the exact
+ * same admitted source inventory. Catalog readiness is not translation rights,
+ * provider approval, new editorial copy, live coverage or a new edition.
+ * Each locale is checked against its own current catalogue; absent catalogues
+ * are errors rather than an implicit fallback to bundled or other-language copy. */
+export async function pendingMultilingualReadings(pages,previousFor) {
+ const index=await captureIndex(pages);
+ if(pages.some(page=>page.sourceScope!=='all'))throw Error('Multilingual preparation requires sourceScope all');
+ const locales=LOCALES.map(value=>value.code),work=new Map();
+ const active=new Set(index.occurrences.filter(entry=>!entry.withdrawn).map(entry=>entry.key));
+ for(const locale of locales){
+  const current=await previousFor(locale);
+  if(!current)throw Error('Missing previous catalog for '+locale);
+  const missing=await missingForLocale(index,locale,current);
+  for(const [key,entry] of missing){
+   const existing=work.get(key);
+   if(existing){existing.missingLocales.push(locale);continue;}
+   const captured=index.byKey.get(key);
+   work.set(key,{key,url:entry.url,evidenceSha256:captured.digest,
+    sourceUrls:captured.sources.map(source=>source.card.sourceUrl),
+    sourceTotal:captured.sourceTotal,...(entry.reason?{reason:entry.reason}:{}),missingLocales:[locale]});
+  }
+ }
+ const pending=[...work.values()].sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
+ return {version:1,locales,eventCount:active.size,requiredPairs:active.size*locales.length,
+  missingPairs:pending.reduce((sum,entry)=>sum+entry.missingLocales.length,0),pending};
 }
 
 function readJson(path, limit) {
@@ -251,14 +305,16 @@ function readJson(path, limit) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
  const args = process.argv.slice(2);
  const [mode] = args;
- const usage = 'Usage: node scripts/prepare-reviewed-readings.mjs [--pending pages.json [catalog.json] | --catalog pages.json drafts.json [previous-catalog.json] | --multilingual pages.json stories.json existing-readings-directory | french-pages.json reviewed-copy.json]';
- const flagged = ['--pending','--catalog','--multilingual'].includes(mode);
- if ((mode === '--pending' && ![2,3].includes(args.length)) || (mode === '--catalog' && ![3,4].includes(args.length))
+ const usage = 'Usage: node scripts/prepare-reviewed-readings.mjs [--pending pages.json [catalog.json] | --pending-multilingual pages.json existing-readings-directory | --catalog pages.json drafts.json [previous-catalog.json] | --multilingual pages.json stories.json existing-readings-directory | french-pages.json reviewed-copy.json]';
+ const flagged = ['--pending','--pending-multilingual','--catalog','--multilingual'].includes(mode);
+ if ((mode === '--pending' && ![2,3].includes(args.length)) || (mode === '--pending-multilingual' && args.length!==3) || (mode === '--catalog' && ![3,4].includes(args.length))
   || (mode === '--multilingual' && args.length !== 4) || (!flagged && (args.length !== 2 || mode?.startsWith('--')))) throw Error(usage);
  const pageData = readJson(args[flagged ? 1 : 0], maxCaptureBytes);
  const pages = Array.isArray(pageData) ? pageData : [pageData];
  let result;
  if (mode === '--pending') result = await pendingReviewedReadings(pages, args[2] === undefined ? undefined : readJson(args[2], NEWSROOM_MAX_BYTES));
+ else if (mode === '--pending-multilingual') result=await pendingMultilingualReadings(pages,
+  locale=>readJson(resolve(args[2],locale+'.json'),NEWSROOM_MAX_BYTES));
  else if (mode === '--catalog') result = await buildReviewedCatalog(pages, readJson(args[2], maxCaptureBytes), args[3] === undefined ? undefined : readJson(args[3], NEWSROOM_MAX_BYTES));
  else if (mode === '--multilingual') result = await buildMultilingualCatalogs(pages, readJson(args[2], maxCaptureBytes),
   locale => readJson(resolve(args[3],locale+'.json'),NEWSROOM_MAX_BYTES));
