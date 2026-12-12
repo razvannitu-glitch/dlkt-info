@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {createEditorialTranslationService,reportEditorialTranslationFailure} from '../.build/src/iceo/editorial-translation-service.js';
 import {EditorialTranslationError} from '../.build/src/iceo/editorial-translation-contracts.js';
 import {editorialTranslationFieldHash} from '../.build/src/iceo/editorial-translation.js';
+import {reusePreparedEditionReadings} from '../../scripts/prepare-reviewed-readings.mjs';
+import {NewsPageService} from '../.build/src/iceo/news-page.js';
+import {epoch,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
 import {NOW,iso,sha,hash,fixture,original,grant,providerReply,deferred,until} from './fixtures/editorial-translation.mjs';
 
 const service=(item,provider,patch={})=>createEditorialTranslationService(item.env,{corpus:item.corpus,storage:item.storage,now:item.clock,provider,observeFailure:()=>{},...patch});
@@ -347,4 +350,51 @@ test('expanded offline language evidence permits a supported Swahili result with
  const a=await reader.read(item.query),b=await reader.read(item.query);
  assert.equal(a.fields.title,title);assert.deepEqual(a,b);assert.equal(calls,1);
  assert.equal((await item.budget()).charges.length,1);
+});
+
+
+test('P0 upstream edition preparation reuses a complete cached authorized pair with original provider attribution',async()=>{
+ const originalPatch={title:'The city council approved a new public transport plan after a lengthy debate on Tuesday.',
+  summary:'Local residents will receive additional public transport services under the new investment programme.'};
+ const item=await fixture({originalPatch,grantPatch:{fields:['title','summary']}});
+ const fields={title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',
+  summary:'Locuitorii vor beneficia de servicii suplimentare de transport public în cadrul noului program de investiții.'};
+ let calls=0;
+ const reader=service(item,{async translate(request){calls++;return providerReply(request,fields);}});
+ const page=await new NewsPageService(new CorpusMemoryStore([epoch([item.source.card],[],{now:NOW})]),'fixture-edition-signing-key-not-used-in-production-12345',item.clock)
+  .read({language:'ro',sourceScope:'all',cityId:null,countryCode:'RO',filter:'all',cursor:null});
+ assert.equal(page.items.length,1);
+ const catalog={version:1,locale:'ro',rows:[]},before=JSON.stringify(page);
+ const first=await reusePreparedEditionReadings([page],'ro',catalog,reader,{clock:item.clock});
+ assert.equal(first.missingPairs,1);assert.equal(first.attempts,1);assert.equal(first.prepared.length,0);assert.equal(calls,0);
+ const paid=await reader.read(item.query);
+ const result=await reusePreparedEditionReadings([page],'ro',catalog,reader,{clock:item.clock});
+ assert.equal(result.prepared.length,1);assert.equal(result.unresolved.length,0);
+ const receipt=result.prepared[0];
+ assert.equal(receipt.key,page.items[0].key);assert.equal(receipt.sourceUrl,item.source.card.sourceUrl);
+ assert.deepEqual(receipt.reading.fields,fields);assert.equal(receipt.reading.provider,paid.provider);
+ assert.deepEqual(receipt.reading.outcomes,paid.outcomes);assert.deepEqual(receipt.reading.sourceLanguages,paid.sourceLanguages);
+ assert.equal(receipt.reading.query.revision,item.query.revision);assert.equal(receipt.reading.query.epoch,item.query.epoch);
+ assert.equal(calls,1);assert.equal((await item.budget()).charges.length,1);
+ assert.equal(JSON.stringify(page),before);
+ item.setSource(null);
+ const withdrawn=await reusePreparedEditionReadings([page],'ro',catalog,reader,{clock:item.clock});
+ assert.equal(withdrawn.prepared.length,0);assert.equal(withdrawn.unresolved[0].reason,'TRANSLATION_SOURCE_UNAVAILABLE');assert.equal(calls,1);
+});
+
+test('P0 upstream reuse keeps budget refusal and deferred work visible without dispatching a translation',async()=>{
+ const item=await fixture({originalPatch:{title:'The city council approved a new public transport plan after a lengthy debate on Tuesday.',
+  summary:'Local residents will receive additional public transport services under the new investment programme.'},grantPatch:{fields:['title','summary']}});
+ const page=await new NewsPageService(new CorpusMemoryStore([epoch([item.source.card],[],{now:NOW})]),'fixture-edition-signing-key-not-used-in-production-12345',item.clock)
+  .read({language:'ro',sourceScope:'all',cityId:null,countryCode:'RO',filter:'all',cursor:null});
+ const catalog={version:1,locale:'ro',rows:[]};let calls=0;
+ const reader={async readPrepared(){calls++;throw new EditorialTranslationError('TRANSLATION_RATE_LIMITED');},read(){assert.fail('provider-capable read is forbidden');}};
+ const result=await reusePreparedEditionReadings([page],'ro',catalog,reader,{clock:item.clock,maxReads:1});
+ assert.equal(result.stopped,'TRANSLATION_RATE_LIMITED');assert.equal(result.prepared.length,0);assert.equal(result.unresolved.length,1);assert.equal(calls,1);
+ const signal=AbortSignal.abort();
+ const cancelled=await reusePreparedEditionReadings([page],'ro',catalog,reader,{clock:item.clock,signal});
+ assert.deepEqual(cancelled.deferred,[page.items[0].key]);assert.equal(cancelled.attempts,0);assert.equal(calls,1);
+ await assert.rejects(reusePreparedEditionReadings([page],'ro',catalog,reader,{clock:()=>Date.parse(page.expiresAt)}),/current all-source capture/);
+ await assert.rejects(reusePreparedEditionReadings([page],'ro',catalog,reader,{clock:item.clock,maxReads:21}),/Invalid prepared reuse configuration/);
+ assert.equal(calls,1);
 });

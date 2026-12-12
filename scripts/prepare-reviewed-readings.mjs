@@ -1,9 +1,12 @@
 import {createHash} from 'node:crypto';
-import {readFileSync,statSync} from 'node:fs';
+import {readFileSync,statSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {prepareReviewedEventBriefs,reviewedEventBrief,reviewedEvidenceDigest} from '../source/.build/src/iceo/reviewed-event-briefs.js';
-import {newsOriginalLanguage,eventReadingOriginal,validNewsPage} from '../source/.build/src/iceo/news-page-contracts.js';
+import {newsOriginalLanguage,eventReadingOriginal,validNewsPage,newsSourceEvidenceEpoch} from '../source/.build/src/iceo/news-page-contracts.js';
+import {normalizeEditorialTranslationSource} from '../source/.build/src/iceo/editorial-translation.js';
+import {ARTICLE_TEXT_POLICY,validEditorialTranslationQuery,validEditorialTranslationReply,editorialInstant,editorialErrorCode} from '../source/.build/src/iceo/editorial-translation-contracts.js';
+import {createEditorialTranslationService} from '../source/.build/src/iceo/editorial-translation-service.js';
 import {isWithdrawnNewsUrl} from '../source/.build/src/iceo/news-sources.js';
 import {prepareNativeOriginalFields} from '../source/.build/src/iceo/news-original-language.js';
 import {confirmsExpandedFieldLanguage} from '../source/.build/src/iceo/field-language-expanded.js';
@@ -115,7 +118,7 @@ async function captureIndex(pages) {
    const prior = byKey.get(key);
    if (prior && (prior.digest !== digest || prior.sourceTotal !== (item.story?.sourceTotal ?? 1)))
     throw Error('Conflicting story membership: ' + key);
-   const entry = {key, digest, sourceTotal: item.story?.sourceTotal ?? 1, sources, item, now, countryCode: page.countryCode, withdrawn};
+   const entry = {key, digest, sourceTotal: item.story?.sourceTotal ?? 1, sources, item, now, page, countryCode: page.countryCode, withdrawn};
    occurrences.push(entry);
    byKey.set(key, entry);
    for (const source of sources) {
@@ -309,6 +312,83 @@ export async function pendingMultilingualReadings(pages,previousFor) {
   missingPairs:pending.reduce((sum,entry)=>sum+entry.missingLocales.length,0),pending};
 }
 
+const preparedReuseLimit=20;
+const preparedReuseDeadlineMs=20_000;
+const budgetStops=new Set(['TRANSLATION_RATE_LIMITED','TRANSLATION_BUDGET_EXHAUSTED','TRANSLATION_STORAGE_UNAVAILABLE','TRANSLATION_DISABLED','TRANSLATION_TIMEOUT']);
+const distinctText=(a,b)=>a.normalize('NFC').trim().replace(/\s+/gu,' ')!==b.normalize('NFC').trim().replace(/\s+/gu,' ');
+
+/** Private operator preparation: reuse only completed authorized provider
+ * readings. The existing service owns the registry, original lookup, quota,
+ * cache identity and field acceptance. This is not a public catalogue, a new
+ * grant, or an instruction to dispatch a translation. Never relabel supplier
+ * wording as a DLKT-authored brief. */
+export async function reusePreparedEditionReadings(pages,locale,catalog,reader,{clock=Date.now,maxReads=preparedReuseLimit,signal}={}){
+ if(!localeFromPreference(locale)||!reader||typeof reader.readPrepared!=='function'
+  ||!Number.isSafeInteger(maxReads)||maxReads<1||maxReads>preparedReuseLimit)
+  throw Error('Invalid prepared reuse configuration');
+ const index=await captureIndex(pages);
+ const fresh=()=>pages.every(page=>page.sourceScope==='all'&&validNewsPage(page,clock(),page.cityId?findCity(page.cityId)??undefined:undefined));
+ if(!fresh())throw Error('Prepared reuse requires a current all-source capture');
+ const missing=await missingForLocale(index,locale,checkedCatalog(catalog,locale));
+ const prepared=[],unresolved=[],deferred=[],seen=new Set();
+ const deadline=AbortSignal.timeout(preparedReuseDeadlineMs);
+ const active=signal?AbortSignal.any([signal,deadline]):deadline;
+ let attempts=0,stopped=null;
+ const validUntil=()=>Math.min(...pages.map(page=>Date.parse(page.expiresAt)));
+ for(const [key] of missing){
+  if(stopped||active.aborted||attempts>=maxReads||clock()>=validUntil()){
+   deferred.push(key);continue;
+  }
+  const entry=index.byKey.get(key);
+  // A grouped original may be read individually, but a prepared translation
+  // is never a synthesized event. Bind only the same chosen report.
+  if(!entry||!entry.digest){unresolved.push({key,reason:'incomplete-evidence'});continue;}
+  const source=eventReadingOriginal(entry.item,locale,entry.countryCode);
+  const original=normalizeEditorialTranslationSource(source,clock());
+  if(!original||typeof original.fields.summary!=='string'||!distinctText(original.fields.title,original.fields.summary)){
+   unresolved.push({key,reason:'missing-original-pair'});continue;
+  }
+  const marked=source.kind==='global'&&source.card.sourceIds.length===1&&source.card.sourceIds[0]==='360-news'
+   &&source.card.version?.startsWith(ARTICLE_TEXT_POLICY+':');
+  const query={id:original.cardId,revision:original.revision,cityId:original.cityId,
+   epoch:newsSourceEvidenceEpoch(source,entry.page),targetLanguage:locale,...(marked?{articlePolicy:ARTICLE_TEXT_POLICY}:{})};
+  if(!validEditorialTranslationQuery(query)){unresolved.push({key,reason:'invalid-reference'});continue;}
+  const identity=JSON.stringify(query);
+  if(seen.has(identity)){unresolved.push({key,reason:'duplicate-reference'});continue;}
+  seen.add(identity);attempts++;
+  try{
+   const value=await reader.readPrepared(query,active);
+   if(active.aborted||clock()>=validUntil()){deferred.push(key);stopped='expired-or-cancelled';continue;}
+   if(value===null){unresolved.push({key,reason:'not-prepared'});continue;}
+   const now=clock(),title=value.fields?.title,summary=value.fields?.summary;
+   if(!validEditorialTranslationReply(value,query,now)||!['translated','reviewed','original'].includes(value.status)
+    ||typeof title!=='string'||typeof summary!=='string'||!distinctText(title,summary)
+    ||!await confirmsExpandedFieldLanguage(title,locale)||!await confirmsExpandedFieldLanguage(summary,locale)){
+    unresolved.push({key,reason:'unconfirmed-output'});continue;
+   }
+   if(active.aborted||clock()>=validUntil()){deferred.push(key);stopped='expired-or-cancelled';continue;}
+   // Retain provider, outcomes and detected languages unchanged. Expiry is
+   // narrowed by the capture and source lease; it can never be extended.
+   const expiresAt=Math.min(editorialInstant(value.expiresAt),validUntil(),Date.parse(original.availableUntil));
+   if(expiresAt<=clock()){unresolved.push({key,reason:'expired-output'});continue;}
+   prepared.push({key,evidenceSha256:entry.digest,sourceUrl:original.sourceUrl,reading:{...value,expiresAt:new Date(expiresAt).toISOString()}});
+  }catch(error){
+   const code=editorialErrorCode(error?.code)?error.code:'TRANSLATION_STORAGE_UNAVAILABLE';
+   unresolved.push({key,reason:code});
+   if(budgetStops.has(code))stopped=code;
+  }
+ }
+ // A caller never receives an expired prepared receipt. Keep its missing
+ // identity explicit rather than claiming the edition is ready.
+ const now=clock(),current=[];
+ for(const receipt of prepared){
+  if(active.aborted||editorialInstant(receipt.reading.expiresAt)<=now)unresolved.push({key:receipt.key,reason:'expired-output'});
+  else current.push(receipt);
+ }
+ return {version:1,locale,mode:'private-cache-only',attempts,missingPairs:missing.size,
+  prepared:current,unresolved,deferred,stopped:stopped??(active.aborted?'expired-or-cancelled':null)};
+}
+
 function readJson(path, limit) {
  const file = statSync(path);
  if (!file.isFile() || file.size > limit) throw Error('Expected a bounded JSON file');
@@ -318,13 +398,29 @@ function readJson(path, limit) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
  const args = process.argv.slice(2);
  const [mode] = args;
- const usage = 'Usage: node scripts/prepare-reviewed-readings.mjs [--pending pages.json [catalog.json] | --pending-multilingual pages.json existing-readings-directory | --catalog pages.json drafts.json [previous-catalog.json] | --multilingual pages.json stories.json existing-readings-directory | french-pages.json reviewed-copy.json]';
- const flagged = ['--pending','--pending-multilingual','--catalog','--multilingual'].includes(mode);
- if ((mode === '--pending' && ![2,3].includes(args.length)) || (mode === '--pending-multilingual' && args.length!==3) || (mode === '--catalog' && ![3,4].includes(args.length))
+ const usage = 'Usage: node scripts/prepare-reviewed-readings.mjs [--pending pages.json [catalog.json] | --pending-multilingual pages.json existing-readings-directory | --reuse-prepared pages.json locale catalog.json private-output.json | --catalog pages.json drafts.json [previous-catalog.json] | --multilingual pages.json stories.json existing-readings-directory | french-pages.json reviewed-copy.json]';
+ const flagged = ['--pending','--pending-multilingual','--reuse-prepared','--catalog','--multilingual'].includes(mode);
+ if ((mode === '--pending' && ![2,3].includes(args.length)) || (mode === '--pending-multilingual' && args.length!==3) || (mode === '--reuse-prepared' && args.length!==5) || (mode === '--catalog' && ![3,4].includes(args.length))
   || (mode === '--multilingual' && args.length !== 4) || (!flagged && (args.length !== 2 || mode?.startsWith('--')))) throw Error(usage);
  const pageData = readJson(args[flagged ? 1 : 0], maxCaptureBytes);
  const pages = Array.isArray(pageData) ? pageData : [pageData];
  let result;
+ if(mode==='--reuse-prepared'){
+  const locale=localeFromPreference(args[2]);
+  if(!locale)throw Error('Invalid prepared reuse language');
+  const catalog=readJson(args[3],NEWSROOM_MAX_BYTES);
+  const reader=createEditorialTranslationService(process.env,{observeFailure:()=>{}});
+  if(!reader)throw Error('Prepared reuse configuration unavailable');
+  result=await reusePreparedEditionReadings(pages,locale,catalog,reader);
+  // Refuse to overwrite any existing path; keep private provider output out
+  // of stdout and CI logs. Nothing is published or sent to another provider.
+  const json=JSON.stringify(result)+'\n';
+  if(Buffer.byteLength(json)>2*1024*1024)throw Error('Prepared reuse receipt too large');
+  writeFileSync(args[4],json,{mode:0o600,flag:'wx'});
+  process.stdout.write(JSON.stringify({version:1,locale,mode:result.mode,attempts:result.attempts,
+   missingPairs:result.missingPairs,prepared:result.prepared.length,unresolved:result.unresolved.length,
+   deferred:result.deferred.length,stopped:result.stopped})+'\n');
+ }else{
  if (mode === '--pending') result = await pendingReviewedReadings(pages, args[2] === undefined ? undefined : readJson(args[2], NEWSROOM_MAX_BYTES));
  else if (mode === '--pending-multilingual') result=await pendingMultilingualReadings(pages,
   locale=>readJson(resolve(args[2],locale+'.json'),NEWSROOM_MAX_BYTES));
@@ -335,4 +431,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
  const json = JSON.stringify(result, null, mode === '--catalog' || mode === '--multilingual' ? 0 : 2) + '\n';
  if (mode === '--catalog' && Buffer.byteLength(json) > NEWSROOM_MAX_BYTES) throw Error('Catalog exceeds the reader byte limit');
  process.stdout.write(json);
+ }
 }
