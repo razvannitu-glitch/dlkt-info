@@ -1,5 +1,5 @@
 import type {Locale} from '../i18n/locale.js';
-import type {NewsroomReading, NewsroomReadings} from './newsroom-readings.js';
+import {newsroomRevisionPayload,validPreparedEditorialReading,type PreparedEditorialReading,type NewsroomReading,type NewsroomReadings} from './newsroom-readings.js';
 import {newsEditionExpiry, type NewsPage, type NewsPageItem, type NewsStorySource} from './news-page-contracts.js';
 
 export interface EventBrief {
@@ -89,9 +89,12 @@ export function reviewedEvidencePayload(sources: readonly NewsStorySource[]): st
   return JSON.stringify(sources.map(articleEvidence).sort());
 }
 
+async function textDigest(value:string):Promise<string> {
+  const digest=await globalThis.crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
 export async function reviewedEvidenceDigest(sources: readonly NewsStorySource[]): Promise<string> {
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(reviewedEvidencePayload(sources)));
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  return textDigest(reviewedEvidencePayload(sources));
 }
 
 function completeSources(item: NewsPageItem): readonly NewsStorySource[] | null {
@@ -124,6 +127,19 @@ async function checkedBrief(item: NewsPageItem, locale: Locale, newsroom?: Origi
   } catch {
     // A reader without WebCrypto can still access the original reports.
   }
+}
+
+/** The page carries the reviewed row, but both sides still bind its exact revision
+ * and complete original evidence before presentation. Never accept a partially
+ * disclosed story or a row copied from a different event, revision or locale. */
+export async function verifyPreparedEditorialReading(item:NewsPageItem,locale:Locale,receipt:PreparedEditorialReading):Promise<VerifiedBrief|undefined> {
+  const sources=completeSources(item),key=item.story?.key??item.key;
+  if(!sources||!validPreparedEditorialReading(receipt,key,sources.map(source=>source.card.sourceUrl))||receipt.locale!==locale)return;
+  try{
+    const row=receipt.row,digest=await textDigest(newsroomRevisionPayload(row));
+    if(row.revision!==locale+'-'+digest.slice(0,24))return;
+    return await checkedBrief(item,locale,new Map([[key,row]]));
+  }catch{return;}
 }
 
 /** Only validated news-page originals reach this stage. No translation provider is contacted. */
@@ -182,15 +198,18 @@ export class NewsroomEditionReadings {
 
   sync(page: NewsPage | null, items: readonly NewsPageItem[]): ReadingsState {
     if (!page) { this.reset(); return 'unavailable'; }
-    const key = JSON.stringify([page.language, page.epoch, page.revision, page.generatedAt, page.startedAt, newsEditionExpiry(page),
+    const attached=Array.isArray(page.items)&&page.items.every(item=>item.editorialReading!==undefined);
+    const key = JSON.stringify([attached,page.language, page.epoch, page.revision, page.generatedAt, page.startedAt, newsEditionExpiry(page),
       page.cityId, page.cityConfirmed, page.neighborhood, page.countryCode, page.period, page.filter, page.selection, page.sourceScope, page.day]);
     if (this.edition?.key !== key) {
       this.reset();
       const edition: EditionReadings = {key, locale: page.language, controller: new AbortController(), items,
         expiresAt: Date.parse(newsEditionExpiry(page)), attempts: 0, retryTimer: undefined,
-        checked: new WeakSet(), verified: new WeakMap(), pendingBatches: 0, status: 'pending'};
+        checked: new WeakSet(), verified: new WeakMap(), pendingBatches: 0, status: attached?'ready':'pending'};
       this.edition = edition;
-      void this.loadEdition(edition);
+      // Modern pages already own the editorial delivery. The catalogue
+      // loader is retained only for an explicitly older representation.
+      if(attached)this.verify(edition);else void this.loadEdition(edition);
     } else {
       this.edition.items = items;
       if (this.edition.status === 'ready') this.verify(this.edition);
@@ -259,7 +278,8 @@ export class NewsroomEditionReadings {
       const key = item.story?.key ?? item.key;
       if (edition.checked.has(item)) continue;
       edition.checked.add(item);
-      if (edition.rows?.has(key)) candidates.push(item);
+      if(item.editorialReading!==undefined){if(item.editorialReading!==null)candidates.push(item);}
+      else if (edition.rows?.has(key)) candidates.push(item);
     }
     if (!candidates.length) return;
     edition.pendingBatches++;
@@ -268,7 +288,9 @@ export class NewsroomEditionReadings {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<void>(resolve => { timeout = setTimeout(resolve, this.deadlineMs); });
     const checked = Promise.allSettled(candidates.map(async item => {
-      const value = await checkedBrief(item, edition.locale, edition.rows);
+      const value=item.editorialReading!==undefined
+        ?item.editorialReading===null?undefined:await verifyPreparedEditorialReading(item,edition.locale,item.editorialReading)
+        :await checkedBrief(item,edition.locale,edition.rows);
       if (value && accepting && this.edition === edition && !edition.controller.signal.aborted) edition.verified.set(item, value);
     }));
     void Promise.race([checked, deadline]).finally(() => {
