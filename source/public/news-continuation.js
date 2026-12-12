@@ -1,6 +1,6 @@
 import { parseNewsroomReadings, NEWSROOM_MAX_BYTES } from './newsroom-readings.js';
 import { pageItemEventTier } from './news-event-geography.js';
-import { newsEditionExpiry, validNewsPage, validNewsStorySourcesPage, newsPresentationCategory, eventReadingOriginal, newsSelectionIdentity, geographicPackageSlots, newsBrowseProjection, NEWS_MAX_RESPONSE_BYTES } from './news-page-contracts.js';
+import { newsEditionExpiry, validNewsPage, validNewsStorySourcesPage, newsPresentationCategory, eventReadingOriginal, newsSelectionIdentity, geographicPackageSlots, newsBrowseProjection, NEWS_MAX_RESPONSE_BYTES, NEWS_SERVER_PAGE_SIZE } from './news-page-contracts.js';
 import { newsEditionSession, newsEditionPageQuery, matchesNewsEditionContext } from './news-edition-context.js';
 import { readingCard } from './reader.js';
 import { editorialCategory } from './editorial-categories.js';
@@ -604,7 +604,7 @@ export class NewsContinuation {
         }
         if (!expired && this.activePage?.nextCursor === null)
             return;
-        const generation = this.generation, context = this.context;
+        const generation = this.generation, context = this.context, actionStartCount = this.items.length;
         const controller = new AbortController();
         this.controller = controller;
         this.loading = true;
@@ -794,13 +794,23 @@ export class NewsContinuation {
                     if (cursor !== null)
                         this.usedCursors.add(cursor);
                     this.limitReached = this.items.length + this.unseen.length + this.updateUnits >= NEWS_READING_MAX_ITEMS || reserved.size >= NEWS_READING_MAX_KEYS;
-                    if (additions.length > 0 || value.nextCursor === null || this.limitReached) {
-                        if (recovered && additions.length === 0)
+                    // A renewal may contain mostly already presented reports. Do not spend
+                    // a whole reader gesture on one or two new items when the existing
+                    // bounded action can still follow the validated signed cursor.
+                    // Count only accepted distinct news; original/source updates do not
+                    // inflate progress. Keep normal first-pass and legacy/NF behavior.
+                    const newItems = this.items.length - actionStartCount;
+                    const fillRecoveredPage = geographicHome && context.pageLease === true && context.selection === 'browse'
+                        && this.retainedCount > 0 && newItems < NEWS_SERVER_PAGE_SIZE;
+                    if (value.nextCursor === null || this.limitReached || newItems > 0 && !fillRecoveredPage) {
+                        if (recovered && newItems === 0)
                             this.manualContinuation = true;
                         return;
                     }
-                    if (scanned + 1 === NEWS_REFRESH_MAX_PAGES)
-                        this.manualContinuation = true;
+                    if (scanned + 1 === NEWS_REFRESH_MAX_PAGES) {
+                        this.manualContinuation = newItems === 0;
+                        return;
+                    }
                 }
                 this.manualContinuation = true;
             }
