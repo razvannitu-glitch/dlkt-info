@@ -1099,6 +1099,11 @@ async function showNewsPage(focus:boolean):Promise<void> {
   if(document.visibilityState!=='visible'||document.body.dataset.entryView!=='start'||document.body.dataset.worldExplore||state.loading||state.limitReached||!focus&&(!state.page?.nextCursor||state.error!==null&&(state.error!=='expired'||state.manualContinuation))||!state.canContinue)return;
   const target=required<HTMLElement>('#discovery-cards'),before=new Set([...target.querySelectorAll<HTMLElement>('[data-news-stream-key]')].map(node=>node.dataset.newsStreamKey));
   const language=getLocale(),sourceScope=newsSourceScope,filter=newsFilter,period=newsPeriod,cityId=contextualCity?.id??null,countryCode=contextualCity?.countryCode??contextualCountry,revision=newsInteractionRevision,previousCount=state.items.length;
+  // A native single-column reader can pass the sentinel while a renewed edition
+  // is arriving. Capture only the continuation initiated near that boundary.
+  const view=focus||target.dataset?.newsMasonry==='true'?null:target.ownerDocument?.defaultView;
+  const initialControls=view?target.ownerDocument.getElementById('home-more-controls')?.getBoundingClientRect():undefined;
+  const scrollAtStart=view&&initialControls&&initialControls.top<=view.innerHeight+600&&initialControls.bottom>=-600&&view.scrollY>1?view.scrollY:null;
   await newsContinuation.next(true);
   if(revision!==newsInteractionRevision||sourceScope!==newsSourceScope||period!==newsPeriod||language!==getLocale()||filter!==newsFilter||cityId!==(contextualCity?.id??null)||countryCode!==(contextualCity?.countryCode??contextualCountry)||document.body.dataset.entryView!=='start'||document.body.dataset.worldExplore)return;
   renderDiscovery();
@@ -1111,6 +1116,23 @@ async function showNewsPage(focus:boolean):Promise<void> {
     };
     if(target.dataset?.newsroomReadings==='pending')focusAfterNewsroomPresentation=focusAdded;
     else focusAdded();
+  }else if(view&&scrollAtStart!==null&&newsContinuation.view().items.length>previousCount){
+    const revealAdded=():void=>{
+      if(revision!==newsInteractionRevision||document.visibilityState!=='visible'||document.body.dataset.entryView!=='start'||document.body.dataset.worldExplore||target.dataset?.newsMasonry==='true')return;
+      const displacement=view.scrollY-scrollAtStart;
+      if(displacement< -1||displacement>2*view.innerHeight)return;
+      const doc=target.ownerDocument,active=doc.activeElement;
+      if(active&&active!==doc.body&&active!==doc.documentElement&&!target.contains(active))return;
+      const controls=doc.getElementById('home-more-controls')?.getBoundingClientRect();
+      if(!controls||controls.bottom>=0||controls.bottom< -view.innerHeight)return;
+      const added=[...target.querySelectorAll<HTMLElement>('article[data-news-stream-key]:not([data-knowledge-id])')].filter(node=>node.isConnected&&!before.has(node.dataset.newsStreamKey));
+      const first=added[0],last=added[added.length-1];
+      // Never reposition a reader whose new tail is still in or below the viewport.
+      // Recover skipped reports only; do not focus an element or reset the edition.
+      if(first&&last&&last.getBoundingClientRect().bottom<=0)first.scrollIntoView({block:'start',behavior:'instant'});
+    };
+    if(target.dataset?.newsroomReadings==='pending')focusAfterNewsroomPresentation=revealAdded;
+    else revealAdded();
   }
 }
 required<HTMLElement>('#discovery').addEventListener('click',event=>{
