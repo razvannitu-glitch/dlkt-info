@@ -737,7 +737,7 @@ async function shareSource(card, button, fallback) {
         announcement.textContent = 'Copy the original source link from the selected field.';
     }
 }
-function cardNode(view, index, total, saved, automaticInsights = true, followPresentation = 'category', publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null, registerMainSource = true, deferAutomatic = false, nativeReading) {
+function cardNode(view, index, total, saved, automaticInsights = true, followPresentation = 'category', publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null, registerMainSource = true, deferAutomatic = false, nativeReading, prepared) {
     const fragment = template.content.cloneNode(true);
     const node = fragment.querySelector('article');
     if (!node)
@@ -1011,7 +1011,7 @@ function cardNode(view, index, total, saved, automaticInsights = true, followPre
     if (registerMainSource && card.kind === 'publication' && card.dateLabel === 'Published')
         presentSourceReading(node, { kind: 'global', card }, getLocale(), nativeReading);
     if (registerMainSource)
-        editorialTranslations.register(node, { kind: 'global', card }, editionEpoch, deferAutomatic ? 'on-request' : 'automatic');
+        editorialTranslations.register(node, { kind: 'global', card }, editionEpoch, deferAutomatic ? 'on-request' : 'automatic', prepared);
     return node;
 }
 function render() {
@@ -1549,9 +1549,10 @@ function renderDiscovery() {
         const native = confirmedReadingFields(originalItem, source, language);
         const candidate = originalItem?.publisherReading;
         const publisherReading = !brief && candidate?.locale === language && candidate.originalId === source.card.id && candidate.originalRevision === newsReadingRevision(source) ? candidate : null;
+        const prepared = !brief && !publisherReading && (!currentSources || currentSources.item === originalItem) ? originalItem?.preparedTranslation : undefined;
         let node;
         if (item.kind === 'global') {
-            node = cardNode(item.view, index, readingTotal, undefined, false, 'related', originalPage?.day?.timeZone ?? contextualCity?.timezone ?? 'UTC', newsSourceScope === 'all', newsSourceEvidenceEpoch(source, originalPage), brief === null && !publisherReading, deferAutomatic, native);
+            node = cardNode(item.view, index, readingTotal, undefined, false, 'related', originalPage?.day?.timeZone ?? contextualCity?.timezone ?? 'UTC', newsSourceScope === 'all', newsSourceEvidenceEpoch(source, originalPage), brief === null && !publisherReading, deferAutomatic, native, prepared);
             node.dataset.liveSignature = JSON.stringify([language, newsSourceScope, native, editionCardSignature(item.view.card), editionStorySignature(item.view)]);
         }
         else {
@@ -1562,7 +1563,7 @@ function renderDiscovery() {
             node.dataset.cityId = contextualCity.id;
             node.dataset.liveSignature = JSON.stringify([language, newsSourceScope, native, item.card]);
             if (!brief)
-                editorialTranslations.register(node, { kind: 'local', card: item.card }, newsSourceEvidenceEpoch(source, originalPage), deferAutomatic ? 'on-request' : 'automatic');
+                editorialTranslations.register(node, { kind: 'local', card: item.card }, newsSourceEvidenceEpoch(source, originalPage), deferAutomatic ? 'on-request' : 'automatic', prepared);
             const originalLanguage = newsOriginalLanguage({ kind: 'local', card: item.card });
             const title = node.querySelector('h3');
             if (title && !node.dataset.readingFields) {

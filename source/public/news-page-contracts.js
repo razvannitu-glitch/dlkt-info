@@ -1,5 +1,6 @@
 import { pageItemEventTier, validCatalogCity, validNewsNeighborhood } from './news-event-geography.js';
 import { validPreparedEditorialReading } from './newsroom-readings.js';
+import { ARTICLE_TEXT_POLICY, editorialLocalContentPayload, editorialPlainText, validEditorialTranslationQuery, validPreparedTranslationReading, editorialObject } from './editorial-translation-contracts.js';
 import { validCard, safeLink } from './card-validation.js';
 import { finiteEditionKeys } from './news-edition-order.js';
 import { PUBLIC_TOPICS } from './topics.js';
@@ -52,6 +53,32 @@ export function newsSelectionIdentity(item, story = item.story?.key ?? item.key,
     const topic = item.kind === 'global' ? item.card.topic : item.card.news?.topic;
     const publisher = newsSourcePublisher(item);
     return publisher && topic?.trim() && citationKeys ? Object.freeze({ category: category ?? 'other', topic, publisher, story, citationKeys }) : null;
+}
+/** Shared exact source reference for page delivery and reader projection. */
+export function newsTranslationContext(source, epoch, targetLanguage) {
+    let query, title, summary, contentBinding;
+    if (source.kind === 'global') {
+        const card = source.card;
+        if (card.kind !== 'publication' || card.dateLabel !== 'Published')
+            return null;
+        const marked = card.sourceIds.length === 1 && card.sourceIds[0] === '360-news' && card.version?.startsWith(ARTICLE_TEXT_POLICY + ':');
+        query = { id: card.id, revision: card.contentHash, cityId: null, epoch, targetLanguage, ...(marked ? { articlePolicy: ARTICLE_TEXT_POLICY } : {}) };
+        title = card.title;
+        summary = card.summary;
+        contentBinding = { hash: card.contentHash };
+    }
+    else {
+        const article = source.card.news;
+        if (!article || source.card.kind !== 'local-news' || source.card.id !== article.id)
+            return null;
+        query = { id: article.id, revision: article.documentHash, cityId: article.cityId, epoch, targetLanguage };
+        title = article.title;
+        summary = article.summary;
+        contentBinding = { localPayload: editorialLocalContentPayload(article) };
+    }
+    if (!validEditorialTranslationQuery(query) || !editorialPlainText(title, 4000) || summary !== undefined && !editorialPlainText(summary, 1000))
+        return null;
+    return Object.freeze({ query: Object.freeze(query), originalFields: Object.freeze({ title, ...(summary === undefined ? {} : { summary }) }), contentBinding: Object.freeze(contentBinding) });
 }
 export function newsReadingRevision(source) {
     return source.kind === 'global' ? source.card.contentHash : source.card.news?.documentHash;
@@ -254,7 +281,7 @@ export function confirmedReadingFields(item, source, locale) {
     return proof?.locale === locale && proof.sourceId === source.card.id && proof.revision === newsReadingRevision(source) ? proof.field ?? 'both' : null;
 }
 export function validNewsPageItem(value, now, city, packages = false) {
-    if (!object(value) || !fields(value, ['kind', 'key', 'category', 'card'], ['story', 'nf', 'catalogCity', 'nativeReading', 'publisherReading', 'editorialReading']) || value.catalogCity !== undefined && (!packages || !validCatalogCity(value.catalogCity)) || (value.category !== null && !isNewsCategoryId(value.category))
+    if (!object(value) || !fields(value, ['kind', 'key', 'category', 'card'], ['story', 'nf', 'catalogCity', 'nativeReading', 'publisherReading', 'editorialReading', 'preparedTranslation']) || value.catalogCity !== undefined && (!packages || !validCatalogCity(value.catalogCity)) || (value.category !== null && !isNewsCategoryId(value.category))
         || value.nf !== undefined && !validNewsOrderEvidence(value.nf))
         return false;
     const primary = { kind: value.kind, card: value.card };
@@ -267,9 +294,18 @@ export function validNewsPageItem(value, now, city, packages = false) {
     if (!primaryValid || !validNativeReading(value.nativeReading, [primary]) || value.story !== undefined && value.nativeReading !== undefined)
         return false;
     const editorial = value.editorialReading;
+    const translation = value.preparedTranslation;
+    const translationMatches = (sources) => {
+        if (translation === undefined)
+            return true;
+        if (!editorialObject(translation) || !editorialObject(translation.reading) || !validEditorialTranslationQuery(translation.reading.query))
+            return false;
+        const query = translation.reading.query;
+        return sources.some(source => { const context = newsTranslationContext(source, query.epoch, query.targetLanguage); return context !== null && validPreparedTranslationReading(translation, context, 0); });
+    };
     if (value.story === undefined)
         return (editorial === undefined || editorial === null || validPreparedEditorialReading(editorial, primary.kind === 'global' ? 'article:' + primary.card.id : 'local:' + primary.card.id, [primary.card.sourceUrl]))
-            && (value.nf === undefined || orderMatchesOriginal(value.nf, [primary]));
+            && translationMatches([primary]) && (value.nf === undefined || orderMatchesOriginal(value.nf, [primary]));
     const story = value.story;
     if (!object(story) || !fields(story, ['key', 'basis', 'related', 'sourceTotal', 'nextSourcesCursor'], ['categories', 'nativeReading', 'citationKeys']) || typeof story.key !== 'string' || !STORY_KEY.test(story.key)
         || typeof story.basis !== 'string' || !['matching-headlines', 'shared-event'].includes(story.basis) || !integer(story.sourceTotal) || story.sourceTotal < 2
@@ -298,7 +334,7 @@ export function validNewsPageItem(value, now, city, packages = false) {
         return false;
     if (story.categories !== undefined && !validStoryCategories(story.categories, originals, story.sourceTotal))
         return false;
-    return distinctSources(originals) && (value.nf === undefined || orderMatchesOriginal(value.nf, originals));
+    return translationMatches(originals) && distinctSources(originals) && (value.nf === undefined || orderMatchesOriginal(value.nf, originals));
 }
 /** Reviewed original language only; an unknown source is never labelled with the interface locale. */
 export function newsOriginalLanguage(source) {
@@ -425,6 +461,13 @@ export function validNewsPage(value, now = Date.now(), city) {
     for (const item of value.items) {
         if (!validNewsPageItem(item, now, city, value.geographicPackages !== undefined) || item.editorialReading && item.editorialReading.locale !== value.language || item.publisherReading && item.publisherReading.locale !== value.language || item.nativeReading && item.nativeReading.locale !== value.language || item.story?.nativeReading && item.story.nativeReading.locale !== value.language || item.nf === undefined || item.nf.relevance >= 8 && value.cityConfirmed !== true)
             return false;
+        if (item.preparedTranslation) {
+            const source = eventReadingOriginal(item, language, value.countryCode);
+            const context = newsTranslationContext(source, newsSourceEvidenceEpoch(source, { epoch: value.epoch, generatedAt: value.generatedAt, ...(typeof value.editionExpiresAt === 'string' ? { editionExpiresAt: value.editionExpiresAt } : {}) }), language);
+            // Expiration affects the optional projection, not the original edition.
+            if (!context || !validPreparedTranslationReading(item.preparedTranslation, context, 0) || Date.parse(item.preparedTranslation.reading.expiresAt) > Date.parse(value.expiresAt))
+                return false;
+        }
         const named = namedStoryCategories(item), members = named.length ? named : ['other'];
         if (value.filter !== 'all' && !members.includes(value.filter))
             return false;
