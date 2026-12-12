@@ -1,10 +1,11 @@
 import {parseNewsroomReadings,NEWSROOM_MAX_BYTES,type NewsroomReadings} from './newsroom-readings.js';
 import {pageItemEventTier} from './news-event-geography.js';
-import {validNewsNeighborhood} from '../local/edition-area.js';
-import {newsEditionExpiry,validNewsPage,validNewsStorySourcesPage,validNewsCountryCode,newsPresentationCategory,eventReadingOriginal,newsSelectionIdentity,geographicHomeAvailable,geographicPackageSlots,newsBrowseProjection,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
+import {newsEditionExpiry,validNewsPage,validNewsStorySourcesPage,newsPresentationCategory,eventReadingOriginal,newsSelectionIdentity,geographicPackageSlots,newsBrowseProjection,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
 import type {NewsStreamFilter,NewsStreamItem} from './news-stream.js';
-import {validCity,type City} from '../local/contracts.js';
-import {currentNewsDayWindow,type NewsDayWindow,type NewsPeriod} from './news-day.js';
+import type {City} from '../local/contracts.js';
+import type {NewsDayWindow} from './news-day.js';
+import {newsEditionSession,newsEditionPageQuery,matchesNewsEditionContext,type NewsContinuationContext,type NewsEditionContext} from './news-edition-context.js';
+export type {NewsContinuationContext} from './news-edition-context.js';
 import {readingCard} from './reader.js';
 import {editorialCategory} from './editorial-categories.js';
 import type {Locale} from '../i18n/locale.js';
@@ -12,7 +13,6 @@ import {compareNewsOrderPriority,compareNewsOrderStable} from './news-order-evid
 import {selectFiniteNewsEdition,finiteEditionKeys} from './news-edition-order.js';
 import {storyThreadKey,romanianIncidentRecord,romanianLocalIncidentRecord,romanianIncidentThreadKey,printedLocalIncidentPlace} from './story-grouping.js';
 
-export interface NewsContinuationContext {readonly language:string;readonly cityId:string|null;readonly cityConfirmed?:boolean;readonly neighborhood?:string;readonly geographicHome?:boolean;readonly countryCode?:string|null;readonly filter:NewsStreamFilter;readonly city?:City;readonly period?:NewsPeriod;readonly sourceScope?:NewsSourceScope;readonly selection?:'nf'|'browse';readonly pageLease?:true}
 /** News ranges in the immutable reading. A partial round survives pages and edition recovery. */
 export interface NewsReadingRound {
  readonly start:number;readonly end:number;readonly categories:readonly string[];readonly complete:boolean;
@@ -23,7 +23,6 @@ export interface NewsContinuationView {
  readonly activeReceivedCount:number;readonly retainedCount:number;readonly queuedCount:number;readonly readingId:number;
  readonly rounds:readonly NewsReadingRound[];readonly newsExhausted:boolean;readonly manualContinuation:boolean;readonly limitReached:boolean;readonly canContinue:boolean;
 }
-const contextKey=(context:NewsContinuationContext,day:NewsDayWindow|null):string=>JSON.stringify([context.language,context.cityId,context.neighborhood??null,context.cityConfirmed===true,context.geographicHome===true,context.city?.countryCode??context.countryCode??null,context.city?.timezone??'UTC',context.filter,context.period??'recent',context.sourceScope??'edition',context.selection??'browse',day?.date??null]);
 const MAX_PAGE_BYTES=NEWS_MAX_RESPONSE_BYTES;
 async function jsonBody(response:Response,signal:AbortSignal,limit=MAX_PAGE_BYTES):Promise<unknown>{
  if(!(response.headers.get('content-type')??'').toLowerCase().includes('application/json'))throw Error('NEWS_PAGE_INVALID');
@@ -336,7 +335,7 @@ function emitFiniteReading(
 
 /** Fresh editions are validated independently; an explicit refresh preserves the reading prefix. */
 export class NewsContinuation {
- private context:NewsContinuationContext|null=null;
+ private context:NewsEditionContext|null=null;
  private key='';private generation=0;
  private dayWindow:NewsDayWindow|null=null;
  private page:NewsPage|null=null;
@@ -390,27 +389,20 @@ export class NewsContinuation {
  /** Fresh source access is independent of a change's historical receipt and notice. */
  currentSourcesFor(key:string):NewsReadingSourceContext|null {return this.currentSources.get(key)??null;}
  start(context:NewsContinuationContext,restart=false):Promise<void>{
-   if(context.pageLease!==undefined&&(context.pageLease!==true||context.selection==='nf')||context.geographicHome!==undefined&&typeof context.geographicHome!=='boolean'||context.geographicHome===true&&!geographicHomeAvailable(context.filter,context.cityId,context.city?.countryCode??context.countryCode,true)
-    ||context.neighborhood!==undefined&&(context.cityConfirmed!==true||context.geographicHome!==true||!validNewsNeighborhood(context.neighborhood))
-    ||context.cityConfirmed!==undefined&&typeof context.cityConfirmed!=='boolean'||context.cityConfirmed===true&&(context.cityId===null||context.city===undefined)
-    ||context.countryCode!==undefined&&context.countryCode!==null&&!validNewsCountryCode(context.countryCode)
-    ||context.city!==undefined&&(!validCity(context.city)||context.city.id!==context.cityId
-     ||context.countryCode!==undefined&&context.countryCode!==null&&context.countryCode!==context.city.countryCode))return Promise.reject(Error('NEWS_CONTEXT_INVALID'));
-  if(context.city&&context.neighborhood!==undefined&&!validNewsNeighborhood(context.neighborhood,context.city)){
-   const {neighborhood:_parentLabel,...cityEdition}=context;context=cityEdition;
-  }
-  const day=context.period==='today'?currentNewsDayWindow(this.clock(),context.city?.timezone??'UTC',this.dayWindow):null;
+  const session=newsEditionSession(context,this.clock(),this.dayWindow);
+  if(session===null)return Promise.reject(Error('NEWS_CONTEXT_INVALID'));
+  const {key,day}=session;
   const rollover=this.dayWindow!==null&&day!==null&&this.dayWindow.date!==day.date;
-  const key=contextKey(context,day),same=this.key===key&&this.context!==null;
+  const same=this.key===key&&this.context!==null;
   if(same&&!restart)return this.pending??Promise.resolve();
-  this.controller?.abort();this.generation++;this.context=Object.freeze({...context,sourceScope:context.sourceScope??'edition',selection:context.selection??'browse'});this.key=key;this.dayWindow=day;
+  this.controller?.abort();this.generation++;this.context=session.context;this.key=key;this.dayWindow=day;
   if(!same){
    this.page=null;this.items=Object.freeze([]);this.rounds=Object.freeze([]);this.readingId++;this.visibleTailCategory=null;this.seen.clear();this.itemEditions.clear();this.owners.clear();this.novelty.clear();this.updates.clear();this.currentSources.clear();this.updateUnits=0;this.limitReached=false;
   }
   this.retainedCount=same?this.items.length:0;
   this.activePage=null;this.activeItems=Object.freeze([]);this.unseen=Object.freeze([]);this.usedCursors.clear();this.freshStart=restart||rollover;
   this.loading=false;this.error=null;this.pending=null;this.manualContinuation=false;
-  return this.next(context.pageLease===true);
+  return this.next(session.context.pageLease===true);
  }
  /** An explicit NF refresh replaces the finite edition only after a complete valid response. */
  refreshFiniteEdition():Promise<void>{
@@ -481,14 +473,7 @@ export class NewsContinuation {
      }
      const cursor=this.activePage?.nextCursor??null;
      if(cursor!==null&&this.usedCursors.has(cursor))throw Error('NEWS_PAGE_INVALID');
-     const query=new URLSearchParams({lang:context.language,category:context.filter,period:context.period??'recent',sourceScope:context.sourceScope??'edition'});
-     query.set('readingFields','1');
-     if(context.pageLease===true)query.set('lease','page');
-     if(context.selection==='nf')query.set('selection','nf');
-     if(context.neighborhood!==undefined)query.set('neighborhood',context.neighborhood);
-     if(context.cityConfirmed===true)query.set('cityConfirmed','1');
-     if(context.geographicHome===true)query.set('geographicHome','3');
-     if(context.cityId!==null)query.set('city',context.cityId);if(context.countryCode!==undefined&&context.countryCode!==null)query.set('country',context.countryCode);if(cursor!==null)query.set('cursor',cursor);
+     const query=newsEditionPageQuery(context,cursor);
      const fetcher=this.fetcher;
      const response=await fetcher('/api/news-page?'+query.toString(),{method:'GET',credentials:'omit',cache:cursor===null&&!this.freshStart?'default':'no-store',
       headers:{Accept:'application/json'},signal:controller.signal});
@@ -508,7 +493,7 @@ export class NewsContinuation {
       if(recover())continue;
       this.error='expired';this.manualContinuation=true;return;
      }
-     if(!validNewsPage(value,validationNow,context.city)||context.pageLease!==true&&value.editionExpiresAt!==undefined||value.language!==context.language||value.cityId!==context.cityId||value.neighborhood!==context.neighborhood||(value.cityConfirmed===true)!==(context.cityConfirmed===true)||value.countryCode!==(context.city?.countryCode??context.countryCode??null)||value.filter!==context.filter||value.period!==(context.period??'recent')||(value.sourceScope??'edition')!==(context.sourceScope??'edition')||(value.selection??'browse')!==(context.selection??'browse'))throw Error('NEWS_PAGE_INVALID');
+     if(!validNewsPage(value,validationNow,context.city)||!matchesNewsEditionContext(value,context))throw Error('NEWS_PAGE_INVALID');
      if(controller.signal.aborted)throw Error('NEWS_PAGE_UNAVAILABLE');
      if(this.dayWindow!==null&&(value.day?.date!==this.dayWindow.date||value.day.timeZone!==this.dayWindow.timeZone||this.dayChanged(this.clock())))throw Error('NEWS_PAGE_INVALID');
      if(Date.parse(value.expiresAt)<=this.clock()){

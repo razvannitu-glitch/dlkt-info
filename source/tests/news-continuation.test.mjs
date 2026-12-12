@@ -489,3 +489,25 @@ test('compiled homepage sends city confirmation only for an explicitly selected 
   assert.equal(model.view().error,null);assert.equal(model.view().page.cityConfirmed===true,confirmed);
  }
 });
+
+test('changing page-lease policy starts a new context and fences a late old response',async()=>{
+ const jobs=[];const model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url,signal:init.signal,resolve})),()=>now);
+ const old=model.start(context),leased=model.start({...context,pageLease:true});
+ assert.equal(jobs.length,2,'lease is an independent session identity dimension');
+ assert.equal(jobs[0].signal.aborted,true);
+ assert.equal(new URL(jobs[1].url,'https://www.dlkt.info').searchParams.get('lease'),'page');
+ jobs[1].resolve(response(page(0,20,{epoch:'102',revision:4,editionExpiresAt:new Date(now+1800000).toISOString()})));await leased;
+ jobs[0].resolve(response(page(0,40)));await old;
+ assert.equal(model.view().error,null);assert.equal(model.view().page.epoch,'102');assert.equal(model.view().items.length,20);
+ await model.start({...context,pageLease:true});assert.equal(jobs.length,2);
+});
+test('invalid language, filter and transport policy cannot cancel the valid pending reading',async()=>{
+ const jobs=[];const model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url,signal:init.signal,resolve})),()=>now);
+ const valid=model.start(context);
+ for(const invalid of [{language:'xx'},{language:'zh'},{filter:'unknown'},{period:'yesterday'},{sourceScope:'other'},{selection:'unknown'},{selection:'nf',pageLease:true}]){
+  await assert.rejects(model.start({...context,...invalid}),/NEWS_CONTEXT_INVALID/);
+  assert.equal(jobs.length,1);assert.equal(jobs[0].signal.aborted,false);
+ }
+ jobs[0].resolve(response(page(0,20)));await valid;
+ assert.equal(model.view().error,null);assert.equal(model.view().items.length,20);
+});
