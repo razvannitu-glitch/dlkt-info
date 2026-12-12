@@ -1118,20 +1118,31 @@ async function showNewsPage(focus:boolean):Promise<void> {
     };
     if(target.dataset?.newsroomReadings==='pending')focusAfterNewsroomPresentation=focusAdded;
     else focusAdded();
-  }else if(view&&scrollAtStart!==null&&newsContinuation.view().items.length>previousCount){
+  }else if(view&&scrollAtStart!==null){
+    const completed=newsContinuation.view();
     const revealAdded=():void=>{
       if(revision!==newsInteractionRevision||document.visibilityState!=='visible'||document.body.dataset.entryView!=='start'||document.body.dataset.worldExplore||target.dataset?.newsMasonry==='true')return;
       const displacement=view.scrollY-scrollAtStart;
       if(displacement< -1||displacement>2*view.innerHeight)return;
       const doc=target.ownerDocument,active=doc.activeElement;
       if(active&&active!==doc.body&&active!==doc.documentElement&&!target.contains(active))return;
-      const controls=doc.getElementById('home-more-controls')?.getBoundingClientRect();
-      if(!controls||controls.bottom>=0||controls.bottom< -view.innerHeight)return;
+      const controlNode=doc.getElementById('home-more-controls'),controls=controlNode?.getBoundingClientRect();
+      if(!controlNode||controlNode.hidden||!controls||controls.bottom>=0||controls.bottom< -view.innerHeight)return;
       const added=[...target.querySelectorAll<HTMLElement>('article[data-news-stream-key]:not([data-knowledge-id])')].filter(node=>node.isConnected&&!before.has(node.dataset.newsStreamKey));
       const first=added[0],last=added[added.length-1];
       // Never reposition a reader whose new tail is still in or below the viewport.
       // Recover skipped reports only; do not focus an element or reset the edition.
-      if(first&&last&&last.getBoundingClientRect().bottom<=0)first.scrollIntoView({block:'start',behavior:'instant'});
+      if(completed.items.length>previousCount&&first&&last&&last.getBoundingClientRect().bottom<=0){first.scrollIntoView({block:'start',behavior:'instant'});return;}
+      // A successful duplicate-only scan may leave the continuation control
+      // above an otherwise empty reading viewport at the document boundary.
+      // Recover that real control only if the reader has not moved and the
+      // exact completed scan still owns the advanced cursor. No extra request.
+      const current=newsContinuation.view(),scrollRoot=doc.scrollingElement;
+      if(added.length||current.page!==completed.page||current.page===state.page||!current.page?.nextCursor||current.page.nextCursor===state.page?.nextCursor
+        ||current.loading||current.error!==null||!current.manualContinuation||!current.canContinue||current.limitReached||current.items.length!==previousCount
+        ||!initialControls||initialControls.bottom>=0||Math.abs(displacement)>1||!scrollRoot||view.scrollY+view.innerHeight<scrollRoot.scrollHeight-1)return;
+      const reading=[...target.querySelectorAll<HTMLElement>('[data-news-stream-key]')];
+      if(reading.length&&reading.every(node=>node.getBoundingClientRect().bottom<=0))controlNode.scrollIntoView({block:'end',behavior:'instant'});
     };
     if(target.dataset?.newsroomReadings==='pending')focusAfterNewsroomPresentation=revealAdded;
     else revealAdded();

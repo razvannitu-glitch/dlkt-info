@@ -354,3 +354,31 @@ test('automatic single-column continuation reveals an appended news tail skipped
  assert.deepEqual(await scenario({deferred:true}),[{block:'start',behavior:'instant'}]);
  for(const options of [{desktop:true},{endBottom:20},{tailBottom:20},{delta:-100},{delta:2000},{away:true},{changed:true},{empty:true},{endBottom:-900},{initialTop:1700}])assert.deepEqual(await scenario(options),[],JSON.stringify(options));
 });
+
+test('duplicate-only continuation recovers the actual offscreen control at the empty mobile document boundary',async()=>{
+ const source=readFileSync('.build/src/iceo/browser.js','utf8'),start=source.indexOf('async function showNewsPage(focus)'),end=source.indexOf("required('#discovery').addEventListener('click'",start);
+ assert.ok(start>=0&&end>start);
+ const body=source.slice(start,end);
+ // Geometry from live browser run 49013050806: 368 news, 390x844,
+ // scroll=maxScroll=178366, controls bottom=-513.265625, tail bottom=-602.265625.
+ async function scenario({duplicate=true,advanced=true,manual=true,delta=0,desktop=false,away=false,changed=false,deferred=false,atBottom=true,initialBottom=-513.265625,endBottom=-513.265625,lastBottom=-602.265625,error=null,hasCursor=true,canContinue=true}={}){
+  const reveals=[],old={dataset:{newsStreamKey:'old'},isConnected:true,getBoundingClientRect:()=>({bottom:lastBottom,top:lastBottom-400})};
+  const added={dataset:{newsStreamKey:'new'},isConnected:true,getBoundingClientRect:()=>({bottom:lastBottom,top:lastBottom-400}),scrollIntoView:options=>reveals.push(['news',options.block,options.behavior])};
+  let nodes=[old],appended=false,state={loading:false,error:null,canContinue:true,limitReached:false,manualContinuation:false,page:{nextCursor:'prior'},items:[old]};
+  const viewport={scrollY:178366,innerHeight:844},documentBody={dataset:{entryView:'start'}};
+  const control={getBoundingClientRect:()=>appended?{top:endBottom-77,bottom:endBottom}:{top:initialBottom-77,bottom:initialBottom},scrollIntoView:options=>reveals.push(['controls',options.block,options.behavior])};
+  const doc={visibilityState:'visible',body:documentBody,documentElement:{},scrollingElement:{get scrollHeight(){return viewport.scrollY+viewport.innerHeight+(atBottom?0:100)}},defaultView:viewport,activeElement:documentBody,getElementById:id=>id==='home-more-controls'?control:null};
+  const target={ownerDocument:doc,dataset:{newsMasonry:desktop?'true':undefined,newsroomReadings:deferred?'pending':'ready'},querySelectorAll:()=>nodes,contains:()=>false};
+  const context={document:doc,newsSourceScope:'all',newsFilter:'all',newsPeriod:'recent',newsInteractionRevision:0,contextualCity:null,contextualCountry:'US',focusAfterNewsroomPresentation:null,getLocale:()=> 'en',
+   newsContinuation:{view:()=>state,next:async()=>{viewport.scrollY+=delta;if(away)doc.activeElement={};if(changed)context.newsInteractionRevision++;state={...state,error,canContinue,manualContinuation:manual,page:advanced?{nextCursor:hasCursor?'next':null}:state.page,items:duplicate?[old]:[old,added]};}},
+   required:()=>target,renderDiscovery:()=>{if(!deferred){nodes=[...state.items];appended=true;}}};
+  runInNewContext(body+'\nthis.automatic=showNewsPage(false);',context);
+  await context.automatic;
+  if(deferred&&!changed){assert.equal(reveals.length,0);nodes=[...state.items];appended=true;target.dataset.newsroomReadings='ready';context.focusAfterNewsroomPresentation?.();}
+  return reveals;
+ }
+ assert.deepEqual(await scenario(),[['controls','end','instant']]);
+ assert.deepEqual(await scenario({deferred:true}),[['controls','end','instant']]);
+ assert.deepEqual(await scenario({duplicate:false}),[['news','start','instant']]);
+ for(const x of [{advanced:false},{manual:false},{delta:10},{delta:-10},{desktop:true},{away:true},{changed:true},{atBottom:false},{initialBottom:10},{endBottom:10},{lastBottom:10},{error:'unavailable'},{hasCursor:false},{canContinue:false}])assert.deepEqual(await scenario(x),[],JSON.stringify(x));
+});
