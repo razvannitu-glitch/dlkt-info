@@ -408,4 +408,8 @@ test('live browse observer binds the actually selected native original while ret
  const evidence=observedStoryMatch({...displayed,id:'d'.repeat(24)},[projected],true).mismatch;
  assert.equal(evidence.candidates[0].idMatches,false);assert.equal(evidence.candidates[0].linksMatch,true);
  assert.equal(JSON.stringify(evidence).includes('https://'),false);
+ const singleton=observedStoryProjection({kind:'global',key:'article:'+ranked.id,category:null,card:ranked},page,browseContract);
+ const singleMismatch=observedStoryMatch({key:singleton.key,id:singleton.id,domStory:'article:https://example.com/incorrect',category:singleton.category,urls:singleton.urls},[singleton]).mismatch;
+ assert.equal(singleMismatch.displayedStoryKind,'original');assert.equal(singleMismatch.candidates[0].storyMatches,false);
+ assert.equal(JSON.stringify(singleMismatch).includes('https://'),false);
 });

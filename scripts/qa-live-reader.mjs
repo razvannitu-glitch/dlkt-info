@@ -379,9 +379,11 @@ export function observedStoryMatch(card,known,retained=false){
  const item=retained?candidates.find(value=>matches(value)&&sameObservedLinks(value.urls,card.urls)):candidates[0];
  if(item&&matches(item)&&sameObservedLinks(item.urls,card.urls))return {item,mismatch:null,code:null};
  // Bounded metadata only: no headline, original link, publisher prose or cursor.
- const mismatch={key:card.key,observedCount:candidates.length,displayedId:card.id,displayedCategory:card.category,
-  displayedStory:card.domStory,displayedLinks:card.urls.length,candidates:candidates.slice(0,4).map(value=>({
-   id:value.id,rankedId:value.rankedId??null,category:value.category,story:value.domStory,
+ const safeId=value=>typeof value==='string'&&/^[a-zA-Z0-9:_-]{1,320}$/u.test(value)?value:null;
+ const mismatch={key:safeId(card.key),observedCount:candidates.length,displayedId:safeId(card.id),displayedCategory:safeId(card.category),
+  displayedStoryKind:typeof card.domStory==='string'&&card.domStory.startsWith('story:')?'group':'original',
+  displayedLinks:card.urls.length,candidates:candidates.slice(0,4).map(value=>({
+   id:safeId(value.id),rankedId:safeId(value.rankedId),category:safeId(value.category),
    links:value.urls.length,idMatches:value.id===card.id,storyMatches:value.domStory===card.domStory,
    categoryMatches:value.category===card.category,linksMatch:sameObservedLinks(value.urls,card.urls)}))};
  const code=candidates.length===0?'LIVE_DEFAULT_UNKNOWN_STORY':
