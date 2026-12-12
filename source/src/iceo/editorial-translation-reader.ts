@@ -4,10 +4,10 @@ import {editorialTranslationMessages} from '../i18n/editorial-translation-messag
 import {safeLink} from './card-validation.js';
 import {newsSourceForUrl,localNewsPublisherTerms} from '../local/news-policy.js';
 import {newsOriginalLanguage,type NewsStorySource} from './news-page-contracts.js';
-import {ARTICLE_TEXT_POLICY,editorialPlainText,editorialSameLanguage,validEditorialTranslationQuery,type EditorialTranslationQuery} from './editorial-translation-contracts.js';
+import {ARTICLE_TEXT_POLICY,editorialLocalContentPayload,editorialPlainText,editorialSameLanguage,validEditorialTranslationQuery,type EditorialTranslationQuery} from './editorial-translation-contracts.js';
 import {
  createEditorialTranslationController,mountEditorialTranslationView,validEditorialTranslationBranding,
- type EditorialTranslationBranding,type EditorialTranslationBrowserContext,type EditorialTranslationBrowserOptions,
+ type EditorialTranslationBranding,type EditorialTranslationBrowserContext,type EditorialTranslationBrowserOptions,type EditorialOriginalContentBinding,
 } from './editorial-translation-browser.js';
 
 /** Reviewed build choice. URL parameters, browser storage and DOM data cannot enable this feature. */
@@ -35,19 +35,19 @@ export interface EditorialTranslationReader {
 }
 /** Build a public reference only. The server independently resolves the original and its current rights. */
 export function editorialTranslationReaderContext(source:NewsStorySource,epoch:string|null,targetLanguage:Locale):EditorialTranslationBrowserContext|null {
- let query:EditorialTranslationQuery,title:string,summary:string|undefined;
+ let query:EditorialTranslationQuery,title:string,summary:string|undefined,contentBinding:EditorialOriginalContentBinding;
  if(source.kind==='global'){
   const card=source.card;if(card.kind!=='publication'||card.dateLabel!=='Published')return null;
   const marked=card.sourceIds.length===1&&card.sourceIds[0]==='360-news'&&card.version?.startsWith(ARTICLE_TEXT_POLICY+':');
-  query={id:card.id,revision:card.contentHash,cityId:null,epoch,targetLanguage,...(marked?{articlePolicy:ARTICLE_TEXT_POLICY}:{})};title=card.title;summary=card.summary;
+  query={id:card.id,revision:card.contentHash,cityId:null,epoch,targetLanguage,...(marked?{articlePolicy:ARTICLE_TEXT_POLICY}:{})};title=card.title;summary=card.summary;contentBinding={hash:card.contentHash};
  }else{
   const article=source.card.news;
   if(!article||source.card.kind!=='local-news'||source.card.id!==article.id)return null;
   query={id:article.id,revision:article.documentHash,cityId:article.cityId,epoch,targetLanguage};
-  title=article.title;summary=article.summary;
+  title=article.title;summary=article.summary;contentBinding={localPayload:editorialLocalContentPayload(article)};
  }
  if(!validEditorialTranslationQuery(query)||!editorialPlainText(title,4000)||summary!==undefined&&!editorialPlainText(summary,1000))return null;
- return Object.freeze({query:Object.freeze(query),originalFields:Object.freeze({title,...(summary===undefined?{}:{summary})})});
+ return Object.freeze({query:Object.freeze(query),originalFields:Object.freeze({title,...(summary===undefined?{}:{summary})}),contentBinding:Object.freeze(contentBinding)});
 }
 interface OriginalProvenance {
  readonly publisher:string;readonly url:string;readonly publishedAt:string;readonly attribution:string;
@@ -267,7 +267,7 @@ function createAutomaticReader(
   if(!valid(entry)||!entry.visible||entry.badgeFailed)return;
   const record=originals.get(entry.node);if(!record)return;
   const query=Object.freeze({...record.context.query,targetLanguage:currentLocale()});
-  const context=Object.freeze({query,originalFields:record.context.originalFields});
+  const context=Object.freeze({...record.context,query});
   const key=JSON.stringify([query,record.fingerprint]);
   if(preflightDenied.get(entry.node)===key)return;
   let job=jobs.get(key);
@@ -461,7 +461,7 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
   if(selected?.node===node&&selected.fingerprint===record.fingerprint&&dialog?.open)return;
   close(false);ensureDialog();originalCopy(record);
   const query=Object.freeze({...record.context.query,targetLanguage:locale});
-  controller.setContext({query,originalFields:record.context.originalFields});
+  controller.setContext({...record.context,query});
   selected=Object.freeze({node,fingerprint:record.fingerprint,button:record.button});
   if(typeof win.MutationObserver==='function'){observer=new win.MutationObserver(refresh);observer.observe(host,{childList:true,subtree:true});}
   dialog?.showModal();
@@ -499,7 +499,7 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
    const guarded=node.dataset.readingGuard==='true';
    // A missing source excerpt is a coverage gap, not text a provider can translate.
    const confirmedLocale=node.dataset.readingFields==='original'||(guarded&&node.dataset.readingTitle==='original'&&context.originalFields.summary===undefined&&Array.from(node.querySelectorAll<HTMLElement>('[data-reading-field]')).some(element=>element.dataset.readingField==='title'&&element.lang===locale&&element.textContent===context.originalFields.title))?locale:null;
-   const fingerprint=JSON.stringify([reference,context.originalFields,provenance,guarded,confirmedLocale]);
+   const fingerprint=JSON.stringify([reference,context.originalFields,context.contentBinding,provenance,guarded,confirmedLocale]);
    const previous=originals.get(node),button=previous?.button??document.createElement('button');
    button.type='button';button.className='text-button';button.dataset.editorialTranslationOpen='true';button.textContent=editorialTranslationMessages(locale).translate;
    if(!previous)node.append(button);

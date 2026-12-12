@@ -4,8 +4,12 @@ import {PassThrough} from 'node:stream';
 import {EventEmitter} from 'node:events';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {handleNewsTranslate} from '../.build/api/news-translate.js';
-import {editorialTranslationUrl,EDITORIAL_TRANSLATION_MARKER,EditorialTranslationError} from '../.build/src/iceo/editorial-translation-contracts.js';
-import {NOW,fixture,success,deferred,until} from './fixtures/editorial-translation.mjs';
+import {editorialTranslationUrl,EDITORIAL_TRANSLATION_MARKER,EDITORIAL_ORIGINAL_CONTENT_HEADER,EditorialTranslationError} from '../.build/src/iceo/editorial-translation-contracts.js';
+import {NOW,fixture,success,deferred,until,original,providerReply} from './fixtures/editorial-translation.mjs';
+import {createEditorialTranslationService} from '../.build/src/iceo/editorial-translation-service.js';
+import {normalizeEditorialTranslationSource} from '../.build/src/iceo/editorial-translation.js';
+import {createEditorialTranslationController} from '../.build/src/iceo/editorial-translation-browser.js';
+import {editorialTranslationReaderContext} from '../.build/src/iceo/editorial-translation-reader.js';
 
 class ResponseFixture extends EventEmitter {
  statusCode=0;headers={};body=null;writableEnded=false;destroyed=false;ends=0;
@@ -167,4 +171,51 @@ test('the installed Vercel helper uses platform request context and does not reu
  const rejected=await context.run({headers:{'x-vercel-oidc-token':''}},()=>run(item,{env,reader,headers:{'x-vercel-oidc-token':'untrusted_http_header_fixture_identity'}}));
  assert.equal(rejected.statusCode,503);assert.equal(JSON.parse(rejected.body).code,'TRANSLATION_DISABLED');assert.equal(reads,1);
  assert.equal(env.VERCEL_OIDC_TOKEN,undefined);assert.equal(process.env.VERCEL_OIDC_TOKEN,globalBefore);
+});
+
+
+test('P0 public reader reuses the authorized cache only for the exact local article content under the same feed revision',async()=>{
+ const item=await fixture({kind:'local',originalPatch:{summary:'Locuitorii vor beneficia de servicii suplimentare de transport public în cadrul noului program de investiții.'},grantPatch:{fields:['title','summary']}});
+ const captured=normalizeEditorialTranslationSource(item.source,NOW);
+ const changed=original('local',{summary:'Autoritățile locale au prezentat un program diferit pentru modernizarea serviciilor de transport public.'});
+ const modified=normalizeEditorialTranslationSource(changed,NOW);
+ assert.ok(captured);assert.ok(modified);assert.equal(captured.revision,modified.revision);assert.notEqual(captured.contentHash,modified.contentHash);
+ let providerCalls=0;
+ const provider={async translate(request){providerCalls++;return providerReply(request,{
+  title:'Bucharest metro operator has announced the schedule for the public transport route.',
+  summary:'Local residents will receive additional public transport services under the new investment programme.'});}};
+ const service=createEditorialTranslationService(item.env,{corpus:item.corpus,storage:item.storage,now:item.clock,provider,observeFailure:()=>{}});
+ assert.ok(service);
+ const first=await service.read(item.query);
+ const prepared=await service.readPrepared(item.query,undefined,captured.contentHash);assert.ok(prepared);
+ const seen=[];
+ const controller=createEditorialTranslationController({enabled:true,now:item.clock,fetcher:async(url,options)=>{
+  seen.push({url,headers:options.headers});
+  assert.equal(Object.hasOwn(options,'body'),false);
+  assert.equal(url.includes(item.source.card.news.title),false);
+  const response=await run(item,{url,headers:options.headers,reader:service});
+  return new Response(response.body,{status:response.statusCode,headers:response.headers});
+ }});
+ controller.setContext(editorialTranslationReaderContext(item.source,item.query.epoch,item.query.targetLanguage));
+ await controller.load();
+ assert.equal(controller.state.status,'ready');assert.deepEqual(controller.state.reply,first);
+ assert.equal(seen[0].headers[EDITORIAL_ORIGINAL_CONTENT_HEADER],captured.contentHash);
+ controller.setContext(editorialTranslationReaderContext(changed,item.query.epoch,item.query.targetLanguage));
+ await controller.load();
+ assert.equal(controller.state.status,'unavailable');assert.equal(controller.state.reply.code,'TRANSLATION_SOURCE_UNAVAILABLE');
+ assert.equal(seen[1].headers[EDITORIAL_ORIGINAL_CONTENT_HEADER],modified.contentHash);
+ assert.equal(providerCalls,1);assert.equal((await item.budget()).charges.length,1);assert.equal(seen.length,2);
+ controller.dispose();
+});
+
+test('P0 content binding accepts only one SHA-256 header; legacy POST remains compatible',async()=>{
+ const item=await fixture();let seen=[];
+ const reader={async read(query,signal,hash){seen.push(hash);return success(query);}};
+ for(const value of ['invalid','a'.repeat(63),['a'.repeat(64)],'a'.repeat(64)+','+'b'.repeat(64)]){
+  assert.equal((await run(item,{headers:{[EDITORIAL_ORIGINAL_CONTENT_HEADER]:value},reader})).statusCode,400);
+ }
+ assert.equal(seen.length,0);
+ assert.equal((await run(item,{reader})).statusCode,200);
+ assert.equal((await run(item,{headers:{[EDITORIAL_ORIGINAL_CONTENT_HEADER]:item.query.revision},reader})).statusCode,200);
+ assert.deepEqual(seen,[undefined,item.query.revision]);
 });

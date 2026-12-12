@@ -44,7 +44,7 @@ export function reportEditorialTranslationFailure(phase:EditorialTranslationFail
  catch{/* Diagnostic delivery cannot change the reader result or cleanup. */}
 }
 export interface EditorialTranslationReader {
- read(query:EditorialTranslationQuery,signal?:AbortSignal):Promise<EditorialTranslationSuccess>;
+ read(query:EditorialTranslationQuery,signal?:AbortSignal,expectedContentHash?:string):Promise<EditorialTranslationSuccess>;
 }
 /** Internal prepared-edition consumer. Not an additional public route. */
 export interface PreparedEditorialTranslationReader extends EditorialTranslationReader {
@@ -178,7 +178,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   return validEditorialTranslationReply(value,value.query,clock())?value:null;
  }
  async function read(query:EditorialTranslationQuery,externalSignal?:AbortSignal,cacheOnly=false,expectedContentHash?:string):Promise<EditorialTranslationSuccess|null>{
-  if(!validEditorialTranslationQuery(query)||expectedContentHash!==undefined&&(!cacheOnly||!editorialHash(expectedContentHash)))throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
+  if(!validEditorialTranslationQuery(query)||expectedContentHash!==undefined&&!editorialHash(expectedContentHash))throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
   const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined,rejectDeadline:((error:Error)=>void)|undefined;
   const stop=():void=>{controller.abort();rejectDeadline?.(new EditorialTranslationError('TRANSLATION_TIMEOUT'));};
   if(externalSignal?.aborted)throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
@@ -261,7 +261,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   }catch(error){report(error instanceof EditorialTranslationError?error.code:'TRANSLATION_STORAGE_UNAVAILABLE');throw error;}
   finally{clearTimeout(timer);externalSignal?.removeEventListener('abort',stop);controller.abort();}
  }
- return Object.freeze({async read(query:EditorialTranslationQuery,signal?:AbortSignal):Promise<EditorialTranslationSuccess>{
-  const value=await read(query,signal);if(value===null)return sourceUnavailable();return value;
+ return Object.freeze({async read(query:EditorialTranslationQuery,signal?:AbortSignal,expectedContentHash?:string):Promise<EditorialTranslationSuccess>{
+  const value=await read(query,signal,false,expectedContentHash);if(value===null)return sourceUnavailable();return value;
  },readPrepared(query:EditorialTranslationQuery,signal?:AbortSignal,expectedContentHash?:string):Promise<EditorialTranslationSuccess|null>{return read(query,signal,true,expectedContentHash);}});
 }

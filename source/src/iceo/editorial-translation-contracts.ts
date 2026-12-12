@@ -1,9 +1,18 @@
 import {localeFromPreference,type Locale} from '../i18n/locale.js';
 import type {TranslationField,TranslationFieldOutcome} from './editorial-translation.js';
+import type {LocalNewsArticle} from '../local/news-policy.js';
 
 export const EDITORIAL_TRANSLATION_VERSION='dlkt-editorial-reading-1' as const;
 export const EDITORIAL_TRANSLATION_ROUTE='/api/news-translate' as const;
 export const EDITORIAL_TRANSLATION_MARKER='editorial-reading-v1' as const;
+export const EDITORIAL_ORIGINAL_CONTENT_HEADER='x-dlkt-original-content-sha256' as const;
+/** Keep the local article identity identical on the server and in the reader.
+ * A feed revision alone does not bind the selected title, excerpt or attribution. */
+export function editorialLocalContentPayload(article:LocalNewsArticle):string {
+ return JSON.stringify(['dlkt-editorial-local-content-v1',article.id,article.sourceId,article.cityId,article.url,
+  article.title,article.summary??null,article.publisher,article.publishedAt,article.byline??null,article.licenseUrl??null,
+  article.documentHash,article.documentUrl,article.attribution]);
+}
 export const EDITORIAL_TRANSLATION_PROVIDER='google-basic-v2-nmt' as const;
 export const EDITORIAL_TRANSLATION_FIELDS=Object.freeze(['title','summary'] as const);
 export const EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES=65536;
