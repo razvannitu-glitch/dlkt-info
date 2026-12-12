@@ -34,7 +34,7 @@ const NEWS_COUNTRY_ORDER_VERSION='dlkt-nf-v2-finite-selection-20261208-r30' as c
 const LEGACY_HOME_ORDER_VERSION='dlkt-geographic-home-legacy-20261208-r30' as const;
 const SINGLE_HOME_ORDER_VERSION='dlkt-geographic-home-single-20261208-r30' as const;
 // Geography rules participate in the immutable order receipt.
-const NEWS_HOME_ORDER_VERSION='dlkt-home-diversity-20261212-r30-geo6' as const;
+const NEWS_HOME_ORDER_VERSION='dlkt-home-diversity-20261212-r30-geo7' as const;
 function pageOrderVersion(geographicHome:NewsPageRequest['geographicHome']) {
  if(geographicHome==='single')return SINGLE_HOME_ORDER_VERSION;
  if(geographicHome==='legacy')return LEGACY_HOME_ORDER_VERSION;

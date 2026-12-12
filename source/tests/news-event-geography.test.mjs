@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newsEventTier,newsSourceEventTier} from '../.build/src/iceo/news-event-geography.js';
+import {newsEventTier,newsSourceEventTier,resolveCatalogCity,pageItemEventTier} from '../.build/src/iceo/news-event-geography.js';
 import {groupNewsStories} from '../.build/src/iceo/news-story.js';
 import {newsCard} from '../.build/src/local/service.js';
-import {findCity} from '../.build/src/local/cities.js';
+import {findCity,unambiguousEventCity} from '../.build/src/local/cities.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {article,local,hash} from './fixtures/news-corpus.mjs';
 
@@ -528,4 +528,63 @@ test('P0 geographic native-original tiers and identities survive all thirty inde
   if(order===null)order=keys;else assert.deepEqual(keys,order,language);
   assert.deepEqual(new Set(page.items.map(item=>item.card.sourceUrl)),new Set(cards.map(card=>card.sourceUrl)));
  }
+});
+
+test('direct affected cities and civic jurisdictions enter the national package through the exact existing catalog, not publisher nationality',()=>{
+ for(const [title,place,country,readerCity] of [
+  ['Floods hit Cluj-Napoca','Cluj-Napoca','RO',city],
+  ['Craiova city council approves new road repairs','Craiova','RO',city],
+  ['Public hospitals in Lyon','Lyon','FR',findCity('2988507')],
+  ['Earthquakes hit Lyon','Lyon','FR',null],
+  ['Cutremurul a lovit Craiova','Craiova','RO',null],
+ ]){
+  assert.equal(unambiguousEventCity(place)?.countryCode,country);
+  const source=global(title);
+  assert.equal(newsSourceEventTier(source,readerCity,country),'international',title);
+  const witness=resolveCatalogCity(source,readerCity,country,undefined,unambiguousEventCity);
+  assert.ok(witness,title);assert.equal(witness.name,place);
+  assert.equal(pageItemEventTier({...source,catalogCity:witness},readerCity,country),'national',title);
+  assert.equal(pageItemEventTier({...source,catalogCity:{...witness,revision:'0'.repeat(64)}},readerCity,country),null);
+  const foreign=country==='RO'?'FR':'RO';
+  assert.equal(resolveCatalogCity(source,null,foreign,undefined,unambiguousEventCity),null,title);
+ }
+});
+
+test('third-city subject resolution abstains from homonyms, foreign qualifiers, named objects and multiple developments',()=>{
+ for(const title of [
+  'Floods hit Alexandria',
+  'Floods hit Cluj-Napoca, Texas',
+  'Floods hit Cluj-Napoca in Canada',
+  'Floods hit Cluj-Napoca restaurant',
+  'Fans hit Craiova',
+  'Craiova launches a new product',
+  'Craiova city council approves road repairs in Madrid',
+  'Floods hit Craiova; storms hit Madrid',
+  'Public hospitals in Craiova, United States',
+ ]){
+  assert.equal(resolveCatalogCity(global(title),city,'RO',undefined,unambiguousEventCity),null,title);
+ }
+});
+
+test('canonical geographic page uses direct catalog subjects without modifying source identities or selected language',async()=>{
+ const {NewsPageService}=await import('../.build/src/iceo/news-page.js');
+ const {validNewsPage}=await import('../.build/src/iceo/news-page-contracts.js');
+ const {epoch,CorpusMemoryStore,NOW}=await import('./fixtures/news-corpus.mjs');
+ const titles=['Floods hit Cluj-Napoca','Craiova city council approves new road repairs','Floods hit Alexandria','Floods hit Lyon'];
+ const cards=titles.map((title,index)=>{
+  const card={...article(7400+index,{published:NOW-1000*(index+1)}),title};
+  card.contentHash=hash(cardContent(card));return card;
+ });
+ const stored=epoch(cards),before=JSON.stringify(stored);
+ const service=new NewsPageService(new CorpusMemoryStore([stored]),'test-only-direct-city-catalog-signing-key-not-for-production',()=>NOW+1000);
+ for(const language of ['ro','fr']){
+  const page=await service.read({language,sourceScope:'all',geographicHome:true,filter:'all',cityId:city.id,cityConfirmed:true,countryCode:'RO',cursor:null,period:'recent'});
+  assert.ok(validNewsPage(page,NOW+1000,city));assert.equal(page.language,language);
+  assert.deepEqual(page.coverage,{local:0,national:2,international:2});
+  assert.deepEqual(page.items.map(item=>item.card.id).sort(),cards.map(card=>card.id).sort());
+  assert.equal(page.items.find(item=>item.card.id===cards[0].id)?.catalogCity?.name,'Cluj-Napoca');
+  assert.equal(page.items.find(item=>item.card.id===cards[1].id)?.catalogCity?.name,'Craiova');
+  assert.equal(page.items.find(item=>item.card.id===cards[2].id)?.catalogCity,undefined);
+ }
+ assert.equal(JSON.stringify(stored),before);
 });

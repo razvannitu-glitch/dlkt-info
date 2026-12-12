@@ -176,15 +176,30 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
   }
   const affected=[...wording.matchAll(affectedPlace)];
   const governing=[...wording.matchAll(governingPlace)];
-  const subjects=[...affected,...governing,...wording.matchAll(jurisdiction)];
+  const civicJurisdictions=[...wording.matchAll(jurisdiction)];
+  const subjects=[...affected,...governing,...civicJurisdictions];
   // An ordinary subject such as “Hospital reopens” is not a second place.
   // Preserve unresolved affected places and independently named geographic
   // governing subjects when a separate development supplies nearer scope.
   // Reuse existing place aliases; unmatched ordinary subjects are not places.
   let unresolvedAffected=false;
   for(const part of subjects){
-   const subject=locatedScope(part[1]!);
+   const place=part[1]!;
+   let subject=locatedScope(place);
    const after=wording.slice(part.index+part[0].length);
+   // Direct named geographic subjects previously bypassed the canonical city
+   // resolver. Permit only a complete incident site, explicit civic service,
+   // or a single unqualified municipal decision. A name of a person, company,
+   // facility, audience, another clause or conflicting qualifier is not enough.
+   if(subject==='international'&&domesticPlace&&subjects.length===1){
+    const terminal=/^[.!?]?$/u.test(after.trim());
+    const incident=terminal&&affected.includes(part)
+     &&/^(?:(?:the|un|o)\s+)?(?:floods?|storms?|earthquakes?|quakes?|wildfires?|fires?|tornadoes?|inunda[țt]ii|furtuni|cutremur(?:ul|e)?|incendii|incendiul)$/iu.test(wording.slice(0,part.index).trim());
+    const civic=terminal&&civicJurisdictions.includes(part)&&part.index===0;
+    const council=governing.includes(part)&&part.index===0&&phrases.length===0
+     &&/^\s+city council\s+/iu.test(part[0].slice(place.length));
+    if((incident||civic||council)&&domesticPlace(place))subject='national';
+   }
    const parent=part[0].endsWith(part[1]!)&&/^\s*[,(]/u.test(after)?placeQualifier(after):undefined;
    const domesticParent=parent!==undefined&&namedCountryJurisdiction(parent,country);
    const foreignParent=parent!==undefined&&!domesticParent&&isNamedCountryQualifier(parent);
