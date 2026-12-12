@@ -1,3 +1,4 @@
+import {createRequire} from 'node:module';
 import {canonicalModelLanguage,fieldLanguageModelCovers,fieldLanguageModelInput,confirmsFieldLanguage} from './field-language.js';
 import type {Locale} from '../i18n/locale.js';
 
@@ -6,13 +7,20 @@ import type {Locale} from '../i18n/locale.js';
  * The wrapper is fasttext.wasm.js 1.0.0 (MIT). No publisher text leaves the server.
  * A score is statistical evidence, not a guarantee of correct translation. */
 interface Prediction {readonly alpha2:string|null;readonly alpha3:string;readonly possibility:number}
-interface OfflineModel {identify(text:string,top:number):Promise<Prediction[]>}
+interface OfflineModel {load():Promise<unknown>;identify(text:string,top:number):Promise<Prediction[]>}
+interface OfflineModelModule {getLIDModel():Promise<OfflineModel>}
+const requireModel=createRequire(import.meta.url);
 let loaded:Promise<OfflineModel|null>|undefined;
 function offlineModel():Promise<OfflineModel|null>{
  return loaded??= (async()=>{
   try{
-   const {getLIDModel}=await import('fasttext.wasm.js');
-   const model=await getLIDModel();await model.load();return model;
+   // The pinned package exposes a Node CommonJS entry, but its exports map
+   // does not expose usable NodeNext declarations. Keep the boundary typed.
+   const dependency=requireModel('fasttext.wasm.js') as Partial<OfflineModelModule>;
+   if(typeof dependency.getLIDModel!=='function')return null;
+   const model=await dependency.getLIDModel();
+   if(typeof model?.load!=='function'||typeof model.identify!=='function')return null;
+   await model.load();return model;
   }catch{return null;}
  })();
 }

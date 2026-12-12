@@ -146,7 +146,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
    provider:projection===null?null:EDITORIAL_TRANSLATION_PROVIDER,fields:Object.freeze({...fields}),outcomes:Object.freeze(outcomes),sourceLanguages:Object.freeze(sourceLanguages),
   });
   if(!validEditorialTranslationReply(value,query,now))throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
-  return value;
+  return validEditorialTranslationReply(value,value.query,clock())?value:null;
  }
  /** An unsupported or confusable target needs positive expanded evidence
   * before a fresh or cached result crosses the public service boundary.
@@ -159,6 +159,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
      throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
    }
   }
+  if(!validEditorialTranslationReply(value,value.query,clock()))throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
   return value;
  }
  function accept(state:Context,response:unknown):EditorialTranslationProjection{

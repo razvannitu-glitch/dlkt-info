@@ -331,3 +331,20 @@ test('prepared native fields need no translation but remain bound to current rig
  const prepared=await reader.readPrepared(item.query);assert.equal(prepared.status,'original');assert.equal(prepared.provider,null);
  assert.equal(provider.calls.length,0);assert.equal((await item.budget()).charges.length,0);
 });
+
+test('an absent compact model cannot make mislabeled cached provider text eligible for a target language',async()=>{
+ const item=await fixture({grantPatch:{targetLanguage:'sw'}});let calls=0;
+ const provider={async translate(request){calls++;return providerReply(request,{title:'The city council approved a new public transport plan after a lengthy debate on Tuesday.'});}};
+ const reader=service(item,provider);
+ for(let attempt=0;attempt<2;attempt++)await assert.rejects(reader.read(item.query),{code:'TRANSLATION_OUTPUT_REJECTED'});
+ assert.equal(calls,1);assert.equal((await item.budget()).charges.length,1);
+});
+test('expanded offline language evidence permits a supported Swahili result without a second paid request',async()=>{
+ const item=await fixture({grantPatch:{targetLanguage:'sw'}});let calls=0;
+ const title='Kwa mujibu wa serikali ya Uingereza, majukwaa yanayohusika yatalazimika kuthibitisha umri wa watumiaji na kuwazuia walio chini ya miaka 16 kuyatumia.';
+ const provider={async translate(request){calls++;return providerReply(request,{title});}};
+ const reader=service(item,provider);
+ const a=await reader.read(item.query),b=await reader.read(item.query);
+ assert.equal(a.fields.title,title);assert.deepEqual(a,b);assert.equal(calls,1);
+ assert.equal((await item.budget()).charges.length,1);
+});
