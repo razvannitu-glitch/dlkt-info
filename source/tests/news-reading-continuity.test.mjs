@@ -475,3 +475,86 @@ test('P0 a 520-story geographic reading crosses real evidence deadlines without 
   assert.equal(result.items.slice(460).every(item=>item.card.observedAt===iso(now)),true);
  }
 });
+
+
+test('P0 live-shaped 440-card renewal fills a useful distinct tail within the existing three-request action budget',async()=>{
+ // Model the observed 390px run: 440 already read, then a 410 on the next
+ // page, with only two new reports per early page of the replacement edition.
+ // All originals and signed cursors come from the actual page service.
+ const cards=Array.from({length:520},(_,i)=>article(20000+i,{now:NOW,published:NOW-(i+1)*1000}));
+ const retained=cards.filter((_,i)=>i<480?i%20<18:i<488);
+ assert.equal(retained.length,440);
+ const expiredTail=Array.from({length:20},(_,i)=>article(30000+i,{now:NOW,published:NOW-600000-i*1000,observed:NOW-3597000}));
+ const selected={...context,countryCode:'RO',geographicHome:true,pageLease:true};
+ for(const Controller of [NewsContinuation,BrowserContinuation]){
+  let now=NOW;
+  const old=epoch([...retained,...expiredTail],[],{now}),store=new CorpusMemoryStore([old]),service=new NewsPageService(store,KEY,()=>now),requests=[];
+  const model=new Controller(async url=>{
+   const query=parseNewsPageRequest(url);requests.push(query);
+   try{return reply(await service.read(query));}
+   catch(error){assert.equal(error.code,'NEWS_EDITION_EXPIRED');return new Response('',{status:410});}
+  },()=>now);
+  await model.start(selected);
+  for(let i=1;i<22;i++)await model.next(true);
+  assert.equal(model.view().error,null);
+  assert.equal(model.view().items.length,440);
+  const prefix=[...model.view().items],readingId=model.view().readingId;
+  assert.deepEqual(new Set(prefix.map(item=>item.card.id)),new Set(retained.map(card=>card.id)));
+  now+=4000;
+  const newer=epoch(cards.map(card=>({...card,observedAt:iso(now)})),[],{now,id:'2',revision:2});
+  store.epochs.set('2',newer);store.latest='2';
+  let actions=21;
+  while(model.view().items.length<520&&actions<40&&model.view().canContinue){
+   const before=model.view().items.length,calls=requests.length;
+   await model.next(true);actions++;
+   const view=model.view(),added=view.items.length-before;
+   assert.equal(view.error,null);
+   assert.ok(requests.length-calls>=1&&requests.length-calls<=NEWS_REFRESH_MAX_PAGES);
+   assert.equal(view.readingId,readingId);
+   assert.deepEqual(view.items.slice(0,440),prefix);
+   assert.equal(new Set(view.items.map(item=>item.key)).size,view.items.length);
+   if(actions===22){
+    assert.equal(requests.length-calls,3,'one expired request plus two fresh signed pages');
+    assert.equal(added,4,'a sparse first page must not end the action prematurely');
+   }
+   if(added>0)assert.equal(view.manualContinuation,false,'visible progress keeps automatic continuation armed');
+  }
+  const result=model.view();
+  assert.equal(result.items.length,520);
+  assert.equal(result.newsExhausted,true);
+  assert.ok(actions<40,'the same real-service corpus must pass the unchanged forty-action bound');
+  assert.equal(requests.filter(q=>q.cursor===null).length,2);
+  assert.deepEqual(new Set(result.items.map(item=>item.card.id)),new Set(cards.map(card=>card.id)));
+  assert.equal(result.items.some(item=>expiredTail.some(card=>card.id===item.card.id)),false);
+ }
+});
+
+test('P0 sparse renewal retains accepted pages when a later request fails and retries only the last signed cursor',async()=>{
+ const cards=Array.from({length:60},(_,i)=>article(40000+i,{now:NOW,published:NOW-(i+1)*1000}));
+ const retained=cards.filter((_,i)=>i<40&&i%20<18);
+ const selected={...context,countryCode:'RO',geographicHome:true,pageLease:true};
+ for(const Controller of [NewsContinuation,BrowserContinuation]){
+  let now=NOW,fail=false;
+  const store=new CorpusMemoryStore([epoch(retained)]),service=new NewsPageService(store,KEY,()=>now),requests=[];
+  const model=new Controller(async url=>{
+   const query=parseNewsPageRequest(url);requests.push(query);
+   if(fail&&query.cursor!==null){fail=false;return new Response('',{status:503});}
+   return reply(await service.read(query));
+  },()=>now);
+  await model.start(selected);await model.next(true);
+  const prefix=[...model.view().items];assert.equal(prefix.length,36);
+  now+=1000;const fresh=epoch(cards,[],{now,id:'2',revision:2});
+  store.epochs.set('2',fresh);store.latest='2';fail=true;
+  const before=requests.length;await model.start(selected,true);
+  const partial=model.view();
+  assert.equal(requests.length-before,2);assert.equal(partial.error,'unavailable');
+  assert.equal(partial.items.length,38);assert.equal(partial.activeReceivedCount,20);
+  assert.deepEqual(partial.items.slice(0,36),prefix);
+  const rejected=requests.at(-1).cursor;assert.ok(rejected);
+  await model.next(true);
+  assert.equal(requests[before+2].cursor,rejected);
+  assert.equal(model.view().error,null);assert.equal(model.view().items.length,60);
+  assert.deepEqual(model.view().items.slice(0,38),partial.items);
+  assert.equal(model.view().newsExhausted,true);
+ }
+});

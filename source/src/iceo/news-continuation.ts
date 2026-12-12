@@ -1,6 +1,6 @@
 import {parseNewsroomReadings,NEWSROOM_MAX_BYTES,type NewsroomReadings} from './newsroom-readings.js';
 import {pageItemEventTier} from './news-event-geography.js';
-import {newsEditionExpiry,validNewsPage,validNewsStorySourcesPage,newsPresentationCategory,eventReadingOriginal,newsSelectionIdentity,geographicPackageSlots,newsBrowseProjection,NEWS_MAX_RESPONSE_BYTES,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
+import {newsEditionExpiry,validNewsPage,validNewsStorySourcesPage,newsPresentationCategory,eventReadingOriginal,newsSelectionIdentity,geographicPackageSlots,newsBrowseProjection,NEWS_MAX_RESPONSE_BYTES,NEWS_SERVER_PAGE_SIZE,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
 import type {NewsStreamFilter,NewsStreamItem} from './news-stream.js';
 import type {City} from '../local/contracts.js';
 import type {NewsDayWindow} from './news-day.js';
@@ -455,7 +455,7 @@ export class NewsContinuation {
   const expired=this.error==='expired'||this.activePage!==null&&Date.parse(newsEditionExpiry(this.activePage))<=this.clock();
   if(expired&&!recoverExpired){this.error='expired';this.changed();return;}
   if(!expired&&this.activePage?.nextCursor===null)return;
-  const generation=this.generation,context=this.context;
+  const generation=this.generation,context=this.context,actionStartCount=this.items.length;
   const controller=new AbortController();this.controller=controller;this.loading=true;this.error=null;this.manualContinuation=false;
   let recovered=false;
   const recover=():boolean=>{
@@ -572,11 +572,21 @@ export class NewsContinuation {
      this.activeItems=activeItems;this.activePage=value;this.page=value;this.freshStart=false;
      if(cursor!==null)this.usedCursors.add(cursor);
      this.limitReached=this.items.length+this.unseen.length+this.updateUnits>=NEWS_READING_MAX_ITEMS||reserved.size>=NEWS_READING_MAX_KEYS;
-     if(additions.length>0||value.nextCursor===null||this.limitReached){
-      if(recovered&&additions.length===0)this.manualContinuation=true;
+     // A renewal may contain mostly already presented reports. Do not spend
+     // a whole reader gesture on one or two new items when the existing
+     // bounded action can still follow the validated signed cursor.
+     // Count only accepted distinct news; original/source updates do not
+     // inflate progress. Keep normal first-pass and legacy/NF behavior.
+     const newItems=this.items.length-actionStartCount;
+     const fillRecoveredPage=geographicHome&&context.pageLease===true&&context.selection==='browse'
+       &&this.retainedCount>0&&newItems<NEWS_SERVER_PAGE_SIZE;
+     if(value.nextCursor===null||this.limitReached||newItems>0&&!fillRecoveredPage){
+      if(recovered&&newItems===0)this.manualContinuation=true;
       return;
      }
-     if(scanned+1===NEWS_REFRESH_MAX_PAGES)this.manualContinuation=true;
+     if(scanned+1===NEWS_REFRESH_MAX_PAGES){
+      this.manualContinuation=newItems===0;return;
+     }
     }
     this.manualContinuation=true;
    }catch(error){
