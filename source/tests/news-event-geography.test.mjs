@@ -446,3 +446,86 @@ test('P0 2026-12-11: explicit facility incidents and territorial service withdra
   'Police investigate series of doorbell camera thefts in Leicestershire'
  ])assert.equal(cityTier(title),'international',title);
 });
+
+
+test('P0 native incident location uses exact verified city or country independently of publisher and reading language',async()=>{
+ const {exactNativeEventPlace}=await import('../.build/src/explore/geography.js');
+ const {newsSourceEventTier:publicTier}=await import('../public/news-event-geography.js');
+ const tokyo=findCity('1850147'),osaka=findCity('1853909'),seoul=findCity('1835848'),beijing=findCity('1816670'),
+  shanghai=findCity('1796236'),cairo=findCity('360630'),nairobi=findCity('184745');
+ const positives=[
+  ['東京で火災が発生',tokyo,'JP','local'],
+  ['東京都で地震が発生した。',tokyo,'JP','local'],
+  ['大阪で停電が発生',tokyo,'JP','national'],
+  ['大阪市で交通事故が発生',osaka,'JP','local'],
+  ['日本で地震が発生',tokyo,'JP','national'],
+  ['東京で火災が発生',null,'JP','national'],
+  ['东京发生火灾',tokyo,'JP','local'],
+  ['北京发生地震',beijing,'CN','local'],
+  ['在北京市发生一起火灾。',beijing,'CN','local'],
+  ['上海市發生停電',shanghai,'CN','local'],
+  ['上海发生洪水',beijing,'CN','national'],
+  ['中國發生地震',beijing,'CN','national'],
+  ['서울에서 화재 발생',seoul,'KR','local'],
+  ['서울특별시에서 지진이 발생했다',seoul,'KR','local'],
+  ['대한민국에서 정전 발생',seoul,'KR','national'],
+  ['اندلاع حريق في القاهرة',cairo,'EG','local'],
+  ['وقوع زلزال في مصر',cairo,'EG','national'],
+  ['حدوث فيضانات في نايروبي',nairobi,'KE','local'],
+  ['انقطاع الكهرباء في القاهرة',null,'EG','national'],
+ ];
+ // Korean subject particles differ by noun; the complete locative rule must
+ // accept only grammatically bounded incident wording, not arbitrary mention.
+ for(const [title,place,country,expected] of positives){
+  assert.equal(newsSourceEventTier(global(title),place,country),expected,title);
+  assert.equal(publicTier(global(title),place,country),expected,title);
+ }
+ for(const [title,place,country] of [
+  ['東京新聞で火災が発生',tokyo,'JP'],
+  ['東京の記者が大阪の火災についてコメント',tokyo,'JP'],
+  ['東京付近で地震が発生',tokyo,'JP'],
+  ['北京附近发生火灾',beijing,'CN'],
+  ['在东京发生火灾的消息在北京传播',beijing,'CN'],
+  ['서울신문에서 화재 발생',seoul,'KR'],
+  ['서울에서 도쿄 화재 소식 시청',seoul,'KR'],
+  ['حريق قرب القاهرة',cairo,'EG'],
+  ['وقوع حادث في القاهرة الجديدة',cairo,'EG'],
+  ['اندلاع حريق في القاهرة',nairobi,'KE'],
+  ['東京で火災が発生',beijing,'CN'],
+  ['東京で火災が発生、ソウルで地震が発生',tokyo,'JP'],
+ ]){
+  assert.equal(newsSourceEventTier(global(title,{publisher:place?.name??'Fixture'}),place,country),'international',title);
+  assert.equal(publicTier(global(title),place,country),'international',title);
+ }
+ assert.equal(exactNativeEventPlace('東京新聞',tokyo,'JP'),null);
+ assert.equal(exactNativeEventPlace('서울',seoul,'KR'),'city');
+ assert.equal(exactNativeEventPlace('서울',null,'KR'),'country');
+ assert.equal(exactNativeEventPlace('서울',tokyo,'JP'),null);
+});
+
+test('P0 geographic native-original tiers and identities survive all thirty independent reading locales',async()=>{
+ const {LOCALES}=await import('../.build/src/i18n/locale.js');
+ const {NewsPageService}=await import('../.build/src/iceo/news-page.js');
+ const {validNewsPage}=await import('../.build/src/iceo/news-page-contracts.js');
+ const {validNewsPage:publicValidate}=await import('../public/news-page-contracts.js');
+ const {epoch,CorpusMemoryStore,NOW}=await import('./fixtures/news-corpus.mjs');
+ const tokyo=findCity('1850147');
+ const titles=['東京で火災が発生','大阪で停電が発生','日本で地震が発生','서울에서 화재 발생','北京发生地震','اندلاع حريق في القاهرة'];
+ const cards=titles.map((title,index)=>{
+  const card={...article(6800+index,{published:NOW-(index+1)*1000}),title};
+  card.contentHash=hash(cardContent(card));return card;
+ });
+ const service=new NewsPageService(new CorpusMemoryStore([epoch(cards,[],{now:NOW})]),'native-geography-test-writer-key-123456789012345678901234567890',()=>NOW+1000);
+ let order=null;
+ for(const {code:language} of LOCALES){
+  const page=await service.read({language,sourceScope:'all',geographicHome:true,filter:'all',cityId:tokyo.id,countryCode:'JP',cursor:null});
+  assert.equal(page.language,language);
+  assert.deepEqual(page.coverage,{local:1,national:2,international:3},language);
+  assert.equal(page.total,cards.length);
+  assert.ok(validNewsPage(page,NOW+1000,tokyo),language);
+  assert.ok(publicValidate(page,NOW+1000,tokyo),language);
+  const keys=page.items.map(item=>item.key);
+  if(order===null)order=keys;else assert.deepEqual(keys,order,language);
+  assert.deepEqual(new Set(page.items.map(item=>item.card.sourceUrl)),new Set(cards.map(card=>card.sourceUrl)));
+ }
+});

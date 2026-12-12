@@ -1,4 +1,4 @@
-import {eventPlaceMention,isEditionTerritoryName,namedCountryJurisdiction,isNamedCountryQualifier,isKnownGeographicName} from '../explore/geography.js';
+import {eventPlaceMention,exactNativeEventPlace,isEditionTerritoryName,namedCountryJurisdiction,isNamedCountryQualifier,isKnownGeographicName} from '../explore/geography.js';
 import type {City} from '../local/contracts.js';
 import {newsFeed} from '../local/news-policy.js';
 import type {EvidenceCard} from './contracts.js';
@@ -87,6 +87,24 @@ function placeQualifier(after:string):string|undefined {
  if(match&&/^\s*,/u.test(after)&&isNamedCountryQualifier(match[1]!)&&/^\s+(?:confirms?|says?|reports?|announces?|states?|sends?|offers?|pledges?|promises?|provides?|confirm[ăa]|anun[țt][ăa]|spune|declar[ăa]|trimite|ofer[ăa])(?![\p{L}\p{M}])/iu.test(after.slice(match[0].length)))return undefined;
  return match?.[1];
 }
+// Non-Latin originals need their own grammatical evidence. A complete,
+// directly located incident is intentionally narrower than a place mention:
+// forecasts, commentary, newspaper names, proximity and mixed developments
+// must not inherit the nearest city. These rules read only the original.
+const nativeIncidentPatterns:readonly RegExp[]=Object.freeze([
+ /^(?<place>[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{2,40})で(?:火災|地震|洪水|停電|交通事故)(?:が)?(?:発生(?:した)?|起きた|起きる)?[。！？]?$/u,
+ /^(?:在)?(?<place>[\p{Script=Han}]{2,40})(?:发生|發生)(?:一起|一宗)?(?:火灾|火災|地震|洪水|停电|停電|交通事故)[。！？]?$/u,
+ /^(?<place>[\p{Script=Hangul}]{2,40})에서\s*(?:화재|지진|홍수|정전|교통사고)(?:가|이)?\s*(?:발생(?:했다|해)?|일어났다)?[.!?]?$/u,
+ /^(?:اندلاع\s+حريق|وقوع\s+(?:زلزال|حادث(?:\s+مروري)?)|انقطاع\s+الكهرباء|حدوث\s+فيضانات|حريق)\s+في\s+(?<place>[\p{Script=Arabic}\p{M}][\p{Script=Arabic}\p{M} ]{1,79})[.!؟،]?$/u,
+]);
+function nativeIncidentPlace(wording:string):string|null {
+ if(wording.length>240)return null;
+ for(const pattern of nativeIncidentPatterns){
+  const place=pattern.exec(wording)?.groups?.place?.trim();
+  if(place)return place;
+ }
+ return null;
+}
 const locationPrefix=/^(?:in|near|outside|across|throughout|to|în|la|lângă|langa|près de|dans|à)\s+/iu;
 const districtPrefix=/^(?:(?:cartierul|cartier|zona|district|neighborhood|neighbourhood|quartier)\s+)/u;
 function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null,country:string,neighborhood?:string,localAnchor?:string,domesticPlace?:(name:string)=>boolean):{tier:NewsEventTier;located:boolean} {
@@ -99,6 +117,11 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
    return matched==='local'&&full==='local'?'local':'national';
   };
   if(commentary.test(wording))return {tier:'international',located:true};
+  const nativePlace=nativeIncidentPlace(wording);
+  if(nativePlace!==null){
+   const verified=exactNativeEventPlace(nativePlace,city,country);
+   return {tier:verified==='city'?'local':verified==='country'?'national':'international',located:true};
+  }
   const court=courtJurisdiction(wording);
   if(court)return {tier:namedCountryJurisdiction(court,country)?'national':'international',located:true};
   const observation=observationSubject.exec(wording);
