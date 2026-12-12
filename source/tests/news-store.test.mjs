@@ -229,13 +229,32 @@ test('larger candidate pools use exact500-row RPC batches without broadening dat
   for(const call of calls){assert.equal(call.url.pathname,'/rest/v1/rpc/dlkt_info_upsert_news_candidates');assert.equal(call.init.headers.Authorization,undefined);assert.equal(call.init.credentials,'omit');}
 });
 
-test('a bounded full table read declares partial capacity rather than total worldwide coverage',async()=>{
+test('a bounded full table read declares partial capacity rather than total worldwide coverage',async t=>{
+  // Capacity is a structural invariant, independent of CPU contention on CI.
+  // Freeze only Date; real timeout/AbortSignal behavior is tested separately above.
+  t.mock.timers.enable({apis:['Date'],now});
   let calls=0;
   const store=createNewsCandidateStore(environment,async(input)=>{
     calls++;const offset=Number(new URL(input).searchParams.get('offset'));
     return json(Array.from({length:500},(_,i)=>row(candidate({sourceUrl:'https://www.ign.com/articles/gta-6-'+(offset+i)}))));
   });
   const result=await store.read(now);assert.equal(calls,10);assert.equal(result.candidates.length,5000);assert.equal(result.partial,true);
+});
+
+test('an exhausted shared wall-clock budget prevents another page and preserves the verified prefix',async t=>{
+  t.mock.timers.enable({apis:['Date'],now});
+  const offsets=[];
+  const store=createNewsCandidateStore(environment,async input=>{
+    const offset=Number(new URL(input).searchParams.get('offset'));
+    offsets.push(offset);
+    t.mock.timers.tick(2500);
+    return json(Array.from({length:500},(_,i)=>row(candidate({sourceUrl:'https://www.ign.com/articles/gta-6-'+(offset+i)}))));
+  });
+  const result=await store.read(now);
+  assert.deepEqual(offsets,[0]);
+  assert.equal(result.candidates.length,500);
+  assert.equal(result.rejected,0);
+  assert.equal(result.partial,true);
 });
 
 test('batch validation completes before writes and a failed later response cannot claim complete persistence',async()=>{
