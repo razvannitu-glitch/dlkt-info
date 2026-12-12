@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createEditorialTranslationService,reportEditorialTranslationFailure} from '../.build/src/iceo/editorial-translation-service.js';
 import {EditorialTranslationError} from '../.build/src/iceo/editorial-translation-contracts.js';
 import {editorialTranslationFieldHash,normalizeEditorialTranslationSource} from '../.build/src/iceo/editorial-translation.js';
-import {reusePreparedEditionReadings} from '../../scripts/prepare-reviewed-readings.mjs';
+import {reusePreparedEditionReadings,prepareAuthorizedEditionReadings} from '../../scripts/prepare-reviewed-readings.mjs';
 import {NewsPageService} from '../.build/src/iceo/news-page.js';
 import {epoch,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
 import {NOW,iso,sha,hash,fixture,original,grant,providerReply,deferred,until} from './fixtures/editorial-translation.mjs';
@@ -422,4 +422,36 @@ test('P0 prepared reuse refuses different local article bytes even under the sam
  await assert.rejects(reader.readPrepared(item.query,undefined,'bad'),{code:'TRANSLATION_INVALID_REQUEST'});
  assert.deepEqual(await item.budget(),budgetBefore);
  assert.equal(calls,1);assert.equal((await item.budget()).charges.length,1);
+});
+
+test('private reuse and authorized preparation refuse replies that are not readable pairs',async()=>{
+ const fields={title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',
+  summary:'Locuitorii vor beneficia de servicii suplimentare de transport public în cadrul noului program de investiții.'};
+ const item=await fixture({originalPatch:{title:'The city council approved a new public transport plan after a lengthy debate on Tuesday.',
+  summary:'Local residents will receive additional public transport services under the new investment programme.'},grantPatch:{fields:['title','summary']}});
+ const page=await new NewsPageService(new CorpusMemoryStore([epoch([item.source.card],[],{now:NOW})]),'fixture-edition-signing-key-not-used-in-production-12345',item.clock)
+  .read({language:'ro',sourceScope:'all',cityId:null,countryCode:'RO',filter:'all',cursor:null});
+ const catalog={version:1,locale:'ro',rows:[]};
+ const base=await service(item,{async translate(request){return providerReply(request,fields);}}).read(item.query);
+ assert.equal(base.status,'translated');
+ const refused=[
+  {...base,status:'reviewed',outcomes:{title:'unchanged',summary:'unchanged'}},
+  {...base,outcomes:{title:'translated',summary:'unchanged'}},
+  {...base,status:'original',provider:null,outcomes:{title:'original',summary:'original'},sourceLanguages:{title:'ro',summary:'ro'}},
+  {...base,query:{...base.query,revision:'b'.repeat(64)}},
+  {...base,fields:{...fields,summary:fields.title}},
+  {...base,fields:{...fields,summary:'The town council announced new transport arrangements after a long public debate on Monday.'}},
+ ];
+ for(const [prepare,method] of [[reusePreparedEditionReadings,'readPrepared'],[prepareAuthorizedEditionReadings,'prepareAuthorized']]){
+  for(const response of [base,...refused]){
+   const reader={async [method](query,signal,contentHash){
+    assert.deepEqual(query,base.query);assert.equal(contentHash,item.source.card.contentHash);
+    assert.equal(signal.aborted,false);return response;
+   }};
+   const result=await prepare([page],'ro',catalog,reader,{clock:item.clock});
+   assert.equal(result.attempts,1);assert.equal(result.deferred.length,0);
+   assert.equal(result.prepared.length,response===base?1:0);
+   assert.deepEqual(result.unresolved,response===base?[]:[{key:page.items[0].key,reason:'unconfirmed-output'}]);
+  }
+ }
 });

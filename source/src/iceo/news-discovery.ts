@@ -504,8 +504,24 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
    if(language===null||subject===undefined)return true;
    const key=language+'|'+subject,headline=facts(row).headline;
    return !coveredHeadlines.get(key)?.has(headline)&&!plannedSubjects.has(key+'|'+headline);
-  }).sort((a,b)=>opportunity(a)-opportunity(b)||facts(b).priority-facts(a).priority);
-  const row=available[0];if(row&&take(row))reserveCountry(row);
+  });
+  const rank=(a:NewsCandidate,b:NewsCandidate):number=>opportunity(a)-opportunity(b)||facts(b).priority-facts(a).priority;
+  available.sort(rank);
+  let row=available[0];
+  // Ranking after rotation can nominate the same rejected original on
+  // every pass. For countries without fresh stock, alternate the ranking
+  // with a stable URL sweep inside the publisher's existing opportunity.
+  // Feed-only publishers advance once per index cycle.
+  const country=countryForPublisher(publisherId);
+  if(revalidateRetained&&row&&available.length>1&&country!=='unreviewed'
+   &&!countryCoverage.has(country)&&rank(row,available[available.length-1]!)!==0){
+   const turn=currentFeedPublishers.has(publisherId)?Math.floor(slot/publisherCycleSlots):slot;
+   if(turn%2===1){
+    available.sort((a,b)=>a.sourceUrl<b.sourceUrl?-1:a.sourceUrl>b.sourceUrl?1:0);
+    row=available[Math.floor(turn/2)%available.length];
+   }
+  }
+  if(row&&take(row))reserveCountry(row);
  }
  const languages=[...byLanguage.keys()].filter((language):language is NewsSourceLanguage=>language!==null),start=languages.length?slot%languages.length:0,languageOrder=[...languages.slice(start),...languages.slice(0,start)];
  // Give reviewed editions their first opportunity before a larger language can

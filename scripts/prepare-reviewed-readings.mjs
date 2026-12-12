@@ -3,9 +3,10 @@ import {readFileSync,statSync,writeFileSync,openSync,closeSync,fsyncSync} from '
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {prepareReviewedEventBriefs,reviewedEventBrief,reviewedEvidenceDigest} from '../source/.build/src/iceo/reviewed-event-briefs.js';
-import {newsOriginalLanguage,eventReadingOriginal,validNewsPage,newsSourceEvidenceEpoch} from '../source/.build/src/iceo/news-page-contracts.js';
+import {newsOriginalLanguage,eventReadingOriginal,validNewsPage,newsSourceEvidenceEpoch,newsTranslationContext} from '../source/.build/src/iceo/news-page-contracts.js';
 import {normalizeEditorialTranslationSource} from '../source/.build/src/iceo/editorial-translation.js';
-import {ARTICLE_TEXT_POLICY,validEditorialTranslationQuery,validEditorialTranslationReply,editorialInstant,editorialErrorCode} from '../source/.build/src/iceo/editorial-translation-contracts.js';
+import {prepareReadingLanguage} from '../source/.build/src/iceo/reading-language-preparation.js';
+import {validPreparedTranslationReading,editorialInstant,editorialErrorCode} from '../source/.build/src/iceo/editorial-translation-contracts.js';
 import {createEditorialTranslationService} from '../source/.build/src/iceo/editorial-translation-service.js';
 import {isWithdrawnNewsUrl} from '../source/.build/src/iceo/news-sources.js';
 import {prepareNativeOriginalFields} from '../source/.build/src/iceo/news-original-language.js';
@@ -143,9 +144,27 @@ function checkedDraft(draft) {
 
 /** Produce a bounded data-only catalog. Each upsert binds copy to the complete event as captured. */
 export async function buildReviewedCatalog(pages, drafts, previous) {
+ return (await bindCatalogDrafts(pages,drafts,previous)).catalog;
+}
+
+async function bindCatalogDrafts(pages,drafts,previous) {
  if (!Array.isArray(drafts) || !drafts.length || drafts.length > maxCatalogRows) throw Error('Expected bounded reviewed copy');
  const index = await captureIndex(pages);
  return mergeReviewedDrafts(index, index.locale, drafts, previous);
+}
+
+async function requireSubmittedLanguage(catalog,amended) {
+ const {locale}=catalog;
+ // Only newly submitted variants must pass the preparation gate here.
+ // Existing rows outside this batch remain byte-identical. The runtime
+ // independently checks every delivered row, including historical content.
+ const submitted=catalog.rows.filter(row=>amended.has(row.key));
+ const prepared=await prepareNewsroomCatalog({version:1,locale,rows:submitted});
+ const ready=new Set(prepared.rows.map(row=>row.key));
+ if(submitted.length!==amended.size)throw Error('Missing submitted reading: '+locale);
+ for(const row of submitted){
+  if(!ready.has(row.key))throw Error('Unconfirmed editorial language: '+locale+' '+row.key);
+ }
 }
 
 function recordedSource({byKey, byUrl}, url) {
@@ -181,7 +200,8 @@ function mergeReviewedDrafts(index, locale, drafts, previous) {
   for (const prior of previousRows) if (prior.key !== key) rows.delete(prior.key);
   rows.set(key, row);
  }
- return checkedCatalog({version:1, locale, rows:[...rows.values()].sort((a,b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)}, locale);
+ const catalog=checkedCatalog({version:1, locale, rows:[...rows.values()].sort((a,b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)}, locale);
+ return {catalog,amended};
 }
 
 /** Bind independently authored language variants to the same unchanged source evidence.
@@ -217,18 +237,8 @@ export async function buildMultilingualCatalogs(pages, stories, previousFor) {
  for (const [locale, drafts] of byLocale) {
   const prior = previousFor(locale);
   if (!prior) throw Error('Missing previous catalog for ' + locale);
-  const catalog=mergeReviewedDrafts(index,locale,drafts,prior);
-  // Only newly submitted variants must pass the preparation gate here.
-  // Existing rows outside this batch remain byte-identical. The runtime
-  // independently checks every delivered row, including historical content.
-  const amended=new Set(drafts.map(draft=>recordedSource(index,draft.url).key));
-  const submitted=catalog.rows.filter(row=>amended.has(row.key));
-  const prepared=await prepareNewsroomCatalog({version:1,locale,rows:submitted});
-  const ready=new Set(prepared.rows.map(row=>row.key));
-  if(submitted.length!==amended.size)throw Error('Missing submitted reading: '+locale);
-  for(const row of submitted){
-   if(!ready.has(row.key))throw Error('Unconfirmed editorial language: '+locale+' '+row.key);
-  }
+  const {catalog,amended}=mergeReviewedDrafts(index,locale,drafts,prior);
+  await requireSubmittedLanguage(catalog,amended);
   catalogs[locale]=catalog;
  }
  return catalogs;
@@ -370,11 +380,9 @@ async function collectPreparedEditionReadings(pages,locale,catalog,reader,mode,{
   if(dispatch&&Date.parse(original.availableUntil)-clock()<=dispatchWindowMs){
    deferred.push(key);continue;
   }
-  const marked=source.kind==='global'&&source.card.sourceIds.length===1&&source.card.sourceIds[0]==='360-news'
-   &&source.card.version?.startsWith(ARTICLE_TEXT_POLICY+':');
-  const query={id:original.cardId,revision:original.revision,cityId:original.cityId,
-   epoch:newsSourceEvidenceEpoch(source,entry.page),targetLanguage:locale,...(marked?{articlePolicy:ARTICLE_TEXT_POLICY}:{})};
-  if(!validEditorialTranslationQuery(query)){unresolved.push({key,reason:'invalid-reference'});continue;}
+  const context=newsTranslationContext(source,newsSourceEvidenceEpoch(source,entry.page),locale);
+  if(!context){unresolved.push({key,reason:'invalid-reference'});continue;}
+  const {query}=context;
   const identity=JSON.stringify(query);
   if(seen.has(identity)){unresolved.push({key,reason:'duplicate-reference'});continue;}
   seen.add(identity);attempts++;
@@ -382,10 +390,10 @@ async function collectPreparedEditionReadings(pages,locale,catalog,reader,mode,{
    const value=await reader[method](query,active,original.contentHash);
    if(active.aborted||clock()>=validUntil()){deferred.push(key);stopped='expired-or-cancelled';continue;}
    if(value===null){unresolved.push({key,reason:'not-prepared'});continue;}
-   const now=clock(),title=value.fields?.title,summary=value.fields?.summary;
-   if(!validEditorialTranslationReply(value,query,now)||!['translated','reviewed','original'].includes(value.status)
-    ||typeof title!=='string'||typeof summary!=='string'||!distinctText(title,summary)
-    ||!await confirmsExpandedFieldLanguage(title,locale)||!await confirmsExpandedFieldLanguage(summary,locale)){
+   // A valid service reply may still be unusable on a card. Match delivery's
+   // original binding and outcomes before checking both actual text fields.
+   if(!validPreparedTranslationReading({contentHash:original.contentHash,reading:value},context,clock())
+    ||(await prepareReadingLanguage(value.fields.title,value.fields.summary,locale)).length!==2){
     unresolved.push({key,reason:'unconfirmed-output'});continue;
    }
    if(active.aborted||clock()>=validUntil()){deferred.push(key);stopped='expired-or-cancelled';continue;}
@@ -451,7 +459,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
  if (mode === '--pending') result = await pendingReviewedReadings(pages, args[2] === undefined ? undefined : readJson(args[2], NEWSROOM_MAX_BYTES));
  else if (mode === '--pending-multilingual') result=await pendingMultilingualReadings(pages,
   locale=>readJson(resolve(args[2],locale+'.json'),NEWSROOM_MAX_BYTES));
- else if (mode === '--catalog') result = await buildReviewedCatalog(pages, readJson(args[2], maxCaptureBytes), args[3] === undefined ? undefined : readJson(args[3], NEWSROOM_MAX_BYTES));
+ else if (mode === '--catalog') {
+  const {catalog,amended}=await bindCatalogDrafts(pages,readJson(args[2],maxCaptureBytes),args[3]===undefined?undefined:readJson(args[3],NEWSROOM_MAX_BYTES));
+  await requireSubmittedLanguage(catalog,amended);
+  result=catalog;
+ }
  else if (mode === '--multilingual') result = await buildMultilingualCatalogs(pages, readJson(args[2], maxCaptureBytes),
   locale => readJson(resolve(args[3],locale+'.json'),NEWSROOM_MAX_BYTES));
  else result = await bindReviewedReadings(pages, readJson(args[1], maxCaptureBytes));

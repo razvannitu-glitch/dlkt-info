@@ -482,3 +482,27 @@ test('ICEO 2 preserves unknown publication provenance and does not infer a count
  assert.deepEqual(new Set(chosen.map(row=>row.sourceUrl)),new Set(rows.map(row=>row.sourceUrl)));
  assert.equal(sourcePublicationContext(unknown.sourceUrl),null);
 });
+
+test('a reviewed country with no fresh stock rotates mixed-priority originals inside its publisher slot',()=>{
+ const candidate=(id,title)=>publisherFixture('The Japan Times','https://www.japantimes.co.jp','/news/coverage-',id,title);
+ const lead=candidate(9101,'New artificial intelligence software launches for laptops in district Alpha');
+ const other=candidate(9102,'Hospital care standards in district Beta');
+ const rows=[lead,other,...Array.from({length:120},(_,i)=>health(9200+i))];
+ const firstChoices=new Set();
+ for(let offset=0;offset<4;offset++){
+  const at=now+offset*NEWS_ACQUISITION_ROTATION_MS;
+  const schedule=(input,retained=[])=>newsAcquisitionOrder(input,60,at,new Set(),retained,undefined,true,4);
+  const batch=schedule(rows);
+  assert.equal(batch.length,60);
+  assert.equal(new Set(batch.map(row=>row.sourceUrl)).size,60);
+  const first=batch.slice(0,2).find(row=>row.publisher===lead.publisher);
+  assert.ok(first,'publisher opportunity precedes the general sweep');
+  assert.equal(schedule([...rows].reverse()).find(row=>row.publisher===lead.publisher)?.sourceUrl,first.sourceUrl);
+  firstChoices.add(first.sourceUrl);
+  assert.equal(readNewsArticleMetadata('<html><head></head></html>',lead,lead.sourceUrl,at),null);
+  assert.equal(readNewsArticleMetadata(metadata(other),other,other.sourceUrl,at)?.date,date);
+  const stock=evidence(candidate(9103,'Local council discusses new housing plans'));
+  assert.equal(schedule(rows,[stock]).find(row=>row.publisher===lead.publisher)?.sourceUrl,lead.sourceUrl);
+ }
+ assert.deepEqual(firstChoices,new Set([lead.sourceUrl,other.sourceUrl]));
+});

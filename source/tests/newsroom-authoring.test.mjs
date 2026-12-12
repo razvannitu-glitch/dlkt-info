@@ -127,6 +127,14 @@ test('CLI emits JSON, accepts its own previous catalog, and retains the French r
  assert.deepEqual(run('--catalog',pagesFile,draftsFile,catalogFile),catalog);
  assert.deepEqual(run('--pending',pagesFile,catalogFile),[]);
  assert.equal(run('--pending',pagesFile).length,1);
+ for(const field of ['title','summary']){
+  writeFileSync(draftsFile,JSON.stringify([{...draft,[field]:review(page.items[0],'ro')[field]}]));
+  const rejected=spawnSync(process.execPath,[program,'--catalog',pagesFile,draftsFile,catalogFile],{encoding:'utf8'});
+  assert.notEqual(rejected.status,0);
+  assert.match(rejected.stderr,/Unconfirmed editorial language: fr/);
+  assert.equal(rejected.stdout,'');
+  assert.deepEqual(JSON.parse(readFileSync(catalogFile,'utf8')),catalog);
+ }
 });
 
 test('one captured edition binds distinct language variants for multiple stories and preserves prior catalogs',async()=>{
