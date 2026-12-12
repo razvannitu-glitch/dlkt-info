@@ -226,3 +226,31 @@ for(const missing of ['unspent','charged'])test('live operator with an unavailab
  }
  assert.equal(provider.calls,1);
 });
+
+test('prepared paid reading survives reobservation without starting another supplier attempt',async()=>{
+ const title='The city council approved a new public transport plan after a lengthy debate on Tuesday.';
+ const summary='Local residents will receive additional public transport services under the new investment programme.';
+ const fields={title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',
+  summary:'Locuitorii vor beneficia de servicii suplimentare de transport public în cadrul noului program de investiții.'};
+ const ends=iso(NOW+6*HOUR);
+ const item=await fixture({originalPatch:{title,summary},grantPatch:{fields:['title','summary'],expiresAt:ends},
+  registryPatch:{expiresAt:ends,provider:{...registry(configuration(),[]).provider,expiresAt:ends}}});
+ await beforeStory(item);
+ const provider={calls:0,async translate(request){this.calls++;return providerReply(request,fields);}};
+ const service=reader(item,provider);
+ assert.equal(await service.readPrepared(item.query),null);
+ assert.equal(provider.calls,0);assert.equal((await item.budget()).charges.length,0);
+ const first=await service.read(item.query);
+ assert.deepEqual(await service.readPrepared(item.query),first);
+ const originalRecords=item.storage.list().filter(record=>record.pathname.includes('/paid/'));
+ assert.equal(originalRecords.length,1);
+ item.advance(HOUR+5000);
+ await assert.rejects(service.readPrepared(item.query),{code:'TRANSLATION_SOURCE_UNAVAILABLE'});
+ item.setSource(original('global',{title,summary,observedAt:iso(item.clock()-500)}));
+ const prepared=await service.readPrepared(item.query);
+ assert.ok(prepared);assert.notEqual(prepared.key,first.key);assert.deepEqual(prepared.fields,fields);
+ assert.deepEqual(item.storage.list().filter(record=>record.pathname.includes('/paid/')),originalRecords);
+ const book=await item.budget();
+ assert.equal(provider.calls,1);assert.equal(Object.keys(book.tombstones).length,1);
+ assert.equal(book.counters.find(entry=>entry.key.startsWith('M:')).providers,1);
+});

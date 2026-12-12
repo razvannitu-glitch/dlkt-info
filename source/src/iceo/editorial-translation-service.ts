@@ -180,6 +180,9 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
     phase='service-read-limit';const fence=await store.permitRead();active();
     phase='service-source-lookup';const original=await lookup(query);
     phase='service-grant-selection';const initial=context(original,rights,query);active();
+    // Partial authority cannot produce a complete prepared reading. Avoid the
+    // cache lookup altogether in this case, retaining the shared read budget.
+    if(cacheOnly&&(initial.request.input.fields.title===undefined||initial.request.input.fields.summary===undefined))return null;
     if(initial.request.input.sourceLanguage!==null&&editorialSameLanguage(initial.request.input.sourceLanguage,query.targetLanguage)){
      phase='service-revalidation';const fresh=await current(query,markFailure);active();
      phase='service-context-check';sameContext(initial,fresh);phase='service-output';const value=reply(query,fresh,null);return cacheOnly?prepared(value):value;

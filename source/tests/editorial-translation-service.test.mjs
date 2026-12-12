@@ -296,7 +296,7 @@ test('known same-language fast path independently rejects a contradicted origina
 test('prepared editorial reading reuses only complete independently confirmed cached content and never invokes the provider',async()=>{
  const originalPatch={title:'The council approved a new public transport plan after a lengthy debate on Tuesday.',summary:'Local residents will receive additional public transport services under the new investment programme.'};
  const item=await fixture({originalPatch,grantPatch:{fields:['title','summary']}});let calls=0;
- const fields={title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',summary:'Autoritățile au publicat astăzi condițiile actualizate pentru școlile care solicită finanțare în această perioadă.'};
+ const fields={title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',summary:'Locuitorii vor beneficia de servicii suplimentare de transport public în cadrul noului program de investiții.'};
  const provider={async translate(request){calls++;return providerReply(request,fields);}};
  const reader=service(item,provider);
  assert.equal(await reader.readPrepared(item.query),null);
