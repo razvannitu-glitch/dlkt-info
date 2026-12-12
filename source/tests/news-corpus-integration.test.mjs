@@ -441,3 +441,32 @@ test('actual ledger adapter reconciles unusable write responses only through ind
   assert.deepEqual(storage.failures,[]);assert.equal(storage.stageCalls.length,1);
  }
 });
+
+test('optional scheduled preparation runs only after exact committed corpus readback, not on public or manual reads',async()=>{
+ const storage=persistence(),calls=[];
+ const prepare=async(committed,slot,deadline,signal)=>{
+  assert.deepEqual(committed,storage.committed);assert.equal(slot,Math.floor(now/CONTINUOUS_REFRESH_INTERVAL_MS));
+  assert.equal(deadline,now+65000);assert.equal(signal.aborted,false);
+  assert.equal(storage.calls.at(-1),'corpus-read:7');calls.push(committed.epoch);return 'prepared';
+ };
+ const service=new ContinuousSnapshotService(storage.ledger,async()=>collection(),null,()=>now,45000,storage.corpus,prepare);
+ const receipt=await service.refresh(scheduledRefresh());
+ assert.equal(receipt.state,'published');assert.equal(receipt.persistedReadback,true);assert.deepEqual(calls,['7']);
+ await service.read();assert.deepEqual(calls,['7']);assert.deepEqual(storage.failures,[]);
+ const manual=persistence();
+ await new ContinuousSnapshotService(manual.ledger,async()=>collection(),null,()=>now,45000,manual.corpus,prepare).refresh();
+ assert.deepEqual(calls,['7']);
+});
+
+test('preparation failures, missing time and failed readback cannot modify the publication boundary',async()=>{
+ const failure=persistence();let attempts=0;
+ const unavailable=async()=>{attempts++;throw Error('private-error-must-not-be-logged');};
+ const receipt=await new ContinuousSnapshotService(failure.ledger,async()=>collection(),null,()=>now,45000,failure.corpus,unavailable).refresh(scheduledRefresh());
+ assert.equal(receipt.state,'published');assert.equal(receipt.persistedReadback,true);assert.equal(attempts,1);assert.deepEqual(failure.failures,[]);
+ const rejected=persistence({readback:()=>null});
+ await assert.rejects(new ContinuousSnapshotService(rejected.ledger,async()=>collection(),null,()=>now,45000,rejected.corpus,unavailable).refresh(scheduledRefresh()),/CONTINUOUS_CORPUS_READBACK_FAILED/u);
+ assert.equal(attempts,1);
+ const late=persistence();let time=now;
+ const limited=await new ContinuousSnapshotService(late.ledger,async()=>{time+=26000;return collection();},null,()=>time,45000,late.corpus,unavailable).refresh(scheduledRefresh());
+ assert.equal(limited.state,'published');assert.equal(attempts,1);assert.deepEqual(late.failures,[]);
+});

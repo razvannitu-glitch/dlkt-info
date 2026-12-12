@@ -322,3 +322,38 @@ test('ICEO 2 private preparation connects the exact captured edition to the exis
  await assert.rejects(prepareAuthorizedEditionReadings([page],'ro',catalogue,service,{clock:item.clock,maxReads:5}),/Invalid authorized preparation configuration/);
  assert.equal(provider.calls,1);
 });
+
+test('scheduled preparation is disabled by default, uses the committed epoch and shares exactly one paid identity when explicitly enabled in a fixture',async()=>{
+ const item=await preparationFixture(),provider=preparationProvider();await beforeStory(item);
+ const committed=epoch([item.source.card],[],{now:NOW}),before=JSON.stringify(committed);
+ const active=new AbortController().signal;
+ assert.equal(await reader(item,provider).prepareCommittedCorpus(committed,1,NOW+65000,active),'disabled');
+ assert.equal(provider.calls,0);assert.equal(item.lookups.length,0);
+ item.env.DLKT_INFO_TRANSLATION_AUTONOMOUS_PREPARATION='1';
+ const service=reader(item,provider);
+ assert.equal(await service.prepareCommittedCorpus(committed,1,NOW+40000,active),'deferred');
+ assert.equal(await service.prepareCommittedCorpus(committed,1,NOW+65000,AbortSignal.abort()),'deferred');
+ assert.equal(await service.prepareCommittedCorpus({...committed,digest:'a'.repeat(64)},1,NOW+65000,active),'deferred');
+ assert.equal(provider.calls,0);assert.equal(item.lookups.length,0);
+ assert.equal(await service.prepareCommittedCorpus(committed,1,NOW+65000,active),'prepared');
+ assert.equal(provider.calls,1);assert.ok(item.lookups.every(entry=>entry.epoch===committed.epoch));
+ assert.deepEqual((await service.readPrepared(item.query,undefined,item.source.card.contentHash)).fields,preparationFields);
+ assert.equal(await service.prepareCommittedCorpus(committed,2,NOW+65000,active),'prepared');
+ assert.equal(provider.calls,1);assert.equal((await item.budget()).counters.find(entry=>entry.key.startsWith('M:')).providers,1);
+ assert.equal(JSON.stringify(committed),before);
+});
+
+test('scheduled preparation never dispatches without a full pair, an exact grant or the stable paid fence',async()=>{
+ const active=new AbortController().signal;
+ for(const [item,expected] of [[await preparationFixture(['title']),'no-eligible-pair'],[await preparationFixture(['title','summary'],{summary:preparationOriginal.title}),'no-eligible-pair']]){
+  item.env.DLKT_INFO_TRANSLATION_AUTONOMOUS_PREPARATION='1';await beforeStory(item);
+  const provider=preparationProvider(),service=reader(item,provider);
+  assert.equal(await service.prepareCommittedCorpus(epoch([item.source.card],[],{now:NOW}),1,NOW+65000,active),expected);
+  assert.equal(provider.calls,0);assert.equal(item.lookups.length,0);
+ }
+ const item=await preparationFixture(),provider=preparationProvider();item.env.DLKT_INFO_TRANSLATION_AUTONOMOUS_PREPARATION='1';
+ const service=reader(item,provider),other=original('global',{...preparationOriginal,title:preparationOriginal.title+' Updated.'});
+ assert.equal(await service.prepareCommittedCorpus(epoch([other.card],[],{now:NOW}),1,NOW+65000,active),'no-eligible-pair');
+ await assert.rejects(service.prepareCommittedCorpus(epoch([item.source.card],[],{now:NOW}),1,NOW+65000,active),{code:'TRANSLATION_DISABLED'});
+ assert.equal(provider.calls,0);assert.equal((await item.budget()).charges.length,0);
+});

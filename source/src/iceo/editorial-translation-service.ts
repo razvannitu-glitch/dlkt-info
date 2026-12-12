@@ -2,8 +2,11 @@ import {grantListsTarget,grantForOriginal,reviewedSourceRule} from './editorial-
 import {assessFieldLanguage} from './field-language.js';
 import {needsExpandedLanguageEvidence} from './field-language-expanded.js';
 import {confirmPreparedReadingField,prepareReadingLanguage} from './reading-language-preparation.js';
-import type {NewsStorySource} from './news-page-contracts.js';
-import {createNewsCorpusStore,type NewsCorpusStore} from './news-corpus-store.js';
+import {newsTranslationContext,type NewsStorySource} from './news-page-contracts.js';
+import {createNewsCorpusStore,validNewsCorpusEpoch,type NewsCorpusStore} from './news-corpus-store.js';
+import type {NewsCorpusEpoch} from './news-corpus.js';
+import {newsCard} from '../local/service.js';
+import {LOCALES,type Locale} from '../i18n/locale.js';
 import type {OperationalLedgerStorage} from '../operational-ledger/contracts.js';
 import {VercelBlobOperationalLedgerStorage} from '../operational-ledger/storage.js';
 import {
@@ -21,6 +24,14 @@ import {createGoogleEditorialTranslationProvider,editorialInputCodepoints,type E
 import {EditorialTranslationStore,type EditorialTranslationReservation} from './editorial-translation-store.js';
 
 const DEADLINE_MS=40000,DISPLAY_MAX_AGE_MS=300000;
+/** A scheduled worker must have the complete service window plus cleanup margin. */
+export const SCHEDULED_READING_WINDOW_MS=DEADLINE_MS+1000;
+const MAX_SCHEDULED_CHECKS=16;
+export type ScheduledReadingOutcome='disabled'|'deferred'|'no-eligible-pair'|'prepared'|'unresolved';
+export type ScheduledReadingPreparation=(epoch:NewsCorpusEpoch,slot:number,deadline:number,signal:AbortSignal)=>Promise<ScheduledReadingOutcome>;
+export function scheduledReadingEnabled(environment:Readonly<Record<string,string|undefined>>):boolean {
+ return environment.DLKT_INFO_TRANSLATION_AUTONOMOUS_PREPARATION==='1';
+}
 const failurePhases=[
  'unknown','endpoint-request','endpoint-configuration','endpoint-body','endpoint-reader-creation','endpoint-read','endpoint-reply',
  'service-request','service-registry-read','service-read-limit','service-source-lookup','service-grant-selection','service-claim',
@@ -57,6 +68,7 @@ export interface PreparedEditorialTranslationReader extends EditorialTranslation
  * govern every dispatch. An operator cannot supply arbitrary text or a new grant. */
 export interface EditorialTranslationPreparationReader extends PreparedEditorialTranslationReader {
  prepareAuthorized(query:EditorialTranslationQuery,signal:AbortSignal|undefined,expectedContentHash:string):Promise<EditorialTranslationSuccess|null>;
+ prepareCommittedCorpus:ScheduledReadingPreparation;
 }
 type ReadingMode='reader'|'cache'|'prepare';
 export interface EditorialTranslationDependencies {
@@ -97,6 +109,44 @@ function candidateAuthorities(rights:EditorialTranslationRightsSnapshot,query:Ed
  if(!candidates.length)throw new EditorialTranslationError('TRANSLATION_RIGHTS_UNAVAILABLE');
  return candidates;
 }
+/** Potential scheduling candidates, not grants. Exact rights, captured bytes and
+ * the stable charge fence are checked again by the ordinary service. A bound
+ * article grant always shadows broader source rules, including a stale grant. */
+type ScheduledCandidate={readonly original:NewsStorySource;readonly targets:readonly Locale[]};
+function scheduledCandidates(epoch:NewsCorpusEpoch,rights:EditorialTranslationRightsSnapshot,now:number):readonly ScheduledCandidate[] {
+ const grants=rights.grants.filter(editorialObject);
+ const byId=new Map<string,Record<string,unknown>[]>();
+ const rules=grants.filter(grant=>Object.hasOwn(grant,'type'));
+ for(const grant of grants)if(typeof grant.cardId==='string'){
+  const group=byId.get(grant.cardId)??[];group.push(grant);byId.set(grant.cardId,group);
+ }
+ const complete=(grant:Record<string,unknown>):boolean=>grant.translatorVersion===EDITORIAL_TRANSLATION_TRANSLATOR_VERSION
+  &&grant.transmissionApproved===true&&grant.publicationApproved===true&&editorialInstant(grant.reviewedAt)<=now
+  &&editorialInstant(grant.expiresAt)>now+SCHEDULED_READING_WINDOW_MS&&Array.isArray(grant.fields)&&grant.fields.length===2
+  &&grant.fields.includes('title')&&grant.fields.includes('summary');
+ const ruleTargets=LOCALES.map(value=>value.code).filter(locale=>rules.some(rule=>complete(rule)&&reviewedSourceRule(rule,locale)));
+ const originals:NewsStorySource[]=epoch.corpus.cards.map(card=>({kind:'global',card}));
+ for(const local of epoch.corpus.local)for(const article of local.snapshot.articles)originals.push({kind:'local',card:newsCard(article,local.city)});
+ const result:ScheduledCandidate[]=[];
+ for(const original of originals){
+  const cityId=original.kind==='local'?original.card.news?.cityId??null:null;
+  const bound=(byId.get(original.card.id)??[]).filter(grant=>grant.kind===original.kind&&grant.cityId===cityId);
+  if(!bound.length&&(!ruleTargets.length||original.kind!=='global'))continue;
+  const reference=newsTranslationContext(original,epoch.epoch,'en');
+  if(!reference||typeof reference.originalFields.summary!=='string')continue;
+  const distinct=(value:string):string=>value.normalize('NFC').trim().replace(/\s+/gu,' ');
+  if(distinct(reference.originalFields.title)===distinct(reference.originalFields.summary))continue;
+  const targets=bound.length?LOCALES.map(value=>value.code).filter(locale=>bound.some(grant=>grant.revision===reference.query.revision
+   &&complete(grant)&&grantListsTarget(grant,locale))):reference.query.articlePolicy?ruleTargets:[];
+  if(targets.length)result.push({original,targets});
+ }
+ return result.sort((a,b)=>a.original.card.id<b.original.card.id?-1:a.original.card.id>b.original.card.id?1:0);
+}
+function scheduledPair(rows:readonly ScheduledCandidate[],index:number):{readonly original:NewsStorySource;readonly locale:Locale}|null {
+ for(const row of rows){if(index<row.targets.length){const locale=row.targets[index];return locale?{original:row.original,locale}:null;}index-=row.targets.length;}
+ return null;
+}
+
 /** Creates no credentials, registry records or budgets. An incomplete configuration has no outbound work. */
 export function createEditorialTranslationService(environment:Readonly<Record<string,string|undefined>>,dependencies:EditorialTranslationDependencies={}):EditorialTranslationPreparationReader|null {
  const configuration=readEditorialTranslationConfiguration(environment);if(configuration.state!=='ready')return null;
@@ -283,11 +333,42 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   }catch(error){report(error instanceof EditorialTranslationError?error.code:'TRANSLATION_STORAGE_UNAVAILABLE');throw error;}
   finally{clearTimeout(timer);externalSignal?.removeEventListener('abort',stop);controller.abort();}
  }
+ /** Private scheduled preparation of a single complete pair. No new cache,
+  * publication path, provider, or ledger. The slot rotates the bounded candidate
+  * order; this is a capacity-limited pilot, not a coverage claim. */
+ async function prepareCommittedCorpus(committed:NewsCorpusEpoch,slot:number,deadline:number,signal:AbortSignal):Promise<ScheduledReadingOutcome>{
+  if(!scheduledReadingEnabled(environment))return 'disabled';
+  const canStart=():boolean=>!signal.aborted&&Number.isFinite(deadline)&&deadline-clock()>SCHEDULED_READING_WINDOW_MS
+   &&Date.parse(committed.expiresAt)-clock()>SCHEDULED_READING_WINDOW_MS;
+  if(!Number.isSafeInteger(slot)||slot<0||!canStart()||!validNewsCorpusEpoch(committed,clock()))return 'deferred';
+  const rights=await registry.read(clock());
+  if(!canStart()||Date.parse(rights.expiresAt)-clock()<=SCHEDULED_READING_WINDOW_MS)return 'deferred';
+  const rows=scheduledCandidates(committed,rights,clock()),total=rows.reduce((sum,row)=>sum+row.targets.length,0);
+  if(!total)return 'no-eligible-pair';
+  for(let offset=0;offset<Math.min(total,MAX_SCHEDULED_CHECKS);offset++){
+   if(!canStart())return 'deferred';
+   const candidate=scheduledPair(rows,(slot+offset)%total);if(!candidate)continue;
+   const reference=newsTranslationContext(candidate.original,committed.epoch,candidate.locale);
+   if(!reference)continue;
+   let selected:Context;
+   try{selected=context(candidate.original,rights,reference.query);}catch{continue;}
+   const {title,summary}=selected.request.input.fields;
+   if(title===undefined||summary===undefined||Date.parse(selected.request.expiresAt)-clock()<=SCHEDULED_READING_WINDOW_MS)continue;
+   // Positively native pairs need no paid preparation, even under detection grants.
+   if((await prepareReadingLanguage(title,summary,candidate.locale)).length===2)continue;
+   if(!canStart()||Date.parse(selected.request.expiresAt)-clock()<=SCHEDULED_READING_WINDOW_MS)return 'deferred';
+   // read() resolves the exact committed original and fresh pinned registry again;
+   // only the existing stable paid fence can authorize a provider dispatch.
+   const value=await read(reference.query,signal,'prepare',selected.request.reference.contentHash);
+   return !signal.aborted&&value!==null&&validEditorialTranslationReply(value,reference.query,clock())?'prepared':'unresolved';
+  }
+  return 'no-eligible-pair';
+ }
  return Object.freeze({async read(query:EditorialTranslationQuery,signal?:AbortSignal,expectedContentHash?:string):Promise<EditorialTranslationSuccess>{
   const value=await read(query,signal,'reader',expectedContentHash);if(value===null)return sourceUnavailable();return value;
  },readPrepared(query:EditorialTranslationQuery,signal?:AbortSignal,expectedContentHash?:string):Promise<EditorialTranslationSuccess|null>{
   return read(query,signal,'cache',expectedContentHash);
  },prepareAuthorized(query:EditorialTranslationQuery,signal:AbortSignal|undefined,expectedContentHash:string):Promise<EditorialTranslationSuccess|null>{
   return read(query,signal,'prepare',expectedContentHash);
- }});
+ },prepareCommittedCorpus});
 }

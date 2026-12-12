@@ -5,6 +5,8 @@ import { DAILY_EDITION_POLICY, selectContextualToday } from './contextual-today.
 import type { EvidenceCard, IceoSnapshot, SourceHealth, Topic } from './contracts.js';
 import {publicEditorialCollection,type EditorialCollection} from './editorial-engine.js';
 import {createNewsCorpusStore,type NewsCorpusStore} from './news-corpus-store.js';
+import type {NewsCorpusEpoch} from './news-corpus.js';
+import {createEditorialTranslationService,scheduledReadingEnabled,SCHEDULED_READING_WINDOW_MS,type ScheduledReadingPreparation} from './editorial-translation-service.js';
 import {PUBLIC_EDITORIAL_CATEGORIES,EDITORIAL_CATEGORIES_VERSION,type PublicEditorialCategory} from './editorial-categories.js';
 import {NEWS_DISCOVERY_INDEXES} from './news-sources.js';
 import {NEWS_DIAGNOSTIC_REASONS,validNewsDiagnostics} from './news-diagnostics.js';
@@ -294,6 +296,9 @@ class VercelDailyCacheStore implements DailyCacheStore {
 
 /** Bound internal Supabase snapshot reads to half the 2-minute publish cadence. Public CDN cache remains 10s. */
 export const CONTINUOUS_PUBLIC_CACHE_MS = 60_000;
+// The existing Vercel collector has an 80-second maximum duration. Keep the
+// optional work within 65s of lease acquisition and before the next slot.
+const CONTINUOUS_PREPARATION_END_MS=65_000;
 export interface PublicIceoRead {
   readonly snapshot: IceoSnapshot;
   readonly collection: Omit<SharedSnapshotEnvelope,'snapshot'|'digest'|'version'>;
@@ -314,10 +319,12 @@ interface ContinuousReadEntry {readonly version:'iceo-continuous-read-1';readonl
 /** Durable singleton lease controls collection. Public reads never invoke the collector. */
 export class ContinuousSnapshotService {
   private pendingRead: Promise<PublicIceoRead>|undefined;
+  private preparationActive=false;
   private memory: {readonly at:number;readonly result:PublicIceoRead}|undefined;
   constructor(private readonly ledger:RefreshLedger,private readonly collect:(signal:AbortSignal,previousSnapshot?:IceoSnapshot)=>Promise<IceoSnapshot|EditorialCollection>,
     private readonly cache:DailyCacheStore|null=null,private readonly clock:()=>number=Date.now,
-    private readonly deadlineMs:number=CONTINUOUS_REFRESH_DEADLINE_MS,private readonly corpusStore:NewsCorpusStore|null=null){}
+    private readonly deadlineMs:number=CONTINUOUS_REFRESH_DEADLINE_MS,private readonly corpusStore:NewsCorpusStore|null=null,
+    private readonly prepare:ScheduledReadingPreparation|null=null){}
 
   async snapshot():Promise<IceoSnapshot>{return (await this.read()).snapshot;}
   async read():Promise<PublicIceoRead>{
@@ -417,15 +424,22 @@ export class ContinuousSnapshotService {
       if(published.digest!==snapshotDigest||confirmed.revision<published.revision
         ||confirmed.revision===published.revision&&confirmed.digest!==snapshotDigest)throw new Error('CONTINUOUS_READBACK_FAILED');
       phase='corpus-readback';
+      let committed:NewsCorpusEpoch|null=null;
       if(staged){
         const corpus=await this.corpusStore!.read(staged.epoch);
         if(!corpus||corpus.epoch!==staged.epoch||corpus.digest!==staged.digest||corpus.revision!==published.revision||corpus.generatedAt!==snapshot.generatedAt)throw new Error('CONTINUOUS_CORPUS_READBACK_FAILED');
+        committed=corpus;
       }
       phase='receipt';
       this.memory=undefined;this.remember(result);
       // SQL owns the snapshot and receipt. Runtime cache writes never decide scheduler success.
       const receipt=this.receipt('published',trigger,claim.slot,published,true,published.retryAt);
       if(reconciled)console.info('DLKT_ICEO_REFRESH_PUBLICATION_RECONCILED');
+      // Optional preparation cannot change a committed publication or its receipt.
+      // A manual, reconciled, duplicate, or already superseded run never dispatches.
+      if(this.prepare&&committed&&trigger.kind==='scheduled'&&!reconciled&&confirmed.revision===published.revision){
+        try{await this.prepareAfterPublication(committed,claim.slot,started);}catch{/* Durable collection already succeeded. */}
+      }
       return receipt;
     }catch(error){
       // Phase and bounded code only. No source URLs, data, credentials or stack traces.
@@ -435,6 +449,20 @@ export class ContinuousSnapshotService {
       try{await this.ledger.fail(claim,failure);}catch{/* Lease expiry remains the durable recovery path when persistence is unavailable. */}
       throw error;
     }finally{clearTimeout(timer);controller.abort();}
+  }
+  private async prepareAfterPublication(committed:NewsCorpusEpoch,slot:number,started:number):Promise<void>{
+    if(!this.prepare||this.preparationActive)return;
+    const deadline=Math.min(started+CONTINUOUS_PREPARATION_END_MS,(slot+1)*CONTINUOUS_REFRESH_INTERVAL_MS-5_000,Date.parse(committed.expiresAt));
+    const remaining=deadline-this.clock();
+    if(!Number.isFinite(remaining)||remaining<=SCHEDULED_READING_WINDOW_MS)return;
+    const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
+    this.preparationActive=true;
+    const work=Promise.resolve().then(()=>this.prepare!(committed,slot,deadline,controller.signal)).then(outcome=>{
+      if(!controller.signal.aborted&&['disabled','deferred','no-eligible-pair','prepared','unresolved'].includes(outcome))
+        console.info('DLKT_ICEO_SCHEDULED_READING',outcome);
+    },()=>{if(!controller.signal.aborted)console.warn('DLKT_ICEO_SCHEDULED_READING_UNAVAILABLE');}).finally(()=>{this.preparationActive=false;});
+    const timeout=new Promise<void>(resolve=>{timer=setTimeout(()=>{controller.abort();resolve();},remaining);});
+    try{await Promise.race([work,timeout]);}finally{clearTimeout(timer);controller.abort();}
   }
   private receipt(state:ContinuousRefreshReceipt['state'],trigger:RefreshTrigger,slot:number,envelope:SharedSnapshotEnvelope,readback:boolean,retryAt:string|null):ContinuousRefreshReceipt{
     if(!validSharedEnvelope(envelope))throw new Error('CONTINUOUS_RECEIPT_INVALID');
@@ -457,7 +485,11 @@ function service():ContinuousSnapshotService{
   if(shared)return shared;
   const ledger=createRefreshLedger(process.env);if(!ledger)throw new Error('CONTINUOUS_STORE_NOT_CONFIGURED');
   const corpusStore=createNewsCorpusStore(process.env);if(!corpusStore)throw new Error('CONTINUOUS_CORPUS_NOT_CONFIGURED');
-  shared=new ContinuousSnapshotService(ledger,publicEditorialCollection,new VercelDailyCacheStore(),Date.now,CONTINUOUS_REFRESH_DEADLINE_MS,corpusStore);return shared;
+  const prepare:ScheduledReadingPreparation|null=scheduledReadingEnabled(process.env)?async(committed,slot,deadline,signal)=>{
+    const reader=createEditorialTranslationService(process.env,{corpus:corpusStore});
+    return reader?reader.prepareCommittedCorpus(committed,slot,deadline,signal):'disabled';
+  }:null;
+  shared=new ContinuousSnapshotService(ledger,publicEditorialCollection,new VercelDailyCacheStore(),Date.now,CONTINUOUS_REFRESH_DEADLINE_MS,corpusStore,prepare);return shared;
 }
 export const publicIceoRead=():Promise<PublicIceoRead>=>service().read();
 export const publicIceoSnapshot=():Promise<IceoSnapshot>=>service().snapshot();
