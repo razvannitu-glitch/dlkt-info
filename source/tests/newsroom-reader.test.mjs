@@ -230,3 +230,72 @@ test('actual prepared API and reader deliver a confirmed Romanian brief bound to
  for(let turn=0;turn<100&&reader.sync(edition,replacement)==='pending';turn++)await delay(1);
  assert.equal(reader.reading(changed,'ro',now),null);assert.equal(requests.length,1);
 });
+
+
+test('P0 a transient prepared-catalogue outage recovers in the same edition without replacing originals or restarting the feed',async t=>{
+ const items=structuredClone(fixture.items),before=JSON.stringify(items),row=await editorialRow(items[0],'ro');
+ const active={...edition,editionExpiresAt:new Date(Date.now()+60_000).toISOString()};
+ const requests=[];
+ const reader=new NewsroomEditionReadings((locale,signal)=>new Promise((resolve,reject)=>requests.push({locale,signal,resolve,reject})),()=>{},1000,10);
+ t.after(()=>reader.reset());
+ assert.equal(reader.sync(active,items),'pending');
+ requests[0].reject(Error('temporary catalogue outage'));
+ await delay(0);
+ assert.equal(reader.sync(active,items),'unavailable');
+ assert.equal(reader.reading(items[0],'ro',now),null);
+ for(let turn=0;turn<100&&requests.length<2;turn++)await delay(2);
+ assert.equal(requests.length,2);
+ assert.equal(requests[0].signal.aborted,true);
+ assert.equal(requests[1].signal.aborted,false);
+ assert.equal(requests[1].locale,'ro');
+ assert.equal(reader.sync({...active,nextCursor:'later'},items),'unavailable','recovery does not suspend the visible original feed');
+ requests[1].resolve(batch('ro',[row]));
+ for(let turn=0;turn<100&&!reader.reading(items[0],'ro',now);turn++)await delay(2);
+ assert.equal(reader.sync(active,items),'ready');
+ assert.equal(reader.reading(items[0],'ro',now)?.title,row.title);
+ assert.equal(reader.reading(items[0],'ro',now)?.summary,row.summary);
+ assert.equal(reader.reading(items[0],'en',now),null);
+ assert.equal(reader.reading(items[1],'ro',now),null);
+ assert.equal(JSON.stringify(items),before);
+ assert.equal(requests.length,2);
+});
+
+test('P0 prepared-catalogue recovery is single-use, cancels on locale change and never installs a late old result',async t=>{
+ const items=structuredClone(fixture.items),ro=await editorialRow(items[0],'ro'),en=await editorialRow(items[0],'en');
+ const active={...edition,editionExpiresAt:new Date(Date.now()+60_000).toISOString()};
+ const requests=[];
+ const reader=new NewsroomEditionReadings((locale,signal)=>new Promise((resolve,reject)=>requests.push({locale,signal,resolve,reject})),()=>{},1000,10);
+ t.after(()=>reader.reset());
+ const waitFor=async n=>{for(let turn=0;turn<100&&requests.length<n;turn++)await delay(2);assert.equal(requests.length,n);};
+ reader.sync(active,items);requests[0].reject(Error('temporary failure'));await waitFor(2);
+ const english={...active,language:'en'};
+ reader.sync(english,items);await waitFor(3);
+ assert.equal(requests[1].signal.aborted,true);
+ requests[1].resolve(batch('ro',[ro]));
+ requests[2].reject(Error('first failure'));await waitFor(4);
+ requests[3].reject(Error('second failure'));await delay(35);
+ assert.equal(reader.sync(english,items),'unavailable');
+ assert.equal(requests.length,4,'a failed recovery must not create an unbounded retry loop');
+ assert.equal(reader.reading(items[0],'ro',now),null);
+ assert.equal(reader.reading(items[0],'en',now),null);
+ const renewed={...english,revision:2};
+ reader.sync(renewed,items);await waitFor(5);
+ requests[4].resolve(batch('en',[en]));
+ for(let turn=0;turn<100&&!reader.reading(items[0],'en',now);turn++)await delay(2);
+ assert.equal(reader.reading(items[0],'en',now)?.revision,en.revision);
+ await delay(35);assert.equal(requests.length,5,'successful response must not trigger retry');
+});
+
+test('P0 catalogue recovery is fenced by edition lease and reset',async t=>{
+ const items=structuredClone(fixture.items),requests=[];
+ const reader=new NewsroomEditionReadings((locale,signal)=>new Promise((resolve,reject)=>requests.push({locale,signal,resolve,reject})),()=>{},100,20);
+ t.after(()=>reader.reset());
+ const expiring={...edition,editionExpiresAt:new Date(Date.now()+50).toISOString()};
+ reader.sync(expiring,items);requests[0].reject(Error('outage'));await delay(30);
+ assert.equal(reader.sync(expiring,items),'unavailable');assert.equal(requests.length,1);
+ const active={...edition,revision:2,editionExpiresAt:new Date(Date.now()+60_000).toISOString()};
+ reader.sync(active,items);requests[1].reject(Error('outage'));await delay(0);
+ reader.reset();await delay(35);assert.equal(requests.length,2,'reset clears the scheduled recovery');
+ reader.sync(active,items);requests[2].resolve(batch('ro',[]));await delay(35);
+ assert.equal(reader.sync(active,items),'ready');assert.equal(requests.length,3,'authoritative empty catalogue is not an outage');
+});
