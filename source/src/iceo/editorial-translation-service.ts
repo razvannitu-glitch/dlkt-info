@@ -146,7 +146,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
    provider:projection===null?null:EDITORIAL_TRANSLATION_PROVIDER,fields:Object.freeze({...fields}),outcomes:Object.freeze(outcomes),sourceLanguages:Object.freeze(sourceLanguages),
   });
   if(!validEditorialTranslationReply(value,query,now))throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
-  return validEditorialTranslationReply(value,value.query,clock())?value:null;
+  return value;
  }
  /** An unsupported or confusable target needs positive expanded evidence
   * before a fresh or cached result crosses the public service boundary.
@@ -174,7 +174,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   const {title,summary}=value.fields,locale=value.query.targetLanguage;
   if(title===undefined||summary===undefined||title.normalize('NFC').trim().replace(/\s+/gu,' ')===summary.normalize('NFC').trim().replace(/\s+/gu,' '))return null;
   if(!await confirmsExpandedFieldLanguage(title,locale)||!await confirmsExpandedFieldLanguage(summary,locale))return null;
-  return value;
+  return validEditorialTranslationReply(value,value.query,clock())?value:null;
  }
  async function read(query:EditorialTranslationQuery,externalSignal?:AbortSignal,cacheOnly=false):Promise<EditorialTranslationSuccess|null>{
   if(!validEditorialTranslationQuery(query))throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
