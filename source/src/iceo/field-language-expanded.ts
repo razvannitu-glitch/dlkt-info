@@ -31,10 +31,7 @@ function secondModel():Promise<Corroborator|null>{
   try{
    // franc is an independently trained trigram model (MIT), not another
    // call to the original model and not a provider-declared language label.
-   // Load through the runtime ESM resolver, using the explicitly packaged
-   // dependency and the same typed boundary on Node 22 and Node 24.
-   const moduleName:string='franc';
-   const dependency=await import(moduleName) as Partial<Corroborator>;
+   const dependency=await import('franc');
    if(typeof dependency.francAll!=='function')return null;
    return {francAll:dependency.francAll};
   }catch{return null;}
