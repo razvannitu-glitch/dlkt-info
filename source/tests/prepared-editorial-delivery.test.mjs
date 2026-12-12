@@ -30,9 +30,9 @@ function service(){
  const cards=Array.from({length:24},(_,i)=>article(801+i,{category:categories[i%4],language:'en'}));
  return new NewsPageService(new CorpusMemoryStore([epoch(cards)]),KEY,()=>NOW);
 }
-async function call(url,source,fetcher,clock=()=>NOW){
+async function call(url,source,fetcher,clock=()=>NOW,preparedReader){
  const response={headers:{},statusCode:0,body:'',setHeader(key,value){this.headers[key]=value;},end(body=''){this.body=body;}};
- await handleNewsPage({url,method:'GET',headers:{}},response,source,clock,fetcher);
+ await handleNewsPage({url,method:'GET',headers:{}},response,source,clock,fetcher,preparedReader);
  return response;
 }
 async function settle(reader,page,items=page.items){
@@ -112,4 +112,38 @@ test('wrong original, changed editorial revision, incomplete evidence and expire
  const reader=new NewsroomEditionReadings(()=>{assert.fail('missing receipt cannot trigger a fallback fetch');},()=>{});
  assert.equal(await settle(reader,missing),'ready');assert.equal(reader.reading(missing.items[0],'ro',NOW),null);
  reader.reset();
+});
+
+test('ICEO 2 attaches the exact existing cached pair without another provider dispatch, legacy changes or original mutation',async()=>{
+ const {fixture,providerReply,NOW:time}=await import('./fixtures/editorial-translation.mjs');
+ const {createEditorialTranslationService}=await import('../.build/src/iceo/editorial-translation-service.js');
+ const item=await fixture({originalPatch:{title:'The city council approved a new public transport plan after a lengthy debate on Tuesday.',
+  summary:enSummary},grantPatch:{fields:['title','summary']}});
+ let paid=0;
+ const actual=createEditorialTranslationService(item.env,{corpus:item.corpus,storage:item.storage,now:item.clock,
+  provider:{async translate(request){paid++;return providerReply(request,{title:roTitle,summary:roSummary});}},observeFailure:()=>{}});
+ const source=new NewsPageService(new CorpusMemoryStore([epoch([item.source.card],[],{now:time})]),KEY,item.clock);
+ const fetcher=async()=>new Response(JSON.stringify(catalogue([])),{headers:{'content-type':'application/json'}});
+ const before=await source.read(parseNewsPageRequest(BASE)),immutable=JSON.stringify(before);
+ const miss=await call(BASE+'&readingFields=2',source,fetcher,item.clock,actual);
+ assert.equal(miss.statusCode,200);assert.equal(JSON.parse(miss.body).items[0].preparedTranslation,undefined);assert.equal(paid,0);
+ await actual.read(item.query);
+ const prepared=await call(BASE+'&readingFields=2',source,fetcher,item.clock,actual);
+ assert.equal(prepared.statusCode,200);
+ const page=JSON.parse(prepared.body),receipt=page.items[0].preparedTranslation;
+ assert.ok(receipt);assert.equal(receipt.contentHash,item.source.card.contentHash);
+ assert.deepEqual(receipt.reading.fields,{title:roTitle,summary:roSummary});assert.equal(receipt.reading.provider,'google-basic-v2-nmt');
+ assert.equal(paid,1);assert.equal((await item.budget()).charges.length,1);
+ assert.ok(validNewsPage(page,time));
+ assert.deepEqual(page.items[0].card,before.items[0].card);assert.equal(page.nextCursor,before.nextCursor);
+ assert.equal(JSON.stringify(before),immutable);
+ const legacy=await call(BASE+'&readingFields=1',source,fetcher,item.clock,actual);
+ assert.equal(legacy.statusCode,200);assert.equal(JSON.parse(legacy.body).items[0].preparedTranslation,undefined);
+ const wrong={...receipt,contentHash:'a'.repeat(64)};
+ assert.equal(validNewsPage({...page,items:[{...page.items[0],preparedTranslation:wrong}]},time),false);
+ const forged={...receipt,reading:{...receipt.reading,query:{...receipt.reading.query,targetLanguage:'fr'}}};
+ assert.equal(validNewsPage({...page,items:[{...page.items[0],preparedTranslation:forged}]},time),false);
+ item.setSource(null);
+ const withdrawn=await call(BASE+'&readingFields=2',source,fetcher,item.clock,actual);
+ assert.equal(withdrawn.statusCode,200);assert.equal(JSON.parse(withdrawn.body).items[0].preparedTranslation,undefined);assert.equal(paid,1);
 });

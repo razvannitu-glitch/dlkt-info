@@ -828,3 +828,20 @@ test('P0 screenshot regression: retained fallback headings and excerpts are rest
   assert.ok(row.querySelectorAll('a').some(a=>a.href===original.card.sourceUrl));
  }
 });
+
+test('ICEO 2 automatic presentation uses an attached complete pair and retains provider attribution without another HTTP request',async t=>{
+ const {original:translationOriginal}=await import('./fixtures/editorial-translation.mjs');
+ const original=translationOriginal('global');
+ let calls=0;
+ const env=mounted(t,{automatic:true,fetcher:async()=>{calls++;assert.fail('attached prepared content must not fetch');}});
+ const row=node(env.document,original),context=editorialTranslationReaderContext(original,'11','ro');
+ assert.ok(context);
+ const value={version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query:context.query,key:'a'.repeat(64),expiresAt:new Date(TIME+60000).toISOString(),
+  provider:EDITORIAL_TRANSLATION_PROVIDER,fields:{title:'Titlu tradus pentru verificare.',summary:'Rezumat tradus pentru verificarea articolului.'},
+  outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:'en',summary:'en'}};
+ env.reader.register(row,original,'11','automatic',{contentHash:original.card.contentHash,reading:value});env.reader.afterRender();env.intersect(row);
+ await settled(()=>row.querySelector('h3').textContent===value.fields.title);
+ assert.equal(row.querySelector('[data-editorial-original-field="summary"]').textContent,value.fields.summary);
+ assert.equal(row.querySelector('[data-editorial-reading-attribution]').hidden,false);
+ assert.equal(original.card.summary,'A controlled excerpt.');assert.equal(calls,0);
+});

@@ -329,3 +329,27 @@ test('P0 exact original binding rejects ambiguous shapes, global hash mismatch a
  controller.setContext({...valid,contentBinding:{hash:item.query.revision}});
  controller.dispose();
 });
+
+test('ICEO 2 attached complete translation is projected by the existing controller without a request and expires normally',async()=>{
+ const {normalizeEditorialTranslationSource}=await import('../.build/src/iceo/editorial-translation.js');
+ for(const kind of ['global','local']){
+  const item=await fixture({kind,grantPatch:{fields:['title','summary']},...(kind==='local'?{originalPatch:{summary:'Locuitorii vor beneficia de servicii suplimentare de transport public.'}}:{})});
+  const clock=timers();let now=NOW,calls=0;
+  const fields=kind==='global'?{title:'Titlul articolului tradus pentru verificare.',summary:'Rezumatul articolului tradus pentru verificare.'}
+   :{title:'The headline was translated for verification.',summary:'The article excerpt was translated for verification.'};
+  const value=success(item.query,fields,{sourceLanguages:{title:kind==='global'?'en':'ro',summary:kind==='global'?'en':'ro'}});
+  const ctx=editorialTranslationReaderContext(item.source,item.query.epoch,item.query.targetLanguage);
+  const original=normalizeEditorialTranslationSource(item.source,NOW);assert.ok(ctx);assert.ok(original);
+  const receipt={contentHash:original.contentHash,reading:value};
+  const controller=createEditorialTranslationController({enabled:true,now:()=>now,schedule:clock.schedule,fetcher:async()=>{calls++;assert.fail('prepared output must not issue a request');}});
+  controller.setContext(ctx);await controller.load(receipt);
+  assert.equal(controller.state.status,'ready');assert.deepEqual(controller.state.reply.fields,value.fields);
+  now+=60000;clock.run(60000);assert.equal(controller.state.status,'expired');
+  controller.setContext(ctx);await controller.load(receipt);assert.equal(controller.state.status,'unavailable');
+  now=NOW;
+  for(const bad of [{...receipt,contentHash:'a'.repeat(64)},{...receipt,reading:{...value,fields:{title:value.fields.title},outcomes:{title:'translated'},sourceLanguages:{title:kind==='global'?'en':'ro'}}}]){
+   controller.setContext(ctx);await controller.load(bad);assert.equal(controller.state.status,'unavailable');
+  }
+  assert.equal(calls,0);controller.dispose();
+ }
+});
