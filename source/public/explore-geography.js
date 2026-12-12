@@ -17,6 +17,19 @@ const CITY_NAMES = Object.freeze({
     '683506:RO': ['Bucharest', 'București', 'Bucureşti', 'Bucarest', 'Bukarest'],
     '2643743:GB': ['London', 'Londres', 'ロンドン', '伦敦', '倫敦'],
 });
+/** Exact native event-place spellings verified against the pinned GeoNames
+ * city catalogue. Each spelling below occurs for exactly one city record.
+ * This is a conservative evidence supplement, not a local-feed capability
+ * registry. Do not reuse it for unconstrained substring matches. */
+const NATIVE_EVENT_CITY_NAMES = Object.freeze({
+    '1850147:JP': ['東京', '東京都', '东京', '도쿄'],
+    '1853909:JP': ['大阪', '大阪市'],
+    '1835848:KR': ['서울', '서울시', '서울특별시', 'ソウル', '首尔', '首爾'],
+    '1816670:CN': ['北京', '北京市', '베이징', '북경'],
+    '1796236:CN': ['上海', '上海市', '상하이'],
+    '360630:EG': ['القاهرة', '开罗', '開羅', 'カイロ'],
+    '184745:KE': ['نايروبي', 'ナイロビ', '内罗毕', '內羅比'],
+});
 const COUNTRY_ALIASES = Object.freeze({
     US: ['United States of America', 'US', 'USA', 'U.S.', 'U.S.A.', 'États-Unis', '米国', 'アメリカ'],
     GB: ['United Kingdom', 'UK', 'U.K.', 'Britain', 'Great Britain', 'Royaume-Uni', '英国'],
@@ -190,6 +203,24 @@ export function isNamedCountryQualifier(value) {
         countryQualifierNames = names;
     }
     return countryQualifierNames.has(lower(value));
+}
+/** A complete native-language locative supplies an exact place label, not a
+ * free-text mention. Country labels use the existing all-locale CLDR registry;
+ * the unambiguous catalogue aliases also support country-only editions and
+ * other cities in that country. Never infer a country from publisher or script. */
+export function exactNativeEventPlace(value, city, code) {
+    const name = value.trim().normalize('NFC');
+    if (name.length < 2 || name.length > 100 || !/^[A-Z]{2}$/u.test(code) || city !== null && city.countryCode !== code)
+        return null;
+    for (const [identity, names] of Object.entries(NATIVE_EVENT_CITY_NAMES)) {
+        if (!names.includes(name))
+            continue;
+        const [id, country] = identity.split(':');
+        if (country !== code)
+            return null;
+        return id === city?.id ? 'city' : 'country';
+    }
+    return namedCountryJurisdiction(name, code) ? 'country' : null;
 }
 /** Interpret only words in an original when a caller already established their role as event place. */
 export function isKnownGeographicName(value) {
