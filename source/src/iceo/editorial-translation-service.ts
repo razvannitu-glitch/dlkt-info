@@ -133,7 +133,7 @@ function scheduledCandidates(epoch:NewsCorpusEpoch,rights:EditorialTranslationRi
   const bound=(byId.get(original.card.id)??[]).filter(grant=>grant.kind===original.kind&&grant.cityId===cityId);
   if(!bound.length&&(!ruleTargets.length||original.kind!=='global'))continue;
   const reference=newsTranslationContext(original,epoch.epoch,'en');
-  if(!reference||typeof reference.originalFields.summary!=='string')continue;
+  if(!reference||typeof reference.originalFields.title!=='string'||typeof reference.originalFields.summary!=='string')continue;
   const distinct=(value:string):string=>value.normalize('NFC').trim().replace(/\s+/gu,' ');
   if(distinct(reference.originalFields.title)===distinct(reference.originalFields.summary))continue;
   const targets=bound.length?LOCALES.map(value=>value.code).filter(locale=>bound.some(grant=>grant.revision===reference.query.revision
