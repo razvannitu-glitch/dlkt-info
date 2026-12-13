@@ -963,19 +963,27 @@ async function inspectPublicCountryContext(){
 /** Block automatic translations before network delivery; this QA never exercises the provider. */
 export async function installReadOnlyTranslationBoundary(ws,cdp,origin=ORIGIN){
   const route=new URL(EDITORIAL_TRANSLATION_ROUTE,origin);
-  const mutations=[],blockedNetworkIds=new Map(),pending=new Set();
+  const mutations=[],blockedNetworkIds=new Map(),otherMutationPauses=[],pending=new Set();
+  const mutationKey=(id,request)=>typeof id==='string'&&id.length>0?JSON.stringify([id,request?.url,request?.method]):null;
   let blockedTranslationRequests=0,translationBlockingErrors=0;
   const classify=request=>{
     let url;try{url=new URL(request?.url);}catch{return{mutation:false,translation:false};}
     const sameOrigin=url.origin===route.origin;
     return{
-      mutation:sameOrigin&&url.pathname.startsWith('/api/')&&['POST','PUT','PATCH','DELETE'].includes(request.method),
+      mutation:sameOrigin&&url.pathname.startsWith('/api/')&&!['GET','HEAD','OPTIONS'].includes(request.method),
       translation:sameOrigin&&url.pathname===route.pathname&&request.method==='POST',
     };
   };
   const respond=async params=>{
     if(typeof params?.requestId!=='string'){translationBlockingErrors++;return;}
-    if(!classify(params.request).translation){
+    const classified=classify(params.request);
+    if(!classified.translation){
+      if(classified.mutation){
+        otherMutationPauses.push(mutationKey(params.networkId,params.request));
+        if(params.responseStatusCode!==undefined||params.responseErrorReason!==undefined)translationBlockingErrors++;
+        await cdp('Fetch.failRequest',{requestId:params.requestId,errorReason:'BlockedByClient'});
+        return;
+      }
       await cdp('Fetch.continueRequest',{requestId:params.requestId});return;
     }
     try{
@@ -1002,7 +1010,7 @@ export async function installReadOnlyTranslationBoundary(ws,cdp,origin=ORIGIN){
     let data;try{data=JSON.parse(String(event.data));}catch{return;}
     if(data.method==='Network.requestWillBeSent'){
       const classified=classify(data.params?.request);
-      if(classified.mutation)mutations.push({networkId:data.params?.requestId,translation:classified.translation});
+      if(classified.mutation)mutations.push({networkId:data.params?.requestId,translation:classified.translation,key:mutationKey(data.params?.requestId,data.params?.request)});
     }
     if(data.method==='Fetch.requestPaused'){
       const job=respond(data.params).catch(()=>{translationBlockingErrors++;}).finally(()=>pending.delete(job));
@@ -1012,8 +1020,7 @@ export async function installReadOnlyTranslationBoundary(ws,cdp,origin=ORIGIN){
   ws.addEventListener('message',listener);
   try{
     await cdp('Fetch.enable',{patterns:[
-      {urlPattern:route.href,requestStage:'Request'},
-      {urlPattern:route.href+'\\?*',requestStage:'Request'},
+      {urlPattern:route.origin+'/api/*',requestStage:'Request'},
     ]});
   }catch{
     ws.removeEventListener('message',listener);
@@ -1024,11 +1031,18 @@ export async function installReadOnlyTranslationBoundary(ws,cdp,origin=ORIGIN){
       // Each CDP command already has a timeout. Keep draining new pauses arriving during acknowledgements.
       while(pending.size>0)await Promise.all([...pending]);
       const remaining=new Map(blockedNetworkIds);
-      const mutatingFirstPartyRequests=mutations.filter(item=>{
+      let mutatingFirstPartyRequests=mutations.filter(item=>{
         const count=remaining.get(item.networkId)??0;
         if(!item.translation||count===0)return true;
         remaining.set(item.networkId,count-1);return false;
       }).length;
+      // Count unexpected pauses even if the corresponding Network event was absent.
+      const observedOther=new Map();
+      for(const item of mutations)if(!item.translation&&item.key!==null)observedOther.set(item.key,(observedOther.get(item.key)??0)+1);
+      for(const key of otherMutationPauses){
+        const count=observedOther.get(key)??0;
+        if(count>0)observedOther.set(key,count-1);else mutatingFirstPartyRequests++;
+      }
       return Object.freeze({
         mutatingFirstPartyRequests,
         blockedTranslationRequests,translationBlockingErrors,
@@ -1200,7 +1214,7 @@ async function main(){
       finiteEditionScope:'legacy-explicit-nf-service-contract',finiteEdition,countryContext,viewports:results,
       limitations:[
         'Anonymous public homepage only; no OTP, wallet, payments, precise geolocation or third-party article accuracy checked.',
-        'Same-origin POST /api/news-translate is intercepted at the request stage and receives a synthetic TRANSLATION_DISABLED response. Blocked attempts are counted separately; this QA does not verify real translation, provider or storage behavior. Other first-party mutations remain a failing gate.',
+        'Same-origin POST /api/news-translate is intercepted at the request stage and receives a synthetic TRANSLATION_DISABLED response. Blocked attempts are counted separately; this QA does not verify real translation, provider or storage behavior. Other unsafe same-origin API methods are blocked at request stage and their attempts remain a failing gate.',
         'Country probes use one real approximate connection hint for this GitHub runner and at most two cookie-free country-only edition requests. They do not establish the end user location or worldwide local source coverage.',
         'The separate legacy NF API probe makes exactly one cookie-free public request. It checks the finite NF service and provenance; it is not evidence for the default browse reader and does not fetch original articles or recompute corpus ranking or translation accuracy.',
         'The complete browse view is checked against actual traffic and visible cards. The rolling homepage requires a real 500-distinct-news mobile reading at390px, bounded to40 scroll continuations and124 requests. Other scroll smoke checks retain at most two continuations; neither an API count nor exhaustion is full volume acceptance.',

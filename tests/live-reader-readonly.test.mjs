@@ -47,7 +47,7 @@ test('live reader QA installs a request-stage boundary before first navigation a
 test('exact translation POST is fulfilled as disabled without delivery and counted separately',async()=>{
   const {ws,calls,boundary}=await harness();
   assert.deepEqual(calls[0],{method:'Fetch.enable',params:{patterns:[
-    {urlPattern:URL,requestStage:'Request'},{urlPattern:URL+'\\?*',requestStage:'Request'},
+    {urlPattern:ORIGIN+'/api/*',requestStage:'Request'},
   ]}});
   network(ws,'n1');paused(ws,'f1','n1');
   assert.deepEqual(await boundary.flush(),{mutatingFirstPartyRequests:0,blockedTranslationRequests:1,translationBlockingErrors:0});
@@ -83,8 +83,37 @@ test('other paths, origins and methods are not presented as blocked translations
   ];
   cases.forEach(([url,method],i)=>{network(ws,'n'+i,url,method);paused(ws,'f'+i,'n'+i,url,method);});
   assert.deepEqual(await boundary.flush(),{mutatingFirstPartyRequests:4,blockedTranslationRequests:0,translationBlockingErrors:0});
-  assert.equal(calls.filter(call=>call.method==='Fetch.continueRequest').length,cases.length);
+  assert.equal(calls.filter(call=>call.method==='Fetch.continueRequest').length,2);
+  assert.equal(calls.filter(call=>call.method==='Fetch.failRequest').length,4);
   assert.ok(!calls.some(call=>call.method==='Fetch.fulfillRequest'));
+});
+
+test('unsafe API pauses are fail-closed even without a Network event; safe methods remain readable',async()=>{
+  const {ws,calls,boundary}=await harness();
+  paused(ws,'f1','n1',ORIGIN+'/api/example','POST');
+  network(ws,'n2',ORIGIN+'/api/example','TRACE');
+  paused(ws,'f2','n2',ORIGIN+'/api/example','TRACE');
+  for(const [i,method] of ['GET','HEAD','OPTIONS'].entries()){
+    network(ws,'safe'+i,ORIGIN+'/api/news-page',method);
+    paused(ws,'safe'+i,'safe'+i,ORIGIN+'/api/news-page',method);
+  }
+  assert.deepEqual(await boundary.flush(),{mutatingFirstPartyRequests:2,blockedTranslationRequests:0,translationBlockingErrors:0});
+  assert.equal(calls.filter(call=>call.method==='Fetch.failRequest').length,2);
+  assert.equal(calls.filter(call=>call.method==='Fetch.continueRequest').length,3);
+});
+
+test('unexpected API mutation block failure or late interception never resumes that request',async()=>{
+  for(const responseStage of [false,true]){
+    const {ws,calls,boundary}=await harness(async method=>{
+      if(!responseStage&&method==='Fetch.failRequest')throw Error('mock failure');
+    });
+    const url=ORIGIN+'/api/example';
+    network(ws,'n1',url,'POST');
+    paused(ws,'f1','n1',url,'POST',responseStage?{responseStatusCode:200}:{});
+    assert.deepEqual(await boundary.flush(),{mutatingFirstPartyRequests:1,blockedTranslationRequests:0,translationBlockingErrors:1});
+    assert.ok(calls.some(call=>call.method==='Fetch.failRequest'));
+    assert.ok(!calls.some(call=>call.method==='Fetch.continueRequest'));
+  }
 });
 
 test('fulfilment failure and response-stage interception stay failures and never continue translation',async()=>{
