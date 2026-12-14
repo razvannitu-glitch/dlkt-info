@@ -1282,7 +1282,6 @@ function renderDiscovery() {
     worldExplorer?.update();
     const interactionKey = JSON.stringify([getLocale(), newsSourceScope, newsSelection, newsFilter, newsPeriod, contextualCity?.id ?? null, contextualNeighborhood ?? null, contextualLocation === 'selected' || contextualLocation === 'saved', contextualCity?.countryCode ?? contextualCountry, document.body.dataset.entryView, document.body.dataset.worldExplore ?? null]);
     editorialTranslations.setLocale(getLocale());
-    editorialTranslations.setContext(interactionKey);
     if (restartNewsEdition)
         editorialTranslations.reset();
     if (interactionKey !== newsInteractionKey || restartNewsEdition) {
@@ -1316,6 +1315,7 @@ function renderDiscovery() {
         editorialTranslations.afterRender();
     };
     if (!homeVisible || !editionContextReady) {
+        editorialTranslations.setContext(JSON.stringify(['inactive', interactionKey]));
         newsroomEdition.reset();
         showInitialLoading();
         return;
@@ -1345,6 +1345,9 @@ function renderDiscovery() {
     restartNewsEdition = false;
     applyPublicUpdate = false;
     const server = newsContinuation.view(), visible = continuationItems(server.items, now, { language, countryCode: context.countryCode, filter: newsFilter });
+    // The continuation owns edition identity. A presentation-only locale change
+    // cannot discard complete reading replies already checked for this edition.
+    editorialTranslations.setContext(JSON.stringify(['reading', server.readingId, document.body.dataset.entryView, document.body.dataset.worldExplore ?? null]));
     const checkedItems = new Set(server.items);
     for (const item of server.items) {
         const current = newsContinuation.currentSourcesFor(item.key);

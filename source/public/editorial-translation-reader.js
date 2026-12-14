@@ -4,7 +4,7 @@ import { editorialTranslationMessages } from './i18n-editorial-translation-messa
 import { safeLink } from './card-validation.js';
 import { newsSourceForUrl, localNewsPublisherTerms } from './local-news-policy.js';
 import { newsOriginalLanguage, newsTranslationContext } from './news-page-contracts.js';
-import { editorialSameLanguage } from './editorial-translation-contracts.js';
+import { editorialSameLanguage, validEditorialTranslationReply } from './editorial-translation-contracts.js';
 import { createEditorialTranslationController, mountEditorialTranslationView, validEditorialTranslationBranding, } from './editorial-translation-browser.js';
 /** Reviewed build choice. URL parameters, browser storage and DOM data cannot enable this feature. */
 export const EDITORIAL_TRANSLATION_READER_ENABLED = true;
@@ -133,7 +133,7 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             : state?.status === 'pending' ? messages.pending : state?.status === 'unavailable' || state?.status === 'expired' ? messages.unavailable : '';
         const reply = state?.reply;
         if (entry.badgeFailed || state?.status !== 'ready' || reply === null || reply === undefined
-            || !('fields' in reply) || reply.query.targetLanguage !== currentLocale())
+            || !('fields' in reply) || reply.query.targetLanguage !== currentLocale() || Date.parse(reply.expiresAt) <= clock())
             return;
         const record = originals.get(entry.node);
         // A title-only detection cannot certify a separately supplied excerpt; conflicting field languages stay unspecified.
@@ -200,6 +200,61 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
         if (entry?.job === job.key)
             show(entry, job.state);
     } };
+    const completeRequest = (job, state) => {
+        if (job.delivery !== 'request' || state?.status !== 'ready' || !state.reply || !('fields' in state.reply) || !job.context.contentBinding)
+            return false;
+        const reply = state.reply;
+        if (reply.status !== 'translated' && reply.status !== 'original')
+            return false;
+        const { title, summary } = reply.fields, original = job.context.originalFields;
+        const distinct = (a, b) => a.normalize('NFC').trim().replace(/\s+/gu, ' ') !== b.normalize('NFC').trim().replace(/\s+/gu, ' ');
+        return validEditorialTranslationReply(reply, job.context.query, clock())
+            && typeof title === 'string' && typeof summary === 'string' && distinct(title, summary)
+            && typeof original.title === 'string' && typeof original.summary === 'string' && distinct(original.title, original.summary)
+            && [reply.outcomes.title, reply.outcomes.summary].every(outcome => outcome === 'translated' || outcome === 'original');
+    };
+    const releaseController = (job) => {
+        job.unsubscribe?.();
+        job.unsubscribe = null;
+        job.controller?.dispose();
+        job.controller = null;
+    };
+    const expireCompleted = (job) => {
+        if (!job.completed)
+            return;
+        const reply = job.state?.reply;
+        if (job.state?.status === 'ready' && reply && 'expiresAt' in reply && Date.parse(reply.expiresAt) <= clock()) {
+            job.state = Object.freeze({ status: 'expired', query: job.context.query, reply: null });
+            update(job);
+        }
+        // Keep the spent-attempt marker, not private output or a renewed provider request.
+        if (job.state?.status === 'expired')
+            releaseController(job);
+    };
+    const subscribeJob = (job) => {
+        job.unsubscribe?.();
+        job.unsubscribe = null;
+        const controller = job.controller;
+        if (!controller)
+            return;
+        const token = generation;
+        const unsubscribe = controller.subscribe(state => {
+            if (disposed || token !== generation)
+                return;
+            if (job.delivery === 'prepared' && state.status === 'ready')
+                for (const node of job.nodes)
+                    completedPrepared.set(node, job.key);
+            if (completeRequest(job, state))
+                job.completed = true;
+            job.state = state;
+            expireCompleted(job);
+            update(job);
+        });
+        if (job.controller === controller)
+            job.unsubscribe = unsubscribe;
+        else
+            unsubscribe();
+    };
     const remove = (entry, keepObserved = false) => {
         restore(entry);
         entry.status.remove();
@@ -215,12 +270,15 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             const job = jobs.get(entry.job);
             job?.nodes.delete(entry.node);
             if (job && job.nodes.size === 0) {
+                // At most the existing 80 request attempts can own a complete result.
+                // Its controller already validated exact content, rights receipt and expiry.
+                if (job.completed && job.settled) {
+                    expireCompleted(job);
+                    return;
+                }
                 // Network work retains its attempt. A prepared pair can be validated again
                 // after its offscreen projection is recycled without retaining that controller.
-                job.unsubscribe?.();
-                job.unsubscribe = null;
-                job.controller?.dispose();
-                job.controller = null;
+                releaseController(job);
                 job.settled = true;
                 job.state = Object.freeze({ status: 'unavailable', query: job.context.query, reply: null });
                 if (job.delivery !== 'request' || preflightDenied.get(entry.node) === job.key)
@@ -231,9 +289,13 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             }
         }
     };
-    const prune = () => { for (const entry of [...nodes.values()])
-        if (!valid(entry))
-            remove(entry); };
+    const prune = () => {
+        for (const job of jobs.values())
+            expireCompleted(job);
+        for (const entry of [...nodes.values()])
+            if (!valid(entry))
+                remove(entry);
+    };
     const canScreen = () => {
         const now = clock(), minute = Math.floor(now / 60000);
         if (minute !== screenMinute) {
@@ -298,15 +360,7 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
                 ...(options.schedule === undefined ? {} : { schedule: options.schedule }) });
             job.controller = controller;
             controller.setContext(job.context);
-            job.unsubscribe = controller.subscribe(state => {
-                if (disposed || token !== generation)
-                    return;
-                if (prepared && state.status === 'ready')
-                    for (const node of job.nodes)
-                        completedPrepared.set(node, job.key);
-                job.state = state;
-                update(job);
-            });
+            subscribeJob(job);
             void controller.load(prepared).finally(() => {
                 if (disposed || token !== generation)
                     return;
@@ -338,12 +392,13 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
         if (!job) {
             if (queue.length >= EDITORIAL_TRANSLATION_AUTO_LIMITS.queued)
                 return;
-            job = { key, context, ...(record.prepared?.reading.query.targetLanguage === query.targetLanguage ? { prepared: record.prepared } : {}), nodes: new Set(), controller: null, state: null, unsubscribe: null, started: false, settled: false, delivery: null };
+            job = { key, context, ...(record.prepared?.reading.query.targetLanguage === query.targetLanguage ? { prepared: record.prepared } : {}), nodes: new Set(), controller: null, state: null, unsubscribe: null, started: false, settled: false, completed: false, delivery: null };
             jobs.set(key, job);
             queue.push(job);
         }
         job.nodes.add(entry.node);
         entry.job = key;
+        expireCompleted(job);
         if (job.delivery === 'prepared' && job.state?.status === 'ready')
             completedPrepared.set(entry.node, job.key);
         show(entry, job.state);
@@ -478,24 +533,34 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
                 }
             pump();
         },
-        invalidate() {
+        invalidate(preserveCompleted = false) {
             if (disposed)
                 return;
             generation++;
             cancelScreenWake?.();
             cancelScreenWake = null;
+            const retained = new Set(preserveCompleted ? [...jobs.values()].filter(job => job.delivery === 'request' && job.completed && job.settled).map(job => job.key) : []);
             for (const job of jobs.values()) {
                 job.unsubscribe?.();
-                job.controller?.dispose();
+                job.unsubscribe = null;
+                if (!retained.has(job.key))
+                    releaseController(job);
             }
             for (const entry of [...nodes.values()])
                 remove(entry);
             observer.disconnect();
             observedNodes.clear();
-            jobs.clear();
             queue.splice(0);
             active = 0;
             completedPrepared = new WeakMap();
+            for (const [key, job] of jobs) {
+                if (!retained.has(key)) {
+                    jobs.delete(key);
+                    continue;
+                }
+                expireCompleted(job);
+                subscribeJob(job);
+            }
             // The lifetime attempt allowance never resets when language or geography is toggled.
         },
         dispose() { if (disposed)
@@ -753,7 +818,7 @@ export function createEditorialTranslationReader(options) {
                 return;
             if (localeFromPreference(next) !== next)
                 throw Error('I18N_LOCALE_INVALID');
-            automatic.invalidate();
+            automatic.invalidate(true);
             close(false);
             locale = next;
             remount();

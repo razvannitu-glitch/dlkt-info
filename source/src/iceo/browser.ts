@@ -657,7 +657,7 @@ function renderDiscovery():void {
   clearTimeout(discoveryExpiry);stopNewsObserver();stopKnowledgeObserver();
   worldExplorer?.update();
   const interactionKey=JSON.stringify([getLocale(),newsSourceScope,newsSelection,newsFilter,newsPeriod,contextualCity?.id??null,contextualNeighborhood??null,contextualLocation==='selected'||contextualLocation==='saved',contextualCity?.countryCode??contextualCountry,document.body.dataset.entryView,document.body.dataset.worldExplore??null]);
-  editorialTranslations.setLocale(getLocale());editorialTranslations.setContext(interactionKey);if(restartNewsEdition)editorialTranslations.reset();
+  editorialTranslations.setLocale(getLocale());if(restartNewsEdition)editorialTranslations.reset();
   if(interactionKey!==newsInteractionKey||restartNewsEdition){newsInteractionKey=interactionKey;newsInteractionRevision++;}
   renderReturnBrief();
   const section=required<HTMLElement>('#discovery'),target=required<HTMLElement>('#discovery-cards'),host=document.createElement('div'),note=required<HTMLElement>('#discovery-status'),button=required<HTMLButtonElement>('#discovery-refresh');
@@ -677,6 +677,7 @@ function renderDiscovery():void {
     toolbar.hidden=true;filterTrigger.hidden=true;pruneInsights();editorialTranslations.afterRender();
   };
   if(!homeVisible||!editionContextReady){
+    editorialTranslations.setContext(JSON.stringify(['inactive',interactionKey]));
     newsroomEdition.reset();showInitialLoading();return;
   }
   // Keep the current event in view when its language changes its height. Native
@@ -700,6 +701,9 @@ function renderDiscovery():void {
   const today=live.selection,reading=newsReading.present(today,local.cards,contextKey,language,now,applyPublicUpdate);
   void newsContinuation.start({language,sourceScope:newsSourceScope,selection:newsSelection,cityId:contextualCity?.id??null,cityConfirmed:contextualCity!==null&&(contextualLocation==='selected'||contextualLocation==='saved'),countryCode:context.countryCode,filter:newsFilter,period:newsPeriod,geographicHome:true,...(contextualNeighborhood?{neighborhood:contextualNeighborhood}:{}),...(newsSelection==='browse'?{pageLease:true as const}:{}),...(contextualCity?{city:contextualCity}:{})},restartNewsEdition);restartNewsEdition=false;applyPublicUpdate=false;
   const server=newsContinuation.view(),visible=continuationItems(server.items,now,{language,countryCode:context.countryCode,filter:newsFilter});
+  // The continuation owns edition identity. A presentation-only locale change
+  // cannot discard complete reading replies already checked for this edition.
+  editorialTranslations.setContext(JSON.stringify(['reading',server.readingId,document.body.dataset.entryView,document.body.dataset.worldExplore??null]));
   const checkedItems=new Set(server.items);
   for(const item of server.items){
     const current=newsContinuation.currentSourcesFor(item.key);

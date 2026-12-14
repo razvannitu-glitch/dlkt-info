@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import {NewsContinuation} from '../.build/src/iceo/news-continuation.js';
+import {NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page.js';
+import {findCity} from '../.build/src/local/cities.js';
+import {NOW,article,epoch,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
 
 const browser=readFileSync('.build/src/iceo/browser.js','utf8');
 function section(start,end){
@@ -9,6 +13,35 @@ function section(start,end){
  assert.ok(first>=0&&last>first,'execute the compiled reader boundary');
  return browser.slice(first,last);
 }
+
+test('translation context follows the actual edition identity across locales and real geography changes',async()=>{
+ const source=new NewsPageService(new CorpusMemoryStore([epoch([article(101),article(102)])]),'reading-presentation-fixture-key-'.repeat(3),()=>NOW);
+ const model=new NewsContinuation(async url=>Response.json(await source.read(parseNewsPageRequest(url))),()=>NOW);
+ const keys=[],pending=[];
+ const environment={newsSourceScope:'all',newsSelection:'browse',newsFilter:'all',newsPeriod:'recent',contextualNeighborhood:undefined,
+  contextualCity:findCity('683506'),contextualCountry:'RO',contextualLocation:'selected',restartNewsEdition:false,applyPublicUpdate:false,
+  newsInteractionKey:'',newsInteractionRevision:0,language:'ro',now:NOW,context:{countryCode:'RO'},
+  document:{body:{dataset:{entryView:'start'}}},getLocale:()=>environment.language,
+  editorialTranslations:{setLocale(){},setContext(key){keys.push(key);},reset(){}},
+  newsContinuation:{start(context,restart){const work=model.start(context,restart);pending.push(work);return work;},view:()=>model.view()},
+  continuationItems:()=>[],
+ };
+ const code=section('const interactionKey =','renderReturnBrief();')+'\n'+section('void newsContinuation.start({','const checkedItems =');
+ const render=async()=>{
+  const before=keys.length;
+  runInNewContext('(function(){'+code+'})()',environment);await Promise.all(pending.splice(0));
+  assert.equal(model.view().error,null);assert.equal(keys.length,before+1,'one context owner runs after edition selection');
+  return {key:keys.at(-1),readingId:model.view().readingId};
+ };
+ const ro=await render();environment.language='it';const it=await render();environment.language='ro';const returned=await render();
+ assert.equal(it.readingId,ro.readingId);assert.equal(returned.readingId,ro.readingId);
+ assert.equal(it.key,ro.key,'presentation language cannot clear already validated readings');assert.equal(returned.key,ro.key);
+ environment.newsSourceScope='edition';const editionRo=await render();environment.language='it';const editionIt=await render();
+ assert.notEqual(editionIt.readingId,editionRo.readingId);assert.notEqual(editionIt.key,editionRo.key,'edition-source language changes still reset');
+ environment.newsSourceScope='all';const city=await render();
+ environment.contextualCity=findCity('2643743');environment.contextualCountry='GB';environment.context.countryCode='GB';
+ const moved=await render();assert.notEqual(moved.readingId,city.readingId);assert.notEqual(moved.key,city.key,'actual city changes clear reading replies');
+});
 
 test('the actual renderer asks for selected-locale text on an unchanged transport page',()=>{
  const code=section('const newsroomState =','target.dataset.newsroomReadings =');

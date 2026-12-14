@@ -4,7 +4,7 @@ import {editorialTranslationMessages} from '../i18n/editorial-translation-messag
 import {safeLink} from './card-validation.js';
 import {newsSourceForUrl,localNewsPublisherTerms} from '../local/news-policy.js';
 import {newsOriginalLanguage,newsTranslationContext,type NewsStorySource} from './news-page-contracts.js';
-import {editorialSameLanguage,type PreparedTranslationReading} from './editorial-translation-contracts.js';
+import {editorialSameLanguage,validEditorialTranslationReply,type PreparedTranslationReading} from './editorial-translation-contracts.js';
 import {
  createEditorialTranslationController,mountEditorialTranslationView,validEditorialTranslationBranding,
  type EditorialTranslationBranding,type EditorialTranslationBrowserContext,type EditorialTranslationBrowserOptions,
@@ -95,9 +95,9 @@ interface AutomaticJob {
  readonly key:string;readonly context:EditorialTranslationBrowserContext;readonly prepared?:PreparedTranslationReading;
  readonly nodes:Set<HTMLElement>;controller:ReturnType<typeof createEditorialTranslationController>|null;
  state:ReturnType<typeof createEditorialTranslationController>['state']|null;
- unsubscribe:(()=>void)|null;started:boolean;settled:boolean;delivery:'prepared'|'request'|null;
+ unsubscribe:(()=>void)|null;started:boolean;settled:boolean;completed:boolean;delivery:'prepared'|'request'|null;
 }
-interface AutomaticReader {afterRender():void;refresh():void;invalidate():void;dispose():void}
+interface AutomaticReader {afterRender():void;refresh():void;invalidate(preserveCompleted?:boolean):void;dispose():void}
 /** Bounded, visible-original projection. Canonical cards, source identity and provenance are never rewritten. */
 function createAutomaticReader(
  host:HTMLElement,originals:WeakMap<HTMLElement,RegisteredOriginal>,options:EditorialTranslationReaderOptions,
@@ -164,7 +164,7 @@ function createAutomaticReader(
    :state?.status==='pending'?messages.pending:state?.status==='unavailable'||state?.status==='expired'?messages.unavailable:'';
   const reply=state?.reply;
   if(entry.badgeFailed||state?.status!=='ready'||reply===null||reply===undefined
-   ||!('fields' in reply)||reply.query.targetLanguage!==currentLocale())return;
+   ||!('fields' in reply)||reply.query.targetLanguage!==currentLocale()||Date.parse(reply.expiresAt)<=clock())return;
   const record=originals.get(entry.node);
   // A title-only detection cannot certify a separately supplied excerpt; conflicting field languages stay unspecified.
   const source=reply.sourceLanguages.title;
@@ -205,6 +205,40 @@ function createAutomaticReader(
   }
  };
  const update=(job:AutomaticJob):void=>{for(const node of job.nodes){const entry=nodes.get(node);if(entry?.job===job.key)show(entry,job.state);}};
+ const completeRequest=(job:AutomaticJob,state:AutomaticJob['state']):boolean=>{
+  if(job.delivery!=='request'||state?.status!=='ready'||!state.reply||!('fields' in state.reply)||!job.context.contentBinding)return false;
+  const reply=state.reply;if(reply.status!=='translated'&&reply.status!=='original')return false;
+  const {title,summary}=reply.fields,original=job.context.originalFields;
+  const distinct=(a:string,b:string):boolean=>a.normalize('NFC').trim().replace(/\s+/gu,' ')!==b.normalize('NFC').trim().replace(/\s+/gu,' ');
+  return validEditorialTranslationReply(reply,job.context.query,clock())
+   &&typeof title==='string'&&typeof summary==='string'&&distinct(title,summary)
+   &&typeof original.title==='string'&&typeof original.summary==='string'&&distinct(original.title,original.summary)
+   &&[reply.outcomes.title,reply.outcomes.summary].every(outcome=>outcome==='translated'||outcome==='original');
+ };
+ const releaseController=(job:AutomaticJob):void=>{
+  job.unsubscribe?.();job.unsubscribe=null;job.controller?.dispose();job.controller=null;
+ };
+ const expireCompleted=(job:AutomaticJob):void=>{
+  if(!job.completed)return;
+  const reply=job.state?.reply;
+  if(job.state?.status==='ready'&&reply&&'expiresAt' in reply&&Date.parse(reply.expiresAt)<=clock()){
+   job.state=Object.freeze({status:'expired',query:job.context.query,reply:null});update(job);
+  }
+  // Keep the spent-attempt marker, not private output or a renewed provider request.
+  if(job.state?.status==='expired')releaseController(job);
+ };
+ const subscribeJob=(job:AutomaticJob):void=>{
+  job.unsubscribe?.();job.unsubscribe=null;
+  const controller=job.controller;if(!controller)return;
+  const token=generation;
+  const unsubscribe=controller.subscribe(state=>{
+   if(disposed||token!==generation)return;
+   if(job.delivery==='prepared'&&state.status==='ready')for(const node of job.nodes)completedPrepared.set(node,job.key);
+   if(completeRequest(job,state))job.completed=true;
+   job.state=state;expireCompleted(job);update(job);
+  });
+  if(job.controller===controller)job.unsubscribe=unsubscribe;else unsubscribe();
+ };
  const remove=(entry:AutomaticOriginal,keepObserved=false):void=>{
   restore(entry);entry.status.remove();entry.attribution.remove();entry.extraLanguage?.remove();
   if(!keepObserved){observer.unobserve(entry.node);observedNodes.delete(entry.node);}
@@ -212,16 +246,22 @@ function createAutomaticReader(
   if(entry.job!==null){
    const job=jobs.get(entry.job);job?.nodes.delete(entry.node);
    if(job&&job.nodes.size===0){
+    // At most the existing 80 request attempts can own a complete result.
+    // Its controller already validated exact content, rights receipt and expiry.
+    if(job.completed&&job.settled){expireCompleted(job);return;}
     // Network work retains its attempt. A prepared pair can be validated again
     // after its offscreen projection is recycled without retaining that controller.
-    job.unsubscribe?.();job.unsubscribe=null;job.controller?.dispose();job.controller=null;job.settled=true;
+    releaseController(job);job.settled=true;
     job.state=Object.freeze({status:'unavailable',query:job.context.query,reply:null});
     if(job.delivery!=='request'||preflightDenied.get(entry.node)===job.key)jobs.delete(job.key);
     const queued=queue.indexOf(job);if(queued>=0)queue.splice(queued,1);
    }
   }
  };
- const prune=():void=>{for(const entry of [...nodes.values()])if(!valid(entry))remove(entry);};
+ const prune=():void=>{
+  for(const job of jobs.values())expireCompleted(job);
+  for(const entry of [...nodes.values()])if(!valid(entry))remove(entry);
+ };
  const canScreen=():boolean=>{
   const now=clock(),minute=Math.floor(now/60000);
   if(minute!==screenMinute){screenMinute=minute;screenings=0;}
@@ -260,11 +300,7 @@ function createAutomaticReader(
     ...(options.now===undefined?{}:{now:options.now}),
     ...(options.schedule===undefined?{}:{schedule:options.schedule})});
    job.controller=controller;controller.setContext(job.context);
-   job.unsubscribe=controller.subscribe(state=>{
-    if(disposed||token!==generation)return;
-    if(prepared&&state.status==='ready')for(const node of job.nodes)completedPrepared.set(node,job.key);
-    job.state=state;update(job);
-   });
+   subscribeJob(job);
    void controller.load(prepared).finally(()=>{
     if(disposed||token!==generation)return;
     // Only the explicitly preflight-only response releases a potential provider attempt.
@@ -285,10 +321,11 @@ function createAutomaticReader(
   let job=jobs.get(key);
   if(!job){
    if(queue.length>=EDITORIAL_TRANSLATION_AUTO_LIMITS.queued)return;
-   job={key,context,...(record.prepared?.reading.query.targetLanguage===query.targetLanguage?{prepared:record.prepared}:{}),nodes:new Set(),controller:null,state:null,unsubscribe:null,started:false,settled:false,delivery:null};
+   job={key,context,...(record.prepared?.reading.query.targetLanguage===query.targetLanguage?{prepared:record.prepared}:{}),nodes:new Set(),controller:null,state:null,unsubscribe:null,started:false,settled:false,completed:false,delivery:null};
    jobs.set(key,job);queue.push(job);
   }
   job.nodes.add(entry.node);entry.job=key;
+  expireCompleted(job);
   if(job.delivery==='prepared'&&job.state?.status==='ready')completedPrepared.set(entry.node,job.key);
   show(entry,job.state);
   if(!job.started&&!job.settled&&!queue.includes(job)&&queue.length<EDITORIAL_TRANSLATION_AUTO_LIMITS.queued)queue.push(job);
@@ -372,11 +409,19 @@ function createAutomaticReader(
    for(const entry of nodes.values())if(entry.job!==null){const job=jobs.get(entry.job);if(job)show(entry,job.state);}
    pump();
   },
-  invalidate(){
+  invalidate(preserveCompleted=false){
    if(disposed)return;generation++;cancelScreenWake?.();cancelScreenWake=null;
-   for(const job of jobs.values()){job.unsubscribe?.();job.controller?.dispose();}
+   const retained=new Set(preserveCompleted?[...jobs.values()].filter(job=>job.delivery==='request'&&job.completed&&job.settled).map(job=>job.key):[]);
+   for(const job of jobs.values()){
+    job.unsubscribe?.();job.unsubscribe=null;
+    if(!retained.has(job.key))releaseController(job);
+   }
    for(const entry of [...nodes.values()])remove(entry);
-   observer.disconnect();observedNodes.clear();jobs.clear();queue.splice(0);active=0;completedPrepared=new WeakMap<HTMLElement,string>();
+   observer.disconnect();observedNodes.clear();queue.splice(0);active=0;completedPrepared=new WeakMap<HTMLElement,string>();
+   for(const [key,job] of jobs){
+    if(!retained.has(key)){jobs.delete(key);continue;}
+    expireCompleted(job);subscribeJob(job);
+   }
    // The lifetime attempt allowance never resets when language or geography is toggled.
   },
   dispose(){if(disposed)return;api.invalidate();disposed=true;document.removeEventListener('dlkt:theme-changed',badgeTheme);document.removeEventListener('visibilitychange',visibilityChanged);observer.disconnect();mutations?.disconnect();mutations=null;},
@@ -539,7 +584,7 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
   setLocale(next){
    if(disposed||next===locale)return;
    if(localeFromPreference(next)!==next)throw Error('I18N_LOCALE_INVALID');
-   automatic.invalidate();close(false);locale=next;remount();reader.afterRender();
+   automatic.invalidate(true);close(false);locale=next;remount();reader.afterRender();
   },
   setContext(key){if(disposed||key===contextKey)return;contextKey=key;automatic.invalidate();close(false);},
   afterRender(){
