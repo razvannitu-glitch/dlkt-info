@@ -5,25 +5,22 @@ import {ContinuousSnapshotService,validDailySnapshot,dailySnapshotFailure,CONTIN
 import {createRefreshLedger,publicSnapshotDigest,CONTINUOUS_REFRESH_INTERVAL_MS,validRefreshTrigger} from '../.build/src/iceo/refresh-ledger.js';
 import {handleIceoRefresh,refreshRequestTrigger} from '../.build/api/iceo-refresh.js';
 import {handleIceo} from '../.build/api/iceo.js';
-import {cardValidationFailure,validCard} from '../.build/src/iceo/card-validation.js';
+import {cardContent,cardValidationFailure,validCard} from '../.build/src/iceo/card-validation.js';
 import {IceoEngine,reconcile} from '../.build/src/iceo/engine.js';
 import {discoverNewsWithDiagnostics,NewsVerificationCache} from '../.build/src/iceo/news-discovery.js';
-import {NEWS_INDEX_URL} from '../.build/src/iceo/news-sources.js';
+import {NEWS_INDEX_URL,NEWS_PUBLISHERS} from '../.build/src/iceo/news-sources.js';
 import {finalizeEditorialCollection,retainedEditorialCards} from '../.build/src/iceo/editorial-engine.js';
 import {ICEO_SOURCES} from '../.build/src/iceo/registry.js';
 import {NewsDiagnosticsBuilder,validNewsDiagnostics} from '../.build/src/iceo/news-diagnostics.js';
+import {PUBLIC_EDITORIAL_CATEGORIES,EDITORIAL_CATEGORY_TOPICS} from '../.build/src/iceo/editorial-categories.js';
+import {article as corpusArticle,snapshot as corpusSnapshot} from './fixtures/news-corpus.mjs';
+import {completeCollection,completeCorpusStore} from './fixtures/continuous-collection.mjs';
 
 const START=Date.parse('2026-11-21T12:00:00.000Z');
 const iso=value=>new Date(value).toISOString();
 const clone=value=>structuredClone(value);
 function snapshot(now=START){
-  const card={id:'b'.repeat(24),identity:'https://www.nasa.gov/continuous-test/',title:'Controlled science publication',topic:'science',kind:'publication',
-    sourceUrl:'https://www.nasa.gov/continuous-test/',publisher:'NASA',sourceIds:['nasa'],date:iso(now-3_600_000),dateLabel:'Published',observedAt:iso(now),
-    contentHash:createHash('sha256').update('controlled').digest('hex'),boundary:'Controlled fixture only.',deadline:null,version:null,attribution:'NASA',sourceState:'verified'};
-  return {version:'iceo-primary-mesh-1',product:'dlkt-info',productVersion:'0.9.46',mode:'current-source-records',generatedAt:iso(now),state:'ready',
-    sources:[{id:'nasa',label:'NASA',publisher:'NASA',topic:'science',state:'verified',checkedAt:iso(now),verifiedAt:iso(now),count:1,rejected:0,error:null,retryAt:null,
-      scope:'Controlled source.',termsUrl:'https://www.nasa.gov/nasa-brand-center/',windowed:true}],cards:[card],conflictCount:0,duplicateCount:0,
-    deltaAvailable:false,scheduledDelivery:false,accountPersistence:false,coverage:['science']};
+  return {...corpusSnapshot([corpusArticle(900000,{now,published:now-3_600_000})],now),productVersion:'0.9.46',state:'ready'};
 }
 const empty=()=>({version:'iceo-shared-snapshot-1',snapshot:null,digest:null,revision:0,refreshedAt:null,lastAttemptAt:null,lastScheduledAttemptAt:null,lastScheduledSuccessAt:null,status:'empty',retryAt:null});
 const manual={kind:'manual'};
@@ -60,11 +57,14 @@ class Ledger{
   seed(value=snapshot()){this.envelope={...empty(),snapshot:clone(value),digest:publicSnapshotDigest(value),revision:1,refreshedAt:value.generatedAt,status:'ready'};}
 }
 class Cache{entries=new Map();async read(key){return clone(this.entries.get(key));}async write(key,value){this.entries.set(key,clone(value));}}
+function serviceFixture(ledger,collect,cache=null,clock=()=>ledger.now,deadline=45_000,corpus=completeCorpusStore(ledger,clock),prepare=null){
+ return new ContinuousSnapshotService(ledger,collect,cache,clock,deadline,corpus,prepare);
+}
 const response=()=>({statusCode:0,headers:{},body:'',setHeader(k,v){this.headers[k]=v;},end(body=''){this.body=body;}});
 
 test('public concurrent cold reads use one durable read and never acquire upstream sources',async()=>{
   const ledger=new Ledger();let sourceCalls=0;
-  const service=new ContinuousSnapshotService(ledger,async()=>{sourceCalls++;return snapshot();},new Cache(),()=>ledger.now);
+  const service=serviceFixture(ledger,async()=>{sourceCalls++;return completeCollection(snapshot());},new Cache(),()=>ledger.now);
   const outcomes=await Promise.allSettled(Array.from({length:30},()=>service.snapshot()));
   assert.ok(outcomes.every(row=>row.status==='rejected'));assert.equal(ledger.reads,1);assert.equal(sourceCalls,0);assert.equal(ledger.claims,0);
   ledger.seed();const rows=await Promise.all(Array.from({length:30},()=>service.snapshot()));
@@ -74,7 +74,7 @@ test('public concurrent cold reads use one durable read and never acquire upstre
 test('runtime cache eviction and outage fall back only to durable public read',async()=>{
   const ledger=new Ledger();ledger.seed();let sources=0;
   const cache={async read(){throw Error('offline');},async write(){throw Error('offline');}};
-  const service=new ContinuousSnapshotService(ledger,async()=>{sources++;return snapshot();},cache,()=>ledger.now);
+  const service=serviceFixture(ledger,async()=>{sources++;return completeCollection(snapshot());},cache,()=>ledger.now);
   assert.equal((await service.read()).collection.revision,1);ledger.now+=CONTINUOUS_PUBLIC_CACHE_MS+1;
   assert.equal((await service.snapshot()).generatedAt,iso(START));assert.equal(ledger.reads,2);assert.equal(sources,0);
 });
@@ -83,17 +83,21 @@ test('two workers compete for one durable lease and duplicate slot never recolle
   const ledger=new Ledger();let calls=0,release,start;
   const begun=new Promise(resolve=>{start=resolve;});
   const collector=async()=>{calls++;start();return new Promise(resolve=>{release=resolve;});};
-  const first=new ContinuousSnapshotService(ledger,collector,null,()=>ledger.now),second=new ContinuousSnapshotService(ledger,collector,null,()=>ledger.now);
+  const first=serviceFixture(ledger,collector,null,()=>ledger.now),second=serviceFixture(ledger,collector,null,()=>ledger.now);
   const pending=first.refresh(scheduled());await begun;
   const busy=await second.refresh(scheduled());assert.equal(busy.state,'busy');assert.equal(busy.persistedReadback,false);assert.equal(calls,1);
-  release(snapshot());const receipt=await pending;assert.equal(receipt.state,'published');assert.equal(receipt.persistedReadback,true);
+  release(completeCollection(snapshot()));const receipt=await pending;assert.equal(receipt.state,'published');assert.equal(receipt.persistedReadback,true);
   assert.equal(receipt.lastScheduledSuccessAt,iso(START));assert.equal(receipt.selectedCount,1);assert.equal(receipt.minimumMet,false);
   assert.equal((await second.refresh(scheduled())).state,'complete');assert.equal(calls,1);assert.equal(ledger.publishes,1);
 });
 
 test('rollover collects again and preserves source publication dates',async()=>{
   const ledger=new Ledger();let calls=0;
-  const service=new ContinuousSnapshotService(ledger,async()=>{calls++;const value=snapshot(ledger.now);value.cards[0].date=iso(START-3_600_000);return value;},null,()=>ledger.now);
+  const service=serviceFixture(ledger,async()=>{
+    calls++;const value=snapshot(ledger.now);value.cards[0].date=iso(START-3_600_000);
+    value.cards[0].contentHash=createHash('sha256').update(JSON.stringify(cardContent(value.cards[0]))).digest('hex');
+    return completeCollection(value);
+  },null,()=>ledger.now);
   await service.refresh(scheduled());ledger.now+=120_000;await service.refresh(scheduled(ledger.now));
   assert.equal(calls,2);assert.equal(ledger.envelope.revision,2);assert.equal(ledger.envelope.snapshot.cards[0].date,iso(START-3_600_000));
   assert.equal(ledger.envelope.snapshot.cards[0].observedAt,iso(ledger.now));
@@ -109,7 +113,7 @@ test('expired fenced worker cannot replace the later published snapshot',async()
 
 test('failed source check retains dated catalog, records backoff and cannot claim a scheduled success',async()=>{
   const ledger=new Ledger();ledger.seed();ledger.now+=120_000;
-  const service=new ContinuousSnapshotService(ledger,async()=>{throw Error('source outage');},null,()=>ledger.now);
+  const service=serviceFixture(ledger,async()=>{throw Error('source outage');},null,()=>ledger.now);
   await assert.rejects(service.refresh(scheduled(ledger.now)),/source outage/u);
   assert.equal(ledger.envelope.snapshot.generatedAt,iso(START));assert.equal(ledger.envelope.refreshedAt,iso(START));
   assert.equal(ledger.envelope.lastScheduledSuccessAt,null);assert.equal(ledger.envelope.status,'backoff');
@@ -119,8 +123,8 @@ test('failed source check retains dated catalog, records backoff and cannot clai
 
 test('no verified current source and private extra fields are rejected before publication',async()=>{
   for(const mutate of [value=>{value.account={id:'private'};},value=>{value.sources[0].token='private';},value=>{value.sources[0].verifiedAt=iso(START-600_000);},value=>{value.state='unavailable';}]){
-    const ledger=new Ledger(),value=snapshot();mutate(value);
-    await assert.rejects(new ContinuousSnapshotService(ledger,async()=>value,null,()=>START).refresh(),/CONTINUOUS_SNAPSHOT_INVALID/u);
+    const ledger=new Ledger(),value=snapshot(),collection=completeCollection(value);mutate(value);
+    await assert.rejects(serviceFixture(ledger,async()=>collection,null,()=>START).refresh(),/CONTINUOUS_SNAPSHOT_INVALID/u);
     assert.equal(ledger.publishes,0);assert.deepEqual(ledger.failures,['invalid-snapshot']);
   }
 });
@@ -128,7 +132,7 @@ test('no verified current source and private extra fields are rejected before pu
 test('durable invalid or expired snapshots never trigger visitor-side repair',async()=>{
   for(const mutate of [ledger=>{ledger.envelope.snapshot.account={private:true};},ledger=>{ledger.envelope.digest='f'.repeat(64);},ledger=>{ledger.now+=3_600_001;},ledger=>{ledger.envelope.writerKey='private';}]){
     const ledger=new Ledger();ledger.seed();mutate(ledger);let calls=0;
-    const service=new ContinuousSnapshotService(ledger,async()=>{calls++;return snapshot();},null,()=>ledger.now);
+    const service=serviceFixture(ledger,async()=>{calls++;return completeCollection(snapshot());},null,()=>ledger.now);
     await assert.rejects(service.snapshot(),/CONTINUOUS_SNAPSHOT_UNAVAILABLE/u);assert.equal(calls,0);
   }
 });
@@ -141,25 +145,51 @@ test('canonical digest survives JSONB object key order and detects changed value
 test('bounded collection abort reaches fetch work and does not publish a late result',async()=>{
   const ledger=new Ledger();let aborted=false;
   const collector=signal=>new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>{aborted=true;reject(Error('aborted'));},{once:true}));
-  const service=new ContinuousSnapshotService(ledger,collector,null,()=>ledger.now,20);
+  const service=serviceFixture(ledger,collector,null,()=>ledger.now,20);
   await assert.rejects(service.refresh(),/CONTINUOUS_REFRESH_TIMEOUT/u);assert.equal(aborted,true);assert.equal(ledger.publishes,0);assert.deepEqual(ledger.failures,['timeout']);
 });
 
 test('manual source checks never invent autonomous scheduled timestamps',async()=>{
-  const ledger=new Ledger(),service=new ContinuousSnapshotService(ledger,async()=>snapshot(ledger.now),null,()=>ledger.now);
+  const ledger=new Ledger(),service=serviceFixture(ledger,async()=>completeCollection(snapshot(ledger.now)),null,()=>ledger.now);
   const receipt=await service.refresh();assert.equal(receipt.trigger,'manual');assert.equal(receipt.lastScheduledAttemptAt,null);assert.equal(receipt.lastScheduledSuccessAt,null);
+});
+
+test('continuous receipts report actual complete and under-target daily coverage without padding',async()=>{
+  for(const count of [30,3]){
+    const cards=Array.from({length:count},(_,index)=>{
+      const category=PUBLIC_EDITORIAL_CATEGORIES[index%PUBLIC_EDITORIAL_CATEGORIES.length],publisher=NEWS_PUBLISHERS[index];
+      const url=publisher.origins[0]+'/continuous-test/coverage-'+index;
+      const card={...corpusArticle(index+1,{now:START,published:START-3_600_000}),identity:url,sourceUrl:url,
+        title:'Controlled daily publication '+index,publisher:publisher.label,attribution:'Source: '+publisher.label+'.',
+        topic:EDITORIAL_CATEGORY_TOPICS[category],sourceIds:['news-'+category]};
+      card.id=createHash('sha256').update(JSON.stringify(url)).digest('hex').slice(0,24);
+      card.contentHash=createHash('sha256').update(JSON.stringify(cardContent(card))).digest('hex');return card;
+    });
+    const value=corpusSnapshot(cards,START),collection=completeCollection(value),ledger=new Ledger();
+    const receipt=await serviceFixture(ledger,async()=>collection).refresh(scheduled());
+    assert.equal(receipt.state,'published');assert.equal(receipt.persistedReadback,true);
+    assert.equal(receipt.selectedCount,count);assert.equal(receipt.minimumMet,count>=20);
+    assert.equal(receipt.minimum,20);assert.equal(receipt.target,30);assert.equal(receipt.maximum,40);
+    assert.equal(receipt.categoryCount,Math.min(count,20));assert.equal(receipt.missingCategories.length,Math.max(20-count,0));
+    assert.equal(receipt.completeCoverage,count>=20);assert.equal(receipt.sourceCheckedAt,value.generatedAt);
+    assert.equal(receipt.snapshotDigest,publicSnapshotDigest(value));
+    assert.deepEqual(ledger.envelope.snapshot.cards,cards);
+    const corpus=completeCorpusStore(ledger,()=>ledger.now);
+    assert.equal(corpus.stages.length,1);assert.deepEqual(corpus.stages[0].corpus.cards,cards);
+    assert.deepEqual(corpus.reads,[String(ledger.fence)]);
+  }
 });
 
 test('publish acknowledgement without matching durable readback cannot create a success receipt',async()=>{
   const ledger=new Ledger(),originalRead=ledger.read.bind(ledger);
   ledger.read=async()=>ledger.publishes?empty():originalRead();
-  await assert.rejects(new ContinuousSnapshotService(ledger,async()=>snapshot(),null,()=>START).refresh(),/CONTINUOUS_SNAPSHOT_UNAVAILABLE/u);
+  await assert.rejects(serviceFixture(ledger,async()=>completeCollection(snapshot()),null,()=>START).refresh(),/CONTINUOUS_SNAPSHOT_UNAVAILABLE/u);
   assert.deepEqual(ledger.failures,['publish-unavailable']);
 });
 
 test('runtime cache failure cannot turn a successful durable publication into a failed scheduled run',async()=>{
   const ledger=new Ledger(),badCache={async read(){throw Error('offline');},async write(){throw Error('offline');}};
-  const receipt=await new ContinuousSnapshotService(ledger,async()=>snapshot(),badCache,()=>START).refresh(scheduled());
+  const receipt=await serviceFixture(ledger,async()=>completeCollection(snapshot()),badCache,()=>START).refresh(scheduled());
   assert.equal(receipt.state,'published');assert.equal(receipt.persistedReadback,true);assert.equal(ledger.publishes,1);
 });
 
@@ -224,15 +254,14 @@ test('controlled snapshot conforms to the complete public boundary',()=>assert.e
 test('a claimed refresh passes only a digest-valid unexpired prior catalog to bounded collection',async()=>{
   const ledger=new Ledger();ledger.seed();ledger.now=START+CONTINUOUS_REFRESH_INTERVAL_MS;
   let previous;
-  const service=new ContinuousSnapshotService(ledger,async(_signal,prior)=>{previous=prior;return snapshot(ledger.now);},null,()=>ledger.now);
+  const service=serviceFixture(ledger,async(_signal,prior)=>{previous=prior;return completeCollection(snapshot(ledger.now));},null,()=>ledger.now);
   await service.refresh(manual);assert.deepEqual(previous,snapshot(START));
   assert.equal(previous.cards[0].observedAt,iso(START));assert.equal(previous.cards[0].contentHash,snapshot(START).cards[0].contentHash);
 });
 
 function retainedCatalog(count=500){
  const value=snapshot();
- value.cards=Array.from({length:count},(_,index)=>({...value.cards[0],id:index.toString(16).padStart(24,'0'),
-  identity:'https://www.nasa.gov/continuous-test/'+index,sourceUrl:'https://www.nasa.gov/continuous-test/'+index}));
+ value.cards=Array.from({length:count},(_,index)=>corpusArticle(index+1,{now:START,published:START-3_600_000}));
  value.sources[0].count=count;
  assert.equal(validDailySnapshot(value,START),true);
  return value;
@@ -242,9 +271,9 @@ test('a transient prior-ledger read cannot publish a cold replacement for500 val
  const ledger=new Ledger(),previous=retainedCatalog();ledger.seed(previous);ledger.now+=CONTINUOUS_REFRESH_INTERVAL_MS;
  const read=ledger.read.bind(ledger);let readFailure=true,sourceCalls=0,fullCorpusReads=0;
  ledger.read=async()=>{if(readFailure){readFailure=false;throw Error('CONTROLLED_PRIOR_READ_UNAVAILABLE');}return read();};
- const service=new ContinuousSnapshotService(ledger,async(signal,prior)=>{
+ const service=serviceFixture(ledger,async(signal,prior)=>{
   const retained=await retainedEditorialCards(prior,signal,async()=>{fullCorpusReads++;return {generatedAt:previous.generatedAt,corpus:{cards:previous.cards}};});
-  sourceCalls++;const value=snapshot(ledger.now);value.cards=[...(retained?.cards??[]),...value.cards];value.sources[0].count=value.cards.length;return value;
+  sourceCalls++;const value=snapshot(ledger.now);value.cards=[...(retained?.cards??[]),...value.cards];value.sources[0].count=value.cards.length;return completeCollection(value);
  },null,()=>ledger.now);
  await assert.rejects(service.refresh(manual),/CONTROLLED_PRIOR_READ_UNAVAILABLE/u);
  assert.equal(sourceCalls,0);assert.equal(fullCorpusReads,0);assert.equal(ledger.publishes,0);
@@ -267,7 +296,7 @@ test('invalid prior envelopes, digests and snapshot fields block cold replacemen
   }
   if(mode==='expired-snapshot')ledger.now=START+3_600_001;
   const unchanged=clone(ledger.envelope.snapshot);let sourceCalls=0;
-  const service=new ContinuousSnapshotService(ledger,async()=>{sourceCalls++;return snapshot(ledger.now);},null,()=>ledger.now);
+  const service=serviceFixture(ledger,async()=>{sourceCalls++;return completeCollection(snapshot(ledger.now));},null,()=>ledger.now);
   await assert.rejects(service.refresh(manual),/REFRESH_LEDGER_INVALID/u,mode);
   assert.equal(sourceCalls,0,mode);assert.equal(ledger.publishes,0,mode);assert.equal(ledger.envelope.revision,1,mode);
   assert.deepEqual(ledger.envelope.snapshot,unchanged,mode);assert.deepEqual(ledger.failures,['collector-unavailable'],mode);
@@ -278,10 +307,10 @@ test('only a confirmed empty ledger or a valid expired prior snapshot permits fr
  for(const mode of ['empty','expired']){
   const ledger=new Ledger();if(mode==='expired'){ledger.seed(retainedCatalog());ledger.now=START+3_600_001;}
   let sourceCalls=0,previous='unset',fullCorpusReads=0;
-  const service=new ContinuousSnapshotService(ledger,async(signal,prior)=>{
+  const service=serviceFixture(ledger,async(signal,prior)=>{
    previous=prior;
    const retained=await retainedEditorialCards(prior,signal,async()=>{fullCorpusReads++;throw Error('expired corpus must not be reused');});
-   assert.equal(retained,undefined);sourceCalls++;return snapshot(ledger.now);
+   assert.equal(retained,undefined);sourceCalls++;return completeCollection(snapshot(ledger.now));
   },null,()=>ledger.now);
   assert.equal((await service.refresh(manual)).state,'published',mode);
   assert.equal(previous,undefined,mode);assert.equal(sourceCalls,1,mode);assert.equal(fullCorpusReads,0,mode);assert.equal(ledger.publishes,1,mode);
@@ -292,11 +321,11 @@ test('a full-corpus read failure cannot replace unseen originals with the bounde
  const ledger=new Ledger(),complete=retainedCatalog(),bounded={...complete,cards:complete.cards.slice(0,1),sources:complete.sources.map(source=>({...source,count:1}))};
  ledger.seed(bounded);ledger.now+=CONTINUOUS_REFRESH_INTERVAL_MS;
  let unavailable=true,sourceCalls=0,fullCorpusReads=0;
- const service=new ContinuousSnapshotService(ledger,async(signal,prior)=>{
+ const service=serviceFixture(ledger,async(signal,prior)=>{
   const retained=await retainedEditorialCards(prior,signal,async()=>{
    fullCorpusReads++;if(unavailable)throw Error('CONTROLLED_FULL_CORPUS_UNAVAILABLE');return {generatedAt:complete.generatedAt,corpus:{cards:complete.cards}};
   });
-  sourceCalls++;const value=snapshot(ledger.now);value.cards=[...(retained?.cards??[]),...value.cards];value.sources[0].count=value.cards.length;return value;
+  sourceCalls++;const value=snapshot(ledger.now);value.cards=[...(retained?.cards??[]),...value.cards];value.sources[0].count=value.cards.length;return completeCollection(value);
  },null,()=>ledger.now);
  await assert.rejects(service.refresh(manual),/CONTROLLED_FULL_CORPUS_UNAVAILABLE/u);
  assert.equal(sourceCalls,0);assert.equal(fullCorpusReads,1);assert.equal(ledger.publishes,0);
@@ -328,7 +357,7 @@ test('corpus-stage failure logs bounded phase only and keeps publication blocked
    async read(){throw Error('must not read');},async lookup(){throw Error('must not lookup');},
   };
   const collector=async()=>({snapshot:snapshot(),corpus:{},diagnostics:undefined});
-  const service=new ContinuousSnapshotService(ledger,collector,null,()=>START,45_000,corpusStore);
+  const service=serviceFixture(ledger,collector,null,()=>START,45_000,corpusStore);
   await assert.rejects(service.refresh(),/upstream sensitive-credential-never-log/u);
  }finally{console.warn=old;}
  assert.deepEqual(records,[['DLKT_ICEO_REFRESH_PHASE_FAILED','corpus-stage','NEWS_CORPUS_INVALID']]);
@@ -340,7 +369,7 @@ test('untrusted collector errors are redacted at the collection phase',async()=>
  const ledger=new Ledger(),raw='private-user-or-provider-value',records=[],old=console.warn;
  console.warn=(...values)=>{records.push(values);};
  try{
-  const service=new ContinuousSnapshotService(ledger,async()=>{throw Error(raw);},null,()=>START);
+  const service=serviceFixture(ledger,async()=>{throw Error(raw);},null,()=>START);
   await assert.rejects(service.refresh(),/private-user-or-provider-value/u);
  }finally{console.warn=old;}
  assert.deepEqual(records,[['DLKT_ICEO_REFRESH_PHASE_FAILED','collect','UNCLASSIFIED']]);
@@ -354,8 +383,8 @@ test('60-second durable-read budget shares a verified snapshot across runtimes w
   const ledger=new Ledger();ledger.seed();let upstreamCalls=0;
   const cache=new Cache(),writes=[];
   const tracedCache={read:key=>cache.read(key),async write(key,value,ttlSeconds){writes.push({key,ttlSeconds});await cache.write(key,value,ttlSeconds);}};
-  const first=new ContinuousSnapshotService(ledger,async()=>{upstreamCalls++;return snapshot();},tracedCache,()=>ledger.now);
-  const second=new ContinuousSnapshotService(ledger,async()=>{upstreamCalls++;return snapshot();},tracedCache,()=>ledger.now);
+  const first=serviceFixture(ledger,async()=>{upstreamCalls++;return completeCollection(snapshot());},tracedCache,()=>ledger.now);
+  const second=serviceFixture(ledger,async()=>{upstreamCalls++;return completeCollection(snapshot());},tracedCache,()=>ledger.now);
   for(let secondOfMinute=0;secondOfMinute<60;secondOfMinute++){
     ledger.now=START+secondOfMinute*1000;
     const service=secondOfMinute%2===0?first:second;
@@ -383,7 +412,7 @@ test('60-second durable-read budget shares a verified snapshot across runtimes w
 test('cached public data fails closed once source freshness expires',async()=>{
   const ledger=new Ledger();ledger.seed();
   const cache=new Cache();
-  const service=new ContinuousSnapshotService(ledger,async()=>{throw Error('source worker must remain disabled');},cache,()=>ledger.now);
+  const service=serviceFixture(ledger,async()=>{throw Error('source worker must remain disabled');},cache,()=>ledger.now);
   assert.equal((await service.snapshot()).generatedAt,iso(START));
   ledger.now=START+3_600_000;
   await assert.rejects(service.snapshot(),/CONTINUOUS_SNAPSHOT_UNAVAILABLE/);
@@ -478,7 +507,7 @@ test('rejected refresh uses the completed collection clock, logs only trusted re
     const corpusStore={async stage(){stages++;throw Error('must not stage');},async read(){throw Error('must not read corpus');}};
     console.warn=(...args)=>{records.push(args);};
     try{
-      const service=new ContinuousSnapshotService(ledger,async()=>{ledger.now=completed;return {snapshot:value,corpus:{},diagnostics:undefined};},null,()=>ledger.now,45_000,corpusStore);
+      const service=serviceFixture(ledger,async()=>{ledger.now=completed;return {snapshot:value,corpus:{},diagnostics:undefined};},null,()=>ledger.now,45_000,corpusStore);
       await assert.rejects(service.refresh(),{message:'CONTINUOUS_SNAPSHOT_INVALID'});
     }finally{console.warn=old;}
     assert.equal(ledger.now,completed,reason);assert.equal(stages,0);assert.equal(ledger.publishes,0);
@@ -497,7 +526,7 @@ test('refresh accepts exact five-second boundaries without a diagnostic or times
     value.generatedAt=iso(START+elapsed+offset);value.sources[0].verifiedAt=iso(START-5000);
     console.warn=(...args)=>{records.push(args);};
     try{
-      const receipt=await new ContinuousSnapshotService(ledger,async()=>{ledger.now+=elapsed;return value;},null,()=>ledger.now).refresh();
+      const receipt=await serviceFixture(ledger,async()=>{ledger.now+=elapsed;return completeCollection(value);},null,()=>ledger.now).refresh();
       assert.equal(receipt.state,'published');
     }finally{console.warn=old;}
     assert.equal(ledger.publishes,1);assert.deepEqual(ledger.failures,[]);assert.deepEqual(records,[]);
@@ -511,7 +540,7 @@ test('upstream spoofed validation code and reason cannot produce a trusted rejec
   const forged=Object.assign(new Error('private-fixture'),{code:'CONTINUOUS_SNAPSHOT_INVALID',reason:'source-scope',rejectedSnapshot:'private-fixture'});
   console.warn=(...args)=>{records.push(args);};
   try{
-    await assert.rejects(new ContinuousSnapshotService(ledger,async()=>{throw forged;},null,()=>START).refresh(),error=>error===forged);
+    await assert.rejects(serviceFixture(ledger,async()=>{throw forged;},null,()=>START).refresh(),error=>error===forged);
   }finally{console.warn=old;}
   assert.deepEqual(records,[['DLKT_ICEO_REFRESH_PHASE_FAILED','collect','CONTINUOUS_SNAPSHOT_INVALID']]);
   assert.deepEqual(ledger.failures,['collector-unavailable']);assert.equal(ledger.publishes,0);
@@ -563,10 +592,10 @@ test('durable collection revalidates a retained original through the unchanged f
   const news=await discoverNewsWithDiagnostics(fetcher,ledger.now,rows,undefined,
    {publisherIndexes:false,frontpageHighlights:false,maxArticleRequests:60,verificationCache,
     retainedCards:previous?.cards??[],revalidateRetained});
-  lastCollected=finalizeEditorialCollection(reconcile([official,...news.sources]),[],news.diagnostics,ledger.now).snapshot;
-  return lastCollected;
+  const collection=finalizeEditorialCollection(reconcile([official,...news.sources]),[],news.diagnostics,ledger.now);
+  lastCollected=collection.snapshot;return collection;
  };
- const service=new ContinuousSnapshotService(ledger,collect,null,()=>ledger.now);
+ const service=serviceFixture(ledger,collect,null,()=>ledger.now);
  assert.equal((await service.refresh(scheduled(ledger.now))).state,'published');
  assert.equal(ledger.publishes,1);assert.equal(officialRequests,1);assert.equal(originalRequests.length,3);
  const original=clone(ledger.envelope.snapshot),officialBefore=original.sources.find(source=>source.id==='ecb-news');
@@ -623,7 +652,7 @@ test('rejected acquisition logs distinguish an attempted refusal from a deadline
   const before=JSON.stringify({value,diagnostics}),ledger=new Ledger();let stages=0;
   console.warn=(...args)=>{records.push(args);};
   try{
-   const service=new ContinuousSnapshotService(ledger,async()=>({snapshot:value,corpus:{},diagnostics}),null,()=>START,45_000,
+   const service=serviceFixture(ledger,async()=>({snapshot:value,corpus:{},diagnostics}),null,()=>START,45_000,
     {async stage(){stages++;throw Error('must not stage');},async read(){throw Error('must not read');}});
    await assert.rejects(service.refresh(),{message:'CONTINUOUS_SNAPSHOT_INVALID'});
   }finally{console.warn=old;}
@@ -662,7 +691,7 @@ test('malformed or secret-bearing acquisition diagnostics cannot add output to a
   const value=snapshot(),ledger=new Ledger(),records=[],old=console.warn;value.sources[0].verifiedAt=iso(START-60_000);
   console.warn=(...args)=>{records.push(args);};
   try{
-   await assert.rejects(new ContinuousSnapshotService(ledger,async()=>({snapshot:value,corpus:{},diagnostics}),null,()=>START).refresh(),
+   await assert.rejects(serviceFixture(ledger,async()=>({snapshot:value,corpus:{},diagnostics}),null,()=>START).refresh(),
     {message:'CONTINUOUS_SNAPSHOT_INVALID'});
   }finally{console.warn=old;}
   assert.deepEqual(records,[

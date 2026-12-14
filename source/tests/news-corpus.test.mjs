@@ -108,7 +108,7 @@ test('GET and HEAD only read the committed page service; query errors do not tou
  const bad=response();await handleNewsPage({method:'GET',url:'/api/news-page?lang=en&limit=200',headers:{}},bad,reader);assert.equal(bad.statusCode,400);assert.equal(calls,2);
  const post=response();await handleNewsPage({method:'POST',url:'/api/news-page?lang=en',headers:{}},post,reader);assert.equal(post.statusCode,405);assert.equal(calls,2);
  const down=response();await handleNewsPage({method:'GET',url:'/api/news-page?lang=en',headers:{}},down,null);assert.equal(down.statusCode,503);
- assert.doesNotMatch(readFileSync('api/news-page.ts','utf8'),/collectCorpusLocalNews|localNewsService|publicEditorialSnapshot/);
+ assert.doesNotMatch(readFileSync('api/news-page.ts','utf8'),/collectCorpusLocalNews|localNewsService|(?:public|collect)EditorialCollection/);
 });
 test('full collector option retains every validated feed item while existing local callers keep20perfeed/40percity',async()=>{
  const city=findCity('683506'),make=feed=>'<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>'+feed.title+'</title><link>'+feed.home+'</link>'+

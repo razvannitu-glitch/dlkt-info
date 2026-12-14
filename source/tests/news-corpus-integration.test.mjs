@@ -20,6 +20,7 @@ import {findCity} from '../.build/src/local/cities.js';
 import {parseLocalNews} from '../.build/src/local/news-service.js';
 import {newsFeedsFor} from '../.build/src/local/news-policy.js';
 import {newsCard} from '../.build/src/local/service.js';
+import {completeCollection} from './fixtures/continuous-collection.mjs';
 
 const now=Date.parse('2026-11-22T17:00:00.000Z'),iso=value=>new Date(value).toISOString(),clone=value=>structuredClone(value);
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -43,7 +44,7 @@ function collection(){
  const builder=new NewsDiagnosticsBuilder(now);
  builder.discovered(cards);builder.pool(cards);builder.scheduled(cards);
  for(const item of cards){builder.request(item.sourceUrl);builder.verified(item.sourceUrl);}
- const value={snapshot:limited,corpus:buildNewsCorpus(full,[],now),diagnostics:builder.finish()};
+ const value=completeCollection(limited,full,builder.finish());
  assert.equal(validDailySnapshot(value.snapshot,now),true);assert.equal(validNewsCorpus(value.corpus,now),true);
  assert.equal(validNewsDiagnostics(value.diagnostics,now),true);assert.ok(cards.every(validArchiveCard));
  return value;
@@ -144,11 +145,12 @@ test('missing or mismatched corpus readback rejects the receipt even after a sna
  }
 });
 
-test('the collector union keeps legacy snapshot-only callers compatible and requires a store for a full collection',async()=>{
+test('snapshot-only collectors cannot publish and a complete collection requires a corpus store',async()=>{
  const legacy=persistence(),limited=collection().snapshot;
- const receipt=await new ContinuousSnapshotService(legacy.ledger,async()=>limited,null,()=>now,45000,legacy.corpus).refresh();
- assert.equal(receipt.persistedReadback,true);assert.equal(legacy.stageCalls.length,0);
+ await assert.rejects(new ContinuousSnapshotService(legacy.ledger,async()=>limited,null,()=>now,45000,legacy.corpus).refresh(),/CONTINUOUS_COLLECTION_INVALID/u);
+ assert.equal(legacy.stageCalls.length,0);assert.equal(legacy.calls.includes('snapshot-publish'),false);
  assert.equal(legacy.calls.some(call=>call.startsWith('corpus-read:')),false);
+ assert.equal(legacy.envelope.snapshot,null);assert.equal(legacy.committed,null);assert.deepEqual(legacy.failures,['invalid-snapshot']);
  const missing=persistence();
  await assert.rejects(new ContinuousSnapshotService(missing.ledger,async()=>collection(),null,()=>now).refresh(),/CONTINUOUS_CORPUS_NOT_CONFIGURED/u);
  assert.equal(missing.calls.includes('snapshot-publish'),false);
@@ -385,11 +387,14 @@ test('validation and untyped errors do not enter publication reconciliation',asy
  }
 });
 
-test('legacy snapshot-only publication errors cannot recover without the corpus fence binding',async()=>{
- const storage=persistence();losePublishAcknowledgement(storage);
- await assert.rejects(new ContinuousSnapshotService(storage.ledger,async()=>collection().snapshot,null,()=>now,45000,storage.corpus).refresh(),/REFRESH_LEDGER_UNAVAILABLE/u);
- assert.equal(storage.stageCalls.length,0);assert.equal(storage.calls.filter(value=>value==='snapshot-read').length,1);
- assert.equal(storage.calls.filter(value=>value==='snapshot-publish').length,1);assert.deepEqual(storage.failures,['publish-unavailable']);
+test('an incomplete collection is rejected before the writer or acknowledgement recovery can run',async()=>{
+ for(const incomplete of [{snapshot:collection().snapshot},{snapshot:collection().snapshot,corpus:null}]){
+  const storage=persistence();losePublishAcknowledgement(storage);
+  await assert.rejects(new ContinuousSnapshotService(storage.ledger,async()=>incomplete,null,()=>now,45000,storage.corpus).refresh(),/CONTINUOUS_COLLECTION_INVALID/u);
+  assert.equal(storage.stageCalls.length,0);assert.equal(storage.calls.filter(value=>value==='snapshot-read').length,1);
+  assert.equal(storage.calls.filter(value=>value==='snapshot-publish').length,0);assert.equal(storage.committed,null);
+  assert.deepEqual(storage.failures,['invalid-snapshot']);
+ }
 });
 
 test('a malformed object returned directly by the ledger fails validation without recovering',async()=>{

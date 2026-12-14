@@ -16,10 +16,8 @@ import { PUBLIC_TOPICS } from './topics.js';
 import {CONTINUOUS_REFRESH_INTERVAL_MS,CONTINUOUS_REFRESH_DEADLINE_MS,createRefreshLedger,publicSnapshotDigest,validSharedEnvelope,validRefreshTrigger,RefreshLedgerError,
   type RefreshLedger,type RefreshTrigger,type RefreshFailure,type SharedSnapshotEnvelope} from './refresh-ledger.js';
 
-export const DAILY_CACHE_SLOT_MS = 15 * 60_000;
 export const DAILY_CACHE_IO_TIMEOUT_MS = 1_000;
 const MAX_BYTES = 1_048_576;
-const CACHE_VERSION = 'iceo-public-cache-2';
 const PROJECT = 'prj_3JKAWw8EvzWKNPqFNFxk4iDL2l7P';
 const REGISTRY_REVISION = createHash('sha256').update(JSON.stringify({sources:ICEO_SOURCES,indexes:NEWS_DISCOVERY_INDEXES,classification:EDITORIAL_CATEGORIES_VERSION})).digest('hex').slice(0, 16);
 export const DAILY_CACHE_NAMESPACE = `${PROJECT}:iceo-daily-v1:${REGISTRY_REVISION}`;
@@ -28,7 +26,7 @@ export const DAILY_CACHE_NAMESPACE = `${PROJECT}:iceo-daily-v1:${REGISTRY_REVISI
 export type ContinuousRefreshPhase='prior-read'|'prior-validate'|'collect'|'snapshot-validate'|'corpus-stage'|'snapshot-publish'|'snapshot-readback'|'corpus-readback'|'receipt';
 const SAFE_FAILURE_CODES:ReadonlySet<string>=new Set([
   'NEWS_CORPUS_INVALID','NEWS_CORPUS_UNAVAILABLE','REFRESH_LEDGER_INVALID','REFRESH_LEDGER_UNAVAILABLE',
-  'CONTINUOUS_LEASE_EXPIRED','CONTINUOUS_REFRESH_TIMEOUT','CONTINUOUS_SNAPSHOT_INVALID',
+  'CONTINUOUS_LEASE_EXPIRED','CONTINUOUS_REFRESH_TIMEOUT','CONTINUOUS_COLLECTION_INVALID','CONTINUOUS_SNAPSHOT_INVALID',
   'CONTINUOUS_CORPUS_NOT_CONFIGURED','CONTINUOUS_READBACK_FAILED',
   'CONTINUOUS_CORPUS_READBACK_FAILED','CONTINUOUS_SNAPSHOT_UNAVAILABLE',
 ]);
@@ -62,42 +60,6 @@ function logRejectedAcquisition(value:unknown,now:number):void {
 export interface DailyCacheStore {
   read(key: string): Promise<unknown>;
   write(key: string, value: unknown, ttlSeconds: number): Promise<void>;
-}
-
-export interface DailyRefreshReceipt {
-  readonly version: 'iceo-daily-refresh-1';
-  readonly slot: string;
-  readonly acquisition: 'shared-cache' | 'source-check' | 'retained-cache';
-  readonly sourceCheckedAt: string;
-  readonly editionDate: string;
-  readonly editionTimezone: 'UTC';
-  readonly window: 'last-24-hours';
-  readonly selectedCount: number;
-  readonly minimum: number;
-  readonly target: number;
-  readonly maximum: number;
-  readonly minimumMet: boolean;
-  readonly categoryCount: number;
-  readonly categories: readonly PublicEditorialCategory[];
-  readonly missingCategories: readonly PublicEditorialCategory[];
-  readonly completeCoverage: boolean;
-  readonly availableSources: number;
-  readonly totalSources: number;
-  readonly snapshotState: IceoSnapshot['state'];
-  readonly snapshotDigest: string;
-  readonly sharedCacheReadback: true;
-}
-
-interface CacheEntry {
-  readonly version: typeof CACHE_VERSION;
-  readonly slot: string;
-  readonly snapshot: IceoSnapshot;
-}
-interface Acquisition {
-  readonly snapshot: IceoSnapshot;
-  readonly slot: number;
-  readonly acquisition: DailyRefreshReceipt['acquisition'];
-  readonly stored: boolean;
 }
 
 async function cacheIO<T>(operation:()=>Promise<T>):Promise<T>{
@@ -190,102 +152,6 @@ export function validDailySnapshot(value:unknown,now:number):value is IceoSnapsh
   return dailySnapshotFailure(value,now)===null;
 }
 
-const slotStamp = (slot: number): string => new Date(slot * DAILY_CACHE_SLOT_MS).toISOString();
-const keyFor = (slot: number): string => `slot:${slotStamp(slot)}`;
-const digest = (snapshot: IceoSnapshot): string => createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
-
-function validEntry(value: unknown, slot: number, now: number): value is CacheEntry {
-  return object(value) && exactKeys(value, ['version', 'slot', 'snapshot'])
-    && value.version === CACHE_VERSION && value.slot === slotStamp(slot)
-    && validDailySnapshot(value.snapshot, now) && value.snapshot.state !== 'unavailable'
-    && Date.parse(value.snapshot.generatedAt) >= slot * DAILY_CACHE_SLOT_MS
-    && Date.parse(value.snapshot.generatedAt) < (slot + 1) * DAILY_CACHE_SLOT_MS;
-}
-
-/**
- * One public catalog per quarter-hour key. Keys never contain visitor preferences.
- * Separate keys prevent an earlier slot from replacing a newer slot. Runtime
- * Cache has no compare-and-swap: concurrent cold workers can repeat acquisition.
- * In-process calls coalesce; repeat completed calls read the existing result.
- * This is an evictable shared cache, not a durable publication archive.
- */
-export class DailySnapshotCache {
-  private readonly inflight = new Map<number, Promise<Acquisition>>();
-
-  constructor(
-    private readonly store: DailyCacheStore,
-    private readonly load: () => Promise<IceoSnapshot>,
-    private readonly clock: () => number = Date.now,
-  ) {}
-
-  async snapshot(): Promise<IceoSnapshot> { return (await this.acquire()).snapshot; }
-
-  async refresh(): Promise<DailyRefreshReceipt> {
-    const result = await this.acquire();
-    if (result.acquisition === 'retained-cache') throw new Error('DAILY_REFRESH_RETAINED_OLD_CHECK');
-    if (result.snapshot.state === 'unavailable') throw new Error('DAILY_SOURCES_UNAVAILABLE');
-    if (!result.stored) throw new Error('DAILY_CACHE_READBACK_FAILED');
-    const now = this.clock(), selection = selectContextualToday(result.snapshot.cards, {countryCode: null, preferredTopics: []}, now);
-    const categories = selection.daily?.selectedCategories ?? [];
-    return Object.freeze({
-      version: 'iceo-daily-refresh-1', slot: slotStamp(result.slot), acquisition: result.acquisition,
-      sourceCheckedAt: result.snapshot.generatedAt, editionDate: new Date(now).toISOString().slice(0, 10),
-      editionTimezone: 'UTC', window: 'last-24-hours', selectedCount: selection.first.length,
-      minimum: DAILY_EDITION_POLICY.minimum, target: DAILY_EDITION_POLICY.target, maximum: DAILY_EDITION_POLICY.maximum,
-      minimumMet: selection.first.length >= DAILY_EDITION_POLICY.minimum,
-      categoryCount: categories.length, categories,
-      missingCategories: PUBLIC_EDITORIAL_CATEGORIES.filter(value => !categories.includes(value)),
-      completeCoverage: categories.length === PUBLIC_EDITORIAL_CATEGORIES.length,
-      availableSources: result.snapshot.sources.filter(source => source.state !== 'unavailable').length,
-      totalSources: result.snapshot.sources.length, snapshotState: result.snapshot.state,
-      snapshotDigest: digest(result.snapshot), sharedCacheReadback: true,
-    });
-  }
-
-  private async acquire(): Promise<Acquisition> {
-    const now = this.clock();
-    if (!Number.isFinite(now) || now < 0) throw new Error('DAILY_CLOCK_INVALID');
-    const slot = Math.floor(now / DAILY_CACHE_SLOT_MS), current = this.inflight.get(slot);
-    if (current) return current;
-    const pending = this.loadSlot(slot);
-    this.inflight.set(slot, pending);
-    try { return await pending; } finally { this.inflight.delete(slot); }
-  }
-
-  private async loadSlot(slot: number): Promise<Acquisition> {
-    const key = keyFor(slot);
-    try {
-      const cached = await cacheIO(()=>this.store.read(key));
-      if (validEntry(cached, slot, this.clock())) return {snapshot: cached.snapshot, slot, acquisition: 'shared-cache', stored: true};
-    } catch { /* Public reading can recover through the independently bounded source loader. */ }
-    let snapshot:IceoSnapshot;
-    try { snapshot = await this.load(); }
-    catch (error) { const retained=await this.retained(slot); if(retained)return retained; throw error; }
-    if (!validDailySnapshot(snapshot, this.clock())) throw new Error('DAILY_SNAPSHOT_INVALID');
-    // Failure observations remain truthful, but never replace a usable cached catalog.
-    if (snapshot.state === 'unavailable') return (await this.retained(slot)) ?? {snapshot, slot, acquisition: 'source-check', stored: false};
-    const entry: CacheEntry = {version: CACHE_VERSION, slot: slotStamp(slot), snapshot};
-    try {
-      await cacheIO(()=>this.store.write(key, entry, 3_600));
-      const readback = await cacheIO(()=>this.store.read(key));
-      if (validEntry(readback, slot, this.clock()) && digest(readback.snapshot) === digest(snapshot)) {
-        return {snapshot: readback.snapshot, slot, acquisition: 'source-check', stored: true};
-      }
-    } catch { /* A fresh public result can still be served; the job receipt must fail. */ }
-    return {snapshot, slot, acquisition: 'source-check', stored: false};
-  }
-
-  /** Reuse only an unexpired original check; a failed job never receives a fresh receipt. */
-  private async retained(slot:number):Promise<Acquisition|null>{
-    for(let offset=1;offset<=4;offset++){
-      const prior=slot-offset;
-      try{const value=await cacheIO(()=>this.store.read(keyFor(prior)));if(validEntry(value,prior,this.clock()))return {snapshot:value.snapshot,slot:prior,acquisition:'retained-cache',stored:true};}
-      catch{/* Another recent slot can still be usable. */}
-    }
-    return null;
-  }
-}
-
 class VercelDailyCacheStore implements DailyCacheStore {
   private readonly cache = getCache({namespace: DAILY_CACHE_NAMESPACE});
   async read(key: string): Promise<unknown> { return this.cache.get(key); }
@@ -321,7 +187,7 @@ export class ContinuousSnapshotService {
   private pendingRead: Promise<PublicIceoRead>|undefined;
   private preparationActive=false;
   private memory: {readonly at:number;readonly result:PublicIceoRead}|undefined;
-  constructor(private readonly ledger:RefreshLedger,private readonly collect:(signal:AbortSignal,previousSnapshot?:IceoSnapshot)=>Promise<IceoSnapshot|EditorialCollection>,
+  constructor(private readonly ledger:RefreshLedger,private readonly collect:(signal:AbortSignal,previousSnapshot?:IceoSnapshot)=>Promise<EditorialCollection>,
     private readonly cache:DailyCacheStore|null=null,private readonly clock:()=>number=Date.now,
     private readonly deadlineMs:number=CONTINUOUS_REFRESH_DEADLINE_MS,private readonly corpusStore:NewsCorpusStore|null=null,
     private readonly prepare:ScheduledReadingPreparation|null=null){}
@@ -373,7 +239,7 @@ export class ContinuousSnapshotService {
     try{
       if(!Number.isFinite(expires)||expires<=started)throw new Error('CONTINUOUS_LEASE_EXPIRED');
       const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{failure='timeout';const error=new Error('CONTINUOUS_REFRESH_TIMEOUT');reject(error);controller.abort(error);},Math.max(1,Math.min(this.deadlineMs,expires-started-3_000)));});
-      const acquire=async():Promise<IceoSnapshot|EditorialCollection>=>{
+      const acquire=async():Promise<EditorialCollection>=>{
         let previous:IceoSnapshot|undefined;
         // A failed read does not prove that the retained catalog is empty.
         // Publishing without it would replace unseen originals with one new batch.
@@ -393,8 +259,9 @@ export class ContinuousSnapshotService {
       };
       const collected=await Promise.race([acquire(),timeout]);clearTimeout(timer);controller.abort();
       phase='snapshot-validate';
-      const collection='snapshot' in collected?collected:null,snapshot=collection?collection.snapshot:collected as IceoSnapshot;
       failure='invalid-snapshot';
+      if(!object(collected)||!object(collected.snapshot)||!object(collected.corpus))throw new Error('CONTINUOUS_COLLECTION_INVALID');
+      const collection=collected,snapshot=collection.snapshot;
       rejectedSnapshot=dailySnapshotFailure(snapshot,this.clock());
       if(rejectedSnapshot===null){
         if(snapshot.state==='unavailable')rejectedSnapshot='unavailable';
@@ -403,16 +270,16 @@ export class ContinuousSnapshotService {
         else if(!snapshot.sources.some(source=>(source.state==='verified'||source.state==='partial')&&source.verifiedAt!==null&&Date.parse(source.verifiedAt)>=started-5_000))rejectedSnapshot='no-fresh-source';
       }
       if(rejectedSnapshot!==null){
-        if(rejectedSnapshot==='no-fresh-source'&&collection?.diagnostics){
+        if(rejectedSnapshot==='no-fresh-source'&&collection.diagnostics){
           try{logRejectedAcquisition(collection.diagnostics,this.clock());}
           catch{/* Observability must not change the existing rejection or publication boundary. */}
         }
         throw new Error('CONTINUOUS_SNAPSHOT_INVALID');
       }
       const snapshotDigest=publicSnapshotDigest(snapshot);failure='publish-unavailable';
-      if(collection&&!this.corpusStore)throw new Error('CONTINUOUS_CORPUS_NOT_CONFIGURED');
+      if(!this.corpusStore)throw new Error('CONTINUOUS_CORPUS_NOT_CONFIGURED');
       phase='corpus-stage';
-      const staged=collection?await this.corpusStore!.stage(claim,collection.corpus,collection.diagnostics):null;
+      const staged=await this.corpusStore.stage(claim,collection.corpus,collection.diagnostics);
       phase='snapshot-publish';
       let published:SharedSnapshotEnvelope,reconciled=false;
       try{published=await this.ledger.publish(claim,snapshot,snapshotDigest);}
@@ -420,7 +287,7 @@ export class ContinuousSnapshotService {
         // A lost acknowledgement does not establish whether the write committed.
         // Reconcile this fenced corpus once; never replay publication or collection.
         if(!(error instanceof RefreshLedgerError)||error.code!=='REFRESH_LEDGER_UNAVAILABLE'
-          ||!staged||staged.epoch!==String(claim.fence))throw error;
+          ||staged.epoch!==String(claim.fence))throw error;
         phase='snapshot-readback';
         const recovered=await this.ledger.read(),view=this.publicView(recovered);
         if(recovered.digest!==snapshotDigest||view.snapshot.generatedAt!==snapshot.generatedAt
@@ -436,12 +303,8 @@ export class ContinuousSnapshotService {
       if(published.digest!==snapshotDigest||confirmed.revision<published.revision
         ||confirmed.revision===published.revision&&confirmed.digest!==snapshotDigest)throw new Error('CONTINUOUS_READBACK_FAILED');
       phase='corpus-readback';
-      let committed:NewsCorpusEpoch|null=null;
-      if(staged){
-        const corpus=await this.corpusStore!.read(staged.epoch);
-        if(!corpus||corpus.epoch!==staged.epoch||corpus.digest!==staged.digest||corpus.revision!==published.revision||corpus.generatedAt!==snapshot.generatedAt)throw new Error('CONTINUOUS_CORPUS_READBACK_FAILED');
-        committed=corpus;
-      }
+      const committed=await this.corpusStore.read(staged.epoch);
+      if(!committed||committed.epoch!==staged.epoch||committed.digest!==staged.digest||committed.revision!==published.revision||committed.generatedAt!==snapshot.generatedAt)throw new Error('CONTINUOUS_CORPUS_READBACK_FAILED');
       phase='receipt';
       this.memory=undefined;this.remember(result);
       // SQL owns the snapshot and receipt. Runtime cache writes never decide scheduler success.
@@ -449,7 +312,7 @@ export class ContinuousSnapshotService {
       if(reconciled)console.info('DLKT_ICEO_REFRESH_PUBLICATION_RECONCILED');
       // Optional preparation cannot change a committed publication or its receipt.
       // A manual, reconciled, duplicate, or already superseded run never dispatches.
-      if(this.prepare&&committed&&trigger.kind==='scheduled'&&!reconciled&&confirmed.revision===published.revision){
+      if(this.prepare&&trigger.kind==='scheduled'&&!reconciled&&confirmed.revision===published.revision){
         try{await this.prepareAfterPublication(committed,claim.slot,started);}catch{/* Durable collection already succeeded. */}
       }
       return receipt;
