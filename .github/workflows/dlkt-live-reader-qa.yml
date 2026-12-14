@@ -12,6 +12,11 @@ on:
         description: GeoNames city ID or rotating for the UTC daily sample
         type: string
         default: 'rotating'
+      expected_deployed_sha:
+        description: Optional exact published commit already in this observer checkout history
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -39,11 +44,13 @@ jobs:
           node-version: "22"
           package-manager-cache: false
       - name: Bind the public contracts to the release on the official site
+        id: bind_public_release
         shell: bash
+        env:
+          DLKT_QA_EXPECTED_DEPLOYED_SHA: ${{ inputs.expected_deployed_sha || '' }}
         run: |
           set -euo pipefail
-          deployed="$(node scripts/qa-live-reader.mjs --official-sha)"
-          git merge-base --is-ancestor "$deployed" refs/remotes/origin/main
+          deployed="$(node scripts/qa-live-reader-release.mjs)"
           git restore --source="$deployed" --worktree -- source/public source/src/local/city-data.ts ':(glob)source/RELEASE-*.json'
           printf 'DLKT_QA_DEPLOYED_SHA=%s\n' "$deployed" >> "$GITHUB_ENV"
       - name: Resolve installed Chrome executable
@@ -63,10 +70,10 @@ jobs:
         run: node scripts/verify-anonymous-account.mjs
       # A pull request tests a candidate, while this check measures the edition already on www.
       - name: Install locked offline language detector and test dependencies
-        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        if: ${{ !cancelled() && steps.bind_public_release.outcome == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Verify all 30 reading languages on the sampled public edition
-        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        if: ${{ !cancelled() && steps.bind_public_release.outcome == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         env:
           DLKT_QA_CITY: ${{ inputs.city || 'rotating' }}
         run: node scripts/qa-live-reader.mjs --reading-languages all --city "$DLKT_QA_CITY"
