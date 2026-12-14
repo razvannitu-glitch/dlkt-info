@@ -27,6 +27,11 @@ const development = /(?:^|[^\p{L}])(?:flood\w*|quakes?|earthquakes?|fires?|accid
 // the end of the clause. Comparisons, predicted locations and nearby
 // places do not establish where this report applies.
 const directReport = /^(?:(?:un (?:nou )?episod de )?(?:iarn[ăa] grea|vreme sever[ăa]|ninsori abundente|viscol puternic)|vremea se [îi]nr[ăa]ut[ăa][țt]e[șs]te|urm[ăa]rire (?:[îi]n trafic|ca [îi]n filme|a poli[țt]iei)|severe weather|heavy snowfall|weather worsens|(?:high-speed )?police chase)$/iu;
+// Literal temperature changes locate a weather report, including an explicit
+// forecast. Only an empty or meteorological introduction may precede the
+// complete subject and verb; a nearby metaphor or a speaker is not evidence.
+const temperatureStatement = /(?<![\p{L}\p{N}])(?:vremea se (?:[îi]nc[ăa]lze[șşs]te|r[ăa]ce[șşs]te|va (?:[îi]nc[ăa]lzi|r[ăa]ci))|temperaturile (?:cresc|scad|vor (?:cre[șşs]te|sc[ăa]dea))|weather (?:warms|cools|will (?:warm|cool))|temperatures (?:rise|fall|will (?:rise|fall)))$/iu;
+const temperaturePrelude = /^(?:(?:dup[ăa] (?:(?:un episod|episoade) de )?(?:ger|ninsori|ploi|viscol)(?: [șşs]i (?:ger|ninsori|ploi|viscol))?|after (?:(?:a period|periods) of )?(?:frost|snowfall|rain|snowstorms)(?: and (?:frost|snowfall|rain|snowstorms))?),\s*)?$/iu;
 // Long descriptions can separate a development from its place. Admit only an
 // explicitly launched transit service or the physical site of an excavation.
 const transitLaunch = /(?:^|[^\p{L}])(?:lanseaz[ăa]|inaugureaz[ăa])\s+(?:(?:un|o|doi|dou[ăa]|trei|patru|\d{1,3})\s+)?(?:noi\s+)?(?:autobuze|tramvaie|linii|rute|curse)(?:\s+(?:noi|electrice|speciale|tematice)){0,3}(?:\s+de\s+[\p{L}]+)?$/iu;
@@ -177,7 +182,12 @@ function wordingTier(raw, publisher, scope, city, country, neighborhood, localAn
         // Connect the place to the development in this clause, not an event
         // mentioned elsewhere in a headline about readers, onlookers or reactions.
         const explicitSite = /^(?:in|în)\s/iu.test(phrase[0]) && (transitLaunch.test(before) || excavationSite.test(before));
-        const direct = directReport.test(before);
+        const temperature = temperatureStatement.exec(before);
+        if (temperature && !temperaturePrelude.test(before.slice(0, temperature.index))) {
+            scopes.push('international');
+            continue;
+        }
+        const direct = directReport.test(before) || temperature !== null;
         if (direct && (phrases.length !== 1 || before !== wording.slice(0, phrase.index).trim()
             || !/^(?:in|în|across)\s/iu.test(phrase[0]) || !/^(?:[.!](?:\s|$)|$)/u.test(wording.slice(phrase.index + phrase[0].length)))) {
             scopes.push('international');
