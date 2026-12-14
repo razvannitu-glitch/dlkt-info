@@ -231,13 +231,16 @@ test('a browse response must finish within its lease even when QA reads the comp
  const page={version:browseContract.NEWS_PAGE_VERSION,epoch:'1',revision:1,generatedAt:iso(0),startedAt:iso(0),expiresAt:iso(625),
   language:'en',cityId:null,countryCode:null,coverage:{national:0,local:0,international:0},period:'recent',day:null,filter:'all',
   items:[],total:0,articleTotal:0,filteredTotal:0,counts:Object.fromEntries(['other',...NEWS_CATEGORIES.map(c=>c.id)].map(k=>[k,0])),nextCursor:null};
+ let deliveredPage=page;
  const traffic=observeBrowseTraffic(ws,async method=>{
-  assert.equal(method,'Network.getResponseBody');return {body:JSON.stringify(page),base64Encoded:false};
+  assert.equal(method,'Network.getResponseBody');return {body:JSON.stringify(deliveredPage),base64Encoded:false};
  },browseContract,()=>false);
  try{
   for(const [id,finish,error] of [['timely',10.62475,null],['at-expiry',10.625,'LIVE_BROWSE_PAGE_INVALID'],
-    ['late',10.75,'LIVE_BROWSE_PAGE_INVALID'],['reversed',9,'LIVE_BROWSE_COMPLETION_TIME_INVALID'],
+    ['late',10.75,'LIVE_BROWSE_PAGE_INVALID'],['invalid-before-expiry',10.25,'LIVE_BROWSE_PAGE_INVALID'],
+    ['invalid-after-expiry',10.75,'LIVE_BROWSE_PAGE_INVALID'],['reversed',9,'LIVE_BROWSE_COMPLETION_TIME_INVALID'],
     ['unknown',undefined,'LIVE_BROWSE_COMPLETION_TIME_INVALID']]){
+   deliveredPage=id.startsWith('invalid-')?{...page,unexpected:'do not record this raw field'}:page;
    const batch=traffic.next(),request={requestId:id};
    ws.emit('Network.requestWillBeSent',{...request,wallTime,timestamp:10,request:{url:ORIGIN+'/api/news-page',method:'GET'}});
    ws.emit('Network.responseReceived',{...request,timestamp:10.25,response:{status:200,mimeType:'application/json'}});
@@ -247,6 +250,14 @@ test('a browse response must finish within its lease even when QA reads the comp
    assert.equal(entry.error,error,id);
    assert.equal(entry.completedAt,finish>=10?Math.floor(wallTime*1000+(finish-10)*1000):null,id);
    assert.equal(Boolean(entry.page),error===null,id);
+   if(error==='LIVE_BROWSE_PAGE_INVALID'){
+    const evidence=entry.validationFailure;
+    assert.equal(evidence.deliveryExpiresAt,wallTime*1000+625,id);
+    assert.equal(evidence.expiredAtBodyCompletion,id!=='invalid-before-expiry',id);
+    assert.equal(evidence.validImmediatelyBeforeDeliveryExpiry,id==='invalid-before-expiry'?null:id==='invalid-after-expiry'?false:true,id);
+    assert.deepEqual(evidence.rejectedItemIndexes,[],id);
+    assert.ok(!JSON.stringify(evidence).includes('do not record this raw field'));
+   }else assert.equal(entry.validationFailure,undefined,id);
   }
  }finally{traffic.close();}
 });

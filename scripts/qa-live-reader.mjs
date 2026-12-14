@@ -391,6 +391,25 @@ export function observedStoryMatch(card,known,retained=false){
  return {item:null,mismatch,code};
 }
 
+function rejectedBrowsePageEvidence(page,completedAt,contract,city){
+ const body=page&&typeof page==='object'&&!Array.isArray(page)?page:{};
+ const time=value=>{const parsed=typeof value==='string'&&value.length<=40?Date.parse(value):NaN;return Number.isFinite(parsed)?parsed:null;};
+ const generatedAt=time(body.generatedAt),startedAt=time(body.startedAt),deliveryExpiresAt=time(body.expiresAt),editionExpiresAt=time(body.editionExpiresAt);
+ const expired=deliveryExpiresAt===null?null:completedAt>=deliveryExpiresAt;
+ let validImmediatelyBeforeDeliveryExpiry=null;
+ if(expired===true&&startedAt!==null&&deliveryExpiresAt>startedAt){
+  try{validImmediatelyBeforeDeliveryExpiry=contract.validNewsPage(page,deliveryExpiresAt-1,city)===true;}catch{}
+ }
+ const probeAt=expired===true&&startedAt!==null&&deliveryExpiresAt>startedAt?deliveryExpiresAt-1:completedAt;
+ let rejectedItemIndexes=null;
+ if(Array.isArray(body.items)&&Number.isSafeInteger(contract.NEWS_SERVER_PAGE_SIZE)&&body.items.length<=contract.NEWS_SERVER_PAGE_SIZE&&typeof contract.validNewsPageItem==='function'){
+  try{rejectedItemIndexes=body.items.flatMap((item,index)=>contract.validNewsPageItem(item,probeAt,city,body.geographicPackages!==undefined)?[]:[index]);}catch{}
+ }
+ // Diagnostic only. Neither a retrospective validation nor individual item validity can accept a rejected response.
+ return {generatedAt,startedAt,deliveryExpiresAt,editionExpiresAt,expiredAtBodyCompletion:expired,
+  validImmediatelyBeforeDeliveryExpiry,itemProbeAt:probeAt,itemCount:Array.isArray(body.items)?body.items.length:null,rejectedItemIndexes};
+}
+
 /** Observe only requests the normal homepage makes; never request a publisher or add a browse API fetch. */
 export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPage=false,maxNewsRequests=48){
  assert.ok(maxNewsRequests===48||maxNewsRequests===144,'LIVE_BROWSE_REQUEST_BUDGET_INVALID');
@@ -461,7 +480,10 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
      assert.ok(city&&city.id===page.cityId&&city.countryCode===page.countryCode,'LIVE_BROWSE_CITY_NOT_OBSERVED');
     }
     const original=JSON.stringify(page);
-    assert.ok(contract.validNewsPage(page,entry.completedAt,city),'LIVE_BROWSE_PAGE_INVALID');
+    if(!contract.validNewsPage(page,entry.completedAt,city)){
+     entry.validationFailure=rejectedBrowsePageEvidence(page,entry.completedAt,contract,city);
+     throw Error('LIVE_BROWSE_PAGE_INVALID');
+    }
     assert.equal(page.selection??'browse',entry.query.selection??'browse','LIVE_READER_WRONG_SELECTION');
     if(captureReadingPage)entry.readingPage=page;
     const items=page.items.map(item=>observedStoryProjection(item,page,contract));
@@ -795,6 +817,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
     expectedCursor:attempt?entry.query.cursor===attempt.cursor:null,dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,completedAt:entry.completedAt,status:entry.status,canceled:entry.canceled,error:entry.error,
     context:{language:entry.query.lang??null,selection:entry.query.selection??'browse',filter:entry.query.category??null,
      sourceScope:entry.query.sourceScope??null,period:entry.query.period??null,cityId:entry.query.city??null,countryCode:entry.query.country??null},
+    ...(entry.validationFailure?{validationFailure:entry.validationFailure}:{}),
     page:entry.page?{items:entry.page.items.length,hasNextCursor:entry.page.nextCursor!==null,epoch:entry.page.epoch,revision:entry.page.revision,
      startedAt:entry.page.startedAt,expiresAt:entry.page.expiresAt,context:entry.page.context}:null}))};
   return {status:'LIVE_DEFAULT_BROWSE_BLOCKED',selection:'browse',filter:'all',observations,diagnostics,
