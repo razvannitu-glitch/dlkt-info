@@ -17,6 +17,7 @@ import {prepareNewsroomCatalog} from '../source/.build/src/iceo/newsroom-prepara
 import {findCity} from '../source/.build/src/local/cities.js';
 import {LOCALES,localeFromPreference} from '../source/.build/src/i18n/locale.js';
 import {NEWSROOM_MAX_BYTES,newsroomRevisionPayload,parseNewsroomReadings} from '../source/.build/src/iceo/newsroom-readings.js';
+import {isReadingEditionCapture,validateReadingEditionCapture,READING_CAPTURE_MAX_PAGES,READING_CAPTURE_MAX_BYTES} from './reading-edition-capture.mjs';
 
 // The editor supplies the wording and evidence. This tool binds that review to
 // the precise original fields in a captured edition. It never fetches or publishes.
@@ -31,6 +32,7 @@ function httpsUrl(value) {
 }
 
 export async function bindReviewedReadings(pages,drafts) {
+ if(isReadingEditionCapture(pages))pages=validateReadingEditionCapture(pages).records.map(record=>record.page);
  if(!Array.isArray(pages)||!Array.isArray(drafts)||!pages.length||!drafts.length)throw Error('Expected edition pages and reviewed copy');
  const originals=new Map(),output=[],seen=new Set();
  for(const page of pages){
@@ -60,9 +62,14 @@ export async function bindReviewedReadings(pages,drafts) {
 }
 
 export async function pendingFrenchOriginals(pages) {
+ if(isReadingEditionCapture(pages)){
+  const capture=validateReadingEditionCapture(pages);
+  if(capture.header.language!=='fr')throw Error('Expected a dated French edition');
+  return pendingReviewedReadings(pages);
+ }
+ const records=pages.map(page=>({page,receivedAt:Date.parse(page.startedAt)}));
  const result=new Map();
- for(const page of pages){
-  const now=Date.parse(page.startedAt);
+ for(const {page,receivedAt:now} of records){
   if(!Number.isFinite(now)||!Array.isArray(page.items)||page.language!=='fr')throw Error('Expected a dated French edition');
   await prepareReviewedEventBriefs(page.items,'fr');
   for(const item of page.items){
@@ -78,9 +85,9 @@ export async function pendingFrenchOriginals(pages) {
  return [...result.values()];
 }
 
-const maxPages = 512;
+const maxPages = READING_CAPTURE_MAX_PAGES;
 const maxCatalogRows = 2048;
-const maxCaptureBytes = 32 * 1024 * 1024;
+const maxCaptureBytes = READING_CAPTURE_MAX_BYTES;
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const rowRevision = (row, locale) => locale + '-' + sha256(newsroomRevisionPayload(row)).slice(0, 24);
 
@@ -95,31 +102,36 @@ function checkedCatalog(value, locale) {
  return catalog;
 }
 
-async function captureIndex(pages) {
- if (!Array.isArray(pages) || !pages.length || pages.length > maxPages) throw Error('Expected bounded edition pages');
+async function captureIndex(capture) {
+ const verified=isReadingEditionCapture(capture)?validateReadingEditionCapture(capture):null;
+ const pages=verified?verified.records.map(record=>record.page):capture;
+ if (!Array.isArray(pages) || !pages.length || pages.length > maxPages
+  || Buffer.byteLength(JSON.stringify(capture))>maxCaptureBytes) throw Error('Expected bounded edition pages');
  const locale = localeFromPreference(pages[0]?.language);
- const byKey = new Map(), byUrl = new Map(), sourceRevisions = new Map(), occurrences = [];
- for (const page of pages) {
-  const now = Date.parse(page?.startedAt);
-  const city = page?.cityId ? findCity(page.cityId) ?? undefined : undefined;
+ const byKey = new Map(), byUrl = new Map(), sourceRevisions = new Map(), occurrences = [], unavailable = [];
+ for (const [pageIndex,page] of pages.entries()) {
+  const receipt=verified?.records[pageIndex],now=receipt?.receivedAt??Date.parse(page?.startedAt);
+  if(!verified&&page?.positionLease===true)throw Error('Page2 capture requires completed-response receipts');
+  const city = verified?capture.city??undefined:page?.cityId ? findCity(page.cityId) ?? undefined : undefined;
   if (!locale || page?.language !== locale || !validNewsPage(page, now, city)) throw Error('Invalid edition capture or mixed reading languages');
-  for (const item of page.items) {
+  for (const [itemIndex,item] of page.items.entries()) {
    const key = item.story?.key ?? item.key;
-   const sources = [item, ...(item.story?.related ?? [])];
+   const sources = receipt?.completeSources[itemIndex]??[item, ...(item.story?.related ?? [])];
    for (const source of sources) {
     const url = source.card.sourceUrl, digest = await reviewedEvidenceDigest([source]);
     const previous = sourceRevisions.get(url);
     if (previous && previous !== digest) throw Error('Conflicting source revisions: ' + url);
     sourceRevisions.set(url, digest);
    }
-   const complete = !item.story || (item.story.basis === 'shared-event' && item.story.nextSourcesCursor === null
+   const complete = !item.story || (item.story.basis === 'shared-event' && (receipt!==undefined||item.story.nextSourcesCursor === null)
     && sources.length === item.story.sourceTotal);
    const withdrawn = sources.some(source => isWithdrawnNewsUrl(source.card.sourceUrl));
    const digest = complete && !withdrawn ? await reviewedEvidenceDigest(sources) : null;
    const prior = byKey.get(key);
    if (prior && (prior.digest !== digest || prior.sourceTotal !== (item.story?.sourceTotal ?? 1)))
     throw Error('Conflicting story membership: ' + key);
-   const entry = {key, digest, sourceTotal: item.story?.sourceTotal ?? 1, sources, item, now, page, countryCode: page.countryCode, withdrawn};
+   const entry = {key, digest, sourceTotal: item.story?.sourceTotal ?? 1, sources, item,
+    now:receipt?.sourceReceivedAt[itemIndex]??now, page, countryCode: page.countryCode, withdrawn};
    occurrences.push(entry);
    byKey.set(key, entry);
    for (const source of sources) {
@@ -128,9 +140,19 @@ async function captureIndex(pages) {
     byUrl.get(url).add(key);
    }
   }
+  if(verified)for(const entry of page.resolution?.entries??[]){
+   if(entry.outcome!=='unavailable')continue;
+   const key=entry.sources.length===1?entry.key:entry.storyKey;
+   const missing={key,evidenceSha256:null,reason:'source-unavailable',position:entry.position,editionPosition:entry.editionPosition,
+    sourceTotal:entry.sources.length,sourceIdentities:entry.sources,cause:entry.cause,
+    primaryCategory:entry.primaryCategory,categories:entry.categories,scope:entry.scope};
+   assertUnavailableKey(byKey,key);unavailable.push(missing);
+   byKey.set(key,{key,digest:null,sourceTotal:entry.sources.length,unavailable:missing});
+  }
  }
- return {locale, byKey, byUrl, occurrences};
+ return {locale, byKey, byUrl, occurrences, unavailable, pages, capture:verified?capture:null};
 }
+function assertUnavailableKey(byKey,key){if(byKey.has(key))throw Error('Conflicting unavailable story membership: '+key);}
 
 function checkedDraft(draft) {
  if (!draft || typeof draft !== 'object' || Array.isArray(draft)
@@ -261,7 +283,7 @@ async function missingForLocale(index,locale,current) {
  // Reuse the production preparation gate; never infer readiness from a signed
  // row, target label, publisher language, or a stale original receipt alone.
  const catalog=current===undefined?undefined:await prepareNewsroomCatalog(checkedCatalog(current,locale));
- const missing=new Map();
+ const missing=new Map(index.unavailable.map(entry=>[entry.key,entry]));
  await prepareReviewedEventBriefs(index.occurrences.map(entry=>entry.item),locale,300,catalog);
  for(const {key,digest,sources,item,now,countryCode,withdrawn} of index.occurrences){
   if(withdrawn)continue;
@@ -301,9 +323,9 @@ export async function pendingReviewedReadings(pages,current) {
  * are errors rather than an implicit fallback to bundled or other-language copy. */
 export async function pendingMultilingualReadings(pages,previousFor) {
  const index=await captureIndex(pages);
- if(pages.some(page=>page.sourceScope!=='all'))throw Error('Multilingual preparation requires sourceScope all');
+ if(index.pages.some(page=>page.sourceScope!=='all'))throw Error('Multilingual preparation requires sourceScope all');
  const locales=LOCALES.map(value=>value.code),work=new Map();
- const active=new Set(index.occurrences.filter(entry=>!entry.withdrawn).map(entry=>entry.key));
+ const active=new Set([...index.occurrences.filter(entry=>!entry.withdrawn).map(entry=>entry.key),...index.unavailable.map(entry=>entry.key)]);
  for(const locale of locales){
   const current=await previousFor(locale);
   if(!current)throw Error('Missing previous catalog for '+locale);
@@ -312,6 +334,7 @@ export async function pendingMultilingualReadings(pages,previousFor) {
    const existing=work.get(key);
    if(existing){existing.missingLocales.push(locale);continue;}
    const captured=index.byKey.get(key);
+   if(captured.unavailable){work.set(key,{...captured.unavailable,missingLocales:[locale]});continue;}
    work.set(key,{key,url:entry.url,evidenceSha256:captured.digest,
     sourceUrls:captured.sources.map(source=>source.card.sourceUrl),
     sourceTotal:captured.sourceTotal,...(entry.reason?{reason:entry.reason}:{}),missingLocales:[locale]});
@@ -350,7 +373,11 @@ async function collectPreparedEditionReadings(pages,locale,catalog,reader,mode,{
   ||!Number.isSafeInteger(maxReads)||maxReads<1||maxReads>limit)
   throw Error(dispatch?'Invalid authorized preparation configuration':'Invalid prepared reuse configuration');
  const index=await captureIndex(pages);
- const fresh=()=>pages.every(page=>page.sourceScope==='all'&&validNewsPage(page,clock(),page.cityId?findCity(page.cityId)??undefined:undefined));
+ const fresh=()=>{
+  if(index.pages.some(page=>page.sourceScope!=='all'))return false;
+  if(index.capture){try{validateReadingEditionCapture(index.capture,{now:clock()});return true;}catch{return false;}}
+  return index.pages.every(page=>validNewsPage(page,clock(),page.cityId?findCity(page.cityId)??undefined:undefined));
+ };
  if(!fresh())throw Error('Prepared reuse requires a current all-source capture');
  const missing=await missingForLocale(index,locale,checkedCatalog(catalog,locale));
  const prepared=[],unresolved=[],deferred=[],seen=new Set();
@@ -358,7 +385,8 @@ async function collectPreparedEditionReadings(pages,locale,catalog,reader,mode,{
  const deadline=AbortSignal.timeout(duration),wallDeadline=performance.now()+duration;
  const active=signal?AbortSignal.any([signal,deadline]):deadline;
  let attempts=0,stopped=null;
- const validUntil=()=>Math.min(...pages.map(page=>Date.parse(page.expiresAt)));
+ const sourceExpiries=index.capture?.pages.flatMap(record=>record.sources.flatMap(group=>group.pages.map(receipt=>Date.parse(receipt.page.expiresAt))))??[];
+ const validUntil=()=>Math.min(...index.pages.map(page=>Date.parse(page.expiresAt)),...sourceExpiries);
  for(const [key] of missing){
   if(stopped||active.aborted||attempts>=maxReads||clock()>=validUntil()){
    deferred.push(key);continue;
@@ -369,7 +397,7 @@ async function collectPreparedEditionReadings(pages,locale,catalog,reader,mode,{
   const entry=index.byKey.get(key);
   // A grouped original may be read individually, but a prepared translation
   // is never a synthesized event. Bind only the same chosen report.
-  if(!entry||!entry.digest){unresolved.push({key,reason:'incomplete-evidence'});continue;}
+  if(!entry||!entry.digest){unresolved.push({key,reason:entry?.unavailable?'source-unavailable':'incomplete-evidence'});continue;}
   const source=eventReadingOriginal(entry.item,locale,entry.countryCode);
   // Edition items include rank, key and category. The strict original
   // validator deliberately accepts only the source envelope, not presentation metadata.
@@ -433,7 +461,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
  if ((mode === '--pending' && ![2,3].includes(args.length)) || (mode === '--pending-multilingual' && args.length!==3) || (['--reuse-prepared','--prepare-authorized'].includes(mode) && args.length!==5) || (mode === '--catalog' && ![3,4].includes(args.length))
   || (mode === '--multilingual' && args.length !== 4) || (!flagged && (args.length !== 2 || mode?.startsWith('--')))) throw Error(usage);
  const pageData = readJson(args[flagged ? 1 : 0], maxCaptureBytes);
- const pages = Array.isArray(pageData) ? pageData : [pageData];
+ const pages = isReadingEditionCapture(pageData) || Array.isArray(pageData) ? pageData : [pageData];
  let result;
  if(mode==='--reuse-prepared'||mode==='--prepare-authorized'){
   const locale=localeFromPreference(args[2]);

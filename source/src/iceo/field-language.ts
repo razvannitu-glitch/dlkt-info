@@ -13,9 +13,12 @@ function languageDetector():LanguageDetector|null {
 }
 
 /** Model labels are not locale preferences. CLDR canonicalizes the ISO-639
- * aliases used by the detector (tgl/tl -> fil, cmn -> zh, etc.). */
+ * aliases used by the detector (tgl/tl -> fil, cmn -> zh, etc.). franc 6.2.0
+ * instead labels Malay as zlm (individual language), which IANA lists under
+ * ms: https://www.iana.org/assignments/language-subtag-registry/language-subtag-registry .
+ * Project only that trained label; Indonesian and other family members stay distinct. */
 export function canonicalModelLanguage(value:string):string|null {
- try{return new Intl.Locale(value).language;}catch{return null;}
+ try{const language=new Intl.Locale(value).language;return language==='zlm'?'ms':language;}catch{return null;}
 }
 /** A model cannot positively identify a language absent from its trained set. */
 export function fieldLanguageModelCovers(locale:string):boolean {
