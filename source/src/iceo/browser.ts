@@ -12,6 +12,7 @@ import {nextDailyEditionDelay,selectContextualToday} from './contextual-today.js
 import {LiveEdition,editionCardSignature,editionStorySignature,editionUpdateLabel,PUBLIC_EDITION_POLL_MS,publicEditionPollDelay} from './live-edition.js';
 import {publicEditionState} from './home-edition.js';
 import {observeNewsStream,NEWS_PAGE_SIZE,type NewsStreamFilter} from './news-stream.js';
+import {beginNewsScrollSettlement,type NewsScrollInput} from './news-scroll-settle.js';
 import {NewsroomEditionReadings} from './reviewed-event-briefs.js';
 import {NewsContinuation,fetchNewsroomReadings,continuationItems,type NewsContinuationItem} from './news-continuation.js';
 import {newsStorySourcesNode,newsReadingUpdatesNode,syncNewsReadingUpdates,presentReviewedEventBrief,reviewedBriefForCurrentSources,type NewsStorySourcePresentation} from './news-story-browser.js';
@@ -1015,7 +1016,7 @@ function renderDiscovery():void {
   reconcileDiscovery(target,host);reconcileDiscovery(support,supportHost);reconcileDiscovery(extras,extrasHost);pruneInsights();editorialTranslations.afterRender();
   if(newsMasonry===null)newsMasonry=new NewsMasonry(target);newsMasonry.update();
   const sentinel=controls.querySelector<HTMLElement>('#home-more-button');
-  if(sentinel&&!server.loading&&(server.error===null||server.error==='expired'&&!server.manualContinuation)&&!server.limitReached&&server.canContinue&&server.page?.nextCursor)stopNewsObserver=observeNewsStream(sentinel,()=>{void showNewsPage(false);});
+  if(sentinel&&!server.loading&&(server.error===null||server.error==='expired'&&!server.manualContinuation)&&!server.limitReached&&server.canContinue&&server.page?.nextCursor)stopNewsObserver=observeNewsStream(sentinel,input=>{void showNewsPage(false,input);});
   // Edition generation and per-source verification are different facts. Never use a separate snapshot as a news-edition timestamp.
   const detailParts:string[]=[];
   if(server.page)detailParts.push(tr('homeEditionGenerated',{time:formatted(server.page.generatedAt)})+'.');
@@ -1100,7 +1101,7 @@ function refreshNewsEdition():void {
     contextualLocalState='loading';required<HTMLButtonElement>('#refresh-local').click();renderDiscovery();
   }
 }
-async function showNewsPage(focus:boolean):Promise<void> {
+async function showNewsPage(focus:boolean,input?:NewsScrollInput):Promise<void> {
   const state=newsContinuation.view();
   if(document.visibilityState!=='visible'||document.body.dataset.entryView!=='start'||document.body.dataset.worldExplore||state.loading||state.limitReached||!focus&&(!state.page?.nextCursor||state.error!==null&&(state.error!=='expired'||state.manualContinuation))||!state.canContinue)return;
   const target=required<HTMLElement>('#discovery-cards'),before=new Set([...target.querySelectorAll<HTMLElement>('[data-news-stream-key]')].map(node=>node.dataset.newsStreamKey));
@@ -1112,9 +1113,13 @@ async function showNewsPage(focus:boolean):Promise<void> {
   const scrollAtStart=view&&initialControls&&initialControls.top<=view.innerHeight+600&&initialControls.bottom>=-600&&view.scrollY>1?view.scrollY:null;
   const focusedAtStart=view?target.ownerDocument.activeElement:null;
   const closedMenuAtStart=focusedAtStart&&focusedAtStart===target.ownerDocument.getElementById('header-menu')&&focusedAtStart.getAttribute('aria-expanded')==='false'&&target.ownerDocument.getElementById('header-navigation')?.hidden===true?focusedAtStart:null;
-  await newsContinuation.next(true);
-  if(revision!==newsInteractionRevision||sourceScope!==newsSourceScope||period!==newsPeriod||language!==getLocale()||filter!==newsFilter||cityId!==(contextualCity?.id??null)||countryCode!==(contextualCity?.countryCode??contextualCountry)||document.body.dataset.entryView!=='start'||document.body.dataset.worldExplore)return;
-  renderDiscovery();
+  const ownsContext=():boolean=>revision===newsInteractionRevision&&sourceScope===newsSourceScope&&period===newsPeriod&&language===getLocale()&&filter===newsFilter&&cityId===(contextualCity?.id??null)&&countryCode===(contextualCity?.countryCode??contextualCountry)&&document.body.dataset.entryView==='start'&&!document.body.dataset.worldExplore;
+  // Capture the active native touch before awaiting the response, so neither a
+  // held finger nor the inertia after touchend can race a duplicate-only reveal.
+  const settlement=view&&scrollAtStart!==null&&input?beginNewsScrollSettlement(view,input,ownsContext):null;
+  try{await newsContinuation.next(true);}catch(error){settlement?.cancel();throw error;}
+  if(!ownsContext()){settlement?.cancel();return;}
+  try{renderDiscovery();}catch(error){settlement?.cancel();throw error;}
   if(focus&&newsContinuation.view().items.length>previousCount){
     const focusAdded=():void=>{
       if(revision!==newsInteractionRevision||document.visibilityState!=='visible')return;
@@ -1126,33 +1131,47 @@ async function showNewsPage(focus:boolean):Promise<void> {
     else focusAdded();
   }else if(view&&scrollAtStart!==null){
     const completed=newsContinuation.view();
-    const revealAdded=():void=>{
-      if(revision!==newsInteractionRevision||document.visibilityState!=='visible'||document.body.dataset.entryView!=='start'||document.body.dataset.worldExplore||target.dataset?.newsMasonry==='true')return;
-      const displacement=view.scrollY-scrollAtStart;
-      if(displacement< -1||displacement>2*view.innerHeight)return;
+    const ownsPresentation=():boolean=>{
+      if(!ownsContext()||document.visibilityState!=='visible'||target.dataset?.newsMasonry==='true')return false;
       const doc=target.ownerDocument,active=doc.activeElement;
       // Escape restores focus to the closed menu before touch scrolling resumes.
       // That unchanged focus is not a new navigation action; open settings or
       // a newly focused external control must still retain ownership.
       const inheritedMenuFocus=active&&active===closedMenuAtStart&&active===doc.getElementById('header-menu')&&active.getAttribute('aria-expanded')==='false'&&doc.getElementById('header-navigation')?.hidden===true&&!doc.querySelector('dialog[open]');
-      if(active&&active!==doc.body&&active!==doc.documentElement&&!target.contains(active)&&!inheritedMenuFocus)return;
-      const controlNode=doc.getElementById('home-more-controls'),controls=controlNode?.getBoundingClientRect();
-      if(!controlNode||controlNode.hidden||!controls||controls.bottom>=0||controls.bottom< -view.innerHeight)return;
+      return !active||active===doc.body||active===doc.documentElement||target.contains(active)||Boolean(inheritedMenuFocus);
+    };
+    const ownsDuplicate=():boolean=>{
+      const current=newsContinuation.view();
+      return current.page===completed.page&&current.page!==state.page&&Boolean(current.page?.nextCursor)&&current.page?.nextCursor!==state.page?.nextCursor
+        &&!current.loading&&current.error===null&&current.manualContinuation&&current.canContinue&&!current.limitReached&&current.items.length===previousCount;
+    };
+    const revealAdded=():void=>{
+     let retained=false;
+     try{
+      if(!ownsPresentation())return;
+      const displacement=view.scrollY-scrollAtStart;
+      if(displacement< -1||!settlement&&displacement>2*view.innerHeight)return;
+      const doc=target.ownerDocument,controlNode=doc.getElementById('home-more-controls'),controls=controlNode?.getBoundingClientRect();
+      if(!controlNode||controlNode.hidden||!controls)return;
       const added=[...target.querySelectorAll<HTMLElement>('article[data-news-stream-key]:not([data-knowledge-id])')].filter(node=>node.isConnected&&!before.has(node.dataset.newsStreamKey));
       const first=added[0],last=added[added.length-1];
       // Never reposition a reader whose new tail is still in or below the viewport.
       // Recover skipped reports only; do not focus an element or reset the edition.
-      if(completed.items.length>previousCount&&first&&last&&last.getBoundingClientRect().bottom<=0){first.scrollIntoView({block:'start',behavior:'instant'});return;}
-      // A successful duplicate-only scan may leave the continuation control
-      // above an otherwise empty reading viewport at the document boundary.
-      // Recover that real control only if the reader has not moved and the
-      // exact completed scan still owns the advanced cursor. No extra request.
-      const current=newsContinuation.view(),scrollRoot=doc.scrollingElement;
-      if(added.length||current.page!==completed.page||current.page===state.page||!current.page?.nextCursor||current.page.nextCursor===state.page?.nextCursor
-        ||current.loading||current.error!==null||!current.manualContinuation||!current.canContinue||current.limitReached||current.items.length!==previousCount
-        ||!initialControls||initialControls.bottom>=0||Math.abs(displacement)>1||!scrollRoot||view.scrollY+view.innerHeight<scrollRoot.scrollHeight-1)return;
-      const reading=[...target.querySelectorAll<HTMLElement>('[data-news-stream-key]')];
-      if(reading.length&&reading.every(node=>node.getBoundingClientRect().bottom<=0))controlNode.scrollIntoView({block:'end',behavior:'instant'});
+      if(displacement<=2*view.innerHeight&&controls.bottom<0&&controls.bottom>=-view.innerHeight&&completed.items.length>previousCount&&first&&last&&last.getBoundingClientRect().bottom<=0){first.scrollIntoView({block:'start',behavior:'instant'});return;}
+      if(added.length||!ownsDuplicate()||settlement&&!settlement.active())return;
+      const movedForward=displacement>1;
+      const scrollRoot=doc.scrollingElement;
+      if(!settlement&&(controls.bottom>=0||!movedForward&&(!initialControls||initialControls.bottom>=0||controls.bottom< -view.innerHeight||!scrollRoot||view.scrollY+view.innerHeight<scrollRoot.scrollHeight-1)))return;
+      const revealControl=():void=>{
+        if(!ownsPresentation()||!ownsDuplicate()||doc.getElementById('home-more-controls')!==controlNode||controlNode.hidden||controlNode.getBoundingClientRect().bottom>=0)return;
+        const reading=[...target.querySelectorAll<HTMLElement>('[data-news-stream-key], [data-knowledge-id]')];
+        if(reading.length&&reading.every(node=>node.getBoundingClientRect().bottom<=0))controlNode.scrollIntoView({block:settlement||movedForward?'nearest':'end',behavior:'instant'});
+      };
+      // The exact committed cursor and the completed native motion are separate
+      // prerequisites. Check content/focus again after inertia; revealing never loads.
+      if(settlement)retained=settlement.complete(revealControl);
+      else revealControl();
+     }finally{if(!retained)settlement?.cancel();}
     };
     if(target.dataset?.newsroomReadings==='pending')focusAfterNewsroomPresentation=revealAdded;
     else revealAdded();

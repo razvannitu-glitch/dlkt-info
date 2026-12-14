@@ -315,6 +315,21 @@ function harness(source,{missing=false,broken=false}={}){
 }
 
 for(const [name,source] of implementations){
+ test(name+': continuation captures the active native touch before disconnecting its observer',()=>{
+  const h=harness(source),inputs=[],current=h.mount(input=>inputs.push(input));current.observer.fire();
+  h.win.emit('touchstart',{touches:[{clientX:100,clientY:200}]});
+  h.win.emit('touchmove',{touches:[{clientX:102,clientY:180}]});
+  assert.equal(inputs.length,1);assert.equal(inputs[0].touch.x,102);assert.equal(inputs[0].touch.y,180);
+  assert.equal(h.win.listenerCount()+h.doc.listenerCount(),0);
+  h.win.emit('touchmove',{touches:[{clientX:102,clientY:100}]});assert.equal(inputs.length,1);
+ });
+ test(name+': continuation reached by released-touch inertia does not claim a held finger',()=>{
+  const h=harness(source),inputs=[],current=h.mount(input=>inputs.push(input));current.observer.fire(false);
+  h.win.emit('touchstart',{touches:[{clientX:100,clientY:200}]});
+  h.win.emit('touchmove',{touches:[{clientX:100,clientY:170}]});h.win.emit('touchend',{touches:[]});
+  h.win.scrollY+=100;current.observer.fire();assert.equal(inputs.length,1);assert.equal(inputs[0].touch,null);
+  assert.equal(h.win.listenerCount()+h.doc.listenerCount(),0);
+ });
  test(name+': reload, programmatic scrolling and repeated intersecting renders cannot load a page without input',()=>{
   const h=harness(source);let previous;
   for(let index=0;index<8;index++){

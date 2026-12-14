@@ -168,7 +168,7 @@ test('a language change preserves the current disclosure and Escape still closes
 // The continuation uses the shipped function and the measured run515 geometry;
 // these bounded DOM checks prove focus ownership, not the500-story live target.
 async function closedMenuContinuation(t,{asset,duplicate=false,deferred=false,before='menu',during=null}){
- const h=harness(t),script=readFileSync(asset,'utf8'),start=script.indexOf('async function showNewsPage(focus)'),end=script.indexOf("required('#discovery').addEventListener('click'",start);
+ const h=harness(t),script=readFileSync(asset,'utf8'),start=script.indexOf('async function showNewsPage('),end=script.indexOf("required('#discovery').addEventListener('click'",start);
  assert.ok(start>=0&&end>start);
  h.menu.click();
  const escape=new Event('keydown',{cancelable:true});Object.defineProperty(escape,'key',{value:'Escape'});h.doc.dispatchEvent(escape);

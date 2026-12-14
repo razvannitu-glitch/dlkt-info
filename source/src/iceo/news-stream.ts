@@ -3,6 +3,7 @@ import {editorialCategory} from './editorial-categories.js';
 import {NEWS_CATEGORIES,newsCategory,type NewsCategoryId} from './news-taxonomy.js';
 import type {EditorialReadingCard,ContextualToday} from './contextual-today.js';
 import type {LocalCard} from '../local/contracts.js';
+import type {NewsScrollInput} from './news-scroll-settle.js';
 
 export const NEWS_PAGE_SIZE=20;
 export type NewsStreamFilter='all'|'other'|NewsCategoryId;
@@ -88,7 +89,7 @@ export function newsStreamPage(selection:NewsStreamSelection,visible=NEWS_PAGE_S
  return Object.freeze(selection.filtered.slice(0,visible));
 }
 /** Proximity alone never loads a page: each rendered sentinel needs fresh downward reader intent. */
-export function observeNewsStream(sentinel:Element,next:()=>void):()=>void {
+export function observeNewsStream(sentinel:Element,next:(input:NewsScrollInput)=>void):()=>void {
  if(typeof IntersectionObserver!=='function')return()=>{};
  const doc=sentinel.ownerDocument,win=doc.defaultView;if(win===null)return()=>{};
  let done=false,near=false,intentUntil=0,intentTop=0,intentNear=false,touchX:number|null=null,touchY:number|null=null;
@@ -107,7 +108,8 @@ export function observeNewsStream(sentinel:Element,next:()=>void):()=>void {
   const active=doc.activeElement;if(active instanceof Element&&active.closest('dialog,[role="dialog"],[role="alertdialog"]')!==null){intentUntil=0;return;}
   if(done||!near||!sentinel.isConnected||doc.visibilityState!=='visible'||intentUntil<=win.performance.now()
    ||!intentNear&&win.scrollY<=intentTop)return;
-  stop();next();
+  const input:NewsScrollInput={touch:touchX===null||touchY===null?null:{x:touchX,y:touchY}};
+  stop();next(input);
  };
  const arm=():void=>{
   if(done||doc.visibilityState!=='visible')return;

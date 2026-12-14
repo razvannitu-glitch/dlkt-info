@@ -133,8 +133,9 @@ export function observeNewsStream(sentinel, next) {
         if (done || !near || !sentinel.isConnected || doc.visibilityState !== 'visible' || intentUntil <= win.performance.now()
             || !intentNear && win.scrollY <= intentTop)
             return;
+        const input = { touch: touchX === null || touchY === null ? null : { x: touchX, y: touchY } };
         stop();
-        next();
+        next(input);
     };
     const arm = () => {
         if (done || doc.visibilityState !== 'visible')

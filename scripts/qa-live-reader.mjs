@@ -167,6 +167,8 @@ export function nativeGestureProgress(start,end,continuationObserved=false){
  if(continuationObserved!==true||end.near!==true||!Number.isSafeInteger(start.trusted)||!Number.isSafeInteger(end.trusted)
   ||end.trusted<=start.trusted||!Number.isSafeInteger(start.positiveScrolls)||!Number.isSafeInteger(end.positiveScrolls)
   ||end.positiveScrolls<=start.positiveScrolls)return null;
+ // This remains provisional until the exact response chain proves a duplicate-only scan.
+ if(defaultControlRecoveryProgress(start,end,continuationObserved))return 'control-recovered';
  const a=start.anchor,b=end.anchor;
  // A preceding off-screen boundary is identity evidence, not visible-anchor compensation evidence.
  if(a?.scope==='continuation-boundary'||b?.scope==='continuation-boundary')return null;
@@ -227,14 +229,111 @@ export function defaultMobileTailReachable(geometry){
  return Boolean(tail&&typeof tail.key==='string'&&tail.key&&Number.isFinite(tail.top)&&Number.isFinite(tail.bottom)&&tail.bottom>tail.top&&tail.bottom>0);
 }
 
+// Capture the real DOM boundary only on a trusted forward-scroll event, once per stroke.
+export function captureDefaultControlRecovery(doc,scroll,height,trusted,positiveScrolls){
+ if(!Number.isFinite(scroll)||scroll<=1||!Number.isFinite(height)||height<=0
+  ||!Number.isSafeInteger(trusted)||trusted<=0||!Number.isSafeInteger(positiveScrolls)||positiveScrolls<=0)return null;
+ const root=doc.getElementById('discovery-cards'),control=doc.getElementById('home-more-controls');
+ if(!root?.isConnected||!control?.isConnected||control.hidden||root.dataset.newsMasonry==='true')return null;
+ const rect=control.getBoundingClientRect();
+ if(!Number.isFinite(rect.top)||!Number.isFinite(rect.bottom)||rect.bottom<=rect.top||rect.bottom>=0)return null;
+ // Expensive card geometry is read only after the actual control is above the
+ // viewport; a completed witness is never rescanned during this stroke.
+ const news=[...root.querySelectorAll('[data-news-stream-key]:not([data-knowledge-id])')];
+ const knowledge=[...root.querySelectorAll('[data-knowledge-id]')];
+ if(news.length===0)return null;
+ for(const node of [...news,...knowledge]){
+  if(!node.isConnected)return null;
+  const box=node.getBoundingClientRect();
+  if(!Number.isFinite(box.top)||!Number.isFinite(box.bottom)||box.bottom<=box.top||box.bottom>0)return null;
+ }
+ return {root,control,before:{scroll,height,trusted,positiveScrolls,newsCount:news.length,knowledgeCount:knowledge.length,allReadingAbove:true,
+  controlTop:rect.top,controlBottom:rect.bottom,controlDocumentTop:rect.top+scroll,controlDocumentBottom:rect.bottom+scroll}};
+}
+
+// Fresh DOM projection of a retained witness. Safe to use after finish(),
+// because the actual root/control references remain until release().
+export function readDefaultControlRecovery(witness,doc,scroll,height){
+ if(!witness)return null;
+ const {root,control,before}=witness;
+ const sameRoot=root.isConnected&&root===doc.getElementById('discovery-cards');
+ const sameControl=control.isConnected&&control===doc.getElementById('home-more-controls');
+ const rect=sameControl?control.getBoundingClientRect():null;
+ const sentinel=doc.getElementById('home-more-button');
+ const button=sentinel?.isConnected&&sameControl&&control.contains(sentinel)?sentinel:null;
+ const box=button?.getBoundingClientRect();
+ const finite=shape=>shape&&[shape.top,shape.bottom].every(Number.isFinite)&&shape.bottom>shape.top;
+ return {sameRoot,sameControl,before,
+  after:{scroll,height,controlTop:rect?.top??null,controlBottom:rect?.bottom??null,
+   controlDocumentTop:rect?rect.top+scroll:null,controlDocumentBottom:rect?rect.bottom+scroll:null,
+   controlVisible:Boolean(finite(rect)&&!control.hidden&&rect.top>=-1&&rect.bottom<=height+1),
+   sentinelVisible:Boolean(finite(box)&&!button.hidden&&box.top>=-1&&box.bottom<=height+1),
+   sentinelEnabled:Boolean(button&&button.disabled===false)}};
+}
+
+// A provisional native gesture mode. The caller must additionally prove
+// the existing complete signed chain, identical original/knowledge prefix,
+// duplicateOnly=true and a still accessible real control after the response.
+export function defaultControlRecoveryProgress(start,end,continuationObserved=false){
+ if(!start||!end||continuationObserved!==true||start.reset!==false||end.reset!==false||end.near!==true
+  ||!Number.isFinite(start.scroll)||!Number.isFinite(end.scroll)||end.scroll>start.scroll+1
+  ||!Number.isFinite(start.height)||start.height<=0||end.height!==start.height
+  ||![start.trusted,end.trusted,start.positiveScrolls,end.positiveScrolls].every(Number.isSafeInteger)
+  ||end.trusted<=start.trusted||end.positiveScrolls<=start.positiveScrolls)return false;
+ const proof=end.controlRecovery,a=proof?.before,b=proof?.after;
+ if(proof?.sameRoot!==true||proof?.sameControl!==true||a?.allReadingAbove!==true
+  ||!a||!b||a.height!==start.height||b.height!==end.height
+  ||![a.scroll,a.controlTop,a.controlBottom,a.controlDocumentTop,a.controlDocumentBottom,
+    b.scroll,b.controlTop,b.controlBottom,b.controlDocumentTop,b.controlDocumentBottom].every(Number.isFinite)
+  ||!Number.isSafeInteger(a.newsCount)||a.newsCount<1||!Number.isSafeInteger(a.knowledgeCount)||a.knowledgeCount<0
+  ||!Number.isSafeInteger(a.trusted)||a.trusted<=start.trusted||a.trusted>end.trusted
+  ||!Number.isSafeInteger(a.positiveScrolls)||a.positiveScrolls<=start.positiveScrolls||a.positiveScrolls>end.positiveScrolls
+  ||a.scroll<=start.scroll+1||a.scroll>start.scroll+2*start.height||a.scroll<=end.scroll+1
+  ||a.controlBottom>=0||a.controlBottom<=a.controlTop
+  ||b.controlVisible!==true||b.sentinelVisible!==true||b.sentinelEnabled!==true
+  ||b.controlBottom<=b.controlTop||Math.abs(b.scroll-end.scroll)>1)return false;
+ // Do not mistake unrelated layout collapse for a deliberate return to the
+ // very same control. Existing anchor-compensation evidence handles that case.
+ for(const point of [a,b]){
+  if(Math.abs(point.controlDocumentTop-point.controlTop-point.scroll)>1
+   ||Math.abs(point.controlDocumentBottom-point.controlBottom-point.scroll)>1)return false;
+ }
+ if(Math.abs(a.controlDocumentTop-b.controlDocumentTop)>1||Math.abs(a.controlDocumentBottom-b.controlDocumentBottom)>1)return false;
+ const first=start.anchor,last=end.anchor;
+ if(first?.sameNode!==true||last?.sameNode!==true||typeof first.key!=='string'||!first.key||last.key!==first.key)return false;
+ const origin=first.before,mark=last.before,after=last.after;
+ if(!origin||!mark||!after||![origin.top,origin.scroll,origin.documentY,mark.top,mark.scroll,mark.documentY,after.top,after.scroll,after.documentY].every(Number.isFinite))return false;
+ if(origin.top!==mark.top||origin.scroll!==mark.scroll||origin.documentY!==mark.documentY
+  ||Math.abs(origin.scroll-start.scroll)>1||Math.abs(after.scroll-end.scroll)>1
+  ||Math.abs(origin.documentY-origin.top-origin.scroll)>1||Math.abs(after.documentY-after.top-after.scroll)>1)return false;
+ return true;
+}
+
+// Apply only after defaultContinuationChain and existing state/prefix/cadence
+// assertions. Use current release() proof and geometry, never just the earlier
+// gesture snapshot. Volume remains the number of unique actual DOM news cards.
+export function defaultControlRecoverySettled(proof,geometry,duplicateOnly,prior){
+ const before=proof?.before,after=proof?.after;
+ return Boolean(duplicateOnly===true&&proof?.sameRoot===true&&proof?.sameControl===true
+  &&before?.allReadingAbove===true&&after?.controlVisible===true&&after?.sentinelVisible===true&&after?.sentinelEnabled===true
+  &&before.newsCount===prior.stream.length&&geometry?.newsCount===before.newsCount
+  &&before.knowledgeCount===prior.discoveries.length&&geometry?.knowledgeCount===before.knowledgeCount
+  &&Number.isFinite(after.scroll)&&Math.abs(geometry.scroll-after.scroll)<=1
+  &&Number.isFinite(before.controlDocumentTop)&&Number.isFinite(after.controlDocumentTop)
+  &&Number.isFinite(before.controlDocumentBottom)&&Number.isFinite(after.controlDocumentBottom)
+  &&Math.abs(before.controlDocumentTop-after.controlDocumentTop)<=1
+  &&Math.abs(before.controlDocumentBottom-after.controlDocumentBottom)<=1);
+}
+
 /** Real CDP reader input; observes intent and proximity without calling application pagination. */
 async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
  const read=()=>evaluate(call,'window.__dlktDefaultScrollTrace.read()');
  const before=await evaluate(call,`(()=>{
   const sentinel=document.querySelector('#home-more-button');if(!sentinel)throw Error('DLKT_DEFAULT_SENTINEL_MISSING');
   if(window.__dlktDefaultScrollTrace)throw Error('DLKT_DEFAULT_SCROLL_TRACE_ACTIVE');
-  let trusted=0,wheel=0,touch=0,positiveScrolls=0,highest=scrollY,lastTop=scrollY,reset=false,near=false,manualRefreshes=0,replacements=0,watched=sentinel,anchor=null;
+  let trusted=0,wheel=0,touch=0,positiveScrolls=0,highest=scrollY,lastTop=scrollY,lastScrollAt=performance.now(),reset=false,near=false,manualRefreshes=0,replacements=0,watched=sentinel,anchor=null,controlWitness=null;
   const measureGeometry=${defaultScrollGeometry.toString()},pickAnchor=${defaultReadingAnchor.toString()},geometry=()=>measureGeometry(document,scrollY,innerHeight),largeScrollEvents=[];
+  const captureControl=${captureDefaultControlRecovery.toString()},readControl=${readDefaultControlRecovery.toString()};
   const retained=[...document.querySelectorAll('#discovery-cards [data-news-stream-key]:not([data-knowledge-id])')];
   const observe=event=>{
    if(event.type==='click'&&event.target instanceof Element&&event.target.closest('#discovery-refresh,[data-news-restart],[data-news-reset]'))manualRefreshes++;
@@ -245,7 +344,8 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
    if(event.isTrusted&&event.type==='wheel'){trusted++;wheel++;}
    if(event.isTrusted&&event.type==='touchmove'){trusted++;touch++;}
    if(event.type==='scroll'){
-    if(scrollY>lastTop+1)positiveScrolls++;
+    lastScrollAt=performance.now();
+    if(scrollY>lastTop+1){positiveScrolls++;if(!controlWitness&&trusted>0)controlWitness=captureControl(document,scrollY,innerHeight,trusted,positiveScrolls);}
     if(Math.abs(scrollY-lastTop)>innerHeight){largeScrollEvents.push({at:Date.now(),from:lastTop,to:scrollY,height:innerHeight});largeScrollEvents.sort((a,b)=>Math.abs(b.to-b.from)-Math.abs(a.to-a.from));if(largeScrollEvents.length>8)largeScrollEvents.pop();}
     highest=Math.max(highest,scrollY);if(trusted>0&&highest>10&&scrollY<1)reset=true;lastTop=scrollY;
    }
@@ -265,21 +365,22 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
     sentinelTop:sentinel.isConnected?sentinel.getBoundingClientRect().top:null,sentinelConnected:sentinel.isConnected,sentinelIsCurrent:sentinel===current,
     currentSentinel:current?{top:current.getBoundingClientRect().top,bottom:current.getBoundingClientRect().bottom,
      disabled:current instanceof HTMLButtonElement?current.disabled:null,text:current.textContent?.trim().slice(0,160)??''}:null,
-    visible:document.visibilityState==='visible',trusted,wheel,touch,positiveScrolls,highest,reset,near,manualRefreshes,replacements,
+    visible:document.visibilityState==='visible',trusted,wheel,touch,positiveScrolls,highest,reset,near,manualRefreshes,replacements,scrollQuietMs:Math.max(0,performance.now()-lastScrollAt),
+    controlRecovery:readControl(controlWitness,document,scrollY,innerHeight),
     anchor:anchor?{key:anchor.key,scope:anchor.scope,before:anchor.before,sameNode:anchor.node.isConnected&&anchor.node.dataset.newsStreamKey===anchor.key&&document.getElementById('discovery-cards').contains(anchor.node),
      after:{top:anchorRect.top,scroll:scrollY,documentY:anchorRect.top+scrollY}}:null};
   };
   window.__dlktDefaultScrollTrace={read(){follow();return state();},geometry,mark(){
-   follow();const selected=pickAnchor(retained,innerHeight,document.querySelector('#home-more-button'));
+   follow();controlWitness=null;const selected=pickAnchor(retained,innerHeight,document.querySelector('#home-more-button'));
    if(selected){const {node,scope}=selected;const top=node.getBoundingClientRect().top;anchor={node,scope,key:node.dataset.newsStreamKey,before:{top,scroll:scrollY,documentY:top+scrollY}};}
    return {...state(),geometry:geometry()};
   },finish(){
    follow();mutations.disconnect();observer.disconnect();for(const name of ['wheel','touchmove','scroll','click'])window.removeEventListener(name,observe,true);
    return {...state(),geometry:geometry(),largeScrollEvents};
-  },release(){try{return {anchor:state().anchor,geometry:geometry()};}finally{delete window.__dlktDefaultScrollTrace;}}};
+  },release(){try{const current=state();return {anchor:current.anchor,controlRecovery:current.controlRecovery,geometry:geometry()};}finally{delete window.__dlktDefaultScrollTrace;}}};
   return state();
  })()`);
- const strokes=[];let trace=null;
+ const strokes=[];let trace=null,lastMark=null;
  diagnostics.before=before;
  try{
   assert.equal(before.visible,true,'the scrolling reader is actually visible');
@@ -294,6 +395,7 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
    if(await hasRequest())break;
    assert.ok(Date.now()<deadline,'the physical reading journey stays within its time budget');
    const start=await evaluate(call,'window.__dlktDefaultScrollTrace.mark()'),x=Math.round(start.width/2),y=Math.round(start.height*.75);
+   lastMark=start;
    assert.equal(start.reset,false,'a page-top reset cannot be compensated by more scrolling');
    assert.ok(x>=24&&x<start.width-24&&y-stride>=24&&y<start.height-24,'every input path stays inside the viewport');
    if(view.mobile){
@@ -328,19 +430,23 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
   }
   for(let attempt=0;attempt<40&&!await hasRequest();attempt++)await pause(50);
   assert.equal(await hasRequest(),true,'trusted scrolling near the sentinel starts the actual continuation request');
-  let settledTop=null,stable=0;
+  let settledTop=null,stable=0,settled=false;
   for(let attempt=0;attempt<40;attempt++){
    const current=await read();assert.equal(current.reset,false,'natural scroll settling cannot conceal a page-top reset');
    if(current.scroll===settledTop)stable++;else{settledTop=current.scroll;stable=1;}
-   if(stable===3)break;await pause(50);
+   // Position samples may precede delivery of the last native scroll event.
+   // Require actual event quiet as well, within the existing observation budget.
+   if(stable>=3&&current.scrollQuietMs>=150){settled=true;break;}await pause(50);
   }
-  assert.equal(stable,3,'native scrolling settles naturally before the visible reading anchor is measured');
+  assert.equal(settled,true,'native scrolling settles naturally before the visible reading anchor is measured');
  }finally{
   try{trace=await evaluate(call,'window.__dlktDefaultScrollTrace?.finish()??null');}
   finally{Object.assign(diagnostics,{gestures:strokes.length,first:strokes[0]??null,last:strokes.at(-1)??null,lastStrokes:strokes.slice(-6),final:trace});}
  }
+ const lateControlRecovery=Boolean(trace&&lastMark&&trace.scroll<=before.scroll+1&&defaultControlRecoveryProgress(lastMark,trace,await hasRequest()));
+ const controlRecoveryRequired=lateControlRecovery||strokes.some(stroke=>stroke.progress==='control-recovered');
  assert.ok(trace&&trace.trusted>0&&trace.positiveScrolls>0
-  &&(trace.scroll>before.scroll+1||strokes.some(stroke=>stroke.progress==='anchor-compensated')),'actual trusted input produced positive reader scrolling');
+  &&(trace.scroll>before.scroll+1||controlRecoveryRequired||strokes.some(stroke=>stroke.progress==='anchor-compensated')),'actual trusted input produced positive reader scrolling');
  assert.equal(trace.near,true,'the actual continuation sentinel entered the observer margin');
  assert.equal(trace.reset,false);
  assert.equal(trace.manualRefreshes,0,'scroll continuation must not be initiated by refresh or reset clicks');
@@ -348,7 +454,8 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
  if(view.mobile)assert.ok(trace.touch>0);else assert.ok(trace.wheel>0);
  return {input:view.mobile?'touch':'wheel',gestures:strokes.length,first:strokes[0],last:strokes.at(-1),
   before:before.scroll,after:trace.scroll,trustedInputs:trace.trusted,positiveScrollEvents:trace.positiveScrolls,sentinelNear:true,reset:false,
-  sentinelReplacements:trace.replacements,anchor:trace.anchor,anchorGeometry:'NATIVE_SCROLL_AND_PROVED_ANCHOR_COMPENSATION'};
+  sentinelReplacements:trace.replacements,anchor:trace.anchor,controlRecoveryRequired,controlRecoveryTiming:controlRecoveryRequired?(lateControlRecovery?'settling':'stroke'):null,
+  anchorGeometry:controlRecoveryRequired?'NATIVE_SCROLL_AND_PROVISIONAL_CONTROL_RECOVERY':'NATIVE_SCROLL_AND_PROVED_ANCHOR_COMPENSATION'};
 }
 
 /** Project the exact display identity from a validated page and the contracts
@@ -779,6 +886,11 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    const anchorAfterResponse=afterResponse?.anchor??null;
    continuationAttempt.scroll.geometryAfterResponse=afterResponse?.geometry??null;
    check(anchorAfterResponse?.sameNode===true,'LIVE_DEFAULT_ANCHOR_REPLACED_AFTER_RESPONSE');
+   if(gesture.controlRecoveryRequired){
+    check(defaultControlRecoverySettled(afterResponse?.controlRecovery,afterResponse?.geometry,duplicateOnly,prior),'LIVE_DEFAULT_CONTROL_RECOVERY_UNPROVED');
+    gesture.controlRecovery=afterResponse.controlRecovery;
+    gesture.anchorGeometry='NATIVE_SCROLL_AND_VALIDATED_DUPLICATE_CONTROL_RECOVERY';
+   }
    if(view.mobile&&current.stream.length>prior.stream.length)check(defaultMobileTailReachable(afterResponse?.geometry),'LIVE_DEFAULT_MOBILE_NEW_TAIL_BEHIND_VIEWPORT');
    gesture.anchorAfterResponse=anchorAfterResponse;page=chain.page;prior=current;follows++;
    observations.push({stories:current.stream.length,duplicateOnly,pages:served.length,items:served.reduce((sum,entry)=>sum+entry.page.items.length,0),
