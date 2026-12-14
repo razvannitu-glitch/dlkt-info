@@ -1915,6 +1915,8 @@ async function showNewsPage(focus) {
     const view = focus || target.dataset?.newsMasonry === 'true' ? null : target.ownerDocument?.defaultView;
     const initialControls = view ? target.ownerDocument.getElementById('home-more-controls')?.getBoundingClientRect() : undefined;
     const scrollAtStart = view && initialControls && initialControls.top <= view.innerHeight + 600 && initialControls.bottom >= -600 && view.scrollY > 1 ? view.scrollY : null;
+    const focusedAtStart = view ? target.ownerDocument.activeElement : null;
+    const closedMenuAtStart = focusedAtStart && focusedAtStart === target.ownerDocument.getElementById('header-menu') && focusedAtStart.getAttribute('aria-expanded') === 'false' && target.ownerDocument.getElementById('header-navigation')?.hidden === true ? focusedAtStart : null;
     await newsContinuation.next(true);
     if (revision !== newsInteractionRevision || sourceScope !== newsSourceScope || period !== newsPeriod || language !== getLocale() || filter !== newsFilter || cityId !== (contextualCity?.id ?? null) || countryCode !== (contextualCity?.countryCode ?? contextualCountry) || document.body.dataset.entryView !== 'start' || document.body.dataset.worldExplore)
         return;
@@ -1948,7 +1950,11 @@ async function showNewsPage(focus) {
             if (displacement < -1 || displacement > 2 * view.innerHeight)
                 return;
             const doc = target.ownerDocument, active = doc.activeElement;
-            if (active && active !== doc.body && active !== doc.documentElement && !target.contains(active))
+            // Escape restores focus to the closed menu before touch scrolling resumes.
+            // That unchanged focus is not a new navigation action; open settings or
+            // a newly focused external control must still retain ownership.
+            const inheritedMenuFocus = active && active === closedMenuAtStart && active === doc.getElementById('header-menu') && active.getAttribute('aria-expanded') === 'false' && doc.getElementById('header-navigation')?.hidden === true && !doc.querySelector('dialog[open]');
+            if (active && active !== doc.body && active !== doc.documentElement && !target.contains(active) && !inheritedMenuFocus)
                 return;
             const controlNode = doc.getElementById('home-more-controls'), controls = controlNode?.getBoundingClientRect();
             if (!controlNode || controlNode.hidden || !controls || controls.bottom >= 0 || controls.bottom < -view.innerHeight)
