@@ -542,6 +542,16 @@ function browserRequestEventTime(wallTime,startedAt,eventAt){
  const mapped=Math.floor(wallTime*1000+(eventAt-startedAt)*1000);
  return Number.isSafeInteger(mapped)&&mapped>=0?mapped:null;
 }
+
+// Correlate a canceled or unsuccessful response with its server request log.
+// Never retain arbitrary response headers, cookies, credentials or response text.
+function browseResponseMetadata(headers){
+ const entries=headers&&typeof headers==='object'&&!Array.isArray(headers)?Object.entries(headers):[];
+ const one=name=>{const matches=entries.filter(([key])=>key.toLowerCase()===name);return matches.length===1?matches[0][1]:null;};
+ const requestId=one('x-vercel-id'),retryAfter=one('retry-after');
+ return {vercelRequestId:typeof requestId==='string'&&/^[A-Za-z0-9][A-Za-z0-9:_-]{0,255}$/u.test(requestId)?requestId:null,
+  retryAfterSeconds:typeof retryAfter==='string'&&/^(0|[1-9][0-9]{0,4})$/u.test(retryAfter)&&Number(retryAfter)<=86400?Number(retryAfter):null};
+}
 /** Observe only requests the normal homepage makes; never request a publisher or add a browse API fetch. */
 export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPage=false,maxNewsRequests=48,readResumption=()=>[]){
  assert.ok(maxNewsRequests===48||maxNewsRequests===144,'LIVE_BROWSE_REQUEST_BUDGET_INVALID');
@@ -567,7 +577,10 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
   const request=byId.get(params.requestId);if(!request)return;
   const {entry,wallTime,timestamp}=request;
   const eventAt=browserRequestEventTime(wallTime,timestamp,params.timestamp);
-  if(payload.method==='Network.responseReceived'){entry.responseAt=eventAt;entry.status=params.response?.status??null;entry.mime=params.response?.mimeType??null;}
+  if(payload.method==='Network.responseReceived'){
+   entry.responseAt=eventAt;entry.status=params.response?.status??null;entry.mime=params.response?.mimeType??null;
+   entry.responseMetadata=browseResponseMetadata(params.response?.headers);
+  }
   if(payload.method==='Network.loadingFailed'){entry.failedAt=eventAt;entry.canceled=Boolean(params.canceled);entry.error=entry.canceled?'canceled':'LIVE_BROWSE_TRANSPORT_FAILED';}
   if(payload.method==='Network.loadingFinished')entry.completedAt=eventAt;
   if(payload.method!=='Network.loadingFinished'||entry.status!==200||entry.error||entry.kind==='readings'&&!captureReadingPage)return;
@@ -644,6 +657,7 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
 export function browseRequestEvidence(entry){
  const page=entry.page;
  return {dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,responseAt:entry.responseAt,completedAt:entry.completedAt,failedAt:entry.failedAt,
+  responseMetadata:entry.responseMetadata??null,
   resumptions:entry.resumptions??[],
   page:page?{items:page.items.length,hasNextCursor:page.nextCursor!==null,epoch:page.epoch,revision:page.revision,
    startedAt:page.startedAt,expiresAt:page.expiresAt,deliveryExpiresAt:page.deliveryExpiresAt,pageScopedLease:page.pageScopedLease,positionLease:page.positionLease===true,

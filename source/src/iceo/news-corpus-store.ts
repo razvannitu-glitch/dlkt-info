@@ -31,7 +31,7 @@ import {newsCategory} from './news-taxonomy.js';
 import {ICEO_SOURCES} from './registry.js';
 
 const WRITER=/^[A-Za-z0-9_-]{43,128}$/u,HASH=/^[a-f0-9]{64}$/u,UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
-const MAX_IO_BYTES=NEWS_CORPUS_MAX_BYTES+262144,TIMEOUT_MS=8000,LATEST_CACHE_MS=10000;
+const MAX_IO_BYTES=NEWS_CORPUS_MAX_BYTES+262144,TIMEOUT_MS=8000,READ_HEADERS_TIMEOUT_MS=4000,LATEST_CACHE_MS=10000;
 const LOOKUP_PENDING_LIMIT=128;
 const object=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const exact=(value:Record<string,unknown>,keys:readonly string[]):boolean=>Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
@@ -68,15 +68,33 @@ export function createNewsCorpusStore(environment:Readonly<Record<string,string|
  const pendingLookups=new Map<string,Promise<string|null>>();
  async function rpc(name:string,args:Readonly<Record<string,unknown>>):Promise<unknown> {
   const body=JSON.stringify(args);if(Buffer.byteLength(body,'utf8')>MAX_IO_BYTES)return fail(true);
-  const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
+  const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined,firstReadController:AbortController|undefined;
   try{
    const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new NewsCorpusStoreError('NEWS_CORPUS_UNAVAILABLE'));},TIMEOUT_MS);});
-   const pending=(async():Promise<unknown>=>{
-    const response=await fetcher(new URL(name,base),{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal,
+   const fetchResponse=async(signal:AbortSignal):Promise<Response>=>{
+    const response=await fetcher(new URL(name,base),{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',signal,
      headers:{apikey:publishableKey,Accept:'application/json','Content-Type':'application/json','x-dlkt-share-write':writerKey},body});
+    // A transport may settle after abort. Its late body never reaches validation or the cache.
+    if(signal.aborted){void response.body?.cancel().catch(()=>undefined);return fail();}return response;
+   };
+   const responseWithRecovery=async():Promise<Response>=>{
+    if(name!=='dlkt_info_read_news_corpus')return fetchResponse(controller.signal);
+    const first=new AbortController();firstReadController=first;let headersTimer:ReturnType<typeof setTimeout>|undefined;
+    try{
+     // Only this idempotent read may recover a failed hop before HTTP headers.
+     // Any real response, including an error status, ends the retry decision.
+     const headersTimeout=new Promise<never>((_resolve,reject)=>{headersTimer=setTimeout(()=>{first.abort();reject(new NewsCorpusStoreError('NEWS_CORPUS_UNAVAILABLE'));},READ_HEADERS_TIMEOUT_MS);});
+     return await Promise.race([fetchResponse(first.signal),headersTimeout]);
+    }catch{
+     first.abort();if(controller.signal.aborted)return fail();
+    }finally{clearTimeout(headersTimer);}
+    return fetchResponse(controller.signal);
+   };
+   const pending=(async():Promise<unknown>=>{
+    const response=await responseWithRecovery();
     if(controller.signal.aborted){void response.body?.cancel().catch(()=>undefined);return fail();}return json(response,controller.signal);
    })();return await Promise.race([pending,timeout]);
-  }catch{return fail();}finally{clearTimeout(timer);controller.abort();}
+  }catch{return fail();}finally{clearTimeout(timer);controller.abort();firstReadController?.abort();}
  }
  function cache(value:NewsCorpusEpoch):void {
   for(const [key,entry] of epochs)if(Date.parse(entry.expiresAt)<=clock())epochs.delete(key);
