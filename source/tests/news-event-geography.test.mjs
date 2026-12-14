@@ -637,3 +637,36 @@ test('direct reports reach the same geographic packages across reader languages'
  }
  assert.equal(JSON.stringify(stored),before);
 });
+
+test('observed national road-surface conditions require an exact territorial assertion',()=>{
+ // Real original, 13 December 2026 19:38, source-level regression only:
+ // https://stirileprotv.ro/stiri/actualitate/drumurile-din-romania-s-au-transformat-in-adevarate-patinoare-soferii-pusi-in-dificultate-din-cauza-ghetii.html
+ const original='Drumurile din România s-au transformat în adevărate patinoare. Șoferii, puși în dificultate din cauza gheții';
+ for(const publisher of ['Stirile ProTV','Other publisher']){
+  assert.equal(cityTier(original,{publisher}),'national');
+  assert.equal(newsSourceEventTier(global(original,{publisher}),null,'RO'),'national');
+  assert.equal(newsSourceEventTier(global(original,{publisher}),null,'HU'),'international');
+ }
+ for(const [title,country] of [
+  ['Șoselele din Franța sunt acoperite de gheață','FR'],
+  ['Drumurile din Kenya sunt alunecoase','KE'],
+  ['Drumurile naționale din Italia au devenit capcane de gheață','IT'],
+  ['Roads across Canada are icy','CA'],
+  ['Roads in New Zealand have become ice-covered','NZ'],
+ ])assert.equal(newsSourceEventTier(global(title),null,country),'national',title);
+ assert.equal(newsSourceEventTier(global('Roads across Romania are icy'),null,'GB'),'international');
+ for(const title of [
+  'Drumurile din România s-ar putea transforma în patinoare',
+  'Drumurile din România sunt acoperite de gheață în Ungaria',
+  'Drumurile din România sunt acoperite de gheață?',
+  'Roads across Romania are icy next week',
+  'Roads across Romania are icy in a simulation',
+  'Roads across Romania are icy. Floods hit Japan',
+  'Visitors from Romania examine icy roads in France',
+  'Roads across Romania are icy in a forecast',
+  'Roads across Romania Airlines are icy',
+  'Heavy snowfall in Bucharest forecast for tomorrow',
+  'Fire in Bucharest, Hungary',
+ ])assert.equal(newsSourceEventTier(global(title),null,'RO'),'international',title);
+ assert.equal(cityTier('Romania adopts new hospital rules'),'national');
+});

@@ -69,6 +69,10 @@ function courtJurisdiction(wording:string):string|undefined {
  const match=decidingCourtBefore.exec(wording)??decidingCourtAfter.exec(wording);
  return match?.slice(1).find(place=>place!==undefined)?.replace(/['’]s$/iu,'');
 }
+// Observed road-surface conditions identify the expressly named national jurisdiction.
+// A complete assertion is required: forecasts, comparisons, other locations and
+// unrelated additional clauses must continue through the existing conservative rules.
+const nationalRoadCondition=new RegExp(String.raw`^(?:(?:drumurile|[șşs]oselele)(?:\s+na[țt]ionale)?\s+din\s+(${properPlace})\s+(?:s-au transformat [îi]n (?:adev[ăa]rate\s+)?patinoare|au devenit (?:adev[ăa]rate\s+)?(?:patinoare|capcane de ghea[țt][ăa])|sunt (?:acoperite de ghea[țt][ăa]|[îi]nghe[țt]ate|alunecoase))(?:\.\s+[șşs]oferii,?\s+(?:pu[șşs]i [îi]n dificultate|au dificult[ăa][țt]i)\s+din cauza ghe[țt]ii)?|roads\s+(?:in|across)\s+(${properPlace})\s+(?:are|have become|became)\s+(?:icy|ice-covered|covered with ice|slippery))[.!]?$`,'iu');
 // Require the place to be the grammatical subject of an observation. A number
 // belongs to weather only with its unit or an explicit weather superlative.
 const observationSubject=new RegExp(String.raw`^(${properPlace})\s+(?:records?|recorded|[îi]nregistreaz[ăa]|enregistre|registra|registró|verzeichnet(?:e)?)\s+`,'iu');
@@ -128,6 +132,11 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
   }
   const court=courtJurisdiction(wording);
   if(court)return {tier:namedCountryJurisdiction(court,country)?'national':'international',located:true};
+  const roadCondition=nationalRoadCondition.exec(wording);
+  if(roadCondition){
+   const place=roadCondition[1]??roadCondition[2];
+   if(place&&namedCountryJurisdiction(place,country))return {tier:'national',located:true};
+  }
   const observation=observationSubject.exec(wording);
   if(observation){
    const place=observation[1]!,details=wording.slice(observation[0].length),quantity=weatherQuantity.exec(details);
