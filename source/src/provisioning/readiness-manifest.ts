@@ -1,17 +1,17 @@
 export const DATABASE_READINESS_VERSION = 'dlkt-info-database-readiness-2' as const;
-export const SCHEMA_MANIFEST_VERSION = 'dlkt-info-schema-manifest-11' as const;
+export const SCHEMA_MANIFEST_VERSION = 'dlkt-info-schema-manifest-12' as const;
 export const DATABASE_READINESS_RPC = 'dlkt_info_read_database_readiness' as const;
-export const DATABASE_READINESS_MIGRATION = '20261207203000_dlkt_info_reminder_push' as const;
+export const DATABASE_READINESS_MIGRATION = '20261214192834_dlkt_info_news_reading_plan' as const;
 // SHA-256 of UTF-8 serializeSchemaManifest(); object/array order is part of this versioned contract.
-export const EXPECTED_SCHEMA_FINGERPRINT = 'af4e9cb578e708e31a157df38f220df664396abcc1ce717456ecb253b0c9c223' as const;
+export const EXPECTED_SCHEMA_FINGERPRINT = '77d013fb91719594df00825de43db5a82126cd37342d4ad0d3f6c5387e183bea' as const;
 export const EXPECTED_SCHEMA_COUNTS = Object.freeze({
-  "relations": 40,
-  "functions": 86,
-  "publicFunctions": 35,
-  "privateFunctions": 51,
-  "rls": 28,
+  "relations": 41,
+  "functions": 88,
+  "publicFunctions": 36,
+  "privateFunctions": 52,
+  "rls": 29,
   "policies": 29,
-  "triggers": 35
+  "triggers": 36
 } as const);
 export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
   "relations": [
@@ -54,7 +54,8 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
     "dlkt_info_private.news_history_worker_key",
     "dlkt_info_private.reminder_push_pilot",
     "dlkt_info_private.reminder_push_devices",
-    "dlkt_info_private.reminder_push_receipts"
+    "dlkt_info_private.reminder_push_receipts",
+    "dlkt_info_private.news_reading_plans"
   ],
   "functions": [
     "dlkt_info_private.append_event(uuid, uuid, text, text, text, jsonb)",
@@ -142,7 +143,9 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
     "public.dlkt_info_history_capture(jsonb)",
     "public.dlkt_info_history_purge()",
     "public.dlkt_info_reminder_push(text, uuid, jsonb)",
-    "dlkt_info_private.reminder_push_track_changes()"
+    "dlkt_info_private.reminder_push_track_changes()",
+    "dlkt_info_private.purge_news_reading_plans()",
+    "public.dlkt_info_news_reading_plan(text, text, jsonb)"
   ],
   "publicFunctions": [
     "public.dlkt_info_claim_delivery_jobs(text, integer, timestamp with time zone, integer)",
@@ -179,7 +182,8 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
     "public.dlkt_info_history_epoch(bigint)",
     "public.dlkt_info_history_capture(jsonb)",
     "public.dlkt_info_history_purge()",
-    "public.dlkt_info_reminder_push(text, uuid, jsonb)"
+    "public.dlkt_info_reminder_push(text, uuid, jsonb)",
+    "public.dlkt_info_news_reading_plan(text, text, jsonb)"
   ],
   "privateFunctions": [
     "dlkt_info_private.append_event(uuid, uuid, text, text, text, jsonb)",
@@ -232,7 +236,8 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
     "dlkt_info_private.history_worker_epoch(bigint)",
     "dlkt_info_private.history_worker_capture(jsonb)",
     "dlkt_info_private.history_worker_purge()",
-    "dlkt_info_private.reminder_push_track_changes()"
+    "dlkt_info_private.reminder_push_track_changes()",
+    "dlkt_info_private.purge_news_reading_plans()"
   ],
   "rls": [
     "dlkt_info_private.internal_delta_jobs",
@@ -262,7 +267,8 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
     "dlkt_info_private.news_history_worker_key",
     "dlkt_info_private.reminder_push_pilot",
     "dlkt_info_private.reminder_push_devices",
-    "dlkt_info_private.reminder_push_receipts"
+    "dlkt_info_private.reminder_push_receipts",
+    "dlkt_info_private.news_reading_plans"
   ],
   "policies": [
     "public.dlkt_info_briefing_cards.dlkt_info_briefing_cards_select_own:SELECT:authenticated",
@@ -330,7 +336,8 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
     "public.dlkt_info_user_memory.dlkt_info_user_memory_touch",
     "public.dlkt_info_shared_cards.dlkt_info_shared_cards_immutable",
     "public.dlkt_info_shared_cards.dlkt_info_shared_cards_no_truncate",
-    "public.dlkt_info_user_memory.dlkt_info_reminder_push_changes"
+    "public.dlkt_info_user_memory.dlkt_info_reminder_push_changes",
+    "dlkt_info_private.news_corpus_epochs.dlkt_info_news_plan_cleanup"
   ],
   "permissions": {
     "publicAnon": [
@@ -349,7 +356,8 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
       "public.dlkt_info_history_epoch(bigint)",
       "public.dlkt_info_history_capture(jsonb)",
       "public.dlkt_info_history_purge()",
-      "public.dlkt_info_reminder_push(text, uuid, jsonb)"
+      "public.dlkt_info_reminder_push(text, uuid, jsonb)",
+      "public.dlkt_info_news_reading_plan(text, text, jsonb)"
     ],
     "publicAuthenticated": [
       "public.dlkt_info_next_delivery_at(text, time without time zone, smallint[], timestamp with time zone)",
@@ -366,7 +374,8 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
       "public.dlkt_info_stage_news_corpus(uuid, bigint, jsonb, text, jsonb)",
       "public.dlkt_info_read_news_corpus(bigint)",
       "public.dlkt_info_find_news_corpus_article(text, text, text, bigint)",
-      "public.dlkt_info_reminder_push(text, uuid, jsonb)"
+      "public.dlkt_info_reminder_push(text, uuid, jsonb)",
+      "public.dlkt_info_news_reading_plan(text, text, jsonb)"
     ],
     "publicService": [
       "public.dlkt_info_claim_delivery_jobs(text, integer, timestamp with time zone, integer)",
@@ -398,7 +407,8 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
       "public.dlkt_info_fail_public_refresh(uuid, bigint, text)",
       "public.dlkt_info_stage_news_corpus(uuid, bigint, jsonb, text, jsonb)",
       "public.dlkt_info_read_news_corpus(bigint)",
-      "public.dlkt_info_find_news_corpus_article(text, text, text, bigint)"
+      "public.dlkt_info_find_news_corpus_article(text, text, text, bigint)",
+      "public.dlkt_info_news_reading_plan(text, text, jsonb)"
     ],
     "privateAnon": [
       "dlkt_info_private.history_worker_pending(integer)",
@@ -470,7 +480,8 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
       "public.dlkt_info_stage_news_corpus(uuid, bigint, jsonb, text, jsonb)",
       "public.dlkt_info_read_news_corpus(bigint)",
       "public.dlkt_info_find_news_corpus_article(text, text, text, bigint)",
-      "public.dlkt_info_reminder_push(text, uuid, jsonb)"
+      "public.dlkt_info_reminder_push(text, uuid, jsonb)",
+      "public.dlkt_info_news_reading_plan(text, text, jsonb)"
     ],
     "publicInvoker": [
       "public.dlkt_info_next_delivery_at(text, time without time zone, smallint[], timestamp with time zone)",
@@ -532,7 +543,8 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
       "dlkt_info_private.history_capture(jsonb)",
       "dlkt_info_private.history_page(date, text, text, integer, timestamp with time zone, text)",
       "dlkt_info_private.history_pending_epochs(integer)",
-      "dlkt_info_private.history_require_worker()"
+      "dlkt_info_private.history_require_worker()",
+      "dlkt_info_private.purge_news_reading_plans()"
     ]
   },
   "schemaUsage": {
@@ -1860,6 +1872,47 @@ export const EXPECTED_SCHEMA_MANIFEST = Object.freeze({
     "maximumDelaySeconds": 90,
     "payload": "generic-only",
     "scheduleCreated": false
+  },
+  "newsReadingPlanPermissions": {
+    "relations": [
+      "dlkt_info_private.news_reading_plans"
+    ],
+    "tableRoles": {
+      "PUBLIC": [],
+      "anon": [],
+      "authenticated": [],
+      "service_role": []
+    },
+    "policies": [],
+    "explicitColumnAcls": [],
+    "fixedFunctionSearchPath": "",
+    "writerAuthentication": "Existing purpose-bound x-dlkt-share-write header on read and put",
+    "maximumPlans": 4096,
+    "maximumRetainedJsonBytes": 536870912,
+    "maximumPlanBytes": 4194304,
+    "maximumOriginals": 5000,
+    "retentionSeconds": 3600,
+    "fixedRetentionFromStartedAt": true,
+    "todayMidnightCap": true,
+    "atomicCanonicalScopeReuse": [
+      "epoch",
+      "revision",
+      "corpusDigest",
+      "context",
+      "orderVersion"
+    ],
+    "retainedFields": "Immutable identity/order/counts and publisher/URL/publication/check/expiry metadata; no title, summary, body or translation",
+    "currentEvidenceRequiredForDelivery": true,
+    "continuationWrites": false,
+    "capacityEvictsActivePlans": false,
+    "sourceAcquisition": false,
+    "translationAcquisition": false,
+    "cleanup": "Expired rows only; existing collector staging or new plan admission",
+    "processCache": {
+      "maximumEntries": 4,
+      "maximumBytes": 8388608,
+      "mayExtendRetention": false
+    }
   }
 } as const);
 export function serializeSchemaManifest():string{return JSON.stringify({version:SCHEMA_MANIFEST_VERSION,manifest:EXPECTED_SCHEMA_MANIFEST});}

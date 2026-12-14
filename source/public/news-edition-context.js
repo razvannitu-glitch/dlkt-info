@@ -9,7 +9,7 @@ export function normalizeNewsEditionContext(input) {
     if (!input || typeof input !== 'object')
         return null;
     const language = localeFromPreference(input.language);
-    const { cityId, city, cityConfirmed, geographicHome, countryCode, filter, neighborhood, pageLease } = input;
+    const { cityId, city, cityConfirmed, geographicHome, countryCode, filter, neighborhood, pageLease, positionLease } = input;
     const period = input.period ?? 'recent', sourceScope = input.sourceScope ?? 'edition', selection = input.selection ?? 'browse';
     if (language === null || !validNewsStreamFilter(filter) || !validNewsPeriod(period) || !validNewsSourceScope(sourceScope) || !validNewsSelection(selection)
         || input.period === null || input.sourceScope === null || input.selection === null
@@ -19,6 +19,7 @@ export function normalizeNewsEditionContext(input) {
         || cityConfirmed !== undefined && typeof cityConfirmed !== 'boolean' || cityConfirmed === true && (cityId === null || city === undefined)
         || geographicHome !== undefined && typeof geographicHome !== 'boolean'
         || pageLease !== undefined && (pageLease !== true || selection === 'nf')
+        || positionLease !== undefined && (positionLease !== true || pageLease !== true || selection === 'nf')
         || neighborhood !== undefined && (cityConfirmed !== true || geographicHome !== true || !validNewsNeighborhood(neighborhood)))
         return null;
     const country = city?.countryCode ?? countryCode ?? null;
@@ -29,7 +30,7 @@ export function normalizeNewsEditionContext(input) {
     const area = neighborhood !== undefined && city !== undefined && validNewsNeighborhood(neighborhood, city) ? neighborhood : undefined;
     return Object.freeze({ language, cityId, cityConfirmed: cityConfirmed === true, geographicHome: geographicHome === true,
         countryCode: country, filter, period, sourceScope, selection, ...(area === undefined ? {} : { neighborhood: area }),
-        ...(city === undefined ? {} : { city: Object.freeze({ ...city }) }), ...(pageLease === true ? { pageLease: true } : {}) });
+        ...(city === undefined ? {} : { city: Object.freeze({ ...city }) }), ...(pageLease === true ? { pageLease: true } : {}), ...(positionLease === true ? { positionLease: true } : {}) });
 }
 /** One canonical edition context has two deliberately different identities.
  * The reading key owns membership and the retained prefix. All-source membership
@@ -46,15 +47,15 @@ export function newsEditionSession(input, now, previousDay = null) {
     const readingKey = JSON.stringify([context.sourceScope === 'all' ? null : context.language, context.cityId, context.neighborhood ?? null, context.cityConfirmed,
         context.geographicHome, context.countryCode, timezone, context.filter, context.period, context.sourceScope,
         context.selection, day?.date ?? null]);
-    const key = JSON.stringify([readingKey, context.language, context.pageLease === true]);
+    const key = JSON.stringify([readingKey, context.language, context.pageLease === true, context.positionLease === true]);
     return Object.freeze({ context, day, readingKey, key });
 }
 /** URL construction and the response envelope use the same normalized fields. */
 export function newsEditionPageQuery(context, cursor) {
     const query = new URLSearchParams({ lang: context.language, category: context.filter, period: context.period, sourceScope: context.sourceScope });
-    query.set('readingFields', '2');
+    query.set('readingFields', '3');
     if (context.pageLease === true)
-        query.set('lease', 'page');
+        query.set('lease', context.positionLease === true ? 'page2' : 'page');
     if (context.selection === 'nf')
         query.set('selection', 'nf');
     if (context.neighborhood !== undefined)
@@ -76,6 +77,8 @@ export function newsEditionPageQuery(context, cursor) {
  * an unrequested leased response is not. All source/rights checks remain upstream. */
 export function matchesNewsEditionContext(page, context) {
     return (context.pageLease === true || page.editionExpiresAt === undefined)
+        && (page.positionLease === true) === (context.positionLease === true)
+        && (page.resolution !== undefined) === (context.positionLease === true)
         && page.language === context.language && page.cityId === context.cityId && page.neighborhood === context.neighborhood
         && (page.cityConfirmed === true) === context.cityConfirmed && page.countryCode === context.countryCode
         && page.filter === context.filter && page.period === context.period && (page.sourceScope ?? 'edition') === context.sourceScope

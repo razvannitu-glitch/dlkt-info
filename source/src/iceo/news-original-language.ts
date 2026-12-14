@@ -1,5 +1,6 @@
-import type {Locale} from '../i18n/locale.js';
-import {NEWS_MAX_RESPONSE_BYTES,newsReadingRevision,type NewsPage,type NewsPageItem,type NewsStorySource,type NativeReadingField,type NativeNewsReading} from './news-page-contracts.js';
+import {LOCALES,type Locale} from '../i18n/locale.js';
+import {NEWS_MAX_RESPONSE_BYTES,newsOriginalLanguage,newsReadingRevision,nativeOriginalReadingPayload,type NewsPage,type NewsPageItem,type NewsStorySource,type NativeReadingField,type NativeNewsReading,type NativeOriginalReading} from './news-page-contracts.js';
+import {newsLanguageMatches} from './news-sources.js';
 
 import {confirmsFieldLanguage} from './field-language.js';
 import {prepareReadingLanguage} from './reading-language-preparation.js';
@@ -29,7 +30,8 @@ export function prepareNativeOriginalFields(source:NewsStorySource,locale:Locale
  return prepareReadingLanguage(source.card.title,source.kind==='local'?source.card.news?.summary:source.card.summary,locale);
 }
 function withNativeProof(item:NewsPageItem,nativeReading:NativeNewsReading|null):NewsPageItem{
- return item.story?Object.freeze({...item,story:Object.freeze({...item.story,nativeReading})}):Object.freeze({...item,nativeReading});
+ const {nativeOriginalReadings:_auxiliary,...original}=item;
+ return item.story?Object.freeze({...original,story:Object.freeze({...item.story,nativeReading})}):Object.freeze({...original,nativeReading});
 }
 /** Enrich only the already admitted preview. Neither source pagination nor
  * the ranked original, event identity, category, geography or cursor changes.
@@ -58,7 +60,7 @@ async function preparedNativeProof(item:NewsPageItem,locale:Locale):Promise<Nati
 /** Used only for the modern readingFields representation. Start with null
  * proofs, not stale compact claims. Add independently checked proofs only
  * within the existing byte ceiling; the complete original inventory stays. */
-export async function withPreparedNativeReadings(page:NewsPage):Promise<NewsPage>{
+export async function withPreparedNativeReadings(page:NewsPage,includeOriginalReadings=false):Promise<NewsPage>{
  const items=page.items.map(item=>withNativeProof(item,null));
  let bytes=Buffer.byteLength(JSON.stringify({...page,items}),'utf8');
  for(const [index,item] of page.items.entries()){
@@ -67,6 +69,49 @@ export async function withPreparedNativeReadings(page:NewsPage):Promise<NewsPage
   const delta=Buffer.byteLength(JSON.stringify(candidate),'utf8')-Buffer.byteLength(JSON.stringify(base),'utf8');
   if(bytes+delta>NEWS_MAX_RESPONSE_BYTES)continue;
   items[index]=candidate;bytes+=delta;
+ }
+ const prepared=Object.freeze({...page,items:Object.freeze(items)});
+ return includeOriginalReadings?withPreparedNativeOriginalReadings(prepared):prepared;
+}
+
+/** Additional native evidence has one bounded preparation window per page,
+ * one hinted candidate locale per admitted original, and no new acquisition. */
+export const NATIVE_ORIGINAL_PREPARATION_MS=1500;
+type OriginalPreparation=(source:NewsStorySource,locale:Locale)=>Promise<readonly NativeReadingField[]>;
+const noFields:readonly NativeReadingField[]=Object.freeze([]);
+export async function withPreparedNativeOriginalReadings(page:NewsPage,prepare:OriginalPreparation=prepareNativeOriginalFields,
+ clock:()=>number=()=>performance.now()):Promise<NewsPage>{
+ const items:NewsPageItem[]=page.items.map(({nativeOriginalReadings:_previous,...item})=>Object.freeze(item));
+ let bytes=Buffer.byteLength(JSON.stringify({...page,items}),'utf8');
+ const deadline=clock()+NATIVE_ORIGINAL_PREPARATION_MS;
+ originals:for(const [index,item] of page.items.entries()){
+  const proofs:NativeOriginalReading[]=[];
+  for(const source of [item,...(item.story?.related??[])]){
+   const hint=newsOriginalLanguage(source),locale=LOCALES.find(value=>newsLanguageMatches(hint,value.code))?.code;
+   if(locale===undefined||locale===page.language)continue;
+   const remaining=deadline-clock();if(!Number.isFinite(remaining)||remaining<=0)break originals;
+   const payload=nativeOriginalReadingPayload(source),revision=newsReadingRevision(source);
+   if(payload===null||revision===undefined)continue;
+   let timer:ReturnType<typeof setTimeout>|undefined;
+   let verified:readonly NativeReadingField[];
+   try{
+    verified=await Promise.race([Promise.resolve().then(()=>prepare(source,locale)).catch(()=>noFields),
+     new Promise<readonly NativeReadingField[]>(resolve=>{timer=setTimeout(()=>resolve(noFields),remaining);})]);
+   }finally{clearTimeout(timer);}
+   const completed=clock();if(!Number.isFinite(completed)||completed>=deadline)break originals;
+   // Capture before inference and recompare after it: an async proof cannot
+   // follow changed text, metadata or a different original with the same feed hash.
+   if(payload!==nativeOriginalReadingPayload(source)||revision!==newsReadingRevision(source))continue;
+   const fields:NativeOriginalReading['fields']|null=verified.length===2&&verified[0]==='title'&&verified[1]==='summary'
+    ?Object.freeze(['title','summary'] as const):verified.length===1&&verified[0]==='title'?Object.freeze(['title'] as const)
+    :verified.length===1&&verified[0]==='summary'?Object.freeze(['summary'] as const):null;
+   if(fields===null)continue;
+   const proof=Object.freeze({locale,sourceId:source.card.id,revision,fields,payload});
+   const candidate=Object.freeze({...items[index]!,nativeOriginalReadings:Object.freeze([...proofs,proof])});
+   const delta=Buffer.byteLength(JSON.stringify(candidate),'utf8')-Buffer.byteLength(JSON.stringify(items[index]),'utf8');
+   if(bytes+delta>NEWS_MAX_RESPONSE_BYTES)continue;
+   proofs.push(proof);items[index]=candidate;bytes+=delta;
+  }
  }
  return Object.freeze({...page,items:Object.freeze(items)});
 }

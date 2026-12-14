@@ -90,7 +90,7 @@ export async function verifyCountryContext({openIsolated,origin,fixture,evaluate
     const mode=period==='today'?'nf':'browse';
     assert.deepEqual([state.selection,state.period,state.category,last.selection,last.period,last.query.selection??'browse',last.query.period],
      [mode,period,'all',mode,period,mode,period]);
-    assert.equal(last.query.readingFields,'2','the current reader negotiates prepared field receipts for every geography and language');
+    assert.equal(last.query.readingFields,'3','the current reader negotiates prepared field receipts for every geography and language');
     assert.equal(transport.catalogRequests,catalogRequests,'only a selected locale absent from the retained page requests its matching catalog');
     if(locale!==transportLocale)assert.equal(transport.catalogLocale,locale,'the visible reading uses the selected-language catalog over the original transport edition');
     if(period==='today'){

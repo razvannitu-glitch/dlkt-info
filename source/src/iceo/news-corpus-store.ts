@@ -2,11 +2,14 @@ import type {RefreshClaim} from './refresh-ledger.js';
 import type {NewsDiagnostics} from './news-diagnostics.js';
 import type {NewsCorpus,NewsCorpusEpoch} from './news-corpus.js';
 import type {NewsPageItem} from './news-page-contracts.js';
+import type {NewsReadingPlanStore} from './news-reading-plan.js';
+import {createNewsReadingPlanStore} from './news-reading-plan-store.js';
 
 type NewsArticleReference={readonly id:string;readonly revision:string;readonly cityId?:string};
 
 /** Server-only capability. Readers never acquire sources or receive writer credentials. */
 export interface NewsCorpusStore {
+ readonly plans?:NewsReadingPlanStore;
  stage(claim:RefreshClaim,corpus:NewsCorpus,diagnostics?:NewsDiagnostics):Promise<{readonly epoch:string;readonly digest:string}>;
  read(epoch?:string):Promise<NewsCorpusEpoch|null>;
  /** Search exact versions across still-valid committed epochs when epoch is omitted. */
@@ -96,6 +99,7 @@ export function createNewsCorpusStore(environment:Readonly<Record<string,string|
    if(!validNewsPageItem(item,now,city??undefined))return fail();return item;
  }
  return Object.freeze({
+  plans:createNewsReadingPlanStore(environment,fetcher,clock)!,
   async stage(claim:RefreshClaim,corpus:NewsCorpus,diagnostics?:NewsDiagnostics){
    const now=clock();
    if(claim.state!=='claimed'||!Number.isSafeInteger(claim.fence)||claim.fence<1||typeof claim.leaseToken!=='string'||!UUID.test(claim.leaseToken)

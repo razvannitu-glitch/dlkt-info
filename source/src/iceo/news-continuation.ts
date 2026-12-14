@@ -1,6 +1,6 @@
 import {parseNewsroomReadings,NEWSROOM_MAX_BYTES,type NewsroomReadings} from './newsroom-readings.js';
 import {pageItemEventTier} from './news-event-geography.js';
-import {newsEditionExpiry,validNewsPage,validNewsStorySourcesPage,newsPresentationCategory,eventReadingOriginal,newsSelectionIdentity,geographicPackageSlots,newsBrowseProjection,NEWS_MAX_RESPONSE_BYTES,NEWS_SERVER_PAGE_SIZE,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
+import {newsEditionExpiry,validNewsPage,validNewsStorySourcesPage,validNewsPlanReferencesPage,newsPresentationCategory,eventReadingOriginal,newsSelectionIdentity,geographicPackageSlots,newsBrowseProjection,NEWS_MAX_RESPONSE_BYTES,NEWS_SERVER_PAGE_SIZE,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage,type NewsResolutionEntry,type NewsPlanReferencesPage} from './news-page-contracts.js';
 import type {NewsStreamFilter,NewsStreamItem} from './news-stream.js';
 import type {City} from '../local/contracts.js';
 import type {NewsDayWindow} from './news-day.js';
@@ -10,6 +10,7 @@ import {readingCard} from './reader.js';
 import {editorialCategory} from './editorial-categories.js';
 import type {Locale} from '../i18n/locale.js';
 import {compareNewsOrderPriority,compareNewsOrderStable} from './news-order-evidence.js';
+import {appendNewsReadingResolution,EMPTY_NEWS_RESOLUTION,unavailableNewsCounts,type NewsReadingResolutionLedger} from './news-reading-resolution.js';
 import {selectFiniteNewsEdition,finiteEditionKeys} from './news-edition-order.js';
 import {storyThreadKey,romanianIncidentRecord,romanianLocalIncidentRecord,romanianIncidentThreadKey,printedLocalIncidentPlace} from './story-grouping.js';
 
@@ -20,7 +21,9 @@ export interface NewsReadingRound {
 export interface NewsContinuationView {
  readonly page:NewsPage|null;readonly items:readonly NewsPageItem[];readonly loading:boolean;
  readonly error:'unavailable'|'invalid'|'expired'|null;readonly initialized:boolean;
- readonly activeReceivedCount:number;readonly retainedCount:number;readonly queuedCount:number;readonly readingId:number;
+ readonly activeReceivedCount:number;readonly activeResolvedCount:number;readonly unavailableCount:number;readonly unavailableCounts:Readonly<Record<string,number>>;
+ readonly unavailableSourceCount:number;readonly unavailableEntries:readonly NewsResolutionEntry[];
+ readonly retainedCount:number;readonly queuedCount:number;readonly readingId:number;
  readonly rounds:readonly NewsReadingRound[];readonly newsExhausted:boolean;readonly manualContinuation:boolean;readonly limitReached:boolean;readonly canContinue:boolean;
 }
 const MAX_PAGE_BYTES=NEWS_MAX_RESPONSE_BYTES;
@@ -106,6 +109,7 @@ function retainReadingKeys(seen:Set<string>,reading:ReadingKeys):void {
 }
 /** A checked change is separate from the immutable copy first placed in the reading. */
 export interface NewsReadingSourceContext {readonly item:NewsPageItem;readonly edition:NewsPage}
+export interface NewsReadingPlanReferenceContext {readonly entry:NewsResolutionEntry;readonly edition:NewsPage}
 export interface NewsReadingUpdate extends NewsReadingSourceContext {
  readonly changes:readonly NewsStorySource[];readonly sourceCountIncreased:boolean;
 }
@@ -342,6 +346,7 @@ export class NewsContinuation {
  private page:NewsPage|null=null;
  private activePage:NewsPage|null=null;
  private activeItems:readonly NewsPageItem[]=[];
+ private resolution:NewsReadingResolutionLedger=EMPTY_NEWS_RESOLUTION;
  private items:readonly NewsPageItem[]=[];
  private unseen:readonly NewsReadingSourceContext[]=[];
  private rounds:readonly NewsReadingRound[]=[];
@@ -354,11 +359,13 @@ export class NewsContinuation {
  private currentSources=new Map<string,NewsReadingSourceContext>();
  private updateUnits=0;
  private itemEditions=new Map<string,NewsPage>();
+ private planReferences=new WeakMap<NewsPageItem,NewsReadingPlanReferenceContext>();
  private usedCursors=new Set<string>();
  private retainedCount=0;
  private manualContinuation=false;
  private limitReached=false;
  private freshStart=false;
+ private positionLeaseUnavailable=false;
  private loading=false;
  private error:NewsContinuationView['error']=null;
  private controller:AbortController|null=null;
@@ -369,14 +376,18 @@ export class NewsContinuation {
  }
  view():NewsContinuationView {
   // A prior calendar day's reading is never exposed as Today's edition, even before a new fetch starts.
-  if(this.dayChanged(this.clock()))return Object.freeze({page:null,items:Object.freeze([]),loading:false,error:null,initialized:false,activeReceivedCount:0,retainedCount:0,queuedCount:0,readingId:this.readingId,rounds:Object.freeze([]),newsExhausted:false,manualContinuation:false,limitReached:false,canContinue:false});
+  if(this.dayChanged(this.clock()))return Object.freeze({page:null,items:Object.freeze([]),loading:false,error:null,initialized:false,activeReceivedCount:0,activeResolvedCount:0,unavailableCount:0,unavailableCounts:Object.freeze({}),unavailableSourceCount:0,unavailableEntries:Object.freeze([]),retainedCount:0,queuedCount:0,readingId:this.readingId,rounds:Object.freeze([]),newsExhausted:false,manualContinuation:false,limitReached:false,canContinue:false});
   const expired=this.error==='expired'||this.activePage!==null&&Date.parse(newsEditionExpiry(this.activePage))<=this.clock();
+  const planExpired=this.activePage?.positionLease===true&&Date.parse(newsEditionExpiry(this.activePage))<=this.clock();
   return Object.freeze({page:this.page,items:this.items,loading:this.loading,
    error:this.error??(expired?'expired':null),
    initialized:this.context!==null,activeReceivedCount:this.activeItems.length,retainedCount:this.retainedCount,queuedCount:this.unseen.length,readingId:this.readingId,rounds:this.rounds,
+    activeResolvedCount:this.activePage?.resolution?this.resolution.entries.length:this.activeItems.length,
+    unavailableCount:this.resolution.unavailable.length,unavailableCounts:unavailableNewsCounts(this.resolution),
+    unavailableSourceCount:this.resolution.unavailable.reduce((total,entry)=>total+entry.sources.length,0),unavailableEntries:this.resolution.unavailable,
    newsExhausted:!expired&&this.error===null&&this.activePage!==null&&this.activePage.nextCursor===null&&this.unseen.length===0,
    manualContinuation:this.manualContinuation&&(!expired||this.error!==null),limitReached:this.limitReached,
-   canContinue:this.context!==null&&!this.limitReached&&(expired||this.unseen.length>0||this.activePage?.nextCursor!==null)});
+    canContinue:this.context!==null&&!this.limitReached&&!planExpired&&(expired||this.unseen.length>0||this.activePage?.nextCursor!==null)});
  }
  /** The browser reports the actual mixed-feed frontier, including knowledge cards. */
  setVisibleTailCategory(category:string|null):void {
@@ -385,6 +396,8 @@ export class NewsContinuation {
  }
  /** The original validated edition context, never the latest edition's source cursor context. */
  editionFor(key:string):NewsPage|null {return this.itemEditions.get(key)??null;}
+ /** The exact historical source receipt belongs to this immutable item object. */
+ planReferenceFor(item:NewsPageItem):NewsReadingPlanReferenceContext|null {return this.planReferences.get(item)??null;}
  /** Only meaningful checked changes; each keeps its own edition and source times. */
  updatesFor(key:string):readonly NewsReadingUpdate[] {return this.updates.get(key)??NO_READING_UPDATES;}
  /** Fresh source access is independent of a change's historical receipt and notice. */
@@ -402,13 +415,13 @@ export class NewsContinuation {
   // transport locale. A different locale's first page could belong to a newer
   // corpus and must never replace or extend this reading without a refresh.
   if(!restart&&sameReading&&session.context.sourceScope==='all'&&this.context?.sourceScope==='all'
-    &&session.context.pageLease===this.context.pageLease)return this.pending??Promise.resolve();
+    &&session.context.pageLease===this.context.pageLease&&session.context.positionLease===this.context.positionLease)return this.pending??Promise.resolve();
   this.controller?.abort();this.generation++;this.context=session.context;this.key=key;this.readingKey=readingKey;this.dayWindow=day;
   if(!sameReading){
-   this.page=null;this.items=Object.freeze([]);this.rounds=Object.freeze([]);this.readingId++;this.visibleTailCategory=null;this.seen.clear();this.itemEditions.clear();this.owners.clear();this.novelty.clear();this.updates.clear();this.currentSources.clear();this.updateUnits=0;this.limitReached=false;
+   this.page=null;this.items=Object.freeze([]);this.rounds=Object.freeze([]);this.readingId++;this.visibleTailCategory=null;this.seen.clear();this.itemEditions.clear();this.planReferences=new WeakMap();this.owners.clear();this.novelty.clear();this.updates.clear();this.currentSources.clear();this.updateUnits=0;this.limitReached=false;
   }
   this.retainedCount=sameReading?this.items.length:0;
-  this.activePage=null;this.activeItems=Object.freeze([]);this.unseen=Object.freeze([]);this.usedCursors.clear();this.freshStart=restart||rollover||sameReading&&!same;
+  this.activePage=null;this.activeItems=Object.freeze([]);this.resolution=EMPTY_NEWS_RESOLUTION;this.unseen=Object.freeze([]);this.usedCursors.clear();this.positionLeaseUnavailable=false;this.freshStart=restart||rollover||sameReading&&!same;
   this.loading=false;this.error=null;this.pending=null;this.manualContinuation=false;
   return this.next(session.context.pageLease===true);
  }
@@ -433,9 +446,9 @@ export class NewsContinuation {
     }
     // Move the validated edition as one unit. No changed event exposes a half-replaced prefix.
     this.context=staged.context;this.key=staged.key;this.readingKey=staged.readingKey;this.dayWindow=staged.dayWindow;
-    this.page=staged.page;this.activePage=staged.activePage;this.activeItems=staged.activeItems;
+    this.page=staged.page;this.activePage=staged.activePage;this.activeItems=staged.activeItems;this.resolution=staged.resolution;this.positionLeaseUnavailable=staged.positionLeaseUnavailable;
     this.items=staged.items;this.unseen=staged.unseen;this.rounds=staged.rounds;this.readingId++;
-    this.visibleTailCategory=null;this.seen=staged.seen;this.itemEditions=staged.itemEditions;
+    this.visibleTailCategory=null;this.seen=staged.seen;this.itemEditions=staged.itemEditions;this.planReferences=staged.planReferences;
     this.owners=staged.owners;this.novelty=staged.novelty;this.updates=staged.updates;
     this.currentSources=staged.currentSources;this.updateUnits=staged.updateUnits;this.usedCursors=staged.usedCursors;
     this.retainedCount=0;this.limitReached=staged.limitReached;this.freshStart=false;this.error=null;
@@ -466,8 +479,10 @@ export class NewsContinuation {
   const controller=new AbortController();this.controller=controller;this.loading=true;this.error=null;this.manualContinuation=false;
   let recovered=false;
   const recover=():boolean=>{
-   if(!recoverExpired||recovered||generation!==this.generation)return false;
-   recovered=true;this.retainedCount=this.items.length;this.activePage=null;this.activeItems=Object.freeze([]);this.unseen=Object.freeze([]);
+   // Position-based readings keep their committed frontier. Only an explicit
+   // refresh may replace this plan; an expired source or response may not.
+   if(context.positionLease===true&&!this.positionLeaseUnavailable||!recoverExpired||recovered||generation!==this.generation)return false;
+   recovered=true;this.retainedCount=this.items.length;this.activePage=null;this.activeItems=Object.freeze([]);this.resolution=EMPTY_NEWS_RESOLUTION;this.unseen=Object.freeze([]);
    this.usedCursors.clear();this.freshStart=true;return true;
   };
   if(expired)recover();
@@ -482,13 +497,27 @@ export class NewsContinuation {
      }
      const cursor=this.activePage?.nextCursor??null;
      if(cursor!==null&&this.usedCursors.has(cursor))throw Error('NEWS_PAGE_INVALID');
-     const query=newsEditionPageQuery(context,cursor);
+     const {positionLease:_positionLease,...legacyContext}=context;
+     const wireContext:NewsEditionContext=this.positionLeaseUnavailable?legacyContext:context;
+     const query=newsEditionPageQuery(wireContext,cursor);
+     if(cursor===null&&this.freshStart&&context.pageLease===true)query.set('renew','1');
      const fetcher=this.fetcher;
      const response=await fetcher('/api/news-page?'+query.toString(),{method:'GET',credentials:'omit',cache:cursor===null&&!this.freshStart?'default':'no-store',
       headers:{Accept:'application/json'},signal:controller.signal});
      if(generation!==this.generation){await response.body?.cancel();return;}
+     if(response.status===409&&wireContext.positionLease===true&&cursor===null&&this.activePage===null&&this.activeItems.length===0&&this.resolution.entries.length===0){
+      const notice=await jsonBody(response,controller.signal,1024);
+      if(generation!==this.generation)return;
+      if(typeof notice!=='object'||notice===null||Array.isArray(notice)||Object.keys(notice).length!==1||!('error' in notice)||notice.error!=='NEWS_POSITION_LEASE_NOT_READY')throw Error('NEWS_PAGE_INVALID');
+      // Only the server's strictly verified previous-schema capability permits
+      // this one initial negotiation. A committed position plan never downgrades.
+      this.positionLeaseUnavailable=true;this.freshStart=true;
+      if(scanned+1===NEWS_REFRESH_MAX_PAGES){this.error='unavailable';this.manualContinuation=true;return;}
+      continue;
+     }
      if(response.status===410||response.status===400&&cursor!==null){
       await response.body?.cancel();if(generation!==this.generation)return;
+      if(wireContext.positionLease===true&&response.status===400)throw Error('NEWS_PAGE_INVALID');
       if(recover())continue;
       this.error='expired';this.manualContinuation=true;return;
      }
@@ -499,29 +528,45 @@ export class NewsContinuation {
      // attempted within this same generation, timeout and three-request budget.
      const validationNow=this.clock();
      if(typeof value==='object'&&value!==null&&'expiresAt' in value&&typeof value.expiresAt==='string'&&Date.parse(value.expiresAt)<=validationNow){
+      if(wireContext.positionLease===true){
+       // Retry the same uncommitted interval. A first-page retry alone bypasses
+       // shared head caching; it has no accepted prefix or cursor to discard.
+       if(cursor===null)this.freshStart=true;
+       if(scanned+1<NEWS_REFRESH_MAX_PAGES)continue;
+       this.error='expired';this.manualContinuation=true;return;
+      }
       if(recover())continue;
       this.error='expired';this.manualContinuation=true;return;
      }
-     if(!validNewsPage(value,validationNow,context.city)||!matchesNewsEditionContext(value,context))throw Error('NEWS_PAGE_INVALID');
+     if(!validNewsPage(value,validationNow,context.city)||!matchesNewsEditionContext(value,wireContext))throw Error('NEWS_PAGE_INVALID');
      if(controller.signal.aborted)throw Error('NEWS_PAGE_UNAVAILABLE');
      if(this.dayWindow!==null&&(value.day?.date!==this.dayWindow.date||value.day.timeZone!==this.dayWindow.timeZone||this.dayChanged(this.clock())))throw Error('NEWS_PAGE_INVALID');
      if(Date.parse(value.expiresAt)<=this.clock()){
+      if(wireContext.positionLease===true){
+       if(cursor===null)this.freshStart=true;
+       if(scanned+1<NEWS_REFRESH_MAX_PAGES)continue;
+       this.error='expired';this.manualContinuation=true;return;
+      }
       if(recover())continue;
       this.error='expired';this.manualContinuation=true;return;
      }
+     const resolution=value.resolution?appendNewsReadingResolution(this.resolution,value):EMPTY_NEWS_RESOLUTION;
      const geographicHome=context.geographicHome===true;
      const boundaries=new Map<string,GeographicRoundBoundary>();
      if(geographicHome){
       const positions=value.geographicPositions;
       const needsPositions=value.filter!=='all'&&value.filteredTotal!==value.total;
       if(needsPositions!==(positions!==undefined))throw Error('NEWS_PAGE_INVALID');
-      const previous=this.activePage?.geographicPositions?.at(-1)??-1;
+      const previous=value.resolution
+       ?this.resolution.entries.filter(entry=>entry.outcome==='delivered').at(-1)?.editionPosition??-1
+       :this.activePage?.geographicPositions?.at(-1)??-1;
       if(positions?.[0]!==undefined&&positions[0]<=previous)throw Error('NEWS_PAGE_INVALID');
       if(!value.geographicPackages)throw Error('NEWS_PAGE_INVALID');
       const slots=Array.from(geographicPackageSlots(value.geographicPackages));
-      let previousRound=slots[positions?previous:this.activeItems.length-1]?.round;
+      const deliveredPositions=value.resolution?new Map(value.resolution.entries.flatMap(entry=>entry.outcome==='delivered'?[[entry.itemKey,entry.editionPosition] as const]:[])):null;
+      let previousRound=slots[value.resolution||positions?previous:this.activeItems.length-1]?.round;
       for(const [index,item] of value.items.entries()){
-       const position=positions?.[index]??this.activeItems.length+index;
+       const position=deliveredPositions?.get(item.key)??positions?.[index]??this.activeItems.length+index;
        const slot=slots[position];
        if(!slot||slot.scope!==pageItemEventTier(item,context.city??null,value.countryCode,value.neighborhood))throw Error('NEWS_PAGE_INVALID');
        boundaries.set(item.key,{starts:slot.round!==previousRound,ends:slot.round!==slots[position+1]?.round});
@@ -535,7 +580,7 @@ export class NewsContinuation {
        ||JSON.stringify(value.geographicPackages)!==JSON.stringify(prior.geographicPackages)
        ||value.coverage.national!==prior.coverage.national||value.coverage.local!==prior.coverage.local||value.coverage.international!==prior.coverage.international
        ||Object.keys(prior.counts).some(key=>value.counts[key]!==prior.counts[key]||(value.primaryCounts??value.counts)[key] !== (prior.primaryCounts??prior.counts)[key])))throw Error('NEWS_PAGE_INVALID');
-     if(value.nextCursor!==null&&(value.nextCursor===cursor||this.usedCursors.has(value.nextCursor)||value.items.length===0))throw Error('NEWS_PAGE_INVALID');
+     if(value.nextCursor!==null&&(value.nextCursor===cursor||this.usedCursors.has(value.nextCursor)||value.items.length===0&&!value.resolution))throw Error('NEWS_PAGE_INVALID');
      const ids=new Set<string>(),identities=new Set<string>(),urls=new Set<string>(),keys=new Set<string>(),stories=new Set<string>();
      const activeItems=Object.freeze([...this.activeItems,...value.items]);
      for(const item of activeItems){
@@ -547,8 +592,12 @@ export class NewsContinuation {
        ids.add(id);identities.add(identity);urls.add(url);
       }
      }
-     if(activeItems.length>value.filteredTotal||value.nextCursor===null&&activeItems.length!==value.filteredTotal)throw Error('NEWS_PAGE_INVALID');
-     if(value.nextCursor===null&&value.filteredTotal===value.total&&activeItems.reduce((sum,item)=>sum+(item.story?.sourceTotal??1),0)!==value.articleTotal)throw Error('NEWS_PAGE_INVALID');
+     if(value.resolution){
+      if(activeItems.length!==resolution.entries.length-resolution.unavailable.length)throw Error('NEWS_PAGE_INVALID');
+     }else{
+      if(activeItems.length>value.filteredTotal||value.nextCursor===null&&activeItems.length!==value.filteredTotal)throw Error('NEWS_PAGE_INVALID');
+      if(value.nextCursor===null&&value.filteredTotal===value.total&&activeItems.reduce((sum,item)=>sum+(item.story?.sourceTotal??1),0)!==value.articleTotal)throw Error('NEWS_PAGE_INVALID');
+     }
      // Stage aliases, ownership and updates together: invalid/late/over-budget
      // pages cannot partially change the reading or its separately checked changes.
      const draft:ReadingDraft={seen:new Set(this.seen),owners:new Map(this.owners),novelty:new Map(this.novelty),
@@ -562,7 +611,10 @@ export class NewsContinuation {
       if((!geographicHome||context.selection==='nf')&&knownReadingKeys(draft.seen,readingKeys(item)))acceptReadingEntry(draft,entry);else queued.push(entry);
      }
      const unscanned=value.filter==='all'?new Map(Object.entries(value.primaryCounts??value.counts)):new Map([[value.filter,value.filteredTotal]]);
-     for(const item of activeItems){const category=newsPresentationCategory(item,value.filter)??'other';unscanned.set(category,(unscanned.get(category)??0)-1);}
+     if(value.resolution){
+      if(value.filter==='all')for(const [category,count] of Object.entries(resolution.primaryCounts))unscanned.set(category,(unscanned.get(category)??0)-count);
+      else unscanned.set(value.filter,value.filteredTotal-resolution.entries.length);
+     }else for(const item of activeItems){const category=newsPresentationCategory(item,value.filter)??'other';unscanned.set(category,(unscanned.get(category)??0)-1);}
      if([...unscanned.values()].some(count=>count<0))throw Error('NEWS_PAGE_INVALID');
      if(context.selection==='nf')emitFiniteReading(draft,queued,rounds,this.items,geographicHome);
      else if(geographicHome)emitGeographicReading(draft,queued,rounds,this.items.length,value.nextCursor===null,boundaries);
@@ -573,11 +625,15 @@ export class NewsContinuation {
       this.limitReached=true;return;
      }
      for(const entry of draft.additions)this.itemEditions.set(entry.item.key,entry.edition);
+     if(value.resolution)for(const item of value.items){
+      const entry=value.resolution.entries.find(entry=>entry.outcome==='delivered'&&entry.itemKey===item.key);
+      if(entry)this.planReferences.set(item,Object.freeze({entry,edition}));
+     }
      this.seen=draft.seen;this.owners=draft.owners;this.novelty=draft.novelty;this.updates=draft.updates;this.currentSources=draft.currentSources;this.updateUnits=draft.updateUnits;
      const additions=draft.additions.map(entry=>entry.item);
      this.items=Object.freeze([...this.items,...additions]);this.unseen=Object.freeze(queued);
      this.rounds=Object.freeze(rounds.map(round=>Object.freeze({...round,categories:Object.freeze(round.categories)})));
-     this.activeItems=activeItems;this.activePage=value;this.page=value;this.freshStart=false;
+     this.activeItems=activeItems;this.resolution=resolution;this.activePage=value;this.page=value;this.freshStart=false;
      if(cursor!==null)this.usedCursors.add(cursor);
      this.limitReached=this.items.length+this.unseen.length+this.updateUnits>=NEWS_READING_MAX_ITEMS||reserved.size>=NEWS_READING_MAX_KEYS;
      // A renewal may contain mostly already presented reports. Do not spend
@@ -617,20 +673,28 @@ export class NewsStorySourcesError extends Error {
  constructor(readonly code:'expired'|'unavailable'){super(code);this.name='NewsStorySourcesError';}
 }
 /** Bounded anonymous transport; the caller additionally checks edition, story, offset and prior identities. */
-export async function fetchNewsStorySources(cursor:string,signal:AbortSignal,city?:City,fetcher:typeof fetch=fetch,clock:()=>number=Date.now):Promise<NewsStorySourcesPage> {
+async function fetchBoundedNewsSourcePage<T extends {readonly nextCursor:string|null}>(kind:'sources'|'references',validate:(value:unknown,now:number,city?:City)=>value is T,cursor:string,signal:AbortSignal,city:City|undefined,fetcher:typeof fetch,clock:()=>number):Promise<T> {
  if(typeof cursor!=='string'||cursor.length>2048||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/u.test(cursor)||signal.aborted)throw new NewsStorySourcesError('unavailable');
  const controller=new AbortController(),abort=():void=>controller.abort();
  signal.addEventListener('abort',abort,{once:true});
  const timeout=setTimeout(abort,12_000);
  try{
-  const response=await fetcher('/api/news-page?'+new URLSearchParams({sources:cursor}).toString(),{method:'GET',credentials:'omit',cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});
+  const response=await fetcher('/api/news-page?'+new URLSearchParams({[kind]:cursor}).toString(),{method:'GET',credentials:'omit',cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});
   if(response.status===410){await response.body?.cancel();throw new NewsStorySourcesError('expired');}
   if(!response.ok){await response.body?.cancel();throw new NewsStorySourcesError('unavailable');}
   const value=await jsonBody(response,controller.signal);
-  if(!validNewsStorySourcesPage(value,clock(),city)||value.nextCursor===cursor)throw new NewsStorySourcesError('unavailable');
+  if(!validate(value,clock(),city)||value.nextCursor===cursor)throw new NewsStorySourcesError('unavailable');
   return value;
  }catch(error){if(error instanceof NewsStorySourcesError)throw error;throw new NewsStorySourcesError('unavailable');}
  finally{clearTimeout(timeout);signal.removeEventListener('abort',abort);}
+}
+export function fetchNewsStorySources(cursor:string,signal:AbortSignal,city?:City,fetcher:typeof fetch=fetch,clock:()=>number=Date.now):Promise<NewsStorySourcesPage> {
+ return fetchBoundedNewsSourcePage('sources',validNewsStorySourcesPage,cursor,signal,city,fetcher,clock);
+}
+/** Historical attribution is a separate, bounded read. It never renews evidence
+ * and cannot be substituted for an eligible original or a delivered news card. */
+export function fetchNewsPlanReferences(cursor:string,signal:AbortSignal,city?:City,fetcher:typeof fetch=fetch,clock:()=>number=Date.now):Promise<NewsPlanReferencesPage> {
+ return fetchBoundedNewsSourcePage('references',validNewsPlanReferencesPage,cursor,signal,city,fetcher,clock);
 }
 export type NewsContinuationItem=NewsStreamItem&{readonly story?:NewsStorySummary};
 interface ReadingEdition {

@@ -436,7 +436,7 @@ async function newsFixture(){
   async prepare(page,url){
    // Explicit legacy-transport compatibility scenario only. Ordinary reader
    // fixtures exercise the negotiated preparation code, not fabricated receipts.
-   if(newsroomMode==='legacy'||url.searchParams.get('readingFields')!=='2')return page;
+   if(newsroomMode==='legacy'||!['2','3'].includes(url.searchParams.get('readingFields')))return page;
    const value=parseNewsroomReadings({version:1,locale:page.language,rows:page.language==='ro'?newsroomRows:[]},page.language);
    assert.ok(value);
    return withPreparedEditorialReadings(page,value);
@@ -2526,7 +2526,7 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
   assert.ok(transport.receipts.length>0&&transport.receipts.length<=32);
   for(const receipt of transport.receipts){
    assert.equal(receipt.query.selection??'browse','browse','the first request and every continuation use the actual browse contract');
-   assert.equal(receipt.query.readingFields,'2','the current reader negotiates prepared field receipts on every continuation page');
+   assert.equal(receipt.query.readingFields,'3','the current reader negotiates prepared field receipts on every continuation page');
    assert.equal(receipt.query.category,'all');assert.equal(receipt.query.lang,'ro');
    assert.equal(receipt.query.period,'recent');assert.equal(receipt.query.sourceScope,'all');
    if(receipt.query.city===fixture.city.id)assert.equal(receipt.query.geographicHome,'3','the estimated city Home requests the geographic edition on every page');

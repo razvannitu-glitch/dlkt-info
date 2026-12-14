@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { getCache } from '@vercel/functions';
+import { getVercelOidcTokenSync } from '@vercel/oidc';
 import { cardValidationFailure, type CardValidationFailure } from './card-validation.js';
 import { DAILY_EDITION_POLICY, selectContextualToday } from './contextual-today.js';
 import type { EvidenceCard, IceoSnapshot, SourceHealth, Topic } from './contracts.js';
@@ -361,7 +362,15 @@ function service():ContinuousSnapshotService{
   const ledger=createRefreshLedger(process.env);if(!ledger)throw new Error('CONTINUOUS_STORE_NOT_CONFIGURED');
   const corpusStore=createNewsCorpusStore(process.env);if(!corpusStore)throw new Error('CONTINUOUS_CORPUS_NOT_CONFIGURED');
   const prepare:ScheduledReadingPreparation|null=scheduledReadingEnabled(process.env)?async(committed,slot,deadline,signal)=>{
-    const reader=createEditorialTranslationService(process.env,{corpus:corpusStore});
+    // The shared refresh service outlives requests; resolve identity only inside
+    // this scheduled invocation, as the translation endpoints already do.
+    let environment:Readonly<Record<string,string|undefined>>=process.env;
+    if(environment.DLKT_INFO_TRANSLATION_ENABLED==='1'&&environment.DLKT_INFO_TRANSLATION_STORE_ID){
+      let token:string|undefined;
+      try{token=getVercelOidcTokenSync();}catch{/* Missing runtime identity remains blocked by configuration. */}
+      environment={...environment,VERCEL_OIDC_TOKEN:token};
+    }
+    const reader=createEditorialTranslationService(environment,{corpus:corpusStore});
     return reader?reader.prepareCommittedCorpus(committed,slot,deadline,signal):'disabled';
   }:null;
   shared=new ContinuousSnapshotService(ledger,publicEditorialCollection,new VercelDailyCacheStore(),Date.now,CONTINUOUS_REFRESH_DEADLINE_MS,corpusStore,prepare);return shared;

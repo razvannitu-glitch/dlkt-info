@@ -303,10 +303,10 @@ test('the real journey observer measures RO to EN to RO over one captured page a
   sourceScope:'all',filter:'all',period:'recent',epoch:'1',revision:1,generatedAt:date,expiresAt:new Date(Date.now()+60000).toISOString(),total:1,filteredTotal:1,articleTotal:1};
  const entry={readingPage:page,status:200,error:null,canceled:false,query:{lang:'ro',readingFields:'2'}};
  const original=JSON.stringify(page);
- async function journey({extraRequests=[],missingCatalog=false,changedSource=false}={}){
+ async function journey({extraRequests=[],missingCatalog=false,changedSource=false,readingFields='2'}={}){
   let batch=0,locale='ro';const exports=[];
   return {exports,result:await observeReadingJourney({origin:'https://reader.example',city,locales:['ro','en','ro'],
-   traffic:{next(){return ++batch;},settle:async()=>{},entries:current=>current===1?[entry]:extraRequests,
+   traffic:{next(){return ++batch;},settle:async()=>{},entries:current=>current===1?[{...entry,query:{...entry.query,readingFields}}]:extraRequests,
     readings:(_current,readingLocale)=>readingLocale==='en'&&!missingCatalog?{status:200,error:null,catalog:{version:1,locale:'en',rows:[rows.en]}}:undefined},
    cdp:async method=>method==='Runtime.evaluate'?{result:{objectId:'document'}}:method==='Runtime.callFunctionOn'?{result:{value:true}}:{},
    evaluate:async(_cdp,expression)=>{
@@ -316,11 +316,14 @@ test('the real journey observer measures RO to EN to RO over one captured page a
     const changed=/picker\.value=("[^"]+")/u.exec(expression);if(changed)locale=JSON.parse(changed[1]);return true;
    },pause:async()=>{throw Error('Reader evidence did not match in the controlled observer');},saveStage:async(observed,queue)=>exports.push({transport:observed.language,locale:queue.locale})})};
  }
- const accepted=await journey();assert.equal(accepted.result.pass,true,JSON.stringify(accepted.result));
+ const accepted=await journey({readingFields:'3'});assert.equal(accepted.result.pass,true,JSON.stringify(accepted.result));
+ const compatible=await journey();assert.equal(compatible.result.pass,true,'readingFields2 remains measurable');
  assert.deepEqual(accepted.result.stages.map(stage=>[stage.locale,stage.transportLocale,stage.retainedTransport]),[['ro','ro',false],['en','ro',true],['ro','ro',true]]);
  assert.deepEqual(accepted.exports,[{transport:'ro',locale:'ro'},{transport:'ro',locale:'en'},{transport:'ro',locale:'ro'}]);
  for(const fault of [{missingCatalog:true},{changedSource:true},{extraRequests:[{query:{},status:503,error:'failed new request'}]}]){
-  const rejected=await journey(fault);assert.equal(rejected.result.pass,false);assert.equal(rejected.result.status,'READING_NOT_MEASURED');
+  for(const readingFields of ['2','3']){
+   const rejected=await journey({...fault,readingFields});assert.equal(rejected.result.pass,false);assert.equal(rejected.result.status,'READING_NOT_MEASURED');
+  }
  }
  assert.equal(JSON.stringify(page),original);
 });

@@ -16,6 +16,8 @@ import { beginNewsScrollSettlement } from './news-scroll-settle.js';
 import { captureNewsAppendBoundary } from './news-append-boundary.js';
 import { NewsroomEditionReadings } from './reviewed-event-briefs.js';
 import { NewsContinuation, fetchNewsroomReadings, continuationItems } from './news-continuation.js';
+import { newsUnavailableSourceNode } from './news-unavailable-browser.js';
+import { newsUnavailableMessages } from './news-unavailable-messages.js';
 import { newsStorySourcesNode, newsReadingUpdatesNode, syncNewsReadingUpdates, presentReviewedEventBrief, reviewedBriefForCurrentSources } from './news-story-browser.js';
 import { createEditorialTranslationReader, EDITORIAL_TRANSLATION_READER_ENABLED } from './editorial-translation-reader.js';
 import { countryEditionProfile } from './country-editions.js';
@@ -101,6 +103,7 @@ const liveEdition = new LiveEdition();
 const newsReading = new NewsReadingState();
 let newsMasonry = null;
 let displayedNewsReadingId = null;
+let unavailableReadingContext = '', unavailableVisibleCount = 20;
 let focusAfterNewsroomPresentation = null;
 const newsContinuation = new NewsContinuation(fetch, Date.now, () => queueMicrotask(renderDiscovery));
 const newsroomEdition = new NewsroomEditionReadings(fetchNewsroomReadings, () => queueMicrotask(renderDiscovery));
@@ -1343,7 +1346,7 @@ function renderDiscovery() {
     const contextKey = JSON.stringify([language, newsSourceScope, context.countryCode, city?.id ?? null, contextualNeighborhood ?? null, contextualLocation === 'selected' || contextualLocation === 'saved', newsPeriod, homeDayWindow?.date ?? null, [...interests].sort()]);
     const live = liveEdition.present(candidate, contextKey, now, applyPublicUpdate, newsReading.hasVisibleLocal(now));
     const today = live.selection, reading = newsReading.present(today, local.cards, contextKey, language, now, applyPublicUpdate);
-    void newsContinuation.start({ language, sourceScope: newsSourceScope, selection: newsSelection, cityId: contextualCity?.id ?? null, cityConfirmed: contextualCity !== null && (contextualLocation === 'selected' || contextualLocation === 'saved'), countryCode: context.countryCode, filter: newsFilter, period: newsPeriod, geographicHome: true, ...(contextualNeighborhood ? { neighborhood: contextualNeighborhood } : {}), ...(newsSelection === 'browse' ? { pageLease: true } : {}), ...(contextualCity ? { city: contextualCity } : {}) }, restartNewsEdition);
+    void newsContinuation.start({ language, sourceScope: newsSourceScope, selection: newsSelection, cityId: contextualCity?.id ?? null, cityConfirmed: contextualCity !== null && (contextualLocation === 'selected' || contextualLocation === 'saved'), countryCode: context.countryCode, filter: newsFilter, period: newsPeriod, geographicHome: true, ...(contextualNeighborhood ? { neighborhood: contextualNeighborhood } : {}), ...(newsSelection === 'browse' ? { pageLease: true, positionLease: true } : {}), ...(contextualCity ? { city: contextualCity } : {}) }, restartNewsEdition);
     restartNewsEdition = false;
     applyPublicUpdate = false;
     const server = newsContinuation.view(), visible = continuationItems(server.items, now, { language, countryCode: context.countryCode, filter: newsFilter });
@@ -1382,9 +1385,11 @@ function renderDiscovery() {
         }
     }
     const pageItemByKey = new Map(server.items.map(item => [item.key, item]));
-    const stream = { total: server.page?.total ?? 0, counts: server.page?.counts ?? Object.fromEntries(['other', ...NEWS_CATEGORIES.map(category => category.id)].map(id => [id, 0])) };
+    const planCounts = server.page?.counts ?? Object.fromEntries(['other', ...NEWS_CATEGORIES.map(category => category.id)].map(id => [id, 0]));
+    const stream = { total: Math.max(0, (server.page?.total ?? 0) - server.unavailableCount), counts: Object.fromEntries(Object.entries(planCounts).map(([category, count]) => [category, Math.max(0, count - (server.unavailableCounts[category] ?? 0))])) };
     const newsUpdates = live.changes.total + reading.pending;
-    const topCount = server.page?.filteredTotal ?? 0, remainingCount = Math.max(0, topCount - server.activeReceivedCount), readingTotal = server.retainedCount > 0 ? visible.length : topCount, localNewsCount = server.items.filter(item => item.kind === 'local').length;
+    const topCount = Math.max(0, (server.page?.filteredTotal ?? 0) - server.unavailableCount), remainingCount = Math.max(0, (server.page?.filteredTotal ?? 0) - server.activeResolvedCount), readingTotal = server.retainedCount > 0 ? visible.length : topCount, localNewsCount = server.items.filter(item => item.kind === 'local').length;
+    const availableArticleTotal = Math.max(0, (server.page?.articleTotal ?? 0) - server.unavailableSourceCount);
     target.dataset.newsLanguage = language;
     target.dataset.sourceScope = newsSourceScope;
     target.dataset.newsSelection = newsSelection;
@@ -1488,7 +1493,7 @@ function renderDiscovery() {
     if (filterProgress.textContent !== progressCopy)
         filterProgress.textContent = progressCopy;
     progress.hidden = filterProgress.hidden = progressCopy === '';
-    progress.title = server.page ? tr(newsSourceScope === 'all' ? 'homeArticleCountAll' : 'homeArticleCountEdition', { stories: stream.total, articles: server.page.articleTotal }) : '';
+    progress.title = server.page ? tr(newsSourceScope === 'all' ? 'homeArticleCountAll' : 'homeArticleCountEdition', { stories: stream.total, articles: availableArticleTotal }) : '';
     host.dataset.editionState = editionState;
     host.dataset.dailyCoverage = 'connected-sources';
     // Named categories keep their independent discovery area. On the general
@@ -1547,7 +1552,7 @@ function renderDiscovery() {
         const currentSources = newsContinuation.currentSourcesFor(item.key);
         const reviewed = reviewedBriefForCurrentSources(originalItem, originalPage, currentSources, language, now, newsroomEdition.reading, displayedBriefs.get(item.key));
         const reviewedSources = reviewed && originalItem?.story && currentSources
-            ? newsStorySourcesNode(currentSources.item, currentSources.edition, language, contextualCity ?? undefined, presentEditorialSourceOnRequest)
+            ? newsStorySourcesNode(currentSources.item, currentSources.edition, language, contextualCity ?? undefined, presentEditorialSourceOnRequest, currentSources.edition.positionLease === true ? newsContinuation.planReferenceFor(currentSources.item) : undefined)
                 ?? retainedNewsSourcesNode(currentSources.item, currentSources.edition, language, presentEditorialSourceOnRequest) : null;
         const brief = originalItem?.story && !reviewedSources ? null : reviewed;
         if (server.retainedCount > 0 && index === server.retainedCount)
@@ -1593,7 +1598,7 @@ function renderDiscovery() {
         if (originalItem?.story && originalPage) {
             node.dataset.storyKey = originalItem.story.key;
             node.dataset.liveSignature = JSON.stringify([node.dataset.liveSignature, originalItem.story, originalPage.epoch, originalPage.revision, originalPage.startedAt, brief?.revision ?? null]);
-            const sources = reviewedSources ?? newsStorySourcesNode(originalItem, originalPage, language, contextualCity ?? undefined, sourcePresentation) ?? retainedNewsSourcesNode(originalItem, originalPage, language);
+            const sources = reviewedSources ?? newsStorySourcesNode(originalItem, originalPage, language, contextualCity ?? undefined, sourcePresentation, originalPage.positionLease === true ? newsContinuation.planReferenceFor(originalItem) : undefined) ?? retainedNewsSourcesNode(originalItem, originalPage, language);
             if (sources) {
                 if (reviewedSources && currentSources)
                     sources.dataset.reviewedSourcesReceipt = JSON.stringify([currentSources.edition.epoch, currentSources.edition.revision, currentSources.edition.startedAt, currentSources.edition.expiresAt, Date.parse(currentSources.edition.expiresAt) <= now]);
@@ -1658,10 +1663,15 @@ function renderDiscovery() {
         }
         else if (server.error === 'expired') {
             streamEnd.append(make('p', 'privacy-note', tr('homeExpiredContinuation')));
-            const update = make('button', 'secondary', tr('homeContinueUnseen'));
+            const planExpired = server.page?.positionLease === true && Date.parse(newsEditionExpiry(server.page)) <= now;
+            const update = make('button', 'secondary', tr(planExpired ? 'homeCheckNewStories' : 'homeContinueUnseen'));
             update.type = 'button';
-            update.id = 'home-more-button';
-            update.dataset.publicMore = 'true';
+            if (planExpired)
+                update.dataset.newsRestart = 'true';
+            else {
+                update.id = 'home-more-button';
+                update.dataset.publicMore = 'true';
+            }
             streamEnd.append(update);
         }
         else if (server.loading || server.error || server.canContinue) {
@@ -1717,6 +1727,28 @@ function renderDiscovery() {
         label.id = 'home-local-heading';
         label.append(make('h2', '', contextualCity ? tr('todayLocalTitle', { city: cityLabel(contextualCity) }) : tr('navMyCity')));
         supportHost.append(label);
+    }
+    const unavailableContext = JSON.stringify([server.readingId, server.page?.epoch, server.page?.startedAt, language]);
+    if (unavailableContext !== unavailableReadingContext) {
+        unavailableReadingContext = unavailableContext;
+        unavailableVisibleCount = 20;
+    }
+    if (server.page && server.unavailableCount) {
+        const labels = newsUnavailableMessages(language), heading = make('div', 'discovery-section-label');
+        heading.id = 'home-unavailable-reports';
+        heading.append(make('h2', '', labels[0] + ' · ' + new Intl.NumberFormat(language).format(server.unavailableCount)), make('p', 'privacy-note', labels[1]));
+        extrasHost.append(heading);
+        for (const entry of server.unavailableEntries.slice(0, unavailableVisibleCount))
+            if (entry.outcome === 'unavailable')
+                extrasHost.append(newsUnavailableSourceNode(document, server.page, entry, language, contextualCity ?? undefined));
+        const remaining = server.unavailableCount - unavailableVisibleCount;
+        if (remaining > 0) {
+            const more = make('button', 'secondary', tr('showMore', { count: Math.min(20, remaining), remaining }));
+            more.type = 'button';
+            more.id = 'home-unavailable-more';
+            more.addEventListener('click', () => { unavailableVisibleCount += 20; renderDiscovery(); });
+            extrasHost.append(more);
+        }
     }
     if (contextualCity) {
         const localCity = contextualCity;
@@ -1790,7 +1822,7 @@ function renderDiscovery() {
     if (server.page)
         detailParts.push(tr('homeEditionGenerated', { time: formatted(server.page.generatedAt) }) + '.');
     if (stream.total) {
-        detailParts.push(tr(newsSourceScope === 'all' ? 'homeArticleCountAll' : 'homeArticleCountEdition', { stories: stream.total, articles: server.page?.articleTotal ?? 0 }) + '.');
+        detailParts.push(tr(newsSourceScope === 'all' ? 'homeArticleCountAll' : 'homeArticleCountEdition', { stories: stream.total, articles: availableArticleTotal }) + '.');
         detailParts.push(tr('homeRetainedProgress', { visible: visible.length, received: server.activeReceivedCount, total: topCount }) + '.');
         if (server.retainedCount)
             detailParts.push(tr('homeRetainedReading', { count: server.retainedCount }));

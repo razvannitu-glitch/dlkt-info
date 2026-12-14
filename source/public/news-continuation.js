@@ -1,10 +1,11 @@
 import { parseNewsroomReadings, NEWSROOM_MAX_BYTES } from './newsroom-readings.js';
 import { pageItemEventTier } from './news-event-geography.js';
-import { newsEditionExpiry, validNewsPage, validNewsStorySourcesPage, newsPresentationCategory, eventReadingOriginal, newsSelectionIdentity, geographicPackageSlots, newsBrowseProjection, NEWS_MAX_RESPONSE_BYTES, NEWS_SERVER_PAGE_SIZE } from './news-page-contracts.js';
+import { newsEditionExpiry, validNewsPage, validNewsStorySourcesPage, validNewsPlanReferencesPage, newsPresentationCategory, eventReadingOriginal, newsSelectionIdentity, geographicPackageSlots, newsBrowseProjection, NEWS_MAX_RESPONSE_BYTES, NEWS_SERVER_PAGE_SIZE } from './news-page-contracts.js';
 import { newsEditionSession, newsEditionPageQuery, matchesNewsEditionContext } from './news-edition-context.js';
 import { readingCard } from './reader.js';
 import { editorialCategory } from './editorial-categories.js';
 import { compareNewsOrderPriority, compareNewsOrderStable } from './news-order-evidence.js';
+import { appendNewsReadingResolution, EMPTY_NEWS_RESOLUTION, unavailableNewsCounts } from './news-reading-resolution.js';
 import { selectFiniteNewsEdition, finiteEditionKeys } from './news-edition-order.js';
 import { storyThreadKey, romanianIncidentRecord, romanianLocalIncidentRecord, romanianIncidentThreadKey, printedLocalIncidentPlace } from './story-grouping.js';
 const MAX_PAGE_BYTES = NEWS_MAX_RESPONSE_BYTES;
@@ -415,6 +416,7 @@ export class NewsContinuation {
     page = null;
     activePage = null;
     activeItems = [];
+    resolution = EMPTY_NEWS_RESOLUTION;
     items = [];
     unseen = [];
     rounds = [];
@@ -427,11 +429,13 @@ export class NewsContinuation {
     currentSources = new Map();
     updateUnits = 0;
     itemEditions = new Map();
+    planReferences = new WeakMap();
     usedCursors = new Set();
     retainedCount = 0;
     manualContinuation = false;
     limitReached = false;
     freshStart = false;
+    positionLeaseUnavailable = false;
     loading = false;
     error = null;
     controller = null;
@@ -447,14 +451,18 @@ export class NewsContinuation {
     view() {
         // A prior calendar day's reading is never exposed as Today's edition, even before a new fetch starts.
         if (this.dayChanged(this.clock()))
-            return Object.freeze({ page: null, items: Object.freeze([]), loading: false, error: null, initialized: false, activeReceivedCount: 0, retainedCount: 0, queuedCount: 0, readingId: this.readingId, rounds: Object.freeze([]), newsExhausted: false, manualContinuation: false, limitReached: false, canContinue: false });
+            return Object.freeze({ page: null, items: Object.freeze([]), loading: false, error: null, initialized: false, activeReceivedCount: 0, activeResolvedCount: 0, unavailableCount: 0, unavailableCounts: Object.freeze({}), unavailableSourceCount: 0, unavailableEntries: Object.freeze([]), retainedCount: 0, queuedCount: 0, readingId: this.readingId, rounds: Object.freeze([]), newsExhausted: false, manualContinuation: false, limitReached: false, canContinue: false });
         const expired = this.error === 'expired' || this.activePage !== null && Date.parse(newsEditionExpiry(this.activePage)) <= this.clock();
+        const planExpired = this.activePage?.positionLease === true && Date.parse(newsEditionExpiry(this.activePage)) <= this.clock();
         return Object.freeze({ page: this.page, items: this.items, loading: this.loading,
             error: this.error ?? (expired ? 'expired' : null),
             initialized: this.context !== null, activeReceivedCount: this.activeItems.length, retainedCount: this.retainedCount, queuedCount: this.unseen.length, readingId: this.readingId, rounds: this.rounds,
+            activeResolvedCount: this.activePage?.resolution ? this.resolution.entries.length : this.activeItems.length,
+            unavailableCount: this.resolution.unavailable.length, unavailableCounts: unavailableNewsCounts(this.resolution),
+            unavailableSourceCount: this.resolution.unavailable.reduce((total, entry) => total + entry.sources.length, 0), unavailableEntries: this.resolution.unavailable,
             newsExhausted: !expired && this.error === null && this.activePage !== null && this.activePage.nextCursor === null && this.unseen.length === 0,
             manualContinuation: this.manualContinuation && (!expired || this.error !== null), limitReached: this.limitReached,
-            canContinue: this.context !== null && !this.limitReached && (expired || this.unseen.length > 0 || this.activePage?.nextCursor !== null) });
+            canContinue: this.context !== null && !this.limitReached && !planExpired && (expired || this.unseen.length > 0 || this.activePage?.nextCursor !== null) });
     }
     /** The browser reports the actual mixed-feed frontier, including knowledge cards. */
     setVisibleTailCategory(category) {
@@ -464,6 +472,8 @@ export class NewsContinuation {
     }
     /** The original validated edition context, never the latest edition's source cursor context. */
     editionFor(key) { return this.itemEditions.get(key) ?? null; }
+    /** The exact historical source receipt belongs to this immutable item object. */
+    planReferenceFor(item) { return this.planReferences.get(item) ?? null; }
     /** Only meaningful checked changes; each keeps its own edition and source times. */
     updatesFor(key) { return this.updates.get(key) ?? NO_READING_UPDATES; }
     /** Fresh source access is independent of a change's historical receipt and notice. */
@@ -483,7 +493,7 @@ export class NewsContinuation {
         // transport locale. A different locale's first page could belong to a newer
         // corpus and must never replace or extend this reading without a refresh.
         if (!restart && sameReading && session.context.sourceScope === 'all' && this.context?.sourceScope === 'all'
-            && session.context.pageLease === this.context.pageLease)
+            && session.context.pageLease === this.context.pageLease && session.context.positionLease === this.context.positionLease)
             return this.pending ?? Promise.resolve();
         this.controller?.abort();
         this.generation++;
@@ -499,6 +509,7 @@ export class NewsContinuation {
             this.visibleTailCategory = null;
             this.seen.clear();
             this.itemEditions.clear();
+            this.planReferences = new WeakMap();
             this.owners.clear();
             this.novelty.clear();
             this.updates.clear();
@@ -509,8 +520,10 @@ export class NewsContinuation {
         this.retainedCount = sameReading ? this.items.length : 0;
         this.activePage = null;
         this.activeItems = Object.freeze([]);
+        this.resolution = EMPTY_NEWS_RESOLUTION;
         this.unseen = Object.freeze([]);
         this.usedCursors.clear();
+        this.positionLeaseUnavailable = false;
         this.freshStart = restart || rollover || sameReading && !same;
         this.loading = false;
         this.error = null;
@@ -552,6 +565,8 @@ export class NewsContinuation {
                 this.page = staged.page;
                 this.activePage = staged.activePage;
                 this.activeItems = staged.activeItems;
+                this.resolution = staged.resolution;
+                this.positionLeaseUnavailable = staged.positionLeaseUnavailable;
                 this.items = staged.items;
                 this.unseen = staged.unseen;
                 this.rounds = staged.rounds;
@@ -559,6 +574,7 @@ export class NewsContinuation {
                 this.visibleTailCategory = null;
                 this.seen = staged.seen;
                 this.itemEditions = staged.itemEditions;
+                this.planReferences = staged.planReferences;
                 this.owners = staged.owners;
                 this.novelty = staged.novelty;
                 this.updates = staged.updates;
@@ -620,12 +636,15 @@ export class NewsContinuation {
         this.manualContinuation = false;
         let recovered = false;
         const recover = () => {
-            if (!recoverExpired || recovered || generation !== this.generation)
+            // Position-based readings keep their committed frontier. Only an explicit
+            // refresh may replace this plan; an expired source or response may not.
+            if (context.positionLease === true && !this.positionLeaseUnavailable || !recoverExpired || recovered || generation !== this.generation)
                 return false;
             recovered = true;
             this.retainedCount = this.items.length;
             this.activePage = null;
             this.activeItems = Object.freeze([]);
+            this.resolution = EMPTY_NEWS_RESOLUTION;
             this.unseen = Object.freeze([]);
             this.usedCursors.clear();
             this.freshStart = true;
@@ -647,7 +666,11 @@ export class NewsContinuation {
                     const cursor = this.activePage?.nextCursor ?? null;
                     if (cursor !== null && this.usedCursors.has(cursor))
                         throw Error('NEWS_PAGE_INVALID');
-                    const query = newsEditionPageQuery(context, cursor);
+                    const { positionLease: _positionLease, ...legacyContext } = context;
+                    const wireContext = this.positionLeaseUnavailable ? legacyContext : context;
+                    const query = newsEditionPageQuery(wireContext, cursor);
+                    if (cursor === null && this.freshStart && context.pageLease === true)
+                        query.set('renew', '1');
                     const fetcher = this.fetcher;
                     const response = await fetcher('/api/news-page?' + query.toString(), { method: 'GET', credentials: 'omit', cache: cursor === null && !this.freshStart ? 'default' : 'no-store',
                         headers: { Accept: 'application/json' }, signal: controller.signal });
@@ -655,10 +678,29 @@ export class NewsContinuation {
                         await response.body?.cancel();
                         return;
                     }
+                    if (response.status === 409 && wireContext.positionLease === true && cursor === null && this.activePage === null && this.activeItems.length === 0 && this.resolution.entries.length === 0) {
+                        const notice = await jsonBody(response, controller.signal, 1024);
+                        if (generation !== this.generation)
+                            return;
+                        if (typeof notice !== 'object' || notice === null || Array.isArray(notice) || Object.keys(notice).length !== 1 || !('error' in notice) || notice.error !== 'NEWS_POSITION_LEASE_NOT_READY')
+                            throw Error('NEWS_PAGE_INVALID');
+                        // Only the server's strictly verified previous-schema capability permits
+                        // this one initial negotiation. A committed position plan never downgrades.
+                        this.positionLeaseUnavailable = true;
+                        this.freshStart = true;
+                        if (scanned + 1 === NEWS_REFRESH_MAX_PAGES) {
+                            this.error = 'unavailable';
+                            this.manualContinuation = true;
+                            return;
+                        }
+                        continue;
+                    }
                     if (response.status === 410 || response.status === 400 && cursor !== null) {
                         await response.body?.cancel();
                         if (generation !== this.generation)
                             return;
+                        if (wireContext.positionLease === true && response.status === 400)
+                            throw Error('NEWS_PAGE_INVALID');
                         if (recover())
                             continue;
                         this.error = 'expired';
@@ -676,25 +718,46 @@ export class NewsContinuation {
                     // attempted within this same generation, timeout and three-request budget.
                     const validationNow = this.clock();
                     if (typeof value === 'object' && value !== null && 'expiresAt' in value && typeof value.expiresAt === 'string' && Date.parse(value.expiresAt) <= validationNow) {
+                        if (wireContext.positionLease === true) {
+                            // Retry the same uncommitted interval. A first-page retry alone bypasses
+                            // shared head caching; it has no accepted prefix or cursor to discard.
+                            if (cursor === null)
+                                this.freshStart = true;
+                            if (scanned + 1 < NEWS_REFRESH_MAX_PAGES)
+                                continue;
+                            this.error = 'expired';
+                            this.manualContinuation = true;
+                            return;
+                        }
                         if (recover())
                             continue;
                         this.error = 'expired';
                         this.manualContinuation = true;
                         return;
                     }
-                    if (!validNewsPage(value, validationNow, context.city) || !matchesNewsEditionContext(value, context))
+                    if (!validNewsPage(value, validationNow, context.city) || !matchesNewsEditionContext(value, wireContext))
                         throw Error('NEWS_PAGE_INVALID');
                     if (controller.signal.aborted)
                         throw Error('NEWS_PAGE_UNAVAILABLE');
                     if (this.dayWindow !== null && (value.day?.date !== this.dayWindow.date || value.day.timeZone !== this.dayWindow.timeZone || this.dayChanged(this.clock())))
                         throw Error('NEWS_PAGE_INVALID');
                     if (Date.parse(value.expiresAt) <= this.clock()) {
+                        if (wireContext.positionLease === true) {
+                            if (cursor === null)
+                                this.freshStart = true;
+                            if (scanned + 1 < NEWS_REFRESH_MAX_PAGES)
+                                continue;
+                            this.error = 'expired';
+                            this.manualContinuation = true;
+                            return;
+                        }
                         if (recover())
                             continue;
                         this.error = 'expired';
                         this.manualContinuation = true;
                         return;
                     }
+                    const resolution = value.resolution ? appendNewsReadingResolution(this.resolution, value) : EMPTY_NEWS_RESOLUTION;
                     const geographicHome = context.geographicHome === true;
                     const boundaries = new Map();
                     if (geographicHome) {
@@ -702,15 +765,18 @@ export class NewsContinuation {
                         const needsPositions = value.filter !== 'all' && value.filteredTotal !== value.total;
                         if (needsPositions !== (positions !== undefined))
                             throw Error('NEWS_PAGE_INVALID');
-                        const previous = this.activePage?.geographicPositions?.at(-1) ?? -1;
+                        const previous = value.resolution
+                            ? this.resolution.entries.filter(entry => entry.outcome === 'delivered').at(-1)?.editionPosition ?? -1
+                            : this.activePage?.geographicPositions?.at(-1) ?? -1;
                         if (positions?.[0] !== undefined && positions[0] <= previous)
                             throw Error('NEWS_PAGE_INVALID');
                         if (!value.geographicPackages)
                             throw Error('NEWS_PAGE_INVALID');
                         const slots = Array.from(geographicPackageSlots(value.geographicPackages));
-                        let previousRound = slots[positions ? previous : this.activeItems.length - 1]?.round;
+                        const deliveredPositions = value.resolution ? new Map(value.resolution.entries.flatMap(entry => entry.outcome === 'delivered' ? [[entry.itemKey, entry.editionPosition]] : [])) : null;
+                        let previousRound = slots[value.resolution || positions ? previous : this.activeItems.length - 1]?.round;
                         for (const [index, item] of value.items.entries()) {
-                            const position = positions?.[index] ?? this.activeItems.length + index;
+                            const position = deliveredPositions?.get(item.key) ?? positions?.[index] ?? this.activeItems.length + index;
                             const slot = slots[position];
                             if (!slot || slot.scope !== pageItemEventTier(item, context.city ?? null, value.countryCode, value.neighborhood))
                                 throw Error('NEWS_PAGE_INVALID');
@@ -726,7 +792,7 @@ export class NewsContinuation {
                         || value.coverage.national !== prior.coverage.national || value.coverage.local !== prior.coverage.local || value.coverage.international !== prior.coverage.international
                         || Object.keys(prior.counts).some(key => value.counts[key] !== prior.counts[key] || (value.primaryCounts ?? value.counts)[key] !== (prior.primaryCounts ?? prior.counts)[key])))
                         throw Error('NEWS_PAGE_INVALID');
-                    if (value.nextCursor !== null && (value.nextCursor === cursor || this.usedCursors.has(value.nextCursor) || value.items.length === 0))
+                    if (value.nextCursor !== null && (value.nextCursor === cursor || this.usedCursors.has(value.nextCursor) || value.items.length === 0 && !value.resolution))
                         throw Error('NEWS_PAGE_INVALID');
                     const ids = new Set(), identities = new Set(), urls = new Set(), keys = new Set(), stories = new Set();
                     const activeItems = Object.freeze([...this.activeItems, ...value.items]);
@@ -745,10 +811,16 @@ export class NewsContinuation {
                             urls.add(url);
                         }
                     }
-                    if (activeItems.length > value.filteredTotal || value.nextCursor === null && activeItems.length !== value.filteredTotal)
-                        throw Error('NEWS_PAGE_INVALID');
-                    if (value.nextCursor === null && value.filteredTotal === value.total && activeItems.reduce((sum, item) => sum + (item.story?.sourceTotal ?? 1), 0) !== value.articleTotal)
-                        throw Error('NEWS_PAGE_INVALID');
+                    if (value.resolution) {
+                        if (activeItems.length !== resolution.entries.length - resolution.unavailable.length)
+                            throw Error('NEWS_PAGE_INVALID');
+                    }
+                    else {
+                        if (activeItems.length > value.filteredTotal || value.nextCursor === null && activeItems.length !== value.filteredTotal)
+                            throw Error('NEWS_PAGE_INVALID');
+                        if (value.nextCursor === null && value.filteredTotal === value.total && activeItems.reduce((sum, item) => sum + (item.story?.sourceTotal ?? 1), 0) !== value.articleTotal)
+                            throw Error('NEWS_PAGE_INVALID');
+                    }
                     // Stage aliases, ownership and updates together: invalid/late/over-budget
                     // pages cannot partially change the reading or its separately checked changes.
                     const draft = { seen: new Set(this.seen), owners: new Map(this.owners), novelty: new Map(this.novelty),
@@ -765,10 +837,18 @@ export class NewsContinuation {
                             queued.push(entry);
                     }
                     const unscanned = value.filter === 'all' ? new Map(Object.entries(value.primaryCounts ?? value.counts)) : new Map([[value.filter, value.filteredTotal]]);
-                    for (const item of activeItems) {
-                        const category = newsPresentationCategory(item, value.filter) ?? 'other';
-                        unscanned.set(category, (unscanned.get(category) ?? 0) - 1);
+                    if (value.resolution) {
+                        if (value.filter === 'all')
+                            for (const [category, count] of Object.entries(resolution.primaryCounts))
+                                unscanned.set(category, (unscanned.get(category) ?? 0) - count);
+                        else
+                            unscanned.set(value.filter, value.filteredTotal - resolution.entries.length);
                     }
+                    else
+                        for (const item of activeItems) {
+                            const category = newsPresentationCategory(item, value.filter) ?? 'other';
+                            unscanned.set(category, (unscanned.get(category) ?? 0) - 1);
+                        }
                     if ([...unscanned.values()].some(count => count < 0))
                         throw Error('NEWS_PAGE_INVALID');
                     if (context.selection === 'nf')
@@ -786,6 +866,12 @@ export class NewsContinuation {
                     }
                     for (const entry of draft.additions)
                         this.itemEditions.set(entry.item.key, entry.edition);
+                    if (value.resolution)
+                        for (const item of value.items) {
+                            const entry = value.resolution.entries.find(entry => entry.outcome === 'delivered' && entry.itemKey === item.key);
+                            if (entry)
+                                this.planReferences.set(item, Object.freeze({ entry, edition }));
+                        }
                     this.seen = draft.seen;
                     this.owners = draft.owners;
                     this.novelty = draft.novelty;
@@ -797,6 +883,7 @@ export class NewsContinuation {
                     this.unseen = Object.freeze(queued);
                     this.rounds = Object.freeze(rounds.map(round => Object.freeze({ ...round, categories: Object.freeze(round.categories) })));
                     this.activeItems = activeItems;
+                    this.resolution = resolution;
                     this.activePage = value;
                     this.page = value;
                     this.freshStart = false;
@@ -858,14 +945,14 @@ export class NewsStorySourcesError extends Error {
     }
 }
 /** Bounded anonymous transport; the caller additionally checks edition, story, offset and prior identities. */
-export async function fetchNewsStorySources(cursor, signal, city, fetcher = fetch, clock = Date.now) {
+async function fetchBoundedNewsSourcePage(kind, validate, cursor, signal, city, fetcher, clock) {
     if (typeof cursor !== 'string' || cursor.length > 2048 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/u.test(cursor) || signal.aborted)
         throw new NewsStorySourcesError('unavailable');
     const controller = new AbortController(), abort = () => controller.abort();
     signal.addEventListener('abort', abort, { once: true });
     const timeout = setTimeout(abort, 12_000);
     try {
-        const response = await fetcher('/api/news-page?' + new URLSearchParams({ sources: cursor }).toString(), { method: 'GET', credentials: 'omit', cache: 'no-store', headers: { Accept: 'application/json' }, signal: controller.signal });
+        const response = await fetcher('/api/news-page?' + new URLSearchParams({ [kind]: cursor }).toString(), { method: 'GET', credentials: 'omit', cache: 'no-store', headers: { Accept: 'application/json' }, signal: controller.signal });
         if (response.status === 410) {
             await response.body?.cancel();
             throw new NewsStorySourcesError('expired');
@@ -875,7 +962,7 @@ export async function fetchNewsStorySources(cursor, signal, city, fetcher = fetc
             throw new NewsStorySourcesError('unavailable');
         }
         const value = await jsonBody(response, controller.signal);
-        if (!validNewsStorySourcesPage(value, clock(), city) || value.nextCursor === cursor)
+        if (!validate(value, clock(), city) || value.nextCursor === cursor)
             throw new NewsStorySourcesError('unavailable');
         return value;
     }
@@ -888,6 +975,14 @@ export async function fetchNewsStorySources(cursor, signal, city, fetcher = fetc
         clearTimeout(timeout);
         signal.removeEventListener('abort', abort);
     }
+}
+export function fetchNewsStorySources(cursor, signal, city, fetcher = fetch, clock = Date.now) {
+    return fetchBoundedNewsSourcePage('sources', validNewsStorySourcesPage, cursor, signal, city, fetcher, clock);
+}
+/** Historical attribution is a separate, bounded read. It never renews evidence
+ * and cannot be substituted for an eligible original or a delivered news card. */
+export function fetchNewsPlanReferences(cursor, signal, city, fetcher = fetch, clock = Date.now) {
+    return fetchBoundedNewsSourcePage('references', validNewsPlanReferencesPage, cursor, signal, city, fetcher, clock);
 }
 function readingSource(item, edition) {
     return edition && item.story ? eventReadingOriginal(item, edition.language, edition.countryCode) : item;

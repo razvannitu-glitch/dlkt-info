@@ -131,8 +131,12 @@ test('homepage renders paginated all-category or explicit-category news and keep
   assert.match(body,/newsContinuation\.start\(\{language,sourceScope:newsSourceScope,selection:newsSelection,cityId:contextualCity\?\.id\?\?null,cityConfirmed:contextualCity!==null&&\(contextualLocation==='selected'\|\|contextualLocation==='saved'\),countryCode:context\.countryCode,filter:newsFilter,/u);
   assert.match(body,/\.\.\.\(contextualCity\?\{city:contextualCity\}:\{\}\)\},restartNewsEdition\)/u);
   assert.match(body,/const server=newsContinuation\.view\(\),visible=continuationItems\(server\.items,now,\{language,countryCode:context\.countryCode,filter:newsFilter\}\)/u);
-  assert.match(body,/total:server.page\?\.total\?\?0,counts:server.page\?\.counts/u);
-  assert.match(body,/topCount=server.page\?\.filteredTotal\?\?0/u);
+  assert.match(body,/const planCounts=server.page\?\.counts\?\?/u);
+  assert.match(body,/total:Math\.max\(0,\(server.page\?\.total\?\?0\)-server.unavailableCount\)/u);
+  assert.match(body,/counts:Object.fromEntries\(Object.entries\(planCounts\).map\(\(\[category,count\]\)=>\[category,Math.max\(0,count-\(server.unavailableCounts\[category\]\?\?0\)\)\]\)\)/u);
+  assert.match(body,/topCount=Math.max\(0,\(server.page\?\.filteredTotal\?\?0\)-server.unavailableCount\)/u);
+  assert.match(body,/remainingCount=Math.max\(0,\(server.page\?\.filteredTotal\?\?0\)-server.activeResolvedCount\)/u);
+  assert.match(body,/availableArticleTotal=Math.max\(0,\(server.page\?\.articleTotal\?\?0\)-server.unavailableSourceCount\)/u);
   assert.doesNotMatch(body,/\b(?:selectNewsStream|newsStreamPage|continuationCount)\b/u,'page appends must preserve the server order and totals');
   assert.match(body,/newsReading.present\(today,local.cards,contextKey,language,now,applyPublicUpdate\)/u);
   assert.match(body,/liveEdition.present\(candidate,contextKey,now,applyPublicUpdate,newsReading.hasVisibleLocal\(now\)\)/u);

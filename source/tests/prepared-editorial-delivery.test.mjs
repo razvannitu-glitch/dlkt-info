@@ -30,9 +30,9 @@ function service(){
  const cards=Array.from({length:24},(_,i)=>article(801+i,{category:categories[i%4],language:'en'}));
  return new NewsPageService(new CorpusMemoryStore([epoch(cards)]),KEY,()=>NOW);
 }
-async function call(url,source,fetcher,clock=()=>NOW,preparedReader){
+async function call(url,source,fetcher,clock=()=>NOW,preparedReader,method='GET'){
  const response={headers:{},statusCode:0,body:'',setHeader(key,value){this.headers[key]=value;},end(body=''){this.body=body;}};
- await handleNewsPage({url,method:'GET',headers:{}},response,source,clock,fetcher,preparedReader);
+ await handleNewsPage({url,method,headers:{}},response,source,clock,fetcher,preparedReader);
  return response;
 }
 async function settle(reader,page,items=page.items){
@@ -55,8 +55,8 @@ test('negotiated actual endpoint prepares the selected editorial pair, retains s
   assert.equal(options.method,'GET');assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
   return new Response(JSON.stringify(upstream),{headers:{'content-type':'application/json'}});
  };
- const [legacy,modern]=await Promise.all([call(BASE+'&readingFields=1',source,fetcher),call(BASE+'&readingFields=2',source,fetcher)]);
- assert.equal(legacy.statusCode,200);assert.equal(modern.statusCode,200);
+ const [legacy,modern,auxiliary]=await Promise.all([call(BASE+'&readingFields=1',source,fetcher),call(BASE+'&readingFields=2',source,fetcher),call(BASE+'&readingFields=3',source,fetcher)]);
+ assert.equal(legacy.statusCode,200);assert.equal(modern.statusCode,200);assert.equal(auxiliary.statusCode,200);
  assert.equal(reads,1);
  const first=JSON.parse(modern.body),old=JSON.parse(legacy.body);
  assert.ok(validNewsPage(first,NOW));assert.ok(Buffer.byteLength(modern.body)<=NEWS_MAX_RESPONSE_BYTES);
@@ -66,6 +66,9 @@ test('negotiated actual endpoint prepares the selected editorial pair, retains s
  assert.deepEqual(first.coverage,raw.coverage);assert.equal(first.total,raw.total);assert.equal(first.nextCursor,raw.nextCursor);
  assert.deepEqual(first.items[0].editorialReading,{locale:'ro',row:good});
  assert.ok(first.items.slice(1).every(item=>item.editorialReading===null));
+ const third=JSON.parse(auxiliary.body);
+ assert.ok(validNewsPage(third,NOW));assert.deepEqual(third.items.map(item=>item.editorialReading),first.items.map(item=>item.editorialReading));
+ assert.deepEqual(third.items.map(item=>item.card),first.items.map(item=>item.card));assert.equal(third.nextCursor,first.nextCursor);
  assert.notEqual(modern.headers.ETag,legacy.headers.ETag);
  const continued=await call(nextUrl+'&readingFields=2',source,fetcher);
  assert.equal(continued.statusCode,200);assert.equal(reads,1,'continuation reuses the same recent catalogue');
@@ -125,8 +128,10 @@ test('ICEO 2 attaches the exact existing cached pair without another provider di
  const source=new NewsPageService(new CorpusMemoryStore([epoch([item.source.card],[],{now:time})]),KEY,item.clock);
  const fetcher=async()=>new Response(JSON.stringify(catalogue([])),{headers:{'content-type':'application/json'}});
  const before=await source.read(parseNewsPageRequest(BASE)),immutable=JSON.stringify(before);
- const miss=await call(BASE+'&readingFields=2',source,fetcher,item.clock,actual);
- assert.equal(miss.statusCode,200);assert.equal(JSON.parse(miss.body).items[0].preparedTranslation,undefined);assert.equal(paid,0);
+ for(const mode of ['2','3']){
+  const miss=await call(BASE+'&readingFields='+mode,source,fetcher,item.clock,actual);
+  assert.equal(miss.statusCode,200);assert.equal(JSON.parse(miss.body).items[0].preparedTranslation,undefined);assert.equal(paid,0);
+ }
  await actual.read(item.query);
  const prepared=await call(BASE+'&readingFields=2',source,fetcher,item.clock,actual);
  assert.equal(prepared.statusCode,200);
@@ -137,6 +142,13 @@ test('ICEO 2 attaches the exact existing cached pair without another provider di
  assert.ok(validNewsPage(page,time));
  assert.deepEqual(page.items[0].card,before.items[0].card);assert.equal(page.nextCursor,before.nextCursor);
  assert.equal(JSON.stringify(before),immutable);
+ const inherited=await call(BASE+'&readingFields=3',source,fetcher,item.clock,actual);
+ assert.equal(inherited.statusCode,200);const third=JSON.parse(inherited.body);
+ assert.ok(validNewsPage(third,time));assert.deepEqual(third.items[0].preparedTranslation,receipt);
+ assert.deepEqual(third.items[0].card,before.items[0].card);assert.equal(paid,1);assert.equal((await item.budget()).charges.length,1);
+ let headReads=0;
+ const head=await call(BASE+'&readingFields=3',source,fetcher,item.clock,{readPrepared:async()=>{headReads++;return null;}},'HEAD');
+ assert.equal(head.statusCode,200);assert.equal(head.body,'');assert.equal(headReads,0,'HEAD cannot consume translation-cache reads');
  const legacy=await call(BASE+'&readingFields=1',source,fetcher,item.clock,actual);
  assert.equal(legacy.statusCode,200);assert.equal(JSON.parse(legacy.body).items[0].preparedTranslation,undefined);
  const wrong={...receipt,contentHash:'a'.repeat(64)};

@@ -252,9 +252,9 @@ test('the renderer threads exact epochs through global, local, related, retained
  assert.match(browser,/presentSource:NewsStorySourcePresentation=presentEditorialSource/u);
  assert.match(browser,/presentSource\(row,source,page\)/u);
  assert.match(browser,/retainedNewsSourcesNode\(currentSources\.item,currentSources\.edition,language,presentEditorialSourceOnRequest\)/u);
- assert.match(browser,/newsStorySourcesNode\(originalItem,originalPage,language,contextualCity\?\?undefined,sourcePresentation\)/u);
+ assert.match(browser,/newsStorySourcesNode\(originalItem,originalPage,language,contextualCity\?\?undefined,sourcePresentation,originalPage\.positionLease===true\?newsContinuation\.planReferenceFor\(originalItem\):undefined\)/u);
  assert.match(browser,/presentEditorialSourceOnRequest:NewsStorySourcePresentation=.*editorialTranslations\.register\(node,source,newsSourceEvidenceEpoch\(source,edition\),'on-request'\)/u);
- assert.match(browser,/reviewed&&originalItem\?\.story&&currentSources\s*\?newsStorySourcesNode\(currentSources\.item,currentSources\.edition,language,contextualCity\?\?undefined,presentEditorialSourceOnRequest\)/u);
+ assert.match(browser,/reviewed&&originalItem\?\.story&&currentSources\s*\?newsStorySourcesNode\(currentSources\.item,currentSources\.edition,language,contextualCity\?\?undefined,presentEditorialSourceOnRequest,currentSources\.edition\.positionLease===true\?newsContinuation\.planReferenceFor\(currentSources\.item\):undefined\)/u);
  assert.match(browser,/newsReadingUpdatesNode\(newsContinuation\.updatesFor\(item\.key\),language,contextualCity\?\?undefined,currentSources,brief\?presentEditorialSourceOnRequest:sourcePresentation\)/u);
  assert.match(browser,/syncNewsReadingUpdates\(existing,node\);\s*editorialTranslations\.retain\(existing,node\)/u);
  assert.match(browser,/reconcileDiscovery\(extras,extrasHost\);pruneInsights\(\);editorialTranslations\.afterRender\(\)/u);

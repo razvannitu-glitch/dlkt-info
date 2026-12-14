@@ -1,5 +1,6 @@
 import {newsEditionExpiry,validStoryCategories,newsBrowseProjection,validNewsPage,validNewsStorySourcesPage,newsOriginalLanguage,NEWS_SOURCE_PAGE_SIZE,type NewsPage,type NewsPageItem,type NewsStorySource,type NewsStorySourcesPage} from './news-page-contracts.js';
-import {fetchNewsStorySources,NewsStorySourcesError,type NewsReadingUpdate,type NewsReadingSourceContext} from './news-continuation.js';
+import {fetchNewsStorySources,NewsStorySourcesError,type NewsReadingUpdate,type NewsReadingSourceContext,type NewsReadingPlanReferenceContext} from './news-continuation.js';
+import {newsHistoricalSourceNode} from './news-unavailable-browser.js';
 import {resolveLocale,t,type Locale} from '../i18n/locale.js';
 import type {City} from '../local/contracts.js';
 import {localNewsPublisherTerms} from '../local/news-policy.js';
@@ -9,7 +10,9 @@ import {reviewedEventBrief} from './reviewed-event-briefs.js';
 
 /** A later check can renew the same evidence. A different original or a correction cannot inherit its brief. */
 export function reviewedBriefForCurrentSources(item:NewsPageItem|undefined,edition:NewsPage|null,current:NewsReadingSourceContext|null,locale:Locale,now:number,reading=reviewedEventBrief,displayedRevision?:string) {
- if(!item||!edition||!current||current.edition.language!==locale)return null;
+ // An all-source transport retains its signed locale. The reviewed row below
+ // owns the selected reading language; source identity and expiry still apply.
+ if(!item||!edition||!current||current.edition.sourceScope!=='all'&&current.edition.language!==locale)return null;
  if(item.story){
   if(current.item.story?.key!==item.story.key)return null;
  }else if(current.item.story||current.item.key!==item.key||current.item.kind!==item.kind||current.item.card.sourceUrl!==item.card.sourceUrl)return null;
@@ -63,7 +66,7 @@ export function presentReviewedEventBrief(card:HTMLElement,brief:NonNullable<Ret
 export type NewsStorySourcePresentation=(row:HTMLLIElement,source:NewsStorySource,edition:NewsPage)=>void;
 
 const CONTEXT_FIELDS=['epoch','revision','generatedAt','startedAt','language','cityId','countryCode','period','filter'] as const;
-type NewsStoryContext=Pick<NewsPage,typeof CONTEXT_FIELDS[number]|'expiresAt'|'editionExpiresAt'|'day'|'sourceScope'|'selection'|'cityConfirmed'|'neighborhood'>;
+type NewsStoryContext=Pick<NewsPage,typeof CONTEXT_FIELDS[number]|'expiresAt'|'editionExpiresAt'|'positionLease'|'day'|'sourceScope'|'selection'|'cityConfirmed'|'neighborhood'>;
 export interface NewsStorySourcesState {
  readonly categories?:readonly string[];
  readonly context:NewsStoryContext;readonly storyKey:string;readonly sourceTotal:number;
@@ -74,11 +77,12 @@ function original(item:NewsPageItem):NewsStorySource {
 }
 function contextOf(page:NewsPage):NewsStoryContext {
  return Object.freeze({epoch:page.epoch,revision:page.revision,generatedAt:page.generatedAt,startedAt:page.startedAt,expiresAt:page.expiresAt,...(page.editionExpiresAt!==undefined?{editionExpiresAt:page.editionExpiresAt}:{}),
+  ...(page.positionLease===true?{positionLease:true as const}:{}),
   language:page.language,cityId:page.cityId,...(page.neighborhood?{neighborhood:page.neighborhood}:{}),cityConfirmed:page.cityConfirmed===true,countryCode:page.countryCode,period:page.period,filter:page.filter,sourceScope:page.sourceScope??'edition',selection:page.selection??'browse',
   day:page.day===null?null:Object.freeze({...page.day})});
 }
 function sameContext(expected:NewsStoryContext,page:NewsStorySourcesPage):boolean {
- if(newsEditionExpiry(expected)!==newsEditionExpiry(page)||(expected.editionExpiresAt!==undefined)!==(page.editionExpiresAt!==undefined)||expected.neighborhood!==page.neighborhood||(expected.cityConfirmed===true)!==(page.cityConfirmed===true)||(expected.sourceScope??'edition')!==(page.sourceScope??'edition')||(expected.selection??'browse')!==(page.selection??'browse')||CONTEXT_FIELDS.some(key=>expected[key]!==page[key]))return false;
+ if(newsEditionExpiry(expected)!==newsEditionExpiry(page)||(expected.positionLease===true)!==(page.positionLease===true)||(expected.editionExpiresAt!==undefined)!==(page.editionExpiresAt!==undefined)||expected.neighborhood!==page.neighborhood||(expected.cityConfirmed===true)!==(page.cityConfirmed===true)||(expected.sourceScope??'edition')!==(page.sourceScope??'edition')||(expected.selection??'browse')!==(page.selection??'browse')||CONTEXT_FIELDS.some(key=>expected[key]!==page[key]))return false;
  const a=expected.day,b=page.day;
  return a===null?b===null:b!==null&&a.date===b.date&&a.timeZone===b.timeZone&&a.start===b.start&&a.end===b.end;
 }
@@ -139,10 +143,13 @@ function sourceNode(source:NewsStorySource,locale:Locale,timeZone:string,edition
 }
 
 /** Inert until the reader explicitly requests more originals from a connected, open disclosure. */
-export function newsStorySourcesNode(item:NewsPageItem,page:NewsPage,language:string,city?:City,presentSource?:NewsStorySourcePresentation):HTMLDetailsElement|null {
- const initial=createNewsStorySourcesState(item,page,Date.now(),city);if(!initial)return null;
+export function newsStorySourcesNode(item:NewsPageItem,page:NewsPage,language:string,city?:City,presentSource?:NewsStorySourcePresentation,reference?:NewsReadingPlanReferenceContext|null):HTMLDetailsElement|null {
+ const locale=resolveLocale(language);
+ const historical=():HTMLDetailsElement|null=>reference?.edition===page&&reference.entry.outcome==='delivered'&&reference.entry.itemKey===item.key&&reference.entry.storyKey===item.story?.key
+  ?newsHistoricalSourceNode(document,reference.edition,reference.entry,locale,city,item):null;
+ const initial=createNewsStorySourcesState(item,page,Date.now(),city);if(!initial)return historical();
  let state=initial,request:AbortController|null=null,expired=false;
- const locale=resolveLocale(language),timeZone=page.day?.timeZone??city?.timezone??'UTC';
+ const timeZone=page.day?.timeZone??city?.timezone??'UTC';
  const details=document.createElement('details'),summary=document.createElement('summary'),note=document.createElement('p'),
   list=document.createElement('ol'),progress=document.createElement('p'),more=document.createElement('button'),status=document.createElement('p');
  details.className='news-story-sources';details.dataset.storyKey=state.storyKey;
@@ -162,7 +169,11 @@ export function newsStorySourcesNode(item:NewsPageItem,page:NewsPage,language:st
   more.setAttribute('aria-disabled',String(request!==null||expired));
   more.textContent=request!==null?t(locale,'checkingSources'):t(locale,'showMore',{count:Math.min(NEWS_SOURCE_PAGE_SIZE,remaining),remaining});
  };
- const markExpired=():void=>{expired=true;status.textContent=t(locale,'followStale');update();};
+ const showHistorical=():void=>{
+  if(details.querySelector('[data-historical-fallback]'))return;
+  const node=historical();if(node){node.dataset.historicalFallback='true';details.append(node);}
+ };
+ const markExpired=():void=>{expired=true;status.textContent=t(locale,'followStale');showHistorical();update();};
  const loadMore=async():Promise<void>=>{
   if(!details.isConnected||!details.open||request!==null||state.nextCursor===null||expired)return;
   if(Date.parse(state.context.expiresAt)<=Date.now()){markExpired();return;}
@@ -178,7 +189,7 @@ export function newsStorySourcesNode(item:NewsPageItem,page:NewsPage,language:st
   }catch(error){
    if(request!==controller||!details.isConnected||!details.open)return;
    if(error instanceof NewsStorySourcesError&&error.code==='expired')markExpired();
-   else status.textContent=t(locale,'storiesUnavailable')+' '+t(locale,'refreshHint');
+   else{status.textContent=t(locale,'storiesUnavailable')+' '+t(locale,'refreshHint');showHistorical();}
   }finally{
    if(request===controller)request=null;
    if(request===null){details.removeAttribute('aria-busy');update();}

@@ -513,7 +513,7 @@ function rejectedBrowsePageEvidence(page,completedAt,contract,city){
   try{rejectedItemIndexes=body.items.flatMap((item,index)=>contract.validNewsPageItem(item,probeAt,city,body.geographicPackages!==undefined)?[]:[index]);}catch{}
  }
  // Diagnostic only. Neither a retrospective validation nor individual item validity can accept a rejected response.
- return {generatedAt,startedAt,deliveryExpiresAt,editionExpiresAt,expiredAtBodyCompletion:expired,
+ return {generatedAt,startedAt,deliveryExpiresAt,editionExpiresAt,positionLease:body.positionLease===true,expiredAtBodyCompletion:expired,
   validImmediatelyBeforeDeliveryExpiry,itemProbeAt:probeAt,itemCount:Array.isArray(body.items)?body.items.length:null,rejectedItemIndexes};
 }
 
@@ -600,7 +600,7 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
     if(captureReadingPage)entry.readingPage=page;
     const items=page.items.map(item=>observedStoryProjection(item,page,contract));
     assert.equal(JSON.stringify(page),original,'LIVE_BROWSE_ORIGINAL_MUTATION');
-    entry.page={selection:page.selection??'browse',epoch:page.epoch,revision:page.revision,startedAt:page.startedAt,expiresAt:page.editionExpiresAt??page.expiresAt,deliveryExpiresAt:page.expiresAt,pageScopedLease:page.editionExpiresAt!==undefined,
+    entry.page={selection:page.selection??'browse',epoch:page.epoch,revision:page.revision,startedAt:page.startedAt,expiresAt:page.editionExpiresAt??page.expiresAt,deliveryExpiresAt:page.expiresAt,pageScopedLease:page.editionExpiresAt!==undefined,positionLease:page.positionLease===true,resolution:page.resolution??null,
      context:{language:page.language,cityId:page.cityId,countryCode:page.countryCode,filter:page.filter,sourceScope:page.sourceScope,period:page.period,day:page.day},
      total:page.filteredTotal,articleTotal:page.articleTotal,nextCursor:page.nextCursor,items,responseBytes:bytes.byteLength};
    }catch(error){entry.error=String(error?.message??'LIVE_BROWSE_RESPONSE_INVALID').split('\n')[0].slice(0,200);}
@@ -626,7 +626,9 @@ export function browseRequestEvidence(entry){
  return {dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,responseAt:entry.responseAt,completedAt:entry.completedAt,failedAt:entry.failedAt,
   resumptions:entry.resumptions??[],
   page:page?{items:page.items.length,hasNextCursor:page.nextCursor!==null,epoch:page.epoch,revision:page.revision,
-   startedAt:page.startedAt,expiresAt:page.expiresAt,deliveryExpiresAt:page.deliveryExpiresAt,pageScopedLease:page.pageScopedLease,context:page.context}:null};
+   startedAt:page.startedAt,expiresAt:page.expiresAt,deliveryExpiresAt:page.deliveryExpiresAt,pageScopedLease:page.pageScopedLease,positionLease:page.positionLease===true,
+   resolution:page.resolution?{from:page.resolution.from,to:page.resolution.to,checkedAt:page.resolution.checkedAt,
+    delivered:page.resolution.entries.filter(entry=>entry.outcome==='delivered').length,unavailable:page.resolution.entries.filter(entry=>entry.outcome==='unavailable').length}:null,context:page.context}:null};
 }
 export function browseContinuationEvidence(entry){
  const {page,...timing}=browseRequestEvidence(entry);
@@ -649,8 +651,42 @@ const defaultEdition=page=>JSON.stringify({epoch:page.epoch,revision:page.revisi
 function expiredCursorResponse(entry,cursor) {
  return entry?.status===410&&entry.query.cursor===cursor&&(!entry.error||entry.error==='canceled');
 }
+function expiredPositionResponse(entry,cursor){
+ const failure=entry?.validationFailure;
+ return entry?.status===200&&!entry.canceled&&entry.error==='LIVE_BROWSE_PAGE_INVALID'&&entry.query.cursor===cursor
+  &&entry.query.lease==='page2'&&failure?.positionLease===true&&failure.expiredAtBodyCompletion===true
+  &&failure.validImmediatelyBeforeDeliveryExpiry===true&&Number.isFinite(entry.completedAt)
+  &&Number.isFinite(failure.deliveryExpiresAt)&&failure.deliveryExpiresAt<=entry.completedAt;
+}
+function positionContinuationChain(entries,previous,context){
+ let active=previous;const retried=[];
+ assert.ok(active.resolution&&Number.isSafeInteger(active.resolution.to),'LIVE_DEFAULT_RESOLUTION_MISSING');
+ for(const entry of entries){
+  assert.ok(sameDefaultRequestContext(entry,context)&&entry.query.lease==='page2','LIVE_DEFAULT_CONTINUATION_CONTEXT');
+  assert.equal(entry.query.cursor,active.nextCursor,'LIVE_DEFAULT_CURSOR_CHAIN');
+  if(expiredPositionResponse(entry,active.nextCursor)){retried.push(entry);continue;}
+  assert.ok(!entry.canceled&&entry.status===200&&entry.error===null&&entry.page,'LIVE_DEFAULT_ACTION_RESPONSE');
+  const next=entry.page,range=next.resolution;
+  assert.ok(next.positionLease===true&&range&&range.version==='dlkt-news-resolution-1','LIVE_DEFAULT_RESOLUTION_MISSING');
+  assert.equal(JSON.stringify(next.context),JSON.stringify(context),'LIVE_DEFAULT_CONTINUATION_CONTEXT');
+  assert.equal(defaultEdition(next),defaultEdition(active),'LIVE_DEFAULT_CONTINUATION_EDITION');
+  assert.equal(next.total,active.total,'LIVE_DEFAULT_RESOLUTION_TOTAL');
+  assert.equal(range.from,active.resolution.to,'LIVE_DEFAULT_RESOLUTION_GAP');
+  assert.ok(range.to>range.from&&range.to===range.from+range.entries.length&&range.to<=next.total,'LIVE_DEFAULT_RESOLUTION_RANGE');
+  assert.ok(range.entries.every((entry,index)=>entry.position===range.from+index),'LIVE_DEFAULT_RESOLUTION_RANGE');
+  const delivered=range.entries.filter(entry=>entry.outcome==='delivered');
+  assert.deepEqual(delivered.map(entry=>entry.itemKey),next.items.map(item=>item.key),'LIVE_DEFAULT_RESOLUTION_DELIVERY');
+  assert.ok(range.entries.every(entry=>entry.outcome==='delivered'||entry.outcome==='unavailable'&&entry.cause&&entry.sourceReferencesCursor),'LIVE_DEFAULT_RESOLUTION_OUTCOME');
+  assert.equal(next.nextCursor===null,range.to===next.total,'LIVE_DEFAULT_RESOLUTION_TERMINAL');
+  assert.notEqual(next.nextCursor,active.nextCursor,'LIVE_DEFAULT_CURSOR_CHAIN');active=next;
+ }
+ assert.notEqual(active,previous,'LIVE_DEFAULT_ACTION_RESPONSE');
+ assert.ok(entries.at(-1)?.page===active,'LIVE_DEFAULT_ACTION_RESPONSE');
+ return {page:active,recovery:null,retried};
+}
 export function defaultContinuationChain(entries,previous,context){
  assert.ok(entries.length>0&&entries.length<=3,'LIVE_DEFAULT_ACTION_REQUEST_BUDGET');
+ if(previous.positionLease===true)return positionContinuationChain(entries,previous,context);
  let active=previous,recovery=null;
  for(const [index,entry]of entries.entries()){
   assert.ok(sameDefaultRequestContext(entry,context),'LIVE_DEFAULT_CONTINUATION_CONTEXT');
@@ -766,6 +802,14 @@ export function defaultReaderVolume(available,observed){
  return {minimum,inventoryAtStart:available,distinctNewsObserved:observed,status:available<minimum?'INVENTORY_INSUFFICIENT':observed<minimum?'SCROLL_UNVERIFIED':'PASS'};
 }
 export function defaultDuplicateOnlyScan(prior,current,entries,renewing,previous,next){
+ if(previous?.positionLease===true&&next?.positionLease===true){
+  if(current.stream.length!==prior.stream.length||current.busy!=='false'||defaultPrefixDifference(prior.stream,current.stream)!==null
+   ||current.more!==(next.nextCursor!==null)||current.restart!==(next.nextCursor===null))return false;
+  const served=entries.flatMap(entry=>entry.page?[entry.page]:[]);
+  const seen=new Set(prior.stream.map(card=>card.key)),delivered=served.flatMap(page=>page.items);
+  return served.length>0&&served.every(page=>page.resolution?.entries.length>0&&page.resolution.entries.every(entry=>entry.outcome==='delivered'||entry.outcome==='unavailable'))
+   &&(delivered.length===0||renewing&&delivered.every(item=>seen.has(item.key)))&&next.resolution.to>previous.resolution.to;
+ }
  if(!renewing||!previous?.nextCursor||!next?.nextCursor||next.nextCursor===previous.nextCursor||current.stream.length!==prior.stream.length||!current.more||current.restart||current.busy!=='false')return false;
  if(defaultPrefixDifference(prior.stream,current.stream)!==null)return false;
  const seen=new Set(prior.stream.map(card=>card.key)),served=entries.flatMap(entry=>entry.page?.items??[]);
@@ -860,7 +904,11 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
     await traffic.settle();
     actionEntries=traffic.entries(batch).slice(requestStart);
     check(actionEntries.length<=3,'LIVE_DEFAULT_ACTION_REQUEST_BUDGET');
-    next=actionEntries.at(-1)?.page&&actionEntries.every((entry,index)=>entry.page||index===0&&expiredCursorResponse(entry,cursor))?actionEntries.at(-1):null;
+    next=null;
+    if(actionEntries.at(-1)?.page){
+     try{defaultContinuationChain(actionEntries,page,initialContext);next=actionEntries.at(-1);}
+     catch{/* In-flight bounded actions may still be waiting for their final response. */}
+    }
     duplicateOnly=false;
     if(next&&current.busy==='false'){
      if(current.stream.length>prior.stream.length)break;
@@ -874,6 +922,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    check(Boolean(next)&&Boolean(current)&&(current.stream.length>prior.stream.length||duplicateOnly),'LIVE_DEFAULT_PAGINATION_NOT_OBSERVED');
    check(current.scroll>100,'LIVE_DEFAULT_SCROLL_NOT_OBSERVED');
    const chain=defaultContinuationChain(actionEntries,page,initialContext);if(chain.recovery){recoveries++;if(expiredCursorResponse(actionEntries[0],cursor))provedExpired.add(actionEntries[0]);}
+   for(const entry of chain.retried??[])provedExpired.add(entry);
    check(current.more===(chain.page.nextCursor!==null)&&current.restart===(chain.page.nextCursor===null),'LIVE_DEFAULT_CONTINUATION_CONTROL');
    const difference=defaultPrefixDifference(prior.stream,current.stream);
    if(difference){continuationAttempt.prefixDifference=difference;throw Error('LIVE_DEFAULT_PREFIX_CHANGED');}
@@ -907,7 +956,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   if(requireVolume)check(volume.status==='PASS','LIVE_DEFAULT_VOLUME_NOT_OBSERVED');
   for(const entry of requests){
    check((entry.query.selection??'browse')==='browse'&&entry.query.category==='all'&&entry.query.period==='recent'&&entry.query.sourceScope==='all','LIVE_DEFAULT_REQUEST_CONTEXT');
-   if(!entry.canceled&&entry.error)throw Error(entry.error);
+   if(!entry.canceled&&entry.error&&!provedExpired.has(entry))throw Error(entry.error);
    check(entry.canceled||entry.status===200||provedExpired.has(entry),'LIVE_DEFAULT_HTTP_STATUS');
   }
   const exhausted=page.nextCursor===null;
@@ -960,7 +1009,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
 export function checkDailyHome(state, entry) {
  assert.equal(entry?.status,200,'DAILY_HOME_HTTP');
  assert.equal(entry.error,null,'DAILY_HOME_RESPONSE');
- assert.ok(['1','2'].includes(entry.query.readingFields),'DAILY_HOME_FIELD_CONTRACT');
+ assert.ok(['1','2','3'].includes(entry.query.readingFields),'DAILY_HOME_FIELD_CONTRACT');
  const page=entry.page;
  assert.ok(page&&page.selection==='nf'&&entry.query.selection==='nf','DAILY_HOME_SELECTION');
  assert.ok(page.context.period==='today'&&entry.query.period==='today'&&page.context.day?.date,'DAILY_HOME_DATE');

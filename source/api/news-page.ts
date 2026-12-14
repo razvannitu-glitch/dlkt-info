@@ -3,8 +3,8 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import {createHash} from 'node:crypto';
 import {getVercelOidcTokenSync} from '@vercel/oidc';
 import {createEditorialTranslationService} from '../src/iceo/editorial-translation-service.js';
-import {createNewsPageService,parseNewsPageRequest,parseNewsSourcesRequest,NewsPageError,type NewsPageReader} from '../src/iceo/news-page.js';
-import {newsOriginalLanguage,validNewsPage,validNewsStorySourcesPage,NEWS_MAX_RESPONSE_BYTES,type NewsPage,type NewsPageItem} from '../src/iceo/news-page-contracts.js';
+import {createNewsPageService,parseNewsPageRequest,parseNewsSourcesRequest,parseNewsReferencesRequest,NewsPageError,type NewsPageReader} from '../src/iceo/news-page.js';
+import {newsOriginalLanguage,validNewsPage,validNewsStorySourcesPage,validNewsPlanReferencesPage,NEWS_MAX_RESPONSE_BYTES,type NewsPage,type NewsPageItem,type NewsStorySourcesPage,type NewsPlanReferencesPage} from '../src/iceo/news-page-contracts.js';
 import {newsLanguageMatches} from '../src/iceo/news-sources.js';
 import {findCity} from '../src/local/cities.js';
 import {localeFromPreference, type Locale} from '../src/i18n/locale.js';
@@ -76,7 +76,7 @@ function sharedNewsroomRead(locale: Locale, fetcher: typeof fetch, clock:()=>num
 
 // Earlier readers enforce exact wire keys and require a matching publisher edition for native pairs.
 function legacyPageItem(item:NewsPageItem):NewsPageItem {
- const {nativeReading:_singleton,publisherReading:_publisher,editorialReading:_editorial,preparedTranslation:_translation,story,...original}=item;
+ const {nativeReading:_singleton,nativeOriginalReadings:_auxiliary,publisherReading:_publisher,editorialReading:_editorial,preparedTranslation:_translation,story,...original}=item;
  if(!story)return original;
  const {citationKeys:_citations,nativeReading,...group}=story;
  if(nativeReading===undefined)return {...original,story:group};
@@ -123,18 +123,24 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
    }
    send(200,result);return;
   }
-  const sourcesCursor=parseNewsSourcesRequest(request.url??''),query=sourcesCursor===null?parseNewsPageRequest(request.url??''):null;
+  const referencesCursor=parseNewsReferencesRequest(request.url??''),sourcesCursor=referencesCursor===null?parseNewsSourcesRequest(request.url??''):null;
+  const query=referencesCursor===null&&sourcesCursor===null?parseNewsPageRequest(request.url??''):null;
   const readingMode=query===null?null:new URL(request.url??'','https://www.dlkt.info').searchParams.get('readingFields');
-  const readingFields=readingMode==='1'||readingMode==='2';
+  const readingFields=readingMode==='1'||readingMode==='2'||readingMode==='3';
+  const preparedDelivery=readingMode==='2'||readingMode==='3';
   const source=reader===undefined?publicReader():reader;
   if(!source)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
-  const page=sourcesCursor===null?await source.read(query!,!readingFields&&query?.selection==='nf'):await source.readSources(sourcesCursor);
+  let page:NewsPage|NewsStorySourcesPage|NewsPlanReferencesPage;
+  if(referencesCursor!==null){if(!source.readReferences)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');page=await source.readReferences(referencesCursor);}
+  else page=sourcesCursor===null?await source.read(query!,!readingFields&&query?.selection==='nf'):await source.readSources(sourcesCursor);
   const city=page.cityId===null?undefined:findCity(page.cityId)??undefined,checkedAt=clock(),expiresAt=Date.parse(page.expiresAt);
   // A signed continuation can expire after the service returns. Verify its contents within
   // the lease so corruption still yields 503 and a valid, expired page can trigger recovery.
-  const continuation=sourcesCursor!==null||query?.cursor!=null;
+  const continuation=referencesCursor!==null||sourcesCursor!==null||query?.cursor!=null;
   const validateAt=continuation?Math.min(checkedAt,expiresAt-1):checkedAt;
-  if(!(sourcesCursor===null?validNewsPage(page,validateAt,city):validNewsStorySourcesPage(page,validateAt,city)))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+  if(!(referencesCursor!==null?validNewsPlanReferencesPage(page,validateAt,city):sourcesCursor===null?validNewsPage(page,validateAt,city):validNewsStorySourcesPage(page,validateAt,city)))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+  if(query!==null&&'items' in page&&((query.positionLease===true)!==(page.positionLease===true)
+   ||query.positionLease===true&&page.resolution===undefined||query.positionLease!==true&&page.resolution!==undefined))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
   if(expiresAt<=checkedAt)throw new NewsPageError('NEWS_EDITION_EXPIRED');
   let body=JSON.stringify(page);
   if(Buffer.byteLength(body,'utf8')>NEWS_MAX_RESPONSE_BYTES)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
@@ -142,9 +148,9 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   if('items' in page&&readingFields){
    // The optional catalogue fetch overlaps existing language verification.
    // Do not start it on a page about to expire. No provider dispatch occurs.
-   const catalogue=readingMode==='2'&&page.items.length>0&&expiresAt-checkedAt>4500
+   const catalogue=preparedDelivery&&page.items.length>0&&expiresAt-checkedAt>4500
     ?sharedNewsroomRead(page.language,newsroomFetch,clock,true):Promise.resolve(null);
-   const prepared=await withPreparedNativeReadings(page);
+   const prepared=await withPreparedNativeReadings(page,readingMode==='3');
    if(!validNewsPage(prepared,validateAt,city))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
    let delivery=prepared;
    body=JSON.stringify(prepared);
@@ -154,7 +160,7 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
     const enriched=JSON.stringify(projected);
     if(Buffer.byteLength(enriched,'utf8')<=NEWS_MAX_RESPONSE_BYTES){delivery=projected;body=enriched;}
    }
-   if(readingMode==='2'){
+   if(preparedDelivery){
     const ready=await withPreparedEditorialReadings(delivery,await catalogue,clock);
     if(ready!==delivery&&validNewsPage(ready,validateAt,city)){
      const enriched=JSON.stringify(ready);
@@ -178,7 +184,7 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   const headers=request.headers??{},ttl=Math.min(10,Math.floor(remaining/1000));
   // This route is public and never personalizes from credentials. Cache only
   // anonymous initial editions keyed by a catalog place. A typed area stays out of shared caches.
-  if(sourcesCursor===null&&query?.cursor===null&&query.neighborhood===undefined&&headers.authorization===undefined&&headers.cookie===undefined&&ttl>=1){
+  if(sourcesCursor===null&&referencesCursor===null&&query?.cursor===null&&query.neighborhood===undefined&&!new URL(request.url??'','https://www.dlkt.info').searchParams.has('renew')&&headers.authorization===undefined&&headers.cookie===undefined&&ttl>=1){
    response.setHeader('Cache-Control','public, max-age=0, s-maxage='+ttl+', must-revalidate');
    const etag='"'+createHash('sha256').update(body,'utf8').digest('hex')+'"';response.setHeader('ETag',etag);
    const condition=headers['if-none-match'],values=(Array.isArray(condition)?condition.join(','):condition??'').split(',').map(value=>value.trim());
@@ -188,7 +194,7 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   response.statusCode=200;response.end(request.method==='HEAD'?'':body);
  }catch(error){
   const code=error instanceof NewsPageError?error.code:'NEWS_CORPUS_UNAVAILABLE';
-  const status=code==='NEWS_EDITION_EXPIRED'?410:code==='NEWS_CORPUS_UNAVAILABLE'?503:400;
+  const status=code==='NEWS_EDITION_EXPIRED'?410:code==='NEWS_POSITION_LEASE_NOT_READY'?409:code==='NEWS_CORPUS_UNAVAILABLE'?503:400;
   response.setHeader('Cache-Control','no-store');
   if(status===503)response.setHeader('Retry-After','30');send(status,{error:code});
  }

@@ -383,7 +383,7 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
             && entry.readingPage.items.length && entry.readingPage.items.every((item,i) => item.key === snapshot.cards[i]?.key)
             && entry.readingPage.items.length === snapshot.cards.length) {
           const observed = traffic.readings(batch,locale);
-          const attached=entry.readingPage.language===locale&&entry.query.readingFields==='2'&&entry.readingPage.items.every(item=>Object.hasOwn(item,'editorialReading'));
+          const attached=entry.readingPage.language===locale&&['2','3'].includes(entry.query.readingFields)&&entry.readingPage.items.every(item=>Object.hasOwn(item,'editorialReading'));
           const attachedRows=attached?entry.readingPage.items.flatMap(item=>item.editorialReading===null?[]:[item.editorialReading.row]):null;
           const catalog=attached?null:observed?.catalog??(entry.readingPage.language===locale&&snapshot.newsroom===null?undefined:null);
           if (page !== entry.readingPage || previousCatalog !== catalog) {

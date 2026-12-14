@@ -7,6 +7,7 @@ import {buildNewsCorpus} from '../../.build/src/iceo/news-corpus.js';
 import {findCity} from '../../.build/src/local/cities.js';
 import {parseLocalNews} from '../../.build/src/local/news-service.js';
 import {CITY_NEWS_FEEDS} from '../../.build/src/local/news-policy.js';
+import {newsReadingPlanDigest,validNewsReadingPlan} from '../../.build/src/iceo/news-reading-plan.js';
 export const NOW=Date.parse('2026-11-22T12:00:00.000Z');
 export const iso=value=>new Date(value).toISOString();
 export const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -46,7 +47,18 @@ export function epoch(cards,locals=[],{now=NOW,id='1',revision=1}={}){
  return {version:'dlkt-news-epoch-1',epoch:id,revision,generatedAt:iso(now),publishedAt:iso(now),expiresAt:iso(now+3600000),digest:publicSnapshotDigest(corpus),corpus};
 }
 export class CorpusMemoryStore {
- constructor(epochs){this.epochs=new Map(epochs.map(value=>[value.epoch,value]));this.latest=epochs.at(-1)?.epoch;this.reads=[];}
+ constructor(epochs){
+  this.epochs=new Map(epochs.map(value=>[value.epoch,value]));this.latest=epochs.at(-1)?.epoch;this.reads=[];
+  const plans=new Map(),scopes=new Map();
+  this.plans={capability:async()=>'ready',put:async plan=>{
+   assert.equal(validNewsReadingPlan(plan,Date.parse(plan.startedAt)),true,'fixture receives a valid immutable reading plan');
+   const scope=publicSnapshotDigest({epoch:plan.epoch,revision:plan.revision,corpusDigest:plan.corpusDigest,context:plan.context,orderVersion:plan.orderVersion});
+   const previous=scopes.get(scope),stored=previous?plans.get(previous):undefined;
+   const canonical=stored&&Date.parse(stored.expiresAt)>Date.parse(plan.startedAt)?stored:plan;
+   const digest=newsReadingPlanDigest(canonical);plans.set(digest,structuredClone(canonical));scopes.set(scope,digest);
+   return {handle:{id:digest,digest,expiresAt:canonical.expiresAt},plan:structuredClone(canonical)};
+  },read:async reference=>reference.id===reference.digest&&plans.has(reference.id)?structuredClone(plans.get(reference.id)):null};
+ }
  async read(id){this.reads.push(id??null);return this.epochs.get(id??this.latest)??null;}
  async stage(){throw Error('Public page must not stage or collect');}
  async lookup(){throw Error('Unexpected lookup');}
