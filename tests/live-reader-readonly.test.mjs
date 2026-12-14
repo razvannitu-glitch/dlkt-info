@@ -481,27 +481,25 @@ test('the actual visible headline cannot be a translation status in any supporte
 });
 
 test('live mobile native gesture accepts only proved forward reading under anchor compensation',()=>{
- // Official 390px run 48880582128, attempt 2, continuation 4:
- // observed geometry, with controlled counters for the regression.
- // The expected cursor returned HTTP 200; the same anchor moved 363px upward
- // while the document offset decreased by 65px as preceding content shrank.
- const before={top:-38.5,scroll:40175,documentY:40136.5};
- const after={top:-401.9375,scroll:40110,documentY:39708.0625};
- const anchor={key:'article:observed',sameNode:true,before};
- const start={scroll:40175,reset:false,trusted:305,positiveScrolls:336,anchor:{...anchor,after:before}};
- const end={scroll:40110,reset:false,near:true,trusted:317,positiveScrolls:348,anchor:{...anchor,after}};
- assert.equal(nativeGestureProgress(start,end,true),'anchor-compensated');
- assert.equal(nativeGestureProgress(start,{...end,scroll:start.scroll+364},false),'document');
- assert.equal(nativeGestureProgress(start,end,false),null,'no proof of the expected request');
- for(const change of [{near:false},{reset:true},{trusted:start.trusted},{positiveScrolls:start.positiveScrolls},
+ // Official run48880582128 geometry; counters and visible rectangle bottom
+ // are controlled witnesses. The native stroke is bounded by the real viewport.
+ const before={top:-38.5,bottom:400,scroll:40175,documentY:40136.5};
+ const after={top:-401.9375,bottom:36.5625,scroll:40110,documentY:39708.0625};
+ const anchor={key:'article:observed',scope:'visible',sameNode:true,before};
+ const start={scroll:40175,height:844,width:390,visible:true,reset:false,trusted:305,positiveScrolls:336,anchor:{...anchor,after:before}};
+ const end={scroll:40110,height:844,width:390,visible:true,reset:false,near:true,trusted:317,positiveScrolls:348,anchor:{...anchor,after}};
+ assert.equal(nativeGestureProgress(start,end,true,506),'anchor-compensated');
+ assert.equal(nativeGestureProgress(start,{...end,scroll:start.scroll+364},false,506),'document');
+ assert.equal(nativeGestureProgress(start,{...end,near:false},false,506),'anchor-compensated','the action must still independently reach its sentinel and request');
+ for(const change of [{reset:true},{trusted:start.trusted},{positiveScrolls:start.positiveScrolls},
   {anchor:null},{anchor:{...end.anchor,sameNode:false}},{anchor:{...end.anchor,key:'article:replaced'}},
   {anchor:{...end.anchor,before:{...before,scroll:40100}}},
-  {anchor:{...end.anchor,after:{top:-20,scroll:40110,documentY:40090}}},
+  {anchor:{...end.anchor,after:{top:-20,bottom:400,scroll:40110,documentY:40090}}},
   {anchor:{...end.anchor,after:{...after,documentY:40000}}}]){
-  assert.equal(nativeGestureProgress(start,{...end,...change},true),null);
+  assert.equal(nativeGestureProgress(start,{...end,...change},true,506),null);
  }
  const noMove={...start,near:true,anchor:{...anchor,after:before}};
- assert.equal(nativeGestureProgress(start,noMove,true),null);
+ assert.equal(nativeGestureProgress(start,noMove,true,506),null);
 });
 
 

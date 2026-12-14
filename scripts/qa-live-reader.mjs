@@ -158,29 +158,35 @@ async function waitForEdition(call){
 }
 
 /** Scroll offsets are document coordinates, not reading coordinates. A native
- * continuation can shrink content above the retained anchor during a gesture.
- * Accept that compensation only with actual positive scroll events, a fresh
- * trusted gesture, and the expected automatic continuation already observed. */
-export function nativeGestureProgress(start,end,continuationObserved=false){
+ * stroke may move through a retained visible original while content above it
+ * shrinks. Gesture progress is separate from the required continuation request
+ * and sentinel checks at the end of the action. */
+export function nativeGestureProgress(start,end,continuationObserved=false,requestedStroke=null){
  if(!start||!end||start.reset!==false||end.reset!==false||!Number.isFinite(start.scroll)||!Number.isFinite(end.scroll))return null;
  if(end.scroll>start.scroll+1)return 'document';
- if(continuationObserved!==true||end.near!==true||!Number.isSafeInteger(start.trusted)||!Number.isSafeInteger(end.trusted)
-  ||end.trusted<=start.trusted||!Number.isSafeInteger(start.positiveScrolls)||!Number.isSafeInteger(end.positiveScrolls)
+ if(!Number.isSafeInteger(start.trusted)||start.trusted<0||!Number.isSafeInteger(end.trusted)
+  ||end.trusted<=start.trusted||!Number.isSafeInteger(start.positiveScrolls)||start.positiveScrolls<0||!Number.isSafeInteger(end.positiveScrolls)
   ||end.positiveScrolls<=start.positiveScrolls)return null;
- // This remains provisional until the exact response chain proves a duplicate-only scan.
- if(defaultControlRecoveryProgress(start,end,continuationObserved))return 'control-recovered';
+ // A control return still needs the expected request and proximity, followed
+ // by the unchanged exact-response/duplicate-only proof after the action.
+ if(continuationObserved===true&&end.near===true&&defaultControlRecoveryProgress(start,end,continuationObserved))return 'control-recovered';
  const a=start.anchor,b=end.anchor;
- // A preceding off-screen boundary is identity evidence, not visible-anchor compensation evidence.
- if(a?.scope==='continuation-boundary'||b?.scope==='continuation-boundary')return null;
- if(a?.sameNode!==true||b?.sameNode!==true||typeof a.key!=='string'||!a.key||a.key!==b.key)return null;
+ if(a?.scope!=='visible'||b?.scope!=='visible'||start.visible!==true||end.visible!==true
+  ||!Number.isFinite(start.height)||start.height<=0||end.height!==start.height
+  ||!Number.isFinite(start.width)||start.width<=0||end.width!==start.width
+  ||!Number.isFinite(requestedStroke)||requestedStroke<=1||requestedStroke>start.height)return null;
+ if(a.sameNode!==true||b.sameNode!==true||typeof a.key!=='string'||!a.key||a.key!==b.key)return null;
  const origin=a.before,prior=b.before,after=b.after;
  if(!origin||!prior||!after)return null;
- if(![origin.top,origin.scroll,origin.documentY,prior.top,prior.scroll,prior.documentY,after.top,after.scroll,after.documentY].every(Number.isFinite))return null;
- // A mark from a previous gesture or a replaced anchor cannot attest movement.
- if(origin.top!==prior.top||origin.scroll!==prior.scroll||origin.documentY!==prior.documentY||Math.abs(origin.scroll-start.scroll)>1
+ if(![origin.top,origin.bottom,origin.scroll,origin.documentY,prior.top,prior.bottom,prior.scroll,prior.documentY,after.top,after.bottom,after.scroll,after.documentY].every(Number.isFinite))return null;
+ // The exact marked original must intersect the viewport before the gesture.
+ if(origin.top>=start.height||origin.bottom<=0||origin.bottom<=origin.top||after.bottom<=after.top)return null;
+ if(origin.top!==prior.top||origin.bottom!==prior.bottom||origin.scroll!==prior.scroll||origin.documentY!==prior.documentY||Math.abs(origin.scroll-start.scroll)>1
   ||Math.abs(after.scroll-end.scroll)>1||Math.abs(origin.documentY-origin.top-origin.scroll)>1
   ||Math.abs(after.documentY-after.top-after.scroll)>1)return null;
- if(origin.top-after.top<=1||after.documentY>=origin.documentY-1)return null;
+ const forward=origin.top-after.top,contraction=origin.documentY-after.documentY;
+ // A small real stroke cannot justify unrelated large movement or collapse.
+ if(forward<=1||forward>requestedStroke+1||contraction<=1||contraction>start.height)return null;
  return 'anchor-compensated';
 }
 
@@ -368,11 +374,11 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
     visible:document.visibilityState==='visible',trusted,wheel,touch,positiveScrolls,highest,reset,near,manualRefreshes,replacements,scrollQuietMs:Math.max(0,performance.now()-lastScrollAt),
     controlRecovery:readControl(controlWitness,document,scrollY,innerHeight),
     anchor:anchor?{key:anchor.key,scope:anchor.scope,before:anchor.before,sameNode:anchor.node.isConnected&&anchor.node.dataset.newsStreamKey===anchor.key&&document.getElementById('discovery-cards').contains(anchor.node),
-     after:{top:anchorRect.top,scroll:scrollY,documentY:anchorRect.top+scrollY}}:null};
+     after:{top:anchorRect.top,bottom:anchorRect.bottom,scroll:scrollY,documentY:anchorRect.top+scrollY}}:null};
   };
   window.__dlktDefaultScrollTrace={read(){follow();return state();},geometry,mark(){
    follow();controlWitness=null;const selected=pickAnchor(retained,innerHeight,document.querySelector('#home-more-button'));
-   if(selected){const {node,scope}=selected;const top=node.getBoundingClientRect().top;anchor={node,scope,key:node.dataset.newsStreamKey,before:{top,scroll:scrollY,documentY:top+scrollY}};}
+   if(selected){const {node,scope}=selected,rect=node.getBoundingClientRect(),top=rect.top;anchor={node,scope,key:node.dataset.newsStreamKey,before:{top,bottom:rect.bottom,scroll:scrollY,documentY:top+scrollY}};}
    return {...state(),geometry:geometry()};
   },finish(){
    follow();mutations.disconnect();observer.disconnect();for(const name of ['wheel','touchmove','scroll','click'])window.removeEventListener(name,observe,true);
@@ -380,7 +386,7 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
   },release(){try{const current=state();return {anchor:current.anchor,controlRecovery:current.controlRecovery,geometry:geometry()};}finally{delete window.__dlktDefaultScrollTrace;}}};
   return state();
  })()`);
- const strokes=[];let trace=null,lastMark=null;
+ const strokes=[],compensatedStrokes=[];let compensatedStrokeCount=0,trace=null,lastMark=null;
  diagnostics.before=before;
  try{
   assert.equal(before.visible,true,'the scrolling reader is actually visible');
@@ -414,11 +420,19 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
    for(let attempt=0;attempt<20;attempt++){
     end=await read();
     assert.equal(end.reset,false,'a page-top reset cannot be compensated by more scrolling');
-    progress=nativeGestureProgress(start,end,end.scroll<=start.scroll+1&&await hasRequest());
+    progress=nativeGestureProgress(start,end,end.scroll<=start.scroll+1&&await hasRequest(),stride);
     if(progress)break;
     await pause(50);
    }
    const strokeEvidence={requested:stride,before:start.scroll,after:end?.scroll,progress};
+   if(!progress||progress==='anchor-compensated'){
+    const witness=mark=>mark?{scroll:mark.scroll,height:mark.height,width:mark.width,visible:mark.visible,reset:mark.reset,near:mark.near,
+     trusted:mark.trusted,positiveScrolls:mark.positiveScrolls,anchor:mark.anchor}:null;
+    strokeEvidence.start=witness(start);strokeEvidence.end=witness(end);
+   }
+   if(progress==='anchor-compensated'){
+    compensatedStrokeCount++;if(compensatedStrokes.length===8)compensatedStrokes.shift();compensatedStrokes.push(strokeEvidence);
+   }
    if(!start.geometry.visibleNews||end&&Math.abs(end.scroll-start.scroll)>start.height){
     strokeEvidence.geometryBefore=start.geometry;
     strokeEvidence.geometryAfter=await evaluate(call,'window.__dlktDefaultScrollTrace.geometry()');
@@ -441,7 +455,7 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
   assert.equal(settled,true,'native scrolling settles naturally before the visible reading anchor is measured');
  }finally{
   try{trace=await evaluate(call,'window.__dlktDefaultScrollTrace?.finish()??null');}
-  finally{Object.assign(diagnostics,{gestures:strokes.length,first:strokes[0]??null,last:strokes.at(-1)??null,lastStrokes:strokes.slice(-6),final:trace});}
+  finally{Object.assign(diagnostics,{gestures:strokes.length,first:strokes[0]??null,last:strokes.at(-1)??null,lastStrokes:strokes.slice(-6),compensatedStrokeCount,compensatedStrokes,omittedCompensatedStrokes:compensatedStrokeCount-compensatedStrokes.length,final:trace});}
  }
  const lateControlRecovery=Boolean(trace&&lastMark&&trace.scroll<=before.scroll+1&&defaultControlRecoveryProgress(lastMark,trace,await hasRequest()));
  const controlRecoveryRequired=lateControlRecovery||strokes.some(stroke=>stroke.progress==='control-recovered');
@@ -453,6 +467,7 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
  assert.ok(trace.anchor?.sameNode,'the visible or bounded continuation-boundary original anchor keeps its actual DOM node and identity');
  if(view.mobile)assert.ok(trace.touch>0);else assert.ok(trace.wheel>0);
  return {input:view.mobile?'touch':'wheel',gestures:strokes.length,first:strokes[0],last:strokes.at(-1),
+  compensatedStrokeCount,compensatedStrokes,omittedCompensatedStrokes:compensatedStrokeCount-compensatedStrokes.length,
   before:before.scroll,after:trace.scroll,trustedInputs:trace.trusted,positiveScrollEvents:trace.positiveScrolls,sentinelNear:true,reset:false,
   sentinelReplacements:trace.replacements,anchor:trace.anchor,controlRecoveryRequired,controlRecoveryTiming:controlRecoveryRequired?(lateControlRecovery?'settling':'stroke'):null,
   anchorGeometry:controlRecoveryRequired?'NATIVE_SCROLL_AND_PROVISIONAL_CONTROL_RECOVERY':'NATIVE_SCROLL_AND_PROVED_ANCHOR_COMPENSATION'};
