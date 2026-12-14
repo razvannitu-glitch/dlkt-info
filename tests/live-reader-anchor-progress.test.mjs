@@ -68,6 +68,44 @@ test('compensation cannot use stale/untrusted input, a reset or a different orig
  for(const [name,mutate]of cases){const f=observed529();mutate(f);assert.equal(nativeGestureProgress(f.start,{...f.end,near:true},true,f.stride),null,name);}
 });
 
+test('compensation requires the real starting rectangle to agree with the current mark',()=>{
+ // A retained mark can share the current scroll offset after reflow while its
+ // original is already offscreen and makes no visual progress in this stroke.
+ const stale=observed529();
+ stale.start.anchor.after={...stale.end.anchor.after,scroll:stale.start.scroll,
+  documentY:stale.start.scroll+stale.end.anchor.after.top};
+ stale.start.geometry={visibleNews:null};
+ assert.equal(stale.start.anchor.after.top-stale.end.anchor.after.top,0);
+ assert.equal(nativeGestureProgress(stale.start,stale.end,false,stale.stride),null,'an earlier visible mark cannot replace the actual offscreen start');
+ const cases=[
+  ['different still-visible rectangle',f=>{const a=f.start.anchor.after;f.start.anchor.after={...a,top:a.top-40,bottom:a.bottom-40,documentY:a.documentY-40};}],
+  ['missing actual start',f=>{delete f.start.anchor.after;}],
+  ['non-finite actual start',f=>{f.start.anchor.after={...f.start.anchor.after,top:NaN};}],
+  ['incoherent actual start',f=>{const a=f.start.anchor.after;f.start.anchor.after={...a,documentY:a.documentY+2};}],
+  ['different actual scroll',f=>{const a=f.start.anchor.after;f.start.anchor.after={...a,scroll:a.scroll-2,documentY:a.documentY-2};}],
+ ];
+ for(const [name,mutate]of cases){const f=observed529();mutate(f);assert.equal(nativeGestureProgress(f.start,f.end,false,f.stride),null,name);}
+});
+
+test('the actual trace mark drops an unselected prior anchor and captures each selected original afresh',()=>{
+ const text=readFileSync(new URL('../scripts/qa-live-reader.mjs',import.meta.url),'utf8');
+ const trace=text.indexOf('window.__dlktDefaultScrollTrace={'),from=text.indexOf('mark(){',trace),to=text.indexOf('},finish(){',from);
+ assert.ok(trace>=0&&from>trace&&to>from);
+ let selected=null;
+ const context={follow(){},controlWitness:{},anchor:{key:'article:old'},retained:[],innerHeight:844,scrollY:127598,
+  document:{querySelector:()=>null},pickAnchor:()=>selected,geometry:()=>({visibleNews:null})};
+ context.state=()=>({anchor:context.anchor});
+ runInNewContext('this.mark=function(){'+text.slice(from+'mark(){'.length,to)+'};',context);
+ assert.equal(context.mark().anchor,null,'no original selected for this stroke means no retained witness');
+ for(const scope of ['visible','continuation-boundary']){
+  const top=scope==='visible'?20:-200,bottom=top+100;
+  selected={scope,node:{dataset:{newsStreamKey:'article:'+scope},getBoundingClientRect:()=>({top,bottom})}};
+  const mark=context.mark().anchor;
+  assert.equal(mark.key,'article:'+scope);assert.equal(mark.scope,scope);
+  assert.deepEqual(JSON.parse(JSON.stringify(mark.before)),{top,bottom,scroll:127598,documentY:127598+top});
+ }
+});
+
 test('negative document scroll cannot conceal no progress, excessive visual travel or an oversized collapse',()=>{
  const setAfter=(f,scroll,top)=>{f.end.scroll=scroll;f.end.anchor.after={top,bottom:top+306.890625,scroll,documentY:top+scroll};};
  const cases=[

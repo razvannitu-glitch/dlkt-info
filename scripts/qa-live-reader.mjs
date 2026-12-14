@@ -176,9 +176,14 @@ export function nativeGestureProgress(start,end,continuationObserved=false,reque
   ||!Number.isFinite(start.width)||start.width<=0||end.width!==start.width
   ||!Number.isFinite(requestedStroke)||requestedStroke<=1||requestedStroke>start.height)return null;
  if(a.sameNode!==true||b.sameNode!==true||typeof a.key!=='string'||!a.key||a.key!==b.key)return null;
- const origin=a.before,prior=b.before,after=b.after;
- if(!origin||!prior||!after)return null;
- if(![origin.top,origin.bottom,origin.scroll,origin.documentY,prior.top,prior.bottom,prior.scroll,prior.documentY,after.top,after.bottom,after.scroll,after.documentY].every(Number.isFinite))return null;
+ const origin=a.before,initial=a.after,prior=b.before,after=b.after;
+ if(!origin||!initial||!prior||!after)return null;
+ if(![origin.top,origin.bottom,origin.scroll,origin.documentY,initial.top,initial.bottom,initial.scroll,initial.documentY,
+  prior.top,prior.bottom,prior.scroll,prior.documentY,after.top,after.bottom,after.scroll,after.documentY].every(Number.isFinite))return null;
+ // The current start measurement must attest the mark, not a retained earlier rectangle.
+ if(initial.top>=start.height||initial.bottom<=0||initial.bottom<=initial.top
+  ||Math.abs(initial.scroll-start.scroll)>1||Math.abs(initial.documentY-initial.top-initial.scroll)>1
+  ||['top','bottom','scroll','documentY'].some(field=>Math.abs(initial[field]-origin[field])>1))return null;
  // The exact marked original must intersect the viewport before the gesture.
  if(origin.top>=start.height||origin.bottom<=0||origin.bottom<=origin.top||after.bottom<=after.top)return null;
  if(origin.top!==prior.top||origin.bottom!==prior.bottom||origin.scroll!==prior.scroll||origin.documentY!==prior.documentY||Math.abs(origin.scroll-start.scroll)>1
@@ -377,7 +382,7 @@ async function scrollDefaultSentinel(call,view,hasRequest,diagnostics){
      after:{top:anchorRect.top,bottom:anchorRect.bottom,scroll:scrollY,documentY:anchorRect.top+scrollY}}:null};
   };
   window.__dlktDefaultScrollTrace={read(){follow();return state();},geometry,mark(){
-   follow();controlWitness=null;const selected=pickAnchor(retained,innerHeight,document.querySelector('#home-more-button'));
+    follow();controlWitness=null;anchor=null;const selected=pickAnchor(retained,innerHeight,document.querySelector('#home-more-button'));
    if(selected){const {node,scope}=selected,rect=node.getBoundingClientRect(),top=rect.top;anchor={node,scope,key:node.dataset.newsStreamKey,before:{top,bottom:rect.bottom,scroll:scrollY,documentY:top+scrollY}};}
    return {...state(),geometry:geometry()};
   },finish(){
