@@ -477,6 +477,13 @@ export class NewsContinuation {
         const sameReading = this.readingKey === readingKey && this.context !== null;
         if (same && !restart)
             return this.pending ?? Promise.resolve();
+        // All-source language changes affect presentation only. Keep the immutable
+        // source edition, signed cursor and any pending page bound to their original
+        // transport locale. A different locale's first page could belong to a newer
+        // corpus and must never replace or extend this reading without a refresh.
+        if (!restart && sameReading && session.context.sourceScope === 'all' && this.context?.sourceScope === 'all'
+            && session.context.pageLease === this.context.pageLease)
+            return this.pending ?? Promise.resolve();
         this.controller?.abort();
         this.generation++;
         this.context = session.context;

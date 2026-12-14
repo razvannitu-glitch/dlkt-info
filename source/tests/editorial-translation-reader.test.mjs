@@ -847,6 +847,93 @@ test('ICEO 2 automatic presentation uses an attached complete pair and retains p
  assert.equal(original.card.summary,'A controlled excerpt.');assert.equal(calls,0);
 });
 
+async function preparedJourney(t,count,options={}){
+ const {original:translationOriginal}=await import('./fixtures/editorial-translation.mjs');
+ let calls=0;
+ const h=mounted(t,{...options,automatic:true,fetcher:async(...args)=>{calls++;if(options.fetcher)return options.fetcher(...args);assert.fail('complete prepared reading must not fetch');}});
+ const rows=[];
+ for(let index=0;index<count;index++){
+  if(rows.length)h.intersect(rows.at(-1).row,false);
+  const url=`https://www.ecb.europa.eu/press/pr/date/2026/html/prepared-journey-${index}.en.html`;
+  const original=translationOriginal('global',{id:index.toString(16).padStart(24,'0'),identity:url,sourceUrl:url,
+   title:`A controlled headline ${index}`,summary:`A controlled excerpt for article ${index}.`});
+  const context=editorialTranslationReaderContext(original,'11','ro');assert.ok(context);
+  const reading={version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query:context.query,key:'a'.repeat(64),expiresAt:new Date(TIME+60000).toISOString(),
+   provider:EDITORIAL_TRANSLATION_PROVIDER,fields:{title:`Titlu verificat pentru articolul ${index}.`,summary:`Rezumat verificat cu informatii despre articolul ${index}.`},
+   outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:'en',summary:'en'}};
+  const row=node(h.document,original);
+  h.reader.register(row,original,'11','automatic',{contentHash:original.card.contentHash,reading});h.reader.afterRender();h.intersect(row);
+  await settled(()=>row.querySelector('h3').textContent===reading.fields.title).catch(()=>assert.fail(`Prepared card ${index+1} did not become readable`));
+  assert.equal(row.querySelector('[data-editorial-original-field="summary"]').textContent,reading.fields.summary);
+  assert.equal(row.querySelector('[data-editorial-reading-attribution]').hidden,false);
+  rows.push({row,original,reading});
+ }
+ return {...h,rows,get requested(){return calls;}};
+}
+
+test('prepared reading covers a 500-card journey and returning to an earlier card without provider requests',async t=>{
+ const h=await preparedJourney(t,500),first=h.rows[0];
+ h.intersect(h.rows.at(-1).row,false);h.intersect(first.row);
+ await settled(()=>first.row.querySelector('h3').textContent===first.reading.fields.title);
+ assert.equal(first.row.querySelector('[data-editorial-reading-attribution]').hidden,false);
+ assert.equal(first.original.card.title,'A controlled headline 0');assert.equal(h.requested,0);
+ assert.ok(h.document.body.querySelectorAll('[data-editorial-reading-status-text]').length<=EDITORIAL_TRANSLATION_AUTO_LIMITS.nodes);
+});
+
+test('a completed prepared receipt that expires offscreen remains original on return without a new provider attempt',async t=>{
+ let now=TIME;
+ const h=await preparedJourney(t,129,{now:()=>now}),first=h.rows[0];
+ assert.equal(first.row.querySelector('h3').textContent,first.original.card.title,'recycling restores the exact source');
+ now=TIME+60001;
+ for(const timer of h.timers)if(!timer.cancelled&&timer.delay===60000)timer.callback();
+ h.intersect(h.rows.at(-1).row,false);h.intersect(first.row);await flush();
+ assert.equal(first.row.querySelector('h3').textContent,first.original.card.title);
+ assert.equal(first.row.querySelector('[data-editorial-original-field="summary"]').textContent,first.original.card.summary);
+ assert.equal(first.row.dataset.editorialReadingStatus,'expired');
+ assert.equal(first.row.querySelector('[data-editorial-reading-attribution]').hidden,true);assert.equal(h.requested,0);
+});
+
+test('replaying a completed prepared receipt cannot start a provider request when it expires in the queue',async t=>{
+ const {original:translationOriginal}=await import('./fixtures/editorial-translation.mjs');
+ let now=TIME;const held=[];
+ const h=await preparedJourney(t,129,{now:()=>now,fetcher:()=>new Promise(resolve=>held.push(resolve))}),first=h.rows[0];
+ h.intersect(h.rows.at(-1).row,false);
+ for(let index=0;index<2;index++){
+  const original=translationOriginal('global',{id:(5000+index).toString(16).padStart(24,'0'),title:`A pending source headline ${index}`});
+  const row=node(h.document,original);h.reader.register(row,original,'11');h.reader.afterRender();h.intersect(row);
+ }
+ await settled(()=>held.length===2);h.intersect(first.row);
+ assert.equal(first.row.querySelector('h3').textContent,first.original.card.title);
+ now=TIME+60001;
+ for(const resolve of held)resolve(new Response(JSON.stringify(editorialTranslationFailure('TRANSLATION_NO_REVIEWED_GRANT')),{status:403,headers:{'content-type':'application/json'}}));
+ await settled(()=>first.row.dataset.editorialReadingStatus==='expired');
+ assert.equal(first.row.querySelector('h3').textContent,first.original.card.title);
+ assert.equal(first.row.querySelector('[data-editorial-reading-attribution]').hidden,true);assert.equal(h.requested,2);
+});
+
+test('recycled prepared reading binds a changed language and rejects a superseded original before using its replacement',async t=>{
+ const {original:translationOriginal}=await import('./fixtures/editorial-translation.mjs');
+ const h=await preparedJourney(t,129),first=h.rows[0];
+ h.reader.setLocale('it');
+ const italian={...first.reading,query:editorialTranslationReaderContext(first.original,'11','it').query,
+  fields:{title:'Titolo verificato per il primo articolo.',summary:'Un riepilogo verificato con i fatti del primo articolo.'}};
+ h.reader.register(first.row,first.original,'11','automatic',{contentHash:first.original.card.contentHash,reading:italian});h.reader.afterRender();h.intersect(first.row);
+ await settled(()=>first.row.querySelector('h3').textContent===italian.fields.title);
+ assert.equal(first.row.querySelector('h3').lang,'it-x-mtfrom-en');
+ const revised=translationOriginal('global',{...first.original.card,title:'The corrected controlled source headline',summary:'The corrected source has a distinct informative excerpt.'});
+ first.row.querySelector('h3').textContent=revised.card.title;first.row.querySelector('h3').lang='en';
+ first.row.querySelector('[data-editorial-original-field="summary"]').textContent=revised.card.summary;
+ h.reader.register(first.row,revised,'11','automatic',{contentHash:first.original.card.contentHash,reading:italian});h.reader.afterRender();h.intersect(first.row);
+ await settled(()=>first.row.dataset.editorialReadingStatus==='unavailable');
+ assert.equal(first.row.querySelector('h3').textContent,revised.card.title);
+ const replacement={...italian,query:editorialTranslationReaderContext(revised,'11','it').query,
+  fields:{title:'Titolo corretto e verificato del primo articolo.',summary:'Un riepilogo aggiornato e verificato dei fatti corretti.'}};
+ h.reader.register(first.row,revised,'11','automatic',{contentHash:revised.card.contentHash,reading:replacement});h.reader.afterRender();h.intersect(first.row);
+ await settled(()=>first.row.querySelector('h3').textContent===replacement.fields.title);
+ assert.equal(first.row.querySelector('[data-editorial-original-field="summary"]').textContent,replacement.fields.summary);
+ assert.equal(first.row.querySelector('[data-editorial-reading-attribution]').hidden,false);assert.equal(h.requested,0);
+});
+
 test('expired attached readings use only the ordinary bounded authorization path, including expiry while queued',async t=>{
  const {original:translationOriginal}=await import('./fixtures/editorial-translation.mjs');
  let now=TIME;const held=[],calls=[];

@@ -47,17 +47,19 @@ export function normalizeNewsEditionContext(input:NewsContinuationContext):NewsE
 }
 
 /** One canonical edition context has two deliberately different identities.
- * The reading key owns the retained prefix; the request key also binds transport
- * policy. A lease change fences old requests/cursors without erasing the reading.
+ * The reading key owns membership and the retained prefix. All-source membership
+ * is independent of presentation language; the edition-source selector retains
+ * its language filter. The request key always binds locale and transport policy.
+ * A lease change fences old requests/cursors without erasing the reading.
  * The rolling edition has no calendar day; Today uses the reviewed city timezone. */
 export function newsEditionSession(input:NewsContinuationContext,now:number,previousDay:NewsDayWindow|null=null):NewsEditionSession|null {
  const context=normalizeNewsEditionContext(input);if(context===null)return null;
  const timezone=context.city?.timezone??'UTC';
  const day=context.period==='today'?currentNewsDayWindow(now,timezone,previousDay):null;
- const readingKey=JSON.stringify([context.language,context.cityId,context.neighborhood??null,context.cityConfirmed,
+ const readingKey=JSON.stringify([context.sourceScope==='all'?null:context.language,context.cityId,context.neighborhood??null,context.cityConfirmed,
   context.geographicHome,context.countryCode,timezone,context.filter,context.period,context.sourceScope,
   context.selection,day?.date??null]);
- const key=JSON.stringify([readingKey,context.pageLease===true]);
+ const key=JSON.stringify([readingKey,context.language,context.pageLease===true]);
  return Object.freeze({context,day,readingKey,key});
 }
 

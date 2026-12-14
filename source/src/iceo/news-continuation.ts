@@ -396,6 +396,12 @@ export class NewsContinuation {
   const same=this.key===key&&this.context!==null;
   const sameReading=this.readingKey===readingKey&&this.context!==null;
   if(same&&!restart)return this.pending??Promise.resolve();
+  // All-source language changes affect presentation only. Keep the immutable
+  // source edition, signed cursor and any pending page bound to their original
+  // transport locale. A different locale's first page could belong to a newer
+  // corpus and must never replace or extend this reading without a refresh.
+  if(!restart&&sameReading&&session.context.sourceScope==='all'&&this.context?.sourceScope==='all'
+    &&session.context.pageLease===this.context.pageLease)return this.pending??Promise.resolve();
   this.controller?.abort();this.generation++;this.context=session.context;this.key=key;this.readingKey=readingKey;this.dayWindow=day;
   if(!sameReading){
    this.page=null;this.items=Object.freeze([]);this.rounds=Object.freeze([]);this.readingId++;this.visibleTailCategory=null;this.seen.clear();this.itemEditions.clear();this.owners.clear();this.novelty.clear();this.updates.clear();this.currentSources.clear();this.updateUnits=0;this.limitReached=false;

@@ -393,11 +393,12 @@ async function newsFixture(){
  const {newsroomRevisionPayload,parseNewsroomReadings}=await import('../source/.build/src/iceo/newsroom-readings.js');
  const {reviewedEvidenceDigest}=await import('../source/.build/src/iceo/reviewed-event-briefs.js');
  const {prepareNewsroomCatalog,withPreparedEditorialReadings}=await import('../source/.build/src/iceo/newsroom-preparation.js');
- let newsroomRows=[],releaseNewsroom,heldNewsroomLocale=null,newsroomMode='attached',catalogueRequests=0;
+ let newsroomRows=[],releaseNewsroom,heldNewsroomLocale=null,newsroomMode='attached',catalogueRequests=0,newsroomPageRequests=0;
  const newsroom={
   get catalogueRequests(){return catalogueRequests;},
+  get pageRequests(){return newsroomPageRequests;},
   async activate(mode='legacy'){
-   assert.ok(['legacy','attached'].includes(mode));newsroomMode=mode;catalogueRequests=0;
+   assert.ok(['legacy','attached'].includes(mode));newsroomMode=mode;catalogueRequests=0;newsroomPageRequests=0;
    const targets=[selected.items.find(item=>item.card.id===english.id),grouped];
    assert.equal(grouped.story.basis,'matching-headlines','similar headlines alone cannot authorize a shared editorial reading');
    newsroomRows=await Promise.all(targets.map(async(item,index)=>{
@@ -698,6 +699,7 @@ async function newsFixture(){
    }
    if(url.pathname==='/api/iceo')return {status:200,value:snapshot(activeCards,activeNow)};
    if(url.pathname==='/api/news-page'){
+    newsroomPageRequests++;
     try{
      const cursor=parseNewsSourcesRequest(url);
      const original=cursor===null?await service.read(parseNewsPageRequest(url)):await service.readSources(cursor);
@@ -775,17 +777,19 @@ async function verifyNewsroomEdition(call,origin,fixture){
   await waitFor('ro','ready');
   assert.ok(await evaluate(call,'window.__qaSourceDisclosure.isConnected && window.__qaSourceDisclosure.parentNode.open && document.activeElement===window.__qaSourceDisclosure'),
    'a fresh receipt with the same reviewed copy preserves the article, its open original and focus');
+  const pageRequestsBeforeLanguages=fixture.newsroom.pageRequests;
   for(const [index,locale] of ['ro','fr','ro'].entries()){
    if(index>0){
     fixture.newsroom.hold(locale);
     await switchLanguage(locale);
     const pending=await waitFor(locale,'pending');
-    assert.equal(pending.cards.length,0,'switching language clears the previous reading while the target catalog is pending');
+    assert.deepEqual(pending.cards.map(card=>[card.key,card.sources]),identities,'a language-only wait keeps the current events and original links available');
     assert.equal(pending.busy,'true');
     fixture.newsroom.release();
    }
    const state=await waitFor(locale,'ready');
    assert.deepEqual(state.cards.map(card=>[card.key,card.sources]),identities);
+   assert.equal(fixture.newsroom.pageRequests,pageRequestsBeforeLanguages,'a language change must not request a replacement news edition');
    for(const row of expected){
     const card=state.cards.find(card=>card.key===row.cardKey);
     if(locale==='fr'||!row.applicable){assert.notEqual(card.reviewed,row.revision);continue;}
@@ -815,7 +819,7 @@ async function verifyAttachedNewsroomEdition(call,origin,fixture){
  };
  try{
   await call('Page.navigate',{url:origin+completeEditionPath+'&lang=ro'});
-  let identities;
+  let identities,pageRequests;
   for(const [index,locale] of ['ro','fr','ro'].entries()){
    if(index>0){
     await focusSelector(call,'#reader-language');
@@ -823,7 +827,9 @@ async function verifyAttachedNewsroomEdition(call,origin,fixture){
     await keyboard(call,'Escape');
    }
    const state=await wait(locale),actual=state.cards.map(card=>[card.key,card.sources]);
-   if(index===0)identities=actual;else assert.deepEqual(actual,identities,'prepared reading does not reorder originals');
+   if(index===0){identities=actual;pageRequests=fixture.newsroom.pageRequests;}
+   else assert.deepEqual(actual,identities,'prepared reading does not reorder originals');
+   assert.equal(fixture.newsroom.pageRequests,pageRequests,'prepared-language changes keep the same transport edition');
    for(const row of expected){
     const card=state.cards.find(card=>card.key===row.cardKey);
     if(locale!=='ro'||!row.applicable){assert.notEqual(card.reviewed,row.revision);continue;}
@@ -831,9 +837,9 @@ async function verifyAttachedNewsroomEdition(call,origin,fixture){
       [row.title,locale,row.summary,locale,row.revision]);
     assert.deepEqual(card.sources,row.sources);assert.ok(card.credit.includes('DLKT'));
    }
-   assert.equal(fixture.newsroom.catalogueRequests,0,'the negotiated attached reading never requests a separate catalogue');
+   assert.equal(fixture.newsroom.catalogueRequests,index===0?0:1,'only the locale absent from this unchanged page requests its matching catalogue');
   }
-  return {locales:['ro','fr','ro'],preparedPairs:expected.filter(row=>row.applicable).length,matchingHeadlinesExcluded:true,independentCatalogueRequests:0,sameOrderAndOriginals:true};
+  return {locales:['ro','fr','ro'],preparedPairs:expected.filter(row=>row.applicable).length,matchingHeadlinesExcluded:true,independentCatalogueRequests:1,sameOrderAndOriginals:true,sameTransportEdition:true};
  }finally{fixture.newsroom.reset();}
 }
 /** Run inside Chrome: actual layout and computed styles, without replacing production DOM. */

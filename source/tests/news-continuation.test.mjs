@@ -89,6 +89,47 @@ test('three server pages preserve the exact prefix and fetch continuation only o
  assert.equal(requests.every(r=>r.init.credentials==='omit'),true);
  await model.next();assert.equal(requests.length,3);
 });
+test('all-source RO to EN to RO preserves the exact two-page reading and original continuation during corpus renewal',async()=>{
+ const selected={...context,language:'ro',sourceScope:'all',geographicHome:true,pageLease:true};
+ const packages={local:[],national:[],international:Array.from({length:60},()=>1)},requests=[];
+ const model=new NewsContinuation(async url=>{
+  const query=new URL(url,'https://www.dlkt.info').searchParams;requests.push(query);
+  const next=query.get('cursor'),offset=next===cursor(20)?20:next===cursor(40)?40:0;
+  const renewed=requests.length>1&&next===null;
+  return response(page(offset,60,{language:query.get('lang'),sourceScope:'all',geographicPackages:packages,
+   ...(renewed?{epoch:'102',revision:4,items:Array.from({length:20},(_,i)=>item(100+i))}:{})}));
+ },()=>now);
+ await model.start(selected);await model.next(true);
+ const before=model.view(),keys=before.items.map(item=>item.key),urls=before.items.map(item=>item.card.sourceUrl);
+ assert.equal(before.items.length,40);
+ for(const language of ['en','ro']){
+  await model.start({...selected,language});
+  const after=model.view();
+  assert.equal(requests.length,2,'a display-language change cannot request a different first-page corpus');
+  assert.equal(after.page,before.page);assert.equal(after.readingId,before.readingId);
+  assert.deepEqual(after.items.map(item=>item.key),keys);assert.deepEqual(after.items.map(item=>item.card.sourceUrl),urls);
+ }
+ await model.start({...selected,language:'en'});await model.next(true);
+ assert.equal(requests.length,3);assert.equal(requests[2].get('cursor'),cursor(40));
+ assert.deepEqual(requests.map(query=>query.get('lang')),['ro','ro','ro'],'signed source transport keeps its original locale');
+ assert.equal(model.view().items.length,60);assert.equal(model.view().error,null);
+ assert.deepEqual(model.view().items.slice(0,40).map(item=>item.key),keys);
+});
+test('a pending all-source page survives a presentation-locale change with its original response binding',async()=>{
+ const selected={...context,language:'ro',sourceScope:'all'},requests=[];let release;
+ const model=new NewsContinuation((url,options)=>{
+  const query=new URL(url,'https://www.dlkt.info').searchParams;requests.push({query,signal:options.signal});
+  const result=response(page(query.has('cursor')?20:0,40,{language:query.get('lang'),sourceScope:'all'}));
+  return requests.length===2?new Promise(resolve=>{release=()=>resolve(result);}):Promise.resolve(result);
+ },()=>now);
+ await model.start(selected);const before=model.view(),continuing=model.next();
+ const switched=model.start({...selected,language:'en'}),aborted=requests[1].signal.aborted;
+ release();await Promise.all([continuing,switched]);
+ assert.equal(aborted,false);assert.equal(requests.length,2);
+ assert.equal(model.view().items.length,40);assert.equal(model.view().readingId,before.readingId);
+ assert.equal(model.view().page.language,'ro');assert.equal(model.view().error,null);
+ assert.deepEqual(model.view().items.slice(0,20),before.items);
+});
 test('a network failure keeps the page and retries the same cursor without duplicates',async()=>{
  const requests=[];const model=new NewsContinuation(async url=>{
   requests.push(url);if(requests.length===2)return new Response('',{status:503});

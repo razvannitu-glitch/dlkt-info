@@ -593,8 +593,7 @@ function reconcileDiscovery(target:HTMLElement,next:HTMLElement):void {
     if(!existing||!key(node))return node;
     const same=node.dataset.liveSignature!==undefined?existing.dataset.liveSignature===node.dataset.liveSignature:existing.textContent===node.textContent&&existing.dataset.weatherRevision===node.dataset.weatherRevision;
     if(!same){
-      if(existing.dataset.newsStreamKey&&existing.dataset.newsStreamKey===node.dataset.newsStreamKey
-        &&existing.dataset.eventBriefRevision!==node.dataset.eventBriefRevision){
+      if(existing.dataset.newsStreamKey&&existing.dataset.newsStreamKey===node.dataset.newsStreamKey){
         const active=existing.ownerDocument.activeElement;
         for(const selector of [':scope > .evidence',':scope > .news-story-sources:not([data-news-updates])',':scope > [data-news-updates]']){
           const before=existing.querySelector<HTMLDetailsElement>(selector),after=node.querySelector<HTMLDetailsElement>(selector);
@@ -680,9 +679,9 @@ function renderDiscovery():void {
   if(!homeVisible||!editionContextReady){
     newsroomEdition.reset();showInitialLoading();return;
   }
-  // At the top, late local data must not move the reader to a previously visible card.
-  // Preserve a visible reading anchor only when the viewport is already scrolled.
-  const anchors=window.scrollY>1&&target.dataset.newsMasonry==='true'?[...target.querySelectorAll<HTMLElement>('article')].flatMap(node=>{const rect=node.getBoundingClientRect();return rect.top<innerHeight&&rect.bottom>0?[{node,top:rect.top}]:[];}):[];
+  // Keep the current event in view when its language changes its height. Native
+  // same-language scrolling keeps the browser's own anchor behavior.
+  const anchors=window.scrollY>1&&(target.dataset.newsMasonry==='true'||target.dataset.newsLanguage!==getLocale())?[...target.querySelectorAll<HTMLElement>('article')].flatMap(node=>{const rect=node.getBoundingClientRect();return rect.top<innerHeight&&rect.bottom>0?[{node,top:rect.top}]:[];}):[];
   const now=Date.now();
   const localNeedsCheck=contextualLocalState==='unavailable'||contextualLocal!==null&&now-Date.parse(contextualLocal.checkedAt)>=300_000;
   if(contextualCity&&contextualLocalState!=='loading'&&localNeedsCheck&&document.visibilityState==='visible'&&now-lastLocalLanguageRefresh>=120_000){
@@ -706,13 +705,14 @@ function renderDiscovery():void {
     const current=newsContinuation.currentSourcesFor(item.key);
     if(current)checkedItems.add(current.item);
   }
-  const newsroomState=newsroomEdition.sync(server.page,[...checkedItems]);
+  const newsroomState=newsroomEdition.sync(server.page,[...checkedItems],language);
   target.dataset.newsroomReadings=newsroomState;
   const deferAutomatic=newsroomState==='pending';
   if(deferAutomatic){
-    if(displayedNewsReadingId!==server.readingId||target.dataset.newsLanguage!==language)showInitialLoading();
+    if(displayedNewsReadingId!==server.readingId)showInitialLoading();
     else{
-      // Preserve the already presented reading and its focused element while new evidence is checked.
+      // The selected-language catalog replaces text on this reading. Keep its
+      // originals and existing language labels visible while that text is checked.
       target.setAttribute('aria-busy','true');
       const next=controls.querySelector<HTMLButtonElement>('#home-more-button');
       if(next)next.disabled=true;

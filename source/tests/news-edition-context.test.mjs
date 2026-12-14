@@ -30,6 +30,20 @@ test('equivalent defaults share a key; every independent context dimension fence
  assert.equal(newsEditionPageQuery(leased.context,null).get('lease'),'page');
  assert.equal(newsEditionPageQuery(initial.context,null).has('lease'),false);
 });
+test('all-source reading identity survives locale changes while every request remains locale-bound',()=>{
+ const city=findCity('683506');assert.ok(city);
+ const baseAll={...base,sourceScope:'all',city,cityId:city.id,cityConfirmed:true,geographicHome:true,pageLease:true};
+ const first=session(baseAll),requests=new Set();
+ for(const {code} of LOCALES){
+  const changed=session({...baseAll,language:code});
+  assert.equal(changed.readingKey,first.readingKey);
+  requests.add(changed.key);
+  assert.equal(newsEditionPageQuery(changed.context,null).get('lang'),code);
+ }
+ assert.equal(requests.size,30);
+ for(const patch of [{sourceScope:'edition'},{filter:'other'},{period:'today'},{selection:'nf',pageLease:undefined},{cityConfirmed:false}])
+  assert.notEqual(session({...baseAll,...patch}).readingKey,first.readingKey);
+});
 test('city metadata is snapshotted, parent labels are not neighborhoods and mismatched country is rejected',()=>{
  const selected=findCity('683506');assert.ok(selected);
  const city={...selected};const input={...base,cityId:city.id,city,countryCode:'RO',cityConfirmed:true,geographicHome:true,neighborhood:city.name};

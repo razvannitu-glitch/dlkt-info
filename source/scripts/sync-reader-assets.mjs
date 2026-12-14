@@ -35,7 +35,7 @@ for(const name of ['state','selection','geography','browser']){
   .replaceAll("'./state.js'","'./explore-state.js'").replaceAll("'./selection.js'","'./explore-selection.js'").replaceAll("'./geography.js'","'./explore-geography.js'");
  writeFileSync(`public/explore-${name}.js`,compiled);
 }
-for(const name of ['home-local','personal-relevance','news-reading-state','news-page-contracts','news-continuation','news-edition-context']){
+for(const name of ['home-local','personal-relevance','news-reading-state','news-page-contracts','news-continuation','news-edition-context','reviewed-event-briefs']){
  const localImports=readFileSync(`public/${name}.js`,'utf8').replaceAll("'../i18n/locale.js'","'./i18n-locale.js'").replaceAll("'../local/contracts.js'","'./local-contracts.js'").replaceAll("'../local/news-policy.js'","'./local-news-policy.js'").replaceAll("'../local/photo-reference.js'","'./local-photo-reference.js'");writeFileSync(`public/${name}.js`,localImports);
 }
 

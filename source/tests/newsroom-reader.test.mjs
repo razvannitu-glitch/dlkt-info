@@ -33,6 +33,47 @@ function stream(items){
  };
  return {reader,requests,until,version:()=>version};
 }
+async function settleLocale(reader,page,items,locale){
+ for(let turn=0;turn<100;turn++){
+  const state=reader.sync(page,items,locale);if(state!=='pending')return state;
+  await delay(1);
+ }
+ assert.fail('selected-locale catalog did not settle');
+}
+
+test('selected-locale readings change over the same source edition and restore its attached original-locale receipt',async t=>{
+ const original=structuredClone(fixture.items[0]),ro=await editorialRow(original,'ro');
+ ro.revision='ro-'+createHash('sha256').update(newsroomRevisionPayload(ro)).digest('hex').slice(0,24);
+ const item={...original,editorialReading:{locale:'ro',row:ro}},items=[item],page={...edition,items};
+ const immutable=JSON.stringify(page),requests=[];
+ const en=await editorialRow(original,'en',{title:'The verified event has an English headline',summary:'The independently reviewed source confirms the additional information about this event.'});
+ const reader=new NewsroomEditionReadings(async(locale,signal)=>{requests.push({locale,signal});return batch(locale,[en]);},()=>{});
+ t.after(()=>reader.reset());
+ assert.equal(await settleLocale(reader,page,items,'ro'),'ready');
+ assert.equal(reader.reading(item,'ro',now)?.revision,ro.revision);assert.equal(requests.length,0);
+ assert.equal(await settleLocale(reader,page,items,'en'),'ready');
+ assert.equal(requests.length,1);assert.equal(requests[0].locale,'en');
+ assert.equal(reader.reading(item,'en',now)?.title,en.title);assert.equal(reader.reading(item,'en',now)?.summary,en.summary);
+ assert.equal(reader.reading(item,'ro',now),null,'the old-locale receipt is never relabeled as the selected language');
+ assert.equal(await settleLocale(reader,page,items,'ro'),'ready');
+ assert.equal(reader.reading(item,'ro',now)?.revision,ro.revision);assert.equal(reader.reading(item,'en',now),null);
+ assert.equal(requests.length,1);assert.equal(JSON.stringify(page),immutable);
+});
+
+test('presentation-locale changes fence late catalogs and reject a catalog for the previous locale without changing the source page',async t=>{
+ const item={...structuredClone(fixture.items[0]),editorialReading:null},items=[item],page={...edition,items},requests=[];
+ const immutable=JSON.stringify(page),en=await editorialRow(item,'en');
+ const reader=new NewsroomEditionReadings((locale,signal)=>new Promise(resolve=>requests.push({locale,signal,resolve})),()=>{});
+ t.after(()=>reader.reset());
+ assert.equal(reader.sync(page,items,'en'),'pending');assert.equal(requests.length,1);
+ assert.equal(reader.sync(page,items,'fr'),'pending');assert.equal(requests.length,2);
+ assert.equal(requests[0].signal.aborted,true);assert.equal(requests[1].locale,'fr');
+ requests[0].resolve(batch('en',[en]));requests[1].resolve(batch('en',[en]));
+ assert.equal(await settleLocale(reader,page,items,'fr'),'unavailable');
+ assert.equal(reader.reading(item,'en',now),null);assert.equal(reader.reading(item,'fr',now),null);
+ assert.equal(await settleLocale(reader,page,items,'ro'),'ready');assert.equal(requests.length,2);
+ assert.equal(JSON.stringify(page),immutable);
+});
 
 test('the reader fetches only the selected public catalog and rejects wrong locale, oversize and failed snapshots',async()=>{
  const signal=new AbortController().signal;

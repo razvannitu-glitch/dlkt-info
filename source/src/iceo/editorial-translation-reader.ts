@@ -95,7 +95,7 @@ interface AutomaticJob {
  readonly key:string;readonly context:EditorialTranslationBrowserContext;readonly prepared?:PreparedTranslationReading;
  readonly nodes:Set<HTMLElement>;controller:ReturnType<typeof createEditorialTranslationController>|null;
  state:ReturnType<typeof createEditorialTranslationController>['state']|null;
- unsubscribe:(()=>void)|null;started:boolean;settled:boolean;
+ unsubscribe:(()=>void)|null;started:boolean;settled:boolean;delivery:'prepared'|'request'|null;
 }
 interface AutomaticReader {afterRender():void;refresh():void;invalidate():void;dispose():void}
 /** Bounded, visible-original projection. Canonical cards, source identity and provenance are never rewritten. */
@@ -109,6 +109,9 @@ function createAutomaticReader(
  const clock=options.now??Date.now;
  const schedule=options.schedule??((callback:()=>void,delay:number)=>{const timer=setTimeout(callback,delay);return ()=>clearTimeout(timer);});
  const nodes=new Map<HTMLElement,AutomaticOriginal>(),jobs=new Map<string,AutomaticJob>(),queue:AutomaticJob[]=[];
+ // A valid attached pair may be projected again after its offscreen view is recycled.
+ // This weak record only prevents a later expiry from silently starting a provider request.
+ let completedPrepared=new WeakMap<HTMLElement,string>();
  let active=0,attempts=0,screenings=0,screenMinute=-1,generation=0,disposed=false;
  let cancelScreenWake:(()=>void)|null=null;
  let mutations:MutationObserver|null=null;
@@ -209,10 +212,11 @@ function createAutomaticReader(
   if(entry.job!==null){
    const job=jobs.get(entry.job);job?.nodes.delete(entry.node);
    if(job&&job.nodes.size===0){
-    // A detached original consumes its attempt; uncertainty never starts an automatic retry.
+    // Network work retains its attempt. A prepared pair can be validated again
+    // after its offscreen projection is recycled without retaining that controller.
     job.unsubscribe?.();job.unsubscribe=null;job.controller?.dispose();job.controller=null;job.settled=true;
     job.state=Object.freeze({status:'unavailable',query:job.context.query,reply:null});
-    if(!job.started||preflightDenied.get(entry.node)===job.key)jobs.delete(job.key);
+    if(job.delivery!=='request'||preflightDenied.get(entry.node)===job.key)jobs.delete(job.key);
     const queued=queue.indexOf(job);if(queued>=0)queue.splice(queued,1);
    }
   }
@@ -235,23 +239,32 @@ function createAutomaticReader(
  const usablePrepared=(job:AutomaticJob):PreparedTranslationReading|undefined=>
   job.prepared&&job.prepared.reading.query.targetLanguage===job.context.query.targetLanguage
    &&Date.parse(job.prepared.reading.expiresAt)>clock()?job.prepared:undefined;
+ const previouslyPrepared=(job:AutomaticJob):boolean=>job.nodes.size>0
+  &&[...job.nodes].every(node=>completedPrepared.get(node)===job.key);
  const pump=():void=>{
   if(disposed||document.visibilityState==='hidden')return;prune();
   while(active<EDITORIAL_TRANSLATION_AUTO_LIMITS.concurrent&&queue.length){
    // A prepared pair does not consume the network/provider attempt allowance.
-   const preparedIndex=queue.findIndex(job=>usablePrepared(job)!==undefined);
+   const preparedIndex=queue.findIndex(job=>usablePrepared(job)!==undefined||previouslyPrepared(job));
    if(preparedIndex<0&&(attempts>=EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts||!canScreen()))break;
    const job=queue.splice(preparedIndex<0?0:preparedIndex,1)[0]!;if(job.started||job.settled||![...job.nodes].some(node=>{const entry=nodes.get(node);return entry?.visible===true&&valid(entry)&&entry.node.getClientRects().length>0;}))continue;
    const prepared=usablePrepared(job);
+   if(!prepared&&previouslyPrepared(job)){
+    job.settled=true;job.state=Object.freeze({status:'expired',query:job.context.query,reply:null});update(job);continue;
+   }
    // Recheck the selected receipt at dispatch, not only at queue insertion.
    if(!prepared&&(attempts>=EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts||!canScreen())){queue.unshift(job);break;}
-   job.started=true;if(!prepared){attempts++;screenings++;}active++;const token=generation;
+   job.started=true;job.delivery=prepared?'prepared':'request';if(!prepared){attempts++;screenings++;}active++;const token=generation;
    const controller=createEditorialTranslationController({enabled:true,
     ...(options.fetcher===undefined?{}:{fetcher:options.fetcher}),
     ...(options.now===undefined?{}:{now:options.now}),
     ...(options.schedule===undefined?{}:{schedule:options.schedule})});
    job.controller=controller;controller.setContext(job.context);
-   job.unsubscribe=controller.subscribe(state=>{if(!disposed&&token===generation){job.state=state;update(job);}});
+   job.unsubscribe=controller.subscribe(state=>{
+    if(disposed||token!==generation)return;
+    if(prepared&&state.status==='ready')for(const node of job.nodes)completedPrepared.set(node,job.key);
+    job.state=state;update(job);
+   });
    void controller.load(prepared).finally(()=>{
     if(disposed||token!==generation)return;
     // Only the explicitly preflight-only response releases a potential provider attempt.
@@ -272,10 +285,12 @@ function createAutomaticReader(
   let job=jobs.get(key);
   if(!job){
    if(queue.length>=EDITORIAL_TRANSLATION_AUTO_LIMITS.queued)return;
-   job={key,context,...(record.prepared?.reading.query.targetLanguage===query.targetLanguage?{prepared:record.prepared}:{}),nodes:new Set(),controller:null,state:null,unsubscribe:null,started:false,settled:false};
+   job={key,context,...(record.prepared?.reading.query.targetLanguage===query.targetLanguage?{prepared:record.prepared}:{}),nodes:new Set(),controller:null,state:null,unsubscribe:null,started:false,settled:false,delivery:null};
    jobs.set(key,job);queue.push(job);
   }
-  job.nodes.add(entry.node);entry.job=key;show(entry,job.state);
+  job.nodes.add(entry.node);entry.job=key;
+  if(job.delivery==='prepared'&&job.state?.status==='ready')completedPrepared.set(entry.node,job.key);
+  show(entry,job.state);
   if(!job.started&&!job.settled&&!queue.includes(job)&&queue.length<EDITORIAL_TRANSLATION_AUTO_LIMITS.queued)queue.push(job);
   pump();
  };
@@ -292,8 +307,10 @@ function createAutomaticReader(
   }
   if(!fields.some(field=>field.field==='title'))return undefined;
   if(nodes.size>=EDITORIAL_TRANSLATION_AUTO_LIMITS.nodes){
-   const removable=[...nodes.values()].find(entry=>!entry.visible&&entry.attribution.hidden
-    &&(entry.job===null||jobs.get(entry.job)?.settled===true));
+   const removable=[...nodes.values()].find(entry=>{
+    const job=entry.job===null?undefined:jobs.get(entry.job);
+    return !entry.visible&&(entry.attribution.hidden||job?.delivery==='prepared')&&(entry.job===null||job?.settled===true);
+   });
    if(!removable)return undefined;
    remove(removable,true);
   }
@@ -346,7 +363,7 @@ function createAutomaticReader(
    if(disposed)return;prune();
    // One browser observer covers every attached receipt. Heavier projection state is created only on intersection.
    for(const node of observedNodes)if(!connected(node)||!eligible(originals.get(node))){
-    observer.unobserve(node);observedNodes.delete(node);
+    observer.unobserve(node);observedNodes.delete(node);completedPrepared.delete(node);
    }
    for(const node of host.querySelectorAll<HTMLElement>('[data-editorial-reference]')){
     const record=originals.get(node);
@@ -359,7 +376,7 @@ function createAutomaticReader(
    if(disposed)return;generation++;cancelScreenWake?.();cancelScreenWake=null;
    for(const job of jobs.values()){job.unsubscribe?.();job.controller?.dispose();}
    for(const entry of [...nodes.values()])remove(entry);
-   observer.disconnect();observedNodes.clear();jobs.clear();queue.splice(0);active=0;
+   observer.disconnect();observedNodes.clear();jobs.clear();queue.splice(0);active=0;completedPrepared=new WeakMap<HTMLElement,string>();
    // The lifetime attempt allowance never resets when language or geography is toggled.
   },
   dispose(){if(disposed)return;api.invalidate();disposed=true;document.removeEventListener('dlkt:theme-changed',badgeTheme);document.removeEventListener('visibilitychange',visibilityChanged);observer.disconnect();mutations?.disconnect();mutations=null;},

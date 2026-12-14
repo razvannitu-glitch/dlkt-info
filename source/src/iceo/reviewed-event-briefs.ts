@@ -1,4 +1,4 @@
-import type {Locale} from '../i18n/locale.js';
+import {localeFromPreference,type Locale} from '../i18n/locale.js';
 import {newsroomRevisionPayload,validPreparedEditorialReading,type PreparedEditorialReading,type NewsroomReading,type NewsroomReadings} from './newsroom-readings.js';
 import {newsEditionExpiry, type NewsPage, type NewsPageItem, type NewsStorySource} from './news-page-contracts.js';
 
@@ -166,6 +166,7 @@ type ReadingsState = 'pending' | 'ready' | 'unavailable';
 interface EditionReadings {
   readonly key: string;
   readonly locale: Locale;
+  readonly transportLocale: Locale;
   readonly controller: AbortController;
   readonly expiresAt: number;
   attempts: number;
@@ -196,14 +197,18 @@ export class NewsroomEditionReadings {
     }
   }
 
-  sync(page: NewsPage | null, items: readonly NewsPageItem[]): ReadingsState {
+  sync(page: NewsPage | null, items: readonly NewsPageItem[], locale?: Locale): ReadingsState {
     if (!page) { this.reset(); return 'unavailable'; }
-    const attached=Array.isArray(page.items)&&page.items.every(item=>item.editorialReading!==undefined);
-    const key = JSON.stringify([attached,page.language, page.epoch, page.revision, page.generatedAt, page.startedAt, newsEditionExpiry(page),
+    const readingLocale=locale??page.language;
+    if(localeFromPreference(readingLocale)!==readingLocale)return 'unavailable';
+    // Transport remains bound to its original signed edition. A selected
+    // presentation locale uses its own verified catalog over those same items.
+    const attached=readingLocale===page.language&&Array.isArray(page.items)&&page.items.every(item=>item.editorialReading!==undefined);
+    const key = JSON.stringify([attached,readingLocale,page.language, page.epoch, page.revision, page.generatedAt, page.startedAt, newsEditionExpiry(page),
       page.cityId, page.cityConfirmed, page.neighborhood, page.countryCode, page.period, page.filter, page.selection, page.sourceScope, page.day]);
     if (this.edition?.key !== key) {
       this.reset();
-      const edition: EditionReadings = {key, locale: page.language, controller: new AbortController(), items,
+      const edition: EditionReadings = {key, locale: readingLocale, transportLocale: page.language, controller: new AbortController(), items,
         expiresAt: Date.parse(newsEditionExpiry(page)), attempts: 0, retryTimer: undefined,
         checked: new WeakSet(), verified: new WeakMap(), pendingBatches: 0, status: attached?'ready':'pending'};
       this.edition = edition;
@@ -278,7 +283,7 @@ export class NewsroomEditionReadings {
       const key = item.story?.key ?? item.key;
       if (edition.checked.has(item)) continue;
       edition.checked.add(item);
-      if(item.editorialReading!==undefined){if(item.editorialReading!==null)candidates.push(item);}
+      if(edition.locale===edition.transportLocale&&item.editorialReading!==undefined){if(item.editorialReading!==null)candidates.push(item);}
       else if (edition.rows?.has(key)) candidates.push(item);
     }
     if (!candidates.length) return;
@@ -288,7 +293,7 @@ export class NewsroomEditionReadings {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<void>(resolve => { timeout = setTimeout(resolve, this.deadlineMs); });
     const checked = Promise.allSettled(candidates.map(async item => {
-      const value=item.editorialReading!==undefined
+      const value=edition.locale===edition.transportLocale&&item.editorialReading!==undefined
         ?item.editorialReading===null?undefined:await verifyPreparedEditorialReading(item,edition.locale,item.editorialReading)
         :await checkedBrief(item,edition.locale,edition.rows);
       if (value && accepting && this.edition === edition && !edition.controller.signal.aborted) edition.verified.set(item, value);
