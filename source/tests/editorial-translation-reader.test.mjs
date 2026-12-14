@@ -530,6 +530,174 @@ test('forty complete requested readings survive RO to IT to RO within the same e
  assert.equal(JSON.stringify(originals),canonical,'projection must retain every original URL, revision and source field');
 });
 
+test('manual handoff reuses a complete pair after an automatic refusal through RO EN RO and DOM replacement',async t=>{
+ const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  return h.calls.length===2?completeReply(query):Response.json(editorialTranslationFailure('TRANSLATION_RATE_LIMITED'),{status:429});
+ }});
+ const original=completeOriginal(6300),canonical=JSON.stringify(original),context='reading:manual-handoff';
+ const render=locale=>{
+  const row=readingCard(h.document,original);presentSourceReading(row,original,locale,locale==='en'?'both':null);
+  h.reader.register(row,original,'910');h.reader.afterRender();return row;
+ };
+ h.reader.setContext(context);let row=render('ro');h.intersect(row);await flush();
+ assert.equal(h.calls.length,1);const reference=row.dataset.editorialReference;
+ trigger(row).fire('click');await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')!==null);
+ const fields=completePair(h.calls[1].query);h.document.body.querySelector('dialog').querySelector('button').fire('click');
+ assertCompletePair(row,fields,'ro');assert.equal(row.dataset.readingFields,'translated');
+ for(const locale of ['en','ro']){
+  h.reader.setLocale(locale);h.reader.setContext(context);row.remove();row=render(locale);h.intersect(row);await flush();
+ }
+ assertCompletePair(row,fields,'ro');assert.equal(row.dataset.editorialReference,reference);
+ assert.equal(h.calls.length,2,'a manual receipt must not require a third HTTP request on return');
+ assert.equal(JSON.stringify(original),canonical);assert.ok(row.querySelectorAll('a').some(link=>link.href===original.card.sourceUrl));
+});
+
+test('manual handoff supersedes late automatic failure without releasing its active slot early',async t=>{
+ const held=[];
+ const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  if(h.calls.length===3)return completeReply(query);
+  return new Promise(resolve=>held.push({query,options,resolve}));
+ }});
+ const originals=[6301,6302,6303].map(completeOriginal),rows=originals.map(original=>{
+  const row=node(h.document,original);h.reader.register(row,original,'911');return row;
+ });
+ h.reader.afterRender();for(const row of rows)h.intersect(row);
+ assert.equal(h.calls.length,2);trigger(rows[0]).fire('click');
+ await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')!==null);
+ const fields=completePair(h.calls[2].query);assertCompletePair(rows[0],fields,'ro');
+ assert.equal(held[0].options.signal.aborted,true);assert.equal(held[1].options.signal.aborted,false);
+ assert.equal(h.calls.length,3,'the unrelated queued request waits for the old active load to settle');
+ held[0].resolve(Response.json(editorialTranslationFailure('TRANSLATION_RATE_LIMITED'),{status:429}));await flush();await flush();
+ assertCompletePair(rows[0],fields,'ro');assert.equal(h.calls.length,4);assert.equal(h.calls[3].query.id,originals[2].card.id);
+ for(const request of held.slice(1))request.resolve(completeReply(request.query));await flush();
+ assertCompletePair(rows[0],fields,'ro');
+});
+
+test('manual handoff has an independent exact expiry after dialog close and ignores a replaced timer',async t=>{
+ let now=TIME;
+ const h=mounted(t,{automatic:true,now:()=>now,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  return completeReply(query,{fields:completePair(query,'receipt '+h.calls.length),expiresAt:now+60000});
+ }});
+ const original=completeOriginal(6304),row=node(h.document,original);h.reader.register(row,original,'912');h.reader.afterRender();
+ trigger(row).fire('click');await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')!==null);
+ h.document.body.querySelector('dialog').querySelector('button').fire('click');h.intersect(row);await flush();
+ const firstFields=completePair(h.calls[0].query,'receipt 1');assertCompletePair(row,firstFields,'ro');assert.equal(h.calls.length,1);
+ const firstTimers=h.timers.filter(timer=>!timer.cancelled&&timer.delay===60000);assert.ok(firstTimers.length>0);
+ now=TIME+10000;trigger(row).fire('click');
+ await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')?.textContent===completePair(h.calls[1].query,'receipt 2').summary);
+ h.document.body.querySelector('dialog').querySelector('button').fire('click');
+ const secondFields=completePair(h.calls[1].query,'receipt 2');assertCompletePair(row,secondFields,'ro');assert.equal(h.calls.length,2);
+ now=TIME+60001;for(const timer of firstTimers)timer.callback();assertCompletePair(row,secondFields,'ro');
+ now=TIME+70001;
+ for(const timer of h.timers.filter(timer=>!timer.cancelled&&timer.delay===60000))timer.callback();
+ assert.deepEqual(displayedPair(row),{title:original.card.title,summary:original.card.summary},'the visible pair expires without another UI action');
+ h.reader.setLocale('en');h.reader.setLocale('ro');h.reader.afterRender();h.intersect(row);await flush();
+ assert.deepEqual(displayedPair(row),{title:original.card.title,summary:original.card.summary});
+ assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
+ assert.equal(h.calls.length,2,'expired handoff cannot silently dispatch another provider request');
+});
+
+test('manual handoff releases a denied shared copy even after that copy was recycled',async t=>{
+ const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  return h.calls.length===2?completeReply(query):Response.json(editorialTranslationFailure('TRANSLATION_NO_REVIEWED_GRANT'),{status:403});
+ }});
+ const original=completeOriginal(6307),first=node(h.document,original);
+ h.reader.register(first,original,'916');h.reader.afterRender();h.intersect(first);await flush();
+ assert.equal(h.calls.length,1);first.remove();h.reader.afterRender();
+ const second=node(h.document,original);h.reader.register(second,original,'916');h.reader.afterRender();
+ trigger(second).fire('click');await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')!==null);
+ h.document.body.querySelector('dialog').querySelector('button').fire('click');h.intersect(second);await flush();
+ const fields=completePair(h.calls[1].query);assertCompletePair(second,fields,'ro');
+ h.document.body.append(first);h.reader.afterRender();h.intersect(first);await flush();
+ assertCompletePair(first,fields,'ro');assert.equal(h.calls.length,2,'a previously denied copy shares the validated pair without new HTTP');
+});
+
+test('manual handoff bounds retained pairs without replenishing automatic attempts',async t=>{
+ let manual=false;
+ const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  return manual?completeReply(query):Response.json(editorialTranslationFailure('TRANSLATION_RATE_LIMITED'),{status:429});
+ }});
+ const rows=[];
+ for(let i=0;i<EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts+1;i++){
+  const original=completeOriginal(6400+i),row=node(h.document,original);rows.push({row,original});
+  h.reader.register(row,original,'917');h.reader.afterRender();h.intersect(row);await flush();
+ }
+ assert.equal(h.calls.length,EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts);manual=true;
+ for(const {row} of rows){
+  trigger(row).fire('click');await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')!==null);
+  h.document.body.querySelector('dialog').querySelector('button').fire('click');
+ }
+ for(const {row,original} of rows.slice(0,-1))assertCompletePair(row,completePair(editorialTranslationReaderContext(original,'917','ro').query),'ro');
+ const last=rows.at(-1);assert.deepEqual(displayedPair(last.row),{title:last.original.card.title,summary:last.original.card.summary});
+ const requests=h.calls.length;assert.equal(requests,EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts*2+1);
+ h.reader.setLocale('en');h.reader.setLocale('ro');h.reader.afterRender();
+ for(const {row} of rows)h.intersect(row);await flush();
+ assert.equal(h.calls.length,requests,'manual success and locale changes cannot reset the lifetime request allowance');
+ assertCompletePair(rows[0].row,completePair(editorialTranslationReaderContext(rows[0].original,'917','ro').query),'ro');
+ assert.deepEqual(displayedPair(last.row),{title:last.original.card.title,summary:last.original.card.summary});
+});
+
+test('manual handoff cannot cross changed local content with the same feed document receipt',async t=>{
+ const h=mounted(t,{automatic:true,locale:'it',fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  return h.calls.length===1?completeReply(query,{sourceLanguage:'ro'}):Response.json(editorialTranslationFailure('TRANSLATION_RATE_LIMITED'),{status:429});
+ }});
+ const original=translationOriginal('local',{now:TIME,summary:'Primaria publica programul detaliat al transportului.'});
+ const row=node(h.document,original),context=editorialTranslationReaderContext(original,'918','it');
+ h.reader.register(row,original,'918');h.reader.afterRender();trigger(row).fire('click');
+ await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')!==null);
+ h.document.body.querySelector('dialog').querySelector('button').fire('click');h.intersect(row);await flush();
+ assertCompletePair(row,completePair(context.query),'it','ro');assert.equal(h.calls.length,1);
+ const changed=translationOriginal('local',{now:TIME,summary:'Primaria corecteaza traseul si intervalul de circulatie.'});
+ const changedContext=editorialTranslationReaderContext(changed,'918','it');
+ assert.deepEqual(changedContext.query,context.query);assert.notEqual(changedContext.contentBinding.localPayload,context.contentBinding.localPayload);
+ row.querySelector('h3').textContent=changed.card.title;row.querySelector('p').textContent=changed.card.news.summary;
+ h.reader.register(row,changed,'918');h.reader.afterRender();h.intersect(row);await settled(()=>h.calls.length===2);await flush();
+ assert.equal(h.calls.length,2);assert.equal(h.calls[1].options.headers[EDITORIAL_ORIGINAL_CONTENT_HEADER],translationHash(changedContext.contentBinding.localPayload));
+ assert.deepEqual(displayedPair(row),{title:changed.card.title,summary:changed.card.news.summary});
+ assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
+});
+
+test('manual handoff preserves manual-only and on-request originals and never retains a partial pair',async t=>{
+ for(const mode of ['manual-only','on-request','partial']){
+  const h=mounted(t,{automatic:mode!=='manual-only',fetcher:async(url,options)=>{
+   const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+   return mode==='partial'?response(query):completeReply(query);
+  }});
+  const original=completeOriginal(6305),row=node(h.document,original),canonical=displayedPair(row);
+  h.reader.register(row,original,'913',mode==='on-request'?'on-request':'automatic');h.reader.afterRender();
+  trigger(row).fire('click');await settled(()=>h.document.body.querySelector('[data-editorial-field="title"]')!==null);
+  h.document.body.querySelector('dialog').querySelector('button').fire('click');
+  assert.deepEqual(displayedPair(row),canonical);assert.equal(h.calls.length,1);
+ }
+});
+
+test('manual handoff is cleared by context reset, disposal or a changed exact source receipt',async t=>{
+ for(const change of ['context','reset','dispose','epoch','revision']){
+  const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+   const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+   return h.calls.length===1?completeReply(query):Response.json(editorialTranslationFailure('TRANSLATION_RATE_LIMITED'),{status:429});
+  }});
+  const original=completeOriginal(6306),row=node(h.document,original);h.reader.setContext('reading:one');
+  h.reader.register(row,original,'914');h.reader.afterRender();trigger(row).fire('click');
+  await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')!==null);
+  h.document.body.querySelector('dialog').querySelector('button').fire('click');h.intersect(row);await flush();
+  assertCompletePair(row,completePair(h.calls[0].query),'ro');assert.equal(h.calls.length,1);
+  if(change==='context')h.reader.setContext('reading:two');
+  else if(change==='reset')h.reader.reset();
+  else if(change==='dispose')h.reader.dispose();
+  else h.reader.register(row,change==='revision'?{...original,card:{...original.card,contentHash:'b'.repeat(64)}}:original,change==='epoch'?'915':'914');
+  h.reader.afterRender();h.intersect(row);await flush();
+  assert.deepEqual(displayedPair(row),{title:original.card.title,summary:original.card.summary});
+  assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
+ }
+});
+
 test('returning to a locale cannot reuse an expired complete request even when its expiry timer has not run',async t=>{
  let now=TIME;
  const h=mounted(t,{automatic:true,now:()=>now,fetcher:async(url,options)=>{

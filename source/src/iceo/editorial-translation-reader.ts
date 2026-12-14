@@ -4,7 +4,7 @@ import {editorialTranslationMessages} from '../i18n/editorial-translation-messag
 import {safeLink} from './card-validation.js';
 import {newsSourceForUrl,localNewsPublisherTerms} from '../local/news-policy.js';
 import {newsOriginalLanguage,newsTranslationContext,type NewsStorySource} from './news-page-contracts.js';
-import {editorialSameLanguage,validEditorialTranslationReply,type PreparedTranslationReading} from './editorial-translation-contracts.js';
+import {editorialSameLanguage,matchesEditorialOriginal,validEditorialTranslationReply,type PreparedTranslationReading} from './editorial-translation-contracts.js';
 import {
  createEditorialTranslationController,mountEditorialTranslationView,validEditorialTranslationBranding,
  type EditorialTranslationBranding,type EditorialTranslationBrowserContext,type EditorialTranslationBrowserOptions,
@@ -95,16 +95,19 @@ interface AutomaticJob {
  readonly key:string;readonly context:EditorialTranslationBrowserContext;readonly prepared?:PreparedTranslationReading;
  readonly nodes:Set<HTMLElement>;controller:ReturnType<typeof createEditorialTranslationController>|null;
  state:ReturnType<typeof createEditorialTranslationController>['state']|null;
- unsubscribe:(()=>void)|null;started:boolean;settled:boolean;completed:boolean;delivery:'prepared'|'request'|null;
+ unsubscribe:(()=>void)|null;cancelExpiry:(()=>void)|null;started:boolean;settled:boolean;completed:boolean;delivery:'prepared'|'request'|'manual'|null;
 }
-interface AutomaticReader {afterRender():void;refresh():void;invalidate(preserveCompleted?:boolean):void;dispose():void}
+interface AutomaticReader {
+ accept(node:HTMLElement,fingerprint:string,state:AutomaticJob['state']):void;
+ afterRender():void;refresh():void;invalidate(preserveCompleted?:boolean):void;dispose():void;
+}
 /** Bounded, visible-original projection. Canonical cards, source identity and provenance are never rewritten. */
 function createAutomaticReader(
  host:HTMLElement,originals:WeakMap<HTMLElement,RegisteredOriginal>,options:EditorialTranslationReaderOptions,
  branding:EditorialTranslationBranding,currentLocale:()=>Locale,
 ):AutomaticReader {
  const document=host.ownerDocument,win=document.defaultView;
- if(options.automatic!==true||!win||typeof win.IntersectionObserver!=='function')return {afterRender(){},refresh(){},invalidate(){},dispose(){}};
+ if(options.automatic!==true||!win||typeof win.IntersectionObserver!=='function')return {accept(){},afterRender(){},refresh(){},invalidate(){},dispose(){}};
  const observedNodes=new Set<HTMLElement>(),preflightDenied=new WeakMap<HTMLElement,string>();
  const clock=options.now??Date.now;
  const schedule=options.schedule??((callback:()=>void,delay:number)=>{const timer=setTimeout(callback,delay);return ()=>clearTimeout(timer);});
@@ -205,17 +208,18 @@ function createAutomaticReader(
   }
  };
  const update=(job:AutomaticJob):void=>{for(const node of job.nodes){const entry=nodes.get(node);if(entry?.job===job.key)show(entry,job.state);}};
- const completeRequest=(job:AutomaticJob,state:AutomaticJob['state']):boolean=>{
-  if(job.delivery!=='request'||state?.status!=='ready'||!state.reply||!('fields' in state.reply)||!job.context.contentBinding)return false;
+ const completeReading=(context:EditorialTranslationBrowserContext,state:AutomaticJob['state']):boolean=>{
+  if(state?.status!=='ready'||!state.reply||!('fields' in state.reply)||!context.contentBinding)return false;
   const reply=state.reply;if(reply.status!=='translated'&&reply.status!=='original')return false;
-  const {title,summary}=reply.fields,original=job.context.originalFields;
+  const {title,summary}=reply.fields,original=context.originalFields;
   const distinct=(a:string,b:string):boolean=>a.normalize('NFC').trim().replace(/\s+/gu,' ')!==b.normalize('NFC').trim().replace(/\s+/gu,' ');
-  return validEditorialTranslationReply(reply,job.context.query,clock())
+  return validEditorialTranslationReply(reply,context.query,clock())&&matchesEditorialOriginal(reply,context)
    &&typeof title==='string'&&typeof summary==='string'&&distinct(title,summary)
    &&typeof original.title==='string'&&typeof original.summary==='string'&&distinct(original.title,original.summary)
    &&[reply.outcomes.title,reply.outcomes.summary].every(outcome=>outcome==='translated'||outcome==='original');
  };
  const releaseController=(job:AutomaticJob):void=>{
+  job.cancelExpiry?.();job.cancelExpiry=null;
   job.unsubscribe?.();job.unsubscribe=null;job.controller?.dispose();job.controller=null;
  };
  const expireCompleted=(job:AutomaticJob):void=>{
@@ -234,7 +238,7 @@ function createAutomaticReader(
   const unsubscribe=controller.subscribe(state=>{
    if(disposed||token!==generation)return;
    if(job.delivery==='prepared'&&state.status==='ready')for(const node of job.nodes)completedPrepared.set(node,job.key);
-   if(completeRequest(job,state))job.completed=true;
+   if(job.delivery==='request'&&completeReading(job.context,state))job.completed=true;
    job.state=state;expireCompleted(job);update(job);
   });
   if(job.controller===controller)job.unsubscribe=unsubscribe;else unsubscribe();
@@ -246,8 +250,8 @@ function createAutomaticReader(
   if(entry.job!==null){
    const job=jobs.get(entry.job);job?.nodes.delete(entry.node);
    if(job&&job.nodes.size===0){
-    // At most the existing 80 request attempts can own a complete result.
-    // Its controller already validated exact content, rights receipt and expiry.
+    // Both request attempts and accepted manual pairs have bounded ownership.
+    // Their controllers already validated exact content, rights receipt and expiry.
     if(job.completed&&job.settled){expireCompleted(job);return;}
     // Network work retains its attempt. A prepared pair can be validated again
     // after its offscreen projection is recycled without retaining that controller.
@@ -317,11 +321,13 @@ function createAutomaticReader(
   const query=Object.freeze({...record.context.query,targetLanguage:currentLocale()});
   const context=Object.freeze({...record.context,query});
   const key=JSON.stringify([query,record.fingerprint]);
-  if(preflightDenied.get(entry.node)===key)return;
   let job=jobs.get(key);
+  // A later validated manual pair also belongs to an exact shared copy whose
+  // earlier preflight denial survived its offscreen projection being recycled.
+  if(preflightDenied.get(entry.node)===key&&job?.delivery!=='manual')return;
   if(!job){
    if(queue.length>=EDITORIAL_TRANSLATION_AUTO_LIMITS.queued)return;
-   job={key,context,...(record.prepared?.reading.query.targetLanguage===query.targetLanguage?{prepared:record.prepared}:{}),nodes:new Set(),controller:null,state:null,unsubscribe:null,started:false,settled:false,completed:false,delivery:null};
+   job={key,context,...(record.prepared?.reading.query.targetLanguage===query.targetLanguage?{prepared:record.prepared}:{}),nodes:new Set(),controller:null,state:null,unsubscribe:null,cancelExpiry:null,started:false,settled:false,completed:false,delivery:null};
    jobs.set(key,job);queue.push(job);
   }
   job.nodes.add(entry.node);entry.job=key;
@@ -395,6 +401,35 @@ function createAutomaticReader(
  document.addEventListener('dlkt:theme-changed',badgeTheme);
  document.addEventListener('visibilitychange',visibilityChanged);
  const api:AutomaticReader={
+  accept(node,fingerprint,state){
+   const record=originals.get(node);
+   if(disposed||!connected(node)||record?.fingerprint!==fingerprint||!eligible(record))return;
+   const context=Object.freeze({...record.context,query:Object.freeze({...record.context.query,targetLanguage:currentLocale()})});
+   if(!completeReading(context,state)||!state?.reply||!('expiresAt' in state.reply))return;
+   const key=JSON.stringify([context.query,fingerprint]);let job=jobs.get(key);
+   // Manual clicks do not replenish request attempts. Their retained pairs use
+   // a separate fixed memory bound, including expired attempt markers.
+   if(job?.delivery!=='manual'&&[...jobs.values()].filter(value=>value.delivery==='manual').length>=EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts)return;
+   if(!job){
+    job={key,context,nodes:new Set(),controller:null,state:null,unsubscribe:null,cancelExpiry:null,started:true,settled:true,completed:true,delivery:'manual'};
+    jobs.set(key,job);
+   }else{
+    // Preserve the job identity: an older load still owns its active slot until
+    // its finally callback settles, but cannot overwrite this validated pair.
+    releaseController(job);
+    const queued=queue.indexOf(job);if(queued>=0)queue.splice(queued,1);
+    job.started=true;job.settled=true;job.completed=true;job.delivery='manual';
+   }
+   job.state=state;
+   const entry=nodes.get(node);if(entry?.fingerprint===fingerprint){entry.job=key;job.nodes.add(node);}
+   preflightDenied.delete(node);for(const shared of job.nodes)preflightDenied.delete(shared);
+   const accepted=job;
+   job.cancelExpiry=schedule(()=>{
+    if(disposed||jobs.get(key)!==accepted||accepted.state!==state)return;
+    accepted.cancelExpiry=null;expireCompleted(accepted);
+   },Math.max(1,Date.parse(state.reply.expiresAt)-clock()));
+   update(job);
+  },
   refresh(){if(!disposed)prune();},
   afterRender(){
    if(disposed)return;prune();
@@ -411,7 +446,7 @@ function createAutomaticReader(
   },
   invalidate(preserveCompleted=false){
    if(disposed)return;generation++;cancelScreenWake?.();cancelScreenWake=null;
-   const retained=new Set(preserveCompleted?[...jobs.values()].filter(job=>job.delivery==='request'&&job.completed&&job.settled).map(job=>job.key):[]);
+   const retained=new Set(preserveCompleted?[...jobs.values()].filter(job=>(job.delivery==='request'||job.delivery==='manual')&&job.completed&&job.settled).map(job=>job.key):[]);
    for(const job of jobs.values()){
     job.unsubscribe?.();job.unsubscribe=null;
     if(!retained.has(job.key))releaseController(job);
@@ -460,6 +495,9 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
  let dialog:HTMLDialogElement|null=null,originalHost:HTMLElement|null=null,translationHost:HTMLElement|null=null,closeButton:HTMLButtonElement|null=null;
  let unmount:(()=>void)|null=null,observer:MutationObserver|null=null;
  let selected:Readonly<{node:HTMLElement;fingerprint:string;button:HTMLButtonElement}>|null=null;
+ const unsubscribeManual=controller.subscribe(state=>{
+  if(selected&&state.status==='ready')automatic.accept(selected.node,selected.fingerprint,state);
+ });
  const close=(restoreFocus=true):void=>{
   const previous=selected;selected=null;observer?.disconnect();observer=null;controller.setContext(null);
   if(dialog?.open)dialog.close();
@@ -597,7 +635,7 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
   },
   reset(){if(!disposed){automatic.invalidate();close(false);}},
   dispose(){
-   if(disposed)return;automatic.dispose();close(false);disposed=true;host.removeEventListener('click',click);unmount?.();unmount=null;controller.dispose();dialog?.remove();dialog=null;
+   if(disposed)return;automatic.dispose();close(false);disposed=true;unsubscribeManual();host.removeEventListener('click',click);unmount?.();unmount=null;controller.dispose();dialog?.remove();dialog=null;
    for(const node of host.querySelectorAll<HTMLElement>('[data-editorial-reference]')){
     const record=originals.get(node);if(record){record.button.remove();originals.delete(node);delete node.dataset.editorialReference;}
    }
