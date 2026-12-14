@@ -1161,8 +1161,8 @@ async function main(){
       mkdirSync(inputs,{recursive:true,mode:0o700});
       const saveStage=(page,queue)=>{
         // Exact CLI input, including source evidence, stays outside the uploaded public report.
-        writeFileSync(join(inputs,page.language+'.json'),JSON.stringify(page)+'\n',{mode:0o600});
-        writeFileSync(join(destination,'queue-'+page.language+'.json'),JSON.stringify(queue,null,2)+'\n',{mode:0o600});
+        writeFileSync(join(inputs,queue.locale+'.json'),JSON.stringify(page)+'\n',{mode:0o600});
+        writeFileSync(join(destination,'queue-'+queue.locale+'.json'),JSON.stringify(queue,null,2)+'\n',{mode:0o600});
       };
       try{Object.assign(report,await semantic.observeReadingJourney({origin:ORIGIN,cdp,traffic,evaluate,pause,city,locales:journey.locales,saveStage,dailyHome}));}
       catch(error){report.pass=false;report.status='READING_NOT_MEASURED';report.error=String(error.message).slice(0,180);}

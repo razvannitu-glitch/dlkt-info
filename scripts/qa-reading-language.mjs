@@ -37,6 +37,14 @@ export function readVisibleNews() {
     locale: document.getElementById('reader-language')?.value,
     busy: root?.getAttribute('aria-busy'),
     newsroom: root?.dataset.newsroomReadings ?? null,
+    context: {
+      selection:root?.dataset.newsSelection ?? null,sourceScope:root?.dataset.sourceScope ?? null,
+      filter:root?.dataset.newsSelection==='browse'&&document.getElementById('home-news-category')?.value==='complete'
+        ?'all':document.getElementById('home-news-category')?.value ?? null,
+      period:document.getElementById('home-news-period')?.value ?? null,
+      day:document.getElementById('glance-date')?.dateTime ?? null,
+      timeZone:document.getElementById('glance-date')?.dataset.timezone ?? null,
+    },
     cards: cards.map(card => {
       const elements = selector => [...card.querySelectorAll(selector)].filter(visible);
       const read = element => element ? {text: element.innerText, lang: element.lang} : null;
@@ -151,29 +159,32 @@ export function assessReading(locale, expected, snapshot, eligibleEditionTotal=e
     pass: expected.length > 0 && expected.length === expectedSampleSize && sameOrder && snapshot.locale === locale && complete === expected.length && rows.every(row => row.sourcesMatch),rows};
 }
 
-export async function expectedReadings(page, catalog, observedAt) {
+export async function expectedReadings(page, catalog, observedAt, presentationLocale=page.language) {
   const at=observedAt??Date.now();
+  if(!LOCALES.some(locale=>locale.code===presentationLocale))throw Error('READING_LOCALE_INVALID');
   // Public assets are restored to the exact deployed release by the live QA
   // workflow. Legacy releases may not export the attached-receipt verifier.
-  const legacy=page.items.filter(item=>!Object.hasOwn(item,'editorialReading'));
-  if(legacy.length)await prepareReviewedEventBriefs(legacy,page.language,300,catalog);
+  const sameLocale=presentationLocale===page.language;
+  const legacy=page.items.filter(item=>!sameLocale||!Object.hasOwn(item,'editorialReading'));
+  if(legacy.length)await prepareReviewedEventBriefs(legacy,presentationLocale,300,sameLocale?catalog:catalog??null);
   return Promise.all(page.items.map(async item => {
     const sources = [item, ...(item.story?.related ?? [])];
-    const original = eventReadingOriginal(item, page.language, page.countryCode);
+    const original = eventReadingOriginal(item, presentationLocale, page.countryCode);
     const text = original.kind === 'local' ? original.card.news : original.card;
     let brief=null;
-    if(!Object.hasOwn(item,'editorialReading'))brief=reviewedEventBrief(item,page.language,at);
+    if(!sameLocale||!Object.hasOwn(item,'editorialReading'))brief=reviewedEventBrief(item,presentationLocale,at);
     else if(item.editorialReading!==null&&typeof reviewedReadings.verifyPreparedEditorialReading==='function'){
-      const checked=await reviewedReadings.verifyPreparedEditorialReading(item,page.language,item.editorialReading);
-      if(checked&&Number.isFinite(at)&&checked.expiry>at&&confirmsFieldLanguage(checked.brief.title,page.language)
-        &&confirmsFieldLanguage(checked.brief.summary,page.language))brief=checked.brief;
+      const checked=await reviewedReadings.verifyPreparedEditorialReading(item,presentationLocale,item.editorialReading);
+      if(checked&&Number.isFinite(at)&&checked.expiry>at&&confirmsFieldLanguage(checked.brief.title,presentationLocale)
+        &&confirmsFieldLanguage(checked.brief.summary,presentationLocale))brief=checked.brief;
     }
+    if(!sameLocale&&brief&&(!confirmsFieldLanguage(brief.title,presentationLocale)||!confirmsFieldLanguage(brief.summary,presentationLocale)))brief=null;
     return {
       key:item.key, title:original.card.title, summary:text?.summary, language:newsOriginalLanguage(original),
-      prepared:verifiedPreparedReading(item,page,at),
+      prepared:sameLocale?verifiedPreparedReading(item,page,at):null,
       sources:[...new Set(sources.map(source => source.card.sourceUrl))].sort(),
       brief,
-      publisherReading:!item.story && original.kind==='global' && item.publisherReading?.locale===page.language &&
+      publisherReading:!item.story && original.kind==='global' && item.publisherReading?.locale===presentationLocale &&
         item.publisherReading.originalId===original.card.id && item.publisherReading.originalRevision===original.card.contentHash
           ? item.publisherReading : undefined,
     };
@@ -181,7 +192,7 @@ export async function expectedReadings(page, catalog, observedAt) {
 }
 
 // Export only reproducible editorial work from the measured DOM. No publisher prose or pagination tokens.
-export async function newsroomQueue(page, assessment, verifiedSourceGroups) {
+export async function newsroomQueue(page, assessment, verifiedSourceGroups, presentationLocale=page.language) {
   const missing=[];
   for (const [index,row] of assessment.rows.entries()) {
     if (successful.has(row.title) && successful.has(row.summary)) continue;
@@ -193,7 +204,7 @@ export async function newsroomQueue(page, assessment, verifiedSourceGroups) {
     missing.push({key:item.story?.key??item.key,url:item.card.sourceUrl,sourceUrls:sources.map(source=>source.card.sourceUrl),
       evidenceSha256:complete?await reviewedEvidenceDigest(sources):null,titleStatus:row.title,summaryStatus:row.summary});
   }
-  return {locale:page.language,epoch:page.epoch,revision:page.revision,generatedAt:page.generatedAt,missing};
+  return {locale:presentationLocale,epoch:page.epoch,revision:page.revision,generatedAt:page.generatedAt,missing};
 }
 
 // A recent-period edition can shed expired stories while retaining its epoch and revision.
@@ -316,8 +327,32 @@ export function readingJourneyPageMatches(page, locale, city, dailyHome=false) {
     && page.sourceScope === 'all' && page.period === (dailyHome?'today':'recent') && (page.selection ?? 'browse') === (dailyHome?'nf':'browse');
 }
 
+/** A language switch may retain its signed all-source page. Any new request
+ * must stand on its own evidence, including failed or cancelled requests. */
+export function readingJourneyEntry(entries, retained, locale, city, snapshot, dailyHome=false, at=Date.now()) {
+  if(entries.length){
+    const entry=entries.filter(entry=>!entry.canceled&&!entry.query.cursor).at(-1);
+    return entry?.status===200&&!entry.error&&readingJourneyPageMatches(entry.readingPage,locale,city,dailyHome)?entry:null;
+  }
+  const entry=retained?.entry,page=entry?.readingPage,context=snapshot.context;
+  if(!page||entry.status!==200||entry.error||entry.canceled||signature(page)!==retained.pageDigest
+    ||!readingJourneyPageMatches(page,page.language,city,dailyHome)||entry.query.lang!==page.language
+    ||!Number.isFinite(at)||!(Date.parse(page.editionExpiresAt??page.expiresAt)>at)
+    ||snapshot.locale!==locale||snapshot.busy!=='false'
+    ||context?.selection!==(page.selection??'browse')||context?.sourceScope!==page.sourceScope
+    ||context?.filter!==page.filter||context?.period!==page.period
+    ||dailyHome&&(context?.day!==page.day?.date||context?.timeZone!==page.day?.timeZone)
+    ||snapshot.cards.length!==page.items.length)return null;
+  for(const [index,item] of page.items.entries()){
+    const row=snapshot.cards[index],sources=[...new Set([item,...(item.story?.related??[])].map(source=>source.card.sourceUrl))].sort();
+    if(row.key!==item.key||JSON.stringify(row.sources)!==JSON.stringify(sources))return null;
+  }
+  return entry;
+}
+
 export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,city,locales,saveStage,dailyHome=false}) {
   const stages = [];
+  let retained=null;
   try {
     for (const [index, locale] of locales.entries()) {
       const batch = traffic.next();
@@ -338,24 +373,25 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
         if (!changed) throw Error('READING_LANGUAGE_PICKER_UNAVAILABLE');
       }
       const deadline = Date.now() + 18_000;
-      let page, expected, assessed, previousCatalog, receipt;
+      let page, expected, assessed, previousCatalog, receipt,matchedEntry;
       while (Date.now() < deadline) {
         await traffic.settle();
-        const entry = traffic.entries(batch).filter(entry => !entry.canceled && !entry.query.cursor).at(-1);
         const snapshot = await evaluate(cdp, '(' + readVisibleNews.toString() + ')()');
-        if (readingJourneyPageMatches(entry?.readingPage,locale,city,dailyHome)
+        const entry=readingJourneyEntry(traffic.entries(batch),retained,locale,city,snapshot,dailyHome);
+        if (entry
             && snapshot.locale === locale && snapshot.busy === 'false'
             && entry.readingPage.items.length && entry.readingPage.items.every((item,i) => item.key === snapshot.cards[i]?.key)
             && entry.readingPage.items.length === snapshot.cards.length) {
           const observed = traffic.readings(batch,locale);
-          const attached=entry.query.readingFields==='2'&&entry.readingPage.items.every(item=>Object.hasOwn(item,'editorialReading'));
+          const attached=entry.readingPage.language===locale&&entry.query.readingFields==='2'&&entry.readingPage.items.every(item=>Object.hasOwn(item,'editorialReading'));
           const attachedRows=attached?entry.readingPage.items.flatMap(item=>item.editorialReading===null?[]:[item.editorialReading.row]):null;
-          const catalog=attached?null:observed?.catalog??(snapshot.newsroom===null?undefined:null);
+          const catalog=attached?null:observed?.catalog??(entry.readingPage.language===locale&&snapshot.newsroom===null?undefined:null);
           if (page !== entry.readingPage || previousCatalog !== catalog) {
             page = entry.readingPage;
             previousCatalog = catalog;
-            expected = await expectedReadings(page,previousCatalog);
+            expected = await expectedReadings(page,previousCatalog,undefined,locale);
           }
+          matchedEntry=entry;
           assessed = assessReading(locale, expected, snapshot, page.filteredTotal);
           const published = new Set((attachedRows??previousCatalog?.rows??[]).map(row=>row.revision));
           const applicable = expected.filter(item=>published.has(item.brief?.revision));
@@ -375,11 +411,13 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
       if (!page) throw Error('READING_PUBLIC_PAGE_AND_DOM_NOT_MATCHED_' + locale);
       const delivered = receipt.reader !== 'pending' && (receipt.mode==='attached'?receipt.reader==='ready':receipt.reader!=='ready'||receipt.rows!==null)
         &&receipt.invalid===0&&receipt.shown===receipt.applicable;
-      if(saveStage)await saveStage(page,await newsroomQueue(page,assessed));
+      if(saveStage)await saveStage(page,await newsroomQueue(page,assessed,undefined,locale));
       stages.push({...assessed,pass:assessed.pass && delivered,newsroom:receipt,epoch:page.epoch,revision:page.revision,generatedAt:page.generatedAt,
+        transportLocale:page.language,retainedTransport:matchedEntry===retained?.entry,
         cityId:page.cityId,countryCode:page.countryCode,filter:page.filter,period:page.period,sourceScope:page.sourceScope,
         context:signature([page.cityId,page.countryCode,page.sourceScope,page.period,page.filter,page.day]),
         editionEvidence:readingEditionEvidence(page),...readingPageIdentity(page)});
+      retained={entry:matchedEntry,pageDigest:signature(page)};
     }
   } catch(error) {
     return {status:'READING_NOT_MEASURED',pass:false,stages,unmeasuredLocale:locales[stages.length],error:String(error.message).slice(0,180)};

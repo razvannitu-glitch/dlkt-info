@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {verifiedPreparedReading, assessReading, availableReadingField, assessReadingJourney, readingLocales, readingJourneyOptions, readingEditionEvidence, readingPageIdentity, readingJourneyPageMatches, selectReadingCity} from '../scripts/qa-reading-language.mjs';
+import {createHash} from 'node:crypto';
+import {verifiedPreparedReading, assessReading, availableReadingField, assessReadingJourney, readingLocales, readingJourneyOptions, readingEditionEvidence, readingPageIdentity, readingJourneyPageMatches, readingJourneyEntry, observeReadingJourney, selectReadingCity} from '../scripts/qa-reading-language.mjs';
 
 const native={key:'a',language:'ro',title:'Consiliul local din București va aproba luni bugetul pentru școlile din oraș',summary:'Primăria București a publicat astăzi programul lucrărilor pentru ședința de luni, la care sunt așteptați reprezentanții tuturor școlilor.',sources:['https://example.org/a']};
 const foreign={key:'b',language:'en',title:'The meeting opens on Monday',summary:null,sources:['https://example.org/b']};
@@ -256,4 +257,70 @@ test('read-only prepared delivery binds exact API evidence and independently che
  for(const change of [{contentHash:'d'.repeat(64)},{reading:{...reading,query:{...reading.query,epoch:'22'}}},{reading:{...reading,query:{...reading.query,targetLanguage:'fr'}}},{reading:{...reading,expiresAt:new Date(at-1).toISOString()}},{reading:{...reading,fields:{...reading.fields,summary:item.card.summary}}},{reading:{...reading,fields:{...reading.fields,summary:reading.fields.title}}},{reading:{...reading,expiresAt:new Date(at+180000).toISOString()}}])assert.equal(verifiedPreparedReading({...item,preparedTranslation:{...receipt,...change}},page,at),null);
  assert.equal(verifiedPreparedReading(record,{...page,epoch:'22'},at),null);
  assert.equal(verifiedPreparedReading({...record,card:{...record.card,contentHash:'e'.repeat(64)}},page,at),null);
+});
+
+test('a language journey reuses only the exact live page with unchanged controls and visible event sources',()=>{
+ const at=Date.now(),city={id:'1850147',countryCode:'JP'};
+ const page={language:'ja',cityId:city.id,countryCode:city.countryCode,cityConfirmed:true,sourceScope:'all',filter:'all',period:'recent',
+  expiresAt:new Date(at+60000).toISOString(),items:[{key:'a',kind:'global',card:{sourceUrl:'https://example.org/a'}}]};
+ const entry={readingPage:page,status:200,error:null,canceled:false,query:{lang:'ja'}};
+ const retained={entry,pageDigest:createHash('sha256').update(JSON.stringify(page)).digest('hex')};
+ const snapshot={locale:'en',busy:'false',context:{selection:'browse',sourceScope:'all',filter:'all',period:'recent'},cards:[{key:'a',sources:['https://example.org/a']}]};
+ const choose=(entries=[],state=snapshot,previous=retained,where=city,when=at)=>readingJourneyEntry(entries,previous,'en',where,state,false,when);
+ assert.equal(choose(),entry);assert.equal(page.language,'ja');
+ for(const requests of [[{query:{},status:503}],[{query:{},canceled:true}],[{query:{cursor:'active'},status:200,readingPage:page}]])assert.equal(choose(requests),null);
+ for(const change of [{locale:'ja'},{busy:'true'},{cards:[]},{cards:[{key:'different',sources:['https://example.org/a']}]},
+  {cards:[{key:'a',sources:['https://example.org/other']}]}])assert.equal(choose([],{...snapshot,...change}),null);
+ for(const change of [{selection:'nf'},{sourceScope:'edition'},{filter:'science'},{period:'today'}])assert.equal(choose([],{...snapshot,context:{...snapshot.context,...change}}),null);
+ assert.equal(choose([],snapshot,null),null);
+ assert.equal(choose([],snapshot,retained,{...city,id:'683506'}),null);
+ assert.equal(choose([],snapshot,retained,city,at+60000),null);
+ assert.equal(choose([],snapshot,{...retained,pageDigest:'different'}),null);
+ const fresh={...entry,query:{lang:'en'},readingPage:{...page,language:'en'}};
+ assert.equal(choose([fresh]),fresh);assert.equal(choose([{...fresh,error:'rejected response'}]),null);
+ const daily={...page,selection:'nf',period:'today',day:{date:'2026-12-14',timeZone:'Asia/Tokyo'}};
+ const dailyEntry={...entry,readingPage:daily},dailyRetained={entry:dailyEntry,pageDigest:createHash('sha256').update(JSON.stringify(daily)).digest('hex')};
+ const dailySnapshot={...snapshot,context:{...snapshot.context,selection:'nf',period:'today',day:'2026-12-14',timeZone:'Asia/Tokyo'}};
+ assert.equal(readingJourneyEntry([],dailyRetained,'en',city,dailySnapshot,true,at),dailyEntry);
+ for(const change of [{day:'2026-12-15'},{timeZone:'UTC'}])assert.equal(readingJourneyEntry([],dailyRetained,'en',city,{...dailySnapshot,context:{...dailySnapshot.context,...change}},true,at),null);
+});
+
+test('the real journey observer measures RO to EN to RO over one captured page and each selected-language catalog',async()=>{
+ const {reviewedEvidenceDigest}=await import('../source/public/reviewed-event-briefs.js');
+ const {newsroomRevisionPayload}=await import('../source/public/newsroom-readings.js');
+ const date=new Date().toISOString(),url='https://www.dw.com/en/controlled-journey/a-12345678',id='d'.repeat(24);
+ const item={key:'article:'+id,kind:'global',card:{id,identity:url,sourceUrl:url,sourceIds:['news-unclassified'],publisher:'DW',date,observedAt:date,
+  contentHash:'d'.repeat(64),title:'The meeting opens on Monday',summary:'Local representatives will meet at the city hall to discuss the next investment programme.'}};
+ const evidenceSha256=await reviewedEvidenceDigest([item]);
+ const copy={ro:{title:native.title,summary:native.summary},en:{title:'The local council approved a new public transport plan after a lengthy public debate.',
+  summary:'Residents will receive additional public transport services under the new investment programme, which the council published on Monday.'}};
+ const rows=Object.fromEntries(Object.entries(copy).map(([locale,fields])=>{
+  const row={key:item.key,url,...fields,evidenceSha256,evidence:[{url,note:'Controlled synthetic evidence for this observer regression.'}]};
+  return [locale,{...row,revision:locale+'-'+createHash('sha256').update(newsroomRevisionPayload(row)).digest('hex').slice(0,24)}];
+ }));
+ const city={id:'683506',countryCode:'RO',name:'Bucharest'};
+ const page={items:[{...item,editorialReading:{locale:'ro',row:rows.ro}}],language:'ro',cityId:city.id,countryCode:city.countryCode,cityConfirmed:true,
+  sourceScope:'all',filter:'all',period:'recent',epoch:'1',revision:1,generatedAt:date,expiresAt:new Date(Date.now()+60000).toISOString(),total:1,filteredTotal:1,articleTotal:1};
+ const entry={readingPage:page,status:200,error:null,canceled:false,query:{lang:'ro',readingFields:'2'}};
+ const original=JSON.stringify(page);
+ async function journey({extraRequests=[],missingCatalog=false,changedSource=false}={}){
+  let batch=0,locale='ro';const exports=[];
+  return {exports,result:await observeReadingJourney({origin:'https://reader.example',city,locales:['ro','en','ro'],
+   traffic:{next(){return ++batch;},settle:async()=>{},entries:current=>current===1?[entry]:extraRequests,
+    readings:(_current,readingLocale)=>readingLocale==='en'&&!missingCatalog?{status:200,error:null,catalog:{version:1,locale:'en',rows:[rows.en]}}:undefined},
+   cdp:async method=>method==='Runtime.evaluate'?{result:{objectId:'document'}}:method==='Runtime.callFunctionOn'?{result:{value:true}}:{},
+   evaluate:async(_cdp,expression)=>{
+    if(expression.includes('function readVisibleNews'))return {locale,busy:'false',newsroom:'ready',context:{selection:'browse',sourceScope:'all',filter:'all',period:'recent'},
+     cards:[{key:item.key,title:{text:rows[locale].title,lang:locale},titleLang:locale,summary:{text:rows[locale].summary,lang:locale},
+      credit:'DLKT · DW',reviewed:rows[locale].revision,sources:[locale==='en'&&changedSource?'https://example.org/changed':url]}]};
+    const changed=/picker\.value=("[^"]+")/u.exec(expression);if(changed)locale=JSON.parse(changed[1]);return true;
+   },pause:async()=>{throw Error('Reader evidence did not match in the controlled observer');},saveStage:async(observed,queue)=>exports.push({transport:observed.language,locale:queue.locale})})};
+ }
+ const accepted=await journey();assert.equal(accepted.result.pass,true,JSON.stringify(accepted.result));
+ assert.deepEqual(accepted.result.stages.map(stage=>[stage.locale,stage.transportLocale,stage.retainedTransport]),[['ro','ro',false],['en','ro',true],['ro','ro',true]]);
+ assert.deepEqual(accepted.exports,[{transport:'ro',locale:'ro'},{transport:'ro',locale:'en'},{transport:'ro',locale:'ro'}]);
+ for(const fault of [{missingCatalog:true},{changedSource:true},{extraRequests:[{query:{},status:503,error:'failed new request'}]}]){
+  const rejected=await journey(fault);assert.equal(rejected.result.pass,false);assert.equal(rejected.result.status,'READING_NOT_MEASURED');
+ }
+ assert.equal(JSON.stringify(page),original);
 });

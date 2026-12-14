@@ -85,3 +85,23 @@ test('the modern audit binds attached fields to the original and locale without 
   assert.equal(assessReading('ro',[unavailable],{locale:'ro',cards:[visible]}).pass,false);
  }
 });
+
+test('a retained page uses only the explicitly selected language catalog without relabeling its transport evidence',async()=>{
+ const date=new Date().toISOString(),url='https://www.dw.com/en/controlled-language/a-12345680',id='e'.repeat(24);
+ const item={key:'article:'+id,kind:'global',card:{id,identity:url,sourceUrl:url,sourceIds:['news-unclassified'],publisher:'DW',date,observedAt:date,
+  contentHash:'e'.repeat(64),title:'The city council published its next meeting agenda',summary:'The council invited local representatives to discuss public transport at the next meeting.'},editorialReading:null};
+ const raw={key:item.key,url,title:'The local council approved a new public transport plan after a lengthy public debate.',
+  summary:'Residents will receive additional public transport services under the new investment programme, which the council published on Monday.',
+  evidenceSha256:await reviewedEvidenceDigest([item]),evidence:[{url,note:'Controlled synthetic evidence for a selected-language reading.'}]};
+ const row={...raw,revision:'en-'+createHash('sha256').update(newsroomRevisionPayload(raw)).digest('hex').slice(0,24)};
+ const catalog={version:1,locale:'en',rows:[row]},page={language:'ro',countryCode:'RO',items:[item]};
+ const before=JSON.stringify(page),[expected]=await expectedReadings(page,catalog,Date.now(),'en');
+ assert.equal(expected.brief?.revision,row.revision);assert.equal(expected.prepared,null);
+ for(const unavailable of [undefined,null,{...catalog,locale:'ro'},{...catalog,rows:[]}])assert.equal((await expectedReadings(page,unavailable,Date.now(),'en'))[0].brief,null);
+ assert.equal((await expectedReadings(page,catalog,Date.now(),'ro'))[0].brief,null,'an attached null remains authoritative for its own transport language');
+ const corrected={...page,items:[{...item,card:{...item.card,contentHash:'f'.repeat(64)}}]};
+ assert.equal((await expectedReadings(corrected,catalog,Date.now(),'en'))[0].brief,null);
+ const queue=await newsroomQueue(page,{rows:[{key:item.key,title:'missing',summary:'missing'}]},undefined,'en');
+ assert.equal(queue.locale,'en');assert.equal(page.language,'ro');assert.equal(JSON.stringify(page),before);
+ await assert.rejects(expectedReadings(page,catalog,Date.now(),'made-up'),/READING_LOCALE_INVALID/);
+});
