@@ -288,6 +288,40 @@ test('browse failure and response times use each browser request clock, never de
  }finally{traffic.close();}
 });
 
+test('a failed browse response retains only bounded server correlation and numeric retry guidance',()=>{
+ const ws=socket(),traffic=observeBrowseTraffic(ws,()=>{throw Error('No failed response body may be read');},browseContract,()=>false);
+ try{
+  const batch=traffic.next(),requestId='failed-page';
+  ws.emit('Network.requestWillBeSent',{requestId,wallTime:100,timestamp:10,request:{url:ORIGIN+'/api/news-page',method:'GET'}});
+  ws.emit('Network.responseReceived',{requestId,timestamp:18,response:{status:503,mimeType:'application/json',headers:{
+   'X-Vercel-Id':'sfo1::fra1::22lgq-1797287094466-35754bc7b184','Retry-After':'30',
+   'Set-Cookie':'secret-session=not-evidence',Authorization:'Bearer secret',Location:'https://private.invalid/secret',
+  }}});
+  ws.emit('Network.loadingFailed',{requestId,timestamp:18.2,canceled:true});
+  const [entry]=traffic.entries(batch),evidence=browseRequestEvidence(entry);
+  assert.deepEqual(evidence.responseMetadata,{vercelRequestId:'sfo1::fra1::22lgq-1797287094466-35754bc7b184',retryAfterSeconds:30});
+  assert.equal(entry.status,503);assert.equal(entry.canceled,true);assert.equal(entry.page,null);
+  assert.equal(evidence.completedAt,null);assert.ok(!JSON.stringify(evidence).includes('secret'));
+ }finally{traffic.close();}
+});
+
+for(const headers of [null,{'x-vercel-id':'x'.repeat(257),'retry-after':'90000'},
+ {'x-vercel-id':'id\nsecret','retry-after':'30\nsecret'},
+ {'x-vercel-id':'idK','retry-after':null},{'x-vercel-id':'idſ','retry-after':null},
+ {'x-vercel-id':'first','X-Vercel-Id':'second','retry-after':'30','Retry-After':'31'},
+ {'x-vercel-id':{},'retry-after':['30']}])
+test('browse correlation rejects absent, oversized, ambiguous and malformed header values '+JSON.stringify(headers),()=>{
+ const ws=socket(),traffic=observeBrowseTraffic(ws,()=>{throw Error('No response body may be read');},browseContract,()=>false);
+ try{
+  const batch=traffic.next(),requestId='failed-page';
+  ws.emit('Network.requestWillBeSent',{requestId,wallTime:100,timestamp:10,request:{url:ORIGIN+'/api/news-page',method:'GET'}});
+  ws.emit('Network.responseReceived',{requestId,timestamp:18,response:{status:503,mimeType:'application/json',headers}});
+  const [entry]=traffic.entries(batch);
+  assert.deepEqual(browseRequestEvidence(entry).responseMetadata,{vercelRequestId:null,retryAfterSeconds:null});
+  assert.equal(entry.status,503);assert.equal(entry.page,null);
+ }finally{traffic.close();}
+});
+
 for(const [label,requestClock,eventClock]of [
  ['absent event',[100,10],undefined],['reversed event',[100,10],9],['string event',[100,10],'11'],
  ['absent wall',[undefined,10],11],['absent anchor',[100,undefined],11],['null event',[100,10],null],
