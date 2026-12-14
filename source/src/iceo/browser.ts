@@ -1016,7 +1016,8 @@ function renderDiscovery():void {
   reconcileDiscovery(target,host);reconcileDiscovery(support,supportHost);reconcileDiscovery(extras,extrasHost);pruneInsights();editorialTranslations.afterRender();
   if(newsMasonry===null)newsMasonry=new NewsMasonry(target);newsMasonry.update();
   const sentinel=controls.querySelector<HTMLElement>('#home-more-button');
-  if(sentinel&&!server.loading&&(server.error===null||server.error==='expired'&&!server.manualContinuation)&&!server.limitReached&&server.canContinue&&server.page?.nextCursor)stopNewsObserver=observeNewsStream(sentinel,input=>{void showNewsPage(false,input);});
+  const observerRevision=newsInteractionRevision;
+  if(sentinel&&!server.loading&&(server.error===null||server.error==='expired'&&!server.manualContinuation)&&!server.limitReached&&server.canContinue&&server.page?.nextCursor)stopNewsObserver=observeNewsStream(sentinel,input=>{void showNewsPage(false,input);},()=>restoreNewsContinuationBoundary(target,sentinel,server.page,server.items.length,observerRevision));
   // Edition generation and per-source verification are different facts. Never use a separate snapshot as a news-edition timestamp.
   const detailParts:string[]=[];
   if(server.page)detailParts.push(tr('homeEditionGenerated',{time:formatted(server.page.generatedAt)})+'.');
@@ -1100,6 +1101,24 @@ function refreshNewsEdition():void {
   if(contextualCity&&contextualLocalState!=='loading'){
     contextualLocalState='loading';required<HTMLButtonElement>('#refresh-local').click();renderDiscovery();
   }
+}
+/** A canceled automatic reveal does not revoke a valid checkpoint. A later
+ * explicit downward gesture may restore its real boundary before observation. */
+function restoreNewsContinuationBoundary(target:HTMLElement,sentinel:Element,page:NewsPage|null,count:number,revision:number):boolean {
+  const current=newsContinuation.view(),doc=target.ownerDocument,view=doc.defaultView;
+  if(!view||revision!==newsInteractionRevision||doc.visibilityState!=='visible'||doc.body.dataset.entryView!=='start'||doc.body.dataset.worldExplore||target.dataset.newsMasonry==='true'
+    ||!target.isConnected||doc.getElementById('discovery-cards')!==target||doc.getElementById('home-more-button')!==sentinel||!sentinel.isConnected||doc.querySelector('dialog[open]')
+    ||current.page!==page||!page?.nextCursor||current.items.length!==count||current.loading||current.error!==null||!current.manualContinuation||!current.canContinue||current.limitReached)return false;
+  const active=doc.activeElement;
+  const closedMenu=active&&active===doc.getElementById('header-menu')&&active.getAttribute('aria-expanded')==='false'&&doc.getElementById('header-navigation')?.hidden===true;
+  if(active&&active!==doc.body&&active!==doc.documentElement&&!target.contains(active)&&!closedMenu)return false;
+  const control=doc.getElementById('home-more-controls'),boundary=sentinel.getBoundingClientRect();
+  if(!control||control.hidden||!control.contains(sentinel)||boundary.bottom>=-600||boundary.right<=0||boundary.left>=view.innerWidth)return false;
+  const reading=[...target.querySelectorAll<HTMLElement>('[data-news-stream-key], [data-knowledge-id]')];
+  if(!reading.length||reading.some(node=>node.getBoundingClientRect().bottom>0))return false;
+  control.scrollIntoView({block:'nearest',behavior:'instant'});
+  const restored=sentinel.getBoundingClientRect();
+  return restored.top>=0&&restored.bottom<=view.innerHeight&&restored.bottom>restored.top;
 }
 async function showNewsPage(focus:boolean,input?:NewsScrollInput):Promise<void> {
   const state=newsContinuation.view();

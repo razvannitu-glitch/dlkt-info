@@ -23,7 +23,7 @@ function harness(input={touch:{x:195,y:590}}){
  const clean=()=>{assert.equal(view.listenerCount()+doc.listenerCount(),0);assert.equal(timers.size,0);};
  const callback=()=>{clean();reveals++;};
  const advance=ms=>{const target=now+ms;for(;;){const next=[...timers].filter(([,timer])=>timer.at<=target).sort((a,b)=>a[1].at-b[1].at)[0];if(!next)break;now=next[1].at;timers.delete(next[0]);next[1].fn();}now=target;};
- return {action,doc,view,timers,advance,clean,callback,reveals:()=>reveals,own(value){owned=value;},throwOwnership(){throwsOwnership=true;},
+ return {action,begin:context.begin,doc,view,timers,advance,clean,callback,reveals:()=>reveals,own(value){owned=value;},throwOwnership(){throwsOwnership=true;},
   end(){view.emit('touchend',{touches:[]});},scroll(delta){view.scrollY+=delta;view.emit('scroll');}};
 }
 
@@ -70,7 +70,6 @@ for(const [name,act] of [
  ['prevented touch',h=>h.view.emit('touchmove',{defaultPrevented:true,touches:[{clientX:195,clientY:550}]})],
  ['interactive touch',h=>h.view.emit('touchmove',{target:new FixtureElement(true),touches:[{clientX:195,clientY:550}]})],
  ['touch cancellation',h=>h.view.emit('touchcancel',{touches:[]})],
- ['new touch',h=>h.view.emit('touchstart',{touches:[{clientX:195,clientY:590}]})],
  ['new pointer',h=>h.view.emit('pointerdown')],
  ['new keyboard input',h=>h.view.emit('keydown',{key:'ArrowDown'})],
  ['new click',h=>h.view.emit('click')],
@@ -81,6 +80,32 @@ for(const [name,act] of [
  ['page navigation',h=>h.view.emit('pagehide')],
 ])test('pending duplicate presentation cancels on '+name,()=>{
  const h=harness();h.action.complete(h.callback);act(h);assert.equal(h.action.active(),false);h.clean();h.end();h.advance(1000);assert.equal(h.reveals(),0);
+});
+test('successive downward swipes during one pending scan retain presentation ownership until the last motion settles',()=>{
+ const h=harness();h.end();h.advance(50);
+ h.view.emit('pointerdown',{pointerType:'touch'});h.view.emit('touchstart',{touches:[{clientX:195,clientY:590}]});
+ h.view.emit('touchmove',{touches:[{clientX:195,clientY:400}]});h.scroll(800);
+ assert.equal(h.action.active(),true);assert.equal(h.action.complete(h.callback),true);h.advance(500);assert.equal(h.reveals(),0);
+ h.end();h.advance(70);h.scroll(800);h.advance(99);assert.equal(h.reveals(),0);h.advance(1);assert.equal(h.reveals(),1);h.clean();
+});
+test('a later swipe that reverses direction, becomes horizontal or enters an interactive control cancels the pending presentation',()=>{
+ for(const change of [{clientX:195,clientY:610},{clientX:295,clientY:580},null]){
+  const h=harness();h.action.complete(h.callback);h.end();h.advance(50);
+  h.view.emit('pointerdown',{pointerType:'touch'});h.view.emit('touchstart',{touches:[{clientX:195,clientY:590}],...(change?{}:{target:new FixtureElement(true)})});
+  if(change)h.view.emit('touchmove',{touches:[change]});
+  assert.equal(h.action.active(),false);h.clean();h.end();h.advance(1000);assert.equal(h.reveals(),0);
+ }
+});
+test('a newer accepted continuation owns the only settlement watcher for its window',()=>{
+ const h=harness();h.action.complete(()=>assert.fail('the earlier accepted page no longer owns presentation'));
+ const newer=h.begin(h.view,{touch:{x:195,y:590}},()=>true);
+ assert.equal(h.action.active(),false);assert.equal(newer.active(),true);newer.complete(h.callback);
+ h.end();h.advance(100);assert.equal(h.reveals(),1);h.clean();
+});
+test('a later touch without confirmed downward movement cancels rather than repositioning after a tap',()=>{
+ const h=harness();h.action.complete(h.callback);h.end();h.advance(50);
+ h.view.emit('pointerdown',{pointerType:'touch'});h.view.emit('touchstart',{touches:[{clientX:195,clientY:590}]});
+ h.end();assert.equal(h.action.active(),false);h.clean();h.advance(1000);assert.equal(h.reveals(),0);
 });
 for(const options of [{deltaX:0,deltaY:-10},{deltaX:60,deltaY:10},{deltaX:0,deltaY:10,shiftKey:true},{deltaX:0,deltaY:10,target:new FixtureElement(true)}])
  test('wheel does not override changed direction or interaction '+JSON.stringify(options),()=>{

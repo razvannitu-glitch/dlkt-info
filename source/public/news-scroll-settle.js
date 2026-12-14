@@ -1,14 +1,18 @@
 const QUIET_SCROLL_MS = 100;
+const activeSettlements = new WeakMap();
 /** Owns presentation only. The caller commits a validated duplicate checkpoint
  * before complete(); this helper never starts or repeats a continuation. */
 export function beginNewsScrollSettlement(view, input, ownsAction) {
-    const doc = view.document, startedWithTouch = input.touch !== null;
-    let touch = input.touch ? { ...input.touch } : null, closed = false, reveal = null, timer = null, lastMotion = view.performance.now();
+    activeSettlements.get(view)?.();
+    const doc = view.document;
+    let touch = input.touch ? { ...input.touch } : null, touchConfirmed = input.touch !== null, startedWithTouch = input.touch !== null, closed = false, reveal = null, timer = null, lastMotion = view.performance.now();
     const cancel = () => {
         if (closed)
             return;
         closed = true;
         reveal = null;
+        if (activeSettlements.get(view) === cancel)
+            activeSettlements.delete(view);
         if (timer !== null) {
             view.clearTimeout(timer);
             timer = null;
@@ -17,8 +21,8 @@ export function beginNewsScrollSettlement(view, input, ownsAction) {
         view.removeEventListener('touchmove', move, true);
         view.removeEventListener('touchend', end, true);
         view.removeEventListener('touchcancel', cancelTouch, true);
-        view.removeEventListener('touchstart', newInput, true);
-        view.removeEventListener('pointerdown', newInput, true);
+        view.removeEventListener('touchstart', start, true);
+        view.removeEventListener('pointerdown', pointer, true);
         view.removeEventListener('wheel', wheel, true);
         view.removeEventListener('keydown', newInput, true);
         view.removeEventListener('click', newInput, true);
@@ -65,6 +69,23 @@ export function beginNewsScrollSettlement(view, input, ownsAction) {
         motion(); };
     const interactive = (event) => event.target instanceof Element
         && event.target.closest('dialog,[role="dialog"],[role="alertdialog"],input,textarea,select,[contenteditable],[role="textbox"],[role="listbox"],[role="combobox"]') !== null;
+    // Another swipe can continue the same pending scan. Hold presentation until
+    // that touch also ends; its first upward/sideways motion still cancels it.
+    const start = (event) => {
+        if (!event.isTrusted || !active())
+            return;
+        const point = event.touches.length === 1 ? event.touches[0] : undefined;
+        if (!point || !Number.isFinite(point.clientX) || !Number.isFinite(point.clientY) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || interactive(event)) {
+            cancel();
+            return;
+        }
+        startedWithTouch = true;
+        touchConfirmed = false;
+        touch = { x: point.clientX, y: point.clientY };
+        motion();
+    };
+    const pointer = (event) => { if (event.isTrusted && event.pointerType !== 'touch')
+        cancel(); };
     const move = (event) => {
         if (!event.isTrusted || !active())
             return;
@@ -80,13 +101,14 @@ export function beginNewsScrollSettlement(view, input, ownsAction) {
             cancel();
             return;
         }
+        touchConfirmed = true;
         touch = { x: point.clientX, y: point.clientY };
         motion();
     };
     const end = (event) => {
         if (!event.isTrusted || !active())
             return;
-        if (event.defaultPrevented || event.touches.length !== 0) {
+        if (event.defaultPrevented || event.touches.length !== 0 || touch !== null && !touchConfirmed) {
             cancel();
             return;
         }
@@ -112,13 +134,14 @@ export function beginNewsScrollSettlement(view, input, ownsAction) {
     if (touch && (!Number.isFinite(touch.x) || !Number.isFinite(touch.y)))
         cancel();
     if (active()) {
+        activeSettlements.set(view, cancel);
         const options = { capture: true, passive: true };
         view.addEventListener('scroll', scroll, options);
         view.addEventListener('touchmove', move, options);
         view.addEventListener('touchend', end, options);
         view.addEventListener('touchcancel', cancelTouch, options);
-        view.addEventListener('touchstart', newInput, options);
-        view.addEventListener('pointerdown', newInput, options);
+        view.addEventListener('touchstart', start, options);
+        view.addEventListener('pointerdown', pointer, options);
         view.addEventListener('wheel', wheel, options);
         view.addEventListener('keydown', newInput, options);
         view.addEventListener('click', newInput, options);

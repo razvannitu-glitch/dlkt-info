@@ -307,14 +307,39 @@ function harness(source,{missing=false,broken=false}={}){
  }
  const start=source.indexOf('export function observeNewsStream(');assert.ok(start>=0,'actual shipped observer function exists');
  const observe=runInNewContext('('+source.slice(start).replace(/^export /u,'').replace(/^\/\/# sourceMappingURL=.*$/gmu,'')+')',{IntersectionObserver:missing?undefined:Observer,Element});
- const mount=(next=()=>pages++)=>{
+ const mount=(next=()=>pages++,restoreBoundary)=>{
   const sentinel=new Element('button',{'data-public-more':'true'});sentinel.ownerDocument=doc;
-  const stop=observe(sentinel,next);return {sentinel,stop,observer:observers.at(-1)};
+  const stop=observe(sentinel,next,restoreBoundary);return {sentinel,stop,observer:observers.at(-1)};
  };
  return {win,doc,mount,advanceTime:ms=>{now+=ms;},pages:()=>pages,observers};
 }
 
 for(const [name,source] of implementations){
+ test(name+': a far duplicate boundary can be restored only by fresh downward intent and still needs actual intersection',()=>{
+  const h=harness(source);let restores=0,pages=0;
+  const current=h.mount(()=>pages++,()=>{restores++;h.win.scrollY=100;return true;});current.observer.fire(false);
+  h.win.scrollY+=100;h.win.emit('scroll');current.observer.fire(false);
+  h.win.emit('wheel',{isTrusted:false});h.win.emit('wheel',{deltaY:-100});h.win.emit('keydown',{key:'Enter'});
+  h.win.emit('touchstart',{touches:[{clientX:100,clientY:200}]});assert.equal(restores,0);assert.equal(pages,0);
+  h.win.emit('touchmove',{touches:[{clientX:100,clientY:180}]});assert.equal(restores,1);assert.equal(pages,0);
+  current.observer.fire(true);assert.equal(pages,1);current.observer.fire(true);h.win.emit('wheel');assert.equal(pages,1);
+ });
+ test(name+': restored intent survives later moves of the same swipe until the real observer responds',()=>{
+  const h=harness(source);let restores=0,pages=0;
+  const current=h.mount(()=>pages++,()=>{restores++;if(restores===1){h.win.scrollY=100;return true;}return false;});current.observer.fire(false);
+  h.win.emit('touchstart',{touches:[{clientX:100,clientY:200}]});h.win.emit('touchmove',{touches:[{clientX:100,clientY:180}]});
+  h.win.scrollY+=20;h.win.emit('touchmove',{touches:[{clientX:100,clientY:160}]});h.win.emit('touchend',{touches:[]});
+  assert.equal(pages,0);current.observer.fire(true);assert.equal(pages,1);assert.equal(h.win.listenerCount()+h.doc.listenerCount(),0);
+ });
+ test(name+': a refused, failed or canceled boundary restoration cannot manufacture continuation',()=>{
+  for(const restore of [()=>false,()=>{throw Error('recovery unavailable');}]){
+   const h=harness(source);let pages=0;const current=h.mount(()=>pages++,restore);current.observer.fire(false);
+   h.win.emit('wheel');current.observer.fire(true);assert.equal(pages,0);current.stop();
+  }
+  const h=harness(source);let pages=0;const current=h.mount(()=>pages++,()=>{h.win.scrollY=100;return true;});current.observer.fire(false);
+  h.win.emit('touchstart',{touches:[{clientX:100,clientY:200}]});h.win.emit('touchmove',{touches:[{clientX:100,clientY:180}]});h.win.emit('touchcancel');
+  current.observer.fire(true);assert.equal(pages,0);current.stop();
+ });
  test(name+': continuation captures the active native touch before disconnecting its observer',()=>{
   const h=harness(source),inputs=[],current=h.mount(input=>inputs.push(input));current.observer.fire();
   h.win.emit('touchstart',{touches:[{clientX:100,clientY:200}]});

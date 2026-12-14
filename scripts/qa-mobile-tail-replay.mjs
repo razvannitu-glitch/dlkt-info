@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
  * continuation function and real DOM geometry. This is a deterministic
  * browser regression, not another live gesture or production acceptance. */
 export async function verifyMobileTailReplay({openIsolated,evaluate,browserSource}){
- const start=browserSource.indexOf('async function showNewsPage(focus, input)');
+ const signature='async function showNewsPage(';
+ const start=browserSource.indexOf(signature);
  const end=browserSource.indexOf("required('#discovery').addEventListener('click'",start);
  assert.ok(start>=0&&end>start&&end-start<12_000,'the built continuation owner must be present exactly once');
- assert.equal(browserSource.indexOf('async function showNewsPage(focus, input)',start+1),-1);
+ assert.equal(browserSource.indexOf(signature,start+1),-1);
  const continuation=browserSource.slice(start,end);
  const isolated=await openIsolated(),call=isolated.call;
  const scenarios=[];

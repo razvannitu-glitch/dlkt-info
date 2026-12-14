@@ -89,10 +89,10 @@ export function newsStreamPage(selection:NewsStreamSelection,visible=NEWS_PAGE_S
  return Object.freeze(selection.filtered.slice(0,visible));
 }
 /** Proximity alone never loads a page: each rendered sentinel needs fresh downward reader intent. */
-export function observeNewsStream(sentinel:Element,next:(input:NewsScrollInput)=>void):()=>void {
+export function observeNewsStream(sentinel:Element,next:(input:NewsScrollInput)=>void,restoreBoundary?:()=>boolean):()=>void {
  if(typeof IntersectionObserver!=='function')return()=>{};
  const doc=sentinel.ownerDocument,win=doc.defaultView;if(win===null)return()=>{};
- let done=false,near=false,intentUntil=0,intentTop=0,intentNear=false,touchX:number|null=null,touchY:number|null=null;
+ let done=false,near=false,intentUntil=0,intentTop=0,intentNear=false,boundaryRecovered=false,touchX:number|null=null,touchY:number|null=null;
  let observer:IntersectionObserver|null=null;
  const interactive=(event:Event,keyboard=false):boolean=>event.target instanceof Element
   &&event.target.closest(keyboard?'dialog,[role="dialog"],[role="alertdialog"],input,textarea,select,button,a[href],summary,[contenteditable],[role="button"],[role="link"],[role="textbox"],[role="listbox"],[role="combobox"]'
@@ -113,7 +113,12 @@ export function observeNewsStream(sentinel:Element,next:(input:NewsScrollInput)=
  };
  const arm=():void=>{
   if(done||doc.visibilityState!=='visible')return;
-  intentUntil=win.performance.now()+1000;intentTop=win.scrollY;intentNear=near;advance();
+  const now=win.performance.now();let restored=false;
+  try{restored=!near&&restoreBoundary?.()===true;}catch{intentUntil=0;return;}
+  // Only fresh approved downward input can restore a canceled presentation.
+  // The actual observer must still confirm that the real sentinel is near.
+  boundaryRecovered=restored||boundaryRecovered&&intentUntil>now;
+  intentUntil=now+1000;intentTop=win.scrollY;intentNear=near||boundaryRecovered;advance();
  };
  const wheel=(event:WheelEvent):void=>{
   if(!event.isTrusted)return;

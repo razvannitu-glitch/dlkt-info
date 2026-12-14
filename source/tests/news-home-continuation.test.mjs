@@ -306,8 +306,9 @@ test('trusted scroll re-arms after bounded duplicate-only recovery and reaches 5
   const before=model.view(),prior=before.items.map(item=>item.key),calls=requests.length;
   for(const threshold of [100,260])if(before.items.length>=threshold&&!triggered.has(threshold)){expireNext=true;triggered.add(threshold);}
   let callback=null,work=null;
-  runInNewContext(wiring,{controls:{querySelector:()=>({})},server:before,stopNewsObserver:null,
-    observeNewsStream(_sentinel,next){callback=next;return()=>{};},showNewsPage(focus){assert.equal(focus,false);work=env.advance(false);}});
+  runInNewContext(wiring,{controls:{querySelector:()=>({})},server:before,stopNewsObserver:null,target:env.required(),newsInteractionRevision:env.newsInteractionRevision,
+    restoreNewsContinuationBoundary(){throw Error('this fixture keeps the real continuation boundary visible');},
+    observeNewsStream(_sentinel,next,restoreBoundary){assert.equal(typeof restoreBoundary,'function');callback=next;return()=>{};},showNewsPage(focus){assert.equal(focus,false);work=env.advance(false);}});
   assert.equal(typeof callback,'function','a live cursor must rearm automatic scroll even after duplicate-only scan');
   callback();await work;actions++;
   const after=model.view();assert.equal(after.error,null);
