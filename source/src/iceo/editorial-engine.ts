@@ -6,7 +6,7 @@ import type {NewsDiagnostics} from './news-diagnostics.js';
 import {createNewsCandidateStore} from './news-store.js';
 import {newsBackoffFetch} from './news-backoff.js';
 import {NEWS_CORPUS_MAX_AGE_MS,buildNewsCorpus,collectCorpusLocalNews,type NewsCorpus,type NewsCorpusLocal,type NewsCorpusEpoch} from './news-corpus.js';
-import {createNewsCorpusStore} from './news-corpus-store.js';
+import {createNewsCorpusStore,NewsCorpusStoreError} from './news-corpus-store.js';
 
 export interface EditorialCollection {readonly snapshot:IceoSnapshot;readonly corpus:NewsCorpus;readonly diagnostics:NewsDiagnostics}
 interface EditorialData {readonly full:IceoSnapshot;readonly diagnostics:NewsDiagnostics}
@@ -92,24 +92,24 @@ export function publicEditorialSnapshot(signal?:AbortSignal,previousSnapshot?:Ic
  return pending;
 }
 /**
- * An expired/invalid shared snapshot cannot justify reading its entire durable
- * article corpus before each new collection. This removes unnecessary backend
- * I/O on cold recovery, without changing any retention path for eligible data.
+ * A confirmed empty or expired shared snapshot needs no retained corpus read.
+ * With an eligible catalog, its complete corpus is required: the public snapshot
+ * may omit checked originals solely to stay within its transport byte limit.
  */
 export async function retainedEditorialCards(
- previousSnapshot:Pick<IceoSnapshot,'cards'>|undefined,
+ previousSnapshot:Pick<IceoSnapshot,'cards'|'generatedAt'>|undefined,
  signal:AbortSignal,
  readFull:()=>Promise<NewsCorpusEpoch|null|undefined>,
 ):Promise<Pick<IceoSnapshot,'cards'>|undefined>{
  signal.throwIfAborted();
  if(!previousSnapshot)return undefined;
- try{
-  const previous=await readFull();
-  signal.throwIfAborted();
-  if(previous)return {cards:previous.corpus.cards};
- }catch{/* An outage never makes old records current or bypasses source checks. */}
+ const previous=await readFull();
  signal.throwIfAborted();
- return previousSnapshot;
+ if(!previous)throw new NewsCorpusStoreError('NEWS_CORPUS_UNAVAILABLE');
+ // Both records share finalizeEditorialCollection's single completion stamp.
+ // A latest corpus left by another publication cannot replace this generation.
+ if(previous.generatedAt!==previousSnapshot.generatedAt)throw new NewsCorpusStoreError('NEWS_CORPUS_INVALID');
+ return {cards:previous.corpus.cards};
 }
 let pendingCollection:Promise<EditorialCollection>|undefined;
 /** Only the authenticated durable lease holder invokes source collection and corpus staging. */

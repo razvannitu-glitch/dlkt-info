@@ -25,7 +25,7 @@ const REGISTRY_REVISION = createHash('sha256').update(JSON.stringify({sources:IC
 export const DAILY_CACHE_NAMESPACE = `${PROJECT}:iceo-daily-v1:${REGISTRY_REVISION}`;
 
 /** Operator-only, non-sensitive phase labels. Never log upstream error text. */
-export type ContinuousRefreshPhase='collect'|'snapshot-validate'|'corpus-stage'|'snapshot-publish'|'snapshot-readback'|'corpus-readback'|'receipt';
+export type ContinuousRefreshPhase='prior-read'|'prior-validate'|'collect'|'snapshot-validate'|'corpus-stage'|'snapshot-publish'|'snapshot-readback'|'corpus-readback'|'receipt';
 const SAFE_FAILURE_CODES:ReadonlySet<string>=new Set([
   'NEWS_CORPUS_INVALID','NEWS_CORPUS_UNAVAILABLE','REFRESH_LEDGER_INVALID','REFRESH_LEDGER_UNAVAILABLE',
   'CONTINUOUS_LEASE_EXPIRED','CONTINUOUS_REFRESH_TIMEOUT','CONTINUOUS_SNAPSHOT_INVALID',
@@ -368,16 +368,28 @@ export class ContinuousSnapshotService {
     const started=this.clock(),expires=Date.parse(claim.leaseExpiresAt??'');
     const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
     let failure:RefreshFailure='collector-unavailable';
-    let phase:ContinuousRefreshPhase='collect';
+    let phase:ContinuousRefreshPhase='prior-read';
     let rejectedSnapshot:ContinuousSnapshotFailure|null=null;
     try{
       if(!Number.isFinite(expires)||expires<=started)throw new Error('CONTINUOUS_LEASE_EXPIRED');
       const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{failure='timeout';const error=new Error('CONTINUOUS_REFRESH_TIMEOUT');reject(error);controller.abort(error);},Math.max(1,Math.min(this.deadlineMs,expires-started-3_000)));});
       const acquire=async():Promise<IceoSnapshot|EditorialCollection>=>{
         let previous:IceoSnapshot|undefined;
-        try{const prior=await this.ledger.read();if(validSharedEnvelope(prior)&&validDailySnapshot(prior.snapshot,this.clock())&&publicSnapshotDigest(prior.snapshot)===prior.digest)previous=prior.snapshot;}
-        catch{/* An unavailable prior catalog must not block fresh source collection. */}
-        controller.signal.throwIfAborted();return this.collect(controller.signal,previous);
+        // A failed read does not prove that the retained catalog is empty.
+        // Publishing without it would replace unseen originals with one new batch.
+        const prior=await this.ledger.read();phase='prior-validate';
+        if(!validSharedEnvelope(prior))throw new RefreshLedgerError('REFRESH_LEDGER_INVALID');
+        if(prior.snapshot!==null){
+          const now=this.clock();
+          // Expiry permits a fresh start only after the complete dated envelope
+          // remains valid at its own generation time and its digest is confirmed.
+          if(publicSnapshotDigest(prior.snapshot)!==prior.digest)throw new RefreshLedgerError('REFRESH_LEDGER_INVALID');
+          if(validDailySnapshot(prior.snapshot,now))previous=prior.snapshot;
+          else if(dailySnapshotFailure(prior.snapshot,now)!=='snapshot-expired'
+            ||!object(prior.snapshot)||!stamp(prior.snapshot.generatedAt)
+            ||!validDailySnapshot(prior.snapshot,Date.parse(prior.snapshot.generatedAt)))throw new RefreshLedgerError('REFRESH_LEDGER_INVALID');
+        }
+        controller.signal.throwIfAborted();phase='collect';return this.collect(controller.signal,previous);
       };
       const collected=await Promise.race([acquire(),timeout]);clearTimeout(timer);controller.abort();
       phase='snapshot-validate';
