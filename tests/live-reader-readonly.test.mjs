@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import {checkDailyHome,defaultPrefixDifference,assertDefaultDiscoveries,checkedOfficialRelease,defaultContinuationChain,installReadOnlyTranslationBoundary,verifyProducerManifest} from '../scripts/qa-live-reader.mjs';
 import {defaultReaderVolume,defaultDuplicateOnlyScan,assertReadableHeadline,nativeGestureProgress,observeBrowseTraffic,defaultVolumeCheckpoint,defaultScrollStride,defaultScrollGeometry,defaultReadingAnchor,defaultMobileTailReachable,defaultReadingDateEvidence,assertDefaultUpdateEvidence,observedStoryProjection,observedStoryMatch} from '../scripts/qa-live-reader.mjs';
 import * as browseContract from '../source/public/news-page-contracts.js';
+import {browseRequestEvidence,browseContinuationEvidence} from '../scripts/qa-live-reader.mjs';
 import {NEWS_CATEGORIES} from '../source/public/news-taxonomy.js';
 import {LOCALES} from '../source/public/i18n-locale.js';
 import {editorialTranslationMessages} from '../source/public/i18n-editorial-translation-messages.js';
@@ -262,6 +263,120 @@ test('a browse response must finish within its lease even when QA reads the comp
  }finally{traffic.close();}
 });
 
+
+test('browse failure and response times use each browser request clock, never delayed QA observation',()=>{
+ const ws=socket(),wall=Date.parse('2024-01-01T12:00:00Z');
+ const traffic=observeBrowseTraffic(ws,()=>{throw Error('No response body may be read');},browseContract,()=>false);
+ try{
+  const batch=traffic.next();
+  for(const [id,wallTime,timestamp]of [['expired',wall/1000,10],['stalled',wall/1000+5,50]])
+   ws.emit('Network.requestWillBeSent',{requestId:id,wallTime,timestamp,request:{url:ORIGIN+'/api/news-page',method:'GET'}});
+  ws.emit('Network.responseReceived',{requestId:'expired',timestamp:10.25,response:{status:410,mimeType:'application/json'}});
+  ws.emit('Network.loadingFailed',{requestId:'stalled',timestamp:62,canceled:true});
+  ws.emit('Network.loadingFailed',{requestId:'expired',timestamp:10.5,canceled:true});
+  const [expired,stalled]=traffic.entries(batch);
+  assert.equal(expired.responseAt,wall+250);assert.equal(expired.failedAt,wall+500);
+  assert.equal(stalled.responseAt,null);assert.equal(stalled.failedAt,wall+17_000);
+  assert.equal(expired.status,410);assert.equal(stalled.status,null);
+  for(const entry of [expired,stalled]){
+   assert.equal(entry.completedAt,null);assert.equal(entry.canceled,true);assert.equal(entry.error,'canceled');
+   const evidence=JSON.parse(JSON.stringify(browseRequestEvidence(entry)));
+   assert.equal(evidence.failedAt,entry.failedAt);assert.equal(evidence.responseAt,entry.responseAt);assert.equal(evidence.page,null);
+   assert.notEqual(entry.observedAt,entry.failedAt);
+  }
+ }finally{traffic.close();}
+});
+
+for(const [label,requestClock,eventClock]of [
+ ['absent event',[100,10],undefined],['reversed event',[100,10],9],['string event',[100,10],'11'],
+ ['absent wall',[undefined,10],11],['absent anchor',[100,undefined],11],['null event',[100,10],null],
+])test('browse diagnostics retain unknown '+label+' timing without accepting the transport failure',()=>{
+ const ws=socket(),traffic=observeBrowseTraffic(ws,()=>{throw Error('Unexpected body read');},browseContract,()=>false);
+ try{
+  const batch=traffic.next();
+  ws.emit('Network.requestWillBeSent',{requestId:'x',wallTime:requestClock[0],timestamp:requestClock[1],request:{url:ORIGIN+'/api/news-page',method:'GET'}});
+  ws.emit('Network.responseReceived',{requestId:'x',timestamp:eventClock,response:{status:503,mimeType:'application/json'}});
+  ws.emit('Network.loadingFailed',{requestId:'x',timestamp:eventClock,canceled:false});
+  const [entry]=traffic.entries(batch);
+  assert.equal(entry.responseAt,null);assert.equal(entry.failedAt,null);assert.equal(entry.completedAt,null);
+  assert.equal(entry.status,503);assert.equal(entry.canceled,false);assert.equal(entry.error,'LIVE_BROWSE_TRANSPORT_FAILED');
+ }finally{traffic.close();}
+});
+
+for(const separate of [true,false])test('accepted '+(separate?'page-scoped':'legacy')+' delivery expiry survives real report and checkpoint projections',async()=>{
+ const ws=socket(),wall=Date.parse('2024-01-01T12:00:00Z'),iso=offset=>new Date(wall+offset).toISOString();
+ const page={version:browseContract.NEWS_PAGE_VERSION,epoch:'1',revision:1,generatedAt:iso(0),startedAt:iso(0),expiresAt:iso(1000),
+  ...(separate?{editionExpiresAt:iso(3_600_000)}:{}),language:'en',cityId:null,countryCode:null,coverage:{national:0,local:0,international:0},
+  period:'recent',day:null,filter:'all',items:[],total:0,articleTotal:0,filteredTotal:0,counts:Object.fromEntries(['other',...NEWS_CATEGORIES.map(c=>c.id)].map(k=>[k,0])),nextCursor:null};
+ const traffic=observeBrowseTraffic(ws,async method=>{assert.equal(method,'Network.getResponseBody');return {body:JSON.stringify(page),base64Encoded:false};},browseContract,()=>false);
+ try{
+  const batch=traffic.next(),request={requestId:'lease'};
+  ws.emit('Network.requestWillBeSent',{...request,wallTime:wall/1000,timestamp:10,request:{url:ORIGIN+'/api/news-page?cursor=secret-cursor',method:'GET'}});
+  ws.emit('Network.responseReceived',{...request,timestamp:10.25,response:{status:200,mimeType:'application/json'}});
+  ws.emit('Network.loadingFinished',{...request,timestamp:10.5,encodedDataLength:800});
+  await traffic.settle();
+  const [entry]=traffic.entries(batch);assert.equal(entry.error,null);assert.ok(entry.page);
+  const requestEvidence=browseRequestEvidence(entry),chain=browseContinuationEvidence(entry);
+  const checkpoint=defaultVolumeCheckpoint({gitCommitSha:'a'.repeat(40),manifestSha256:'b'.repeat(64)},{width:390,height:844,mobile:true},entry.page.context,910,20,[{stories:20,chain:[chain]}]);
+  const serialized=JSON.stringify({requestEvidence,checkpoint}),output=JSON.parse(serialized);
+  for(const evidence of [output.requestEvidence.page,output.checkpoint.observations[0].chain[0]]){
+   assert.equal(evidence.deliveryExpiresAt,iso(1000));assert.equal(evidence.pageScopedLease,separate);
+   assert.equal(evidence.expiresAt,iso(separate?3_600_000:1000));
+  }
+  assert.equal(output.requestEvidence.responseAt,wall+250);assert.equal(output.requestEvidence.completedAt,wall+500);
+  assert.equal(output.checkpoint.status,'NEVERIFICAT');assert.ok(!serialized.includes('secret-cursor'));
+ }finally{traffic.close();}
+});
+
+test('read-only GET resumption diagnostics observe acknowledgement or failure without issuing extra commands',async()=>{
+ for(const fail of [false,true]){
+  let release,reject;
+  const wait=new Promise((resolve,rejecter)=>{release=resolve;reject=rejecter;});
+  const {ws,calls,boundary}=await harness(async method=>{if(method==='Fetch.continueRequest')await wait;});
+  network(ws,'get',ORIGIN+'/api/news-page','GET');paused(ws,'fget','get',ORIGIN+'/api/news-page','GET');
+  const pending=boundary.readResumption('get');assert.equal(pending.length,1);
+  assert.equal(pending[0].qaContinueAcknowledgedAt,null);assert.equal(pending[0].qaContinueFailedAt,null);
+  if(fail)reject(Error('CDP failure'));else release();
+  const counts=await boundary.flush(),[done]=boundary.readResumption('get');
+  assert.equal(counts.translationBlockingErrors,fail?1:0);assert.equal(counts.mutatingFirstPartyRequests,0);
+  assert.ok(Number.isFinite(done.qaContinueElapsedMs)&&done.qaContinueElapsedMs>=0);
+  assert.ok(done.qaContinueSentAt>=done.qaPausedObservedAt);
+  assert.ok((fail?done.qaContinueFailedAt:done.qaContinueAcknowledgedAt)>=done.qaContinueSentAt);
+  assert.equal(fail?done.qaContinueAcknowledgedAt:done.qaContinueFailedAt,null);
+  assert.equal(calls.filter(call=>call.method==='Fetch.continueRequest').length,1);
+  assert.equal(pending[0].qaContinueAcknowledgedAt,null);assert.equal(pending[0].qaContinueFailedAt,null);
+  assert.deepEqual(boundary.readResumption('unknown'),[]);boundary.close();
+ }
+});
+
+test('resumption diagnostics join by network id across event order and repeated pauses, not URL or cursor',async()=>{
+ const {ws,calls,boundary}=await harness();
+ const traffic=observeBrowseTraffic(ws,()=>{throw Error('No body read');},browseContract,()=>false,false,48,boundary.readResumption);
+ try{
+  const batch=traffic.next(),url=ORIGIN+'/api/news-page?cursor=secret';
+  paused(ws,'f1','same',url,'GET');await boundary.flush();
+  network(ws,'same',url,'GET');paused(ws,'f2','same',url,'GET');
+  network(ws,'other',url,'GET');paused(ws,'unmatched',undefined,url,'GET');
+  network(ws,'translation');paused(ws,'translated','translation');
+  const totals=await boundary.flush(),entries=traffic.entries(batch);
+  assert.equal(entries.length,2);assert.equal(entries[0].resumptions.length,2);assert.deepEqual(entries[1].resumptions,[]);
+  assert.ok(entries[0].resumptions.every(row=>Number.isFinite(row.qaContinueAcknowledgedAt)));
+  assert.deepEqual(boundary.readResumption('translation'),[]);
+  assert.equal(totals.blockedTranslationRequests,1);assert.equal(totals.translationBlockingErrors,0);
+  assert.equal(calls.filter(call=>call.method==='Fetch.continueRequest').length,3);
+  const output=JSON.stringify(browseRequestEvidence(entries[0]));assert.ok(!output.includes('secret'));
+ }finally{traffic.close();boundary.close();}
+});
+
+test('bounded resumption evidence does not cap or retry the existing GET handling',async()=>{
+ const {ws,calls,boundary}=await harness();
+ try{
+  for(let index=0;index<145;index++)paused(ws,'f'+index,'n'+index,ORIGIN+'/api/news-page','GET');
+  const totals=await boundary.flush();
+  assert.equal(boundary.readResumption('n143').length,1);assert.deepEqual(boundary.readResumption('n144'),[]);
+  assert.equal(calls.filter(call=>call.method==='Fetch.continueRequest').length,145);assert.equal(totals.translationBlockingErrors,0);
+ }finally{boundary.close();}
+});
 
 test('mobile volume interruption preserves verified action evidence without granting acceptance',()=>{
  const receipt={gitCommitSha:'a'.repeat(40),manifestSha256:'b'.repeat(64)},view={width:390,height:844,mobile:true};

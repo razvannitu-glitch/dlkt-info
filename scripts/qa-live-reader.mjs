@@ -410,8 +410,13 @@ function rejectedBrowsePageEvidence(page,completedAt,contract,city){
   validImmediatelyBeforeDeliveryExpiry,itemProbeAt:probeAt,itemCount:Array.isArray(body.items)?body.items.length:null,rejectedItemIndexes};
 }
 
+function browserRequestEventTime(wallTime,startedAt,eventAt){
+ if(!Number.isFinite(wallTime)||!Number.isFinite(startedAt)||!Number.isFinite(eventAt)||eventAt<startedAt)return null;
+ const mapped=Math.floor(wallTime*1000+(eventAt-startedAt)*1000);
+ return Number.isSafeInteger(mapped)&&mapped>=0?mapped:null;
+}
 /** Observe only requests the normal homepage makes; never request a publisher or add a browse API fetch. */
-export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPage=false,maxNewsRequests=48){
+export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPage=false,maxNewsRequests=48,readResumption=()=>[]){
  assert.ok(maxNewsRequests===48||maxNewsRequests===144,'LIVE_BROWSE_REQUEST_BUDGET_INVALID');
  let batch=0,overBudget=false;const entries=[],byId=new Map(),pending=new Set(),cities=new Map();
  const listener=event=>{
@@ -423,7 +428,7 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
    const kind=url.pathname==='/api/places'?'places':url.searchParams.get('view')==='readings'?'readings':'news';
    if(entries.filter(entry=>entry.kind===kind).length>=(kind==='places'?16:kind==='news'?maxNewsRequests:48)){overBudget=true;return;}
    const entry={batch,id:params.requestId,kind,query:Object.fromEntries(url.searchParams),observedAt:Date.now(),
-    dispatchedAt:Number.isFinite(params.wallTime)?Math.floor(params.wallTime*1000):null,completedAt:null,status:null,canceled:false,page:null,error:null};
+    dispatchedAt:Number.isFinite(params.wallTime)?Math.floor(params.wallTime*1000):null,responseAt:null,completedAt:null,failedAt:null,status:null,canceled:false,page:null,error:null};
    if(kind==='readings'){
     const keys=[...url.searchParams.keys()],prepared=url.searchParams.has('prepared');
     if(params.request.method!=='GET'||keys.length!==(prepared?3:2)||new Set(keys).size!==keys.length
@@ -434,16 +439,16 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
   }
   const request=byId.get(params.requestId);if(!request)return;
   const {entry,wallTime,timestamp}=request;
-  if(payload.method==='Network.responseReceived'){entry.status=params.response?.status??null;entry.mime=params.response?.mimeType??null;}
-  if(payload.method==='Network.loadingFailed'){entry.canceled=Boolean(params.canceled);entry.error=entry.canceled?'canceled':'LIVE_BROWSE_TRANSPORT_FAILED';}
+  const eventAt=browserRequestEventTime(wallTime,timestamp,params.timestamp);
+  if(payload.method==='Network.responseReceived'){entry.responseAt=eventAt;entry.status=params.response?.status??null;entry.mime=params.response?.mimeType??null;}
+  if(payload.method==='Network.loadingFailed'){entry.failedAt=eventAt;entry.canceled=Boolean(params.canceled);entry.error=entry.canceled?'canceled':'LIVE_BROWSE_TRANSPORT_FAILED';}
+  if(payload.method==='Network.loadingFinished')entry.completedAt=eventAt;
   if(payload.method!=='Network.loadingFinished'||entry.status!==200||entry.error||entry.kind==='readings'&&!captureReadingPage)return;
   const job=(async()=>{
    try{
     if(entry.kind==='news'){
      // Map CDP's body-completion time to the same request's wall clock before any QA-side waits.
-     assert.ok(Number.isFinite(wallTime)&&Number.isFinite(timestamp)&&Number.isFinite(params.timestamp)
-      &&params.timestamp>=timestamp,'LIVE_BROWSE_COMPLETION_TIME_INVALID');
-     entry.completedAt=Math.floor(wallTime*1000+(params.timestamp-timestamp)*1000);
+     assert.ok(entry.completedAt!==null,'LIVE_BROWSE_COMPLETION_TIME_INVALID');
     }
     assert.equal(entry.mime,'application/json','LIVE_BROWSE_CONTENT_TYPE');
     const limit=entry.kind==='places'?16_384:entry.kind==='readings'?NEWSROOM_MAX_BYTES:contract.NEWS_MAX_RESPONSE_BYTES;
@@ -498,7 +503,7 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
  ws.addEventListener('message',listener);
  return {
   next(){return ++batch;},
-  entries(value){return entries.filter(entry=>entry.batch===value&&entry.kind==='news');},
+  entries(value){return entries.filter(entry=>entry.batch===value&&entry.kind==='news').map(entry=>{entry.resumptions=readResumption(entry.id);return entry;});},
   readings(value,locale){return entries.filter(entry=>entry.batch===value&&entry.kind==='readings'&&entry.query.lang===locale).at(-1);},
   cityTimeZone(id){return cities.get(id)?.timezone??'UTC';},
   cityEvidence(value){return entries.filter(entry=>entry.batch===value&&entry.kind==='places').map(entry=>({status:entry.status,canceled:entry.canceled,cityIds:entry.observedCities??[],error:entry.error}));},
@@ -506,6 +511,20 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
   async settle(){const deadline=Date.now()+4000;while(pending.size>0&&Date.now()<deadline)await pause(50);},
   close(){ws.removeEventListener('message',listener);},
  };
+}
+
+/** Safe report projection: never include signed cursors or publisher text. */
+export function browseRequestEvidence(entry){
+ const page=entry.page;
+ return {dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,responseAt:entry.responseAt,completedAt:entry.completedAt,failedAt:entry.failedAt,
+  resumptions:entry.resumptions??[],
+  page:page?{items:page.items.length,hasNextCursor:page.nextCursor!==null,epoch:page.epoch,revision:page.revision,
+   startedAt:page.startedAt,expiresAt:page.expiresAt,deliveryExpiresAt:page.deliveryExpiresAt,pageScopedLease:page.pageScopedLease,context:page.context}:null};
+}
+export function browseContinuationEvidence(entry){
+ const {page,...timing}=browseRequestEvidence(entry);
+ const {context,hasNextCursor,...edition}=page;
+ return {hasCursor:Object.hasOwn(entry.query,'cursor'),...timing,...edition};
 }
 
 /** A changed edition is accepted only when the old page was already expired at actual browser dispatch. */
@@ -717,7 +736,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    eligible=await evaluate(call,'('+deliveredDiscoveries.toString()+')('+JSON.stringify(editorialContext)+','+JSON.stringify(seenIds)+')');
   }
   assertState(initial,known);
-  observations.push({stories:initial.stream.length,items:page.items.length,responseBytes:page.responseBytes,hasNextCursor:page.nextCursor!==null,scroll:initial.scroll});
+  observations.push({stories:initial.stream.length,items:page.items.length,responseBytes:page.responseBytes,hasNextCursor:page.nextCursor!==null,scroll:initial.scroll,chain:[browseContinuationEvidence(first)]});
   checkpoint(initialContext);
   let follows=0,recoveries=0;
   while(doScroll&&page.nextCursor!==null&&follows<maxActions&&(!requireVolume||prior.stream.length<500)){
@@ -764,8 +783,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    gesture.anchorAfterResponse=anchorAfterResponse;page=chain.page;prior=current;follows++;
    observations.push({stories:current.stream.length,duplicateOnly,pages:served.length,items:served.reduce((sum,entry)=>sum+entry.page.items.length,0),
     responseBytes:served.reduce((sum,entry)=>sum+entry.page.responseBytes,0),hasNextCursor:page.nextCursor!==null,scroll:current.scroll,gesture,recovery:chain.recovery,
-    chain:served.map(entry=>({hasCursor:Object.hasOwn(entry.query,'cursor'),dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,completedAt:entry.completedAt,
-     epoch:entry.page.epoch,revision:entry.page.revision,startedAt:entry.page.startedAt,expiresAt:entry.page.expiresAt,items:entry.page.items.length}))});
+    chain:served.map(browseContinuationEvidence)});
    console.log('DLKT_LIVE_SCROLL_PROGRESS '+JSON.stringify({viewport:view.width,requiredDistinct:requireVolume?500:null,distinct:distinctObserved,action:follows,epoch:page.epoch,revision:page.revision,status:'OBSERVED_PREFIX_NOT_ACCEPTANCE'}));
    checkpoint(initialContext);
    continuationAttempt=null;
@@ -814,12 +832,10 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    expectedCursorObservedAfter:requests.slice(attempt.requestStart).some(entry=>entry.query.cursor===attempt.cursor),scroll:attempt.scroll,...(attempt.prefixDifference?{prefixDifference:attempt.prefixDifference}:{})}:null,
    requestCount:requests.length,omittedRequests:offset,requests:requests.slice(offset).map((entry,index)=>({index:offset+index,
     beforeAttempt:attempt?offset+index<attempt.requestStart:null,hasCursor:Object.hasOwn(entry.query,'cursor'),
-    expectedCursor:attempt?entry.query.cursor===attempt.cursor:null,dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,completedAt:entry.completedAt,status:entry.status,canceled:entry.canceled,error:entry.error,
+    expectedCursor:attempt?entry.query.cursor===attempt.cursor:null,...browseRequestEvidence(entry),status:entry.status,canceled:entry.canceled,error:entry.error,
     context:{language:entry.query.lang??null,selection:entry.query.selection??'browse',filter:entry.query.category??null,
      sourceScope:entry.query.sourceScope??null,period:entry.query.period??null,cityId:entry.query.city??null,countryCode:entry.query.country??null},
-    ...(entry.validationFailure?{validationFailure:entry.validationFailure}:{}),
-    page:entry.page?{items:entry.page.items.length,hasNextCursor:entry.page.nextCursor!==null,epoch:entry.page.epoch,revision:entry.page.revision,
-     startedAt:entry.page.startedAt,expiresAt:entry.page.expiresAt,context:entry.page.context}:null}))};
+    ...(entry.validationFailure?{validationFailure:entry.validationFailure}:{})}))};
   return {status:'LIVE_DEFAULT_BROWSE_BLOCKED',selection:'browse',filter:'all',observations,diagnostics,
    volume:inventoryAtStart===null?{status:'NOT_OBSERVED',minimum:500}:defaultReaderVolume(inventoryAtStart,distinctObserved),
    reason:String(error?.message??'LIVE_DEFAULT_UNEXPECTED_FAILURE').split('\n')[0].slice(0,200)};
@@ -987,6 +1003,7 @@ async function inspectPublicCountryContext(){
 export async function installReadOnlyTranslationBoundary(ws,cdp,origin=ORIGIN){
   const route=new URL(EDITORIAL_TRANSLATION_ROUTE,origin);
   const mutations=[],blockedNetworkIds=new Map(),otherMutationPauses=[],pending=new Set();
+  const resumptions=new Map();let resumptionCount=0;
   const mutationKey=(id,request)=>typeof id==='string'&&id.length>0?JSON.stringify([id,request?.url,request?.method]):null;
   let blockedTranslationRequests=0,translationBlockingErrors=0;
   const classify=request=>{
@@ -1007,7 +1024,18 @@ export async function installReadOnlyTranslationBoundary(ws,cdp,origin=ORIGIN){
         await cdp('Fetch.failRequest',{requestId:params.requestId,errorReason:'BlockedByClient'});
         return;
       }
-      await cdp('Fetch.continueRequest',{requestId:params.requestId});return;
+      let timing=null,url=null;try{url=new URL(params.request?.url);}catch{/* Diagnostics do not change request handling. */}
+      if(params.request?.method==='GET'&&url?.origin===route.origin&&url.pathname==='/api/news-page'
+        &&url.searchParams.get('view')!=='readings'&&typeof params.networkId==='string'&&params.networkId.length>0&&resumptionCount<144){
+        // Host observations, not browser event times. Preserve repeated pauses for a redirected network id.
+        timing={qaPausedObservedAt:Date.now(),qaContinueSentAt:null,qaContinueAcknowledgedAt:null,qaContinueFailedAt:null,qaContinueElapsedMs:null};
+        const rows=resumptions.get(params.networkId)??[];rows.push(timing);resumptions.set(params.networkId,rows);resumptionCount++;
+      }
+      const started=performance.now();if(timing)timing.qaContinueSentAt=Date.now();
+      try{await cdp('Fetch.continueRequest',{requestId:params.requestId});if(timing)timing.qaContinueAcknowledgedAt=Date.now();}
+      catch(error){if(timing)timing.qaContinueFailedAt=Date.now();throw error;}
+      finally{if(timing)timing.qaContinueElapsedMs=performance.now()-started;}
+      return;
     }
     try{
       if(params.responseStatusCode!==undefined||params.responseErrorReason!==undefined)
@@ -1050,6 +1078,7 @@ export async function installReadOnlyTranslationBoundary(ws,cdp,origin=ORIGIN){
     throw Error('LIVE_TRANSLATION_BOUNDARY_UNAVAILABLE');
   }
   return Object.freeze({
+    readResumption(networkId){return (resumptions.get(networkId)??[]).map(row=>({...row}));},
     async flush(){
       // Each CDP command already has a timeout. Keep draining new pauses arriving during acknowledgements.
       while(pending.size>0)await Promise.all([...pending]);
@@ -1148,7 +1177,7 @@ async function main(){
     translationBoundary=await installReadOnlyTranslationBoundary(ws,cdp);
     const [browseContract,{validCity}]=await Promise.all([import('../source/public/news-page-contracts.js'),import('../source/public/local-contracts.js')]);
     assert.equal(browseContract.NEWS_MAX_RESPONSE_BYTES,1_572_864);
-    traffic=observeBrowseTraffic(ws,cdp,browseContract,validCity,Boolean(semantic),!semantic&&rollingHome?144:48);
+    traffic=observeBrowseTraffic(ws,cdp,browseContract,validCity,Boolean(semantic),!semantic&&rollingHome?144:48,translationBoundary.readResumption);
     await cdp('Network.enable');await cdp('Page.bringToFront');await cdp('Emulation.setFocusEmulationEnabled',{enabled:true});
     if(semantic){
       await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
