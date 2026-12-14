@@ -1,4 +1,5 @@
 import {readPublisherArticleProof} from './publisher-article-proof.js';
+import {atomXhtmlSummaries} from './atom-xhtml-summary.js';
 import {editorialTopic} from './editorial-topics.js';
 import {cardContent} from './card-validation.js';
 import {contextForCard,contextFromPublisherCategories} from './context.js';
@@ -279,8 +280,9 @@ function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction
   const values=config.format==='rss'?channel.item:channel.entry;
   const items:unknown[]=values===undefined?[]:Array.isArray(values)?values:[values];
   if(items.length>200)throw new Error('SOURCE_SCHEMA_INVALID');
+  const xhtmlSummaries=config.format==='atom'&&config.summary==='summary'?atomXhtmlSummaries(body,items.length):[];
   const cards:EvidenceCard[]=[];let rejected=0;
-  for(const item of items){try{
+  for(const [index,item] of items.entries()){try{
     const row=object(item),rawDate=text(row[config.dateField],100);
     if(config.format==='rss'&&config.requireDateTimezone&&!/\d{1,2}:\d{2}(?::\d{2})?\s+(?:GMT|UTC|[+-]\d{4})$/u.test(rawDate))throw new Error('SOURCE_DATE_INVALID');
     if(config.format==='atom'&&!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u.test(rawDate))throw new Error('SOURCE_DATE_INVALID');
@@ -315,6 +317,7 @@ function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction
       if(config.format==='atom'&&typeof value!=='string'){
         const entry=object(value);
         if(entry['@_type']==='html')summary=feedText(entry['#text'],1000);
+        else if(entry['@_type']==='xhtml')summary=text(xhtmlSummaries[index],1000);
         else if(entry['@_type']===undefined||entry['@_type']==='text')summary=text(entry['#text'],1000);
       }else if(config.summaryMode==='first-paragraph'&&typeof value==='string'){
        summary=firstFeedParagraph(value,source.id==='sanews'&&source.publisher==='SAnews'
