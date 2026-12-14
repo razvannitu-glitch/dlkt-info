@@ -238,7 +238,8 @@ function nasaMetadataXml(xml:string):string {
 // This APOD listing sometimes contains only the series navigation and a truncated copy of its title.
 const apodNavigation='Today’s APOD Archive Submissions Index Search Calendar RSS Education About Discuss APOD Astronomy Picture of the Day Discover the cosmos! Each day a different image or photograph of our fascinating universe is featured, along with a brief explanation written by a professional astronomer.';
 function apodNavigationOnly(sourceUrl:string,title:string,summary:string):boolean {
-  if(!sourceUrl.startsWith('https://science.nasa.gov/image-article/apod-'))return false;
+  if(!sourceUrl.startsWith('https://science.nasa.gov/image-article/apod-')
+    &&!sourceUrl.startsWith('https://science.nasa.gov/image-article/apod/apod-'))return false;
   const match=/^(APOD: [0-9]{4} [A-Za-z]+ [0-9]{1,2} –) (.+)$/u.exec(title);
   if(!match)return false;
   const prefix='APOD Science APOD '+match[1]+'… '+apodNavigation+' ';
