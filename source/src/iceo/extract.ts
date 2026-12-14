@@ -103,6 +103,41 @@ function feedText(value: unknown, maximum: number): string {
   for(const node of DomUtils.findAll(n=>['script','style','iframe','object','template'].includes(n.name),document.children))DomUtils.removeElement(node);
   return text(DomUtils.textContent(document),maximum);
 }
+function firstFeedParagraph(value:string,visualBreaks:boolean):string|undefined {
+ const document=parseDocument(value,{decodeEntities:true});
+ const paragraph=DomUtils.findOne(node=>node.name==='p',document.children);
+ if(!paragraph)return undefined;
+ if(!visualBreaks)return feedText(DomUtils.getOuterHTML(paragraph),1000);
+ const suppressed=(node:{readonly attribs:Record<string,string>}):boolean=>
+  ['hidden','inert','style'].some(attribute=>Object.hasOwn(node.attribs,attribute))||node.attribs['aria-hidden']?.toLowerCase()==='true';
+ const hiddenContent=(node:{readonly name:string;readonly attribs:Record<string,string>}):boolean=>
+  suppressed(node)||['template','noscript'].includes(node.name);
+ if(suppressed(paragraph))return undefined;
+ for(let ancestor=DomUtils.getParent(paragraph);ancestor;ancestor=DomUtils.getParent(ancestor)){
+  if('name' in ancestor&&(hiddenContent(ancestor)||['script','style','iframe','object'].includes(ancestor.name)))return undefined;
+ }
+ // SAnews uses consecutive direct <br> elements for publisher paragraphs.
+ // Only the first visual paragraph is approved. A single break preserves its
+ // qualification; an empty or overlong first paragraph never selects a later one.
+ const parts:string[]=[];let breaks=0,ended=false;
+ for(const node of paragraph.children){
+  if(node.type==='tag'&&(hiddenContent(node)||DomUtils.findOne(hiddenContent,node.children)))return undefined;
+  if(node.type==='tag'&&node.name==='br'){
+   // Only the observed unstyled delimiter establishes a visual boundary.
+   if(Object.keys(node.attribs).length)return undefined;
+   if(++breaks===2){ended=true;break;}
+   parts.push(' ');
+  }else if(node.type==='comment'){
+   continue;
+  }else{
+   if(node.type!=='text'||node.data.trim())breaks=0;
+   parts.push(DomUtils.getOuterHTML(node));
+  }
+ }
+ const summary=feedText(parts.join(''),1000);
+ if(ended&&(!/[.!?]$/u.test(summary)||/["“”„«»]|(?:^|\s)['‘][^\s]|\.{3}|…/u.test(summary)))return undefined;
+ return summary;
+}
 /** EFF's published copyright policy permits attributed original material,
  * not material from third parties or explicitly excluded works.
  * The reviewed RSS endpoint supplies the article body rather than a short
@@ -282,9 +317,8 @@ function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction
         if(entry['@_type']==='html')summary=feedText(entry['#text'],1000);
         else if(entry['@_type']===undefined||entry['@_type']==='text')summary=text(entry['#text'],1000);
       }else if(config.summaryMode==='first-paragraph'&&typeof value==='string'){
-       const document=parseDocument(value,{decodeEntities:true});
-       const paragraph=DomUtils.findOne(node=>node.name==='p',document.children);
-       if(paragraph)summary=feedText(DomUtils.getOuterHTML(paragraph),1000);
+       summary=firstFeedParagraph(value,source.id==='sanews'&&source.publisher==='SAnews'
+        &&source.endpoint==='https://www.sanews.gov.za/south-africa-news-stories.xml');
       }else if(source.id==='eff-digital'){
         try{summary=feedText(value,1000);}catch{summary=effPublisherLead(value,source,credits,sourceUrl);effLead=summary!==undefined;}
       }else summary=feedText(value,1000);
