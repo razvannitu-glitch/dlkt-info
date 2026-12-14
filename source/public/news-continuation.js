@@ -67,6 +67,7 @@ function itemIdentity(item) {
 export const NEWS_READING_MAX_ITEMS = 5000;
 export const NEWS_READING_MAX_KEYS = NEWS_READING_MAX_ITEMS * 8;
 export const NEWS_REFRESH_MAX_PAGES = 3;
+const NEWS_READING_ACTION_TIMEOUT_MS = 12_000;
 function originals(item) {
     const primary = item.kind === 'global' ? { kind: 'global', card: item.card } : { kind: 'local', card: item.card };
     return [primary, ...(item.story?.related ?? [])];
@@ -633,7 +634,8 @@ export class NewsContinuation {
         if (expired)
             recover();
         // One bounded action, even when its first pages contain only previously shown reports.
-        const timeout = setTimeout(() => controller.abort(), 12_000);
+        const deadline = performance.now() + NEWS_READING_ACTION_TIMEOUT_MS;
+        const timeout = setTimeout(() => controller.abort(), NEWS_READING_ACTION_TIMEOUT_MS);
         const job = (async () => {
             try {
                 for (let scanned = 0; scanned < NEWS_REFRESH_MAX_PAGES; scanned++) {
@@ -815,6 +817,13 @@ export class NewsContinuation {
                         return;
                     }
                     if (scanned + 1 === NEWS_REFRESH_MAX_PAGES) {
+                        this.manualContinuation = newItems === 0;
+                        return;
+                    }
+                    // Keep the accepted cursor for a fresh reader gesture when slow renewal
+                    // has spent most of this action. Reserve one request's share before
+                    // dispatch; never extend the shared timeout or hide a failed response.
+                    if (fillRecoveredPage && deadline - performance.now() < NEWS_READING_ACTION_TIMEOUT_MS / NEWS_REFRESH_MAX_PAGES) {
                         this.manualContinuation = newItems === 0;
                         return;
                     }

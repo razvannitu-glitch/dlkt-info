@@ -563,3 +563,107 @@ test('P0 sparse renewal retains accepted pages when a later request fails and re
   assert.equal(model.view().newsExhausted,true);
  }
 });
+
+for(const [name,Controller] of [['source',NewsContinuation],['browser',BrowserContinuation]]){
+ for(const added of [0,2]){
+  test(`P0 ${name} slow validated renewal yields ${added} new reports and resumes its exact cursor on the next scroll`,async t=>{
+   const cards=Array.from({length:40},(_,i)=>article(50000+i,{now:NOW,published:NOW-(i+1)*1000}));
+   const retained=added===0?cards.slice(0,20):[...cards.slice(0,18),...cards.slice(20,22)];
+   const oldTail=Array.from({length:20},(_,i)=>article(60000+i,{now:NOW,published:NOW-600000-i*1000}));
+   let now=NOW,elapsed=0,phase='seed',recoveryCalls=0;
+   const store=new CorpusMemoryStore([epoch([...retained,...oldTail],[],{now})]);
+   const service=new NewsPageService(store,KEY,()=>now),requests=[];
+   const advance=ms=>{elapsed+=ms;t.mock.timers.tick(ms);};
+   const model=new Controller(async(url,init)=>{
+    const query=parseNewsPageRequest(url);requests.push({query,signal:init.signal});
+    if(phase==='recovery'){
+     recoveryCalls++;
+     if(recoveryCalls===1){assert.ok(query.cursor);advance(8200);return new Response('',{status:410});}
+     if(recoveryCalls===2){assert.equal(query.cursor,null);advance(3700);}
+     else{
+      // The old implementation dispatches with only 100ms remaining and
+      // its unchanged shared timer aborts an otherwise valid continuation.
+      advance(200);init.signal.throwIfAborted();
+     }
+    }else if(phase==='resume'){advance(500);init.signal.throwIfAborted();}
+    return reply(await service.read(query));
+   },()=>now);
+   const selected={...context,countryCode:'US',geographicHome:true,pageLease:true};
+   await model.start(selected);
+   assert.equal(model.view().error,null);assert.equal(model.view().items.length,20);
+   const prefix=[...model.view().items],readingId=model.view().readingId,receipt=model.editionFor(prefix[0].key);
+   assert.deepEqual(new Set(prefix.map(item=>item.card.id)),new Set(retained.map(card=>card.id)));
+   now+=1000;store.epochs.set('2',epoch(cards,[],{now,id:'2',revision:2}));store.latest='2';
+   t.mock.method(performance,'now',()=>elapsed);
+   t.mock.timers.enable({apis:['setTimeout']});
+   phase='recovery';const before=requests.length;
+   await model.next(true);
+   const checkpoint=model.view();
+   assert.equal(checkpoint.error,null,'accepted progress must not become an artificial timeout error');
+   assert.equal(requests.length-before,2,'do not dispatch a third request with an exhausted action budget');
+   assert.equal(elapsed,11900);assert.equal(checkpoint.loading,false);
+   assert.equal(requests.at(-1).signal.aborted,false);
+   assert.equal(checkpoint.items.length,20+added);assert.equal(checkpoint.activeReceivedCount,20);
+   assert.equal(checkpoint.page.epoch,'2');assert.ok(checkpoint.page.nextCursor);
+   assert.equal(checkpoint.manualContinuation,added===0);assert.equal(checkpoint.canContinue,true);
+   assert.equal(checkpoint.readingId,readingId);assert.deepEqual(checkpoint.items.slice(0,20),prefix);
+   assert.equal(prefix.every((item,index)=>checkpoint.items[index]===item),true);
+   assert.strictEqual(model.editionFor(prefix[0].key),receipt);assert.equal(receipt.epoch,'1');
+   const source=browserSource(),start=source.indexOf('if (sentinel &&'),end=source.indexOf('const detailParts = [];',start);
+   assert.ok(start>=0&&end>start);
+   const actionStart=source.indexOf('async function showNewsPage('),actionEnd=source.indexOf("required('#discovery').addEventListener('click'",actionStart);
+   assert.ok(actionStart>=0&&actionEnd>actionStart);
+   let onScroll,pending,renders=0;
+   const environment={
+    document:{visibilityState:'visible',body:{dataset:{entryView:'start'}}},newsContinuation:model,
+    newsSourceScope:'all',newsFilter:'all',newsPeriod:'recent',getLocale:()=> 'en',
+    contextualCity:null,contextualCountry:'US',newsInteractionRevision:0,
+    required:()=>({querySelectorAll:()=>[]}),renderDiscovery(){renders++;},
+   };
+   runInNewContext(source.slice(actionStart,actionEnd)+'\nthis.show=showNewsPage;',environment);
+   runInNewContext(source.slice(start,end),{
+    sentinel:{},server:checkpoint,
+    observeNewsStream(_sentinel,callback){onScroll=callback;return()=>{};},
+    showNewsPage(force){assert.equal(force,false);pending=environment.show(force);return pending;},
+   });
+   assert.equal(typeof onScroll,'function');assert.equal(requests.length,before+2,'rearming the observer does not request another page');
+   const acceptedCursor=checkpoint.page.nextCursor,previousSignal=requests.at(-1).signal;
+   phase='resume';onScroll();await pending;
+   assert.equal(requests.length,before+3);assert.equal(requests.at(-1).query.cursor,acceptedCursor);
+   assert.notStrictEqual(requests.at(-1).signal,previousSignal);assert.equal(requests.at(-1).signal.aborted,false);
+   assert.equal(previousSignal.aborted,false,'the previous action timer was cleared at the checkpoint');assert.equal(renders,1);
+   const result=model.view();
+   assert.equal(result.error,null);assert.equal(result.items.length,40);assert.equal(result.newsExhausted,true);
+   assert.equal(new Set(result.items.map(item=>item.key)).size,40);assert.deepEqual(result.items.slice(0,20),prefix);
+   assert.equal(requests.filter(({query})=>query.cursor===null).length,2,'the next scroll does not restart the accepted edition');
+  });
+ }
+ for(const failure of ['invalid','unavailable','timeout']){
+  test(`P0 ${name} slow renewal keeps ${failure} visible without an accepted checkpoint`,async t=>{
+   const cards=Array.from({length:40},(_,i)=>article(70000+i,{now:NOW,published:NOW-(i+1)*1000}));
+   let elapsed=0,recovering=false,calls=0;
+   const service=new NewsPageService(new CorpusMemoryStore([epoch(cards,[],{now:NOW})]),KEY,()=>NOW);
+   const advance=ms=>{elapsed+=ms;t.mock.timers.tick(ms);};
+   const model=new Controller(async(url,init)=>{
+    const query=parseNewsPageRequest(url);calls++;
+    if(recovering){
+     if(query.cursor!==null){advance(8200);return new Response('',{status:410});}
+     advance(failure==='timeout'?3801:3700);
+     init.signal.throwIfAborted();
+     if(failure==='unavailable')return new Response('',{status:503});
+     return reply({...await service.read(query),version:'invalid'});
+    }
+    return reply(await service.read(query));
+   },()=>NOW);
+   await model.start({...context,countryCode:'US',geographicHome:true,pageLease:true});
+   assert.equal(model.view().error,null);const prefix=[...model.view().items];assert.equal(prefix.length,20);
+   t.mock.method(performance,'now',()=>elapsed);t.mock.timers.enable({apis:['setTimeout']});
+   recovering=true;const before=calls;await model.next(true);
+   const result=model.view();
+   assert.equal(result.error,failure==='invalid'?'invalid':'unavailable');
+   assert.equal(result.loading,false);assert.equal(result.activeReceivedCount,0);
+   assert.equal(calls-before,2);assert.deepEqual(result.items,prefix);
+   assert.equal(prefix.every((item,index)=>result.items[index]===item),true);
+  });
+ }
+}
