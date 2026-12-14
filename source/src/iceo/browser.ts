@@ -13,6 +13,7 @@ import {LiveEdition,editionCardSignature,editionStorySignature,editionUpdateLabe
 import {publicEditionState} from './home-edition.js';
 import {observeNewsStream,NEWS_PAGE_SIZE,type NewsStreamFilter} from './news-stream.js';
 import {beginNewsScrollSettlement,type NewsScrollInput} from './news-scroll-settle.js';
+import {captureNewsAppendBoundary} from './news-append-boundary.js';
 import {NewsroomEditionReadings} from './reviewed-event-briefs.js';
 import {NewsContinuation,fetchNewsroomReadings,continuationItems,type NewsContinuationItem} from './news-continuation.js';
 import {newsStorySourcesNode,newsReadingUpdatesNode,syncNewsReadingUpdates,presentReviewedEventBrief,reviewedBriefForCurrentSources,type NewsStorySourcePresentation} from './news-story-browser.js';
@@ -724,6 +725,8 @@ function renderDiscovery():void {
     }
     return;
   }
+  const restoreAppendBoundary=displayedNewsReadingId===server.readingId&&target.dataset.newsLanguage===language&&!server.loading&&server.error===null
+    ?captureNewsAppendBoundary(target,controls,visible.map(item=>item.key)):null;
   const sourcePresentation=deferAutomatic?presentEditorialSourceOnRequest:presentEditorialSource;
   const displayedBriefs=new Map<string,string>();
   if(displayedNewsReadingId===server.readingId){
@@ -1015,6 +1018,7 @@ function renderDiscovery():void {
   displayedNewsReadingId=server.page&&visible.length?server.readingId:null;
   reconcileDiscovery(target,host);reconcileDiscovery(support,supportHost);reconcileDiscovery(extras,extrasHost);pruneInsights();editorialTranslations.afterRender();
   if(newsMasonry===null)newsMasonry=new NewsMasonry(target);newsMasonry.update();
+  restoreAppendBoundary?.();
   const sentinel=controls.querySelector<HTMLElement>('#home-more-button');
   const observerRevision=newsInteractionRevision;
   if(sentinel&&!server.loading&&(server.error===null||server.error==='expired'&&!server.manualContinuation)&&!server.limitReached&&server.canContinue&&server.page?.nextCursor)stopNewsObserver=observeNewsStream(sentinel,input=>{void showNewsPage(false,input);},()=>restoreNewsContinuationBoundary(target,sentinel,server.page,server.items.length,observerRevision));

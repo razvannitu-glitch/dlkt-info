@@ -13,6 +13,7 @@ import { LiveEdition, editionCardSignature, editionStorySignature, editionUpdate
 import { publicEditionState } from './home-edition.js';
 import { observeNewsStream, NEWS_PAGE_SIZE } from './news-stream.js';
 import { beginNewsScrollSettlement } from './news-scroll-settle.js';
+import { captureNewsAppendBoundary } from './news-append-boundary.js';
 import { NewsroomEditionReadings } from './reviewed-event-briefs.js';
 import { NewsContinuation, fetchNewsroomReadings, continuationItems } from './news-continuation.js';
 import { newsStorySourcesNode, newsReadingUpdatesNode, syncNewsReadingUpdates, presentReviewedEventBrief, reviewedBriefForCurrentSources } from './news-story-browser.js';
@@ -1371,6 +1372,8 @@ function renderDiscovery() {
         }
         return;
     }
+    const restoreAppendBoundary = displayedNewsReadingId === server.readingId && target.dataset.newsLanguage === language && !server.loading && server.error === null
+        ? captureNewsAppendBoundary(target, controls, visible.map(item => item.key)) : null;
     const sourcePresentation = deferAutomatic ? presentEditorialSourceOnRequest : presentEditorialSource;
     const displayedBriefs = new Map();
     if (displayedNewsReadingId === server.readingId) {
@@ -1777,6 +1780,7 @@ function renderDiscovery() {
     if (newsMasonry === null)
         newsMasonry = new NewsMasonry(target);
     newsMasonry.update();
+    restoreAppendBoundary?.();
     const sentinel = controls.querySelector('#home-more-button');
     const observerRevision = newsInteractionRevision;
     if (sentinel && !server.loading && (server.error === null || server.error === 'expired' && !server.manualContinuation) && !server.limitReached && server.canContinue && server.page?.nextCursor)
