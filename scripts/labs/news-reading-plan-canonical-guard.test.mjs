@@ -7,6 +7,7 @@ import {createRequire} from 'node:module';
 const requireSource=createRequire(new URL('../../source/package.json',import.meta.url));
 const {PGlite}=requireSource('@electric-sql/pglite');
 const migrations=new URL('../../source/supabase/migrations/',import.meta.url);
+const migrationName='20261215121617_history_canonical_scalar_fastpath.sql';
 const signature='dlkt_info_private.history_canonical(jsonb)';
 const baselineHash='272f02c7b4656bef01f57347fee399d3d22ce3bcdd5ead37027ec0a31146fb0b';
 const candidateHash='44ce7de8ae8150c1d04bc09369ff1648bb08c392080c8225183642bceb64a22f';
@@ -33,11 +34,14 @@ test('exact canonical wrappers roundtrip and reject repeated application without
  try{
   // The existing database fixture bootstrap, replayed only into this in-memory database.
   await db.exec("create role anon noinherit;create role authenticated noinherit;create role service_role noinherit bypassrls;create role untrusted_visitor noinherit;grant usage on schema public to anon,authenticated,service_role,untrusted_visitor;alter default privileges in schema public grant all on tables to public,anon,authenticated,service_role;create schema auth;create table auth.users(id uuid primary key,raw_user_meta_data jsonb not null default '{}'::jsonb);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create function auth.role() returns text language sql stable as $$select nullif(current_setting('request.jwt.claim.role',true),'')$$;");
-  for(const name of (await readdir(migrations)).filter(name=>name.endsWith('.sql')).sort())
+  // Reconstruct the state immediately before this migration, even after later releases.
+  const migration=await readFile(new URL(migrationName,migrations),'utf8');
+  for(const name of (await readdir(migrations)).filter(name=>name.endsWith('.sql')&&name<migrationName).sort())
    await db.exec(await readFile(new URL(name,migrations),'utf8'));
   // Execute the reviewed files byte-for-byte; never substitute an extracted function body.
   const forward=await readFile(new URL('./news-reading-plan-canonical-forward.sql',import.meta.url),'utf8');
   const rollback=await readFile(new URL('./news-reading-plan-canonical-rollback.sql',import.meta.url),'utf8');
+  assert.equal(migration,forward,'deployed migration must match the reviewed forward statement');
   const before=await state();
   assert.equal(before.hash,baselineHash);
   assert.equal(before.metadata.ownerName,'postgres');

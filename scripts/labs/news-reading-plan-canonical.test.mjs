@@ -14,6 +14,7 @@ import {planFixture} from '../../source/tests/fixtures/news-reading-plan.mjs';
 const requireSource=createRequire(new URL('../../source/package.json',import.meta.url));
 const {PGlite}=requireSource('@electric-sql/pglite');
 const migrations=new URL('../../source/supabase/migrations/',import.meta.url);
+const migrationName='20261215121617_history_canonical_scalar_fastpath.sql';
 const candidateUrl=new URL('./news-reading-plan-canonical.sql',import.meta.url);
 const writer='test-only-canonical-lab-writer-123456789012345678901234567890';
 const sha=value=>createHash('sha256').update(value).digest('hex');
@@ -49,11 +50,20 @@ test('isolated canonical differential preserves admission and reports paired600/
  try{
   // Same bootstrap and real migration replay as news-reading-plan-storage.test.mjs.
   await db.exec("create role anon noinherit;create role authenticated noinherit;create role service_role noinherit bypassrls;create role untrusted_visitor noinherit;grant usage on schema public to anon,authenticated,service_role,untrusted_visitor;alter default privileges in schema public grant all on tables to public,anon,authenticated,service_role;create schema auth;create table auth.users(id uuid primary key,raw_user_meta_data jsonb not null default '{}'::jsonb);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create function auth.role() returns text language sql stable as $$select nullif(current_setting('request.jwt.claim.role',true),'')$$;");
-  for(const name of (await readdir(migrations)).filter(name=>name.endsWith('.sql')).sort())
+  // Reconstruct the state immediately before this migration, even after later releases.
+  const migration=await readFile(new URL(migrationName,migrations),'utf8');
+  for(const name of (await readdir(migrations)).filter(name=>name.endsWith('.sql')&&name<migrationName).sort())
    await db.exec(await readFile(new URL(name,migrations),'utf8'));
   const baselineSql=await scalar('select pg_get_functiondef($1::regprocedure) value',[canonicalSignature]);
   const candidateSql=await readFile(candidateUrl,'utf8');
   assert.notEqual(candidateSql,baselineSql);
+  assert.ok(migration.includes(candidateSql),'migration must include the benchmarked definition');
+  const bodyHashes={
+   baseline:'272f02c7b4656bef01f57347fee399d3d22ce3bcdd5ead37027ec0a31146fb0b',
+   candidate:'44ce7de8ae8150c1d04bc09369ff1648bb08c392080c8225183642bceb64a22f',
+  };
+  const bodyHash=async()=>sha(await scalar('select prosrc as value from pg_proc where oid=$1::regprocedure',[canonicalSignature]));
+  assert.equal(await bodyHash(),bodyHashes.baseline,'bootstrap must produce the original function');
   const metadata=await functionMetadata(),receipt=await readiness();
   assert.equal(receipt.ready,true);assert.equal(receipt.schemaFingerprint,EXPECTED_SCHEMA_FINGERPRINT);
   assert.equal(Object.values(receipt.checks).every(Boolean),true);
@@ -66,6 +76,7 @@ test('isolated canonical differential preserves admission and reports paired600/
   const functions={baseline:baselineSql,candidate:candidateSql};
   const apply=async variant=>{
    await db.exec(functions[variant]);
+   assert.equal(await bodyHash(),bodyHashes[variant],variant+' must use the exact expected function body');
    assert.deepEqual(await functionMetadata(),metadata,variant+' preserves OID, owner, ACL and function attributes');
    assert.deepEqual(await readiness(),receipt,variant+' preserves the complete readiness receipt');
   };
