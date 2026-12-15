@@ -4,17 +4,18 @@ import {readDatabaseReadiness,readExpectedInstanceId} from '../provisioning/guar
 import {PROVISIONING_INSTANCE_ENVIRONMENT_KEY} from '../provisioning/contracts.js';
 import {DATABASE_READINESS_RPC} from '../provisioning/readiness-manifest.js';
 import {PREVIOUS_SCHEMA_FINGERPRINT} from '../provisioning/schema-transition.js';
+import type {NewsReadFailureReason} from './news-corpus-store.js';
 import {NEWS_READING_PLAN_MAX_BYTES,newsReadingPlanDigest,newsReadingPlanScopeDigest,validNewsReadingPlan,validNewsReadingPlanHandle,type NewsReadingPlan,type NewsReadingPlanCommit,type NewsReadingPlanHandle,type NewsReadingPlanStore} from './news-reading-plan.js';
 
 const WRITER=/^[A-Za-z0-9_-]{43,128}$/u,HASH=/^[a-f0-9]{64}$/u;
 const RPC='dlkt_info_news_reading_plan',TIMEOUT_MS=4000,MAX_IO_BYTES=NEWS_READING_PLAN_MAX_BYTES+1024;
 const CACHE_ENTRIES=4,CACHE_BYTES=8*1024*1024,CAPABILITY_CACHE_MS=10_000;
 export class NewsReadingPlanStoreError extends Error {
- constructor(readonly code:'NEWS_READING_PLAN_INVALID'|'NEWS_READING_PLAN_UNAVAILABLE') {super(code);this.name='NewsReadingPlanStoreError';}
+ constructor(readonly code:'NEWS_READING_PLAN_INVALID'|'NEWS_READING_PLAN_UNAVAILABLE',readonly reason:NewsReadFailureReason='unknown') {super(code);this.name='NewsReadingPlanStoreError';}
 }
-const fail=(invalid=false):never=>{throw new NewsReadingPlanStoreError(invalid?'NEWS_READING_PLAN_INVALID':'NEWS_READING_PLAN_UNAVAILABLE');};
+const fail=(invalid=false,reason:NewsReadFailureReason='response-validation'):never=>{throw new NewsReadingPlanStoreError(invalid?'NEWS_READING_PLAN_INVALID':'NEWS_READING_PLAN_UNAVAILABLE',reason);};
 async function json(response:Response,signal:AbortSignal,maximum=MAX_IO_BYTES):Promise<unknown> {
- if(!response.ok||!/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type')??'')){await response.body?.cancel();return fail();}
+ if(!response.ok||!/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type')??'')){await response.body?.cancel();return fail(false,response.ok?'response-validation':'http-status');}
  const length=response.headers.get('content-length');
  if(length!==null&&(!/^\d+$/u.test(length)||Number(length)>maximum)){await response.body?.cancel();return fail();}
  const reader=response.body?.getReader();if(!reader)return fail();
@@ -23,7 +24,8 @@ async function json(response:Response,signal:AbortSignal,maximum=MAX_IO_BYTES):P
  try{
   for(;;){signal.throwIfAborted();const chunk=await reader.read();if(chunk.done)break;
    bytes+=chunk.value.byteLength;if(bytes>maximum){await reader.cancel();return fail();}chunks.push(chunk.value);}
-  signal.throwIfAborted();return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))) as unknown;
+  signal.throwIfAborted();
+  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))) as unknown;}catch{return fail();}
  }finally{signal.removeEventListener('abort',cancel);reader.releaseLock();}
 }
 function freeze(value:unknown):void {
@@ -52,16 +54,17 @@ export function createNewsReadingPlanStore(environment:Readonly<Record<string,st
  }
  async function request(name:string,body:string,maximum=MAX_IO_BYTES):Promise<unknown>{
   if(Buffer.byteLength(body,'utf8')>maximum)return fail(true);
-  const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
+  const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined,headersReceived=false,timedOut=false;
+  const timeoutReason=():NewsReadFailureReason=>headersReceived?'timeout-after-headers':'timeout-before-headers';
   try{
-   const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new NewsReadingPlanStoreError('NEWS_READING_PLAN_UNAVAILABLE'));},TIMEOUT_MS);});
+   const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{timedOut=true;controller.abort();reject(new NewsReadingPlanStoreError('NEWS_READING_PLAN_UNAVAILABLE',timeoutReason()));},TIMEOUT_MS);});
    const job=(async():Promise<unknown>=>{
     const response=await fetcher(new URL('/rest/v1/rpc/'+name,baseUrl),{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal,
      headers:{apikey:publishable,'x-dlkt-share-write':writerKey,Accept:'application/json','Content-Type':'application/json'},body});
     if(controller.signal.aborted){void response.body?.cancel().catch(()=>undefined);return fail();}
-    return json(response,controller.signal,maximum);
+    headersReceived=true;return json(response,controller.signal,maximum);
    })();return await Promise.race([job,timeout]);
-  }catch{return fail();}finally{clearTimeout(timer);controller.abort();}
+  }catch(error){return fail(false,timedOut?timeoutReason():error instanceof NewsReadingPlanStoreError?error.reason:'transport');}finally{clearTimeout(timer);controller.abort();}
  }
  const rpc=(action:'put'|'read',id:string,plan:NewsReadingPlan|null):Promise<unknown>=>request(RPC,JSON.stringify({p_action:action,p_id:id,p_plan:plan}));
  return Object.freeze({
@@ -76,7 +79,7 @@ export function createNewsReadingPlanStore(environment:Readonly<Record<string,st
      if(!receipt.ready||receipt.instanceId!==instance||receipt.activationReceipt!==activation)return fail();
      const value=receipt.schemaFingerprint===PREVIOUS_SCHEMA_FINGERPRINT?'previous-schema':'ready';
      capabilityValue={value,until:clock()+CAPABILITY_CACHE_MS};return value;
-    }catch{return fail();}
+    }catch(error){return fail(false,error instanceof NewsReadingPlanStoreError?error.reason:'response-validation');}
    })();capabilityPending=task;
    try{return await task;}finally{if(capabilityPending===task)capabilityPending=null;}
   },

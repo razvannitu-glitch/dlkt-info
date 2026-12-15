@@ -36,8 +36,10 @@ const LOOKUP_PENDING_LIMIT=128;
 const object=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const exact=(value:Record<string,unknown>,keys:readonly string[]):boolean=>Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const stamp=(value:unknown):value is string=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
-export class NewsCorpusStoreError extends Error {constructor(readonly code:'NEWS_CORPUS_INVALID'|'NEWS_CORPUS_UNAVAILABLE'){super(code);this.name='NewsCorpusStoreError';}}
-function fail(invalid=false):never {throw new NewsCorpusStoreError(invalid?'NEWS_CORPUS_INVALID':'NEWS_CORPUS_UNAVAILABLE');}
+/** Closed, server-only diagnostics. Never include a URL, response body or transport message. */
+export type NewsReadFailureReason='unknown'|'timeout-before-headers'|'timeout-after-headers'|'http-status'|'response-validation'|'transport';
+export class NewsCorpusStoreError extends Error {constructor(readonly code:'NEWS_CORPUS_INVALID'|'NEWS_CORPUS_UNAVAILABLE',readonly reason:NewsReadFailureReason='unknown'){super(code);this.name='NewsCorpusStoreError';}}
+function fail(invalid=false,reason:NewsReadFailureReason='response-validation'):never {throw new NewsCorpusStoreError(invalid?'NEWS_CORPUS_INVALID':'NEWS_CORPUS_UNAVAILABLE',reason);}
 export function validNewsCorpusEpoch(value:unknown,now=Date.now()):value is NewsCorpusEpoch {
  return object(value)&&exact(value,['version','epoch','revision','generatedAt','publishedAt','expiresAt','digest','corpus'])
   &&value.version==='dlkt-news-epoch-1'&&validNewsEpochId(value.epoch)&&typeof value.revision==='number'&&Number.isSafeInteger(value.revision)&&value.revision>0
@@ -47,7 +49,7 @@ export function validNewsCorpusEpoch(value:unknown,now=Date.now()):value is News
   &&validNewsCorpus(value.corpus,now)&&value.generatedAt===value.corpus.generatedAt&&publicSnapshotDigest(value.corpus)===value.digest;
 }
 async function json(response:Response,signal:AbortSignal):Promise<unknown> {
- if(!response.ok||!/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type')??'')){await response.body?.cancel();return fail();}
+ if(!response.ok||!/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type')??'')){await response.body?.cancel();return fail(false,response.ok?'response-validation':'http-status');}
  const length=response.headers.get('content-length');
  if(length!==null&&(!/^\d+$/u.test(length)||Number(length)>MAX_IO_BYTES)){await response.body?.cancel();return fail();}
  const reader=response.body?.getReader();if(!reader)return fail();
@@ -55,7 +57,8 @@ async function json(response:Response,signal:AbortSignal):Promise<unknown> {
  try{
   for(;;){if(signal.aborted)return fail();const chunk=await reader.read();if(chunk.done)break;bytes+=chunk.value.byteLength;
    if(bytes>MAX_IO_BYTES){await reader.cancel();return fail();}chunks.push(chunk.value);}
-  if(signal.aborted)return fail();return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+  if(signal.aborted)return fail();
+  try{return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;}catch{return fail();}
  }finally{signal.removeEventListener('abort',abort);reader.releaseLock();}
 }
 /** Reuses the existing server writer authority. Private rows and diagnostics never cross this adapter's public projection. */
@@ -68,9 +71,10 @@ export function createNewsCorpusStore(environment:Readonly<Record<string,string|
  const pendingLookups=new Map<string,Promise<string|null>>();
  async function rpc(name:string,args:Readonly<Record<string,unknown>>):Promise<unknown> {
   const body=JSON.stringify(args);if(Buffer.byteLength(body,'utf8')>MAX_IO_BYTES)return fail(true);
-  const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined,firstReadController:AbortController|undefined;
+  const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined,firstReadController:AbortController|undefined,headersReceived=false,timedOut=false;
+  const timeoutReason=():NewsReadFailureReason=>headersReceived?'timeout-after-headers':'timeout-before-headers';
   try{
-   const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new NewsCorpusStoreError('NEWS_CORPUS_UNAVAILABLE'));},TIMEOUT_MS);});
+   const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{timedOut=true;controller.abort();reject(new NewsCorpusStoreError('NEWS_CORPUS_UNAVAILABLE',timeoutReason()));},TIMEOUT_MS);});
    const fetchResponse=async(signal:AbortSignal):Promise<Response>=>{
     const response=await fetcher(new URL(name,base),{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',signal,
      headers:{apikey:publishableKey,Accept:'application/json','Content-Type':'application/json','x-dlkt-share-write':writerKey},body});
@@ -92,9 +96,11 @@ export function createNewsCorpusStore(environment:Readonly<Record<string,string|
    };
    const pending=(async():Promise<unknown>=>{
     const response=await responseWithRecovery();
-    if(controller.signal.aborted){void response.body?.cancel().catch(()=>undefined);return fail();}return json(response,controller.signal);
+    if(controller.signal.aborted){void response.body?.cancel().catch(()=>undefined);return fail();}
+    // Only the accepted hop counts: a late response from the abandoned first hop does not.
+    headersReceived=true;return json(response,controller.signal);
    })();return await Promise.race([pending,timeout]);
-  }catch{return fail();}finally{clearTimeout(timer);controller.abort();firstReadController?.abort();}
+  }catch(error){return fail(false,timedOut?timeoutReason():error instanceof NewsCorpusStoreError?error.reason:'transport');}finally{clearTimeout(timer);controller.abort();firstReadController?.abort();}
  }
  function cache(value:NewsCorpusEpoch):void {
   for(const [key,entry] of epochs)if(Date.parse(entry.expiresAt)<=clock())epochs.delete(key);
