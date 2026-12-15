@@ -66,6 +66,8 @@ Run `node scripts/prepare-reviewed-readings.mjs --catalog capture.json drafts.js
 
 For a story reviewed in several languages, use `node scripts/prepare-reviewed-readings.mjs --multilingual capture.json stories.json existing-readings-directory`. Each story supplies its canonical URL, the current evidence digest, cited originals and a list of reviewed title/summary pairs with their locale codes. The command validates those readings against the same captured originals and assembles all affected catalogs before emitting the batch. Publish the returned catalogs together against the head used for their previous versions. An unavailable language stays in the editorial queue.
 
+The [dormant own-DLKT Gateway pilot](docs/own-editorial-gateway-pilot.md) can prepare one complete, current factual dossier for separately authorized editorial drafting. Its offline CLI creates no approval or inference call. The operator adapter has no registered route or activation; a future exact-dossier decision is required. Its two-dispatch reservation, explicit cost reconciliation and existing newsroom gates remain separate from NMT grants and publication.
+
 ## Prelaunch control and production identity
 
 The public homepage is generated from `source/public/iceo.html`, not the historical `source/public/index.html`. Every verified public package includes `/release.json` containing the exact source release-manifest SHA-256, version, revision and an optional sanitized Git SHA. This is **build provenance only**. It deliberately never discloses database identifiers, credentials, private API configuration or a false runtime-health attestation.

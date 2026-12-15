@@ -18,6 +18,7 @@ import {findCity} from '../source/.build/src/local/cities.js';
 import {LOCALES,localeFromPreference} from '../source/.build/src/i18n/locale.js';
 import {NEWSROOM_MAX_BYTES,newsroomRevisionPayload,parseNewsroomReadings} from '../source/.build/src/iceo/newsroom-readings.js';
 import {isReadingEditionCapture,validateReadingEditionCapture,READING_CAPTURE_MAX_PAGES,READING_CAPTURE_MAX_BYTES} from './reading-edition-capture.mjs';
+import {checkedOwnEditorialDossier} from '../source/.build/src/iceo/own-editorial-pilot-contracts.js';
 
 // The editor supplies the wording and evidence. This tool binds that review to
 // the precise original fields in a captured edition. It never fetches or publishes.
@@ -153,6 +154,24 @@ async function captureIndex(capture) {
  return {locale, byKey, byUrl, occurrences, unavailable, pages, capture:verified?capture:null};
 }
 function assertUnavailableKey(byKey,key){if(byKey.has(key))throw Error('Conflicting unavailable story membership: '+key);}
+
+/** One operator-written factual dossier for a separately authorized own-copy
+ * pilot. Reuse the entire capture/source-chain validator and exact event index.
+ * No NMT right, approval, model call, catalog or publication is created. */
+export async function prepareOwnEditorialDossier(capture,review,{clock=Date.now}={}){
+ if(!isReadingEditionCapture(capture)||!exactFields(review,['url','evidenceSha256','facts','evidence']))
+  throw Error('Own editorial preparation requires a complete capture and reviewed factual dossier');
+ const captureSha256=sha256(JSON.stringify(capture)),index=await captureIndex(capture);
+ if(index.pages.some(page=>page.sourceScope!=='all'))throw Error('Own editorial preparation requires all sources');
+ const entry=recordedSource(index,review.url);
+ if(!entry.digest||entry.digest!==review.evidenceSha256||entry.withdrawn)
+  throw Error('Own editorial preparation requires the exact complete source evidence');
+ const dossier={version:'dlkt-own-editorial-dossier-1',key:entry.key,url:review.url,evidenceSha256:entry.digest,
+  cityId:entry.page.cityId,basis:entry.item.story?.basis??'singleton',sources:entry.sources.map(source=>({kind:source.kind,card:source.card})),
+  facts:review.facts,evidence:review.evidence,
+  capture:{sha256:captureSha256,gitCommitSha:capture.release.gitCommitSha,manifestSha256:capture.release.manifestSha256,receivedAt:entry.now}};
+ return checkedOwnEditorialDossier(dossier,clock());
+}
 
 function checkedDraft(draft) {
  if (!draft || typeof draft !== 'object' || Array.isArray(draft)
