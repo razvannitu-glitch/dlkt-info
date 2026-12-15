@@ -62,7 +62,7 @@
   "expectedSchemaFingerprint": "77d013fb91719594df00825de43db5a82126cd37342d4ad0d3f6c5387e183bea",
   "reviewPublicationMode": "human-review-private-no-auto-publication",
   "revision": "iceo-primary-mesh-1",
-  "createdAt": "2026-12-15T10:35:29.512Z",
+  "createdAt": "2026-12-15T12:17:25.999Z",
   "palette": {
     "black": "#000000",
     "white": "#FFFFFF",
@@ -917,6 +917,7 @@
     "supabase/migrations/20261206205200_dlkt_info_buletin_source_terms.sql": "a6cb39a216fb07c513f5a7d1afca7e61d8a2d81aa9512d74c39a164eaf0e523d",
     "supabase/migrations/20261207203000_dlkt_info_reminder_push.sql": "88e89ee09c3e69d18bdc056c4f7dd029d0fce45fb76b83d5360025540fd6fa10",
     "supabase/migrations/20261214192834_dlkt_info_news_reading_plan.sql": "a448caeb7742ad8fc8c4597b504c8e42c035af675572ea450a288ef5e7edc9a9",
+    "supabase/migrations/20261215121617_history_canonical_scalar_fastpath.sql": "9c40e387b728c4e733cd42a851eabc8eb9faa956c8b704a5486467c90b1442f5",
     "tests/account-bridge.test.mjs": "b9d8c172c291a20c55c1cae988f7fe355e8bd6ff01278f34c0c251f39f3de38f",
     "tests/account-presentation.test.mjs": "85c31dd8b1136007f9caf1e33521f5e7510b1ec5ae8c243515e2cead4620ba55",
     "tests/account-ui.test.mjs": "2106f7560adeebae406b161c1d5fa219cc2200a89867361335cccd6205084911",

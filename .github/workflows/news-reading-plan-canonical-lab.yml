@@ -1,0 +1,39 @@
+name: Compare news reading plan canonical calculation
+
+on:
+  push:
+    branches:
+      - codex/lab-news-plan-canonical-20261215
+    paths:
+      - .github/workflows/news-reading-plan-canonical-lab.yml
+      - scripts/labs/news-reading-plan-canonical.sql
+      - scripts/labs/news-reading-plan-canonical.test.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: news-reading-plan-canonical-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Compare exact SQL results and bounded plan workloads
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Check out the isolated candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Use Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Install the existing locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build the unchanged source contracts
+        run: npm --prefix source run build
+      - name: Compare canonical bytes, guards and plan operation timings in PGlite
+        run: node --test scripts/labs/news-reading-plan-canonical.test.mjs
