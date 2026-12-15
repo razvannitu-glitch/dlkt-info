@@ -245,6 +245,75 @@ function mergeReviewedDrafts(index, locale, drafts, previous) {
  return {catalog,amended};
 }
 
+
+/** Bounded, read-only authoring preflight. Every supplied pair is independently
+ * reviewed by the editor against the same source. The tool never generates
+ * copy, combines fields across pairs, relaxes the runtime language gate, or
+ * emits a partially selected batch. The ordinary multilingual builder remains
+ * the final catalog authority. */
+const MAX_ALTERNATIVES_PER_READING=3,MAX_ALTERNATIVES_PER_BATCH=90;
+export async function preflightMultilingualCandidates(pages,stories) {
+ if(!Array.isArray(stories)||!stories.length||stories.length>maxCatalogRows
+  ||Buffer.byteLength(JSON.stringify(stories))>maxCaptureBytes)throw Error('Expected bounded multilingual stories');
+ const index=await captureIndex(pages),plan=[],storyKeys=new Set();
+ let alternativeCount=0;
+ // Validate the complete input and source binding before running inference.
+ for(const story of stories){
+  if(!exactFields(story,['url','evidenceSha256','evidence','readings'])||
+    !Array.isArray(story.readings)||!story.readings.length||story.readings.length>LOCALES.length)
+   throw Error('Expected a source, its evidence digest, citations and language variants');
+  const source=recordedSource(index,story.url);
+  if(!source.digest||story.evidenceSha256!==source.digest)throw Error('Multilingual review requires the exact current evidence digest');
+  if(storyKeys.has(source.key))throw Error('Repeated multilingual story: '+source.key);
+  storyKeys.add(source.key);
+  const languages=new Set(),variants=[];
+  for(const variant of story.readings){
+   const hasAlternatives=variant!==null&&typeof variant==='object'&&Object.hasOwn(variant,'alternatives');
+   if(!exactFields(variant,hasAlternatives?['locale','title','summary','alternatives']:['locale','title','summary'])||
+      typeof variant.locale!=='string'||localeFromPreference(variant.locale)!==variant.locale)
+    throw Error('Invalid reading language or variant fields');
+   const {locale}=variant;
+   if(languages.has(locale))throw Error('Repeated language variant: '+locale);
+   languages.add(locale);
+   const alternatives=hasAlternatives?variant.alternatives:[];
+   if(!Array.isArray(alternatives)||(hasAlternatives&&!alternatives.length)||alternatives.length>MAX_ALTERNATIVES_PER_READING)
+    throw Error('Expected bounded editorial alternatives');
+   alternativeCount+=alternatives.length;
+   if(alternativeCount>MAX_ALTERNATIVES_PER_BATCH)throw Error('Too many editorial alternatives in batch');
+   const seen=new Set(),candidates=[];
+   for(const pair of [{title:variant.title,summary:variant.summary},...alternatives]){
+    if(!exactFields(pair,['title','summary']))throw Error('Invalid editorial candidate fields');
+    const draft={url:story.url,evidenceSha256:source.digest,evidence:story.evidence,title:pair.title,summary:pair.summary};
+    const {catalog}=mergeReviewedDrafts(index,locale,[draft],{version:1,locale,rows:[]});
+    const row=catalog.rows[0];
+    const identity=JSON.stringify([row.title,row.summary].map(text=>text.normalize('NFC').replace(/\s+/gu,' ').trim()));
+    if(seen.has(identity))throw Error('Repeated editorial candidate: '+locale+' '+source.key);
+    seen.add(identity);candidates.push({catalog,row});
+   }
+   variants.push({locale,candidates});
+  }
+  plan.push({key:source.key,story,variants});
+ }
+ let complete=true;const findings=[],selectedStories=[];
+ for(const {key,story,variants} of plan){
+  const readings=[];
+  for(const {locale,candidates} of variants){
+   const attempts=[];let selected=null;
+   for(const [candidate,{catalog,row}] of candidates.entries()){
+    const prepared=await prepareNewsroomCatalog(catalog);
+    const ready=prepared.rows.length===1;
+    const fields=ready?['title','summary']:await prepareReadingLanguage(row.title,row.summary,locale);
+    attempts.push({candidate,fields:[...fields],ready});
+    if(ready){selected=candidate;readings.push({locale,title:row.title,summary:row.summary});break;}
+   }
+   if(selected===null)complete=false;
+   findings.push({key,locale,candidateCount:candidates.length,selected,attempts});
+  }
+  selectedStories.push({url:story.url,evidenceSha256:story.evidenceSha256,evidence:story.evidence,readings});
+ }
+ return {version:1,complete,stories:complete?selectedStories:null,findings};
+}
+
 /** Bind independently authored language variants to the same unchanged source evidence.
  * The captured page keeps its original locale. Each destination uses its own previous catalog.
  * A complete result is returned only after validating every submitted story,
@@ -475,10 +544,10 @@ function readJson(path, limit) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
  const args = process.argv.slice(2);
  const [mode] = args;
- const usage = 'Usage: node scripts/prepare-reviewed-readings.mjs [--pending pages.json [catalog.json] | --pending-multilingual pages.json existing-readings-directory | --reuse-prepared pages.json locale catalog.json private-output.json | --prepare-authorized pages.json locale catalog.json private-output.json | --catalog pages.json drafts.json [previous-catalog.json] | --multilingual pages.json stories.json existing-readings-directory | french-pages.json reviewed-copy.json]';
- const flagged = ['--pending','--pending-multilingual','--reuse-prepared','--prepare-authorized','--catalog','--multilingual'].includes(mode);
+ const usage = 'Usage: node scripts/prepare-reviewed-readings.mjs [--pending pages.json [catalog.json] | --pending-multilingual pages.json existing-readings-directory | --reuse-prepared pages.json locale catalog.json private-output.json | --prepare-authorized pages.json locale catalog.json private-output.json | --catalog pages.json drafts.json [previous-catalog.json] | --preflight-multilingual pages.json candidate-stories.json | --multilingual pages.json stories.json existing-readings-directory | french-pages.json reviewed-copy.json]';
+ const flagged = ['--pending','--pending-multilingual','--reuse-prepared','--prepare-authorized','--catalog','--multilingual','--preflight-multilingual'].includes(mode);
  if ((mode === '--pending' && ![2,3].includes(args.length)) || (mode === '--pending-multilingual' && args.length!==3) || (['--reuse-prepared','--prepare-authorized'].includes(mode) && args.length!==5) || (mode === '--catalog' && ![3,4].includes(args.length))
-  || (mode === '--multilingual' && args.length !== 4) || (!flagged && (args.length !== 2 || mode?.startsWith('--')))) throw Error(usage);
+  || (mode === '--preflight-multilingual' && args.length!==3) || (mode === '--multilingual' && args.length !== 4) || (!flagged && (args.length !== 2 || mode?.startsWith('--')))) throw Error(usage);
  const pageData = readJson(args[flagged ? 1 : 0], maxCaptureBytes);
  const pages = isReadingEditionCapture(pageData) || Array.isArray(pageData) ? pageData : [pageData];
  let result;
@@ -511,6 +580,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   await requireSubmittedLanguage(catalog,amended);
   result=catalog;
  }
+ else if (mode === '--preflight-multilingual') result=await preflightMultilingualCandidates(pages,readJson(args[2],maxCaptureBytes));
  else if (mode === '--multilingual') result = await buildMultilingualCatalogs(pages, readJson(args[2], maxCaptureBytes),
   locale => readJson(resolve(args[3],locale+'.json'),NEWSROOM_MAX_BYTES));
  else result = await bindReviewedReadings(pages, readJson(args[1], maxCaptureBytes));
