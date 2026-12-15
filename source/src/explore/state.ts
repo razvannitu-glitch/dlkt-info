@@ -1,4 +1,6 @@
 import {PUBLIC_EDITORIAL_CATEGORIES,type PublicEditorialCategory} from '../iceo/editorial-categories.js';
+import {isNewsCategoryId,legacyCategoryToNewsCategory,type NewsCategoryId} from '../iceo/news-taxonomy.js';
+import type {NewsStreamFilter} from '../iceo/news-stream.js';
 import {validCity,type City} from '../local/contracts.js';
 
 /** Navigation state only. These helpers neither read nor write remembered preferences. */
@@ -6,14 +8,21 @@ export interface ExploreState {
   readonly active:boolean;
   readonly cityId:string|null;
   readonly countryCode:string|null;
-  readonly category:PublicEditorialCategory|null;
+  readonly category:ExploreCategory|null;
 }
 
 export const EMPTY_EXPLORE_STATE:ExploreState=Object.freeze({active:false,cityId:null,countryCode:null,category:null});
 const OWNED_PARAMETERS=['explore','city','country','category'] as const;
 const CITY_ID=/^[1-9]\d{0,11}$/u;
 const COUNTRY_CODE=/^[A-Z]{2}$/u;
-const categoryValid=(value:unknown):value is PublicEditorialCategory=>typeof value==='string'&&PUBLIC_EDITORIAL_CATEGORIES.some(category=>category===value);
+export type ExploreCategory=PublicEditorialCategory|NewsCategoryId|'other';
+const categoryValid=(value:unknown):value is ExploreCategory=>value==='other'||isNewsCategoryId(value)||typeof value==='string'&&PUBLIC_EDITORIAL_CATEGORIES.some(category=>category===value)&&legacyCategoryToNewsCategory(value)!==null;
+/** Historic URLs preserve mapped category slugs; all new choices use the canonical IPTC ID. */
+export function exploreCategoryFilter(category:ExploreCategory|null):NewsStreamFilter{
+ if(category===null)return 'all';
+ if(category==='other'||isNewsCategoryId(category))return category;
+ const mapped=legacyCategoryToNewsCategory(category);if(mapped===null)throw Error('EXPLORE_CATEGORY_INVALID');return mapped;
+}
 const one=(params:URLSearchParams,key:string):string|null=>params.getAll(key).length===1?params.get(key):null;
 const copyUrl=(input:string|URL):URL=>new URL(input instanceof URL?input.href:input,'https://explore.invalid/');
 
@@ -66,7 +75,7 @@ export function selectExploreCountry(state:ExploreState,countryCode:string|null)
   return checked({...state,active:true,cityId:null,countryCode:countryCode?.toUpperCase()??null});
 }
 
-export function selectExploreCategory(state:ExploreState,category:PublicEditorialCategory|null):ExploreState {
+export function selectExploreCategory(state:ExploreState,category:ExploreCategory|null):ExploreState {
   checked(state);
   return checked({...state,active:true,category});
 }

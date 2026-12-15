@@ -203,23 +203,30 @@ export class NewsroomEditionReadings {
     if(localeFromPreference(readingLocale)!==readingLocale)return 'unavailable';
     // Transport remains bound to its original signed edition. A selected
     // presentation locale uses its own verified catalog over those same items.
-    const attached=readingLocale===page.language&&Array.isArray(page.items)&&page.items.every(item=>item.editorialReading!==undefined);
-    const key = JSON.stringify([attached,readingLocale,page.language, page.epoch, page.revision, page.generatedAt, page.startedAt, newsEditionExpiry(page),
+    // A degraded continuation can omit receipts while the prefix remains
+    // fully attached. Inspect the complete visible edition, not just its
+    // current page; keep verified prefix receipts across the fallback.
+    const attached=readingLocale===page.language&&Array.isArray(page.items)&&page.items.every(item=>item.editorialReading!==undefined)
+      &&items.every(item=>item.editorialReading!==undefined);
+    const key = JSON.stringify([readingLocale,page.language, page.epoch, page.revision, page.generatedAt, page.startedAt, newsEditionExpiry(page),
       page.cityId, page.cityConfirmed, page.neighborhood, page.countryCode, page.period, page.filter, page.selection, page.sourceScope, page.day]);
     if (this.edition?.key !== key) {
       this.reset();
       const edition: EditionReadings = {key, locale: readingLocale, transportLocale: page.language, controller: new AbortController(), items,
         expiresAt: Date.parse(newsEditionExpiry(page)), attempts: 0, retryTimer: undefined,
-        checked: new WeakSet(), verified: new WeakMap(), pendingBatches: 0, status: attached?'ready':'pending'};
+        checked: new WeakSet(), verified: new WeakMap(), pendingBatches: 0, status: 'ready'};
       this.edition = edition;
-      // Modern pages already own the editorial delivery. The catalogue
-      // loader is retained only for an explicitly older representation.
-      if(attached)this.verify(edition);else void this.loadEdition(edition);
-    } else {
-      this.edition.items = items;
-      if (this.edition.status === 'ready') this.verify(this.edition);
+    } else this.edition.items = items;
+    // Only an omitted receipt (including a degraded modern page) or a
+    // different presentation locale needs the prepared catalogue. Never
+    // fetch a fallback for an explicit null; never restart the attempt for
+    // each continuation or discard already verified attached readings.
+    if(!attached&&this.edition.attempts===0){
+      this.edition.status='pending';
+      void this.loadEdition(this.edition);
     }
-    return this.edition.pendingBatches > 0 ? 'pending' : this.edition.status;
+    this.verify(this.edition);
+    return this.edition.pendingBatches>0?'pending':attached?'ready':this.edition.status;
   }
 
   readonly reading = (item: NewsPageItem, locale: Locale, asOf: number): EventBrief | null =>
@@ -282,9 +289,15 @@ export class NewsroomEditionReadings {
     for (const item of edition.items) {
       const key = item.story?.key ?? item.key;
       if (edition.checked.has(item)) continue;
-      edition.checked.add(item);
-      if(edition.locale===edition.transportLocale&&item.editorialReading!==undefined){if(item.editorialReading!==null)candidates.push(item);}
-      else if (edition.rows?.has(key)) candidates.push(item);
+      if(edition.locale===edition.transportLocale&&item.editorialReading!==undefined){
+        edition.checked.add(item);
+        if(item.editorialReading!==null)candidates.push(item);
+      }else if(edition.rows){
+        edition.checked.add(item);
+        if(edition.rows.has(key))candidates.push(item);
+      }
+      // An omitted receipt stays unchecked until a verified catalogue has
+      // actually arrived. Attached receipts can settle while that read waits.
     }
     if (!candidates.length) return;
     edition.pendingBatches++;

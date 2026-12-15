@@ -15,8 +15,8 @@ test('the shipped catalog identifies all30 locales and four RTL interfaces witho
   for(const value of LOCALES){assert.ok(Object.isFrozen(value));assert.ok(value.nativeName.trim());assert.equal(Intl.getCanonicalLocales(value.code)[0],value.code);}
 });
 
-test('all 30 dictionaries contain exactly 230 messages and 20 categories with identical placeholder contracts',()=>{
-  assert.equal(MESSAGE_KEYS.length,230);assert.equal(new Set(MESSAGE_KEYS).size,230);
+test('all 30 dictionaries contain exactly 247 messages and 20 categories with identical placeholder contracts',()=>{
+  assert.equal(MESSAGE_KEYS.length,247);assert.equal(new Set(MESSAGE_KEYS).size,247);
   assert.equal(PUBLIC_EDITORIAL_CATEGORIES.length,20);
   assert.deepEqual(Object.keys(MESSAGES),expected);assert.deepEqual(Object.keys(CATEGORY_LABELS),expected);
   for(const locale of expected){
@@ -293,3 +293,4 @@ test('each configured reading language can be selected by supported IP geography
     assert.equal(resolveLocale('https://www.dlkt.info/',[browser],{countryCode,languageRegion}),locale,countryCode);
   }
 });
+

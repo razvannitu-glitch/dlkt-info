@@ -57,9 +57,28 @@ function applyAppearanceLabel():void {
   button.setAttribute('aria-label',label);button.setAttribute('title',label);
 }
 
-/** Bind only explicitly marked interface nodes. Publisher wording is never traversed or replaced. */
+const FOOTER_LINK_KEYS:Readonly<Record<string,MessageKey>>=Object.freeze({
+  '/about':'footerAbout','/sources':'footerSourcesMethod','/organizations':'footerOrganizations','/contact':'footerContact',
+  '/company':'footerCompany','/accessibility':'footerAccessibility','/terms':'footerTerms','/privacy':'footerPrivacy',
+  '/cookies':'footerCookies','/disclaimer':'footerDisclaimer','#top':'footerBackToTop',
+});
+/** Localize only the canonical shared footer labels; keep hrefs, brand and arrow node intact. */
+function applyFooterLanguage(root:ParentNode):void {
+  for(const nav of root.querySelectorAll<HTMLElement>('.site-footer .footer-nav')){
+    nav.setAttribute('aria-label',translate('footerInformation'));
+  }
+  for(const link of root.querySelectorAll<HTMLAnchorElement>('.site-footer .footer-nav .footer-link,.site-footer .footer-bottom .footer-link')){
+    const href=link.getAttribute('href'),label=link.firstChild;
+    if(!href||!Object.hasOwn(FOOTER_LINK_KEYS,href)||label?.nodeType!==3)continue;
+    const key=FOOTER_LINK_KEYS[href];if(!key)continue;
+    label.nodeValue=translate(key)+(href==='#top'?' ':'');
+  }
+}
+
+/** Bind explicitly marked interface nodes and the canonical shared footer labels. Publisher wording is never traversed or replaced. */
 export function applyInterfaceLanguage(root:ParentNode=document):void {
   applyAppearanceLabel();
+  applyFooterLanguage(root);
   for(const brand of root.querySelectorAll<HTMLElement>('.brand-header,.brand-footer')){brand.lang='en';brand.dir='ltr';brand.setAttribute('translate','no');}
   for(const item of root.querySelectorAll<HTMLElement>('[data-i18n]')){
     const key=item.dataset.i18n as MessageKey|undefined;
@@ -122,3 +141,4 @@ export function setupLanguage(options:Readonly<{updateUrl?:boolean}>={}):void {
   document.addEventListener('dlkt:theme-changed',applyAppearanceLabel);
   apply();
 }
+
