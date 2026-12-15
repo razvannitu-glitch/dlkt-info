@@ -60,15 +60,19 @@ def classify(directory,version,model_path):
     started=time.monotonic(); model=fasttext.load_model(str(model_path))
     all_labels=set(model.get_labels());assert len(all_labels)>=2500
     assert all('__label__'+v in all_labels for v in LABELS.values()),sorted(all_labels.intersection({'__label__'+v for v in LABELS.values()}))
-    rows=read_json(directory/'glot_samples.json'); out={}
+    rows=read_json(directory/'glot_samples.json'); out={}; invalid=collections.Counter(); examples=[]
     for r in rows:
         text=unicodedata.normalize('NFC',r['text']).replace('\r',' ').replace('\n',' ').strip()
         labels,values=model.predict(text,k=3)
         scores=[{'label':str(label).removeprefix('__label__'),'score':float(score)} for label,score in zip(labels,values)]
-        assert len(scores)>=2 and all(math.isfinite(x['score']) and 0<=x['score']<=1.001 for x in scores),r['key']
-        out[r['key']]=scores
+        reason = 'missing_runner_up' if len(scores)<2 else 'invalid_score' if not all(math.isfinite(x['score']) and 0<=x['score']<=1.001 for x in scores) else None
+        if reason is not None:
+            invalid[reason]+=1
+            if len(examples)<10: examples.append({'key':r['key'],'reason':reason,'labels_returned':len(scores)})
+            out[r['key']]=[]  # preserve denominator, explicit abstention; never authorize malformed output
+        else: out[r['key']]=scores
     write_json(directory/(version+'.json'),out)
-    print('GLOT_RESOURCE',json.dumps({'version':version,'labels':len(all_labels),'model_sha256':EXPECTED_MODEL_SHA[version],'fields':len(rows),'seconds':round(time.monotonic()-started,3),'peak_rss_kib':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}),flush=True)
+    print('GLOT_RESOURCE',json.dumps({'version':version,'labels':len(all_labels),'model_sha256':EXPECTED_MODEL_SHA[version],'fields':len(rows),'invalid_outputs':dict(invalid),'invalid_examples':examples,'seconds':round(time.monotonic()-started,3),'peak_rss_kib':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}),flush=True)
 
 def report(directory,versions):
     rows=read_json(directory/'glot_samples.json'); prior=set(read_json(directory/'prior_keys.json'))
@@ -76,7 +80,7 @@ def report(directory,versions):
     assert all(set(m)==keys for m in results.values())
     def accept(r,engine,threshold,target):
         scores=results[engine][r['key']]; minimum,ratio=THRESHOLDS[threshold]
-        return scores[0]['label']==LABELS[target] and scores[0]['score']>=minimum and scores[0]['score']>=ratio*scores[1]['score']
+        return len(scores)>=2 and scores[0]['label']==LABELS[target] and scores[0]['score']>=minimum and scores[0]['score']>=ratio*scores[1]['score']
     def metrics(subset,engine,threshold):
         output={}
         for target in TARGETS:
@@ -96,7 +100,7 @@ def report(directory,versions):
                     fields=[r for r in disputed if r['key'].startswith(f'pilot:{target}:{i}:')];assert len(fields)==2
                     if all(accept(r,engine,threshold,target) for r in fields):pair_results[target].append(i)
             output[f'{engine}:{threshold}']={**{name:metrics(group,engine,threshold) for name,group in groups.items()},'pilot_pairs':pair_results}
-    report={'thresholds':THRESHOLDS,'models':versions,'metrics':output,'pilot_fields':[{'key':r['key'],'sha256':r['sha256'],'scores':{engine:results[engine][r['key']] for engine in versions}} for r in disputed],'status':'exploratory_not_publication_acceptance'}
+    report={'invalid_outputs':{engine:sum(len(scores)<2 for scores in results[engine].values()) for engine in versions},'thresholds':THRESHOLDS,'models':versions,'metrics':output,'pilot_fields':[{'key':r['key'],'sha256':r['sha256'],'scores':{engine:results[engine][r['key']] for engine in versions}} for r in disputed],'status':'exploratory_not_publication_acceptance'}
     write_json(directory/'glot_result.json',report)
     print('GLOT_BENCHMARK_RESULT',json.dumps(report,separators=(',',':'),ensure_ascii=False),flush=True)
 
