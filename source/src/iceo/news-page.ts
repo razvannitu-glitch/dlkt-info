@@ -16,7 +16,7 @@ import {planGeographicEdition,type GeographicEditionPlan} from './news-geographi
 import type {NewsStreamFilter} from './news-stream.js';
 import {NEWS_ORDER_VERSION,NEWS_CORPUS_MAX_AGE_MS,type NewsCorpusEpoch} from './news-corpus.js';
 import {createNewsCorpusStore,NewsCorpusStoreError,type NewsCorpusStore,type NewsReadFailureReason} from './news-corpus-store.js';
-import {NewsReadingPlanStoreError} from './news-reading-plan-store.js';
+import {NewsReadingPlanStoreError,planPutMetrics,type PlanPutMetrics} from './news-reading-plan-store.js';
 import {NEWS_READING_PLAN_VERSION,NEWS_READING_PLAN_TTL_MS,validNewsReadingPlan,newsReadingPlanDigest,validNewsReadingPlanHandle,type NewsReadingPlan,type NewsReadingPlanGroup,type NewsReadingPlanSource,type NewsReadingPlanHandle} from './news-reading-plan.js';
 import {validNewsNeighborhood} from '../local/edition-area.js';
 import {newsEventTier,newsSourceEventTier,resolveCatalogCity,type NewsCatalogCity} from './news-event-geography.js';
@@ -30,10 +30,15 @@ export interface NewsPageRequest {readonly language:Locale;readonly cityId:strin
 export interface NewsPageReader {read(query:NewsPageRequest,legacyFinite?:boolean):Promise<NewsPage>;readSources(cursor:string):Promise<NewsStorySourcesPage>;readReferences?(cursor:string):Promise<NewsPlanReferencesPage>}
 export type NewsPageFailurePhase='configuration'|'reader'|'capability'|'corpus'|'plan-read'|'plan-put'|'resolve'|'validation'|'enrichment'|'unknown';
 export class NewsPageError extends Error {constructor(readonly code:NewsPageErrorCode,readonly phase?:NewsPageFailurePhase,readonly reason?:NewsReadFailureReason){super(code);this.name='NewsPageError';}}
+const pagePutFailures=new WeakMap<NewsPageError,PlanPutMetrics>();
+export function pagePutMetrics(error:NewsPageError):PlanPutMetrics|undefined {return pagePutFailures.get(error);}
 function unavailable(phase:NewsPageFailurePhase,error:unknown):NewsPageError {
  // Store failures may be shared by concurrent reads. Wrap instead of mutating them.
  const reason=error instanceof NewsCorpusStoreError||error instanceof NewsReadingPlanStoreError?error.reason:'unknown';
- return new NewsPageError('NEWS_CORPUS_UNAVAILABLE',phase,reason);
+ const failure=new NewsPageError('NEWS_CORPUS_UNAVAILABLE',phase,reason);
+ const metrics=phase==='plan-put'&&error instanceof NewsReadingPlanStoreError?planPutMetrics(error):undefined;
+ if(metrics)pagePutFailures.set(failure,metrics);
+ return failure;
 }
 // Subject classification participates in every selection and source-order receipt.
 const NEWS_CURSOR_VERSION='news-cursor-12' as const;

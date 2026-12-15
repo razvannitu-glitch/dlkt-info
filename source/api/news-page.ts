@@ -3,7 +3,8 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import {createHash} from 'node:crypto';
 import {getVercelOidcTokenSync} from '@vercel/oidc';
 import {createEditorialTranslationService} from '../src/iceo/editorial-translation-service.js';
-import {createNewsPageService,parseNewsPageRequest,parseNewsSourcesRequest,parseNewsReferencesRequest,NewsPageError,type NewsPageReader,type NewsPageFailurePhase} from '../src/iceo/news-page.js';
+import {createNewsPageService,parseNewsPageRequest,parseNewsSourcesRequest,parseNewsReferencesRequest,NewsPageError,pagePutMetrics,type NewsPageReader,type NewsPageFailurePhase} from '../src/iceo/news-page.js';
+import type {PlanPutMetrics} from '../src/iceo/news-reading-plan-store.js';
 import type {NewsReadFailureReason} from '../src/iceo/news-corpus-store.js';
 import {newsOriginalLanguage,validNewsPage,validNewsStorySourcesPage,validNewsPlanReferencesPage,NEWS_MAX_RESPONSE_BYTES,type NewsPage,type NewsPageItem,type NewsStorySourcesPage,type NewsPlanReferencesPage} from '../src/iceo/news-page-contracts.js';
 import {newsLanguageMatches} from '../src/iceo/news-sources.js';
@@ -16,14 +17,15 @@ import {withPreparedNativeReadings} from '../src/iceo/news-original-language.js'
 
 const NEWSROOM_ORIGIN = 'https://raw.githubusercontent.com/razvannitu-glitch/dlkt-info/refs/heads/dlkt-newsroom/readings/';
 
-export interface NewsPageFailure {readonly event:'news_page_unavailable';readonly phase:NewsPageFailurePhase;readonly reason:NewsReadFailureReason}
+export interface NewsPageFailure {readonly event:'news_page_unavailable';readonly phase:NewsPageFailurePhase;readonly reason:NewsReadFailureReason;readonly rpc?:PlanPutMetrics}
 const FAILURE_PHASES:readonly string[]=['configuration','reader','capability','corpus','plan-read','plan-put','resolve','validation','enrichment','unknown'];
 const FAILURE_REASONS:readonly string[]=['unknown','timeout-before-headers','timeout-after-headers','http-status','response-validation','transport'];
 function failureDiagnostic(error:unknown,fallback:NewsPageFailurePhase):NewsPageFailure {
  const phase=error instanceof NewsPageError&&error.phase!==undefined?error.phase:fallback;
  const reason=error instanceof NewsPageError?error.reason:undefined;
+ const rpc=phase==='plan-put'&&error instanceof NewsPageError?pagePutMetrics(error):undefined;
  return Object.freeze({event:'news_page_unavailable',phase:typeof phase==='string'&&FAILURE_PHASES.includes(phase)?phase:'unknown',
-  reason:typeof reason==='string'&&FAILURE_REASONS.includes(reason)?reason:'unknown'});
+  reason:typeof reason==='string'&&FAILURE_REASONS.includes(reason)?reason:'unknown',...(rpc?{rpc}:{})});
 }
 const logFailure=(failure:NewsPageFailure):void=>{console.warn(JSON.stringify(failure));};
 
@@ -213,7 +215,7 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   response.setHeader('Cache-Control','no-store');
   if(status===503){
    response.setHeader('Retry-After','30');
-   // Vercel associates this bounded event with the invocation. No request or upstream data is logged.
+   // Vercel associates this bounded event with the invocation. Only classifications and measured transport counters are logged.
    try{observeFailure(failureDiagnostic(error,phase));}catch{/* Diagnostics cannot change the public failure response. */}
   }
   send(status,{error:code});

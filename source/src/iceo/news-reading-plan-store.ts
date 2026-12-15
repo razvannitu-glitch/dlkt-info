@@ -14,7 +14,36 @@ export class NewsReadingPlanStoreError extends Error {
  constructor(readonly code:'NEWS_READING_PLAN_INVALID'|'NEWS_READING_PLAN_UNAVAILABLE',readonly reason:NewsReadFailureReason='unknown') {super(code);this.name='NewsReadingPlanStoreError';}
 }
 const fail=(invalid=false,reason:NewsReadFailureReason='response-validation'):never=>{throw new NewsReadingPlanStoreError(invalid?'NEWS_READING_PLAN_INVALID':'NEWS_READING_PLAN_UNAVAILABLE',reason);};
-async function json(response:Response,signal:AbortSignal,maximum=MAX_IO_BYTES):Promise<unknown> {
+// Measure only the outbound put. Consumed bytes are decoded stream bytes, not Content-Length.
+export interface PlanPutMetrics {
+ readonly status:number|null;
+ readonly headersAfterMs:number|null;
+ readonly elapsedMs:number;
+ readonly requestBytes:number;
+ readonly receivedBytes:number;
+ readonly bodyComplete:boolean;
+}
+class PutProgress {
+ private readonly start=performance.now();
+ private status:number|null=null;
+ private headersAfterMs:number|null=null;
+ receivedBytes=0;
+ bodyComplete=false;
+ private elapsed():number {return Math.floor(performance.now()-this.start);}
+ headers(status:number):void {
+  this.status=Number.isInteger(status)&&status>=100&&status<=599?status:null;
+  this.headersAfterMs=this.elapsed();
+ }
+ snapshot(requestBytes:number):PlanPutMetrics {
+  return Object.freeze({status:this.status,headersAfterMs:this.headersAfterMs,elapsedMs:this.elapsed(),
+   requestBytes,receivedBytes:this.receivedBytes,bodyComplete:this.bodyComplete});
+ }
+}
+// Do not accept arbitrary fields from an exception or keep the originating request alive.
+const putFailures=new WeakMap<NewsReadingPlanStoreError,PlanPutMetrics>();
+export function planPutMetrics(error:NewsReadingPlanStoreError):PlanPutMetrics|undefined {return putFailures.get(error);}
+
+async function json(response:Response,signal:AbortSignal,maximum=MAX_IO_BYTES,progress?:PutProgress):Promise<unknown> {
  if(!response.ok||!/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type')??'')){await response.body?.cancel();return fail(false,response.ok?'response-validation':'http-status');}
  const length=response.headers.get('content-length');
  if(length!==null&&(!/^\d+$/u.test(length)||Number(length)>maximum)){await response.body?.cancel();return fail();}
@@ -23,8 +52,11 @@ async function json(response:Response,signal:AbortSignal,maximum=MAX_IO_BYTES):P
  const cancel=():void=>{void reader.cancel().catch(()=>undefined);};signal.addEventListener('abort',cancel,{once:true});
  try{
   for(;;){signal.throwIfAborted();const chunk=await reader.read();if(chunk.done)break;
-   bytes+=chunk.value.byteLength;if(bytes>maximum){await reader.cancel();return fail();}chunks.push(chunk.value);}
+   bytes+=chunk.value.byteLength;
+   if(progress)progress.receivedBytes=bytes;
+   if(bytes>maximum){await reader.cancel();return fail();}chunks.push(chunk.value);}
   signal.throwIfAborted();
+  if(progress)progress.bodyComplete=true;
   try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))) as unknown;}catch{return fail();}
  }finally{signal.removeEventListener('abort',cancel);reader.releaseLock();}
 }
@@ -52,8 +84,10 @@ export function createNewsReadingPlanStore(environment:Readonly<Record<string,st
   while(cache.size>=CACHE_ENTRIES||cacheBytes+bytes>CACHE_BYTES){const first=cache.keys().next().value as string|undefined;if(first===undefined)break;forget(first);}
   cache.set(id,{plan,bytes});cacheBytes+=bytes;return plan;
  }
- async function request(name:string,body:string,maximum=MAX_IO_BYTES):Promise<unknown>{
-  if(Buffer.byteLength(body,'utf8')>maximum)return fail(true);
+ async function request(name:string,body:string,maximum=MAX_IO_BYTES,measurePut=false):Promise<unknown>{
+  const requestBytes=Buffer.byteLength(body,'utf8');
+  if(requestBytes>maximum)return fail(true);
+  const progress=measurePut?new PutProgress():undefined;
   const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined,headersReceived=false,timedOut=false;
   const timeoutReason=():NewsReadFailureReason=>headersReceived?'timeout-after-headers':'timeout-before-headers';
   try{
@@ -62,11 +96,18 @@ export function createNewsReadingPlanStore(environment:Readonly<Record<string,st
     const response=await fetcher(new URL('/rest/v1/rpc/'+name,baseUrl),{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal,
      headers:{apikey:publishable,'x-dlkt-share-write':writerKey,Accept:'application/json','Content-Type':'application/json'},body});
     if(controller.signal.aborted){void response.body?.cancel().catch(()=>undefined);return fail();}
-    headersReceived=true;return json(response,controller.signal,maximum);
+    headersReceived=true;progress?.headers(response.status);
+    return json(response,controller.signal,maximum,progress);
    })();return await Promise.race([job,timeout]);
-  }catch(error){return fail(false,timedOut?timeoutReason():error instanceof NewsReadingPlanStoreError?error.reason:'transport');}finally{clearTimeout(timer);controller.abort();}
+  }catch(error){
+   const reason=timedOut?timeoutReason():error instanceof NewsReadingPlanStoreError?error.reason:'transport';
+   const failure=new NewsReadingPlanStoreError('NEWS_READING_PLAN_UNAVAILABLE',reason);
+   if(progress)putFailures.set(failure,progress.snapshot(requestBytes));
+   throw failure;
+  }finally{clearTimeout(timer);controller.abort();}
  }
- const rpc=(action:'put'|'read',id:string,plan:NewsReadingPlan|null):Promise<unknown>=>request(RPC,JSON.stringify({p_action:action,p_id:id,p_plan:plan}));
+ const rpc=(action:'put'|'read',id:string,plan:NewsReadingPlan|null):Promise<unknown>=>
+  request(RPC,JSON.stringify({p_action:action,p_id:id,p_plan:plan}),MAX_IO_BYTES,action==='put');
  return Object.freeze({
   async capability():Promise<'ready'|'previous-schema'> {
    if(capabilityValue&&capabilityValue.until>clock())return capabilityValue.value;

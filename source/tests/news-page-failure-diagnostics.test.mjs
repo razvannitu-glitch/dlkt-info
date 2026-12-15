@@ -108,6 +108,83 @@ test('real service capability, corpus and plan-put failures retain distinct stag
  });
 });
 
+// Keep the fixture's capability and corpus. Only the put goes through the real RPC adapter.
+async function startPlanWrite(t){
+ const advance=timed(t),{store,service}=fixture(),upstream=deferred(),calls=[];
+ t.mock.method(performance,'now',()=>Date.now()-NOW);
+ const plans=createNewsReadingPlanStore(environment,async(url,init)=>{
+  calls.push({url:String(url),signal:init.signal,action:JSON.parse(init.body).p_action,bytes:Buffer.byteLength(init.body)});
+  return upstream.promise;
+ },()=>NOW);
+ assert.ok(plans);store.plans.put=plans.put;
+ const run=startApi(service,{headers:{authorization:'Bearer '+PRIVATE,cookie:PRIVATE}});
+ await flush();
+ assert.equal(calls.length,1);assert.equal(calls[0].action,'put');
+ assert.ok(calls[0].url.endsWith('/dlkt_info_news_reading_plan'));
+ assert.ok(calls[0].bytes>0);
+ const expectFailure=async(reason,metrics)=>{
+  await run.done;
+  assertUnavailable(run.result);
+  assert.equal(calls[0].signal.aborted,true);
+  assert.equal(run.events.length,1);
+  const [event]=run.events,expected={...metrics,requestBytes:calls[0].bytes};
+  assert.deepEqual(Reflect.ownKeys(event).sort(),['event','phase','reason','rpc']);
+  assert.ok(Object.isFrozen(event));assert.ok(Object.isFrozen(event.rpc));
+  assert.deepEqual(Reflect.ownKeys(event.rpc).sort(),Object.keys(expected).sort());
+  assert.deepEqual(event,{event:'news_page_unavailable',phase:'plan-put',reason,rpc:expected});
+  const serialized=JSON.stringify(event);
+  assert.ok(!serialized.includes(PRIVATE)&&!serialized.includes(WRITER));
+  await advance(30000);
+  assert.equal(calls.length,1);assert.equal(run.events.length,1);
+ };
+ return {advance,run,upstream,expectFailure};
+}
+
+test('a stalled plan write has no HTTP status or header timing before headers arrive',async t=>{
+ const {advance,run,upstream,expectFailure}=await startPlanWrite(t);
+ await advance(3999);assert.equal(run.result.statusCode,0);
+ await advance(1);
+ await expectFailure('timeout-before-headers',{status:null,headersAfterMs:null,elapsedMs:4000,receivedBytes:0,bodyComplete:false});
+ const before=JSON.stringify(run.events);
+ upstream.resolve(json({private:PRIVATE}));await flush();
+ assert.equal(JSON.stringify(run.events),before,'late headers cannot rewrite the recorded timeout');
+});
+
+test('a stalled 200 plan write counts only consumed bytes and keeps the original deadline',async t=>{
+ const {advance,run,upstream,expectFailure}=await startPlanWrite(t);
+ const chunk=new TextEncoder().encode('€'+PRIVATE);let canceled=0;
+ await advance(725);
+ upstream.resolve(new Response(new ReadableStream({
+  start(controller){controller.enqueue(chunk);},cancel(){canceled++;},
+ }),{headers:{'content-type':'application/json','content-length':'8192'}}));
+ await flush();await advance(3274);assert.equal(run.result.statusCode,0);
+ await advance(1);
+ await expectFailure('timeout-after-headers',{status:200,headersAfterMs:725,elapsedMs:4000,receivedBytes:chunk.byteLength,bodyComplete:false});
+ assert.equal(canceled,1);
+});
+
+test('a plan write rejected with HTTP 429 never reads or logs the upstream error body',async t=>{
+ const {advance,upstream,expectFailure}=await startPlanWrite(t);
+ await advance(118);
+ upstream.resolve(new Response(PRIVATE,{status:429,headers:{'content-type':'application/json','retry-after':'30'}}));
+ await expectFailure('http-status',{status:429,headersAfterMs:118,elapsedMs:118,receivedBytes:0,bodyComplete:false});
+});
+
+test('a fully received malformed plan response is distinct from an incomplete body',async t=>{
+ const {advance,upstream,expectFailure}=await startPlanWrite(t);
+ const invalid='€'+PRIVATE;
+ await advance(213);
+ upstream.resolve(new Response(invalid,{headers:{'content-type':'application/json'}}));
+ await expectFailure('response-validation',{status:200,headersAfterMs:213,elapsedMs:213,receivedBytes:Buffer.byteLength(invalid),bodyComplete:true});
+});
+
+test('a forged plan-put error cannot supply RPC measurements to the observer',async()=>{
+ const error=privateFailure(new NewsPageError('NEWS_CORPUS_UNAVAILABLE','plan-put','http-status'));
+ error.rpc=Object.freeze({status:403,headersAfterMs:11,elapsedMs:12,requestBytes:1,receivedBytes:0,bodyComplete:false});
+ const run=startApi({async read(){throw error;}});
+ await run.done;assertFailure(run,'plan-put','http-status');
+});
+
 test('the real reading-plan capability adapter preserves an HTTP failure through its inner catch',async()=>{
  const {store,service}=fixture(),calls=[];
  assert.equal(readExpectedInstanceId(environment[PROVISIONING_INSTANCE_ENVIRONMENT_KEY]),'00000000-0000-4000-8000-000000000001');
