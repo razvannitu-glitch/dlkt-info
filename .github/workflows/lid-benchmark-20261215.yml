@@ -24,7 +24,7 @@ jobs:
           "$RUNNER_TEMP/lid-python/bin/python" -m pip --disable-pip-version-check install --require-hashes --only-binary=:all: --no-deps -r "$RUNNER_TEMP/lid-requirements.txt"
           mkdir -p "$RUNNER_TEMP/lid-results"
           curl --proto '=https' --proto-redir '=https' --fail --location --retry 0 --connect-timeout 15 --max-time 120 --max-filesize 100000000 --output "$RUNNER_TEMP/flores200.tar.gz" https://dl.fbaipublicfiles.com/nllb/flores200_dataset.tar.gz
-          sha256sum "$RUNNER_TEMP/flores200.tar.gz"
+          echo "b8b0b76783024b85797e5cc75064eb83fc5288b41e9654dabc7be6ae944011f6  $RUNNER_TEMP/flores200.tar.gz" | sha256sum -c -
       - name: Benchmark offline with frozen thresholds and no production verifier changes
         shell: bash
         run: |
@@ -34,12 +34,15 @@ jobs:
           "$PY" "$B/bench.py" prepare "$RUNNER_TEMP/lid-results" "$RUNNER_TEMP/flores200.tar.gz"
           "$PY" "$B/bench.py" lingua "$RUNNER_TEMP/lid-results"
           "$PY" "$B/bench.py" report "$RUNNER_TEMP/lid-results"
-      - name: Inspect CLD3 dependency metadata without installing or executing it
-        if: always()
+      - name: Install only the existing locked project and build its unchanged verifier
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm --prefix source run build
+      - name: Compare original DLKT field verifier and Lingua intersection
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/lid-cld3"
-          printf '%s\n' '{"private":true,"dependencies":{"cld3-asm":"4.0.0"}}' > "$RUNNER_TEMP/lid-cld3/package.json"
-          npm --prefix "$RUNNER_TEMP/lid-cld3" install --package-lock-only --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
-          node -e 'const p=require(process.argv[1]);console.log("CLD3_LOCK_GRAPH",JSON.stringify(p.packages));' "$RUNNER_TEMP/lid-cld3/package-lock.json"
+          B=experiments/lid-benchmark-20261215
+          PY="$RUNNER_TEMP/lid-python/bin/python"
+          node "$B/baseline.mjs" "$RUNNER_TEMP/lid-results"
+          "$PY" "$B/compare.py" "$RUNNER_TEMP/lid-results"
