@@ -7,11 +7,21 @@ function slowReference(input,neighborhood){
  const active=scopes.filter(scope=>neighborhood||scope!=='neighborhood');
  const queues=active.map(scope=>input.filter(event=>event.scope===scope));
  const rounds=[];
- for(const queue of queues)for(const entry of queue){
+ const offsets=queues.map(()=>0);
+ const indexFor=entry=>{
   const keys=['category:'+entry.category,...entry.citationKeys];
-  let round=rounds.find(r=>keys.every(key=>!r.used.has(key)));
-  if(!round){round={used:new Set(),events:[]};rounds.push(round);}
-  keys.forEach(key=>round.used.add(key));round.events.push(entry);
+  const found=rounds.findIndex(r=>keys.every(key=>!r.used.has(key)));
+  return found<0?rounds.length:found;
+ };
+ while(offsets.some((offset,i)=>offset<queues[i].length))for(const [i,queue] of queues.entries()){
+  let offset=offsets[i];if(offset>=queue.length)continue;
+  const index=indexFor(queue[offset]);
+  do{
+   const entry=queue[offset++],keys=['category:'+entry.category,...entry.citationKeys];
+   if(index===rounds.length)rounds.push({used:new Set(),events:[]});
+   const round=rounds[index];keys.forEach(key=>round.used.add(key));round.events.push(entry);
+  }while(offset<queue.length&&indexFor(queue[offset])===index);
+  offsets[i]=offset;
  }
  return rounds.flatMap(round=>active.flatMap(scope=>round.events.filter(e=>e.scope===scope).map(e=>e.item)));
 }
@@ -84,4 +94,11 @@ test('a farther rank-one story cannot displace a compatible second city story fr
  const plan=verify(input,false);
  assert.deepEqual(plan.items,['city-a','city-b','country','world']);
  assert.deepEqual(plan.geographicPackages,{local:[2],national:[1],international:[0,1]});
+});
+
+test('closer packages do not monopolize future rounds when wider tiers compete on the same topic',()=>{
+ const national=Array.from({length:24},(_,i)=>event('country-'+i,'national','01000000',['country'],['same']));
+ const international=Array.from({length:21},(_,i)=>event('world-'+i,'international','02000000',['world'],['same']));
+ const plan=verify([...national,...international],false);
+ assert.deepEqual(plan.items,[...international.flatMap((e,i)=>[national[i].item,e.item]),...national.slice(21).map(e=>e.item)]);
 });

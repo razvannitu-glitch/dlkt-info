@@ -19,7 +19,7 @@ type Round<T>={readonly used:Set<string>;readonly packages:Map<Scope,T[]>};
  * nationality, network, clock and source acquisition are deliberately absent.
  * Empty scopes remain empty. Every event is placed once, in the earliest round
  * compatible with its category and ALL cited publishers/topics. Closer
- * geographic tiers reserve those slots before farther tiers. */
+ * geographic packages get the first compatible slots, with a turn for every tier. */
 export function planGeographicEdition<T>(events:readonly GeographicEditionEvent<T>[],includeNeighborhood:boolean):GeographicEditionPlan<T> {
  if(!Array.isArray(events)||events.length>MAX_EVENTS||typeof includeNeighborhood!=='boolean')throw Error('ICEO2_EDITION_INPUT');
  const scopes=NEWS_GEOGRAPHIC_SCOPES.filter(scope=>includeNeighborhood||scope!=='neighborhood');
@@ -46,11 +46,17 @@ export function planGeographicEdition<T>(events:readonly GeographicEditionEvent<
  // A key's occupied initial prefix can never contain a compatible round.
  // Index it once rather than repeatedly scanning a single-publisher tail.
  const firstFree=new Map<string,number>();
- // Allocate each closer tier before a farther one can reserve its categories or citations.
- for(const scope of scopes)for(const entry of queues.get(scope)!){
+ // Give every tier a turn in each sweep. Fill the current compatible package
+ // before moving outward; do not reserve later rounds exclusively for one tier.
+ const offsets=new Map<Scope,number>(scopes.map(scope=>[scope,0]));
+ let remaining=events.length;
+ const earliest=(entry:Reservation<T>):number=>{
   let index=0;
   for(const key of entry.keys)index=Math.max(index,firstFree.get(key)??0);
   while(index<rounds.length&&entry.keys.some(key=>rounds[index]!.used.has(key)))index++;
+  return index;
+ };
+ const reserve=(scope:Scope,entry:Reservation<T>,index:number):void=>{
   const round=rounds[index]??{used:new Set<string>(),packages:new Map<Scope,T[]>()};
   if(index===rounds.length)rounds.push(round);
   const items=round.packages.get(scope)??[];items.push(entry.event.item);round.packages.set(scope,items);
@@ -60,6 +66,15 @@ export function planGeographicEdition<T>(events:readonly GeographicEditionEvent<
    let next=index+1;while(rounds[next]?.used.has(key))next++;
    firstFree.set(key,next);
   }
+ };
+ while(remaining>0)for(const scope of scopes){
+  const queue=queues.get(scope)!;let offset=offsets.get(scope)!;
+  const head=queue[offset];if(!head)continue;
+  const index=earliest(head);
+  do{
+   reserve(scope,queue[offset]!,index);offset++;remaining--;
+  }while(offset<queue.length&&earliest(queue[offset]!)===index);
+  offsets.set(scope,offset);
  }
  const items:T[]=[],packages={local:[] as number[],national:[] as number[],international:[] as number[],...(includeNeighborhood?{neighborhood:[] as number[]}: {})};
  const totals={local:0,national:0,international:0,...(includeNeighborhood?{neighborhood:0}: {})};
