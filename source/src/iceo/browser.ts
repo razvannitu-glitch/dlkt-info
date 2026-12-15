@@ -269,7 +269,7 @@ function renderReturnBrief():void{
   clearTimeout(savedUpdateExpiry);
   if(deviceState.cards.length){
     const saved=currentSavedUpdates();host.dataset.state=loading?'pending':saved.state;
-    required<HTMLElement>('#return-title').textContent='Your saved information.';button.textContent='View saved updates';copy.textContent=savedSummary(saved);
+    required<HTMLElement>('#return-title').textContent=tr('navSaved');button.textContent=tr('followOpen');copy.textContent=savedSummary(saved);
     const highlights=saved.items.filter(item=>item.changes.length||item.wording).sort((a,b)=>Number(b.changes.length>0)-Number(a.changes.length>0)).slice(0,3);
     for(const item of highlights){const row=make('p','return-item'),open=make('button','text-button',item.saved.card.title);open.type='button';open.addEventListener('click',()=>openSavedCards(item.saved.id));row.append(make('span','privacy-note',item.changes.length?'Listed detail changed':'Publisher wording revised'),open);for(const change of item.changes)row.append(make('span','privacy-note',`${change.label}: ${change.before} → ${change.after}`));list.append(row);}
     const delay=nextSavedUpdateDelay(deviceState.cards,snapshot,Date.now());
@@ -278,11 +278,11 @@ function renderReturnBrief():void{
   }
   const model=selectReturnBrief(checkpoint,snapshot,Date.now(),!lastLoadFailed&&!loading);
   host.dataset.state=checkpointInvalid?'invalid':checkpoint&&(loading||!initialCheckStarted)?'pending':model.state;
-  required<HTMLElement>('#return-title').textContent=checkpoint?'Since your saved check.':'Make your next visit useful.';
-  button.textContent=checkpoint?'View changes':'Set up my return';
-  if(checkpointInvalid){copy.textContent='Your saved check could not be read safely. Open Personalise to review browser storage.';button.textContent='Open Personalise';return;}
+  required<HTMLElement>('#return-title').textContent=tr('navSaved');
+  button.textContent=tr(checkpoint?'followOpen':'navPersonalise');
+  if(checkpointInvalid){copy.textContent='Your saved check could not be read safely. Open Personalise to review browser storage.';button.textContent=tr('navPersonalise');return;}
   if(!checkpointLoaded){copy.textContent='Loading your browser-only saved check…';button.disabled=true;return;}
-  if(!checkpoint){copy.textContent='Choose your interests and explicitly save a source check. Return here to see what changed. Stored only in this browser.';return;}
+  if(!checkpoint){copy.textContent=tr('followBaseline')+' '+tr('browserOnly');return;}
   const scope=model.topics.map(t=>labels[t]).join(', ');
   if(model.state==='invalid'){copy.textContent='This saved check has no supported public interests. Choose interests and save a new check in Changes.';return;}
   if(model.state==='unavailable'){copy.textContent=loading?'Checking sources for your saved interests…':!initialCheckStarted?'Preparing the source check for your saved interests…':'A current comparison is unavailable. This is not a no-change result. Your saved check is kept intact.';return;}

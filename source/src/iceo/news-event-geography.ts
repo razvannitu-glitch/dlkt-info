@@ -7,6 +7,7 @@ import {validArticleSubject} from './article-subject.js';
 import type {NewsPageItem,NewsStorySource} from './news-page-contracts.js';
 
 import {equivalentNeighborhood,validNewsNeighborhood} from '../local/edition-area.js';
+import {hasVerifiedNeighborhoodLead} from './news-location-evidence.js';
 export {validNewsNeighborhood};
 export type NewsEventTier='neighborhood'|'local'|'national'|'international';
 
@@ -287,11 +288,14 @@ export function newsSourceEventTier(source:NewsStorySource,city:City|null,countr
   };
   const anchor=neighborhood&&article.geoAnchors.find(name=>equivalentNeighborhood(name,neighborhood));
   const headline=wordingTier(article.title,article.publisher,scope,city,country,neighborhood,anchor,domesticPlace);
-  if(headline.located)return headline.tier;
-  // For short local service notices the headline itself may identify the city or
-  // its infrastructure. References solely in a background excerpt do not qualify.
+  // Scope is derived once from the original, never from the translation or
+  // the reader's IP. A lead can refine positive same-city evidence, but cannot
+  // override foreign/conflicting headline locations or broaden an anchor.
   const wording=foldPlace(geographicWording(article.title,article.publisher));
-  return [...anchorSet].some(name=>(' '+wording.replace(/[^\p{L}\p{N}]+/gu,' ')+' ').includes(' '+name+' '))?cityTier:'international';
+  const baseline=headline.located?headline.tier:[...anchorSet].some(name=>(' '+wording.replace(/[^\p{L}\p{N}]+/gu,' ')+' ').includes(' '+name+' '))?cityTier:'international';
+  if(baseline==='local'&&cityTier==='local'&&city&&neighborhood&&anchor&&validNewsNeighborhood(neighborhood,city)
+    &&hasVerifiedNeighborhoodLead(article.title,article.summary,anchor))return 'neighborhood';
+  return baseline;
  }
  return publishedTier(source.card,city,country,neighborhood,domesticPlace);
 }
@@ -346,3 +350,4 @@ export function pageItemEventTier(item:NewsPageItem,city:City|null,country:strin
  if(basic!=='international'||!country||!validCatalogCity(witness))return null;
  return sources.some(source=>supportsCatalogCity(source,witness,city,country,neighborhood))?'national':null;
 }
+

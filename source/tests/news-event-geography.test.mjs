@@ -670,3 +670,45 @@ test('observed national road-surface conditions require an exact territorial ass
  ])assert.equal(newsSourceEventTier(global(title),null,'RO'),'international',title);
  assert.equal(cityTier('Romania adopts new hospital rules'),'national');
 });
+
+
+test('verified local excerpt refines the nearest tier without changing edition identity between reading languages',async()=>{
+ const {parseLocalNews}=await import('../.build/src/local/news-service.js');
+ const {CITY_NEWS_FEEDS}=await import('../.build/src/local/news-policy.js');
+ const {NewsPageService}=await import('../.build/src/iceo/news-page.js');
+ const {validNewsPage,geographicPackageTiers}=await import('../.build/src/iceo/news-page-contracts.js');
+ const {epoch,CorpusMemoryStore,NOW,iso}=await import('./fixtures/news-corpus.mjs');
+ const feed=CITY_NEWS_FEEDS.find(s=>s.id==='bucharest-buletin');
+ const title='După 16 ani de speranțe, locuitorii din Sectorul 6 mai au de așteptat pentru Centrul Cultural Favorit. Construcția nu este nici la jumătate, iar contractul expiră luna aceasta.';
+ const summary='Lucrările la clădirea futuristă de la Centrul Cultural Favorit din Drumul Taberei, sunt în impas.';
+ // Recreate the observed structure through the existing RSS admission pipeline.
+ const url=feed.home+'lucrari-control-centrul-cultural-favorit/';
+ const rss='<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>'+feed.title+'</title><link>'+feed.home+'</link><item><title>'+title+'</title><link>'+url+'</link><dc:creator>Redacția</dc:creator><description>'+summary+'</description><pubDate>'+new Date(NOW-10000).toUTCString()+'</pubDate></item></channel></rss>';
+ const result=parseLocalNews(rss,feed.id,city,iso(NOW),NOW,{full:true});
+ assert.equal(result.articles.length,1);
+ const original=result.articles[0];
+ assert.ok(original.geoAnchors.includes('Drumul Taberei'));
+ const source={kind:'local',card:newsCard(original,city)};
+ assert.equal(newsSourceEventTier(source,city,'RO'),'local');
+ assert.equal(newsSourceEventTier(source,city,'RO','Drumul Taberei'),'neighborhood');
+ assert.equal(newsSourceEventTier(source,city,'RO','Pajura'),'local');
+ assert.equal(newsSourceEventTier({...source,card:newsCard({...original,geoAnchors:['Sectorul 6']},city)},city,'RO','Drumul Taberei'),'local');
+ const entry={city,snapshot:{articles:result.articles,sources:CITY_NEWS_FEEDS.map(s=>({sourceId:s.id,publisher:s.publisher,feedUrl:s.endpoint,termsUrl:s.termsUrl,state:'ready',checkedAt:iso(NOW),count:s.id===feed.id?1:0,rejected:0,error:null}))}};
+ const card=(id,title)=>{const a={...article(id),title};a.contentHash=hash(cardContent(a));return a;};
+ const cards=[card(74501,'Hospital reopens in Bucharest'),card(74502,'Storms hit Romania'),...Array.from({length:24},(_,i)=>article(74600+i))];
+ const reader=new NewsPageService(new CorpusMemoryStore([epoch(cards,[entry])]),'test-only-verified-lead-20261215-123456789012345678901234567890',()=>NOW+1000);
+ const query={language:'ro',sourceScope:'all',geographicHome:true,filter:'all',cityId:city.id,cityConfirmed:true,countryCode:'RO',neighborhood:'Drumul Taberei',cursor:null};
+ const readAll=async language=>{
+  let cursor=null;const items=[];let first=null;
+  do{const page=await reader.read({...query,language,cursor});assert.ok(validNewsPage(page,NOW+1000,city));first??=page;items.push(...page.items);cursor=page.nextCursor;}while(cursor);
+  assert.deepEqual(first.coverage,{neighborhood:1,local:1,national:1,international:24});
+  assert.equal(first.items[0].card.sourceUrl,url);
+  assert.deepEqual([...new Set(geographicPackageTiers(first.geographicPackages))],['neighborhood','local','national','international']);
+  assert.equal(new Set(items.map(item=>item.key)).size,27);
+  return items.map(item=>[item.key,item.card.sourceUrl]);
+ };
+ const reference=await readAll('ro');
+ const {LOCALES}=await import('../.build/src/i18n/locale.js');
+ assert.equal(LOCALES.length,30);
+ for(const {code} of LOCALES)assert.deepEqual(await readAll(code),reference,code);
+});

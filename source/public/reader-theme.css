@@ -6,6 +6,7 @@ html[data-reader-theme=prism]{
  --reader-action:#142D44;--reader-action-ink:#F0EDE5;--reader-action-hover:#F66061;--reader-action-hover-ink:#121416;
  --reader-selected:#142D44;--reader-selected-ink:#F0EDE5;--reader-selected-edge:#142D44;
  --reader-secondary-hover:#F66061;--reader-secondary-hover-ink:#121416;
+ --reader-highlight:#FFDE21;--reader-highlight-ink:var(--reader-selected);
  --reader-link:#121416;--reader-focus:#142D44;
  --reader-photo-dark:#142D44;--reader-photo-light:#F0EDE5;--reader-photo-link:#121416;--reader-photo-focus:#142D44;
  color-scheme:light;
@@ -347,7 +348,7 @@ html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-card
 html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-cards,#cards,#daily-cards,#local-cards,#edition-content) .info-card[data-reader-surface=berry]{--card-tone-surface:#142D44}
 html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-cards,#cards,#daily-cards,#local-cards,#edition-content) .info-card[data-reader-surface=wine]{--card-tone-surface:#7D969B}
 html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-cards,#cards,#daily-cards,#local-cards,#edition-content) .info-card[data-reader-surface=gold]{--card-tone-surface:#B7C4C3}
-html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-cards,#cards,#daily-cards,#local-cards,#edition-content) .info-card[data-reader-surface=yellow]{--card-tone-surface:#FFDE21}
+html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-cards,#cards,#daily-cards,#local-cards,#edition-content) .info-card[data-reader-surface=yellow]{--card-tone-surface:var(--reader-highlight)}
 html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-cards,#cards,#daily-cards,#local-cards,#edition-content) .info-card[data-reader-surface=berry]{
  --reader-ink:#F0EDE5;--reader-muted:#D8D6CD;--reader-rule:#B7C4C3;--reader-edge:#B7C4C3;
  --reader-action:#F66061;--reader-action-ink:#121416;--reader-action-hover:#F0EDE5;--reader-action-hover-ink:#142D44;
@@ -355,8 +356,9 @@ html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-card
  --reader-secondary-hover:#F0EDE5;--reader-secondary-hover-ink:#142D44;
  --reader-link:#F0EDE5;--reader-focus:#F66061;
  --reader-photo-dark:#142D44;--reader-photo-light:#F0EDE5;--reader-photo-link:#F0EDE5;--reader-photo-focus:#F66061;
- --card-tone-accent:#B7C4C3;--card-tone-badge:#F66061;--card-tone-badge-ink:#121416;
+ --card-tone-accent:var(--reader-highlight);--card-tone-badge:#F66061;--card-tone-badge-ink:#121416;
 }
+html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-cards,#cards,#daily-cards,#local-cards,#edition-content) .info-card[data-reader-surface=berry]>header .card-topic{color:var(--reader-highlight)}
 
 /* Selected controls use the primary pair, including night mode's pink-to-paper state. */
 @media(hover:hover) and (pointer:fine){
@@ -615,18 +617,43 @@ html:has(#reader-primary-nav){scroll-padding-block-end:calc(var(--reader-nav-spa
  #today-glance #glance-city .glance-city-copy{display:block}
  #today-glance .glance-zone{margin-top:1px;font-size:11px}
 }
-/* Touch has no hover preview: existing brand colors identify resting mobile controls.
-   Color only; card assignments, reading geometry and motion remain unchanged. */
+/* Prism's seven swatches have distinct jobs beyond the card cycle. Paper and
+   ivory remain reading/panel surfaces; navy anchors the selected route;
+   coral keeps the existing brand and ordinary interaction states.
+   Yellow identifies priority actions and labels on opaque navy. Its dark edge
+   is retained on light surfaces (yellow alone cannot define a control boundary).
+   Weather/forex use sky/mint consistently, including keyboard and touch readers. */
+html[data-reader-theme=prism] .site-header #reader-primary-nav .text-button:is([aria-current=page],[aria-expanded=true]),
+html[data-reader-theme=prism] #discovery #home-news-options-toggle{
+ --reader-action-hover:var(--reader-highlight);--reader-action-hover-ink:var(--reader-highlight-ink);
+ --reader-secondary-hover:var(--reader-highlight);--reader-secondary-hover-ink:var(--reader-highlight-ink);
+ background:var(--reader-selected);color:var(--reader-highlight);border-color:var(--reader-selected-edge);
+}
+html[data-reader-theme=prism] #discovery .news-options-header h2{color:var(--reader-highlight)}
+html[data-reader-theme=prism] #discovery :is(#home-news-apply,#discovery-refresh[data-update-count]):not(:disabled):not([aria-disabled=true]){
+ --reader-action-hover:var(--reader-selected);--reader-action-hover-ink:var(--reader-highlight);
+ --reader-secondary-hover:var(--reader-selected);--reader-secondary-hover-ink:var(--reader-highlight);
+ background:var(--reader-highlight);color:var(--reader-highlight-ink);border-color:var(--reader-selected-edge);
+}
+html[data-reader-theme=prism] #today-glance .glance-utilities .text-button{
+ --reader-quiet-ink:var(--reader-ink);color:var(--reader-ink);border-color:var(--reader-edge);
+}
+html[data-reader-theme=prism] #today-glance #glance-weather-quick{background:var(--reader-card-sky-surface)}
+html[data-reader-theme=prism] #today-glance #glance-forex-quick{background:var(--reader-card-mint-surface)}
+html[data-reader-theme=prism] #today-glance .glance-utilities .text-button :is(.glance-weather-label,.glance-forex-label,.glance-utility-meta){color:inherit}
+
+/* Touch has no hover preview: keep the original coral menu; the selected
+   route and priority actions already carry their permanent themed states. */
 @media(max-width:760px) and (hover:none) and (pointer:coarse){
- html[data-reader-theme=prism] .site-header #header-menu:not([aria-expanded=true]),
- html[data-reader-theme=prism] .site-header #reader-primary-nav .text-button[aria-current=page]{
+ html[data-reader-theme=prism] .site-header #header-menu:not([aria-expanded=true]){
   background:var(--coral);color:var(--reader-ink);border-color:var(--reader-edge);
  }
- html[data-reader-theme=prism] #today-glance .glance-utilities .text-button{
-  --reader-quiet-ink:var(--reader-ink);color:var(--reader-ink);border-color:var(--reader-edge);
+}
+
+@media(max-width:760px){
+ html[data-reader-theme=prism] #discovery #discovery-refresh[data-update-count]:after{
+  background:var(--reader-selected);color:var(--reader-highlight);border-color:var(--reader-highlight);
  }
- html[data-reader-theme=prism] #today-glance #glance-weather-quick{background:var(--reader-card-sky-surface)}
- html[data-reader-theme=prism] #today-glance #glance-forex-quick{background:var(--reader-card-mint-surface)}
 }
 
 @media(max-width:389px){
@@ -768,3 +795,4 @@ html:has(#reader-primary-nav){scroll-padding-block-end:calc(var(--reader-nav-spa
   .reminder-panel .reminder-delivery { grid-template-columns:minmax(0,1fr); }
   .reminder-panel .reminder-delivery label { justify-content:flex-start; padding-inline:12px; }
 }
+

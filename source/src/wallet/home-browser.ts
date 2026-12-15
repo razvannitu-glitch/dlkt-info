@@ -1,3 +1,4 @@
+import {translate, getLocale} from '../i18n/browser.js';
 import {loadPersonalInbox, personalInboxProviderName, personalInboxStatus, PersonalInboxError, type PersonalInbox} from './personal-inbox.js';
 
 const panel = document.getElementById('wallet-home');
@@ -10,12 +11,14 @@ let focused = document.hasFocus();
 let nextCheck: number | null = null;
 let connected = false;
 let failures = 0;
+let checking = true;
 
 function foreground(): boolean {
   return !document.hidden && focused && document.hasFocus();
 }
 
 function clear(message: string): void {
+  checking = false;
   generation += 1;
   active?.abort();
   active = null;
@@ -29,6 +32,7 @@ function clear(message: string): void {
 
 function render(value: PersonalInbox): void {
   if (!updates || !status) return;
+  checking = false;
   updates.replaceChildren();
   status.textContent = personalInboxStatus(value);
   for (const event of value.events) {
@@ -41,7 +45,7 @@ function render(value: PersonalInbox): void {
     link.referrerPolicy = 'no-referrer';
     const details = document.createElement('span');
     details.className = 'wallet-home-update-meta';
-    details.textContent = `${personalInboxProviderName(event.providerId)} · ${new Date(event.occurredAt).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'})}${event.unread === true ? ' · Unread' : event.unread === false ? ' · Read' : ''}`;
+    details.textContent = `${personalInboxProviderName(event.providerId)} · ${new Date(event.occurredAt).toLocaleString(getLocale(), {dateStyle: 'medium', timeStyle: 'short'})}${event.unread === true ? ' · Unread' : event.unread === false ? ' · Read' : ''}`;
     item.append(link, details);
     updates.append(item);
   }
@@ -49,7 +53,8 @@ function render(value: PersonalInbox): void {
 
 async function refresh(): Promise<void> {
   if (!panel || !status || !updates || !foreground() || active) return;
-  clear('Checking private account updates…');
+  clear(translate('checkingUpdates'));
+  checking = true;
   const current = generation;
   const controller = new AbortController();
   active = controller;
@@ -64,6 +69,7 @@ async function refresh(): Promise<void> {
     render(value);
   } catch (error) {
     if (generation === current && active === controller && foreground()) {
+      checking = false;
       updates.replaceChildren();
       failures = Math.min(failures + 1, 3);
       if (error instanceof PersonalInboxError && error.reason === 'signed-out') {
@@ -89,6 +95,10 @@ async function refresh(): Promise<void> {
 }
 
 if (panel && status && updates) {
+  status.textContent = translate('checkingUpdates');
+  document.addEventListener('dlkt:language-changed', () => {
+    if (checking) status.textContent = translate('checkingUpdates');
+  });
   reload?.addEventListener('click', () => { if (connected) { failures = 0; void refresh(); } });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) clear('Private account updates are hidden until you return.');

@@ -174,11 +174,67 @@ test('Prism: approved #FFDE21 swatch preserves readable text, links and controls
  const base=`html[data-reader-theme=prism] ${toneCards}[data-reader-surface]`;
  const swatch=`html[data-reader-theme=prism] ${toneCards}[data-reader-surface=yellow]`;
  const vars=Object.assign(variables('prism'),declarations(themeRules,base),declarations(themeRules,swatch));
- assert.equal(vars['--card-tone-surface'].toUpperCase(),'#FFDE21');
+ assert.equal(resolve(vars['--card-tone-surface'],vars).toUpperCase(),'#FFDE21');
  const background=color('var(--card-tone-surface)',vars),check=checks(t);
  for(const name of ['ink','muted','link'])check.add(name,color(`var(--reader-${name})`,vars),background,4.5);
  for(const name of ['edge','action','focus'])check.add(name,color(`var(--reader-${name})`,vars),background,3);
  check.add('action text',color('var(--reader-action-ink)',vars),color('var(--reader-action)',vars),4.5);
  check.add('hover text',color('var(--reader-action-hover-ink)',vars),color('var(--reader-action-hover)',vars),4.5);
+ check.report();
+});
+
+// Functional Prism roles are scoped to real reader controls. A yellow fill
+// cannot be the only edge on paper; paired dark text and a navy border distinguish it.
+test('Prism: priority actions, current route and dark labels share the approved highlight pair',t=>{
+ const root='html[data-reader-theme=prism]',vars=variables('prism'),check=checks(t);
+ const route=`${root} .site-header #reader-primary-nav .text-button:is([aria-current=page],[aria-expanded=true])`;
+ const filter=`${root} #discovery #home-news-options-toggle`;
+ const cta=`${root} #discovery :is(#home-news-apply,#discovery-refresh[data-update-count]):not(:disabled):not([aria-disabled=true])`;
+ const resting=[
+  ['route',route,'#FFDE21','#142D44'],
+  ['filter',filter,'#FFDE21','#142D44'],
+  ['priority action',cta,'#142D44','#FFDE21'],
+ ];
+ for(const [label,selector,ink,fill]of resting){
+  const local=Object.assign({},vars,declarations(themeRules,selector));
+  const declarationsForControl=declarations(themeRules,selector);
+  assert.equal(resolve(declarationsForControl.color,local).toUpperCase(),ink,label);
+  assert.equal(resolve(declarationsForControl.background,local).toUpperCase(),fill,label);
+  check.add(label,color(declarationsForControl.color,local),color(declarationsForControl.background,local),4.5);
+  for(const adjacent of ['page','story-paper']){
+   check.add(`${label} boundary / ${adjacent}`,color(declarationsForControl['border-color'],local),color(`var(--reader-${adjacent})`,local),3);
+   check.add(`${label} focus / ${adjacent}`,color('var(--reader-focus)',local),color(`var(--reader-${adjacent})`,local),3);
+  }
+  for(const state of ['action-hover','secondary-hover']){
+   const stateInk=color(`var(--reader-${state}-ink)`,local),stateFill=color(`var(--reader-${state})`,local);
+   check.add(`${label} ${state} text`,stateInk,stateFill,4.5);
+   assert.notDeepEqual(stateFill,color(declarationsForControl.background,local),`${label} has distinct interaction fill`);
+  }
+ }
+ const title=property(themeRules,`${root} #discovery .news-options-header h2`,'color');
+ const header=property(themeRules,'#discovery .news-options-header','background');
+ check.add('dialog heading',color(title,vars),color(header,vars),4.5);
+ const counter=declarations(themeRules,`${root} #discovery #discovery-refresh[data-update-count]:after`);
+ check.add('mobile update count',color(counter.color,vars),color(counter.background,vars),4.5);
+ const darkCard=`${root} ${toneCards}[data-reader-surface=berry]`;
+ const darkVars=Object.assign({},vars,declarations(themeRules,`${root} ${toneCards}[data-reader-surface]`),declarations(themeRules,darkCard));
+ const topic=property(themeRules,`${darkCard}>header .card-topic`,'color');
+ check.add('navy card category',color(topic,darkVars),color('var(--card-tone-surface)',darkVars),4.5);
+ check.report();
+});
+
+test('Prism: sky weather and mint forex controls preserve labels, boundaries and keyboard colors across screen sizes',t=>{
+ const root='html[data-reader-theme=prism]',base=`${root} #today-glance .glance-utilities .text-button`;
+ const vars=Object.assign(variables('prism'),declarations(themeRules,base)),check=checks(t);
+ assert.equal(property(themeRules,`${base} :is(.glance-weather-label,.glance-forex-label,.glance-utility-meta)`,'color'),'inherit');
+ for(const [id,expected]of [['glance-weather-quick','#7D969B'],['glance-forex-quick','#B7C4C3']]){
+  const fill=property(themeRules,`${root} #today-glance #${id}`,'background');
+  assert.equal(resolve(fill,vars).toUpperCase(),expected);
+  check.add(id,color(property(themeRules,base,'color'),vars),color(fill,vars),4.5);
+  check.add(`${id} border`,color(property(themeRules,base,'border-color'),vars),color(fill,vars),3);
+  check.add(`${id} hover and focus`,color('var(--reader-secondary-hover-ink)',vars),color('var(--reader-secondary-hover)',vars),4.5);
+ }
+ const night=variables('night');
+ assert.equal(Object.hasOwn(night,'--reader-highlight'),false);
  check.report();
 });
