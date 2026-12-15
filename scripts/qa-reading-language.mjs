@@ -192,6 +192,32 @@ export async function expectedReadings(page, catalog, observedAt, presentationLo
   }));
 }
 
+/** Separate missing source material from a language or rendering gap. Counts
+ * exact admitted input code points, not a quotation, grant, price, or dispatch.
+ * A policy marker is only a way to screen a source, never rights approval. */
+export function readingPreparationInput(original, page, locale) {
+  const title=original.kind==='local'?original.card.news?.title:original.card.title;
+  const summary=original.kind==='local'?original.card.news?.summary:original.card.summary;
+  const titlePresent=Boolean(normalize(title)),summaryPresent=Boolean(normalize(summary));
+  const distinctSummary=titlePresent&&summaryPresent&&normalize(title.normalize('NFC'))!==normalize(summary.normalize('NFC'));
+  const context=typeof pageContracts.newsTranslationContext==='function'&&typeof pageContracts.newsSourceEvidenceEpoch==='function'
+    ?pageContracts.newsTranslationContext(original,pageContracts.newsSourceEvidenceEpoch(original,page),locale):null;
+  const exact=context?.originalFields;
+  // Do not infer input from a generated fallback or a language label.
+  const completeInput=Boolean(exact&&distinctSummary&&exact.title===title&&exact.summary===summary);
+  return {
+    originalId:original.card.id,originalRevision:newsReadingRevision(original)??null,
+    originalLanguage:newsOriginalLanguage(original),
+    sourceFields:{title:titlePresent,summary:summaryPresent,distinctSummary},
+    inputCodepoints:completeInput?[...exact.title].length+[...exact.summary].length:null,
+    articlePolicy:context?.query.articlePolicy??null,
+    // These are observations of the admitted source and existing reader, not
+    // eligibility to transmit text. Rights are evaluated only by the registry.
+    sourceStatus:!titlePresent?'source-title-missing':!summaryPresent?'source-summary-missing':
+      !distinctSummary?'summary-repeats-title':!completeInput?'translation-reference-unavailable':'complete-input'
+  };
+}
+
 // Export only reproducible editorial work from the measured DOM. No publisher prose or pagination tokens.
 export async function newsroomQueue(page, assessment, verifiedSourceGroups, presentationLocale=page.language) {
   const missing=[];
@@ -202,10 +228,14 @@ export async function newsroomQueue(page, assessment, verifiedSourceGroups, pres
     const sources=verifiedSourceGroups?.[index] ?? [item,...(item.story?.related??[])];
     // Only a grouping supported by the public reading renderer can receive an authoring digest.
     const complete=!item.story || item.story.basis==='shared-event' && item.story.nextSourcesCursor===null && sources.length===item.story.sourceTotal;
+    const original=eventReadingOriginal(item,presentationLocale,page.countryCode);
+    const preparation=readingPreparationInput(original,page,presentationLocale);
     missing.push({key:item.story?.key??item.key,url:item.card.sourceUrl,sourceUrls:sources.map(source=>source.card.sourceUrl),
-      evidenceSha256:complete?await reviewedEvidenceDigest(sources):null,titleStatus:row.title,summaryStatus:row.summary});
+      evidenceSha256:complete?await reviewedEvidenceDigest(sources):null,titleStatus:row.title,summaryStatus:row.summary,preparation});
   }
-  return {locale:presentationLocale,epoch:page.epoch,revision:page.revision,generatedAt:page.generatedAt,missing};
+  const sourceStatusCounts={};
+  for(const entry of missing){const status=entry.preparation.sourceStatus;sourceStatusCounts[status]=(sourceStatusCounts[status]??0)+1;}
+  return {locale:presentationLocale,epoch:page.epoch,revision:page.revision,generatedAt:page.generatedAt,sourceStatusCounts,missing};
 }
 
 // A recent-period edition can shed expired stories while retaining its epoch and revision.

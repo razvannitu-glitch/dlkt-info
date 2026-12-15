@@ -241,6 +241,34 @@ test('a failed identity or incomplete sample cannot also return a passing journe
   }
 });
 
+test('editorial worklist separates unavailable original material from a language gap without emitting publisher wording',()=>{
+ const {readingPreparationInput}=readingDiagnostics;
+ const page={language:'ro',countryCode:'RO',epoch:'21'};
+ const item={kind:'global',key:'article:'+'a'.repeat(24),card:{kind:'publication',dateLabel:'Published',id:'a'.repeat(24),contentHash:'b'.repeat(64),sourceIds:['ecb-news'],
+   sourceUrl:'https://www.ecb.europa.eu/example',publisher:'ECB',title:'The council will discuss transport plans on Monday',summary:'The council published the meeting agenda and invited local representatives.'}};
+ const complete=readingPreparationInput(item,page,'ro');
+ assert.equal(complete.sourceStatus,'complete-input');
+ assert.deepEqual(complete.sourceFields,{title:true,summary:true,distinctSummary:true});
+ assert.equal(complete.inputCodepoints,[...item.card.title].length+[...item.card.summary].length);
+ assert.equal(complete.articlePolicy,null);
+ assert.equal(complete.originalRevision,item.card.contentHash);
+ assert.ok(!JSON.stringify(complete).includes(item.card.title)&&!JSON.stringify(complete).includes(item.card.summary));
+ for(const [change,status] of [
+  [{summary:undefined},'source-summary-missing'],
+  [{summary:'  '+item.card.title+'  '},'summary-repeats-title'],
+  [{title:''},'source-title-missing'],
+  [{dateLabel:'Observed'},'translation-reference-unavailable']
+ ]){
+  const result=readingPreparationInput({...item,card:{...item.card,...change}},page,'ro');
+  assert.equal(result.sourceStatus,status);assert.equal(result.inputCodepoints,null);
+ }
+ const marked=readingPreparationInput({...item,card:{...item.card,sourceIds:['360-news'],version:'360info-article-text-v1:example'}},page,'ro');
+ assert.equal(marked.originalId,item.card.id);
+ assert.equal(marked.articlePolicy,'360info-article-text-v1');
+ assert.equal(marked.inputCodepoints,complete.inputCodepoints);
+ assert.equal(Object.keys(marked).some(key=>/approved|granted|billing/i.test(key)),false);
+});
+
 test('read-only prepared delivery binds exact API evidence and independently checks visible translated fields',async()=>{
  const {newsTranslationContext}=await import('../source/public/news-page-contracts.js');
  const {EDITORIAL_TRANSLATION_VERSION,EDITORIAL_TRANSLATION_PROVIDER}=await import('../source/public/editorial-translation-contracts.js');
