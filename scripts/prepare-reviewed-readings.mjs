@@ -301,7 +301,7 @@ export async function preflightMultilingualCandidates(pages,stories) {
    const attempts=[];let selected=null;
    for(const [candidate,{catalog,row}] of candidates.entries()){
     const prepared=await prepareNewsroomCatalog(catalog);
-    const ready=prepared.rows.length===1;
+    const ready=prepared.rows.length===1&&prepared.rows[0].key===row.key&&prepared.rows[0].revision===row.revision;
     const fields=ready?['title','summary']:await prepareReadingLanguage(row.title,row.summary,locale);
     attempts.push({candidate,fields:[...fields],ready});
     if(ready){selected=candidate;readings.push({locale,title:row.title,summary:row.summary});break;}

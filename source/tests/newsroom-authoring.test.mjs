@@ -273,6 +273,9 @@ test('candidate preflight never stitches fields across reviewed alternatives and
  assert.deepEqual(incomplete.findings[0].attempts,[
   {candidate:0,fields:['title'],ready:false},{candidate:1,fields:['summary'],ready:false}]);
  assert.equal(incomplete.findings[0].selected,null);
+ const mixedBatch=await preflightMultilingualCandidates([page],[{...base,readings:[{locale:'fr',title:fr.title,summary:fr.summary},mixed]}]);
+ assert.equal(mixedBatch.complete,false);assert.equal(mixedBatch.stories,null);
+ assert.equal(mixedBatch.findings[0].selected,0);assert.equal(mixedBatch.findings[1].selected,null);
  const input={...base,readings:[{...mixed,alternatives:[...mixed.alternatives,{title,summary},{title:'Consiliul local a publicat programul de modernizare a transportului public.',summary}]},{locale:'fr',title:fr.title,summary:fr.summary}]};
  const before=JSON.stringify(input),result=await preflightMultilingualCandidates([page],[input]);
  assert.equal(result.complete,true);assert.equal(JSON.stringify(input),before);
@@ -295,6 +298,7 @@ test('candidate preflight rejects invalid envelope, duplicates, stale source, mi
   [{...reading,locale:'RO'},/Invalid reading language/],
   [{...reading,alternatives:[]},/bounded editorial alternatives/],
   [{...reading,alternatives:[{title,summary}]},/Repeated editorial candidate/],
+  [{...reading,alternatives:[{title:title.replace(' ','  '),summary}]},/Repeated editorial candidate/],
   [{...reading,alternatives:[{title,summary,locale:'ro'}]},/Invalid editorial candidate/],
   [{...reading,alternatives:[{title:'',summary}]},/Invalid newsroom row/],
   [{...reading,alternatives:Array.from({length:4},()=>({title,summary}))},/bounded editorial alternatives/]
@@ -302,6 +306,17 @@ test('candidate preflight rejects invalid envelope, duplicates, stale source, mi
  await assert.rejects(run({...base,readings:[reading,reading]}),/Repeated language variant/);
  await assert.rejects(run({...base,evidenceSha256:'0'.repeat(64),readings:[reading]}),/exact current evidence digest/);
  await assert.rejects(run({...base,evidence:[],readings:[reading]}),/Evidence must include/);
+});
+test('candidate preflight enforces the aggregate alternative ceiling before model work',async()=>{
+ const page=await capture([article(188),article(189,{category:'06000000'})],NOW,'ro');
+ const stories=await Promise.all(page.items.map(async(item,index)=>{
+  const ro=review(item,'ro'),{title,summary}=ro;
+  const locales=index===0?LOCALES.map(row=>row.code):['ro'];
+  return {url:ro.url,evidenceSha256:await reviewedEvidenceDigest([item]),evidence:ro.evidence,
+   readings:locales.map(locale=>({locale,title,summary,alternatives:[1,2,3].map(n=>({title:title+' '+n,summary}))}))};
+ }));
+ assert.equal(stories.reduce((count,row)=>count+row.readings.length*3,0),93);
+ await assert.rejects(preflightMultilingualCandidates([page],stories),/Too many editorial alternatives in batch/);
 });
 test('candidate preflight CLI returns no publishable stories for an incomplete locale',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'dlkt-candidate-preflight-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
