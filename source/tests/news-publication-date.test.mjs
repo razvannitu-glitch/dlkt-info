@@ -61,7 +61,7 @@ test('the compiled news renderer keeps the original edition zone and accumulated
  assert.ok(renderStart>=0&&renderEnd>renderStart);
  const call=source.slice(renderStart,renderEnd).match(/node = cardNode\([^;]+;/u)?.[0];
  assert.ok(call);
- assert.match(source,/function cardNode\([^)]*publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null, registerMainSource = true, deferAutomatic = false, nativeReading, prepared\)/u);
+ assert.match(source,/function cardNode\([^)]*publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null, registerMainSource = true, deferAutomatic = false, nativeReading, prepared, activation\)/u);
  for(const [brief,publisherReading,native] of [[null,null,null],[null,null,'title'],[null,{locale:'fr'},null],[{revision:'reviewed-fr'},null,null]])for(const deferAutomatic of [false,true])for(const prepared of [undefined,Object.freeze({receipt:'exact-prepared-pair'})])for(const newsSourceScope of ['all','edition'])for(const [page,city,expected]of [
   [{day:{timeZone:'Europe/Rome'},epoch:'1796205600000'},{timezone:'America/New_York'},'Europe/Rome'],
   [{day:null},{timezone:'Europe/Bucharest'},'Europe/Bucharest'],

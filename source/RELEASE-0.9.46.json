@@ -62,7 +62,7 @@
   "expectedSchemaFingerprint": "77d013fb91719594df00825de43db5a82126cd37342d4ad0d3f6c5387e183bea",
   "reviewPublicationMode": "human-review-private-no-auto-publication",
   "revision": "iceo-primary-mesh-1",
-  "createdAt": "2026-12-15T20:30:09.081Z",
+  "createdAt": "2026-12-15T20:35:30.280Z",
   "palette": {
     "black": "#000000",
     "white": "#FFFFFF",
@@ -1205,7 +1205,7 @@
     "tests/news-position-resolution.test.mjs": "6c538885cc0c2b35cd323746380c40017c6b384bad32c42c055eebee694209ea",
     "tests/news-primary-subject.test.mjs": "070835ad3e60c25107d2595c1aa01b1244f0e02f3b1358489be3b2a01f10cf54",
     "tests/news-publication-coverage.test.mjs": "f4de1c9746377ebd9687711ffc35341e4a2f107379ea1a4cf9ba46fc4b20570b",
-    "tests/news-publication-date.test.mjs": "7a59aaed73d831ac3dfc604212e99449e32c380928125b1b6d6cfc14510ec9d1",
+    "tests/news-publication-date.test.mjs": "832e84e31403f8f6254bd251bbb9bf14f599c63c137c33102bf38cdf7004dc93",
     "tests/news-reading-continuity.test.mjs": "59916e19eed97fc858896f84b2948cec07ec3b7a6dd1551d7bf3c5822660391e",
     "tests/news-reading-navigation.test.mjs": "ec55a51a71dbd57e673cdcbb665193b4d7c80f767e50b964f48760976af775fe",
     "tests/news-reading-plan.test.mjs": "3a7390c861de5f2d6fb7578fd94bb768d467ae2790f022b1f559c1a6e0f052fb",
