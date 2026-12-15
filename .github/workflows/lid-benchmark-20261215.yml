@@ -1,4 +1,4 @@
-name: Isolated GlotLID compression benchmark (no deployment)
+name: Isolated GlotLID Node runtime verification (no deployment)
 on:
   push:
     branches: [probe/lid-model-benchmark-20261215]
@@ -12,6 +12,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
       - name: Acquire pinned Python wheels and public translated corpus
         shell: bash
         run: |
@@ -35,8 +38,48 @@ jobs:
           echo "c964997a5e23b495f19412fa3236dcd35840a1f72184e7fe19eda9445adfec32  $RUNNER_TEMP/glot-full.bin" | sha256sum -c -
           B=experiments/lid-benchmark-20261215
           PY="$RUNNER_TEMP/glot-python/bin/python"
-          "$PY" "$B/glot.py" classify "$RUNNER_TEMP/glot-results" full "$RUNNER_TEMP/glot-full.bin"
-          "$PY" "$B/pair_evidence.py" "$RUNNER_TEMP/glot-results" "$RUNNER_TEMP/flores200.tar.gz"
           timeout 300 "$PY" "$B/quantize.py" "$RUNNER_TEMP/glot-full.bin" "$RUNNER_TEMP/glot-full-quantized.ftz"
           "$PY" "$B/glot.py" classify "$RUNNER_TEMP/glot-results" quantized "$RUNNER_TEMP/glot-full-quantized.ftz"
-          "$PY" "$B/glot.py" report "$RUNNER_TEMP/glot-results" quantized
+          echo "d873cf3939d0d453bc7dc1180d7247cddf9e4da53033ff31bd16ee09a0c6ecac  $RUNNER_TEMP/glot-full-quantized.ftz" | sha256sum -c -
+      - name: Build unchanged DLKT source with existing locked dependencies
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm --prefix source run build
+      - name: Measure Node WASM result and exact production field gate union
+        shell: bash
+        run: |
+          set -euo pipefail
+          B=experiments/lid-benchmark-20261215
+          PY="$RUNNER_TEMP/glot-python/bin/python"
+          node "$B/runtime-parity.mjs" "$RUNNER_TEMP/glot-results" "$RUNNER_TEMP/glot-full-quantized.ftz"
+          "$PY" "$B/runtime-report.py" "$RUNNER_TEMP/glot-results"
+      - name: Qualify only Swahili candidate for temporary artifact retention
+        id: qualify
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/glot-results/runtime-report.json" "$GITHUB_OUTPUT" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1])); groups=r['metrics'];
+          qualified=groups['nearby']['candidate']['sw']['correct']>=950 and all(g['union']['sw']['false_accepts']==0 for g in groups.values()) and bool(r['pilot_pairs']['sw']['union'])
+          print('SW_ARTIFACT_QUALIFIED',qualified)
+          with open(sys.argv[2],'a') as f:f.write('eligible='+str(qualified).lower()+'\n')
+          PY
+      - name: Include license for temporary verified candidate artifact
+        if: steps.qualify.outputs.eligible == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/glot-candidate"
+          mv "$RUNNER_TEMP/glot-full-quantized.ftz" "$RUNNER_TEMP/glot-candidate/"
+          curl --proto '=https' --proto-redir '=https' --fail --location --retry 0 --max-time 30 --max-filesize 100000 --output "$RUNNER_TEMP/glot-candidate/LICENSE" https://huggingface.co/cis-lmu/glotlid/resolve/4f3ae7047429cd39a273cd98a64e96b26a3402d7/LICENSE
+          printf '%s\n' 'GlotLID v4, original cis-lmu/glotlid revision 4f3ae7047429cd39a273cd98a64e96b26a3402d7. Post-training quantization dsub=2 qnorm=true cutoff=0 retrain=false. No label filtering. Temporary candidate, not an authorized product release. SHA256 d873cf3939d0d453bc7dc1180d7247cddf9e4da53033ff31bd16ee09a0c6ecac.' > "$RUNNER_TEMP/glot-candidate/README.txt"
+          cp "$RUNNER_TEMP/glot-results/runtime-report.json" "$RUNNER_TEMP/glot-candidate/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.qualify.outputs.eligible == 'true'
+        with:
+          name: dlkt-glotlid-sw-runtime-candidate
+          path: ${{ runner.temp }}/glot-candidate
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
