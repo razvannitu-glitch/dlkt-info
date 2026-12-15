@@ -191,7 +191,7 @@ html[data-reader-theme=night] #reader-theme-toggle [data-theme-icon=sun]{display
  html:is([data-reader-theme=prism],[data-reader-theme=night]) .reader-language{gap:8px;max-width:calc(100% - 52px)}
 }
 
-/* North Ledger category fallbacks apply before the six-surface shuffle binds.
+/* North Ledger category fallbacks apply before the seven-surface shuffle binds.
    Opaque reading surfaces keep normal and hovered text independent of the photograph. */
 html[data-reader-theme=prism]{
  --reader-card-violet-surface:#F0EDE5;--reader-card-violet-accent:#142D44;--reader-card-violet-badge:#142D44;--reader-card-violet-badge-ink:#F0EDE5;
