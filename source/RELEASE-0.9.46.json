@@ -1196,7 +1196,7 @@
     "tests/news-multilingual.test.mjs": "e4fff6fe199f3c04c28fd9972befb01134e6abbf80b2520ffcc39c47e1845189",
     "tests/news-native-indexes.test.mjs": "00d8742d370c56afb8b4f90e0c992a4301c9a0ace6039d72c74529d20596ba62",
     "tests/news-nf.test.mjs": "1e99634761b9da796b62c3b27c1df246c027e945e6967705fa29b30a505d2a65",
-    "tests/news-page-failure-diagnostics.test.mjs": "60625439351d199e733f66dc1ec309f2d02d6117a52c20b2690e5cdeb81809f3",
+    "tests/news-page-failure-diagnostics.test.mjs": "a09deccdb0ef3ae4adf37a678094ff7aa751cf442b739060201d444238a07508",
     "tests/news-position-continuation.test.mjs": "b19c78f5424ff92d0569d8f5895ef9b136b6578e384a36502c1d99b140a365c8",
     "tests/news-position-resolution.test.mjs": "6c538885cc0c2b35cd323746380c40017c6b384bad32c42c055eebee694209ea",
     "tests/news-primary-subject.test.mjs": "070835ad3e60c25107d2595c1aa01b1244f0e02f3b1358489be3b2a01f10cf54",
