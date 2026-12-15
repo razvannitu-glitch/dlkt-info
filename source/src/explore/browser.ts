@@ -152,7 +152,7 @@ export function setupExplore(options:ExploreOptions):ExploreController {
   }
   const checked=new Intl.DateTimeFormat(locale,{hour:'2-digit',minute:'2-digit',timeZone:city?.timezone??'UTC'}).format(new Date(page.generatedAt));
   status.textContent=[tr('matchingStories',{count:page.filteredTotal}),tr('last24Hours'),tr('checkedAt',{time:checked+(city?'':' UTC')}),tr('partialCoverage'),loading?tr('checkingUpdates'):failed?tr('refreshUnavailable'):''].filter(Boolean).join(' · ');
-  coverage.textContent=tr('homeOriginalSources')+' · '+tr('coverage',{total:page.articleTotal,local:page.coverage.local,national:page.coverage.national});
+  coverage.textContent=[tr('homeOriginalSources'),tr('homeArticleCountAll',{stories:page.total,articles:page.articleTotal}),tr('homeCoverageBreakdown',{national:page.coverage.national,local:page.coverage.local,international:page.coverage.international}),tr('partialCoverage')].join(' · ');
   const scope=city?'city':state.countryCode?'country':'world';
   const placeLabel=scope==='city'?tr('city')+': '+city?.name:scope==='country'?tr('countryContext',{country:countryName(state.countryCode)}):'';
   const signature=JSON.stringify([locale,state.cityId,state.countryCode,state.category,page.filteredTotal,rows.map(({item,page:receipt})=>[item,receipt.epoch,receipt.revision,receipt.startedAt,receipt.expiresAt])]);

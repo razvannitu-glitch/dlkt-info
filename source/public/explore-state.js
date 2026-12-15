@@ -1,10 +1,22 @@
 import { PUBLIC_EDITORIAL_CATEGORIES } from './editorial-categories.js';
+import { isNewsCategoryId, legacyCategoryToNewsCategory } from './news-taxonomy.js';
 import { validCity } from './local-contracts.js';
 export const EMPTY_EXPLORE_STATE = Object.freeze({ active: false, cityId: null, countryCode: null, category: null });
 const OWNED_PARAMETERS = ['explore', 'city', 'country', 'category'];
 const CITY_ID = /^[1-9]\d{0,11}$/u;
 const COUNTRY_CODE = /^[A-Z]{2}$/u;
-const categoryValid = (value) => typeof value === 'string' && PUBLIC_EDITORIAL_CATEGORIES.some(category => category === value);
+const categoryValid = (value) => value === 'other' || isNewsCategoryId(value) || typeof value === 'string' && PUBLIC_EDITORIAL_CATEGORIES.some(category => category === value) && legacyCategoryToNewsCategory(value) !== null;
+/** Historic URLs preserve mapped category slugs; all new choices use the canonical IPTC ID. */
+export function exploreCategoryFilter(category) {
+    if (category === null)
+        return 'all';
+    if (category === 'other' || isNewsCategoryId(category))
+        return category;
+    const mapped = legacyCategoryToNewsCategory(category);
+    if (mapped === null)
+        throw Error('EXPLORE_CATEGORY_INVALID');
+    return mapped;
+}
 const one = (params, key) => params.getAll(key).length === 1 ? params.get(key) : null;
 const copyUrl = (input) => new URL(input instanceof URL ? input.href : input, 'https://explore.invalid/');
 function checked(state) {

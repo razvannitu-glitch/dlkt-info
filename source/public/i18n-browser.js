@@ -70,9 +70,30 @@ function applyAppearanceLabel() {
     button.setAttribute('aria-label', label);
     button.setAttribute('title', label);
 }
-/** Bind only explicitly marked interface nodes. Publisher wording is never traversed or replaced. */
+const FOOTER_LINK_KEYS = Object.freeze({
+    '/about': 'footerAbout', '/sources': 'footerSourcesMethod', '/organizations': 'footerOrganizations', '/contact': 'footerContact',
+    '/company': 'footerCompany', '/accessibility': 'footerAccessibility', '/terms': 'footerTerms', '/privacy': 'footerPrivacy',
+    '/cookies': 'footerCookies', '/disclaimer': 'footerDisclaimer', '#top': 'footerBackToTop',
+});
+/** Localize only the canonical shared footer labels; keep hrefs, brand and arrow node intact. */
+function applyFooterLanguage(root) {
+    for (const nav of root.querySelectorAll('.site-footer .footer-nav')) {
+        nav.setAttribute('aria-label', translate('footerInformation'));
+    }
+    for (const link of root.querySelectorAll('.site-footer .footer-nav .footer-link,.site-footer .footer-bottom .footer-link')) {
+        const href = link.getAttribute('href'), label = link.firstChild;
+        if (!href || !Object.hasOwn(FOOTER_LINK_KEYS, href) || label?.nodeType !== 3)
+            continue;
+        const key = FOOTER_LINK_KEYS[href];
+        if (!key)
+            continue;
+        label.nodeValue = translate(key) + (href === '#top' ? ' ' : '');
+    }
+}
+/** Bind explicitly marked interface nodes and the canonical shared footer labels. Publisher wording is never traversed or replaced. */
 export function applyInterfaceLanguage(root = document) {
     applyAppearanceLabel();
+    applyFooterLanguage(root);
     for (const brand of root.querySelectorAll('.brand-header,.brand-footer')) {
         brand.lang = 'en';
         brand.dir = 'ltr';
