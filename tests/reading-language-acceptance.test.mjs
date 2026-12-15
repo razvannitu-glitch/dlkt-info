@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
-import {readFileSync} from 'node:fs';
+import {readFileSync, mkdtempSync, rmSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {verifiedPreparedReading, assessReading, availableReadingField, assessReadingJourney, readingLocales, readingJourneyOptions, readingEditionEvidence, readingPageIdentity, readingJourneyPageMatches, readingJourneyEntry, observeReadingJourney, selectReadingCity} from '../scripts/qa-reading-language.mjs';
 import * as readingDiagnostics from '../scripts/qa-reading-language.mjs';
 
@@ -443,10 +447,12 @@ test('a rejected journey exports only closed public witness fields and excludes 
     dispatchedAt:privateMarker,responseAt:Infinity,completedAt:-1};
   const snapshot={...fixture.snapshot,privateInput:privateMarker,
     cards:[{key:'story:'+privateMarker,sources:[privateUrl],title:{text:privateMarker,lang:'ro'}}]};
-  const result=await observeUnmatchedJourney(t,{...fixture,entries:[entry],snapshot});
+  const cursorEntries=Array.from({length:3},(_value,index)=>({...entry,id:'private-cursor-fixture-'+index,
+    query:{...entry.query,cursor:'signed.'+index+'.'+privateMarker}}));
+  const result=await observeUnmatchedJourney(t,{...fixture,entries:[entry,...cursorEntries],snapshot});
   const witness=result.rejection;
   assert.equal(witness.reason,'response-rejected');
-  assert.deepEqual(Object.keys(witness).sort(),['reason','elapsedMs','expected','dom','candidate','firstDifference','mismatchFields'].sort());
+  assert.deepEqual(Object.keys(witness).sort(),['reason','elapsedMs','expected','dom','candidate','firstDifference','mismatchFields','observation'].sort());
   assert.deepEqual(witness.mismatchFields,['language','cityId','countryCode']);
   assert.deepEqual(Object.keys(witness.candidate).sort(),[
     'kind','status','canceled','errorCode','publicErrorCode','request','page','requestId','dispatchedAt','responseAt','completedAt',
@@ -460,7 +466,10 @@ test('a rejected journey exports only closed public witness fields and excludes 
   assert.deepEqual(witness.firstDifference,{index:0,expectedKey:publicDigest('article:'+privateMarker),observedKey:publicDigest('story:'+privateMarker)});
   assert.equal(JSON.stringify(result).includes(privateMarker),false);
   assert.equal(JSON.stringify(result).includes('private.example'),false);
-  const cursorEntry={...entry,query:{...entry.query,cursor:'signed.'+privateMarker}};
+  assert.equal(witness.observation.requestCount,4);assert.equal(witness.observation.omittedRequests,1);
+  assert.equal(witness.observation.requests.length,3);
+  assert.ok(witness.observation.requests.every(request=>request.request.hasCursor===true));
+  const cursorEntry=cursorEntries[0];
   assert.equal(readingJourneyEntry([cursorEntry],null,'ro',fixture.city,snapshot),null);
   const cursorWitness=readingDiagnostics.readingJourneyRejectionEvidence([cursorEntry],null,'ro',fixture.city,snapshot);
   assert.equal(cursorWitness.reason,'no-candidate');assert.equal(cursorWitness.candidate.request.hasCursor,true);
@@ -479,4 +488,182 @@ test('diagnostics preserve first-page matching while changed source membership s
   }
   assert.equal(assessReading('ro',[expected],exact).pass,true);
   assert.equal(assessReading('ro',[expected],changed).pass,false);
+});
+
+test('the real reading CLI reaches its missing-Chrome guard without an import-cycle stall or network access',()=>{
+  const directory=mkdtempSync(join(tmpdir(),'dlkt-reading-cli-'));
+  try{
+    const result=spawnSync(process.execPath,[fileURLToPath(new URL('../scripts/qa-live-reader.mjs',import.meta.url)),
+      '--reading-languages','ro','en','--city','683506'],{
+      cwd:fileURLToPath(new URL('..',import.meta.url)),encoding:'utf8',timeout:5000,maxBuffer:128*1024,
+      env:{...process.env,DLKT_CHROME_BIN:join(directory,'chrome-does-not-exist')},
+    });
+    assert.equal(result.error,undefined,'CLI must reach its explicit guard before the 5s process timeout');
+    assert.equal(result.signal,null);assert.equal(result.status,1);
+    assert.match(result.stderr+result.stdout,/LIVE_BROWSER_CHROME_MISSING/u);
+    assert.doesNotMatch(result.stderr+result.stdout,/unsettled top-level await/u);
+  }finally{rmSync(directory,{recursive:true,force:true});}
+});
+
+async function conditionalRecoveryFixture() {
+  const {reviewedEvidenceDigest}=await import('../source/public/reviewed-event-briefs.js');
+  const {newsroomRevisionPayload}=await import('../source/public/newsroom-readings.js');
+  const {readDefaultRecoveryWitness,defaultRecoveryDeadline,matchedDefaultRecovery}=await import('../scripts/qa-live-reader.mjs');
+  const date=new Date(REJECTION_OBSERVED_AT).toISOString(),url='https://www.dw.com/en/controlled-recovery/a-12345678',id='d'.repeat(24);
+  const item={key:'article:'+id,kind:'global',card:{id,identity:url,sourceUrl:url,sourceIds:['news-unclassified'],publisher:'DW',date,observedAt:date,
+    contentHash:'d'.repeat(64),title:'The meeting opens on Monday',summary:'Local representatives will meet at the city hall to discuss the next investment programme.'}};
+  const evidenceSha256=await reviewedEvidenceDigest([item]);
+  const copy={ro:{title:native.title,summary:native.summary},en:{title:'The local council approved a new public transport plan after a lengthy public debate.',
+    summary:'Residents will receive additional public transport services under the new investment programme, which the council published on Monday.'}};
+  const rows=Object.fromEntries(Object.entries(copy).map(([locale,fields])=>{
+    const row={key:item.key,url,...fields,evidenceSha256,evidence:[{url,note:'Controlled synthetic evidence for this observer recovery regression.'}]};
+    return [locale,{...row,revision:locale+'-'+createHash('sha256').update(newsroomRevisionPayload(row)).digest('hex').slice(0,24)}];
+  }));
+  const city={id:'683506',countryCode:'RO',name:'Bucharest'};
+  const page={items:[{...item,editorialReading:{locale:'en',row:rows.en}}],language:'en',cityId:city.id,countryCode:city.countryCode,cityConfirmed:true,
+    sourceScope:'all',filter:'all',period:'recent',epoch:'1',revision:1,generatedAt:date,
+    expiresAt:new Date(REJECTION_OBSERVED_AT+120000).toISOString(),total:1,filteredTotal:1,articleTotal:1};
+  return {city,item,page,rows,url,recoveryPolicy:{readWitness:readDefaultRecoveryWitness,
+    extendDeadline:defaultRecoveryDeadline,matchRecovery:matchedDefaultRecovery}};
+}
+
+async function observeConditionalRecovery(t,mode) {
+  const fixture=await conditionalRecoveryFixture(),before=JSON.stringify(fixture.page);
+  t.mock.timers.enable({apis:['Date'],now:REJECTION_OBSERVED_AT});
+  const privateMarker='PRIVATE_RECOVERY_QUERY_SECRET';
+  const action=({start=REJECTION_OBSERVED_AT,reason='unavailable',delay=30000,acceptedAfter=40000,wrongCity=false,changedUrl=false}={})=>{
+    const failedAt=start+(reason==='initial-timeout'?12000:8000),retryAt=failedAt+delay,acceptedAt=start+acceptedAfter;
+    const query={lang:'en',category:'all',period:'recent',sourceScope:'all',readingFields:'3',lease:'page2',
+      geographicHome:'3',city:wrongCity?'2643743':fixture.city.id,country:'RO',cityConfirmed:'1'};
+    const requestUrl='https://www.dlkt.info/api/news-page?'+new URLSearchParams(query);
+    const pending={method:'GET',uniqueQuery:true,query,requestUrl,dispatchedAt:start,responseAt:null,completedAt:null,
+      failedAt:null,status:null,canceled:false,error:null,page:null,readingPage:null};
+    const failed=reason==='initial-timeout'?{...pending,canceled:true,error:'canceled',failedAt}:
+      {...pending,status:503,responseAt:failedAt-1,completedAt:failedAt,transientFailure:'NEWS_CORPUS_UNAVAILABLE',
+        responseMetadata:{vercelRequestId:'sfo1::recovery-fixture-failed',retryAfterSeconds:delay/1000}};
+    const retry={...pending,dispatchedAt:retryAt,
+      requestUrl:requestUrl+(changedUrl?'&privateToken='+privateMarker:''),
+      query:changedUrl?{...query,privateToken:privateMarker}:query};
+    const accepted={...retry,status:200,responseAt:acceptedAt-1,completedAt:acceptedAt,
+      page:fixture.page,readingPage:fixture.page,responseMetadata:{vercelRequestId:'sfo1::recovery-fixture-accepted'}};
+    const witness=phase=>({reason,delayMs:delay,failedAt,phase,requestNumber:1,actionStartedAt:start});
+    return {pending,failed,retry,accepted,witness,frame(){
+      const now=Date.now();
+      if(now<failedAt)return {entries:[pending],witness:null,ready:false};
+      if(now<retryAt)return {entries:[failed],witness:witness('waiting'),ready:false};
+      return now<acceptedAt?{entries:[failed,retry],witness:witness('retrying'),ready:false}:
+        {entries:[failed,accepted],witness:witness('recovered'),ready:true};
+    }};
+  };
+  const first=action({reason:mode==='timeout'||mode==='pending-without-failure'?'initial-timeout':'unavailable',
+    delay:mode==='timeout'||mode==='pending-without-failure'?1000:30000,
+    acceptedAfter:mode==='timeout'?20000:40000,wrongCity:mode==='wrong-city',changedUrl:mode==='changed-url'});
+  const replacement=mode==='changed-action'?action({start:REJECTION_OBSERVED_AT+20000,delay:1000,acceptedAfter:15000}):null;
+  const frame=()=>{
+    if(mode==='pending-without-failure')return {entries:Date.now()<REJECTION_OBSERVED_AT+13000?[]:[first.retry],
+      witness:Date.now()<REJECTION_OBSERVED_AT+12000?null:first.witness('retrying'),ready:false};
+    if(replacement&&Date.now()>=REJECTION_OBSERVED_AT+20000){
+      const current=replacement.frame();return {...current,entries:[first.failed,...current.entries]};
+    }
+    return first.frame();
+  };
+  let batch=0,locale='en',crossedDeadline=false;const saved=[];
+  const result=await observeReadingJourney({origin:'https://www.dlkt.info',city:fixture.city,locales:['en','ro','en'],
+    recoveryPolicy:fixture.recoveryPolicy,
+    traffic:{next:()=>++batch,settle:async()=>{},entries:current=>current===1?frame().entries:[],
+      readings:(_current,readingLocale)=>({status:200,error:null,catalog:{version:1,locale:readingLocale,rows:[fixture.rows[readingLocale]]}})},
+    cdp:async method=>method==='Runtime.evaluate'?{result:{objectId:'document'}}:
+      method==='Runtime.callFunctionOn'?{result:{value:true}}:{},
+    evaluate:async(_cdp,expression)=>{
+      if(expression.includes('function readVisibleNews')){
+        const current=batch===1?frame():{ready:true,witness:null};
+        if(mode==='late-observer'&&batch===1&&current.ready&&!crossedDeadline){t.mock.timers.tick(20001);crossedDeadline=true;}
+        return {locale,busy:current.ready?'false':'true',newsroom:current.ready?'ready':'pending',
+          recovery:current.witness?JSON.stringify(current.witness):null,
+          context:{selection:'browse',sourceScope:'all',filter:'all',period:'recent'},
+          cards:current.ready?[{key:fixture.item.key,title:{text:fixture.rows[locale].title,lang:locale},titleLang:locale,
+            summary:{text:fixture.rows[locale].summary,lang:locale},credit:'DLKT · DW',reviewed:fixture.rows[locale].revision,sources:[fixture.url]}]:[]};
+      }
+      const changed=/picker\.value=("[^"]+")/u.exec(expression);if(changed)locale=JSON.parse(changed[1]);return true;
+    },
+    pause:async delay=>{assert.equal(delay,100);t.mock.timers.tick(delay);},
+    saveStage:async(_page,queue)=>saved.push(queue.locale),
+  });
+  assert.equal(JSON.stringify(fixture.page),before,'recovery observation cannot rewrite the captured edition');
+  return {result,saved,elapsedMs:Date.now()-REJECTION_OBSERVED_AT,privateMarker};
+}
+
+test('one proved 503 recovery completes the real language round trip after its existing cooldown without weakening coverage',async t=>{
+  const {result,saved,elapsedMs}=await observeConditionalRecovery(t,'503');
+  assert.equal(result.pass,true,JSON.stringify(result));assert.deepEqual(saved,['en','ro','en']);
+  assert.equal(elapsedMs,40000);assert.ok(result.stages.every(stage=>stage.pass&&stage.complete===1&&stage.total===1));
+  const observed=result.stages[0].observation;
+  assert.equal(observed.startedAt,REJECTION_OBSERVED_AT);assert.equal(observed.elapsedMs,40000);
+  assert.equal(observed.firstMatchedAfterMs,40000);assert.equal(observed.recovery.proved,true);
+  assert.equal(observed.recovery.extension.deadlineAt,REJECTION_OBSERVED_AT+60000);
+  assert.equal(observed.recovery.extension.clientActionLimitMs,54000);assert.equal(observed.recovery.extension.renderAllowanceMs,6000);
+  assert.equal(observed.requestCount,2);assert.equal(observed.omittedRequests,0);
+  assert.deepEqual(observed.requests.map(entry=>entry.status),[503,200]);
+  assert.ok(observed.requests.every(entry=>entry.sameRequestAsFailure===true));
+  assert.equal(observed.requests[1].completedAt-observed.requests[1].dispatchedAt,2000,'observation time is not HTTP latency');
+});
+
+test('a proved initial header timeout and one-second retry can complete after 18s through the existing helper contract',async t=>{
+  const {result,elapsedMs}=await observeConditionalRecovery(t,'timeout');
+  assert.equal(result.pass,true,JSON.stringify(result));assert.equal(elapsedMs,20000);
+  const observed=result.stages[0].observation;
+  assert.equal(observed.recovery.witness.reason,'initial-timeout');assert.equal(observed.recovery.witness.delayMs,1000);
+  assert.equal(observed.recovery.proved,true);assert.equal(observed.firstMatchedAfterMs,20000);
+  assert.deepEqual(observed.requests.map(entry=>[entry.status,entry.canceled]),[[null,true],[200,false]]);
+});
+
+test('a five-second pending request without its claimed failed GET cannot extend the 18s default',async t=>{
+  const {result,saved,elapsedMs}=await observeConditionalRecovery(t,'pending-without-failure');
+  assert.equal(result.status,'READING_NOT_MEASURED');assert.equal(result.pass,false);assert.deepEqual(saved,[]);
+  assert.equal(elapsedMs,18000);assert.equal(result.rejection.reason,'request-pending');
+  const observed=result.rejection.observation;
+  assert.equal(observed.recovery.extension,null);assert.equal(observed.recovery.proved,false);
+  assert.equal(observed.firstMatchedAfterMs,null);assert.equal(observed.requestCount,1);
+  assert.equal(observed.requests[0].status,null);assert.equal(observed.requests[0].publicErrorCode,null);
+  assert.equal(REJECTION_OBSERVED_AT+elapsedMs-observed.requests[0].dispatchedAt,5000);
+});
+
+test('a genuine 503 recovery for another city cannot enlarge the requested language stage',async t=>{
+  const {result,elapsedMs}=await observeConditionalRecovery(t,'wrong-city');
+  assert.equal(result.status,'READING_NOT_MEASURED');assert.equal(result.pass,false);assert.equal(elapsedMs,18000);
+  assert.equal(result.rejection.observation.recovery.contextMatches,false);
+  assert.equal(result.rejection.observation.recovery.extension,null);assert.equal(result.rejection.observation.recovery.proved,false);
+});
+
+test('an otherwise matching 200 from a different URL cannot borrow a proved recovery deadline or expose its private query',async t=>{
+  const {result,saved,elapsedMs,privateMarker}=await observeConditionalRecovery(t,'changed-url');
+  assert.equal(result.status,'READING_NOT_MEASURED');assert.equal(result.pass,false);assert.deepEqual(saved,[]);
+  assert.equal(elapsedMs,60000);assert.equal(result.rejection.reason,'recovery-unproved');
+  const observed=result.rejection.observation;
+  assert.equal(observed.recovery.extension.deadlineAt,REJECTION_OBSERVED_AT+60000);
+  assert.equal(observed.recovery.proved,false);assert.equal(observed.firstMatchedAfterMs,null);
+  assert.equal(observed.requests.at(-1).sameRequestAsFailure,false);
+  assert.equal(JSON.stringify(result).includes(privateMarker),false);
+});
+
+test('a second valid recovery action cannot reset the original bound or supply its accepted page',async t=>{
+  const {result,saved,elapsedMs}=await observeConditionalRecovery(t,'changed-action');
+  assert.equal(result.status,'READING_NOT_MEASURED');assert.equal(result.pass,false);assert.deepEqual(saved,[]);
+  assert.equal(elapsedMs,60000);assert.equal(result.rejection.reason,'recovery-unproved');
+  const observed=result.rejection.observation;
+  assert.equal(observed.recovery.extension.actionStartedAt,REJECTION_OBSERVED_AT);
+  assert.equal(observed.recovery.extension.deadlineAt,REJECTION_OBSERVED_AT+60000);
+  assert.equal(observed.recovery.witness.actionStartedAt,REJECTION_OBSERVED_AT+20000);
+  assert.equal(observed.recovery.contextMatches,false);assert.equal(observed.recovery.proved,false);
+  assert.equal(observed.firstMatchedAfterMs,null);
+});
+
+test('a valid retry completed within 54s is not accepted when the awaited matching DOM arrives after the fixed 60s bound',async t=>{
+  const {result,saved,elapsedMs}=await observeConditionalRecovery(t,'late-observer');
+  assert.equal(result.status,'READING_NOT_MEASURED');assert.equal(result.pass,false);assert.deepEqual(saved,[]);
+  assert.ok(elapsedMs>=60001&&elapsedMs<=60101);
+  assert.equal(result.rejection.reason,'observation-deadline-exceeded');
+  const observed=result.rejection.observation;
+  assert.equal(observed.recovery.extension.deadlineAt,REJECTION_OBSERVED_AT+60000);
+  assert.equal(observed.firstMatchedAfterMs,null);assert.equal(observed.requests.at(-1).completedAt,REJECTION_OBSERVED_AT+40000);
 });

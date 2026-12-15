@@ -37,6 +37,7 @@ export function readVisibleNews() {
     locale: document.getElementById('reader-language')?.value,
     busy: root?.getAttribute('aria-busy'),
     newsroom: root?.dataset.newsroomReadings ?? null,
+    recovery: root?.dataset.newsRecovery ?? null,
     context: {
       selection:root?.dataset.newsSelection ?? null,sourceScope:root?.dataset.sourceScope ?? null,
       filter:root?.dataset.newsSelection==='browse'&&document.getElementById('home-news-category')?.value==='complete'
@@ -403,12 +404,44 @@ export function readingJourneyRejectionEvidence(entries, retained, locale, city,
   };
 }
 
-export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,city,locales,saveStage,dailyHome=false}) {
+function readingRecoveryContextMatches(entry,locale,city,dailyHome) {
+  const query=entry.query??{};
+  return !dailyHome&&entry.method==='GET'&&entry.uniqueQuery===true&&!Object.hasOwn(query,'cursor')
+    &&query.lang===locale&&query.city===city.id&&query.country===city.countryCode&&query.cityConfirmed==='1'
+    &&query.neighborhood===undefined&&query.category==='all'&&query.sourceScope==='all'&&query.period==='recent'&&(query.selection??'browse')==='browse';
+}
+
+/** Host observation timing and bounded public evidence, never HTTP latency or raw transport data. */
+function readingObservationEvidence(entries,state,deadline,startedAt,observedAt,firstMatchedAfterMs,locale,city,dailyHome) {
+  const {witness,inStage,action,contextMatches,proof}=state,extension=deadline.recovery;
+  const integer=value=>Number.isSafeInteger(value)&&value>=0?value:null;
+  const failed=proof?.failed??(extension&&witness&&['reason','failedAt','requestNumber','actionStartedAt'].every(key=>extension[key]===witness[key])?action[witness.requestNumber-1]:null);
+  const history=inStage?action:entries;
+  return {
+    startedAt,elapsedMs:Math.max(0,observedAt-startedAt),firstMatchedAfterMs,
+    recovery:{
+      witness:witness?{reason:witness.reason,delayMs:witness.delayMs,failedAt:witness.failedAt,phase:witness.phase,requestNumber:witness.requestNumber,actionStartedAt:witness.actionStartedAt}:null,
+      extension:extension?{reason:extension.reason,failedAt:extension.failedAt,requestNumber:extension.requestNumber,actionStartedAt:extension.actionStartedAt,
+        clientActionLimitMs:extension.clientActionLimitMs,renderAllowanceMs:extension.renderAllowanceMs,deadlineAt:deadline.at}:null,
+      contextMatches,proved:Boolean(proof),
+    },
+    requestScope:inStage?'action':'stage',requestCount:history.length,omittedRequests:Math.max(0,history.length-3),
+    requests:history.slice(-3).map(entry=>({
+      ...readingJourneyRejectionEvidence([entry],null,locale,city,{cards:[]},dailyHome).candidate,
+      method:['GET','HEAD'].includes(entry.method)?entry.method:entry.method==null?null:'OTHER',uniqueQuery:entry.uniqueQuery===true,
+      failedAt:integer(entry.failedAt),retryAfterSeconds:Number.isInteger(entry.responseMetadata?.retryAfterSeconds)&&entry.responseMetadata.retryAfterSeconds>=0&&entry.responseMetadata.retryAfterSeconds<=30?entry.responseMetadata.retryAfterSeconds:null,
+      hasValidatedPage:Boolean(entry.page),sameRequestAsFailure:failed&&typeof entry.requestUrl==='string'&&typeof failed.requestUrl==='string'?entry.requestUrl===failed.requestUrl:null,
+    })),
+  };
+}
+
+export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,city,locales,saveStage,dailyHome=false,recoveryPolicy=null}) {
   const stages = [];
   let retained=null,rejection=null;
   try {
     for (const [index, locale] of locales.entries()) {
       rejection=null;
+      const stageStartedAt=Date.now();
       const batch = traffic.next();
       if (index === 0) {
         await cdp('Page.navigate',{url: origin + '/?lang=' + encodeURIComponent(locale)});
@@ -426,18 +459,33 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
         })()`);
         if (!changed) throw Error('READING_LANGUAGE_PICKER_UNAVAILABLE');
       }
-      const observationStartedAt=Date.now(),deadline=observationStartedAt+18_000;
-      let page, expected, assessed, previousCatalog, receipt,matchedEntry;
-      while (Date.now() < deadline) {
+      const observationStartedAt=Date.now();let deadline={at:observationStartedAt+18_000,recovery:null};
+      let page, expected, assessed, previousCatalog, receipt,matchedEntry,observation=null,firstMatchedAfterMs=null;
+      while (Date.now() < deadline.at) {
         await traffic.settle();
         const snapshot = await evaluate(cdp, '(' + readVisibleNews.toString() + ')()');
         const entries=traffic.entries(batch),entry=readingJourneyEntry(entries,retained,locale,city,snapshot,dailyHome);
+        const observedAt=Date.now(),witness=recoveryPolicy?.readWitness(snapshot.recovery)??null;
+        const inStage=Boolean(witness&&witness.actionStartedAt>=stageStartedAt&&witness.actionStartedAt<=observedAt);
+        const action=inStage?entries.filter(item=>!Number.isFinite(item.dispatchedAt)||item.dispatchedAt>=witness.actionStartedAt):entries;
+        const contextMatches=inStage&&action.length>0&&action.every(item=>readingRecoveryContextMatches(item,locale,city,dailyHome))
+          &&(deadline.recovery===null||witness.actionStartedAt===deadline.recovery.actionStartedAt);
+        if(contextMatches)deadline=recoveryPolicy.extendDeadline(deadline,entries,witness,true);
+        const attempt=contextMatches?recoveryPolicy.matchRecovery(entries,witness,true):null;
+        const proof=attempt?.accepted===entry&&(deadline.recovery===null||attempt.actionStart===deadline.recovery.actionStartedAt)?attempt:null;
+        const recoveryReady=deadline.recovery===null||proof!==null;
+        const withinDeadline=observedAt<deadline.at;
+        const matches=Boolean(entry
+            &&snapshot.locale===locale&&snapshot.busy==='false'
+            &&entry.readingPage.items.length&&entry.readingPage.items.every((item,i)=>item.key===snapshot.cards[i]?.key)
+            &&entry.readingPage.items.length===snapshot.cards.length);
+        if(matches&&recoveryReady&&withinDeadline&&firstMatchedAfterMs===null)firstMatchedAfterMs=Math.max(0,observedAt-observationStartedAt);
         try{rejection=readingJourneyRejectionEvidence(entries,retained,locale,city,snapshot,dailyHome,Date.now()-observationStartedAt);}
         catch{rejection=null;}
-        if (entry
-            && snapshot.locale === locale && snapshot.busy === 'false'
-            && entry.readingPage.items.length && entry.readingPage.items.every((item,i) => item.key === snapshot.cards[i]?.key)
-            && entry.readingPage.items.length === snapshot.cards.length) {
+        try{observation=readingObservationEvidence(entries,{witness,inStage,action,contextMatches,proof},deadline,observationStartedAt,observedAt,firstMatchedAfterMs,locale,city,dailyHome);}
+        catch{observation=null;}
+        if(rejection)rejection={...rejection,...(matches&&!withinDeadline?{reason:'observation-deadline-exceeded'}:matches&&!recoveryReady?{reason:'recovery-unproved'}:{}),observation};
+        if (matches&&recoveryReady&&withinDeadline) {
           const observed = traffic.readings(batch,locale);
           const attached=entry.readingPage.language===locale&&['2','3'].includes(entry.query.readingFields)&&entry.readingPage.items.every(item=>Object.hasOwn(item,'editorialReading'));
           const attachedRows=attached?entry.readingPage.items.flatMap(item=>item.editorialReading===null?[]:[item.editorialReading.row]):null;
@@ -465,13 +513,15 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
         await pause(100);
       }
       if (!page) {
-        if(rejection)rejection={...rejection,elapsedMs:Math.max(0,Date.now()-observationStartedAt)};
+        if(rejection){const elapsedMs=Math.max(0,Date.now()-observationStartedAt);rejection={...rejection,elapsedMs,
+          observation:rejection.observation?{...rejection.observation,elapsedMs}:null};}
         throw Error('READING_PUBLIC_PAGE_AND_DOM_NOT_MATCHED_' + locale);
       }
       const delivered = receipt.reader !== 'pending' && (receipt.mode==='attached'?receipt.reader==='ready':receipt.reader!=='ready'||receipt.rows!==null)
         &&receipt.invalid===0&&receipt.shown===receipt.applicable;
       if(saveStage)await saveStage(page,await newsroomQueue(page,assessed,undefined,locale));
       stages.push({...assessed,pass:assessed.pass && delivered,newsroom:receipt,epoch:page.epoch,revision:page.revision,generatedAt:page.generatedAt,
+        observation,
         transportLocale:page.language,retainedTransport:matchedEntry===retained?.entry,
         cityId:page.cityId,countryCode:page.countryCode,filter:page.filter,period:page.period,sourceScope:page.sourceScope,
         context:signature([page.cityId,page.countryCode,page.sourceScope,page.period,page.filter,page.day]),
