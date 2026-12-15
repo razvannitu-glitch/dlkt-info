@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
+import {t} from '../.build/src/i18n/locale.js';
 import {parseWalletProfile, parseWalletSnapshot, walletSnapshot, WALLET_PROFILE_VERSION} from '../.build/src/wallet/contracts.js';
 import {loadPersonalInbox, personalInboxProviderName, personalInboxStatus, PersonalInboxError} from '../.build/src/wallet/personal-inbox.js';
 import {CONNECTIONS_VERSION} from '../.build/src/connections/types.js';
@@ -119,7 +120,7 @@ function harness(home = false, readerLocale = 'en', languageReady = Promise.reso
     .replace(/^import [^\n]+\n/gmu, '');
   runInNewContext(source, {document, window, navigator: {language: 'en'}, BroadcastChannel: Channel,
     fetch, AbortController, parseWalletProfile, parseWalletSnapshot, walletSnapshot, parsePersonalSession, LOCAL_NEEDS, DAILY_TOPICS, TOPIC_LABELS, TOPIC_DESCRIPTIONS,
-    getLocale: () => readerLocale, setupLanguage: () => {}, initializeCountryLanguage: () => languageReady,
+    getLocale: () => readerLocale, translate: (key, params) => t(readerLocale, key, params), setupLanguage: () => {}, initializeCountryLanguage: () => languageReady,
     walletCopy: (node, value) => { node.textContent = value; },
     walletNode: (tag, value, className = '') => { const node = document.createElement(tag); node.textContent = value; node.className = className; return node; },
     applyWalletPresentation: () => {}, presentWalletProfileLabels: () => {},

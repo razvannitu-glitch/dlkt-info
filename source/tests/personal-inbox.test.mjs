@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
+import {t} from '../.build/src/i18n/locale.js';
 import {walletSnapshot} from '../.build/src/wallet/contracts.js';
 import {WALLET_PROVIDER_IDS} from '../.build/src/wallet/providers.js';
 import {CONNECTIONS_VERSION} from '../.build/src/connections/types.js';
@@ -163,7 +164,8 @@ function home() {
   class Channel extends Target {constructor(name) {super(); this.name = name; channels.push(this);}}
   const source = readFileSync('.build/src/wallet/home-browser.js', 'utf8').replace(/^import [^\n]+\n/gmu, '');
   runInNewContext(source, {document, window, fetch: queue.fetcher, AbortController, BroadcastChannel: Channel, Date,
-    loadPersonalInbox, personalInboxStatus, personalInboxProviderName, PersonalInboxError});
+    loadPersonalInbox, personalInboxStatus, personalInboxProviderName, PersonalInboxError,
+    translate: (key, params) => t('en', key, params), getLocale: () => 'en'});
   return {...queue, document, window, timers, get: id => elements.get(id),
     session(data) {for (const channel of channels) channel.dispatch('message', {data});},
     async timer(delay) {const entry = [...timers].find(([, value]) => value.delay === delay); assert.ok(entry, `expected timer ${delay}`); timers.delete(entry[0]); entry[1].callback(); await tick();},
