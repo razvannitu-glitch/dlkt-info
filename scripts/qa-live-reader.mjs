@@ -1554,7 +1554,8 @@ async function main(){
         writeFileSync(join(inputs,queue.locale+'.json'),JSON.stringify(page)+'\n',{mode:0o600});
         writeFileSync(join(destination,'queue-'+queue.locale+'.json'),JSON.stringify(queue,null,2)+'\n',{mode:0o600});
       };
-      try{Object.assign(report,await semantic.observeReadingJourney({origin:ORIGIN,cdp,traffic,evaluate,pause,city,locales:journey.locales,saveStage,dailyHome}));}
+      try{Object.assign(report,await semantic.observeReadingJourney({origin:ORIGIN,cdp,traffic,evaluate,pause,city,locales:journey.locales,saveStage,dailyHome,
+        recoveryPolicy:{readWitness:readDefaultRecoveryWitness,extendDeadline:defaultRecoveryDeadline,matchRecovery:matchedDefaultRecovery}}));}
       catch(error){report.pass=false;report.status='READING_NOT_MEASURED';report.error=String(error.message).slice(0,180);}
       const boundary=await translationBoundary.flush();
       Object.assign(report,boundary);

@@ -37,6 +37,7 @@ export function readVisibleNews() {
     locale: document.getElementById('reader-language')?.value,
     busy: root?.getAttribute('aria-busy'),
     newsroom: root?.dataset.newsroomReadings ?? null,
+    recovery: root?.dataset.newsRecovery ?? null,
     context: {
       selection:root?.dataset.newsSelection ?? null,sourceScope:root?.dataset.sourceScope ?? null,
       filter:root?.dataset.newsSelection==='browse'&&document.getElementById('home-news-category')?.value==='complete'
@@ -350,11 +351,98 @@ export function readingJourneyEntry(entries, retained, locale, city, snapshot, d
   return entry;
 }
 
-export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,city,locales,saveStage,dailyHome=false}) {
+/** Last polling evidence only. Never copy a URL, cursor, publisher field or raw error. */
+export function readingJourneyRejectionEvidence(entries, retained, locale, city, snapshot, dailyHome=false, elapsedMs=0) {
+  const knownLocale=value=>LOCALES.some(item=>item.code===value)?value:null;
+  const cityId=value=>typeof value==='string'&&validNewsCityId(value)?value:null;
+  const country=value=>typeof value==='string'&&/^[A-Z]{2}$/u.test(value)?value:null;
+  const integer=value=>Number.isSafeInteger(value)&&value>=0?value:null;
+  const publicKey=value=>typeof value!=='string'?null:/^article:[a-f0-9]{24}$/u.test(value)?value:'sha256:'+createHash('sha256').update(value,'utf8').digest('hex');
+  const requestId=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9:_.-]{0,179}$/u.test(value)?value:null;
+  const initial=entries.filter(entry=>!entry.query?.cursor),selected=initial.filter(entry=>!entry.canceled).at(-1);
+  const entry=entries.length?selected??initial.at(-1)??entries.at(-1):retained?.entry;
+  const page=entry?.readingPage,items=Array.isArray(page?.items)?page.items:[],cards=Array.isArray(snapshot?.cards)?snapshot.cards:[];
+  const mismatchFields=page?[
+    ['language',page.language===(entries.length?locale:page.language)],['cityId',page.cityId===city.id],['countryCode',page.countryCode===city.countryCode],
+    ['cityConfirmed',page.cityConfirmed===true],['neighborhood',page.neighborhood===undefined],['filter',page.filter==='all'],
+    ['sourceScope',page.sourceScope==='all'],['period',page.period===(dailyHome?'today':'recent')],['selection',(page.selection??'browse')===(dailyHome?'nf':'browse')],
+  ].filter(([,matches])=>!matches).map(([field])=>field):[];
+  let firstDifference=null;
+  if(page)for(let index=0;index<Math.max(items.length,cards.length);index++){
+    if(index>=items.length||index>=cards.length||items[index].key!==cards[index].key){
+      firstDifference={index,expectedKey:publicKey(items[index]?.key),observedKey:publicKey(cards[index]?.key)};break;
+    }
+  }
+  let reason='matched';
+  if(!entry||entries.length&&!selected)reason='no-candidate';
+  else if(entry.status==null&&entry.error==='LIVE_BROWSE_TRANSPORT_FAILED')reason='transport-failure';
+  else if(entry.status===null||entry.status===undefined)reason='request-pending';
+  else if(entry.status!==200)reason='http-failure';
+  else if(entry.canceled||entry.error)reason='response-rejected';
+  else if(!page)reason='page-missing';
+  else if(!readingJourneyPageMatches(page,entries.length?locale:page.language,city,dailyHome))reason='page-context-mismatch';
+  else if(snapshot?.locale!==locale)reason='dom-locale-mismatch';
+  else if(snapshot?.busy!=='false')reason='dom-busy';
+  else if(!items.length)reason='page-empty';
+  else if(items.length!==cards.length)reason='card-count-mismatch';
+  else if(firstDifference)reason='card-order-mismatch';
+  else if(!entries.length&&!readingJourneyEntry(entries,retained,locale,city,snapshot,dailyHome))reason='retained-evidence-rejected';
+  const errorCodes=['canceled','LIVE_BROWSE_TRANSPORT_FAILED','LIVE_BROWSE_CITY_NOT_OBSERVED','LIVE_BROWSE_PAGE_INVALID'];
+  return {
+    reason,elapsedMs:integer(Math.floor(elapsedMs)),
+    expected:{locale:knownLocale(locale),cityId:cityId(city?.id),countryCode:country(city?.countryCode)},
+    // The current DOM has no canonical city-ID attribute. Observed IDs below come from the request/page.
+    dom:{locale:knownLocale(snapshot?.locale),busy:['true','false'].includes(snapshot?.busy)?snapshot.busy:null,cardCount:cards.length},
+    candidate:entry?{
+      kind:entries.length?'request':'retained',status:Number.isInteger(entry.status)&&entry.status>=100&&entry.status<=599?entry.status:null,
+      canceled:entry.canceled===true,errorCode:entry.error?(errorCodes.includes(entry.error)?entry.error:'RESPONSE_REJECTED'):null,
+      publicErrorCode:entry.transientFailure==='NEWS_CORPUS_UNAVAILABLE'?'NEWS_CORPUS_UNAVAILABLE':null,
+      request:{locale:knownLocale(entry.query?.lang),cityId:cityId(entry.query?.city),countryCode:country(entry.query?.country),hasCursor:Object.hasOwn(entry.query??{},'cursor')},
+      page:page?{locale:knownLocale(page.language),cityId:cityId(page.cityId),countryCode:country(page.countryCode),itemCount:items.length}:null,
+      requestId:requestId(entry.responseMetadata?.vercelRequestId),dispatchedAt:integer(entry.dispatchedAt),responseAt:integer(entry.responseAt),completedAt:integer(entry.completedAt),
+    }:null,
+    firstDifference,mismatchFields,
+  };
+}
+
+function readingRecoveryContextMatches(entry,locale,city,dailyHome) {
+  const query=entry.query??{};
+  return !dailyHome&&entry.method==='GET'&&entry.uniqueQuery===true&&!Object.hasOwn(query,'cursor')
+    &&query.lang===locale&&query.city===city.id&&query.country===city.countryCode&&query.cityConfirmed==='1'
+    &&query.neighborhood===undefined&&query.category==='all'&&query.sourceScope==='all'&&query.period==='recent'&&(query.selection??'browse')==='browse';
+}
+
+/** Host observation timing and bounded public evidence, never HTTP latency or raw transport data. */
+function readingObservationEvidence(entries,state,deadline,startedAt,observedAt,firstMatchedAfterMs,locale,city,dailyHome) {
+  const {witness,inStage,action,contextMatches,proof}=state,extension=deadline.recovery;
+  const integer=value=>Number.isSafeInteger(value)&&value>=0?value:null;
+  const failed=proof?.failed??(extension&&witness&&['reason','failedAt','requestNumber','actionStartedAt'].every(key=>extension[key]===witness[key])?action[witness.requestNumber-1]:null);
+  const history=inStage?action:entries;
+  return {
+    startedAt,elapsedMs:Math.max(0,observedAt-startedAt),firstMatchedAfterMs,
+    recovery:{
+      witness:witness?{reason:witness.reason,delayMs:witness.delayMs,failedAt:witness.failedAt,phase:witness.phase,requestNumber:witness.requestNumber,actionStartedAt:witness.actionStartedAt}:null,
+      extension:extension?{reason:extension.reason,failedAt:extension.failedAt,requestNumber:extension.requestNumber,actionStartedAt:extension.actionStartedAt,
+        clientActionLimitMs:extension.clientActionLimitMs,renderAllowanceMs:extension.renderAllowanceMs,deadlineAt:deadline.at}:null,
+      contextMatches,proved:Boolean(proof),
+    },
+    requestScope:inStage?'action':'stage',requestCount:history.length,omittedRequests:Math.max(0,history.length-3),
+    requests:history.slice(-3).map(entry=>({
+      ...readingJourneyRejectionEvidence([entry],null,locale,city,{cards:[]},dailyHome).candidate,
+      method:['GET','HEAD'].includes(entry.method)?entry.method:entry.method==null?null:'OTHER',uniqueQuery:entry.uniqueQuery===true,
+      failedAt:integer(entry.failedAt),retryAfterSeconds:Number.isInteger(entry.responseMetadata?.retryAfterSeconds)&&entry.responseMetadata.retryAfterSeconds>=0&&entry.responseMetadata.retryAfterSeconds<=30?entry.responseMetadata.retryAfterSeconds:null,
+      hasValidatedPage:Boolean(entry.page),sameRequestAsFailure:failed&&typeof entry.requestUrl==='string'&&typeof failed.requestUrl==='string'?entry.requestUrl===failed.requestUrl:null,
+    })),
+  };
+}
+
+export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,city,locales,saveStage,dailyHome=false,recoveryPolicy=null}) {
   const stages = [];
-  let retained=null;
+  let retained=null,rejection=null;
   try {
     for (const [index, locale] of locales.entries()) {
+      rejection=null;
+      const stageStartedAt=Date.now();
       const batch = traffic.next();
       if (index === 0) {
         await cdp('Page.navigate',{url: origin + '/?lang=' + encodeURIComponent(locale)});
@@ -372,16 +460,33 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
         })()`);
         if (!changed) throw Error('READING_LANGUAGE_PICKER_UNAVAILABLE');
       }
-      const deadline = Date.now() + 18_000;
-      let page, expected, assessed, previousCatalog, receipt,matchedEntry;
-      while (Date.now() < deadline) {
+      const observationStartedAt=Date.now();let deadline={at:observationStartedAt+18_000,recovery:null};
+      let page, expected, assessed, previousCatalog, receipt,matchedEntry,observation=null,firstMatchedAfterMs=null;
+      while (Date.now() < deadline.at) {
         await traffic.settle();
         const snapshot = await evaluate(cdp, '(' + readVisibleNews.toString() + ')()');
-        const entry=readingJourneyEntry(traffic.entries(batch),retained,locale,city,snapshot,dailyHome);
-        if (entry
-            && snapshot.locale === locale && snapshot.busy === 'false'
-            && entry.readingPage.items.length && entry.readingPage.items.every((item,i) => item.key === snapshot.cards[i]?.key)
-            && entry.readingPage.items.length === snapshot.cards.length) {
+        const entries=traffic.entries(batch),entry=readingJourneyEntry(entries,retained,locale,city,snapshot,dailyHome);
+        const observedAt=Date.now(),witness=recoveryPolicy?.readWitness(snapshot.recovery)??null;
+        const inStage=Boolean(witness&&witness.actionStartedAt>=stageStartedAt&&witness.actionStartedAt<=observedAt);
+        const action=inStage?entries.filter(item=>!Number.isFinite(item.dispatchedAt)||item.dispatchedAt>=witness.actionStartedAt):entries;
+        const contextMatches=inStage&&action.length>0&&action.every(item=>readingRecoveryContextMatches(item,locale,city,dailyHome))
+          &&(deadline.recovery===null||witness.actionStartedAt===deadline.recovery.actionStartedAt);
+        if(contextMatches)deadline=recoveryPolicy.extendDeadline(deadline,entries,witness,true);
+        const attempt=contextMatches?recoveryPolicy.matchRecovery(entries,witness,true):null;
+        const proof=attempt?.accepted===entry&&(deadline.recovery===null||attempt.actionStart===deadline.recovery.actionStartedAt)?attempt:null;
+        const recoveryReady=deadline.recovery===null||proof!==null;
+        const withinDeadline=observedAt<deadline.at;
+        const matches=Boolean(entry
+            &&snapshot.locale===locale&&snapshot.busy==='false'
+            &&entry.readingPage.items.length&&entry.readingPage.items.every((item,i)=>item.key===snapshot.cards[i]?.key)
+            &&entry.readingPage.items.length===snapshot.cards.length);
+        if(matches&&recoveryReady&&withinDeadline&&firstMatchedAfterMs===null)firstMatchedAfterMs=Math.max(0,observedAt-observationStartedAt);
+        try{rejection=readingJourneyRejectionEvidence(entries,retained,locale,city,snapshot,dailyHome,Date.now()-observationStartedAt);}
+        catch{rejection=null;}
+        try{observation=readingObservationEvidence(entries,{witness,inStage,action,contextMatches,proof},deadline,observationStartedAt,observedAt,firstMatchedAfterMs,locale,city,dailyHome);}
+        catch{observation=null;}
+        if(rejection)rejection={...rejection,...(matches&&!withinDeadline?{reason:'observation-deadline-exceeded'}:matches&&!recoveryReady?{reason:'recovery-unproved'}:{}),observation};
+        if (matches&&recoveryReady&&withinDeadline) {
           const observed = traffic.readings(batch,locale);
           const attached=entry.readingPage.language===locale&&['2','3'].includes(entry.query.readingFields)&&entry.readingPage.items.every(item=>Object.hasOwn(item,'editorialReading'));
           const attachedRows=attached?entry.readingPage.items.flatMap(item=>item.editorialReading===null?[]:[item.editorialReading.row]):null;
@@ -408,11 +513,16 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
         } else { page=undefined; }
         await pause(100);
       }
-      if (!page) throw Error('READING_PUBLIC_PAGE_AND_DOM_NOT_MATCHED_' + locale);
+      if (!page) {
+        if(rejection){const elapsedMs=Math.max(0,Date.now()-observationStartedAt);rejection={...rejection,elapsedMs,
+          observation:rejection.observation?{...rejection.observation,elapsedMs}:null};}
+        throw Error('READING_PUBLIC_PAGE_AND_DOM_NOT_MATCHED_' + locale);
+      }
       const delivered = receipt.reader !== 'pending' && (receipt.mode==='attached'?receipt.reader==='ready':receipt.reader!=='ready'||receipt.rows!==null)
         &&receipt.invalid===0&&receipt.shown===receipt.applicable;
       if(saveStage)await saveStage(page,await newsroomQueue(page,assessed,undefined,locale));
       stages.push({...assessed,pass:assessed.pass && delivered,newsroom:receipt,epoch:page.epoch,revision:page.revision,generatedAt:page.generatedAt,
+        observation,
         transportLocale:page.language,retainedTransport:matchedEntry===retained?.entry,
         cityId:page.cityId,countryCode:page.countryCode,filter:page.filter,period:page.period,sourceScope:page.sourceScope,
         context:signature([page.cityId,page.countryCode,page.sourceScope,page.period,page.filter,page.day]),
@@ -420,7 +530,7 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
       retained={entry:matchedEntry,pageDigest:signature(page)};
     }
   } catch(error) {
-    return {status:'READING_NOT_MEASURED',pass:false,stages,unmeasuredLocale:locales[stages.length],error:String(error.message).slice(0,180)};
+    return {status:'READING_NOT_MEASURED',pass:false,stages,unmeasuredLocale:locales[stages.length],error:String(error.message).slice(0,180),rejection};
   }
   return {...assessReadingJourney(stages),stages};
 }
