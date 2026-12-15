@@ -269,8 +269,5 @@
         "action": "deny"
       }
     }
-  ],
-  "git": {
-    "deploymentEnabled": false
-  }
+  ]
 }
