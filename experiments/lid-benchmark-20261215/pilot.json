@@ -1,0 +1,216 @@
+{
+  "url": "https://www.space.com/astronomy/black-holes/astronomers-discover-2-supermassive-black-holes-are-locked-in-a-record-breaking-cosmic-embrace",
+  "evidenceSha256": "e7b44053854250dce2ed148a153f8dfac487a459f7293157d866cac67125c9ec",
+  "evidence": [
+    {
+      "url": "https://www.space.com/astronomy/black-holes/astronomers-discover-2-supermassive-black-holes-are-locked-in-a-record-breaking-cosmic-embrace",
+      "note": "Exact DLKT original, checked in public finite edition 14927/14295 on 15 December 2026; no publisher excerpt reproduced."
+    },
+    {
+      "url": "https://chandra.cfa.harvard.edu/press/26_releases/press_120926.html",
+      "note": "9 December 2026 release confirms the projected separation and cosmic age; reports Chandra and MUSE analyses."
+    },
+    {
+      "url": "https://www.nasa.gov/image-article/close-black-hole-pair-confirmed-by-chandra/",
+      "note": "NASA, 11 December 2026, corroborates the observations and approximate separation from the same research."
+    },
+    {
+      "url": "https://iopscience.iop.org/article/10.3847/1538-4357/aeaed4",
+      "note": "9 December 2026 research article: projected separation 175 parsecs; exact astronomical system confirmed."
+    }
+  ],
+  "readings": [
+    {
+      "locale": "ro",
+      "title": "Astronomii confirmă o pereche neobișnuit de apropiată de găuri negre supermasive",
+      "summary": "Observațiile în raze X ale telescopului Chandra și măsurătorile optice ale instrumentului MUSE indică o distanță proiectată de aproximativ 570 de ani-lumină între cele două obiecte. Le vedem așa cum erau când Universul avea aproximativ două miliarde de ani."
+    },
+    {
+      "locale": "en",
+      "title": "Astronomers confirm an unusually close pair of supermassive black holes",
+      "summary": "X-ray observations from Chandra and optical measurements from MUSE indicate a projected separation of about 570 light-years between the two objects. We see them as they were when the universe was approximately two billion years old."
+    },
+    {
+      "locale": "fr",
+      "title": "Des astronomes confirment l’existence de deux trous noirs supermassifs exceptionnellement proches",
+      "summary": "Les observations en rayons X de Chandra et les mesures optiques de MUSE indiquent une séparation projetée d’environ 570 années-lumière entre les deux objets. Nous les observons tels qu’ils étaient lorsque l’Univers avait environ deux milliards d’années."
+    },
+    {
+      "locale": "de",
+      "title": "Astronomen bestätigen ein ungewöhnlich enges Paar supermassereicher Schwarzer Löcher",
+      "summary": "Röntgenbeobachtungen mit Chandra und optische Messungen mit MUSE weisen auf einen projizierten Abstand von etwa 570 Lichtjahren hin. Wir sehen die beiden Objekte so, wie sie waren, als das Universum ungefähr zwei Milliarden Jahre alt war."
+    },
+    {
+      "locale": "es",
+      "title": "Los astrónomos comprueban que dos agujeros negros supermasivos están extraordinariamente cerca el uno del otro",
+      "summary": "Gracias a los datos del telescopio espacial Chandra, que capta rayos X, y a las mediciones ópticas obtenidas con el instrumento MUSE, los investigadores calculan que hay unos 570 años luz entre ambos objetos en el plano del cielo. Los vemos tal y como eran cuando el universo apenas tenía unos dos mil millones de años."
+    },
+    {
+      "locale": "it",
+      "title": "Gli astronomi confermano una coppia di buchi neri supermassicci insolitamente vicini",
+      "summary": "Le osservazioni a raggi X di Chandra e le misurazioni ottiche di MUSE indicano una separazione proiettata di circa 570 anni luce. Vediamo i due oggetti com’erano quando l’universo aveva circa due miliardi di anni."
+    },
+    {
+      "locale": "pt",
+      "title": "Astrônomos confirmam a existência de dois buracos negros supermassivos excepcionalmente próximos",
+      "summary": "Observações de raios X do Chandra e medições ópticas do MUSE indicam uma separação projetada de cerca de 570 anos-luz. Vemos os dois objetos como eram quando o Universo tinha aproximadamente dois bilhões de anos."
+    },
+    {
+      "locale": "nl",
+      "title": "Astronomen bevestigen een uitzonderlijk dicht paar superzware zwarte gaten",
+      "summary": "Röntgenwaarnemingen met Chandra en optische metingen met MUSE wijzen op een geprojecteerde afstand van ongeveer 570 lichtjaar. We zien de twee objecten zoals ze waren toen het heelal ongeveer twee miljard jaar oud was."
+    },
+    {
+      "locale": "pl",
+      "title": "Astronomowie potwierdzili istnienie wyjątkowo bliskiej pary supermasywnych czarnych dziur",
+      "summary": "Obserwacje rentgenowskie teleskopu Chandra i pomiary optyczne instrumentu MUSE wskazują na rzutowaną odległość około 570 lat świetlnych. Widzimy oba obiekty takimi, jakimi były, gdy Wszechświat miał około dwóch miliardów lat."
+    },
+    {
+      "locale": "ru",
+      "title": "Астрономы подтвердили существование необычайно тесной пары сверхмассивных чёрных дыр",
+      "summary": "Рентгеновские наблюдения обсерватории Chandra и оптические измерения прибора MUSE указывают на расстояние в проекции около 570 световых лет. Мы видим оба объекта такими, какими они были, когда возраст Вселенной составлял около двух миллиардов лет."
+    },
+    {
+      "locale": "uk",
+      "title": "Астрономи підтвердили існування надзвичайно близької пари надмасивних чорних дір",
+      "summary": "Рентгенівські спостереження обсерваторії Chandra та оптичні вимірювання приладу MUSE вказують на відстань у проєкції близько 570 світлових років. Ми бачимо обидва об’єкти такими, якими вони були, коли Всесвіту було близько двох мільярдів років."
+    },
+    {
+      "locale": "tr",
+      "title": "Gök bilimciler birbirine olağanüstü yakın iki süper kütleli kara deliği doğruladı",
+      "summary": "Chandra'nın X ışını gözlemleri ve MUSE cihazının optik ölçümleri, iki cisim arasında yaklaşık 570 ışık yılı izdüşümsel ayrım olduğunu gösteriyor. Bu cisimleri evren yaklaşık iki milyar yaşındayken bulundukları hâlleriyle görüyoruz."
+    },
+    {
+      "locale": "ar",
+      "title": "علماء الفلك يؤكدون وجود زوج من الثقوب السوداء فائقة الكتلة متقارب بشكل استثنائي",
+      "summary": "تشير أرصاد مرصد تشاندرا بالأشعة السينية والقياسات الضوئية بأداة ميوز إلى أن المسافة المسقطة بين الجرمين تبلغ نحو 570 سنة ضوئية. ونراهما كما كانا عندما بلغ عمر الكون نحو ملياري سنة."
+    },
+    {
+      "locale": "he",
+      "title": "אסטרונומים אישרו את קיומם של שני חורים שחורים על־מסיביים הקרובים זה לזה באופן יוצא דופן",
+      "summary": "תצפיות בקרני רנטגן של צ'נדרה ומדידות אופטיות של מכשיר MUSE מצביעות על מרחק מוקרן של כ־570 שנות אור בין שני העצמים. אנו רואים אותם כפי שהיו כשהיקום היה בן כשני מיליארד שנה."
+    },
+    {
+      "locale": "fa",
+      "title": "اخترشناسان وجود دو سیاه‌چاله کلان‌جرم را در فاصله‌ای به‌طور استثنایی نزدیک تأیید کردند",
+      "summary": "رصدهای پرتو ایکس چاندرا و اندازه‌گیری‌های نوری ابزار MUSE نشان می‌دهند که فاصله تصویرشده میان دو جرم حدود ۵۷۰ سال نوری است. ما آن‌ها را در وضعیتی می‌بینیم که جهان تقریباً دو میلیارد سال عمر داشت."
+    },
+    {
+      "locale": "hi",
+      "title": "खगोलविदों ने एक-दूसरे के बेहद करीब स्थित दो अतिविशाल ब्लैक होल की पुष्टि की",
+      "summary": "चंद्रा की एक्स-रे और म्यूज़ उपकरण की प्रकाशीय माप से दोनों पिंडों के बीच प्रक्षेपित दूरी लगभग 570 प्रकाश वर्ष होने का संकेत मिलता है। हम इन्हें उस समय की अवस्था में देख रहे हैं जब ब्रह्मांड की आयु लगभग दो अरब वर्ष थी।"
+    },
+    {
+      "locale": "bn",
+      "title": "জ্যোতির্বিজ্ঞানীরা অত্যন্ত কাছাকাছি অবস্থান করা দুটি অতিভারী কৃষ্ণগহ্বরের অস্তিত্ব নিশ্চিত করেছেন",
+      "summary": "চন্দ্রার এক্স-রে পর্যবেক্ষণ এবং মিউজ যন্ত্রের আলোকীয় পরিমাপ অনুযায়ী, দুটি বস্তুর অভিক্ষিপ্ত দূরত্ব প্রায় ৫৭০ আলোকবর্ষ। মহাবিশ্বের বয়স যখন প্রায় দুইশ কোটি বছর ছিল, তখনকার অবস্থায় আমরা এগুলিকে দেখছি।"
+    },
+    {
+      "locale": "ta",
+      "title": "மிக நெருக்கமாக அமைந்துள்ள இரண்டு பெருநிறைக் கருந்துளைகளை வானியலாளர்கள் உறுதிப்படுத்தினர்",
+      "summary": "சந்திரா தொலைநோக்கியின் எக்ஸ் கதிர் கண்காணிப்புகளும் மியூஸ் கருவியின் ஒளியியல் அளவீடுகளும் இரு பொருள்களின் தோற்ற இடைவெளி சுமார் 570 ஒளியாண்டுகள் என்பதைக் காட்டுகின்றன. பிரபஞ்சம் சுமார் இருநூறு கோடி ஆண்டுகள் வயதாக இருந்தபோதைய நிலையில் அவற்றைப் பார்க்கிறோம்."
+    },
+    {
+      "locale": "te",
+      "title": "అసాధారణంగా దగ్గరగా ఉన్న రెండు అతి భారీ కృష్ణబిలాల ఉనికిని ఖగోళ శాస్త్రవేత్తలు నిర్ధారించారు",
+      "summary": "చంద్రా ఎక్స్‌రే పరిశీలనలు, మ్యూస్ పరికరం చేసిన కాంతి కొలతలు రెండు వస్తువుల ప్రక్షేపిత దూరం దాదాపు 570 కాంతి సంవత్సరాలని సూచిస్తున్నాయి. విశ్వం వయస్సు సుమారు రెండు వందల కోట్ల సంవత్సరాలు ఉన్నప్పటి రూపంలో వాటిని చూస్తున్నాం."
+    },
+    {
+      "locale": "ur",
+      "title": "ماہرین فلکیات نے غیر معمولی طور پر قریب دو انتہائی بڑے بلیک ہولز کی موجودگی کی تصدیق کی",
+      "summary": "چندرا کے ایکس رے مشاہدات اور میوز آلے کی نوری پیمائشوں سے معلوم ہوتا ہے کہ دونوں اجسام کے درمیان تصویری سطح پر فاصلہ تقریباً 570 نوری سال ہے۔ ہم انہیں اس حالت میں دیکھ رہے ہیں جب کائنات کی عمر تقریباً دو ارب سال تھی۔"
+    },
+    {
+      "locale": "id",
+      "title": "Para astronom mengonfirmasi dua lubang hitam supermasif yang letaknya luar biasa berdekatan",
+      "summary": "Pengamatan sinar-X oleh Chandra dan pengukuran optik dengan MUSE menunjukkan jarak proyeksi sekitar 570 tahun cahaya. Kedua objek itu terlihat sebagaimana keadaannya ketika alam semesta berusia sekitar dua miliar tahun.",
+      "alternatives": [
+        {
+          "title": "Peneliti memastikan keberadaan sepasang lubang hitam supermasif yang berjarak sangat dekat.",
+          "summary": "Hasil pengamatan sinar-X dengan teleskop Chandra dan pengukuran optik menggunakan instrumen MUSE memperlihatkan bahwa jarak kedua lubang hitam pada bidang langit sekitar 570 tahun cahaya. Keduanya tampak sebagaimana keadaannya ketika alam semesta baru berusia sekitar dua miliar tahun."
+        },
+        {
+          "title": "Ilmuwan mengungkap pasangan lubang hitam bermassa sangat besar yang berdekatan.",
+          "summary": "Pengamatan sinar-X Chandra dan pengukuran optik dengan MUSE menunjukkan pemisahan sekitar 570 tahun cahaya sebagaimana terlihat pada bidang langit. Para peneliti melihat kedua benda langit tersebut pada masa ketika usia alam semesta baru mencapai kira-kira dua miliar tahun."
+        },
+        {
+          "title": "Para astronom menemukan sepasang lubang hitam raksasa yang letaknya sangat berdekatan.",
+          "summary": "Berdasarkan hasil pengamatan sinar-X menggunakan Chandra serta pengukuran optik dengan MUSE, jarak kedua lubang hitam jika diproyeksikan pada bidang langit diperkirakan sekitar 570 tahun cahaya. Keduanya terlihat sebagaimana saat alam semesta berusia kurang lebih dua miliar tahun."
+        }
+      ]
+    },
+    {
+      "locale": "ms",
+      "title": "Ahli astronomi mengesahkan kewujudan sepasang lohong hitam supermasif yang luar biasa rapat",
+      "summary": "Pemerhatian sinar-X oleh Chandra dan pengukuran optik menggunakan MUSE menunjukkan jarak unjuran kira-kira 570 tahun cahaya. Kita melihat kedua-dua objek itu sebagaimana keadaannya ketika alam semesta berusia sekitar dua bilion tahun.",
+      "alternatives": [
+        {
+          "title": "Penyelidik mengesahkan sepasang lohong hitam berjisim amat besar yang terletak berdekatan.",
+          "summary": "Cerapan sinar-X oleh teleskop Chandra serta ukuran optik dengan alat MUSE menunjukkan jarak unjuran antara kedua-dua lohong hitam pada satah langit ialah kira-kira 570 tahun cahaya. Kedua-duanya kelihatan sebagaimana keadaannya sewaktu alam semesta berusia sekitar dua bilion tahun."
+        },
+        {
+          "title": "Ahli astronomi mengesahkan penemuan dua lohong hitam supermasif yang teramat rapat.",
+          "summary": "Hasil cerapan sinar-X Chandra dan pengukuran optik menerusi instrumen MUSE mendapati kedua-dua lohong hitam terpisah kira-kira 570 tahun cahaya menurut unjuran pada satah langit. Kita menyaksikan keadaannya ketika usia alam semesta baru mencecah kira-kira dua bilion tahun."
+        },
+        {
+          "title": "Ahli sains menemui sepasang lohong hitam berjisim amat besar yang luar biasa rapat.",
+          "summary": "Berdasarkan cerapan sinar-X dengan Chandra dan ukuran optik menggunakan MUSE, jarak unjuran pada satah langit bagi pasangan lohong hitam itu dianggarkan sekitar 570 tahun cahaya. Cerapan tersebut memperlihatkan keadaan kedua-duanya sewaktu alam semesta berusia kira-kira dua bilion tahun."
+        }
+      ]
+    },
+    {
+      "locale": "fil",
+      "title": "Kinumpirma ng mga astronomo ang dalawang napakalaking black hole na pambihirang magkalapit",
+      "summary": "Batay sa mga obserbasyon ng Chandra sa sinag-X at sa mga optikal na sukat ng MUSE, tinatayang 570 taong-liwanag ang pagitan ng dalawang bagay ayon sa kanilang nakikitang posisyon. Nakikita natin ang mga ito noong humigit-kumulang dalawang bilyong taon pa lamang ang uniberso."
+    },
+    {
+      "locale": "sw",
+      "title": "Wanaastronomia wamethibitisha mashimo mawili meusi yenye uzito mkubwa sana yaliyo karibu isivyo kawaida",
+      "summary": "Uchunguzi wa miale ya eksirei kwa Chandra na vipimo vya mwanga kwa MUSE vinaonyesha umbali unaokadiriwa kwenye taswira wa takriban miaka 570 ya mwanga. Tunayaona mashimo hayo kama yalivyokuwa wakati ulimwengu ulikuwa na umri wa karibu miaka bilioni mbili.",
+      "alternatives": [
+        {
+          "title": "Watafiti wa anga wathibitisha uwepo wa mashimo meusi mawili yenye masi kubwa mno yaliyo karibu sana.",
+          "summary": "Uchunguzi wa mionzi ya eksirei kwa darubini ya Chandra pamoja na vipimo vya mwanga kwa kifaa cha MUSE unaonyesha kuwa mashimo hayo yana umbali wa takriban miaka 570 ya mwanga kwa jinsi yanavyoonekana angani. Tunayaona kama yalivyokuwa wakati ulimwengu ulikuwa na umri wa karibu miaka bilioni mbili."
+        },
+        {
+          "title": "Wanasayansi wamegundua mashimo mawili meusi yenye uzito mkubwa mno yaliyo karibu isivyo kawaida.",
+          "summary": "Kwa kutumia uchunguzi wa mionzi ya eksirei wa Chandra na vipimo vya mwanga kutoka MUSE, watafiti walibaini kuwa umbali unaoonekana baina ya mashimo hayo angani ni takriban miaka 570 ya mwanga. Mashimo hayo yanaonekana kama yalivyokuwa wakati ulimwengu ulikuwa na umri wa takriban miaka bilioni mbili."
+        },
+        {
+          "title": "Wanaastronomia wamethibitisha kwamba mashimo mawili meusi yenye masi kubwa mno yako karibu kupita kiasi.",
+          "summary": "Matokeo ya uchunguzi wa mionzi ya eksirei wa Chandra na vipimo vya mwanga vya MUSE yanaonyesha kuwa nafasi za mashimo hayo kama zinavyoonekana angani zimetengana kwa takriban miaka 570 ya mwanga. Tunayaona katika kipindi ambacho ulimwengu ulikuwa na umri wa karibu miaka bilioni mbili."
+        }
+      ]
+    },
+    {
+      "locale": "vi",
+      "title": "Các nhà thiên văn xác nhận một cặp hố đen siêu khối lượng ở rất gần nhau",
+      "summary": "Quan sát tia X bằng Chandra và phép đo quang học của MUSE cho thấy khoảng cách chiếu giữa hai thiên thể vào khoảng 570 năm ánh sáng. Chúng ta đang nhìn thấy chúng ở trạng thái khi vũ trụ mới khoảng hai tỷ năm tuổi."
+    },
+    {
+      "locale": "th",
+      "title": "นักดาราศาสตร์ยืนยันการมีอยู่ของหลุมดำมวลยิ่งยวดสองแห่งที่อยู่ใกล้กันอย่างผิดปกติ",
+      "summary": "การสังเกตด้วยรังสีเอกซ์ของจันทราและการวัดแสงด้วยเครื่องมือมิวส์บ่งชี้ว่าระยะห่างที่ฉายบนท้องฟ้าระหว่างวัตถุทั้งสองอยู่ที่ประมาณ 570 ปีแสง เรามองเห็นวัตถุเหล่านี้ในสภาพที่เอกภพมีอายุประมาณสองพันล้านปี"
+    },
+    {
+      "locale": "ja",
+      "title": "天文学者が異例の近さにある二つの超大質量ブラックホールの存在を確認",
+      "summary": "チャンドラによるX線観測とMUSEによる光学測定から、二つの天体の投影距離は約570光年と推定された。私たちが見ているのは、宇宙の年齢が約20億年だったころの姿である。"
+    },
+    {
+      "locale": "ko",
+      "title": "천문학자들이 이례적으로 가까운 두 초대질량 블랙홀의 존재를 확인했다",
+      "summary": "찬드라의 엑스선 관측과 MUSE의 광학 측정에 따르면 두 천체의 투영 거리는 약 570광년이다. 우리는 우주의 나이가 약 20억 년이었을 당시의 모습을 보고 있다."
+    },
+    {
+      "locale": "zh-Hans",
+      "title": "天文学家确认一对距离异常接近的超大质量黑洞",
+      "summary": "钱德拉太空望远镜的伦琴射线观测和多单元光谱探测仪的光学测量表明，两颗黑洞在天空平面上的投影间距约为570光年。我们看到的是宇宙年龄只有约二十亿年时它们的样子。"
+    },
+    {
+      "locale": "zh-Hant",
+      "title": "天文學家確認一對距離異常接近的超大質量黑洞",
+      "summary": "錢德拉太空望遠鏡的倫琴射線觀測和多單元光譜探測儀的光學測量顯示，兩顆黑洞在天空平面上的投影間距約為570光年。我們看到的是宇宙年齡只有約二十億年時它們的樣子。"
+    }
+  ]
+}
