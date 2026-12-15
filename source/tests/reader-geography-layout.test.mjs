@@ -21,9 +21,11 @@ test('editorial stream precedes verified local utility cards in one scroll',()=>
  assert.doesNotMatch(reader,/home-local-more|remainingLocal|local\.supporting\.slice\(2\)/,'all selected local cards stay directly in the continuous grid');
 });
 test('backend groups the complete corpus before finite NF selection or browsing rounds and page projection',()=>{
- const grouping=backend.indexOf('groups=groupNewsStories(originals,query.geographicHome===true)'),selection=backend.indexOf("selection==='nf'?selectFiniteNewsEdition(groups,"),balancing=backend.indexOf('balanceNewsEdition(groups,');
+ const grouping=backend.indexOf('groups=groupNewsStories(originals,eventGeography)'),scope=backend.indexOf('const scopedGroups=query.explore===true?groups.filter('),selection=backend.indexOf("selection==='nf'?selectFiniteNewsEdition(scopedGroups,"),balancing=backend.indexOf('balanceNewsEdition(scopedGroups,');
  const projection=backend.indexOf('filtered=edition.items.filter('),pagination=backend.indexOf('visibleGroups=filtered.slice(');
- assert.ok(grouping>0&&selection>grouping&&balancing>selection,'both finite NF and browsing rounds receive complete source groups');
+ assert.match(backend,/const eventGeography=query\.geographicHome===true\|\|query\.explore===true;/,'Home and Explore use the same event grouping');
+ assert.match(backend,/const scopedGroups=query\.explore===true\?groups\.filter\(group=>groupTiers\.get\(group\.storyKey\)===exploreScope\):groups;/,'only explicit Explore narrows complete groups to the selected event scope; Home retains every group');
+ assert.ok(grouping>0&&scope>grouping&&selection>scope&&balancing>selection,'both finite NF and browsing rounds receive complete source groups after optional Explore scope filtering');
  assert.ok(projection>balancing&&pagination>projection,'the complete selected order is projected by category before taking the page');
  assert.match(backend,/selection=query.selection\?\?'browse'/,'omitted selection retains the browsing contract');
  const finite=backend.slice(selection,balancing);
@@ -56,4 +58,3 @@ test('mobile utility controls use explicit rows and display one date with comple
  assert.match(glance,/weatherQuick\.title\s*=\s*get\('glance-weather-note'\)/);
  assert.match(glance,/forexQuick\.title\s*=\s*get\('glance-forex-note'\)/);
 });
-

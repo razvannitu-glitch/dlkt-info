@@ -2,11 +2,13 @@ import {NEWS_MAX_RESPONSE_BYTES,NEWS_SERVER_PAGE_SIZE,newsEditionExpiry,validNew
 import type {NewsStreamFilter} from '../iceo/news-stream.js';
 import type {Locale} from '../i18n/locale.js';
 import type {City} from '../local/contracts.js';
+import {verifyPreparedEditorialReading,type EventBrief} from '../iceo/reviewed-event-briefs.js';
 
 export interface ExploreReadingContext {
  readonly locale:Locale;readonly city:City|null;readonly countryCode:string|null;readonly category:NewsStreamFilter;
 }
-export interface ExploreReadingRow {readonly item:NewsPageItem;readonly page:NewsPage}
+export interface ExploreReviewedReading {readonly brief:EventBrief;readonly expiry:number}
+export interface ExploreReadingRow {readonly item:NewsPageItem;readonly page:NewsPage;readonly reviewed?:ExploreReviewedReading}
 export interface ExploreReadingView {
  readonly rows:readonly ExploreReadingRow[];readonly page:NewsPage|null;readonly loading:boolean;readonly failed:boolean;
 }
@@ -103,8 +105,16 @@ export class ExploreReading {
    if(rows.length>page.filteredTotal||page.nextCursor===null&&rows.length!==page.filteredTotal||page.nextCursor!==null&&(rows.length>=page.filteredTotal||this.seenCursors.has(page.nextCursor)||page.nextCursor===cursor))throw Error('EXPLORE_READING_INVALID');
    const sourceTotal=rows.reduce((sum,row)=>sum+(row.item.story?.sourceTotal??1),0);
    if(sourceTotal>page.articleTotal||page.filter==='all'&&page.nextCursor===null&&sourceTotal!==page.articleTotal)throw Error('EXPLORE_READING_INVALID');
+   // Verify only already attached, complete, rights-reviewed copy. This is local WebCrypto,
+   // not a catalogue or translation-provider request. An invalid receipt leaves the original.
+   const checkedRows=await Promise.all(rows.slice(prior.rows.length).map(async row=>{
+    const verified=row.item.editorialReading?await verifyPreparedEditorialReading(row.item,context.locale,row.item.editorialReading):undefined;
+    return verified&&verified.expiry>this.clock()?{...row,reviewed:{brief:verified.brief,expiry:verified.expiry}}:row;
+   }));
+   signal.throwIfAborted();if(this.request!==controller||controller.signal.aborted)return;
+   if(Date.parse(page.expiresAt)<=this.clock())throw Error('EXPLORE_READING_EXPIRED');
    if(page.nextCursor)this.seenCursors.add(page.nextCursor);
-   this.current={page,rows:Object.freeze(rows),loading:false,failed:false};
+   this.current={page,rows:Object.freeze([...prior.rows,...checkedRows]),loading:false,failed:false};
   }catch{
    if(this.request!==controller||controller.signal.aborted)return;
    this.current={...prior,loading:false,failed:true};

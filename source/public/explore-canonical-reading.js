@@ -1,4 +1,5 @@
 import { NEWS_MAX_RESPONSE_BYTES, NEWS_SERVER_PAGE_SIZE, newsEditionExpiry, validNewsPage } from './news-page-contracts.js';
+import { verifyPreparedEditorialReading } from './reviewed-event-briefs.js';
 const INITIAL = Object.freeze({ rows: Object.freeze([]), page: null, loading: false, failed: false });
 export function exploreReadingKey(context) {
     return JSON.stringify([context.locale, context.city?.id ?? null, context.countryCode, context.category]);
@@ -172,9 +173,20 @@ export class ExploreReading {
             const sourceTotal = rows.reduce((sum, row) => sum + (row.item.story?.sourceTotal ?? 1), 0);
             if (sourceTotal > page.articleTotal || page.filter === 'all' && page.nextCursor === null && sourceTotal !== page.articleTotal)
                 throw Error('EXPLORE_READING_INVALID');
+            // Verify only already attached, complete, rights-reviewed copy. This is local WebCrypto,
+            // not a catalogue or translation-provider request. An invalid receipt leaves the original.
+            const checkedRows = await Promise.all(rows.slice(prior.rows.length).map(async (row) => {
+                const verified = row.item.editorialReading ? await verifyPreparedEditorialReading(row.item, context.locale, row.item.editorialReading) : undefined;
+                return verified && verified.expiry > this.clock() ? { ...row, reviewed: { brief: verified.brief, expiry: verified.expiry } } : row;
+            }));
+            signal.throwIfAborted();
+            if (this.request !== controller || controller.signal.aborted)
+                return;
+            if (Date.parse(page.expiresAt) <= this.clock())
+                throw Error('EXPLORE_READING_EXPIRED');
             if (page.nextCursor)
                 this.seenCursors.add(page.nextCursor);
-            this.current = { page, rows: Object.freeze(rows), loading: false, failed: false };
+            this.current = { page, rows: Object.freeze([...prior.rows, ...checkedRows]), loading: false, failed: false };
         }
         catch {
             if (this.request !== controller || controller.signal.aborted)
