@@ -1,13 +1,14 @@
-name: Isolated GlotLID Node runtime verification (no deployment)
+name: Isolated language candidate integration and package test (no deployment)
 on:
   push:
     branches: [probe/lid-model-benchmark-20261215]
 permissions:
   contents: read
+  actions: read
 jobs:
-  benchmark:
+  integration:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -15,71 +16,72 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '22'
-      - name: Acquire pinned Python wheels and public translated corpus
+      - name: Recover immutable qualified artifact and public comparison corpus
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3.12 -m venv "$RUNNER_TEMP/glot-python"
-          printf '%s\n' 'fasttext-turbo==0.1.1 --hash=sha256:214d814a488f83dea694e5b81c3e2e65ef24520a7b5f82978b0e961f3d1a1935' 'numpy==2.5.5 --hash=sha256:704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507' > "$RUNNER_TEMP/glot-requirements.txt"
-          PY="$RUNNER_TEMP/glot-python/bin/python"
-          "$PY" -m pip --disable-pip-version-check install --require-hashes --only-binary=:all: --no-deps -r "$RUNNER_TEMP/glot-requirements.txt"
-          "$PY" -m pip check
-          mkdir -p "$RUNNER_TEMP/glot-results"
+          mkdir -p "$RUNNER_TEMP/lid-candidate" "$RUNNER_TEMP/lid-input"
+          curl --proto '=https' --proto-redir '=https' --fail --location --retry 0 --connect-timeout 15 --max-time 120 --max-filesize 110000000 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" --output "$RUNNER_TEMP/lid.zip" https://api.github.com/repos/razvannitu-glitch/dlkt-info/actions/artifacts/16904585762/zip
+          echo "75c483e6a5fd67259a1c5227ea3ac143c76079bcbb2925dd220a7897b61728fa  $RUNNER_TEMP/lid.zip" | sha256sum -c -
+          python3 - "$RUNNER_TEMP/lid.zip" "$RUNNER_TEMP/lid-candidate" <<'PY'
+          import sys, pathlib, zipfile, shutil
+          names={'glot-full-quantized.ftz','LICENSE','README.txt','runtime-report.json'}
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              assert set(archive.namelist())==names and len(archive.namelist())==len(names)
+              for entry in archive.infolist():
+                  assert entry.file_size <= (101126878 if entry.filename.endswith('.ftz') else 1000000)
+                  with archive.open(entry) as src, open(pathlib.Path(sys.argv[2])/entry.filename,'wb') as dst:
+                      shutil.copyfileobj(src,dst)
+          PY
+          echo "d873cf3939d0d453bc7dc1180d7247cddf9e4da53033ff31bd16ee09a0c6ecac  $RUNNER_TEMP/lid-candidate/glot-full-quantized.ftz" | sha256sum -c -
+          unset GH_TOKEN
           curl --proto '=https' --proto-redir '=https' --fail --location --retry 0 --connect-timeout 15 --max-time 120 --max-filesize 100000000 --output "$RUNNER_TEMP/flores200.tar.gz" https://dl.fbaipublicfiles.com/nllb/flores200_dataset.tar.gz
           echo "b8b0b76783024b85797e5cc75064eb83fc5288b41e9654dabc7be6ae944011f6  $RUNNER_TEMP/flores200.tar.gz" | sha256sum -c -
           B=experiments/lid-benchmark-20261215
-          "$PY" "$B/bench.py" prepare "$RUNNER_TEMP/glot-results" "$RUNNER_TEMP/flores200.tar.gz"
-          "$PY" "$B/glot.py" sample "$RUNNER_TEMP/glot-results" "$RUNNER_TEMP/flores200.tar.gz"
-      - name: Create compact full-model candidate and measure the exact saved bytes
+          python3 "$B/bench.py" prepare "$RUNNER_TEMP/lid-input" "$RUNNER_TEMP/flores200.tar.gz"
+          python3 "$B/glot.py" sample "$RUNNER_TEMP/lid-input" "$RUNNER_TEMP/flores200.tar.gz"
+      - name: Measure unchanged canonical runtime
         shell: bash
         run: |
           set -euo pipefail
-          curl --proto '=https' --proto-redir '=https' --fail --location --retry 0 --connect-timeout 15 --max-time 180 --max-filesize 800000000 --output "$RUNNER_TEMP/glot-full.bin" https://huggingface.co/cis-lmu/glotlid/resolve/4f3ae7047429cd39a273cd98a64e96b26a3402d7/model_v4.bin
-          echo "c964997a5e23b495f19412fa3236dcd35840a1f72184e7fe19eda9445adfec32  $RUNNER_TEMP/glot-full.bin" | sha256sum -c -
-          B=experiments/lid-benchmark-20261215
-          PY="$RUNNER_TEMP/glot-python/bin/python"
-          timeout 300 "$PY" "$B/quantize.py" "$RUNNER_TEMP/glot-full.bin" "$RUNNER_TEMP/glot-full-quantized.ftz"
-          "$PY" "$B/glot.py" classify "$RUNNER_TEMP/glot-results" quantized "$RUNNER_TEMP/glot-full-quantized.ftz"
-          echo "d873cf3939d0d453bc7dc1180d7247cddf9e4da53033ff31bd16ee09a0c6ecac  $RUNNER_TEMP/glot-full-quantized.ftz" | sha256sum -c -
-      - name: Build unchanged DLKT source with existing locked dependencies
-        run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npm --prefix source run build
-      - name: Measure Node WASM result and exact production field gate union
+          npm run build
+          node experiments/lid-benchmark-20261215/compare-candidate.mjs "$RUNNER_TEMP/lid-input" baseline
+      - name: Materialize reviewed candidate and regenerate exact source manifest
         shell: bash
         run: |
           set -euo pipefail
           B=experiments/lid-benchmark-20261215
-          PY="$RUNNER_TEMP/glot-python/bin/python"
-          node "$B/runtime-parity.mjs" "$RUNNER_TEMP/glot-results" "$RUNNER_TEMP/glot-full-quantized.ftz"
-          "$PY" "$B/runtime-report.py" "$RUNNER_TEMP/glot-results"
-      - name: Qualify only Swahili candidate for temporary artifact retention
-        id: qualify
+          node "$B/materialize.mjs" "$B" "$RUNNER_TEMP/lid-candidate"
+          npm run source:pin
+          npm run typecheck
+          npm run build
+          git status --short
+      - name: Measure candidate against same corpus and unchanged control locales
+        shell: bash
+        run: node experiments/lid-benchmark-20261215/compare-candidate.mjs "$RUNNER_TEMP/lid-input" candidate
+      - name: Run existing and new exact shared-language regressions
+        working-directory: source
         shell: bash
         run: |
           set -euo pipefail
-          python3 - "$RUNNER_TEMP/glot-results/runtime-report.json" "$GITHUB_OUTPUT" <<'PY'
-          import json,sys
-          r=json.load(open(sys.argv[1])); groups=r['metrics'];
-          qualified=groups['nearby']['candidate']['sw']['correct']>=950 and all(g['union']['sw']['false_accepts']==0 for g in groups.values()) and bool(r['pilot_pairs']['sw']['union'])
-          print('SW_ARTIFACT_QUALIFIED',qualified)
-          with open(sys.argv[2],'a') as f:f.write('eligible='+str(qualified).lower()+'\n')
-          PY
-      - name: Include license for temporary verified candidate artifact
-        if: steps.qualify.outputs.eligible == 'true'
+          node --test --test-concurrency=1 tests/glot-language.test.mjs tests/field-language-evidence.test.mjs tests/field-language-malay-label.test.mjs tests/reading-language-preparation.test.mjs tests/newsroom-authoring.test.mjs tests/prepared-editorial-delivery.test.mjs tests/editorial-translation-detection.test.mjs
+      - name: Verify full release pin and private model packaging
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/glot-candidate"
-          mv "$RUNNER_TEMP/glot-full-quantized.ftz" "$RUNNER_TEMP/glot-candidate/"
-          curl --proto '=https' --proto-redir '=https' --fail --location --retry 0 --max-time 30 --max-filesize 100000 --output "$RUNNER_TEMP/glot-candidate/LICENSE" https://huggingface.co/cis-lmu/glotlid/resolve/4f3ae7047429cd39a273cd98a64e96b26a3402d7/LICENSE
-          printf '%s\n' 'GlotLID v4, original cis-lmu/glotlid revision 4f3ae7047429cd39a273cd98a64e96b26a3402d7. Post-training quantization dsub=2 qnorm=true cutoff=0 retrain=false. No label filtering. Temporary candidate, not an authorized product release. SHA256 d873cf3939d0d453bc7dc1180d7247cddf9e4da53033ff31bd16ee09a0c6ecac.' > "$RUNNER_TEMP/glot-candidate/README.txt"
-          cp "$RUNNER_TEMP/glot-results/runtime-report.json" "$RUNNER_TEMP/glot-candidate/"
+          npm run verify:release
+          npm run package:local
+          npm run qa:prelaunch
+          echo "d873cf3939d0d453bc7dc1180d7247cddf9e4da53033ff31bd16ee09a0c6ecac  .dlkt-local-build/src/iceo/language-models/glotlid-v4.ftz" | sha256sum -c -
+          test -z "$(find .dlkt-local-build/public-launch -name '*.ftz' -print)"
+          du -sh .dlkt-local-build/src .dlkt-local-build/public-launch node_modules/fasttext.wasm.js node_modules/franc node_modules/tinyld
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: steps.qualify.outputs.eligible == 'true'
+        if: always()
         with:
-          name: dlkt-glotlid-sw-runtime-candidate
-          path: ${{ runner.temp }}/glot-candidate
-          retention-days: 1
-          compression-level: 0
-          if-no-files-found: error
+          name: dlkt-language-integration-report
+          path: ${{ runner.temp }}/lid-input/candidate-report.json
+          retention-days: 7
+          if-no-files-found: warn
