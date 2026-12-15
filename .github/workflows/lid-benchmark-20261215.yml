@@ -1,57 +1,40 @@
-name: Isolated exact language-observer integration (no deployment)
+name: Live source-bound own editorial pilot (read-only, no deployment)
 on:
   push:
     branches: [probe/lid-model-benchmark-20261215]
 permissions:
   contents: read
-  actions: read
 jobs:
-  integration:
+  editorial:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '22'
-      - name: Recover immutable qualified model artifact
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/lid-candidate" "$RUNNER_TEMP/lid-input"
-          curl --proto '=https' --proto-redir '=https' --fail --location --retry 0 --connect-timeout 15 --max-time 120 --max-filesize 110000000 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" --output "$RUNNER_TEMP/lid.zip" https://api.github.com/repos/razvannitu-glitch/dlkt-info/actions/artifacts/16904585762/zip
-          echo "75c483e6a5fd67259a1c5227ea3ac143c76079bcbb2925dd220a7897b61728fa  $RUNNER_TEMP/lid.zip" | sha256sum -c -
-          python3 - "$RUNNER_TEMP/lid.zip" "$RUNNER_TEMP/lid-candidate" <<'PY'
-          import sys, pathlib, zipfile, shutil
-          names={'glot-full-quantized.ftz','LICENSE','README.txt','runtime-report.json'}
-          with zipfile.ZipFile(sys.argv[1]) as archive:
-              assert set(archive.namelist())==names and len(archive.namelist())==len(names)
-              for entry in archive.infolist():
-                  assert entry.file_size <= (101126878 if entry.filename.endswith('.ftz') else 1000000)
-                  with archive.open(entry) as src, open(pathlib.Path(sys.argv[2])/entry.filename,'wb') as dst:
-                      shutil.copyfileobj(src,dst)
-          PY
-          echo "d873cf3939d0d453bc7dc1180d7247cddf9e4da53033ff31bd16ee09a0c6ecac  $RUNNER_TEMP/lid-candidate/glot-full-quantized.ftz" | sha256sum -c -
-          unset GH_TOKEN
-      - name: Materialize reviewed candidate and verified observer
-        shell: bash
+      - name: Compile the existing reviewed-authoring gate
         run: |
           set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund
-          B=experiments/lid-benchmark-20261215
-          node "$B/materialize.mjs" "$B" "$RUNNER_TEMP/lid-candidate"
-          cp "$B/observer/qa-field-language.mjs" scripts/qa-field-language.mjs
-          cp "$B/observer/qa-reading-language.mjs" scripts/qa-reading-language.mjs
-          cp "$B/observer/qa-edition-readings.mjs" scripts/qa-edition-readings.mjs
-          cp "$B/observer/observed-language.test.mjs" tests/observed-language.test.mjs
-          npm run source:pin
           npm run build
-      - name: Run existing and new exact browser and complete-edition language observer tests
+      - name: Bind to the exact public release and previous newsroom catalogs
         shell: bash
         run: |
           set -euo pipefail
-          node --test --test-concurrency=1 tests/observed-language.test.mjs tests/reading-language-acceptance.test.mjs tests/newsroom-acceptance.test.mjs tests/edition-readings-audit.test.mjs tests/qa-field-language.test.mjs
+          deployed="$(node scripts/qa-live-reader-release.mjs)"
+          test "$deployed" = 70ab1133c359e71f1e4ea46f76354f332036c10a
+          git restore --source="$deployed" --worktree -- source/public source/src/local/city-data.ts ':(glob)source/RELEASE-*.json'
+          echo "DLKT_QA_DEPLOYED_SHA=$deployed" >> "$GITHUB_ENV"
+          git cat-file -e 1ceeb0b33ba0c797b943cfc08d4aefbee40966d2:readings/ro.json
+      - name: Observe live edition and qualify independent own summaries
+        run: node experiments/cjeu-editorial-20261215/qualify.mjs "$RUNNER_TEMP/cjeu-editorial" 1ceeb0b33ba0c797b943cfc08d4aefbee40966d2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success()
+        with:
+          name: cjeu-editorial-qualified-catalogs
+          path: ${{ runner.temp }}/cjeu-editorial/
+          retention-days: 1
