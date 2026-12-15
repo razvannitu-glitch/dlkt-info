@@ -4,6 +4,8 @@ The user reported that the reader had replaced the established full-card colors 
 
 The approved Prism surface map is paper #F0EDE5, ivory #D8D6CD, coral #F66061, berry #142D44, wine #7D969B and gold #B7C4C3. The identifiers are existing internal keys, not new color names. The original Night category palette remains in use. The existing assignment mechanism and reading order are protected.
 
+Additional palette color approved on 15 December 2026: yellow **#FFDE21**. This swatch has no assigned component or semantic role.
+
 The runtime correction removes only the late neutral surface/semantic-role overrides and the replacement of full-card color by small news accent dots. It preserves the original palette declarations, text/action pairs, photograph handling, responsive layout, typography, badge padding, account styling, original headlines, source links, grouping, auth and data behavior.
 
 Acceptance A1 requires the actual computed backgrounds of a complete six-variant Prism story cycle and local utility cards to match their assigned original swatches at mobile and desktop sizes. A2 requires readable actual title, metadata, source action and category text on every measured variant, with normal text contrast at least 4.5:1. A3 retains Night, image-fallback, keyboard, spacing and responsive gates from the existing browser suite. A4 requires the reviewed source tree, generated manifest and published release receipt to agree, followed by live verification on the official domain.
