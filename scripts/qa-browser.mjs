@@ -20,6 +20,7 @@ import {countryHintFixture,verifyCountryContext} from './qa-country-context.mjs'
 import {localCancellationFixture,verifyLocalRequestCancellation} from './qa-local-request-cancellation.mjs';
 import {locationBoundaryFixture,verifyLocationBoundary} from './qa-location-boundary.mjs';
 import {verifyMobileTailReplay,verifyMobileAppendAnchoringReplay} from './qa-mobile-tail-replay.mjs';
+import {readDefaultRecoveryWitness} from './qa-live-reader.mjs';
 
 const root=resolve(fileURLToPath(new URL('..',import.meta.url)));
 const publicDir=join(root,'.dlkt-local-build','public-launch');
@@ -83,7 +84,10 @@ function localServer(fixture,personal,knowledge,audience,translation,localCancel
   }
   if(url.pathname.startsWith('/api/')){
    res.setHeader('Content-Type','application/json; charset=utf-8');
-   void fixture.response(url).then(({status,value})=>res.writeHead(status).end(JSON.stringify(value))).catch(()=>res.writeHead(500).end(JSON.stringify({error:'DLKT_QA_FIXTURE_FAILED'})));return;
+   void fixture.response(url).then(({status,value,retryAfterSeconds})=>{
+    if(retryAfterSeconds!==undefined){assert.equal(retryAfterSeconds,1);res.setHeader('Retry-After',String(retryAfterSeconds));}
+    res.writeHead(status).end(JSON.stringify(value));
+   }).catch(()=>res.writeHead(500).end(JSON.stringify({error:'DLKT_QA_FIXTURE_FAILED'})));return;
   }
   const candidate=routes.get(url.pathname)??(url.pathname==='/'?'/index.html':url.pathname);
   if(!candidate.startsWith('/')||candidate.includes('..')||candidate.includes('\\')||candidate.includes('\0')){
@@ -619,19 +623,20 @@ async function newsFixture(){
    const result=await this.publish([...this.initialCards,fresh],{purgePrevious});
    assert.equal(result.total,46);assert.equal(result.originals,48);return {...result,newId:fresh.id};
   },
-  record(url,status,page){
+  record(url,status,page,requestedAt=Date.now(),retryAfterSeconds=null){
    if(!this.active)return;
    assert.ok(this.receipts.length<32,'continuation acceptance has an explicit per-session request budget');
-   this.receipts.push({query:Object.fromEntries(url.searchParams),status,error:page.error??null,
+   this.receipts.push({query:Object.fromEntries(url.searchParams),requestUrl:url.pathname+url.search,requestedAt,respondedAt:Date.now(),retryAfterSeconds,status,error:page.error??null,
     selection:page.selection??'browse',epoch:page.epoch??null,revision:page.revision??null,startedAt:page.startedAt??null,positionLease:page.positionLease===true,language:page.language??null,
     cityId:page.cityId??null,countryCode:page.countryCode??null,filter:page.filter??null,sourceScope:page.sourceScope??null,
     period:page.period??null,day:page.day??null,keys:page.items?.map(item=>item.key)??[],nextCursor:page.nextCursor??null});
   },
-  reset(){this.active=false;this.receipts=[];this.expected=[];this.currentEpoch=null;this.firstPage=null;this.initialCards=[];owned.reset();},
+  reset(){this.active=false;this.receipts=[];this.expected=[];this.currentEpoch=null;this.firstPage=null;this.initialCards=[];loadingTransport.unavailableOnce=false;owned.reset();},
  };
  // Explicit loopback-only transport states for loading acceptance.
  const loadingTransport={
-  mode:'ready',waiting:[],requests:0,cursorRequests:0,
+  mode:'ready',waiting:[],requests:0,cursorRequests:0,unavailableOnce:false,
+  recoverNextCursor(){assert.equal(this.unavailableOnce,false);this.unavailableOnce=true;},
   set(mode){
    assert.ok(['ready','pending','error'].includes(mode));
    this.mode=mode;
@@ -681,14 +686,21 @@ async function newsFixture(){
     &&card.photoRevision===reference.revision&&card.photoRevision!==card.context?.documentHash?localPhotoPixels:null;
   },
   async response(url){
+   const requestedAt=Date.now();
    if(url.pathname==='/api/news-page'&&url.searchParams.get('view')==='readings'){
     const reply=await newsroom.response(url);countryHint.recordCatalog(reply);return reply;
    }
    const countryAttempt=url.pathname==='/api/news-page'?countryHint.attempt(url):null;
    if(['/api/iceo','/api/news-page'].includes(url.pathname)&&await loadingTransport.gate(url)==='error'){
     const value={error:'DLKT_CONTROLLED_LOADING_FAILURE'};
-    if(url.pathname==='/api/news-page')continuation.record(url,503,value);
+    if(url.pathname==='/api/news-page')continuation.record(url,503,value,requestedAt);
     return {status:503,value};
+   }
+   if(url.pathname==='/api/news-page'&&url.searchParams.has('cursor')&&loadingTransport.unavailableOnce){
+    assert.equal(continuation.active,true,'the temporary 503 exists only inside controlled continuation acceptance');
+    loadingTransport.unavailableOnce=false;
+    const value={error:'NEWS_CORPUS_UNAVAILABLE'};
+    continuation.record(url,503,value,requestedAt,1);return {status:503,value,retryAfterSeconds:1};
    }
    if(url.pathname==='/api/places'&&url.searchParams.get('hint')==='1')return {status:200,value:countryHint.active?await countryHint.hint():{city,countryCode:city.countryCode,estimated:true}};
    if(url.pathname==='/api/places'){const candidates=countryHint.candidates(url);if(candidates)return {status:200,value:candidates};}
@@ -707,13 +719,13 @@ async function newsFixture(){
      if(cursor===null){
       lastNewsEpoch=value.epoch;if(value.selection==='nf'&&value.filter==='all')activeNf=value;
       if((value.selection??'browse')==='browse'&&value.filter==='all')activeBrowse=value;
-      countryHint.record(url,value,countryAttempt);continuation.record(url,200,value);
+      countryHint.record(url,value,countryAttempt);continuation.record(url,200,value,requestedAt);
      }
      return {status:200,value};
     }catch(error){
      if(!(error instanceof NewsPageError))throw error;
      const status=error.code==='NEWS_EDITION_EXPIRED'?410:error.code==='NEWS_CORPUS_UNAVAILABLE'?503:400;
-     const value={error:error.code};continuation.record(url,status,value);return {status,value};
+     const value={error:error.code};continuation.record(url,status,value,requestedAt);return {status,value};
     }
    }
    return {status:503,value:{error:'DLKT_OFFLINE_UI_QA_ONLY'}};
@@ -2486,6 +2498,7 @@ function continuationProbe(anchorKey=null){
   city:document.querySelector('#glance-city-label')?.textContent,busy:root.getAttribute('aria-busy'),scroll:scrollY,
   documentWidth:document.documentElement.scrollWidth,anchorKey:anchor?.dataset.newsStreamKey??null,anchorVisible:Boolean(anchor&&intersects(anchor)),anchorTop:anchor?.getBoundingClientRect().top??null,
   more:Boolean(more),publicMore:Boolean(more?.hasAttribute('data-public-more')),restart:Boolean(document.querySelector('[data-news-restart]')),
+  recovery:root.dataset.newsRecovery??null,
   reading:[...root.querySelectorAll('article[data-news-stream-key]')].map(card=>({kind:card.dataset.knowledgeId?'knowledge':'news',key:card.dataset.newsStreamKey})),
   cards:nodes.map(node=>({key:node.dataset.newsStreamKey,id:node.dataset.cardId??node.dataset.homeLocalId??node.dataset.localId,domStory:node.dataset.storyKey??node.dataset.newsStreamKey,
    category:node.dataset.newsCategory,title:node.querySelector('h3')?.textContent,
@@ -2560,9 +2573,10 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
     assert.equal(result.exceptionDetails,undefined);assert.equal(result.result?.value,true,'the actual original DOM prefix survives every page, refresh and recovery');
    };
    let prior=first;
-   const pageSizes=[first.cards.length],anchors=[];
+   const pageSizes=[first.cards.length],anchors=[],transientRecoveries=[],provedTransient=new Set();
    async function scrollNext(){
     const beforeRequests=fixture.loading.cursorRequests;
+    const receiptStart=transport.receipts.length,recoverUnavailable=format.width===390&&!purgeCorpus&&anchors.length===0;
     fixture.loading.set('pending');
     try{
      const gesture=await scrollDefaultSentinel(call,format,()=>fixture.loading.cursorRequests>beforeRequests);
@@ -2572,8 +2586,15 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
      const anchorHandle=await call('Runtime.evaluate',{expression:'[...document.querySelectorAll("#discovery-cards article[data-news-stream-key]")].find(node=>node.dataset.newsStreamKey==='+JSON.stringify(anchorKey)+')',objectGroup,returnByValue:false});
      assert.equal(anchorHandle.exceptionDetails,undefined);assert.ok(anchorHandle.result?.objectId);
      assert.deepEqual(anchored.cards.slice(0,prior.cards.length),prior.cards,'loading a page cannot rewrite the already read prefix');
+     if(recoverUnavailable)fixture.loading.recoverNextCursor();
      fixture.loading.set('ready');
-     await wait(call,state=>state.busy==='false'&&(state.cards.length>prior.cards.length||(!state.more&&state.restart)),'append');
+     try{await wait(call,state=>state.busy==='false'&&(state.cards.length>prior.cards.length||(!state.more&&state.restart)),'append');}
+     catch(error){
+      if(recoverUnavailable)console.log('DLKT_UNAVAILABLE_RECOVERY_REPLAY '+JSON.stringify({status:'FAILED',
+       responses:transport.receipts.slice(receiptStart).map(entry=>({status:entry.status,requestedAt:entry.requestedAt,respondedAt:entry.respondedAt,retryAfterSeconds:entry.retryAfterSeconds})),
+       recovery:readDefaultRecoveryWitness((await read(call)).recovery)}));
+      throw error;
+     }
      const settled=await read(call,anchorKey);
      assertArticles(settled);assert.deepEqual(settled.cards.slice(0,prior.cards.length),prior.cards,'later pages retain the complete original prefix');
      assert.ok(anchored.anchorTop!==null&&settled.anchorTop!==null&&settled.anchorVisible);
@@ -2583,6 +2604,24 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
       arguments:[{value:anchorKey}],returnByValue:true});
      assert.equal(retainedAnchor.exceptionDetails,undefined);assert.equal(retainedAnchor.result?.value,true,'the measured visible anchor is the same original DOM node after append');
      await assertHeld();
+     if(recoverUnavailable){
+      const requests=transport.receipts.slice(receiptStart),witness=readDefaultRecoveryWitness(settled.recovery);
+      assert.equal(requests.length,2,'one automatic retry remains inside the existing three-GET action budget');
+      assert.deepEqual(requests.map(entry=>entry.status),[503,200],'the failure remains recorded before the valid response');
+      assert.equal(requests[0].error,'NEWS_CORPUS_UNAVAILABLE');assert.equal(requests[0].retryAfterSeconds,1);
+      assert.equal(requests[1].requestUrl,requests[0].requestUrl,'the retry uses the same exact signed request');
+      assert.ok(requests[0].query.cursor,'the controlled failure belongs to a real signed continuation');
+      assert.ok(witness&&witness.reason==='unavailable'&&witness.phase==='recovered'&&witness.requestNumber===1);
+      assert.equal(witness.delayMs,1000);assert.ok(witness.actionStartedAt<=requests[0].requestedAt);
+      assert.ok(witness.failedAt>=requests[0].respondedAt-1);
+      assert.ok(requests[1].requestedAt+1>=witness.failedAt+witness.delayMs,'server arrival independently proves the exact cooldown was respected');
+      assert.ok(requests[1].respondedAt<=witness.actionStartedAt+54_001);
+      provedTransient.add(requests[0]);
+      const proof={status:'SAME_CURSOR_UNAVAILABLE_RECOVERY_PASS',witness,
+       responses:requests.map(entry=>({status:entry.status,requestedAt:entry.requestedAt,respondedAt:entry.respondedAt,retryAfterSeconds:entry.retryAfterSeconds})),
+       sameRequest:true,originalDomPrefix:true,anchorBefore:anchored.anchorTop,anchorAfter:settled.anchorTop};
+      transientRecoveries.push(proof);console.log('DLKT_UNAVAILABLE_RECOVERY_REPLAY '+JSON.stringify(proof));
+     }
      for(const receipt of transport.receipts.filter(receipt=>receipt.status===200&&receipt.query.cursor))
       assert.deepEqual(context(receipt),context(pinned),'signed continuation preserves language, location, scope and day context');
      pageSizes.push(settled.cards.length-prior.cards.length);anchors.push({key:anchorKey,before:anchored.anchorTop,after:settled.anchorTop,scroll:settled.scroll,originalDomNode:true,gesture});
@@ -2600,6 +2639,7 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
    assert.deepEqual(complete.cards.map(card=>card.key),initialExpected.map(item=>item.key),'the full initial reading order equals the committed cursor order');
    assert.equal(transport.receipts.filter(receipt=>receipt.status===200).at(-1).nextCursor,null,'the terminal control is backed by actual server exhaustion');
    for(const receipt of transport.receipts.slice(pinnedRequestCount)){
+    if(provedTransient.has(receipt))continue;
     assert.equal(receipt.status,200,'a durable plan remains readable after the previous corpus is removed');
     assert.ok(receipt.query.cursor,'automatic continuation never replays the head');
     assert.equal(receipt.query.renew,undefined,'continuation does not renew the committed plan');
@@ -2641,7 +2681,7 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
     pinnedStories:complete.cards.length,pinnedOriginals:initial.originals,pinnedPlanPreserved:true,automaticHeadReplay:false,
     deliveredStories:advanced.total,deliveredOriginals:advanced.originals,visiblePageDeltas:pageSizes,anchors,requests:transport.receipts.length,
     servicePages:transport.receipts.map(receipt=>({status:receipt.status,error:receipt.error,epoch:receipt.epoch,items:receipt.keys.length,cursor:Boolean(receipt.query.cursor),renew:receipt.query.renew==='1',positionLease:receipt.positionLease,more:receipt.nextCursor!==null})),
-    originalDomPrefix:true,originalLinks:true,editorialCadence:true,realExhaustion:true,screenshot});
+    originalDomPrefix:true,originalLinks:true,editorialCadence:true,realExhaustion:true,transientRecoveries,screenshot});
   }finally{
    fixture.loading.set('ready');
    try{await call('Runtime.releaseObjectGroup',{objectGroup});}catch{/* Preserve the original assertion. */}

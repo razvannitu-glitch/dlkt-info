@@ -13,6 +13,8 @@ import {editorialTranslationMessages} from '../source/public/i18n-editorial-tran
 const ORIGIN = 'https://www.dlkt.info';
 const HOST = '127.0.0.1';
 const MAX_WAIT_MS = 18_000;
+const MAX_RECOVERY_WAIT_MS = 54_000;
+const RECOVERY_RENDER_ALLOWANCE_MS = MAX_WAIT_MS-12_000;
 const VIEWPORTS = Object.freeze([
   {label:'mobile-small',width:320,height:750,mobile:true},
   {label:'mobile',width:390,height:844,mobile:true},
@@ -100,7 +102,7 @@ export function defaultReadingLinkEvidence(node){
   publisherReadingLinks:{active:node.dataset.readingFields==='publisher',urls:[...new Set(links.filter(publisher).map(link=>link.href))]}};
 }
 
-function browserProbe(readingDates,readingLinks) {
+function browserProbe(readingDates,readingLinks,readingRecovery) {
   const get=id=>document.getElementById(id);
   const visible=n=>Boolean(n)&&!n.hidden&&getComputedStyle(n).display!=='none'
     &&n.getBoundingClientRect().width>0;
@@ -151,16 +153,18 @@ function browserProbe(readingDates,readingLinks) {
     editionState:get('discovery-cards')?.dataset.editionState??null,
     busy:get('discovery-cards')?.getAttribute('aria-busy')??null,
     loadingState:get('discovery')?.dataset.loading??null,
+    recovery:readingRecovery(root?.dataset.newsRecovery),
     skipTarget:Boolean(get('briefing')),
     title:document.title==='DLKT INFO — Daily Life. Key Things.',
   };
 }
-const PROBE='('+browserProbe.toString()+')('+defaultReadingDateEvidence.toString()+','+defaultReadingLinkEvidence.toString()+')';
-async function waitForEdition(call){
-  const deadline=Date.now()+MAX_WAIT_MS;
+const PROBE='('+browserProbe.toString()+')('+defaultReadingDateEvidence.toString()+','+defaultReadingLinkEvidence.toString()+','+readDefaultRecoveryWitness.toString()+')';
+async function waitForEdition(call,traffic=null,batch=null){
+  let deadline={at:Date.now()+MAX_WAIT_MS,recovery:null};
   let last;
-  while(Date.now()<deadline){
+  while(Date.now()<deadline.at){
     last=await evaluate(call,PROBE);
+    if(traffic){await traffic.settle();deadline=defaultRecoveryDeadline(deadline,traffic.entries(batch),last.recovery,true);}
     if(last.ready==='complete'&&last.cards>0&&last.sourceLinks>0&&last.busy==='false')break;
     await pause(300);
   }
@@ -598,7 +602,8 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
    if(url.origin!==ORIGIN||!['/api/news-page','/api/places'].includes(url.pathname))return;
    const kind=url.pathname==='/api/places'?'places':url.searchParams.get('view')==='readings'?'readings':'news';
    if(entries.filter(entry=>entry.kind===kind).length>=(kind==='places'?16:kind==='news'?maxNewsRequests:48)){overBudget=true;return;}
-   const entry={batch,id:params.requestId,kind,query:Object.fromEntries(url.searchParams),observedAt:Date.now(),
+   const entry={batch,id:params.requestId,kind,method:params.request?.method??null,requestUrl:url.href,uniqueQuery:new Set(url.searchParams.keys()).size===[...url.searchParams.keys()].length,
+    query:Object.fromEntries(url.searchParams),observedAt:Date.now(),
     dispatchedAt:Number.isFinite(params.wallTime)?Math.floor(params.wallTime*1000):null,responseAt:null,completedAt:null,failedAt:null,status:null,canceled:false,page:null,error:null};
    if(kind==='readings'){
     const keys=[...url.searchParams.keys()],prepared=url.searchParams.has('prepared');
@@ -617,7 +622,7 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
   }
   if(payload.method==='Network.loadingFailed'){entry.failedAt=eventAt;entry.canceled=Boolean(params.canceled);entry.error=entry.canceled?'canceled':'LIVE_BROWSE_TRANSPORT_FAILED';}
   if(payload.method==='Network.loadingFinished')entry.completedAt=eventAt;
-  if(payload.method!=='Network.loadingFinished'||entry.status!==200||entry.error||entry.kind==='readings'&&!captureReadingPage)return;
+  if(payload.method!=='Network.loadingFinished'||entry.status!==200&&!(entry.kind==='news'&&entry.status===503)||entry.error||entry.kind==='readings'&&!captureReadingPage)return;
   const job=(async()=>{
    try{
     if(entry.kind==='news'){
@@ -625,13 +630,17 @@ export function observeBrowseTraffic(ws,call,contract,validCity,captureReadingPa
      assert.ok(entry.completedAt!==null,'LIVE_BROWSE_COMPLETION_TIME_INVALID');
     }
     assert.equal(entry.mime,'application/json','LIVE_BROWSE_CONTENT_TYPE');
-    const limit=entry.kind==='places'?16_384:entry.kind==='readings'?NEWSROOM_MAX_BYTES:contract.NEWS_MAX_RESPONSE_BYTES;
+    const limit=entry.status===503?1024:entry.kind==='places'?16_384:entry.kind==='readings'?NEWSROOM_MAX_BYTES:contract.NEWS_MAX_RESPONSE_BYTES;
     assert.ok(params.encodedDataLength<=limit+65_536,'LIVE_BROWSE_TRANSFER_LIMIT');
     const body=await call('Network.getResponseBody',{requestId:entry.id});
     assert.equal(typeof body.body,'string','LIVE_BROWSE_RESPONSE_MISSING');
     const bytes=Buffer.from(body.body,body.base64Encoded?'base64':'utf8');
     assert.ok(bytes.byteLength<=limit,'LIVE_BROWSE_RESPONSE_LIMIT');
     const page=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    if(entry.status===503){
+     assert.ok(page!==null&&typeof page==='object'&&!Array.isArray(page)&&Object.keys(page).length===1&&page.error==='NEWS_CORPUS_UNAVAILABLE','LIVE_BROWSE_UNAVAILABLE_BODY_INVALID');
+     entry.transientFailure='NEWS_CORPUS_UNAVAILABLE';return;
+    }
     if(entry.kind==='readings'){
      const catalog=parseNewsroomReadings(page,entry.query.lang);
      assert.ok(catalog,'LIVE_NEWSROOM_CATALOG_INVALID');
@@ -692,6 +701,7 @@ export function browseRequestEvidence(entry){
  const page=entry.page;
  return {dispatchedAt:entry.dispatchedAt,observedAt:entry.observedAt,responseAt:entry.responseAt,completedAt:entry.completedAt,failedAt:entry.failedAt,
   responseMetadata:entry.responseMetadata??null,
+  responseErrorCode:entry.transientFailure??null,
   resumptions:entry.resumptions??[],
   page:page?{items:page.items.length,hasNextCursor:page.nextCursor!==null,epoch:page.epoch,revision:page.revision,
    startedAt:page.startedAt,expiresAt:page.expiresAt,deliveryExpiresAt:page.deliveryExpiresAt,pageScopedLease:page.pageScopedLease,positionLease:page.positionLease===true,
@@ -702,6 +712,104 @@ export function browseContinuationEvidence(entry){
  const {page,...timing}=browseRequestEvidence(entry);
  const {context,hasNextCursor,...edition}=page;
  return {hasCursor:Object.hasOwn(entry.query,'cursor'),...timing,...edition};
+}
+
+/** A bounded runtime witness carries no URL, signed cursor or publisher text. */
+export function readDefaultRecoveryWitness(raw){
+ let value=raw;
+ if(typeof value==='string'){
+  if(value.length>512)return null;
+  try{value=JSON.parse(value);}catch{return null;}
+ }
+ if(!value||typeof value!=='object'||Array.isArray(value)
+  ||Object.keys(value).length!==6||!Object.keys(value).every(key=>['reason','delayMs','failedAt','phase','requestNumber','actionStartedAt'].includes(key)))return null;
+ // Keep the exact public shape; an extra field must not enter the report.
+ if(!['unavailable','initial-timeout'].includes(value.reason)
+  ||!Number.isSafeInteger(value.delayMs)||value.delayMs<0||value.delayMs>30_000
+  ||!Number.isSafeInteger(value.failedAt)||value.failedAt<0
+  ||!Number.isSafeInteger(value.actionStartedAt)||value.actionStartedAt<0||value.actionStartedAt>value.failedAt
+  ||!['waiting','retrying','recovered','failed','canceled'].includes(value.phase)
+  ||!Number.isSafeInteger(value.requestNumber)||value.requestNumber<1||value.requestNumber>2)return null;
+ if(value.reason==='initial-timeout'?(value.delayMs!==1000||value.requestNumber!==1):value.delayMs%1000!==0)return null;
+ return {reason:value.reason,delayMs:value.delayMs,failedAt:value.failedAt,phase:value.phase,requestNumber:value.requestNumber,actionStartedAt:value.actionStartedAt};
+}
+
+function headerlessInitialCancellation(entry){
+ return entry?.method==='GET'&&!Object.hasOwn(entry.query,'cursor')&&entry.status===null&&entry.responseAt===null
+  &&entry.completedAt===null&&entry.canceled===true&&entry.error==='canceled'
+  &&Number.isFinite(entry.dispatchedAt)&&Number.isFinite(entry.failedAt)&&entry.failedAt>=entry.dispatchedAt;
+}
+function recoveryFailureMatches(entry,witness,initial,actionStart){
+ if(!entry||entry.method!=='GET'||entry.uniqueQuery!==true||typeof entry.requestUrl!=='string'
+  ||entry.requestUrl.length>16_384||!entry.requestUrl.startsWith(ORIGIN+'/api/news-page?')
+  ||(entry.query.selection??'browse')!=='browse'||entry.page
+  ||!Number.isFinite(entry.dispatchedAt)||!Number.isFinite(actionStart)
+  ||actionStart>entry.dispatchedAt||witness.failedAt<entry.dispatchedAt||witness.failedAt>actionStart+MAX_WAIT_MS)return false;
+ if(initial&&Object.hasOwn(entry.query,'cursor'))return false;
+ if(witness.reason==='initial-timeout')return initial&&headerlessInitialCancellation(entry)
+  &&Math.abs(entry.failedAt-witness.failedAt)<=1000&&witness.failedAt-actionStart>=11_999;
+ return entry.status===503&&!entry.canceled&&entry.error===null&&entry.transientFailure==='NEWS_CORPUS_UNAVAILABLE'
+  &&Number.isFinite(entry.responseAt)&&Number.isFinite(entry.completedAt)
+  &&witness.failedAt+1>=Math.max(entry.responseAt,entry.completedAt)
+  &&Number.isSafeInteger(entry.responseMetadata?.retryAfterSeconds)
+  &&entry.responseMetadata.retryAfterSeconds>=0&&entry.responseMetadata.retryAfterSeconds<=30
+  &&witness.delayMs===entry.responseMetadata.retryAfterSeconds*1000;
+}
+function recoveryAttempt(entries,rawWitness,initial){
+ const witness=readDefaultRecoveryWitness(rawWitness);
+ if(!witness||!['waiting','retrying','recovered'].includes(witness.phase))return null;
+ const matches=[];
+ for(let index=0;index<entries.length;index++){
+  const start=index-witness.requestNumber+1;
+  if(start<0||!initial&&start!==0)continue;
+  const action=entries.slice(start),actionStart=witness.actionStartedAt;
+  // A suffix cannot hide earlier GETs from this same action. Only requests
+  // demonstrably dispatched before its runtime start belong to an old reading.
+  if(initial&&entries.slice(0,start).some(entry=>!Number.isFinite(entry.dispatchedAt)||entry.dispatchedAt>=actionStart))continue;
+  if(action.length>3||!Number.isFinite(action[0]?.dispatchedAt)||action[0].dispatchedAt<actionStart
+   ||!recoveryFailureMatches(entries[index],witness,initial,actionStart))continue;
+  matches.push({witness,failed:entries[index],retry:entries[index+1]??null,action,actionStart});
+ }
+ return matches.length===1?matches[0]:null;
+}
+/** One conditional observer extension; repeated or changed witnesses cannot restart it. */
+export function defaultRecoveryDeadline(current,entries,witness,initial=false){
+ if(current.recovery!==null)return current;
+ const attempt=recoveryAttempt(entries,witness,initial);
+ if(!attempt)return current;
+ return {at:Math.max(current.at,attempt.actionStart+MAX_RECOVERY_WAIT_MS+RECOVERY_RENDER_ALLOWANCE_MS),recovery:{reason:attempt.witness.reason,
+  failedAt:attempt.witness.failedAt,requestNumber:attempt.witness.requestNumber,actionStartedAt:attempt.actionStart,
+  clientActionLimitMs:MAX_RECOVERY_WAIT_MS,renderAllowanceMs:RECOVERY_RENDER_ALLOWANCE_MS}};
+}
+export function matchedDefaultRecovery(entries,witness,initial=false){
+ const attempt=recoveryAttempt(entries,witness,initial),retry=attempt?.retry;
+ if(!attempt||attempt.witness.phase!=='recovered'||!retry||!Number.isFinite(retry.dispatchedAt)
+  ||retry.dispatchedAt+1<attempt.witness.failedAt+attempt.witness.delayMs)return null;
+ const requests=[attempt.failed];
+ for(const entry of attempt.action.slice(attempt.witness.requestNumber)){
+  if(entry.method!=='GET'||entry.uniqueQuery!==true||entry.requestUrl!==attempt.failed.requestUrl
+   ||!Number.isFinite(entry.dispatchedAt)||!Number.isFinite(entry.completedAt)
+   ||entry.completedAt<entry.dispatchedAt||entry.completedAt>attempt.actionStart+MAX_RECOVERY_WAIT_MS+1)return null;
+  requests.push(entry);
+  if(entry.status===200&&!entry.canceled&&entry.error===null&&entry.page)return {...attempt,accepted:entry,requests};
+  // The existing expired-in-transit proof can consume the final third GET.
+  if(!expiredPositionResponse(entry,attempt.failed.query.cursor))return null;
+ }
+ return null;
+}
+export function defaultRecoveryEvidence(attempt){
+ if(!attempt)return null;
+ const project=entry=>({method:entry.method,status:entry.status,canceled:entry.canceled,error:entry.error,
+  hasCursor:Object.hasOwn(entry.query,'cursor'),...browseRequestEvidence(entry)});
+ return {status:'SAME_REQUEST_RECOVERY_OBSERVED',...attempt.witness,actionStartedAt:attempt.actionStart,
+  requests:attempt.requests.map(project)};
+}
+export function assertDefaultRequestResult(entry,provedExpired=new Set(),provedTransient=new Set(),initialRetry=false){
+ if(entry.status===503||initialRetry){
+  assert.ok(provedTransient.has(entry),'LIVE_DEFAULT_UNPROVED_TRANSIENT_FAILURE');return;
+ }
+ if(!entry.canceled&&entry.error&&!provedExpired.has(entry))throw Error(entry.error);
+ assert.ok(entry.canceled||entry.status===200||provedExpired.has(entry),'LIVE_DEFAULT_HTTP_STATUS');
 }
 
 /** A changed edition is accepted only when the old page was already expired at actual browser dispatch. */
@@ -752,7 +860,13 @@ function positionContinuationChain(entries,previous,context){
  assert.ok(entries.at(-1)?.page===active,'LIVE_DEFAULT_ACTION_RESPONSE');
  return {page:active,recovery:null,retried};
 }
-export function defaultContinuationChain(entries,previous,context){
+export function defaultContinuationChain(entries,previous,context,witness=null){
+ assert.ok(entries.length>0&&entries.length<=3,'LIVE_DEFAULT_ACTION_REQUEST_BUDGET');
+ const transientRecovery=matchedDefaultRecovery(entries,witness);
+ const chain=validatedContinuationChain(transientRecovery?entries.filter(entry=>entry!==transientRecovery.failed):entries,previous,context);
+ return transientRecovery?{...chain,transientRecovery}:chain;
+}
+function validatedContinuationChain(entries,previous,context){
  assert.ok(entries.length>0&&entries.length<=3,'LIVE_DEFAULT_ACTION_REQUEST_BUDGET');
  if(previous.positionLease===true)return positionContinuationChain(entries,previous,context);
  let active=previous,recovery=null;
@@ -904,7 +1018,7 @@ export function defaultVolumeCheckpoint(receipt,view,context,available,observed,
   limitation:'Partial evidence only; final release identity, full browser checks, language and geography acceptance are not established by this checkpoint.'};
 }
 async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destination,seenIds,legacy,requireVolume=false,receipt=null){
- const observations=[],provedExpired=new Set(),doScroll=[390,1440].includes(view.width);
+ const observations=[],provedExpired=new Set(),provedTransient=new Set(),doScroll=[390,1440].includes(view.width);
  const maxActions=requireVolume?40:doScroll?2:0;
  let inventoryAtStart=null,distinctObserved=0;
  let continuationAttempt=null,eligible=[],storyMismatch=null;
@@ -935,9 +1049,10 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   assertDefaultUpdateEvidence(state,known);
  };
  try{
-  const initialDeadline=Date.now()+MAX_WAIT_MS;let first=null,stable=0,previous=null;
-  while(Date.now()<initialDeadline){
+  let initialDeadline={at:Date.now()+MAX_WAIT_MS,recovery:null},first=null,stable=0,previous=null;
+  while(Date.now()<initialDeadline.at){
    await traffic.settle();initial=await evaluate(call,PROBE);
+   initialDeadline=defaultRecoveryDeadline(initialDeadline,traffic.entries(batch),initial.recovery,true);
    const latest=traffic.entries(batch).filter(entry=>!entry.canceled).at(-1);
    first=latest?.page&&JSON.stringify(latest.page.items.map(item=>item.key))===JSON.stringify(initial.stream.map(item=>item.key))?latest:null;
    const fingerprint=first?JSON.stringify({context:first.page.context,keys:initial.stream.map(item=>item.key)}):null;
@@ -950,12 +1065,24 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   if(requireVolume)check(defaultReaderVolume(inventoryAtStart,distinctObserved).status!=='INVENTORY_INSUFFICIENT','LIVE_DEFAULT_INVENTORY_BELOW_500');
   const initialContext={...page.context};
   check(page.context.language===initial.locale,'LIVE_DEFAULT_LANGUAGE');
+  const initialRequests=traffic.entries(batch),initialEntries=initialRequests.slice(0,initialRequests.indexOf(first)+1);
+  const initialRecovery=matchedDefaultRecovery(initialEntries,initial.recovery,true);
+  if(initialRecovery){
+   check(initialRecovery.accepted===first,'LIVE_DEFAULT_INITIAL_RECOVERY_RESPONSE');
+   provedTransient.add(initialRecovery.failed);
+   for(const entry of initialRecovery.requests)if(expiredPositionResponse(entry,first.query.cursor))provedExpired.add(entry);
+  }
+  for(const entry of initialEntries){
+   const initialRetry=headerlessInitialCancellation(entry)&&entry.requestUrl===first.requestUrl;
+   if(entry.status===503||initialRetry)assertDefaultRequestResult(entry,provedExpired,provedTransient,initialRetry);
+  }
   if(!legacy){
    const editorialContext={...initialContext,timeZone:traffic.cityTimeZone(initialContext.cityId)};
    eligible=await evaluate(call,'('+deliveredDiscoveries.toString()+')('+JSON.stringify(editorialContext)+','+JSON.stringify(seenIds)+')');
   }
   assertState(initial,known);
-  observations.push({stories:initial.stream.length,items:page.items.length,responseBytes:page.responseBytes,hasNextCursor:page.nextCursor!==null,scroll:initial.scroll,chain:[browseContinuationEvidence(first)]});
+  observations.push({stories:initial.stream.length,items:page.items.length,responseBytes:page.responseBytes,hasNextCursor:page.nextCursor!==null,scroll:initial.scroll,chain:[browseContinuationEvidence(first)],
+   ...(initialRecovery?{transientRecovery:defaultRecoveryEvidence(initialRecovery)}:{})});
   checkpoint(initialContext);
   let follows=0,recoveries=0;
   while(doScroll&&page.nextCursor!==null&&follows<maxActions&&(!requireVolume||prior.stream.length<500)){
@@ -966,15 +1093,17 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
     check(entry.query.cursor===cursor||observedExpiredRestart(entry,page),'LIVE_DEFAULT_UNPROVED_RESTART');return true;};
    const gesture=await scrollDefaultSentinel(call,view,hasRequest,continuationAttempt.scroll);
    continuationAttempt.phase='response';
-   const deadline=Date.now()+MAX_WAIT_MS;let current=null,next=null,actionEntries=[],duplicateOnly=false;
-   while(Date.now()<deadline){
+   let deadline={at:Date.now()+MAX_WAIT_MS,recovery:null},current=null,next=null,actionEntries=[],duplicateOnly=false;
+   while(Date.now()<deadline.at){
     current=await evaluate(call,PROBE);
     await traffic.settle();
     actionEntries=traffic.entries(batch).slice(requestStart);
     check(actionEntries.length<=3,'LIVE_DEFAULT_ACTION_REQUEST_BUDGET');
+    deadline=defaultRecoveryDeadline(deadline,actionEntries,current.recovery);
+    continuationAttempt.recoveryDeadline=deadline.recovery;
     next=null;
     if(actionEntries.at(-1)?.page){
-     try{defaultContinuationChain(actionEntries,page,initialContext);next=actionEntries.at(-1);}
+     try{defaultContinuationChain(actionEntries,page,initialContext,current.recovery);next=actionEntries.at(-1);}
      catch{/* In-flight bounded actions may still be waiting for their final response. */}
     }
     duplicateOnly=false;
@@ -989,7 +1118,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    continuationAttempt.phase='validation';
    check(Boolean(next)&&Boolean(current)&&(current.stream.length>prior.stream.length||duplicateOnly),'LIVE_DEFAULT_PAGINATION_NOT_OBSERVED');
    check(current.scroll>100,'LIVE_DEFAULT_SCROLL_NOT_OBSERVED');
-   const chain=defaultContinuationChain(actionEntries,page,initialContext);if(chain.recovery){recoveries++;if(expiredCursorResponse(actionEntries[0],cursor))provedExpired.add(actionEntries[0]);}
+   const chain=defaultContinuationChain(actionEntries,page,initialContext,current.recovery);if(chain.recovery){recoveries++;if(expiredCursorResponse(actionEntries[0],cursor))provedExpired.add(actionEntries[0]);}
    for(const entry of chain.retried??[])provedExpired.add(entry);
    check(current.more===(chain.page.nextCursor!==null)&&current.restart===(chain.page.nextCursor===null),'LIVE_DEFAULT_CONTINUATION_CONTROL');
    const difference=defaultPrefixDifference(prior.stream,current.stream);
@@ -1010,9 +1139,10 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    }
    if(view.mobile&&current.stream.length>prior.stream.length)check(defaultMobileTailReachable(afterResponse?.geometry),'LIVE_DEFAULT_MOBILE_NEW_TAIL_BEHIND_VIEWPORT');
    gesture.anchorAfterResponse=anchorAfterResponse;page=chain.page;prior=current;follows++;
+   if(chain.transientRecovery)provedTransient.add(chain.transientRecovery.failed);
    observations.push({stories:current.stream.length,duplicateOnly,pages:served.length,items:served.reduce((sum,entry)=>sum+entry.page.items.length,0),
     responseBytes:served.reduce((sum,entry)=>sum+entry.page.responseBytes,0),hasNextCursor:page.nextCursor!==null,scroll:current.scroll,gesture,recovery:chain.recovery,
-    chain:served.map(browseContinuationEvidence)});
+    chain:served.map(browseContinuationEvidence),...(chain.transientRecovery?{transientRecovery:defaultRecoveryEvidence(chain.transientRecovery)}:{})});
    console.log('DLKT_LIVE_SCROLL_PROGRESS '+JSON.stringify({viewport:view.width,requiredDistinct:requireVolume?500:null,distinct:distinctObserved,action:follows,epoch:page.epoch,revision:page.revision,status:'OBSERVED_PREFIX_NOT_ACCEPTANCE'}));
    checkpoint(initialContext);
    continuationAttempt=null;
@@ -1024,8 +1154,8 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
   if(requireVolume)check(volume.status==='PASS','LIVE_DEFAULT_VOLUME_NOT_OBSERVED');
   for(const entry of requests){
    check((entry.query.selection??'browse')==='browse'&&entry.query.category==='all'&&entry.query.period==='recent'&&entry.query.sourceScope==='all','LIVE_DEFAULT_REQUEST_CONTEXT');
-   if(!entry.canceled&&entry.error&&!provedExpired.has(entry))throw Error(entry.error);
-   check(entry.canceled||entry.status===200||provedExpired.has(entry),'LIVE_DEFAULT_HTTP_STATUS');
+   const initialRetry=headerlessInitialCancellation(entry)&&requests.some(next=>next!==entry&&next.requestUrl===entry.requestUrl&&next.dispatchedAt>=entry.failedAt);
+   assertDefaultRequestResult(entry,provedExpired,provedTransient,initialRetry);
   }
   const exhausted=page.nextCursor===null;
   if(exhausted)check(!prior.more&&prior.restart,'LIVE_DEFAULT_FALSE_TERMINAL_STATE');
@@ -1053,12 +1183,13 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
    const current=await evaluate(call,PROBE);
    state={ready:current.ready,cards:current.cards,scroll:current.scroll,scrollWidth:current.scrollWidth,innerWidth:current.innerWidth,
     busy:current.busy,more:current.more,restart:current.restart,editionState:current.editionState,loadingState:current.loadingState,
-    locale:current.locale,selection:current.selection,filter:current.filter,sourceScope:current.sourceScope,period:current.period};
+    locale:current.locale,selection:current.selection,filter:current.filter,sourceScope:current.sourceScope,period:current.period,recovery:current.recovery};
   }catch(probeError){stateError=String(probeError?.message??'LIVE_DEFAULT_DIAGNOSTIC_FAILED').split('\n')[0].slice(0,200);}
   const requests=traffic.entries(batch),attempt=continuationAttempt,offset=Math.max(0,requests.length-12);
   const diagnostics={state,stateError,...(storyMismatch?{storyMismatch}:{}),continuation:attempt?{action:attempt.action,phase:attempt.phase,priorStories:attempt.priorStories,
    requestStart:attempt.requestStart,expectedCursorObservedBefore:requests.slice(0,attempt.requestStart).some(entry=>entry.query.cursor===attempt.cursor),
-   expectedCursorObservedAfter:requests.slice(attempt.requestStart).some(entry=>entry.query.cursor===attempt.cursor),scroll:attempt.scroll,...(attempt.prefixDifference?{prefixDifference:attempt.prefixDifference}:{})}:null,
+   expectedCursorObservedAfter:requests.slice(attempt.requestStart).some(entry=>entry.query.cursor===attempt.cursor),scroll:attempt.scroll,
+   recoveryDeadline:attempt.recoveryDeadline??null,...(attempt.prefixDifference?{prefixDifference:attempt.prefixDifference}:{})}:null,
    requestCount:requests.length,omittedRequests:offset,requests:requests.slice(offset).map((entry,index)=>({index:offset+index,
     beforeAttempt:attempt?offset+index<attempt.requestStart:null,hasCursor:Object.hasOwn(entry.query,'cursor'),
     expectedCursor:attempt?entry.query.cursor===attempt.cursor:null,...browseRequestEvidence(entry),status:entry.status,canceled:entry.canceled,error:entry.error,
@@ -1443,7 +1574,7 @@ async function main(){
       let seenIds=results.length===0||legacy?[]:await evaluate(cdp,"import('/knowledge-stream.js').then(module=>[...module.readKnowledgeSeen()])");
       let batch=traffic.next();
       await cdp('Page.navigate',{url:ORIGIN+'/'});
-      const state=await waitForEdition(cdp);
+      const state=await waitForEdition(cdp,traffic,batch);
       if(state.main!==1)failures.push('missing-main');
       if(!state.header||!state.brand||!state.title)failures.push('brand-or-header');
       if(!state.skipTarget)failures.push('skip-target');
@@ -1476,7 +1607,7 @@ async function main(){
         seenIds=await evaluate(cdp,"import('/knowledge-stream.js').then(module=>[...module.readKnowledgeSeen()])");
         batch=traffic.next();
         await cdp('Page.navigate',{url:ORIGIN+'/?selection=browse&period=recent'});
-        browseState=await waitForEdition(cdp);
+        browseState=await waitForEdition(cdp,traffic,batch);
       }
       const defaultBrowse=await inspectDefaultBrowseReader(cdp,traffic,batch,browseState,view,destination,seenIds,legacy,rollingHome&&view.width===390,receipt);
       if(defaultBrowse.status!=='LIVE_DEFAULT_BROWSE_PASS')failures.push('default-browse:'+defaultBrowse.reason);

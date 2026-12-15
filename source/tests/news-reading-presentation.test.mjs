@@ -17,13 +17,13 @@ function section(start,end){
 test('translation context follows the actual edition identity across locales and real geography changes',async()=>{
  const source=new NewsPageService(new CorpusMemoryStore([epoch([article(101),article(102)])]),'reading-presentation-fixture-key-'.repeat(3),()=>NOW);
  const model=new NewsContinuation(async url=>Response.json(await source.read(parseNewsPageRequest(url))),()=>NOW);
- const keys=[],pending=[];
+ const keys=[],pending=[];let recoveryCancellations=0;
  const environment={newsSourceScope:'all',newsSelection:'browse',newsFilter:'all',newsPeriod:'recent',contextualNeighborhood:undefined,
   contextualCity:findCity('683506'),contextualCountry:'RO',contextualLocation:'selected',restartNewsEdition:false,applyPublicUpdate:false,
   newsInteractionKey:'',newsInteractionRevision:0,language:'ro',now:NOW,context:{countryCode:'RO'},
   document:{body:{dataset:{entryView:'start'}}},getLocale:()=>environment.language,
   editorialTranslations:{setLocale(){},setContext(key){keys.push(key);},reset(){}},
-  newsContinuation:{start(context,restart){const work=model.start(context,restart);pending.push(work);return work;},view:()=>model.view()},
+  newsContinuation:{cancelRecovery(){recoveryCancellations++;model.cancelRecovery();},start(context,restart){const work=model.start(context,restart);pending.push(work);return work;},view:()=>model.view()},
   continuationItems:()=>[],
  };
  const code=section('const interactionKey =','renderReturnBrief();')+'\n'+section('void newsContinuation.start({','const checkedItems =');
@@ -33,7 +33,10 @@ test('translation context follows the actual edition identity across locales and
   assert.equal(model.view().error,null);assert.equal(keys.length,before+1,'one context owner runs after edition selection');
   return {key:keys.at(-1),readingId:model.view().readingId};
  };
- const ro=await render();environment.language='it';const it=await render();environment.language='ro';const returned=await render();
+ const ro=await render(),cancelAfterFirst=recoveryCancellations,unchanged=await render();
+ assert.equal(unchanged.readingId,ro.readingId);assert.equal(recoveryCancellations,cancelAfterFirst,'ordinary rerender retains the active recovery intent');
+ environment.language='it';const it=await render();environment.language='ro';const returned=await render();
+ assert.equal(recoveryCancellations,cancelAfterFirst+2,'both all-source presentation changes invalidate automatic recovery');
  assert.equal(it.readingId,ro.readingId);assert.equal(returned.readingId,ro.readingId);
  assert.equal(it.key,ro.key,'presentation language cannot clear already validated readings');assert.equal(returned.key,ro.key);
  environment.newsSourceScope='edition';const editionRo=await render();environment.language='it';const editionIt=await render();

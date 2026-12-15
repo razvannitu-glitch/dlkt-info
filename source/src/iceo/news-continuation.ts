@@ -18,8 +18,14 @@ import {storyThreadKey,romanianIncidentRecord,romanianLocalIncidentRecord,romani
 export interface NewsReadingRound {
  readonly start:number;readonly end:number;readonly categories:readonly string[];readonly complete:boolean;
 }
+/** One failed read remains observable after its bounded, same-request recovery. */
+export interface NewsReadingRecovery {
+ readonly reason:'unavailable'|'initial-timeout';readonly delayMs:number;readonly actionStartedAt:number;readonly failedAt:number;
+ readonly phase:'waiting'|'retrying'|'recovered'|'failed'|'canceled';readonly requestNumber:number;
+}
 export interface NewsContinuationView {
  readonly page:NewsPage|null;readonly items:readonly NewsPageItem[];readonly loading:boolean;
+ readonly recovery:NewsReadingRecovery|null;
  readonly error:'unavailable'|'invalid'|'expired'|null;readonly initialized:boolean;
  readonly activeReceivedCount:number;readonly activeResolvedCount:number;readonly unavailableCount:number;readonly unavailableCounts:Readonly<Record<string,number>>;
  readonly unavailableSourceCount:number;readonly unavailableEntries:readonly NewsResolutionEntry[];
@@ -58,6 +64,33 @@ export const NEWS_READING_MAX_ITEMS=5000;
 export const NEWS_READING_MAX_KEYS=NEWS_READING_MAX_ITEMS*8;
 export const NEWS_REFRESH_MAX_PAGES=3;
 const NEWS_READING_ACTION_TIMEOUT_MS=12_000;
+const NEWS_READING_MAX_RETRY_AFTER_SECONDS=30;
+const NEWS_READING_INITIAL_TIMEOUT_BACKOFF_MS=1000;
+function recoveryDelay(response:Response):number|null {
+ const value=response.headers.get('retry-after');
+ return value!==null&&/^(?:0|[1-9]\d?)$/u.test(value)&&Number(value)<=NEWS_READING_MAX_RETRY_AFTER_SECONDS?Number(value)*1000:null;
+}
+function waitForRecovery(delay:number,signal:AbortSignal):Promise<void> {
+ return new Promise((resolve,reject)=>{
+  const abort=():void=>{clearTimeout(timer);signal.removeEventListener('abort',abort);reject(Error('NEWS_PAGE_UNAVAILABLE'));};
+  const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},delay);
+  signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();
+ });
+}
+/** Abort also bounds a fetch adapter that resolves late instead of honoring its signal. */
+function newsPageResponse(fetcher:typeof fetch,url:string,cache:RequestCache,signal:AbortSignal):Promise<Response> {
+ return new Promise((resolve,reject)=>{
+  let settled=false;
+  const abort=():void=>{if(settled)return;settled=true;signal.removeEventListener('abort',abort);reject(Error('NEWS_PAGE_UNAVAILABLE'));};
+  signal.addEventListener('abort',abort,{once:true});if(signal.aborted){abort();return;}
+  const rejectFetch=(error:unknown):void=>{signal.removeEventListener('abort',abort);if(!settled){settled=true;reject(error);}};
+  try{void fetcher(url,{method:'GET',credentials:'omit',cache,headers:{Accept:'application/json'},signal}).then(response=>{
+   signal.removeEventListener('abort',abort);
+   if(settled||signal.aborted){void response.body?.cancel().catch(()=>undefined);abort();return;}
+   settled=true;resolve(response);
+  },rejectFetch);}catch(error){rejectFetch(error);}
+ });
+}
 function originals(item:NewsPageItem):readonly NewsStorySource[] {
  const primary:NewsStorySource=item.kind==='global'?{kind:'global',card:item.card}:{kind:'local',card:item.card};
  return [primary,...(item.story?.related??[])];
@@ -342,6 +375,9 @@ function emitFiniteReading(
 export class NewsContinuation {
  private context:NewsEditionContext|null=null;
  private key='';private readingKey='';private generation=0;
+ private presentationKey='';private recoveryRevision=0;
+ private recovery:NewsReadingRecovery|null=null;
+ private recoveryController:AbortController|null=null;
  private dayWindow:NewsDayWindow|null=null;
  private page:NewsPage|null=null;
  private activePage:NewsPage|null=null;
@@ -376,10 +412,10 @@ export class NewsContinuation {
  }
  view():NewsContinuationView {
   // A prior calendar day's reading is never exposed as Today's edition, even before a new fetch starts.
-  if(this.dayChanged(this.clock()))return Object.freeze({page:null,items:Object.freeze([]),loading:false,error:null,initialized:false,activeReceivedCount:0,activeResolvedCount:0,unavailableCount:0,unavailableCounts:Object.freeze({}),unavailableSourceCount:0,unavailableEntries:Object.freeze([]),retainedCount:0,queuedCount:0,readingId:this.readingId,rounds:Object.freeze([]),newsExhausted:false,manualContinuation:false,limitReached:false,canContinue:false});
+  if(this.dayChanged(this.clock()))return Object.freeze({page:null,items:Object.freeze([]),loading:false,recovery:null,error:null,initialized:false,activeReceivedCount:0,activeResolvedCount:0,unavailableCount:0,unavailableCounts:Object.freeze({}),unavailableSourceCount:0,unavailableEntries:Object.freeze([]),retainedCount:0,queuedCount:0,readingId:this.readingId,rounds:Object.freeze([]),newsExhausted:false,manualContinuation:false,limitReached:false,canContinue:false});
   const expired=this.error==='expired'||this.activePage!==null&&Date.parse(newsEditionExpiry(this.activePage))<=this.clock();
   const planExpired=this.activePage?.positionLease===true&&Date.parse(newsEditionExpiry(this.activePage))<=this.clock();
-  return Object.freeze({page:this.page,items:this.items,loading:this.loading,
+  return Object.freeze({page:this.page,items:this.items,loading:this.loading,recovery:this.recovery,
    error:this.error??(expired?'expired':null),
    initialized:this.context!==null,activeReceivedCount:this.activeItems.length,retainedCount:this.retainedCount,queuedCount:this.unseen.length,readingId:this.readingId,rounds:this.rounds,
     activeResolvedCount:this.activePage?.resolution?this.resolution.entries.length:this.activeItems.length,
@@ -402,10 +438,15 @@ export class NewsContinuation {
  updatesFor(key:string):readonly NewsReadingUpdate[] {return this.updates.get(key)??NO_READING_UPDATES;}
  /** Fresh source access is independent of a change's historical receipt and notice. */
  currentSourcesFor(key:string):NewsReadingSourceContext|null {return this.currentSources.get(key)??null;}
+ /** Presentation/lifecycle changes cancel automatic recovery without discarding the reading. */
+ cancelRecovery():void {this.recoveryRevision++;this.recoveryController?.abort();}
  start(context:NewsContinuationContext,restart=false):Promise<void>{
   const session=newsEditionSession(context,this.clock(),this.dayWindow);
   if(session===null)return Promise.reject(Error('NEWS_CONTEXT_INVALID'));
   const {key,day,readingKey}=session;
+  // The transport locale can stay fixed while the presentation locale changes.
+  // Remember the latter separately so ordinary rerenders do not cancel a new intent.
+  if(key!==this.presentationKey||restart){this.presentationKey=key;this.cancelRecovery();}
   const rollover=this.dayWindow!==null&&day!==null&&this.dayWindow.date!==day.date;
   const same=this.key===key&&this.context!==null;
   const sameReading=this.readingKey===readingKey&&this.context!==null;
@@ -422,7 +463,7 @@ export class NewsContinuation {
   }
   this.retainedCount=sameReading?this.items.length:0;
   this.activePage=null;this.activeItems=Object.freeze([]);this.resolution=EMPTY_NEWS_RESOLUTION;this.unseen=Object.freeze([]);this.usedCursors.clear();this.positionLeaseUnavailable=false;this.freshStart=restart||rollover||sameReading&&!same;
-  this.loading=false;this.error=null;this.pending=null;this.manualContinuation=false;
+  this.loading=false;this.error=null;this.recovery=null;this.pending=null;this.manualContinuation=false;
   return this.next(session.context.pageLease===true);
  }
  /** An explicit NF refresh replaces the finite edition only after a complete valid response. */
@@ -475,20 +516,37 @@ export class NewsContinuation {
   const expired=this.error==='expired'||this.activePage!==null&&Date.parse(newsEditionExpiry(this.activePage))<=this.clock();
   if(expired&&!recoverExpired){this.error='expired';this.changed();return;}
   if(!expired&&this.activePage?.nextCursor===null)return;
-  const generation=this.generation,context=this.context,actionStartCount=this.items.length;
-  const controller=new AbortController();this.controller=controller;this.loading=true;this.error=null;this.manualContinuation=false;
+  const generation=this.generation,context=this.context,actionStartCount=this.items.length,recoveryRevision=this.recoveryRevision,actionStartedAt=this.clock();
+  // The owner stays stable across both I/O windows and the separate cooldown.
+  const owner=new AbortController();this.controller=owner;this.loading=true;this.error=null;this.recovery=null;this.manualContinuation=false;
+  let controller=new AbortController(),timedOut=false,retried=false;
+  let deadline=performance.now()+NEWS_READING_ACTION_TIMEOUT_MS;
+  let timeout=setTimeout(()=>{timedOut=true;controller.abort();},NEWS_READING_ACTION_TIMEOUT_MS);
+  const abortTransport=():void=>controller.abort();owner.signal.addEventListener('abort',abortTransport,{once:true});
+  const retryState:{request:Readonly<{url:string;cache:RequestCache}>|null}={request:null};
+  const retryRead=async(reason:NewsReadingRecovery['reason'],delayMs:number,requestNumber:number,url:string,cache:RequestCache):Promise<boolean>=>{
+   if(retried||context.selection==='nf'||requestNumber>=NEWS_REFRESH_MAX_PAGES||generation!==this.generation
+     ||recoveryRevision!==this.recoveryRevision||owner.signal.aborted)return false;
+   retried=true;this.recoveryController=owner;clearTimeout(timeout);
+   const witness:NewsReadingRecovery=Object.freeze({reason,delayMs,actionStartedAt,failedAt:this.clock(),phase:'waiting',requestNumber});
+   this.recovery=witness;this.changed();
+   await waitForRecovery(delayMs,owner.signal);
+   if(generation!==this.generation||recoveryRevision!==this.recoveryRevision||owner.signal.aborted)throw Error('NEWS_PAGE_UNAVAILABLE');
+   controller=new AbortController();timedOut=false;deadline=performance.now()+NEWS_READING_ACTION_TIMEOUT_MS;
+   timeout=setTimeout(()=>{timedOut=true;controller.abort();},NEWS_READING_ACTION_TIMEOUT_MS);
+   retryState.request=Object.freeze({url,cache});this.recovery=Object.freeze({...witness,phase:'retrying'});this.changed();return true;
+  };
   let recovered=false;
   const recover=():boolean=>{
    // Position-based readings keep their committed frontier. Only an explicit
    // refresh may replace this plan; an expired source or response may not.
-   if(context.positionLease===true&&!this.positionLeaseUnavailable||!recoverExpired||recovered||generation!==this.generation)return false;
+   if(retried||context.positionLease===true&&!this.positionLeaseUnavailable||!recoverExpired||recovered||generation!==this.generation)return false;
    recovered=true;this.retainedCount=this.items.length;this.activePage=null;this.activeItems=Object.freeze([]);this.resolution=EMPTY_NEWS_RESOLUTION;this.unseen=Object.freeze([]);
    this.usedCursors.clear();this.freshStart=true;return true;
   };
   if(expired)recover();
-  // One bounded action, even when its first pages contain only previously shown reports.
-  const deadline=performance.now()+NEWS_READING_ACTION_TIMEOUT_MS;
-  const timeout=setTimeout(()=>controller.abort(),NEWS_READING_ACTION_TIMEOUT_MS);
+  // At most three GETs in one action. One recovery can add a <=30s cooldown
+  // and one final 12s I/O window: the explicit worst-case wall time is 54s.
   const job=(async():Promise<void>=>{
    try{
     for(let scanned=0;scanned<NEWS_REFRESH_MAX_PAGES;scanned++){
@@ -501,10 +559,32 @@ export class NewsContinuation {
      const wireContext:NewsEditionContext=this.positionLeaseUnavailable?legacyContext:context;
      const query=newsEditionPageQuery(wireContext,cursor);
      if(cursor===null&&this.freshStart&&context.pageLease===true)query.set('renew','1');
-     const fetcher=this.fetcher;
-     const response=await fetcher('/api/news-page?'+query.toString(),{method:'GET',credentials:'omit',cache:cursor===null&&!this.freshStart?'default':'no-store',
-      headers:{Accept:'application/json'},signal:controller.signal});
+     const url='/api/news-page?'+query.toString(),cache:RequestCache=cursor===null&&!this.freshStart?'default':'no-store';
+     if(retryState.request!==null&&(retryState.request.url!==url||retryState.request.cache!==cache))throw Error('NEWS_PAGE_INVALID');
+     retryState.request=null;
+     let response:Response;
+     try{response=await newsPageResponse(this.fetcher,url,cache,controller.signal);}
+     catch(error){
+      // Only the reader's own initial header deadline can retry without an HTTP
+      // response. A body failure, navigation abort or continuation timeout cannot.
+      if(timedOut&&scanned===0&&cursor===null&&this.activePage===null&&this.activeItems.length===0&&this.resolution.entries.length===0
+        &&await retryRead('initial-timeout',NEWS_READING_INITIAL_TIMEOUT_BACKOFF_MS,scanned+1,url,cache))continue;
+      throw error;
+     }
      if(generation!==this.generation){await response.body?.cancel();return;}
+     if(response.status===503){
+      const delay=recoveryDelay(response);
+      if(delay!==null&&!retried&&context.selection!=='nf'&&scanned+1<NEWS_REFRESH_MAX_PAGES){
+       let notice:unknown;
+       try{notice=await jsonBody(response,controller.signal,1024);}
+       catch{void response.body?.cancel().catch(()=>undefined);throw Error('NEWS_PAGE_UNAVAILABLE');}
+       if(typeof notice!=='object'||notice===null||Array.isArray(notice)||Object.keys(notice).length!==1||!('error' in notice)||notice.error!=='NEWS_CORPUS_UNAVAILABLE')throw Error('NEWS_PAGE_UNAVAILABLE');
+       // This is one bounded retry of API unavailability, not a claim that the
+       // server's configuration, validation or upstream cause was transient.
+       if(await retryRead('unavailable',delay,scanned+1,url,cache))continue;
+      }else await response.body?.cancel();
+      throw Error('NEWS_PAGE_UNAVAILABLE');
+     }
      if(response.status===409&&wireContext.positionLease===true&&cursor===null&&this.activePage===null&&this.activeItems.length===0&&this.resolution.entries.length===0){
       const notice=await jsonBody(response,controller.signal,1024);
       if(generation!==this.generation)return;
@@ -634,6 +714,7 @@ export class NewsContinuation {
      this.items=Object.freeze([...this.items,...additions]);this.unseen=Object.freeze(queued);
      this.rounds=Object.freeze(rounds.map(round=>Object.freeze({...round,categories:Object.freeze(round.categories)})));
      this.activeItems=activeItems;this.resolution=resolution;this.activePage=value;this.page=value;this.freshStart=false;
+     if(this.recovery?.phase==='retrying')this.recovery=Object.freeze({...this.recovery,phase:'recovered'});
      if(cursor!==null)this.usedCursors.add(cursor);
      this.limitReached=this.items.length+this.unseen.length+this.updateUnits>=NEWS_READING_MAX_ITEMS||reserved.size>=NEWS_READING_MAX_KEYS;
      // A renewal may contain mostly already presented reports. Do not spend
@@ -653,7 +734,7 @@ export class NewsContinuation {
      }
      // Keep the accepted cursor for a fresh reader gesture when slow renewal
      // has spent most of this action. Reserve one request's share before
-     // dispatch; never extend the shared timeout or hide a failed response.
+     // dispatch; the current I/O window cannot extend beyond its deadline.
      if(fillRecoveredPage&&deadline-performance.now()<NEWS_READING_ACTION_TIMEOUT_MS/NEWS_REFRESH_MAX_PAGES){
       this.manualContinuation=newItems===0;return;
      }
@@ -662,8 +743,12 @@ export class NewsContinuation {
    }catch(error){
     if(generation===this.generation)this.error=error instanceof Error&&error.message==='NEWS_PAGE_INVALID'?'invalid':'unavailable';
    }finally{
-    clearTimeout(timeout);
-    if(generation===this.generation){this.loading=false;this.pending=null;this.controller=null;this.changed();}
+    clearTimeout(timeout);owner.signal.removeEventListener('abort',abortTransport);
+    if(this.recoveryController===owner)this.recoveryController=null;
+    if(generation===this.generation){
+     if(this.recovery&&(this.error!==null||this.recovery.phase==='waiting'||this.recovery.phase==='retrying'))this.recovery=Object.freeze({...this.recovery,phase:owner.signal.aborted?'canceled':'failed'});
+     this.loading=false;this.pending=null;this.controller=null;this.changed();
+    }
    }
   })();
   this.pending=job;this.changed();return job;
