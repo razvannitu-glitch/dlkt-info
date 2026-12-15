@@ -21,11 +21,13 @@ jobs:
           set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
+      - name: Check factual draft language without claiming source binding
+        run: node experiments/cjeu-editorial-20261215/check-wording.mjs
       - name: Bind to the exact public release and previous newsroom catalogs
         shell: bash
         run: |
           set -euo pipefail
-          deployed="$(node scripts/qa-live-reader-release.mjs)"
+          deployed="$(node scripts/qa-live-reader.mjs --official-sha)"
           test "$deployed" = 70ab1133c359e71f1e4ea46f76354f332036c10a
           git restore --source="$deployed" --worktree -- source/public source/src/local/city-data.ts ':(glob)source/RELEASE-*.json'
           echo "DLKT_QA_DEPLOYED_SHA=$deployed" >> "$GITHUB_ENV"
