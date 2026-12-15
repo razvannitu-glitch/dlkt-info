@@ -16,7 +16,7 @@ export async function planFixture(origin,{startedAt=Date.parse(origin.generatedA
  const ordered=[...service.orders.values()][0];
  const slots=ordered.geographicPackages?[...geographicPackageSlots(ordered.geographicPackages)]:null;
  return {
-  version:'dlkt-news-reading-plan-1',orderVersion:context.geographicHome?'dlkt-home-diversity-20261214-r30-geo8':'dlkt-nf-v2-finite-selection-20261208-r30',
+  version:'dlkt-news-reading-plan-1',orderVersion:context.geographicHome?'dlkt-home-diversity-20261215-r30-geo9':'dlkt-nf-v2-finite-selection-20261208-r30',
   epoch:origin.epoch,revision:origin.revision,corpusDigest:origin.digest,generatedAt:origin.generatedAt,
   startedAt:new Date(startedAt).toISOString(),expiresAt:new Date(Math.min(startedAt+3_600_000,ordered.day?Date.parse(ordered.day.end):Infinity)).toISOString(),
   context:{...context,pageLease:true,positionLease:true},
