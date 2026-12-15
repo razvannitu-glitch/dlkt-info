@@ -52,8 +52,14 @@ test('the audit admits only observed locale-matched revisions and compares their
   const beforeRepaint=measure({...shown,title:{text:item.card.title,lang:'en'},titleLang:'en',summary:null,reviewed:null});
   assert.equal(beforeRepaint.pass,false);
   const queue=await newsroomQueue(page,beforeRepaint);
-  assert.deepEqual(queue.missing,[{key:item.key,url,sourceUrls:[url],evidenceSha256:row.evidenceSha256,titleStatus:'foreign-original',summaryStatus:'missing'}]);
-  assert.deepEqual((await newsroomQueue(page,measure(shown))).missing,[]);
+  assert.deepEqual(queue.missing,[{key:item.key,url,sourceUrls:[url],evidenceSha256:row.evidenceSha256,titleStatus:'foreign-original',summaryStatus:'missing',
+    preparation:{originalId:id,originalRevision:item.card.contentHash,originalLanguage:'en',sourceFields:{title:true,summary:true,distinctSummary:true},
+     inputCodepoints:null,articlePolicy:null,sourceStatus:'translation-reference-unavailable'}}]);
+  assert.deepEqual(queue.sourceStatusCounts,{'translation-reference-unavailable':1});
+  assert.equal(JSON.stringify(queue).includes(item.card.summary),false);
+  const completedQueue=await newsroomQueue(page,measure(shown));
+  assert.deepEqual(completedQueue.missing,[]);
+  assert.deepEqual(completedQueue.sourceStatusCounts,{});
   assert.equal((await expectedReadings({...page,items:[{...item,card:{...item.card,title:'A subsequent source correction'}}]},catalog))[0].brief,null);
  }finally{traffic.close();}
 });
