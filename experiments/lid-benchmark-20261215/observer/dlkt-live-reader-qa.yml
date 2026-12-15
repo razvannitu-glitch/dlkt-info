@@ -1,0 +1,101 @@
+name: DLKT INFO live public reader browser QA
+
+on:
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: "13 5 * * *"
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: Full reader checks or only the reading-language audit
+        type: choice
+        required: true
+        default: full
+        options:
+          - full
+          - reading-only
+      city:
+        description: GeoNames city ID or rotating for the UTC daily sample
+        type: string
+        default: 'rotating'
+      expected_deployed_sha:
+        description: Optional exact published commit already in this observer checkout history
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dlkt-live-reader-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  anonymous-public-reader:
+    name: Live website screenshots and responsive interaction QA
+    runs-on: ubuntu-24.04
+    # A real 500-card mobile journey needs time for trusted gestures, not programmatic jumps.
+    timeout-minutes: 20
+    steps:
+      - name: Checkout the QA observer and main history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Install locked offline language detector and test dependencies
+        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build the verified observer's offline language runtime
+        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        run: npm run build
+      - name: Bind the public contracts to the release on the official site
+        id: bind_public_release
+        shell: bash
+        env:
+          DLKT_QA_EXPECTED_DEPLOYED_SHA: ${{ inputs.expected_deployed_sha || '' }}
+        run: |
+          set -euo pipefail
+          deployed="$(node scripts/qa-live-reader-release.mjs)"
+          git restore --source="$deployed" --worktree -- source/public source/src/local/city-data.ts ':(glob)source/RELEASE-*.json'
+          printf 'DLKT_QA_DEPLOYED_SHA=%s\n' "$deployed" >> "$GITHUB_ENV"
+      - name: Resolve installed Chrome executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          browser="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+          test -n "$browser" || { echo "No installed Chromium-compatible browser"; exit 1; }
+          printf 'DLKT_CHROME_BIN=%s\n' "$browser" >> "$GITHUB_ENV"
+      - name: Validate QA script syntax
+        run: node --check scripts/qa-live-reader.mjs
+      - name: Inspect public homepage on four viewports
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'reading-only' }}
+        run: node scripts/qa-live-reader.mjs
+      - name: Verify credential-free account probe against offline fixtures
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'reading-only' }}
+        run: node --test tests/anonymous-account-live.test.mjs
+      - name: Verify production anonymous account and session HTTP boundary
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'reading-only' }}
+        run: node scripts/verify-anonymous-account.mjs
+      # A pull request tests a candidate, while this check measures the edition already on www.
+      - name: Verify all 30 reading languages on the sampled public edition
+        if: ${{ !cancelled() && steps.bind_public_release.outcome == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        env:
+          DLKT_QA_CITY: ${{ inputs.city || 'rotating' }}
+        run: node scripts/qa-live-reader.mjs --reading-languages all --city "$DLKT_QA_CITY"
+      - name: Preserve screenshots and measured browser report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dlkt-live-reader-browser-report
+          path: ${{ runner.temp }}/dlkt-live-reader
+          retention-days: 7
+          if-no-files-found: ignore
