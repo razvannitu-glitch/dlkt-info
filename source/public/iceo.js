@@ -1292,11 +1292,17 @@ function renderDiscovery() {
     if (interactionKey !== newsInteractionKey || restartNewsEdition) {
         newsInteractionKey = interactionKey;
         newsInteractionRevision++;
+        newsContinuation.cancelRecovery();
     }
     renderReturnBrief();
     const section = required('#discovery'), target = required('#discovery-cards'), host = document.createElement('div'), note = required('#discovery-status'), button = required('#discovery-refresh');
     const support = required('#home-local-cards'), supportHost = document.createElement('div'), extras = required('#home-local-extras'), extrasHost = document.createElement('div'), controls = required('#home-more-controls'), toolbar = required('#home-news-toolbar'), filterTrigger = required('#home-news-options-toggle');
     button.disabled = loading;
+    const recovery = newsContinuation.view().recovery;
+    if (recovery)
+        target.dataset.newsRecovery = JSON.stringify(recovery);
+    else
+        delete target.dataset.newsRecovery;
     target.setAttribute('aria-busy', String(loading || newsContinuation.view().loading));
     const homeVisible = document.body.dataset.entryView === 'start';
     const editionContextReady = connectionHintSettled || (contextualCity !== null && hasReadingLanguageContext());
@@ -2178,13 +2184,14 @@ document.addEventListener('visibilitychange', () => {
             schedulePublicRefresh();
     }
     else {
+        newsContinuation.cancelRecovery();
         editorialTranslations.reset();
         clearTimeout(discoveryExpiry);
         clearTimeout(publicRefreshTimer);
         clearTimeout(savedUpdateExpiry);
     }
 });
-window.addEventListener('pagehide', () => { editorialTranslations.reset(); stopNewsObserver(); stopKnowledgeObserver(); newsMasonry?.disconnect(); newsMasonry = null; });
+window.addEventListener('pagehide', () => { newsContinuation.cancelRecovery(); editorialTranslations.reset(); stopNewsObserver(); stopKnowledgeObserver(); newsMasonry?.disconnect(); newsMasonry = null; });
 window.addEventListener('pageshow', () => { renderDiscovery(); schedulePublicRefresh(); });
 document.addEventListener('dlkt:entry-view', event => {
     if (!(event instanceof CustomEvent) || !object(event.detail))
