@@ -72,17 +72,21 @@ def lingua(directory):
 def report(directory):
     rows=read_json(directory/'samples.json')
     lingua_rows=read_json(directory/'lingua.json')
-    cld_rows=read_json(directory/'cld3.json')
-    assert set(lingua_rows)==set(cld_rows)=={row['key'] for row in rows}
+    cld_rows=read_json(directory/'cld3.json') if (directory/'cld3.json').exists() else None
+    assert set(lingua_rows)=={row['key'] for row in rows}
+    if cld_rows is not None: assert set(cld_rows)==set(lingua_rows)
+    engines=('lingua','cld3','consensus') if cld_rows is not None else ('lingua',)
     def evaluate(row):
-        lang=lingua_rows[row['key']]; cld=cld_rows[row['key']]
+        lang=lingua_rows[row['key']]
         # Fixed exploratory thresholds, not calibrated acceptance policy.
         l=lang[0]['lang'] if len(lang)>=2 and lang[0]['score']>=0.90 and lang[0]['score']-lang[1]['score']>=0.60 else None
+        if cld_rows is None: return {'lingua':l}
+        cld=cld_rows[row['key']]
         c=cld['lang'] if cld['reliable'] is True and cld['score']>=0.90 else None
         return {'lingua':l,'cld3':c,'consensus':l if l==c else None}
     def metrics(subset):
         output={}
-        for engine in ('lingua','cld3','consensus'):
+        for engine in engines:
             pairs=[(row['expected'],evaluate(row)[engine]) for row in subset]
             output[engine]={target:{'positive':sum(e==target for e,p in pairs),'correct':sum(e==target and p==target for e,p in pairs),'negative':sum(e!=target for e,p in pairs),'false_accepts':sum(e!=target and p==target for e,p in pairs), 'wrong_target':sum(e==target and p in TARGETS and p!=target for e,p in pairs)} for target in TARGETS}
         return output
@@ -90,15 +94,15 @@ def report(directory):
     disputed=[row for row in rows if row['cohort']=='disputed']
     other=[row for row in rows if row['origin']=='pilot' and row['cohort']=='control']
     stress=[row for row in rows if row['origin']=='ambiguous']
-    pairs={target:{engine:[] for engine in ('lingua','cld3','consensus')} for target in TARGETS}
+    pairs={target:{engine:[] for engine in engines} for target in TARGETS}
     for target in TARGETS:
         for index in range(4):
             matching=[row for row in disputed if row['expected']==target and row['key'].startswith(f'pilot:{target}:{index}:')]
             assert len(matching)==2
             for engine in pairs[target]:
                 if all(evaluate(row)[engine]==target for row in matching): pairs[target][engine].append(index)
-    details=[{'key':row['key'],'sha256':row['sha256'],'bytes':row['bytes'],'lingua':lingua_rows[row['key']],'cld3':cld_rows[row['key']],'eligible':evaluate(row)} for row in disputed]
-    result={'thresholds':{'lingua_top':0.90,'lingua_margin':0.60,'cld3_top':0.90,'cld3_reliable':True},'corpus_counts':dict(collections.Counter(row['expected'] for row in corpus)),'corpus':metrics(corpus),'short_corpus':metrics([row for row in corpus if row['cohort']=='short']),'pilot_controls':metrics(other),'ambiguity_stress':metrics(stress),'pilot_pairs':pairs,'pilot_fields':details,'status':'exploratory_only_no_production_change'}
+    details=[{'key':row['key'],'sha256':row['sha256'],'bytes':row['bytes'],'lingua':lingua_rows[row['key']],'cld3':cld_rows[row['key']] if cld_rows is not None else None,'eligible':evaluate(row)} for row in disputed]
+    result={'engines_executed':list(engines),'thresholds':{'lingua_top':0.90,'lingua_margin':0.60,'cld3_top':0.90,'cld3_reliable':True},'corpus_counts':dict(collections.Counter(row['expected'] for row in corpus)),'corpus':metrics(corpus),'short_corpus':metrics([row for row in corpus if row['cohort']=='short']),'pilot_controls':metrics(other),'ambiguity_stress':metrics(stress),'pilot_pairs':pairs,'pilot_fields':details,'status':'exploratory_only_no_production_change'}
     write_json(directory/'result.json',result)
     print('DLKT_LID_BENCHMARK_RESULT',json.dumps(result,ensure_ascii=False,separators=(',',':')),flush=True)
 

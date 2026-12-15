@@ -22,11 +22,7 @@ jobs:
           python3.12 -m venv "$RUNNER_TEMP/lid-python"
           printf '%s\n' 'lingua-language-detector==2.1.1 --hash=sha256:6a398e4871fe8e32ff5711eaabb09ebdf4f80420d73e5d646a6cae0468c7c47e' > "$RUNNER_TEMP/lid-requirements.txt"
           "$RUNNER_TEMP/lid-python/bin/python" -m pip --disable-pip-version-check install --require-hashes --only-binary=:all: --no-deps -r "$RUNNER_TEMP/lid-requirements.txt"
-          mkdir -p "$RUNNER_TEMP/lid-cld3" "$RUNNER_TEMP/lid-results"
-          printf '%s\n' '{"private":true,"dependencies":{"cld3-asm":"4.0.0"}}' > "$RUNNER_TEMP/lid-cld3/package.json"
-          npm --prefix "$RUNNER_TEMP/lid-cld3" install --package-lock-only --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
-          node -e 'const p=require(process.argv[1]);const entries=Object.entries(p.packages).filter(([k])=>k);if(entries.length!==1)throw Error("Unexpected transitive dependency");const [k,v]=entries[0];if(k!=="node_modules/cld3-asm"||v.version!=="4.0.0"||!v.integrity?.startsWith("sha512-")||v.resolved!=="https://registry.npmjs.org/cld3-asm/-/cld3-asm-4.0.0.tgz")throw Error("Unexpected dependency identity");console.log("CLD3_LOCK",JSON.stringify(v));' "$RUNNER_TEMP/lid-cld3/package-lock.json"
-          npm --prefix "$RUNNER_TEMP/lid-cld3" ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+          mkdir -p "$RUNNER_TEMP/lid-results"
           curl --proto '=https' --proto-redir '=https' --fail --location --retry 0 --connect-timeout 15 --max-time 120 --max-filesize 100000000 --output "$RUNNER_TEMP/flores200.tar.gz" https://dl.fbaipublicfiles.com/nllb/flores200_dataset.tar.gz
           sha256sum "$RUNNER_TEMP/flores200.tar.gz"
       - name: Benchmark offline with frozen thresholds and no production verifier changes
@@ -36,6 +32,14 @@ jobs:
           B=experiments/lid-benchmark-20261215
           PY="$RUNNER_TEMP/lid-python/bin/python"
           "$PY" "$B/bench.py" prepare "$RUNNER_TEMP/lid-results" "$RUNNER_TEMP/flores200.tar.gz"
-          node "$B/cld3.mjs" "$RUNNER_TEMP/lid-results" "$RUNNER_TEMP/lid-cld3"
           "$PY" "$B/bench.py" lingua "$RUNNER_TEMP/lid-results"
           "$PY" "$B/bench.py" report "$RUNNER_TEMP/lid-results"
+      - name: Inspect CLD3 dependency metadata without installing or executing it
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lid-cld3"
+          printf '%s\n' '{"private":true,"dependencies":{"cld3-asm":"4.0.0"}}' > "$RUNNER_TEMP/lid-cld3/package.json"
+          npm --prefix "$RUNNER_TEMP/lid-cld3" install --package-lock-only --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+          node -e 'const p=require(process.argv[1]);console.log("CLD3_LOCK_GRAPH",JSON.stringify(p.packages));' "$RUNNER_TEMP/lid-cld3/package-lock.json"
