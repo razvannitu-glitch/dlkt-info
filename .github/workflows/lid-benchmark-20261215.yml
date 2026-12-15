@@ -1,4 +1,4 @@
-name: Isolated GlotLID evidence benchmark (no deployment)
+name: Isolated GlotLID compression benchmark (no deployment)
 on:
   push:
     branches: [probe/lid-model-benchmark-20261215]
@@ -27,17 +27,7 @@ jobs:
           B=experiments/lid-benchmark-20261215
           "$PY" "$B/bench.py" prepare "$RUNNER_TEMP/glot-results" "$RUNNER_TEMP/flores200.tar.gz"
           "$PY" "$B/glot.py" sample "$RUNNER_TEMP/glot-results" "$RUNNER_TEMP/flores200.tar.gz"
-      - name: Evaluate compact GlotLID v4 offline, all model labels enabled
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl --proto '=https' --proto-redir '=https' --fail --location --retry 0 --connect-timeout 15 --max-time 120 --max-filesize 150000000 --output "$RUNNER_TEMP/glot-small.bin" https://huggingface.co/cis-lmu/glotlid/resolve/4f3ae7047429cd39a273cd98a64e96b26a3402d7/model_v4_small.bin
-          echo "06d94ea931b765b3da0d569c4bdde83684378817cbc6c4f5aceafe85f12cc948  $RUNNER_TEMP/glot-small.bin" | sha256sum -c -
-          B=experiments/lid-benchmark-20261215
-          PY="$RUNNER_TEMP/glot-python/bin/python"
-          "$PY" "$B/glot.py" classify "$RUNNER_TEMP/glot-results" small "$RUNNER_TEMP/glot-small.bin"
-          "$PY" "$B/glot.py" report "$RUNNER_TEMP/glot-results" small
-      - name: Evaluate full GlotLID v4 offline, all model labels enabled
+      - name: Create compact full-model candidate and measure the exact saved bytes
         shell: bash
         run: |
           set -euo pipefail
@@ -45,5 +35,6 @@ jobs:
           echo "c964997a5e23b495f19412fa3236dcd35840a1f72184e7fe19eda9445adfec32  $RUNNER_TEMP/glot-full.bin" | sha256sum -c -
           B=experiments/lid-benchmark-20261215
           PY="$RUNNER_TEMP/glot-python/bin/python"
-          "$PY" "$B/glot.py" classify "$RUNNER_TEMP/glot-results" full "$RUNNER_TEMP/glot-full.bin"
-          "$PY" "$B/glot.py" report "$RUNNER_TEMP/glot-results" small full
+          timeout 300 "$PY" "$B/quantize.py" "$RUNNER_TEMP/glot-full.bin" "$RUNNER_TEMP/glot-full-quantized.ftz"
+          "$PY" "$B/glot.py" classify "$RUNNER_TEMP/glot-results" quantized "$RUNNER_TEMP/glot-full-quantized.ftz"
+          "$PY" "$B/glot.py" report "$RUNNER_TEMP/glot-results" quantized

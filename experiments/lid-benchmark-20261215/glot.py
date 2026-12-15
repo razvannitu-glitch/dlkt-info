@@ -56,7 +56,9 @@ def sample(directory,archive):
 
 def classify(directory,version,model_path):
     import fasttext
-    assert sha256_file(model_path)==EXPECTED_MODEL_SHA[version]
+    model_digest=sha256_file(model_path)
+    if version != 'quantized': assert model_digest==EXPECTED_MODEL_SHA[version]
+    else: assert 0<model_path.stat().st_size<=65_000_000
     started=time.monotonic(); model=fasttext.load_model(str(model_path))
     all_labels=set(model.get_labels());assert len(all_labels)>=2500
     assert all('__label__'+v in all_labels for v in LABELS.values()),sorted(all_labels.intersection({'__label__'+v for v in LABELS.values()}))
@@ -72,7 +74,7 @@ def classify(directory,version,model_path):
             out[r['key']]=[]  # preserve denominator, explicit abstention; never authorize malformed output
         else: out[r['key']]=scores
     write_json(directory/(version+'.json'),out)
-    print('GLOT_RESOURCE',json.dumps({'version':version,'labels':len(all_labels),'model_sha256':EXPECTED_MODEL_SHA[version],'fields':len(rows),'invalid_outputs':dict(invalid),'invalid_examples':examples,'seconds':round(time.monotonic()-started,3),'peak_rss_kib':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}),flush=True)
+    print('GLOT_RESOURCE',json.dumps({'version':version,'labels':len(all_labels),'model_sha256':model_digest,'fields':len(rows),'invalid_outputs':dict(invalid),'invalid_examples':examples,'seconds':round(time.monotonic()-started,3),'peak_rss_kib':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}),flush=True)
 
 def report(directory,versions):
     rows=read_json(directory/'glot_samples.json'); prior=set(read_json(directory/'prior_keys.json'))
