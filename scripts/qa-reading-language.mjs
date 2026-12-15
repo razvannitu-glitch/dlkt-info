@@ -350,11 +350,65 @@ export function readingJourneyEntry(entries, retained, locale, city, snapshot, d
   return entry;
 }
 
+/** Last polling evidence only. Never copy a URL, cursor, publisher field or raw error. */
+export function readingJourneyRejectionEvidence(entries, retained, locale, city, snapshot, dailyHome=false, elapsedMs=0) {
+  const knownLocale=value=>LOCALES.some(item=>item.code===value)?value:null;
+  const cityId=value=>typeof value==='string'&&validNewsCityId(value)?value:null;
+  const country=value=>typeof value==='string'&&/^[A-Z]{2}$/u.test(value)?value:null;
+  const integer=value=>Number.isSafeInteger(value)&&value>=0?value:null;
+  const publicKey=value=>typeof value!=='string'?null:/^article:[a-f0-9]{24}$/u.test(value)?value:'sha256:'+createHash('sha256').update(value,'utf8').digest('hex');
+  const requestId=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9:_.-]{0,179}$/u.test(value)?value:null;
+  const initial=entries.filter(entry=>!entry.query?.cursor),selected=initial.filter(entry=>!entry.canceled).at(-1);
+  const entry=entries.length?selected??initial.at(-1)??entries.at(-1):retained?.entry;
+  const page=entry?.readingPage,items=Array.isArray(page?.items)?page.items:[],cards=Array.isArray(snapshot?.cards)?snapshot.cards:[];
+  const mismatchFields=page?[
+    ['language',page.language===(entries.length?locale:page.language)],['cityId',page.cityId===city.id],['countryCode',page.countryCode===city.countryCode],
+    ['cityConfirmed',page.cityConfirmed===true],['neighborhood',page.neighborhood===undefined],['filter',page.filter==='all'],
+    ['sourceScope',page.sourceScope==='all'],['period',page.period===(dailyHome?'today':'recent')],['selection',(page.selection??'browse')===(dailyHome?'nf':'browse')],
+  ].filter(([,matches])=>!matches).map(([field])=>field):[];
+  let firstDifference=null;
+  if(page)for(let index=0;index<Math.max(items.length,cards.length);index++){
+    if(index>=items.length||index>=cards.length||items[index].key!==cards[index].key){
+      firstDifference={index,expectedKey:publicKey(items[index]?.key),observedKey:publicKey(cards[index]?.key)};break;
+    }
+  }
+  let reason='matched';
+  if(!entry||entries.length&&!selected)reason='no-candidate';
+  else if(entry.status===null||entry.status===undefined)reason='request-pending';
+  else if(entry.status!==200)reason='http-failure';
+  else if(entry.canceled||entry.error)reason='response-rejected';
+  else if(!page)reason='page-missing';
+  else if(!readingJourneyPageMatches(page,entries.length?locale:page.language,city,dailyHome))reason='page-context-mismatch';
+  else if(snapshot?.locale!==locale)reason='dom-locale-mismatch';
+  else if(snapshot?.busy!=='false')reason='dom-busy';
+  else if(!items.length)reason='page-empty';
+  else if(items.length!==cards.length)reason='card-count-mismatch';
+  else if(firstDifference)reason='card-order-mismatch';
+  else if(!entries.length&&!readingJourneyEntry(entries,retained,locale,city,snapshot,dailyHome))reason='retained-evidence-rejected';
+  const errorCodes=['canceled','LIVE_BROWSE_TRANSPORT_FAILED','LIVE_BROWSE_CITY_NOT_OBSERVED','LIVE_BROWSE_PAGE_INVALID'];
+  return {
+    reason,elapsedMs:integer(Math.floor(elapsedMs)),
+    expected:{locale:knownLocale(locale),cityId:cityId(city?.id),countryCode:country(city?.countryCode)},
+    // The current DOM has no canonical city-ID attribute. Observed IDs below come from the request/page.
+    dom:{locale:knownLocale(snapshot?.locale),busy:['true','false'].includes(snapshot?.busy)?snapshot.busy:null,cardCount:cards.length},
+    candidate:entry?{
+      kind:entries.length?'request':'retained',status:Number.isInteger(entry.status)&&entry.status>=100&&entry.status<=599?entry.status:null,
+      canceled:entry.canceled===true,errorCode:entry.error?(errorCodes.includes(entry.error)?entry.error:'RESPONSE_REJECTED'):null,
+      publicErrorCode:entry.transientFailure==='NEWS_CORPUS_UNAVAILABLE'?'NEWS_CORPUS_UNAVAILABLE':null,
+      request:{locale:knownLocale(entry.query?.lang),cityId:cityId(entry.query?.city),countryCode:country(entry.query?.country),hasCursor:Object.hasOwn(entry.query??{},'cursor')},
+      page:page?{locale:knownLocale(page.language),cityId:cityId(page.cityId),countryCode:country(page.countryCode),itemCount:items.length}:null,
+      requestId:requestId(entry.responseMetadata?.vercelRequestId),dispatchedAt:integer(entry.dispatchedAt),responseAt:integer(entry.responseAt),completedAt:integer(entry.completedAt),
+    }:null,
+    firstDifference,mismatchFields,
+  };
+}
+
 export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,city,locales,saveStage,dailyHome=false}) {
   const stages = [];
-  let retained=null;
+  let retained=null,rejection=null;
   try {
     for (const [index, locale] of locales.entries()) {
+      rejection=null;
       const batch = traffic.next();
       if (index === 0) {
         await cdp('Page.navigate',{url: origin + '/?lang=' + encodeURIComponent(locale)});
@@ -372,12 +426,14 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
         })()`);
         if (!changed) throw Error('READING_LANGUAGE_PICKER_UNAVAILABLE');
       }
-      const deadline = Date.now() + 18_000;
+      const observationStartedAt=Date.now(),deadline=observationStartedAt+18_000;
       let page, expected, assessed, previousCatalog, receipt,matchedEntry;
       while (Date.now() < deadline) {
         await traffic.settle();
         const snapshot = await evaluate(cdp, '(' + readVisibleNews.toString() + ')()');
-        const entry=readingJourneyEntry(traffic.entries(batch),retained,locale,city,snapshot,dailyHome);
+        const entries=traffic.entries(batch),entry=readingJourneyEntry(entries,retained,locale,city,snapshot,dailyHome);
+        try{rejection=readingJourneyRejectionEvidence(entries,retained,locale,city,snapshot,dailyHome,Date.now()-observationStartedAt);}
+        catch{rejection=null;}
         if (entry
             && snapshot.locale === locale && snapshot.busy === 'false'
             && entry.readingPage.items.length && entry.readingPage.items.every((item,i) => item.key === snapshot.cards[i]?.key)
@@ -408,7 +464,10 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
         } else { page=undefined; }
         await pause(100);
       }
-      if (!page) throw Error('READING_PUBLIC_PAGE_AND_DOM_NOT_MATCHED_' + locale);
+      if (!page) {
+        if(rejection)rejection={...rejection,elapsedMs:Math.max(0,Date.now()-observationStartedAt)};
+        throw Error('READING_PUBLIC_PAGE_AND_DOM_NOT_MATCHED_' + locale);
+      }
       const delivered = receipt.reader !== 'pending' && (receipt.mode==='attached'?receipt.reader==='ready':receipt.reader!=='ready'||receipt.rows!==null)
         &&receipt.invalid===0&&receipt.shown===receipt.applicable;
       if(saveStage)await saveStage(page,await newsroomQueue(page,assessed,undefined,locale));
@@ -420,7 +479,7 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
       retained={entry:matchedEntry,pageDigest:signature(page)};
     }
   } catch(error) {
-    return {status:'READING_NOT_MEASURED',pass:false,stages,unmeasuredLocale:locales[stages.length],error:String(error.message).slice(0,180)};
+    return {status:'READING_NOT_MEASURED',pass:false,stages,unmeasuredLocale:locales[stages.length],error:String(error.message).slice(0,180),rejection};
   }
   return {...assessReadingJourney(stages),stages};
 }

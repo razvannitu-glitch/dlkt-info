@@ -103,3 +103,46 @@ test('language work cannot continue without successful release binding, while ot
   const binding = steps.find(value => value.startsWith('      - name: Bind the public contracts to the release on the official site\n'));
   assert.match(binding ?? '', /^ {8}id: bind_public_release$/mu);
 });
+
+test('only an explicit manual reading-only scope omits the full reader and account checks', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/dlkt-live-reader-qa.yml', import.meta.url), 'utf8');
+  const scope = workflow.match(/^ {6}scope:\n((?: {8,}.+\n)+)/mu)?.[1];
+  assert.ok(scope, 'manual runs expose a scope choice');
+  assert.match(scope, /^ {8}type: choice$/mu);
+  assert.match(scope, /^ {8}default: full$/mu);
+  assert.deepEqual([...scope.matchAll(/^ {10}- (.+)$/gmu)].map(match => match[1]), ['full', 'reading-only']);
+  const steps = workflow.split(/(?=^ {6}- name:)/mu);
+  for (const name of ['Inspect public homepage on four viewports',
+    'Verify credential-free account probe against offline fixtures',
+    'Verify production anonymous account and session HTTP boundary']) {
+    const step = steps.find(value => value.startsWith('      - name: '+name+'\n'));
+    const expression = step?.match(/^ {8}if: \$\{\{ (.+) \}\}$/mu)?.[1];
+    assert.ok(expression, name+' has a scope gate');
+    const permitted = (eventName, scope) => runInNewContext(expression, {
+      github:{event_name:eventName}, inputs:scope === undefined ? {} : {scope},
+    });
+    for (const scope of [undefined, '', 'full', 'unknown']) {
+      assert.equal(permitted('workflow_dispatch', scope), true, 'manual runs retain the full default');
+    }
+    assert.equal(permitted('workflow_dispatch', 'reading-only'), false);
+    for (const eventName of ['schedule', 'pull_request']) {
+      for (const scope of [undefined, '', 'full', 'reading-only']) {
+        assert.equal(permitted(eventName, scope), true, 'automatic runs retain the full checks');
+      }
+    }
+  }
+});
+
+test('reading-only keeps unconditional release binding and standalone language report collection', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/dlkt-live-reader-qa.yml', import.meta.url), 'utf8');
+  const steps = workflow.split(/(?=^ {6}- name:)/mu);
+  const binding = steps.find(value => value.startsWith('      - name: Bind the public contracts to the release on the official site\n'));
+  assert.doesNotMatch(binding, /^ {8}if:/mu);
+  assert.match(binding, /DLKT_QA_EXPECTED_DEPLOYED_SHA: \$\{\{ inputs.expected_deployed_sha \|\| '' \}\}/u);
+  assert.match(binding, /node scripts\/qa-live-reader-release\.mjs/u);
+  const reading = steps.find(value => value.startsWith('      - name: Verify all 30 reading languages on the sampled public edition\n'));
+  assert.match(reading, /run: node scripts\/qa-live-reader\.mjs --reading-languages all --city "\$DLKT_QA_CITY"/u);
+  const artifact = steps.find(value => value.startsWith('      - name: Preserve screenshots and measured browser report\n'));
+  assert.match(artifact, /^ {8}if: always\(\)$/mu);
+  assert.match(artifact, /^ {10}path: \$\{\{ runner.temp \}\}\/dlkt-live-reader$/mu);
+});

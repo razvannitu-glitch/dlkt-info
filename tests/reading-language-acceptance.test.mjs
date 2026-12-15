@@ -4,6 +4,7 @@ import {runInNewContext} from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {verifiedPreparedReading, assessReading, availableReadingField, assessReadingJourney, readingLocales, readingJourneyOptions, readingEditionEvidence, readingPageIdentity, readingJourneyPageMatches, readingJourneyEntry, observeReadingJourney, selectReadingCity} from '../scripts/qa-reading-language.mjs';
+import * as readingDiagnostics from '../scripts/qa-reading-language.mjs';
 
 const native={key:'a',language:'ro',title:'Consiliul local din București va aproba luni bugetul pentru școlile din oraș',summary:'Primăria București a publicat astăzi programul lucrărilor pentru ședința de luni, la care sunt așteptați reprezentanții tuturor școlilor.',sources:['https://example.org/a']};
 const foreign={key:'b',language:'en',title:'The meeting opens on Monday',summary:null,sources:['https://example.org/b']};
@@ -326,4 +327,156 @@ test('the real journey observer measures RO to EN to RO over one captured page a
   }
  }
  assert.equal(JSON.stringify(page),original);
+});
+
+const REJECTION_OBSERVED_AT=Date.parse('2026-12-15T12:00:00.000Z');
+function unmatchedJourneyFixture() {
+  const city={id:'683506',countryCode:'RO',name:'Bucharest'};
+  const key='article:'+'a'.repeat(24),sourceUrl='https://example.org/public-original';
+  const page={language:'ro',cityId:city.id,countryCode:city.countryCode,cityConfirmed:true,
+    sourceScope:'all',filter:'all',period:'recent',expiresAt:new Date(REJECTION_OBSERVED_AT+60000).toISOString(),
+    items:[{key,kind:'global',card:{sourceUrl}}]};
+  const entry={readingPage:page,status:200,error:null,canceled:false,
+    query:{lang:'ro',city:city.id,country:city.countryCode,readingFields:'3'},
+    dispatchedAt:REJECTION_OBSERVED_AT-9000,responseAt:REJECTION_OBSERVED_AT-1000,completedAt:REJECTION_OBSERVED_AT-990};
+  const snapshot={locale:'ro',busy:'false',newsroom:'ready',
+    context:{selection:'browse',sourceScope:'all',filter:'all',period:'recent'},cards:[{key,sources:[sourceUrl]}]};
+  return {city,page,entry,snapshot};
+}
+async function observeUnmatchedJourney(t,{city,entries,snapshot}) {
+  t.mock.timers.enable({apis:['Date'],now:REJECTION_OBSERVED_AT});
+  const pauses=[];let samples=0,saved=0;
+  const result=await observeReadingJourney({origin:'https://reader.example',city,locales:['ro','en','ro'],
+    traffic:{next:()=>1,settle:async()=>{},entries:()=>entries,readings:()=>undefined},
+    cdp:async method=>method==='Runtime.evaluate'?{result:{objectId:'document'}}:
+      method==='Runtime.callFunctionOn'?{result:{value:true}}:{},
+    evaluate:async(_cdp,expression)=>{
+      if(expression.includes('function readVisibleNews')){samples++;return snapshot;}
+      return true;
+    },
+    pause:async delay=>{pauses.push(delay);t.mock.timers.tick(delay);},
+    saveStage:async()=>{saved++;},
+  });
+  assert.equal(Date.now()-REJECTION_OBSERVED_AT,18_000,'diagnostics cannot extend the established measurement deadline');
+  assert.equal(samples,180);assert.equal(pauses.length,180);assert.ok(pauses.every(delay=>delay===100));
+  assert.equal(saved,0,'an unmatched page cannot become an exported measured stage');
+  assert.equal(result.status,'READING_NOT_MEASURED');assert.equal(result.pass,false);
+  assert.equal(result.error,'READING_PUBLIC_PAGE_AND_DOM_NOT_MATCHED_ro');
+  assert.equal(result.unmeasuredLocale,'ro');assert.deepEqual(result.stages,[]);
+  assert.ok(result.rejection,'an actual unmatched observation must retain its final polling witness');
+  assert.equal(result.rejection.elapsedMs,18_000);
+  return result;
+}
+
+test('a real unsuccessful journey retains the observed 503 public code and request witness at the unchanged 18s deadline',async t=>{
+  const fixture=unmatchedJourneyFixture(),requestId='sfo1::fra1::fixture-1797336000000-public';
+  const entry={...fixture.entry,status:503,readingPage:null,transientFailure:'NEWS_CORPUS_UNAVAILABLE',
+    responseMetadata:{vercelRequestId:requestId,retryAfterSeconds:30}};
+  const before=JSON.stringify(entry);
+  const result=await observeUnmatchedJourney(t,{...fixture,entries:[entry]});
+  const witness=result.rejection;
+  assert.equal(witness.reason,'http-failure');
+  assert.deepEqual(witness.mismatchFields,[]);
+  assert.deepEqual(witness.expected,{locale:'ro',cityId:'683506',countryCode:'RO'});
+  assert.deepEqual(witness.dom,{locale:'ro',busy:'false',cardCount:1});
+  assert.deepEqual(witness.candidate,{kind:'request',status:503,canceled:false,errorCode:null,
+    publicErrorCode:'NEWS_CORPUS_UNAVAILABLE',request:{locale:'ro',cityId:'683506',countryCode:'RO',hasCursor:false},
+    page:null,requestId,dispatchedAt:entry.dispatchedAt,responseAt:entry.responseAt,completedAt:entry.completedAt});
+  assert.equal(witness.firstDifference,null);assert.equal(JSON.stringify(entry),before);
+});
+
+test('a real 200 page with a different visible event remains unmeasured with a DOM witness and no invented HTTP failure',async t=>{
+  const fixture=unmatchedJourneyFixture(),observedKey='article:'+'b'.repeat(24);
+  const snapshot={...fixture.snapshot,cards:[{...fixture.snapshot.cards[0],key:observedKey}]};
+  const result=await observeUnmatchedJourney(t,{...fixture,entries:[fixture.entry],snapshot});
+  const witness=result.rejection;
+  assert.equal(witness.reason,'card-order-mismatch');
+  assert.deepEqual(witness.mismatchFields,[]);
+  assert.equal(witness.candidate.status,200);assert.equal(witness.candidate.errorCode,null);
+  assert.equal(witness.candidate.publicErrorCode,null);assert.equal(witness.candidate.requestId,null);
+  assert.deepEqual(witness.candidate.page,{locale:'ro',cityId:'683506',countryCode:'RO',itemCount:1});
+  assert.deepEqual(witness.firstDifference,{index:0,expectedKey:fixture.page.items[0].key,observedKey});
+  assert.equal(JSON.stringify(result).includes('NEWS_CORPUS_UNAVAILABLE'),false);
+});
+
+test('a journey without a captured page records no-candidate without fabricating a request or status',async t=>{
+  const fixture=unmatchedJourneyFixture();
+  const result=await observeUnmatchedJourney(t,{...fixture,entries:[]});
+  assert.equal(result.rejection.reason,'no-candidate');
+  assert.equal(result.rejection.candidate,null);assert.equal(result.rejection.firstDifference,null);
+  assert.equal(JSON.stringify(result).includes('NEWS_CORPUS_UNAVAILABLE'),false);
+});
+
+test('a captured request still awaiting a response keeps null status and timestamps instead of inventing an HTTP error',async t=>{
+  const fixture=unmatchedJourneyFixture();
+  const entry={...fixture.entry,status:null,readingPage:null,responseAt:null,completedAt:null};
+  const result=await observeUnmatchedJourney(t,{...fixture,entries:[entry]});
+  const witness=result.rejection;
+  assert.equal(witness.reason,'request-pending');
+  assert.equal(witness.candidate.status,null);assert.equal(witness.candidate.errorCode,null);
+  assert.equal(witness.candidate.publicErrorCode,null);assert.equal(witness.candidate.requestId,null);
+  assert.equal(witness.candidate.responseAt,null);assert.equal(witness.candidate.completedAt,null);
+  assert.equal(witness.firstDifference,null);
+});
+
+test('a rejected page context identifies failed closed predicates without exporting their raw values',async t=>{
+  const fixture=unmatchedJourneyFixture(),privateMarker='PRIVATE_OBSERVER_TEST_SECRET';
+  const entry={...fixture.entry,readingPage:{...fixture.page,cityConfirmed:false,selection:privateMarker}};
+  const result=await observeUnmatchedJourney(t,{...fixture,entries:[entry]});
+  const witness=result.rejection;
+  assert.equal(witness.reason,'page-context-mismatch');
+  assert.deepEqual(witness.mismatchFields,['cityConfirmed','selection']);
+  assert.equal(witness.candidate.status,200);assert.equal(witness.candidate.publicErrorCode,null);
+  assert.deepEqual(witness.candidate.page,{locale:'ro',cityId:'683506',countryCode:'RO',itemCount:1});
+  assert.equal(witness.firstDifference,null);assert.equal(JSON.stringify(result).includes(privateMarker),false);
+});
+
+test('a rejected journey exports only closed public witness fields and excludes raw errors, URLs, signed cursors and article text',async t=>{
+  const fixture=unmatchedJourneyFixture(),privateMarker='PRIVATE_OBSERVER_TEST_SECRET';
+  const privateUrl='https://private.example/path?token='+privateMarker;
+  const entry={...fixture.entry,error:'upstream raw body '+privateMarker,transientFailure:'UNREVIEWED_'+privateMarker,
+    requestUrl:privateUrl,headers:{authorization:privateMarker},responseBody:{secret:privateMarker},
+    query:{lang:'ro?'+privateMarker,city:'683506-'+privateMarker,country:'RO-'+privateMarker,privateInput:privateMarker},
+    readingPage:{...fixture.page,language:privateMarker,cityId:privateMarker,countryCode:privateMarker,
+      items:[{key:'article:'+privateMarker,card:{sourceUrl:privateUrl,title:privateMarker,summary:privateMarker}}]},
+    responseMetadata:{vercelRequestId:'sfo1::request?token='+privateMarker,authorization:privateMarker},
+    dispatchedAt:privateMarker,responseAt:Infinity,completedAt:-1};
+  const snapshot={...fixture.snapshot,privateInput:privateMarker,
+    cards:[{key:'story:'+privateMarker,sources:[privateUrl],title:{text:privateMarker,lang:'ro'}}]};
+  const result=await observeUnmatchedJourney(t,{...fixture,entries:[entry],snapshot});
+  const witness=result.rejection;
+  assert.equal(witness.reason,'response-rejected');
+  assert.deepEqual(Object.keys(witness).sort(),['reason','elapsedMs','expected','dom','candidate','firstDifference','mismatchFields'].sort());
+  assert.deepEqual(witness.mismatchFields,['language','cityId','countryCode']);
+  assert.deepEqual(Object.keys(witness.candidate).sort(),[
+    'kind','status','canceled','errorCode','publicErrorCode','request','page','requestId','dispatchedAt','responseAt','completedAt',
+  ].sort());
+  assert.equal(witness.candidate.status,200);assert.equal(witness.candidate.errorCode,'RESPONSE_REJECTED');
+  assert.equal(witness.candidate.publicErrorCode,null);
+  assert.deepEqual(witness.candidate.request,{locale:null,cityId:null,countryCode:null,hasCursor:false});
+  assert.deepEqual(witness.candidate.page,{locale:null,cityId:null,countryCode:null,itemCount:1});
+  for(const field of ['requestId','dispatchedAt','responseAt','completedAt'])assert.equal(witness.candidate[field],null);
+  const publicDigest=value=>'sha256:'+createHash('sha256').update(value,'utf8').digest('hex');
+  assert.deepEqual(witness.firstDifference,{index:0,expectedKey:publicDigest('article:'+privateMarker),observedKey:publicDigest('story:'+privateMarker)});
+  assert.equal(JSON.stringify(result).includes(privateMarker),false);
+  assert.equal(JSON.stringify(result).includes('private.example'),false);
+  const cursorEntry={...entry,query:{...entry.query,cursor:'signed.'+privateMarker}};
+  assert.equal(readingJourneyEntry([cursorEntry],null,'ro',fixture.city,snapshot),null);
+  const cursorWitness=readingDiagnostics.readingJourneyRejectionEvidence([cursorEntry],null,'ro',fixture.city,snapshot);
+  assert.equal(cursorWitness.reason,'no-candidate');assert.equal(cursorWitness.candidate.request.hasCursor,true);
+  assert.equal(JSON.stringify(cursorWitness).includes(privateMarker),false);
+});
+
+test('diagnostics preserve first-page matching while changed source membership still fails strict reading acceptance',()=>{
+  const fixture=unmatchedJourneyFixture();
+  const expected={...native,key:fixture.page.items[0].key,sources:fixture.snapshot.cards[0].sources};
+  const exact={...fixture.snapshot,cards:[card(expected,'ro')]};
+  const changed={...exact,cards:[card(expected,'ro',{sources:['https://example.org/different-original']})]};
+  for(const snapshot of [exact,changed]){
+    assert.equal(readingJourneyEntry([fixture.entry],null,'ro',fixture.city,snapshot),fixture.entry);
+    const witness=readingDiagnostics.readingJourneyRejectionEvidence([fixture.entry],null,'ro',fixture.city,snapshot);
+    assert.equal(witness.reason,'matched');assert.equal(witness.firstDifference,null);assert.deepEqual(witness.mismatchFields,[]);
+  }
+  assert.equal(assessReading('ro',[expected],exact).pass,true);
+  assert.equal(assessReading('ro',[expected],changed).pass,false);
 });
