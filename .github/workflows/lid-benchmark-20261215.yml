@@ -35,6 +35,8 @@ jobs:
           echo "c964997a5e23b495f19412fa3236dcd35840a1f72184e7fe19eda9445adfec32  $RUNNER_TEMP/glot-full.bin" | sha256sum -c -
           B=experiments/lid-benchmark-20261215
           PY="$RUNNER_TEMP/glot-python/bin/python"
+          "$PY" "$B/glot.py" classify "$RUNNER_TEMP/glot-results" full "$RUNNER_TEMP/glot-full.bin"
+          "$PY" "$B/pair_evidence.py" "$RUNNER_TEMP/glot-results" "$RUNNER_TEMP/flores200.tar.gz"
           timeout 300 "$PY" "$B/quantize.py" "$RUNNER_TEMP/glot-full.bin" "$RUNNER_TEMP/glot-full-quantized.ftz"
           "$PY" "$B/glot.py" classify "$RUNNER_TEMP/glot-results" quantized "$RUNNER_TEMP/glot-full-quantized.ftz"
           "$PY" "$B/glot.py" report "$RUNNER_TEMP/glot-results" quantized

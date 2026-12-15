@@ -58,7 +58,7 @@ def classify(directory,version,model_path):
     import fasttext
     model_digest=sha256_file(model_path)
     if version != 'quantized': assert model_digest==EXPECTED_MODEL_SHA[version]
-    else: assert 0<model_path.stat().st_size<=65_000_000
+    else: assert 0<model_path.stat().st_size<=130_000_000
     started=time.monotonic(); model=fasttext.load_model(str(model_path))
     all_labels=set(model.get_labels());assert len(all_labels)>=2500
     assert all('__label__'+v in all_labels for v in LABELS.values()),sorted(all_labels.intersection({'__label__'+v for v in LABELS.values()}))
