@@ -15,7 +15,8 @@ import {balanceNewsEdition,selectFiniteNewsEdition} from './news-edition-order.j
 import {planGeographicEdition,type GeographicEditionPlan} from './news-geographic-edition.js';
 import type {NewsStreamFilter} from './news-stream.js';
 import {NEWS_ORDER_VERSION,NEWS_CORPUS_MAX_AGE_MS,type NewsCorpusEpoch} from './news-corpus.js';
-import {createNewsCorpusStore,type NewsCorpusStore} from './news-corpus-store.js';
+import {createNewsCorpusStore,NewsCorpusStoreError,type NewsCorpusStore,type NewsReadFailureReason} from './news-corpus-store.js';
+import {NewsReadingPlanStoreError} from './news-reading-plan-store.js';
 import {NEWS_READING_PLAN_VERSION,NEWS_READING_PLAN_TTL_MS,validNewsReadingPlan,newsReadingPlanDigest,validNewsReadingPlanHandle,type NewsReadingPlan,type NewsReadingPlanGroup,type NewsReadingPlanSource,type NewsReadingPlanHandle} from './news-reading-plan.js';
 import {validNewsNeighborhood} from '../local/edition-area.js';
 import {newsEventTier,newsSourceEventTier,resolveCatalogCity,type NewsCatalogCity} from './news-event-geography.js';
@@ -27,7 +28,13 @@ import {newsDayWindow,newsPublishedInDay,validNewsDayWindow,validNewsPeriod,type
 
 export interface NewsPageRequest {readonly language:Locale;readonly cityId:string|null;readonly cityConfirmed?:boolean;readonly neighborhood?:string;readonly geographicHome?:boolean|'legacy'|'single';readonly countryCode?:string|null;readonly filter:NewsStreamFilter;readonly cursor:string|null;readonly period?:NewsPeriod;readonly sourceScope?:NewsSourceScope;readonly selection?:'nf'|'browse';readonly pageLease?:true;readonly positionLease?:true}
 export interface NewsPageReader {read(query:NewsPageRequest,legacyFinite?:boolean):Promise<NewsPage>;readSources(cursor:string):Promise<NewsStorySourcesPage>;readReferences?(cursor:string):Promise<NewsPlanReferencesPage>}
-export class NewsPageError extends Error {constructor(readonly code:NewsPageErrorCode){super(code);this.name='NewsPageError';}}
+export type NewsPageFailurePhase='configuration'|'reader'|'capability'|'corpus'|'plan-read'|'plan-put'|'resolve'|'validation'|'enrichment'|'unknown';
+export class NewsPageError extends Error {constructor(readonly code:NewsPageErrorCode,readonly phase?:NewsPageFailurePhase,readonly reason?:NewsReadFailureReason){super(code);this.name='NewsPageError';}}
+function unavailable(phase:NewsPageFailurePhase,error:unknown):NewsPageError {
+ // Store failures may be shared by concurrent reads. Wrap instead of mutating them.
+ const reason=error instanceof NewsCorpusStoreError||error instanceof NewsReadingPlanStoreError?error.reason:'unknown';
+ return new NewsPageError('NEWS_CORPUS_UNAVAILABLE',phase,reason);
+}
 // Subject classification participates in every selection and source-order receipt.
 const NEWS_CURSOR_VERSION='news-cursor-12' as const;
 // Source cursors include the order of same-story originals shown for the chosen language.
@@ -418,11 +425,11 @@ export class NewsPageService implements NewsPageReader {
  private async loadPlan(cursor:Cursor):Promise<{plan:NewsReadingPlan;handle:NewsReadingPlanHandle}> {
   if(cursor.positionLease!==true||!cursor.planId)throw new NewsPageError('NEWS_CURSOR_INVALID');
   if(Date.parse(cursor.expiresAt)<=this.clock())throw new NewsPageError('NEWS_EDITION_EXPIRED');
-  if(!this.store.plans)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+  if(!this.store.plans)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','plan-read');
   let plan:NewsReadingPlan|null;
-  try{plan=await this.store.plans.read({id:cursor.planId,digest:cursor.planId});}catch{throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');}
+  try{plan=await this.store.plans.read({id:cursor.planId,digest:cursor.planId});}catch(error){throw unavailable('plan-read',error);}
   if(!plan)throw new NewsPageError('NEWS_EDITION_EXPIRED');
-  if(!validNewsReadingPlan(plan,this.clock())||newsReadingPlanDigest(plan)!==cursor.planId)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+  if(!validNewsReadingPlan(plan,this.clock())||newsReadingPlanDigest(plan)!==cursor.planId)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','plan-read','response-validation');
   if(plan.epoch!==cursor.epoch||plan.revision!==cursor.revision||plan.corpusDigest!==cursor.digest||plan.startedAt!==cursor.startedAt
    ||plan.expiresAt!==cursor.expiresAt||plan.orderVersion!==cursor.orderVersion||JSON.stringify(plan.day)!==JSON.stringify(cursor.day)
    ||planContextKey({...plan.context,cursor:null})!==planContextKey(this.queryFromCursor(cursor)))throw new NewsPageError('NEWS_CONTEXT_MISMATCH');
@@ -430,13 +437,13 @@ export class NewsPageService implements NewsPageReader {
  }
  private async currentCorpus():Promise<NewsCorpusEpoch> {
   let current:NewsCorpusEpoch|null;
-  try{current=await this.store.read();}catch{throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');}
-  if(!current||Date.parse(current.expiresAt)<=this.clock()||Date.parse(current.generatedAt)>this.clock()+5000)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+  try{current=await this.store.read();}catch(error){throw unavailable('corpus',error);}
+  if(!current||Date.parse(current.expiresAt)<=this.clock()||Date.parse(current.generatedAt)>this.clock()+5000)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','corpus','response-validation');
   return current;
  }
  private currentSources(plan:NewsReadingPlan,current:NewsCorpusEpoch):ReadonlyMap<string,NewsStorySource> {
   if(current.revision<plan.revision||Date.parse(current.generatedAt)<Date.parse(plan.generatedAt)
-   ||current.revision===plan.revision&&(current.epoch!==plan.epoch||current.digest!==plan.corpusDigest||current.generatedAt!==plan.generatedAt))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+   ||current.revision===plan.revision&&(current.epoch!==plan.epoch||current.digest!==plan.corpusDigest||current.generatedAt!==plan.generatedAt))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','resolve','response-validation');
   const sources=new Map<string,NewsStorySource>();
   for(const card of current.corpus.cards)sources.set('global:'+card.id,{kind:'global',card});
   const local=current.corpus.local.find(entry=>entry.city.id===plan.context.cityId);
@@ -459,9 +466,9 @@ export class NewsPageService implements NewsPageReader {
    if(source&&digest&&digest!==reference.immutableDigest&&newer)return {planned,group:null,cause:{...retainedReference(reference),reason:'original-changed',witness,
     originalImmutableDigest:reference.immutableDigest,currentImmutableDigest:digest}};
    // A storage, policy or malformed-record failure is not evidence that an original disappeared.
-   throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+   throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','resolve','response-validation');
   }
-  const primary=accepted[0];if(!primary)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+  const primary=accepted[0];if(!primary)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','resolve','response-validation');
   const original:NewsPageOriginal=primary.kind==='global'?{kind:'global',key:planned.key,category:planned.primaryCategory,card:primary.card}
    :{kind:'local',key:planned.key,category:planned.primaryCategory,card:primary.card};
   return {planned,cause:null,group:{primary:original,storyKey:planned.storyKey,basis:planned.basis,categories:planned.categories,sources:accepted}};
@@ -472,7 +479,7 @@ export class NewsPageService implements NewsPageReader {
    if(!entry.group)continue;items.push(entry.group);orderEvidence.set(entry.planned.storyKey,entry.planned.nf);
    if(entry.planned.catalogCity)catalogCities.set(entry.planned.storyKey,entry.planned.catalogCity);
    if(entry.planned.eventWitness){const identity=entry.planned.eventWitness,source=entry.group.sources.find(value=>value.kind===identity.kind&&value.card.id===identity.id);
-    if(!source)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');eventWitnesses.set(entry.planned.storyKey,source);}
+    if(!source)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','resolve','response-validation');eventWitnesses.set(entry.planned.storyKey,source);}
   }
   return {legacyFinite:false,planHandle:handle,epoch:{epoch:plan.epoch,revision:plan.revision,digest:plan.corpusDigest,generatedAt:plan.generatedAt,
    expiresAt:new Date(Date.parse(plan.generatedAt)+NEWS_CORPUS_MAX_AGE_MS).toISOString()},items,orderEvidence,articleTotal:plan.articleTotal,counts:plan.counts,
@@ -484,22 +491,22 @@ export class NewsPageService implements NewsPageReader {
   if(cursor){
    const [loaded,latest]=await Promise.all([this.loadPlan(cursor),this.currentCorpus()]);({plan,handle}=loaded);current=latest;
   }else{
-   if(!this.store.plans)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
-   if(!this.store.plans.capability)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+   if(!this.store.plans)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','capability');
+   if(!this.store.plans.capability)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','capability');
    let capability:'ready'|'previous-schema';
-   try{capability=await this.store.plans.capability();}catch{throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');}
+   try{capability=await this.store.plans.capability();}catch(error){throw unavailable('capability',error);}
    if(capability==='previous-schema')throw new NewsPageError('NEWS_POSITION_LEASE_NOT_READY');
-   if(capability!=='ready')throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+   if(capability!=='ready')throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','capability','response-validation');
    current=await this.currentCorpus();const startedAt=new Date(this.clock()).toISOString();
    const edition=this.ordered(current,query,startedAt,countryCode,timeZone,false);
    const draft=this.readingPlan(edition,query,startedAt,countryCode);
-   if(!validNewsReadingPlan(draft,this.clock()))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+   if(!validNewsReadingPlan(draft,this.clock()))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','validation','response-validation');
    let committed:{readonly plan:NewsReadingPlan;readonly handle:NewsReadingPlanHandle};
-   try{committed=await this.store.plans.put(draft);}catch{throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');}
+   try{committed=await this.store.plans.put(draft);}catch(error){throw unavailable('plan-put',error);}
    ({plan,handle}=committed);
    if(!validNewsReadingPlanHandle(handle)||!validNewsReadingPlan(plan,this.clock())||handle.digest!==newsReadingPlanDigest(plan)||handle.expiresAt!==plan.expiresAt
     ||plan.epoch!==draft.epoch||plan.revision!==draft.revision||plan.corpusDigest!==draft.corpusDigest||plan.orderVersion!==draft.orderVersion
-    ||planContextKey({...plan.context,cursor:null})!==planContextKey(query))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+    ||planContextKey({...plan.context,cursor:null})!==planContextKey(query))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','plan-put','response-validation');
   }
   const filtered=plan.groups.flatMap((group,editionPosition)=>matchesFilter(group,query.filter)?[{group,editionPosition}]:[]),after=cursor?.after??0;
   if(after>filtered.length||cursor&&after===filtered.length)throw new NewsPageError('NEWS_CURSOR_INVALID');
@@ -545,7 +552,7 @@ export class NewsPageService implements NewsPageReader {
   }
   const completed=this.clock();
   if(Date.parse(page.expiresAt)<=completed)throw new NewsPageError('NEWS_EDITION_EXPIRED');
-  if(!validNewsPage(page,completed,city))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+  if(!validNewsPage(page,completed,city))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','validation','response-validation');
   return Object.freeze(page);
  }
  /** A newer committed corpus is read once, only when this delivery would
@@ -614,8 +621,8 @@ export class NewsPageService implements NewsPageReader {
   if(cursor&&Date.parse(cursor.expiresAt)<=now)throw new NewsPageError('NEWS_EDITION_EXPIRED');
   if(query.positionLease===true)return this.readPositions(query,cursor,countryCode,timeZone);
   let epoch:NewsCorpusEpoch|null;
-  try{epoch=await this.store.read(cursor?.epoch);}catch{throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');}
-  if(!epoch)throw new NewsPageError(cursor?'NEWS_EDITION_EXPIRED':'NEWS_CORPUS_UNAVAILABLE');
+  try{epoch=await this.store.read(cursor?.epoch);}catch(error){throw unavailable('corpus',error);}
+  if(!epoch)throw new NewsPageError(cursor?'NEWS_EDITION_EXPIRED':'NEWS_CORPUS_UNAVAILABLE','corpus','response-validation');
   if(cursor&&(epoch.epoch!==cursor.epoch||epoch.revision!==cursor.revision||epoch.digest!==cursor.digest))throw new NewsPageError('NEWS_EDITION_EXPIRED');
   let startedAt=cursor?.startedAt??new Date(this.clock()).toISOString();
   if(Date.parse(startedAt)<Date.parse(epoch.generatedAt)-5000||Date.parse(startedAt)>this.clock()+5000)throw new NewsPageError('NEWS_CURSOR_INVALID');
@@ -662,7 +669,7 @@ export class NewsPageService implements NewsPageReader {
   }
   completed=this.clock();
   if(Date.parse(page.expiresAt)<=completed)throw new NewsPageError('NEWS_EDITION_EXPIRED');
-  if(!validNewsPage(page,completed,city))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+  if(!validNewsPage(page,completed,city))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','validation','response-validation');
   return Object.freeze(page);
  }
  async readSources(token:string):Promise<NewsStorySourcesPage> {
@@ -672,7 +679,7 @@ export class NewsPageService implements NewsPageReader {
   if(Date.parse(cursor.expiresAt)<=this.clock())throw new NewsPageError('NEWS_EDITION_EXPIRED');
   if(cursor.positionLease===true)return this.readPositionSources(cursor);
   let epoch:NewsCorpusEpoch|null;
-  try{epoch=await this.store.read(cursor.epoch);}catch{throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');}
+  try{epoch=await this.store.read(cursor.epoch);}catch(error){throw unavailable('corpus',error);}
   if(!epoch||epoch.epoch!==cursor.epoch||epoch.revision!==cursor.revision||epoch.digest!==cursor.digest)throw new NewsPageError('NEWS_EDITION_EXPIRED');
   if(Date.parse(cursor.startedAt)<Date.parse(epoch.generatedAt)-5000||Date.parse(cursor.startedAt)>this.clock()+5000)throw new NewsPageError('NEWS_CURSOR_INVALID');
   const query:NewsPageRequest={language:cursor.language,cityId:cursor.cityId,...(cursor.pageLease===true?{pageLease:true}:{}),...(cursor.orderVersion===NEWS_HOME_ORDER_VERSION?{geographicHome:true}:{}),cityConfirmed:cursor.cityConfirmed,...(cursor.neighborhood?{neighborhood:cursor.neighborhood}:{}),countryCode:cursor.countryCode,filter:cursor.filter,cursor:null,period:cursor.period,sourceScope:cursor.sourceScope,selection:cursor.selection};
@@ -695,7 +702,7 @@ export class NewsPageService implements NewsPageReader {
   }
   const completed=this.clock();
   if(Date.parse(page.expiresAt)<=completed)throw new NewsPageError('NEWS_EDITION_EXPIRED');
-  if(!validNewsStorySourcesPage(page,completed,city))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+  if(!validNewsStorySourcesPage(page,completed,city))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','validation','response-validation');
   return Object.freeze(page);
  }
  private async readPositionSources(cursor:Cursor):Promise<NewsStorySourcesPage> {
@@ -717,7 +724,7 @@ export class NewsPageService implements NewsPageReader {
   while(Buffer.byteLength(JSON.stringify(page),'utf8')>NEWS_MAX_RESPONSE_BYTES){if(end-cursor.after<=1)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');end--;page=build();}
   const completed=this.clock();
   if(Date.parse(page.expiresAt)<=completed)throw new NewsPageError('NEWS_EDITION_EXPIRED');
-  if(!validNewsStorySourcesPage(page,completed,city))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+  if(!validNewsStorySourcesPage(page,completed,city))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','validation','response-validation');
   return Object.freeze(page);
  }
  async readReferences(token:string):Promise<NewsPlanReferencesPage> {

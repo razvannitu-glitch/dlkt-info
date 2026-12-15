@@ -3,7 +3,8 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import {createHash} from 'node:crypto';
 import {getVercelOidcTokenSync} from '@vercel/oidc';
 import {createEditorialTranslationService} from '../src/iceo/editorial-translation-service.js';
-import {createNewsPageService,parseNewsPageRequest,parseNewsSourcesRequest,parseNewsReferencesRequest,NewsPageError,type NewsPageReader} from '../src/iceo/news-page.js';
+import {createNewsPageService,parseNewsPageRequest,parseNewsSourcesRequest,parseNewsReferencesRequest,NewsPageError,type NewsPageReader,type NewsPageFailurePhase} from '../src/iceo/news-page.js';
+import type {NewsReadFailureReason} from '../src/iceo/news-corpus-store.js';
 import {newsOriginalLanguage,validNewsPage,validNewsStorySourcesPage,validNewsPlanReferencesPage,NEWS_MAX_RESPONSE_BYTES,type NewsPage,type NewsPageItem,type NewsStorySourcesPage,type NewsPlanReferencesPage} from '../src/iceo/news-page-contracts.js';
 import {newsLanguageMatches} from '../src/iceo/news-sources.js';
 import {findCity} from '../src/local/cities.js';
@@ -14,6 +15,17 @@ import {prepareNewsroomCatalog,withPreparedEditorialReadings,withPreparedTransla
 import {withPreparedNativeReadings} from '../src/iceo/news-original-language.js';
 
 const NEWSROOM_ORIGIN = 'https://raw.githubusercontent.com/razvannitu-glitch/dlkt-info/refs/heads/dlkt-newsroom/readings/';
+
+export interface NewsPageFailure {readonly event:'news_page_unavailable';readonly phase:NewsPageFailurePhase;readonly reason:NewsReadFailureReason}
+const FAILURE_PHASES:readonly string[]=['configuration','reader','capability','corpus','plan-read','plan-put','resolve','validation','enrichment','unknown'];
+const FAILURE_REASONS:readonly string[]=['unknown','timeout-before-headers','timeout-after-headers','http-status','response-validation','transport'];
+function failureDiagnostic(error:unknown,fallback:NewsPageFailurePhase):NewsPageFailure {
+ const phase=error instanceof NewsPageError&&error.phase!==undefined?error.phase:fallback;
+ const reason=error instanceof NewsPageError?error.reason:undefined;
+ return Object.freeze({event:'news_page_unavailable',phase:typeof phase==='string'&&FAILURE_PHASES.includes(phase)?phase:'unknown',
+  reason:typeof reason==='string'&&FAILURE_REASONS.includes(reason)?reason:'unknown'});
+}
+const logFailure=(failure:NewsPageFailure):void=>{console.warn(JSON.stringify(failure));};
 
 function newsroomRequest(input: string): {readonly locale:Locale;readonly prepared:boolean} | null {
   let url: URL;
@@ -101,11 +113,12 @@ function preparedTranslationReader():PagePreparedTranslationReader|null {
  }catch{return null;}
 }
 /** News queries read the committed corpus. Reading queries serve only the vetted editorial feed. */
-export async function handleNewsPage(request:IncomingMessage,response:ServerResponse,reader?:NewsPageReader|null,clock:()=>number=Date.now,newsroomFetch:typeof fetch=fetch,preparedReader?:PagePreparedTranslationReader|null):Promise<void> {
+export async function handleNewsPage(request:IncomingMessage,response:ServerResponse,reader?:NewsPageReader|null,clock:()=>number=Date.now,newsroomFetch:typeof fetch=fetch,preparedReader?:PagePreparedTranslationReader|null,observeFailure:(failure:NewsPageFailure)=>void=logFailure):Promise<void> {
  response.setHeader('Content-Type','application/json; charset=utf-8');response.setHeader('X-Content-Type-Options','nosniff');
  response.setHeader('Cache-Control','no-store');response.setHeader('Referrer-Policy','no-referrer');
  const send=(status:number,value:unknown):void=>{response.statusCode=status;response.end(request.method==='HEAD'?'':JSON.stringify(value));};
  if(!['GET','HEAD'].includes(request.method??'')){response.setHeader('Allow','GET, HEAD');send(405,{error:'METHOD_NOT_ALLOWED'});return;}
+ let phase:NewsPageFailurePhase='unknown';
  try{
   const reading = newsroomRequest(request.url ?? '');
   if (reading) {
@@ -116,7 +129,7 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
    }
    if (request.headers?.authorization === undefined && request.headers?.cookie === undefined)
     response.setHeader('Cache-Control','public, max-age=0, s-maxage=30, must-revalidate');
-   const result=reading.prepared?await prepareNewsroomCatalog(snapshot):snapshot;
+   phase='enrichment';const result=reading.prepared?await prepareNewsroomCatalog(snapshot):snapshot;
    if(reading.prepared){
     response.setHeader('X-DLKT-Catalog-Rows',String(snapshot.rows.length));
     response.setHeader('X-DLKT-Prepared-Rows',String(result.rows.length));
@@ -128,12 +141,13 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   const readingMode=query===null?null:new URL(request.url??'','https://www.dlkt.info').searchParams.get('readingFields');
   const readingFields=readingMode==='1'||readingMode==='2'||readingMode==='3';
   const preparedDelivery=readingMode==='2'||readingMode==='3';
-  const source=reader===undefined?publicReader():reader;
+  phase='configuration';const source=reader===undefined?publicReader():reader;
   if(!source)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+  phase='reader';
   let page:NewsPage|NewsStorySourcesPage|NewsPlanReferencesPage;
   if(referencesCursor!==null){if(!source.readReferences)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');page=await source.readReferences(referencesCursor);}
   else page=sourcesCursor===null?await source.read(query!,!readingFields&&query?.selection==='nf'):await source.readSources(sourcesCursor);
-  const city=page.cityId===null?undefined:findCity(page.cityId)??undefined,checkedAt=clock(),expiresAt=Date.parse(page.expiresAt);
+  phase='validation';const city=page.cityId===null?undefined:findCity(page.cityId)??undefined,checkedAt=clock(),expiresAt=Date.parse(page.expiresAt);
   // A signed continuation can expire after the service returns. Verify its contents within
   // the lease so corruption still yields 503 and a valid, expired page can trigger recovery.
   const continuation=referencesCursor!==null||sourcesCursor!==null||query?.cursor!=null;
@@ -146,6 +160,7 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   if(Buffer.byteLength(body,'utf8')>NEWS_MAX_RESPONSE_BYTES)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
   if('items' in page&&!readingFields)body=JSON.stringify(legacyNewsPage(page));
   if('items' in page&&readingFields){
+   phase='enrichment';
    // The optional catalogue fetch overlaps existing language verification.
    // Do not start it on a page about to expire. No provider dispatch occurs.
    const catalogue=preparedDelivery&&page.items.length>0&&expiresAt-checkedAt>4500
@@ -196,7 +211,12 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   const code=error instanceof NewsPageError?error.code:'NEWS_CORPUS_UNAVAILABLE';
   const status=code==='NEWS_EDITION_EXPIRED'?410:code==='NEWS_POSITION_LEASE_NOT_READY'?409:code==='NEWS_CORPUS_UNAVAILABLE'?503:400;
   response.setHeader('Cache-Control','no-store');
-  if(status===503)response.setHeader('Retry-After','30');send(status,{error:code});
+  if(status===503){
+   response.setHeader('Retry-After','30');
+   // Vercel associates this bounded event with the invocation. No request or upstream data is logged.
+   try{observeFailure(failureDiagnostic(error,phase));}catch{/* Diagnostics cannot change the public failure response. */}
+  }
+  send(status,{error:code});
  }
 }
 export default handleNewsPage;
