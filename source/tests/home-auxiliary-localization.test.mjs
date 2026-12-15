@@ -9,7 +9,7 @@ const html=readFileSync('public/iceo.html','utf8');
 const compile=path=>ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
 const reader=compile('src/iceo/browser.ts');
 const wallet=compile('src/wallet/home-browser.ts');
-const keys=['navProfile','navExplore','navSaved','refresh','browserOnly','followOpen','navPersonalise','followBaseline','checkingUpdates'];
+const keys=['navProfile','navExplore','navSaved','refresh','browserOnly','followOpen','navPersonalise','followBaseline','checkingUpdates','homeReturnSetup'];
 
 test('homepage auxiliary interface uses existing 30-locale messages without replacing the Wallet brand',()=>{
  for(const [id,key] of [['wallet-home-refresh','refresh'],['entry-options-title','navExplore'],['return-title','navSaved'],['return-refresh','refresh']])assert.match(html,new RegExp(`id="${id}"[^>]*data-i18n="${key}"`));
@@ -17,6 +17,9 @@ test('homepage auxiliary interface uses existing 30-locale messages without repl
  assert.match(html,/<a class="source-link" href="\/wallet" data-i18n="navProfile">Profile<\/a>/u);
  assert.match(html,/<p class="intro-caption" data-i18n="browserOnly">Only in this browser<\/p>/u);
  for(const {code} of LOCALES)for(const key of keys)assert.ok(t(code,key).trim(),`${code}:${key}`);
+ assert.equal(t('en','homeReturnSetup'),'Set up a saved check');
+ assert.equal(t('ro','homeReturnSetup'),'Configurează salvarea unei verificări');
+ for(const {code} of LOCALES.filter(locale=>locale.code!=='en'))assert.notEqual(t(code,'homeReturnSetup'),t('en','homeReturnSetup'),code);
 });
 
 test('return heading and action remain localized after dynamic updates, with browser-only first-save status',()=>{
@@ -27,9 +30,19 @@ test('return heading and action remain localized after dynamic updates, with bro
   const env={required,tr:key=>t(code,key),deviceBusy:false,loading:false,clearTimeout(){},savedUpdateExpiry:0,deviceState:{cards:setup==='saved'?[{}]:[]},currentSavedUpdates:()=>({state:'ready',items:[]}),savedSummary:()=> 'unchanged exact summary',nextSavedUpdateDelay:()=>null,selectReturnBrief:()=>({state:'no-baseline'}),checkpoint:null,checkpointInvalid:setup==='invalid',checkpointLoaded:true,lastLoadFailed:false,initialCheckStarted:true,snapshot:null};
   runInNewContext(reader.slice(begin,end)+'\nrenderReturnBrief();',env);
   assert.equal(required('#return-title').textContent,t(code,'navSaved'),code);
-  assert.equal(required('#return-open').textContent,t(code,setup==='saved'?'followOpen':'navPersonalise'),code);
+  assert.equal(required('#return-open').textContent,t(code,setup==='saved'?'followOpen':setup==='invalid'?'navPersonalise':'homeReturnSetup'),code);
   if(setup==='first')assert.equal(required('#return-copy').textContent,t(code,'followBaseline')+' '+t(code,'browserOnly'),code);
   if(setup==='saved')assert.equal(required('#return-copy').textContent,'unchanged exact summary');
+ }
+});
+
+test('return action opens comparison setup for new readers, saved cards for owners, and Personalise only for invalid storage',()=>{
+ const begin=reader.indexOf("required('#return-open').addEventListener('click'"),end=reader.indexOf("required('#return-refresh')",begin);
+ assert.ok(begin>=0&&end>begin);
+ for(const [cards,checkpointInvalid,expected] of [[[],false,'comparison'],[[],true,'settings'],[[{}],false,'saved']]){
+  let callback;const calls=[];
+  runInNewContext(reader.slice(begin,end),{required:()=>({addEventListener:(type,fn)=>{assert.equal(type,'click');callback=fn;}}),deviceState:{cards},checkpointInvalid,openSavedCards:()=>calls.push('saved'),openSettings:()=>calls.push('settings'),openReturnChanges:()=>calls.push('comparison')});
+  callback();assert.deepEqual(calls,[expected]);
  }
 });
 

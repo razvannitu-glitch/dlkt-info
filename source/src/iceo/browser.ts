@@ -279,7 +279,7 @@ function renderReturnBrief():void{
   const model=selectReturnBrief(checkpoint,snapshot,Date.now(),!lastLoadFailed&&!loading);
   host.dataset.state=checkpointInvalid?'invalid':checkpoint&&(loading||!initialCheckStarted)?'pending':model.state;
   required<HTMLElement>('#return-title').textContent=tr('navSaved');
-  button.textContent=tr(checkpoint?'followOpen':'navPersonalise');
+  button.textContent=tr(checkpoint?'followOpen':'homeReturnSetup');
   if(checkpointInvalid){copy.textContent='Your saved check could not be read safely. Open Personalise to review browser storage.';button.textContent=tr('navPersonalise');return;}
   if(!checkpointLoaded){copy.textContent='Loading your browser-only saved check…';button.disabled=true;return;}
   if(!checkpoint){copy.textContent=tr('followBaseline')+' '+tr('browserOnly');return;}

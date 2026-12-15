@@ -38,6 +38,7 @@ export const MESSAGE_KEYS=[
   'navHome','navProfile',
   'menu','openMenu','closeMenu','myAccount','settingsAndAccount',
   'homeLocalCheckExpired','homeLocalCheckUnavailable','homeLocalEmptyAll','homeLocalEmptyLanguage','homeLocalCoverageTitle','homeLocalCheckedAt','homeLocalUnverifiedCoverage','homeLocalCityOnly',
+  'homeReturnSetup',
 ] as const;
 export type MessageKey=typeof MESSAGE_KEYS[number];
 export type Messages=Readonly<Record<MessageKey,string>>;
@@ -803,13 +804,47 @@ const localCoverageRows:Readonly<Record<Locale,string>>={
   "fil":"Nag-expire na ang lokal na pagsusuri.|Hindi nakumpirma ang lokal na impormasyon.|Walang kasalukuyang lokal na card mula sa mga nakakonektang sanggunian.|Walang kasalukuyang lokal na card sa napiling wika. Suriin ang mga nakakonektang sanggunian o pumili ng ibang wika.|Mga lokal na sanggunian at saklaw|Lokal na pagsusuri: {time}. Nakalagay sa bawat card ang petsa ng kaganapan, lugar at sarili nitong sanggunian.|Hindi nakumpirma ang mga lokal na sanggunian. Maaari pa ring may aberya o kaganapan.|Saklaw ang antas ng lungsod at ang mga nakakonektang sanggunian lamang. Hindi alam ang iyong address at komunidad.",
 };
 
+/** The first-return action opens the saved source-check setup, not account settings. */
+const returnSetupRows:Readonly<Record<Locale,string>>={
+  "en":"Set up a saved check",
+  "ro":"Configurează salvarea unei verificări",
+  "fr":"Configurer une vérification à enregistrer",
+  "es":"Configurar una comprobación para guardar",
+  "pt":"Configurar uma verificação para guardar",
+  "de":"Eine Quellenprüfung zum Speichern einrichten",
+  "it":"Configura una verifica da salvare",
+  "nl":"Een controle instellen om te bewaren",
+  "pl":"Skonfiguruj sprawdzenie do zapisania",
+  "tr":"Kaydedilecek bir kontrol ayarla",
+  "ru":"Настроить проверку для сохранения",
+  "uk":"Налаштувати перевірку для збереження",
+  "ar":"إعداد تحقق لحفظه",
+  "he":"הגדרת בדיקה לשמירה",
+  "fa":"تنظیم یک بررسی برای ذخیره",
+  "ur":"محفوظ کرنے کے لیے جانچ ترتیب دیں",
+  "hi":"सहेजने के लिए जाँच सेट करें",
+  "bn":"সংরক্ষণের জন্য একটি যাচাই সেট করুন",
+  "zh-Hans":"设置要保存的核查",
+  "zh-Hant":"設定要儲存的查核",
+  "ja":"保存する確認を設定",
+  "ko":"저장할 확인 설정",
+  "id":"Siapkan pemeriksaan untuk disimpan",
+  "ms":"Sediakan semakan untuk disimpan",
+  "vi":"Thiết lập lượt kiểm tra để lưu",
+  "th":"ตั้งค่าการตรวจสอบเพื่อบันทึก",
+  "sw":"Andaa ukaguzi wa kuhifadhi",
+  "ta":"சேமிக்க வேண்டிய சரிபார்ப்பை அமைக்கவும்",
+  "te":"సేవ్ చేయాల్సిన తనిఖీని సెటప్ చేయండి",
+  "fil":"Maghanda ng pagsusuring ise-save",
+};
+
 export function messageParameters(value:string):readonly string[] {
   return Object.freeze([...value.matchAll(/\{([a-z][a-zA-Z]*)\}/gu)].map(match=>match[1]??'').sort());
 }
 function buildMessages():Readonly<Record<Locale,Messages>> {
-  const result={} as Record<Locale,Messages>,reference=[...rows.en.split('|'),...extraRows.en.split('|'),...appearanceRows.en,...READING_ROWS.en.split('|'),...MEDIA_ROWS.en.split('|'),...homeRows.en.split('|'),...homeLoadingRows.en.split('|'),...homeStreamRows.en.split('|'),...homeDetailRows.en.split('|'),...primaryNavigationRows.en,...headerNavigationRows.en,...localCoverageRows.en.split('|')];
+  const result={} as Record<Locale,Messages>,reference=[...rows.en.split('|'),...extraRows.en.split('|'),...appearanceRows.en,...READING_ROWS.en.split('|'),...MEDIA_ROWS.en.split('|'),...homeRows.en.split('|'),...homeLoadingRows.en.split('|'),...homeStreamRows.en.split('|'),...homeDetailRows.en.split('|'),...primaryNavigationRows.en,...headerNavigationRows.en,...localCoverageRows.en.split('|'),returnSetupRows.en];
   for(const {code} of LOCALES){
-    const values=[...rows[code].split('|'),...extraRows[code].split('|'),...appearanceRows[code],...READING_ROWS[code].split('|'),...MEDIA_ROWS[code].split('|'),...homeRows[code].split('|'),...homeLoadingRows[code].split('|'),...homeStreamRows[code].split('|'),...homeDetailRows[code].split('|'),...primaryNavigationRows[code],...headerNavigationRows[code],...localCoverageRows[code].split('|')];
+    const values=[...rows[code].split('|'),...extraRows[code].split('|'),...appearanceRows[code],...READING_ROWS[code].split('|'),...MEDIA_ROWS[code].split('|'),...homeRows[code].split('|'),...homeLoadingRows[code].split('|'),...homeStreamRows[code].split('|'),...homeDetailRows[code].split('|'),...primaryNavigationRows[code],...headerNavigationRows[code],...localCoverageRows[code].split('|'),returnSetupRows[code]];
     if(values.length!==MESSAGE_KEYS.length||values.some(value=>!value.trim()))throw Error('I18N_MESSAGE_COUNT:'+code);
     for(const [index,value] of values.entries()){
       if(JSON.stringify(messageParameters(value))!==JSON.stringify(messageParameters(reference[index]??'')))throw Error('I18N_PLACEHOLDERS:'+code+':'+MESSAGE_KEYS[index]);
