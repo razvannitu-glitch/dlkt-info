@@ -375,6 +375,7 @@ export function readingJourneyRejectionEvidence(entries, retained, locale, city,
   }
   let reason='matched';
   if(!entry||entries.length&&!selected)reason='no-candidate';
+  else if(entry.status==null&&entry.error==='LIVE_BROWSE_TRANSPORT_FAILED')reason='transport-failure';
   else if(entry.status===null||entry.status===undefined)reason='request-pending';
   else if(entry.status!==200)reason='http-failure';
   else if(entry.canceled||entry.error)reason='response-rejected';

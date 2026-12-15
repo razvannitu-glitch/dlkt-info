@@ -411,6 +411,20 @@ test('a journey without a captured page records no-candidate without fabricating
   assert.equal(JSON.stringify(result).includes('NEWS_CORPUS_UNAVAILABLE'),false);
 });
 
+test('a failed transport before headers remains distinct from a pending request without inventing an HTTP status',async t=>{
+  const fixture=unmatchedJourneyFixture(),failedAt=REJECTION_OBSERVED_AT-1000;
+  const entry={...fixture.entry,status:null,readingPage:null,responseAt:null,completedAt:null,
+    error:'LIVE_BROWSE_TRANSPORT_FAILED',failedAt};
+  const result=await observeUnmatchedJourney(t,{...fixture,entries:[entry]});
+  const witness=result.rejection;
+  assert.equal(witness.reason,'transport-failure');
+  assert.equal(witness.candidate.errorCode,'LIVE_BROWSE_TRANSPORT_FAILED');
+  assert.equal(witness.candidate.status,null);assert.equal(witness.candidate.publicErrorCode,null);
+  assert.equal(witness.candidate.responseAt,null);assert.equal(witness.candidate.completedAt,null);
+  assert.equal(witness.observation.requests[0].failedAt,failedAt);
+  assert.equal(witness.observation.recovery.extension,null);
+});
+
 test('a captured request still awaiting a response keeps null status and timestamps instead of inventing an HTTP error',async t=>{
   const fixture=unmatchedJourneyFixture();
   const entry={...fixture.entry,status:null,readingPage:null,responseAt:null,completedAt:null};
