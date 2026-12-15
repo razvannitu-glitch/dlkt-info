@@ -242,6 +242,8 @@ export interface NewsPage {
  readonly primaryCounts?:Readonly<Record<string,number>>;
  /** Ordinals of category members in the full geographic rounds, when that filter excludes events. */
  readonly geographicPositions?:readonly number[];
+ /** Explicit event-scoped Explore query, never interchangeable with Home or country coverage. */
+ readonly explore?:true;
  readonly geographicPackages?:NewsGeographicPackages;
  /** Optional only for a negotiated position lease; unavailable positions are not news items. */
  readonly resolution?:NewsPageResolution;
@@ -603,7 +605,7 @@ function validPageResolution(value:unknown,page:NewsPage,now:number,city?:City):
 /** Browser-safe boundary. Context continuity and cross-page duplicates are checked by the reader controller. */
 export function validNewsPage(value:unknown,now=Date.now(),city?:City):value is NewsPage {
  const resolved=object(value)&&value.resolution!==undefined;
- if(!Number.isFinite(now)||!object(value)||!fields(value,['version','epoch','revision','generatedAt','startedAt','expiresAt','language','cityId','countryCode','coverage','period','day','filter','items','total','articleTotal','filteredTotal','counts','nextCursor'],['sourceScope','selection','cityConfirmed','neighborhood','primaryCounts','geographicPositions','geographicPackages','editionExpiresAt','positionLease','resolution'])
+ if(!Number.isFinite(now)||!object(value)||!fields(value,['version','epoch','revision','generatedAt','startedAt','expiresAt','language','cityId','countryCode','coverage','period','day','filter','items','total','articleTotal','filteredTotal','counts','nextCursor'],['sourceScope','selection','cityConfirmed','neighborhood','primaryCounts','geographicPositions','geographicPackages','editionExpiresAt','positionLease','resolution','explore'])
   ||!validEditionLease(value)
   ||value.neighborhood!==undefined&&(!validNewsNeighborhood(value.neighborhood,city)||value.cityConfirmed!==true)
   ||value.cityConfirmed!==undefined&&typeof value.cityConfirmed!=='boolean'||value.cityConfirmed===true&&(value.cityId===null||city===undefined)
@@ -627,6 +629,9 @@ export function validNewsPage(value:unknown,now=Date.now(),city?:City):value is 
   ||(value.nextCursor!==null&&(!cursor(value.nextCursor)||!resolved&&value.items.length===0))
   ||(value.filteredTotal===0&&(value.items.length!==0||value.nextCursor!==null)))return false;
  const coverage=value.coverage as unknown as NewsCountryCoverage;
+ if(value.explore!==undefined&&(value.explore!==true||value.sourceScope!=='all'||value.selection==='nf'||value.neighborhood!==undefined||value.positionLease!==undefined||resolved
+  ||value.cityId!==null&&city===undefined||value.geographicPackages===undefined
+  ||coverage.local!==(value.cityId!==null?value.total:0)||coverage.national!==(value.cityId===null&&value.countryCode!==null?value.total:0)||coverage.international!==(value.cityId===null&&value.countryCode===null?value.total:0)))return false;
  if(value.neighborhood!==undefined&&value.geographicPackages===undefined)return false;
  if(value.geographicPackages!==undefined&&!validGeographicPackages(value.geographicPackages,coverage))return false;
  const positions=value.geographicPositions,totalCount=value.total;

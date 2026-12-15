@@ -742,7 +742,7 @@ async function shareSource(card, button, fallback) {
         announcement.textContent = 'Copy the original source link from the selected field.';
     }
 }
-function cardNode(view, index, total, saved, automaticInsights = true, followPresentation = 'category', publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null, registerMainSource = true, deferAutomatic = false, nativeReading, prepared) {
+function cardNode(view, index, total, saved, automaticInsights = true, followPresentation = 'category', publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null, registerMainSource = true, deferAutomatic = false, nativeReading, prepared, activation) {
     const fragment = template.content.cloneNode(true);
     const node = fragment.querySelector('article');
     if (!node)
@@ -1015,7 +1015,9 @@ function cardNode(view, index, total, saved, automaticInsights = true, followPre
     }
     if (registerMainSource && card.kind === 'publication' && card.dateLabel === 'Published')
         presentSourceReading(node, { kind: 'global', card }, getLocale(), nativeReading);
-    if (registerMainSource)
+    if (registerMainSource && activation === 'prepared-only')
+        editorialTranslations.register(node, { kind: 'global', card }, editionEpoch, activation, prepared);
+    else if (registerMainSource)
         editorialTranslations.register(node, { kind: 'global', card }, editionEpoch, deferAutomatic ? 'on-request' : 'automatic', prepared);
     return node;
 }
@@ -2341,9 +2343,71 @@ function openOrganizationFocus() {
     return true;
 }
 setupLanguage();
-worldExplorer = setupExplore({ snapshot: () => snapshot, loading: () => loading, failed: () => lastLoadFailed,
-    card: (view, index, total) => cardNode(view, index, total, undefined, false), reconcile: reconcileDiscovery,
-    refresh: () => { void load(); }, saved: memoryControls });
+/** Explore consumes the same verified originals, text rights and complete source drawers as Home,
+ * without touching the Home location/reading state or triggering visibility-based paid work. */
+function exploreReadingCard(original, page, city, index, total, verifiedBrief) {
+    const language = getLocale(), now = Date.now(), item = continuationItems([original], now, page)[0];
+    if (!item)
+        throw Error('EXPLORE_READING_ITEM_MISSING');
+    const source = item.kind === 'global' ? { kind: 'global', card: item.view.card } : { kind: 'local', card: item.card };
+    const native = confirmedReadingFields(original, source, language), candidate = original.publisherReading;
+    const sources = original.story ? newsStorySourcesNode(original, page, language, city ?? undefined, presentEditorialSourceOnRequest)
+        ?? retainedNewsSourcesNode(original, page, language, presentEditorialSourceOnRequest) : null;
+    const brief = original.story && !sources ? null : verifiedBrief;
+    const publisher = !brief && candidate?.locale === language && candidate.originalId === source.card.id && candidate.originalRevision === newsReadingRevision(source) ? candidate : null;
+    const prepared = brief || publisher ? undefined : original.preparedTranslation;
+    let node;
+    if (item.kind === 'global') {
+        node = cardNode(item.view, index, total, undefined, false, 'related', city?.timezone ?? 'UTC', true, newsSourceEvidenceEpoch(source, page), !brief && !publisher, true, native, prepared, 'prepared-only');
+    }
+    else {
+        if (!city)
+            throw Error('EXPLORE_READING_CITY_MISSING');
+        node = localCardNode(item.card, city, now, { sourceReadingPrepared: Boolean(brief), nativeReading: native });
+        node.dataset.homeLocalId = item.card.id;
+        node.dataset.cityId = city.id;
+        if (!brief)
+            editorialTranslations.register(node, source, newsSourceEvidenceEpoch(source, page), 'prepared-only', prepared);
+        const title = node.querySelector('h3'), originalLanguage = newsOriginalLanguage(source);
+        if (title && !node.dataset.readingFields) {
+            title.lang = originalLanguage ?? '';
+            title.dir = 'auto';
+            title.setAttribute('translate', 'no');
+        }
+        const note = make('p', 'card-date', originalLanguage ? languageLabel(originalLanguage) : tr('homeUnknownSourceLanguage'));
+        note.dataset.originalLanguage = originalLanguage ?? 'unknown';
+        if (!brief)
+            title?.after(note);
+        const link = node.querySelector('.card-content > .source-link');
+        if (link)
+            link.textContent = tr('openSource');
+        const details = node.querySelector('.evidence > summary');
+        if (details)
+            details.textContent = tr('sourceDetails');
+    }
+    if (original.story) {
+        node.dataset.storyKey = original.story.key;
+        if (sources) {
+            node.querySelector('.related')?.remove();
+            const evidence = node.querySelector('.evidence');
+            if (evidence)
+                evidence.before(sources);
+            else
+                node.append(sources);
+        }
+    }
+    if (brief)
+        presentReviewedEventBrief(node, brief, language);
+    if (publisher)
+        presentPublisherReading(node, publisher);
+    node.dataset.newsStreamKey = item.key;
+    node.dataset.newsCategory = item.category ?? 'other';
+    const category = node.querySelector('.card-topic');
+    if (category)
+        category.textContent = item.category ? newsCategoryLabel(item.category, language) : tr('otherTopics');
+    return node;
+}
+worldExplorer = setupExplore({ card: exploreReadingCard, reconcile: reconcileDiscovery, saved: memoryControls });
 document.addEventListener('dlkt:language-changed', () => { editorialTranslations.setLocale(getLocale()); applyInterfaceLanguage(); render(); });
 const organizationPreview = openOrganizationFocus();
 window.addEventListener('hashchange', openOrganizationFocus);

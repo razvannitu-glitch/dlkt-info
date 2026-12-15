@@ -67,7 +67,8 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
     let cancelScreenWake = null;
     let mutations = null;
     const connected = (node) => node.isConnected && host.contains(node);
-    const eligible = (record) => record?.activation === 'automatic' && !nativeOriginal(record, currentLocale());
+    const eligible = (record) => record !== undefined && !nativeOriginal(record, currentLocale())
+        && (record.activation === 'automatic' || record.activation === 'prepared-only' && record.prepared?.reading.query.targetLanguage === currentLocale());
     const valid = (entry) => {
         const record = originals.get(entry.node);
         return connected(entry.node) && record?.fingerprint === entry.fingerprint && eligible(record);
@@ -330,14 +331,16 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
         prune();
         while (active < EDITORIAL_TRANSLATION_AUTO_LIMITS.concurrent && queue.length) {
             // A prepared pair does not consume the network/provider attempt allowance.
-            const preparedIndex = queue.findIndex(job => usablePrepared(job) !== undefined || previouslyPrepared(job));
+            const preparedIndex = queue.findIndex(job => usablePrepared(job) !== undefined || job.preparedOnly === true || previouslyPrepared(job));
             if (preparedIndex < 0 && (attempts >= EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts || !canScreen()))
                 break;
             const job = queue.splice(preparedIndex < 0 ? 0 : preparedIndex, 1)[0];
             if (job.started || job.settled || ![...job.nodes].some(node => { const entry = nodes.get(node); return entry?.visible === true && valid(entry) && entry.node.getClientRects().length > 0; }))
                 continue;
             const prepared = usablePrepared(job);
-            if (!prepared && previouslyPrepared(job)) {
+            // Prepared-only activation never enters the network branch, even on expiry
+            // before mounting, during queueing or after recycling an offscreen projection.
+            if (!prepared && (job.preparedOnly === true || previouslyPrepared(job))) {
                 job.settled = true;
                 job.state = Object.freeze({ status: 'expired', query: job.context.query, reply: null });
                 update(job);
@@ -396,7 +399,7 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
         if (!job) {
             if (queue.length >= EDITORIAL_TRANSLATION_AUTO_LIMITS.queued)
                 return;
-            job = { key, context, ...(record.prepared?.reading.query.targetLanguage === query.targetLanguage ? { prepared: record.prepared } : {}), nodes: new Set(), controller: null, state: null, unsubscribe: null, cancelExpiry: null, started: false, settled: false, completed: false, delivery: null };
+            job = { key, context, preparedOnly: record.activation === 'prepared-only', ...(record.prepared?.reading.query.targetLanguage === query.targetLanguage ? { prepared: record.prepared } : {}), nodes: new Set(), controller: null, state: null, unsubscribe: null, cancelExpiry: null, started: false, settled: false, completed: false, delivery: null };
             jobs.set(key, job);
             queue.push(job);
         }
@@ -832,7 +835,7 @@ export function createEditorialTranslationReader(options) {
             const guarded = node.dataset.readingGuard === 'true';
             // A missing source excerpt is a coverage gap, not text a provider can translate.
             const confirmedLocale = node.dataset.readingFields === 'original' || (guarded && node.dataset.readingTitle === 'original' && context.originalFields.summary === undefined && Array.from(node.querySelectorAll('[data-reading-field]')).some(element => element.dataset.readingField === 'title' && element.lang === locale && element.textContent === context.originalFields.title)) ? locale : null;
-            const fingerprint = JSON.stringify([reference, context.originalFields, context.contentBinding, provenance, guarded, confirmedLocale, prepared ?? null]);
+            const fingerprint = JSON.stringify([reference, context.originalFields, context.contentBinding, provenance, guarded, confirmedLocale, activation, prepared ?? null]);
             const previous = originals.get(node), button = previous?.button ?? document.createElement('button');
             button.type = 'button';
             button.className = 'text-button';

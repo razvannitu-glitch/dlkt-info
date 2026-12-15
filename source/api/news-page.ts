@@ -157,6 +157,7 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   if(!(referencesCursor!==null?validNewsPlanReferencesPage(page,validateAt,city):sourcesCursor===null?validNewsPage(page,validateAt,city):validNewsStorySourcesPage(page,validateAt,city)))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
   if(query!==null&&'items' in page&&((query.positionLease===true)!==(page.positionLease===true)
    ||query.positionLease===true&&page.resolution===undefined||query.positionLease!==true&&page.resolution!==undefined))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
+  if(query!==null&&'items' in page&&((query.explore===true)!==(page.explore===true)))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
   if(expiresAt<=checkedAt)throw new NewsPageError('NEWS_EDITION_EXPIRED');
   let body=JSON.stringify(page);
   if(Buffer.byteLength(body,'utf8')>NEWS_MAX_RESPONSE_BYTES)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
@@ -165,8 +166,8 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
    phase='enrichment';
    // The optional catalogue fetch overlaps existing language verification.
    // Do not start it on a page about to expire. No provider dispatch occurs.
-   const catalogue=preparedDelivery&&page.items.length>0&&expiresAt-checkedAt>4500
-    ?sharedNewsroomRead(page.language,newsroomFetch,clock,true):Promise.resolve(null);
+   const catalogueRequested=preparedDelivery&&page.items.length>0&&expiresAt-checkedAt>4500;
+   const catalogue=catalogueRequested?sharedNewsroomRead(page.language,newsroomFetch,clock,true):Promise.resolve(null);
    const prepared=await withPreparedNativeReadings(page,readingMode==='3');
    if(!validNewsPage(prepared,validateAt,city))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
    let delivery=prepared;
@@ -178,10 +179,17 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
     if(Buffer.byteLength(enriched,'utf8')<=NEWS_MAX_RESPONSE_BYTES){delivery=projected;body=enriched;}
    }
    if(preparedDelivery){
-    const ready=await withPreparedEditorialReadings(delivery,await catalogue,clock);
-    if(ready!==delivery&&validNewsPage(ready,validateAt,city)){
-     const enriched=JSON.stringify(ready);
-     if(Buffer.byteLength(enriched,'utf8')<=NEWS_MAX_RESPONSE_BYTES){delivery=ready;body=enriched;}
+    const snapshot=await catalogue;
+    // A failed catalogue read is not evidence that reviewed copy is absent.
+    // Keep the receipt omitted on this degraded page so the browser can use
+    // its existing bounded prepared-catalogue recovery. A valid empty
+    // catalogue (or an intentionally skipped short-lease read) stays explicit.
+    if(snapshot!==null||!catalogueRequested){
+     const ready=await withPreparedEditorialReadings(delivery,snapshot,clock);
+     if(ready!==delivery&&validNewsPage(ready,validateAt,city)){
+      const enriched=JSON.stringify(ready);
+      if(Buffer.byteLength(enriched,'utf8')<=NEWS_MAX_RESPONSE_BYTES){delivery=ready;body=enriched;}
+     }
     }
     // A HEAD request never consumes optional translation-cache reads.
     const cached=request.method==='GET'?(preparedReader===undefined?(reader===undefined?preparedTranslationReader():null):preparedReader):null;

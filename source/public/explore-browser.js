@@ -1,12 +1,10 @@
-import { getLocale, translate as tr, translatedCategory, countryLabel, languageLabel } from './i18n-browser.js';
+import { getLocale, translate as tr, countryLabel } from './i18n-browser.js';
 import { localeUrl } from './i18n-locale.js';
 import { object, validCity } from './local-contracts.js';
-import { PUBLIC_EDITORIAL_CATEGORIES } from './editorial-categories.js';
-import { sourceLanguage } from './news-sources.js';
-import { editionCardSignature } from './live-edition.js';
-import { parseExploreState, exploreUrl, selectExploreCity, selectExploreCountry, selectExploreCategory } from './explore-state.js';
-import { selectExploreCards } from './explore-selection.js';
-const PAGE_SIZE = 20;
+import { NEWS_CATEGORIES, newsCategoryLabel, isNewsCategoryId } from './news-taxonomy.js';
+import { eventReadingOriginal, newsEditionExpiry, newsOriginalLanguage } from './news-page-contracts.js';
+import { parseExploreState, exploreUrl, selectExploreCity, selectExploreCountry, selectExploreCategory, exploreCategoryFilter } from './explore-state.js';
+import { ExploreReading, EXPLORE_PAGE_SIZE } from './explore-canonical-reading.js';
 function element(id) {
     const node = document.getElementById(id);
     if (!node)
@@ -44,22 +42,26 @@ export function setupExplore(options) {
     const countryView = element('world-country-view'), resetCategory = element('world-reset-category');
     const refresh = element('world-refresh'), coverage = element('world-coverage-copy');
     const copyStatus = element('world-copy-status'), copyFallback = element('world-copy-fallback');
-    let state = parseExploreState(window.location.href), city = null, aliases = [];
+    let state = parseExploreState(window.location.href), city = null;
     let countryList = [], countryPending = false, placePending = false, placeFailed = false;
-    let placeTicket = 0, searchTicket = 0, pageSize = PAGE_SIZE, composing = false;
+    let placeTicket = 0, searchTicket = 0, composing = false, focusNextIndex = null;
     let placeAbort = null, searchAbort = null;
     let searchTimer, expiryTimer;
     let lastSelectionKey = '', returnFocus = null;
+    const reading = new ExploreReading(() => queueMicrotask(update));
     const placeCache = new Map();
     function localizeControls() {
         const allCategories = node('option', '', tr('allCategories'));
         allCategories.value = '';
         categories.replaceChildren(allCategories);
-        for (const category of PUBLIC_EDITORIAL_CATEGORIES) {
-            const option = node('option', '', translatedCategory(category));
-            option.value = category;
+        for (const category of NEWS_CATEGORIES) {
+            const option = node('option', '', newsCategoryLabel(category.id, getLocale()));
+            option.value = category.id;
             categories.append(option);
         }
+        const other = node('option', '', tr('otherTopics'));
+        other.value = 'other';
+        categories.append(other);
         const allCountries = node('option', '', tr('allCountries'));
         allCountries.value = '';
         countries.replaceChildren(allCountries);
@@ -68,7 +70,7 @@ export function setupExplore(options) {
             option.value = item.code;
             countries.append(option);
         }
-        categories.value = state.category ?? '';
+        categories.value = state.category === null ? '' : exploreCategoryFilter(state.category);
         countries.value = state.countryCode ?? city?.countryCode ?? '';
     }
     localizeControls();
@@ -83,6 +85,10 @@ export function setupExplore(options) {
         placePending = false;
         cancelSearch();
         clearTimeout(expiryTimer);
+        reading.clear();
+        grid.replaceChildren();
+        lastSelectionKey = '';
+        focusNextIndex = null;
         section.hidden = true;
         delete document.body.dataset.worldExplore;
         navigation.setAttribute('aria-expanded', 'false');
@@ -111,7 +117,7 @@ export function setupExplore(options) {
         element('entry-saved').removeAttribute('aria-current');
         document.dispatchEvent(new CustomEvent('dlkt:explore-view'));
         countries.value = state.countryCode ?? city?.countryCode ?? '';
-        categories.value = state.category ?? '';
+        categories.value = state.category === null ? '' : exploreCategoryFilter(state.category);
         element('world-everywhere').setAttribute('aria-pressed', String(!state.cityId && !state.countryCode));
         section.querySelectorAll('[data-world-city]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.worldCity === state.cityId)));
         update();
@@ -122,7 +128,8 @@ export function setupExplore(options) {
         }
         const oldCity = state.cityId;
         state = next;
-        pageSize = PAGE_SIZE;
+        reading.clear();
+        focusNextIndex = null;
         lastSelectionKey = '';
         copyStatus.textContent = '';
         copyFallback.hidden = true;
@@ -135,7 +142,6 @@ export function setupExplore(options) {
             present();
         if (!state.cityId) {
             city = null;
-            aliases = [];
             query.value = '';
             placePending = false;
             placeFailed = false;
@@ -172,7 +178,6 @@ export function setupExplore(options) {
         placeAbort?.abort();
         placeAbort = null;
         city = null;
-        aliases = [];
         placeFailed = false;
         placePending = id !== null;
         present();
@@ -181,7 +186,6 @@ export function setupExplore(options) {
         const cached = placeCache.get(id);
         if (cached) {
             city = cached.city;
-            aliases = cached.aliases;
             state = { ...state, countryCode: city.countryCode };
             history.replaceState(null, '', exploreUrl(window.location.href, state));
             placePending = false;
@@ -200,7 +204,6 @@ export function setupExplore(options) {
             const result = { city: data.cities[0], aliases: data.cityAliases };
             placeCache.set(id, result);
             city = result.city;
-            aliases = result.aliases;
             state = { ...state, countryCode: city.countryCode };
             history.replaceState(null, '', exploreUrl(window.location.href, state));
             query.value = city.name;
@@ -256,16 +259,32 @@ export function setupExplore(options) {
         clearTimeout(expiryTimer);
         if (!state.active)
             return;
-        const snapshot = options.snapshot(), loading = options.loading(), now = Date.now();
+        const now = Date.now(), locale = getLocale();
+        if (placePending || placeFailed || state.cityId !== null && city?.id !== state.cityId) {
+            reading.clear();
+            focusNextIndex = null;
+        }
+        else {
+            const context = { locale, city, countryCode: state.countryCode, category: exploreCategoryFilter(state.category) };
+            reading.select(context);
+        }
+        let result = reading.view();
+        // Never continue or present an expired edition as current evidence.
+        if (result.page && (Date.parse(newsEditionExpiry(result.page)) <= now || Date.parse(result.page.expiresAt) <= now)) {
+            focusNextIndex = null;
+            reading.refresh();
+            result = reading.view();
+        }
+        const { page, loading, failed, rows } = result;
         refresh.disabled = loading || placePending;
         grid.setAttribute('aria-busy', String(loading || placePending));
         const name = city ? `${city.name}, ${countryName(city.countryCode)}` : state.cityId ? tr('openingPlace') : countryName(state.countryCode);
         placeTitle.textContent = name;
-        placeDate.textContent = new Intl.DateTimeFormat(getLocale(), { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: city?.timezone ?? 'UTC' }).format(now) + (city ? ' · ' + city.timezone.replaceAll('_', ' ') : ' · UTC');
+        placeDate.textContent = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: city?.timezone ?? 'UTC' }).format(now) + (city ? ' · ' + city.timezone.replaceAll('_', ' ') : ' · UTC');
         countryView.hidden = !city;
         countryView.textContent = city ? tr('exploreCountry', { country: countryName(city.countryCode) }) : tr('viewCountry');
         resetCategory.hidden = state.category === null;
-        if (placePending || placeFailed || !snapshot || snapshot.state === 'unavailable') {
+        if (placePending || placeFailed || !page) {
             grid.replaceChildren();
             moreWrap.hidden = true;
             empty.hidden = false;
@@ -276,38 +295,29 @@ export function setupExplore(options) {
             lastSelectionKey = '';
             return;
         }
-        // Reading language changes presentation; geography/category select the original corpus.
-        const selection = selectExploreCards(snapshot.cards, { city, countryCode: state.countryCode, category: state.category, cityAliases: aliases }, now);
-        const visible = selection.cards.slice(0, pageSize);
-        const checked = new Intl.DateTimeFormat(getLocale(), { hour: '2-digit', minute: '2-digit', timeZone: city?.timezone ?? 'UTC' }).format(new Date(snapshot.generatedAt));
-        status.textContent = [tr('matchingStories', { count: selection.matchedCount }), tr('last24Hours'), tr('checkedAt', { time: checked + (city ? '' : ' UTC') }), snapshot.state === 'partial' ? tr('partialCoverage') : '', loading ? tr('checkingUpdates') : options.failed() ? tr('refreshUnavailable') : ''].filter(Boolean).join(' · ');
-        coverage.textContent = tr('homeOriginalSources') + ' · ' + tr('coverage', { total: selection.eligibleCount, local: selection.local.length, national: selection.national.length });
-        const key = JSON.stringify([getLocale(), state.cityId, state.countryCode, state.category, pageSize, visible.map(item => [editionCardSignature(item.card), item.explore.scope, item.explore.label])]);
-        if (key !== lastSelectionKey) {
+        const checked = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', timeZone: city?.timezone ?? 'UTC' }).format(new Date(page.generatedAt));
+        status.textContent = [tr('matchingStories', { count: page.filteredTotal }), tr('last24Hours'), tr('checkedAt', { time: checked + (city ? '' : ' UTC') }), tr('partialCoverage'), loading ? tr('checkingUpdates') : failed ? tr('refreshUnavailable') : ''].filter(Boolean).join(' · ');
+        coverage.textContent = [tr('homeOriginalSources'), tr('homeArticleCountAll', { stories: page.total, articles: page.articleTotal }), tr('homeCoverageBreakdown', { national: page.coverage.national, local: page.coverage.local, international: page.coverage.international }), tr('partialCoverage')].join(' · ');
+        const scope = city ? 'city' : state.countryCode ? 'country' : 'world';
+        const placeLabel = scope === 'city' ? tr('city') + ': ' + city?.name : scope === 'country' ? tr('countryContext', { country: countryName(state.countryCode) }) : '';
+        const signature = JSON.stringify([locale, state.cityId, state.countryCode, state.category, page.filteredTotal, rows.map(({ item, page: receipt, reviewed }) => [item, receipt.epoch, receipt.revision, receipt.startedAt, receipt.expiresAt, reviewed && reviewed.expiry > now ? reviewed.brief.revision : null])]);
+        if (signature !== lastSelectionKey) {
             const host = document.createElement('div');
-            let previousScope = '';
-            visible.forEach((item, index) => {
-                if (item.explore.scope !== previousScope && item.explore.scope !== 'world') {
-                    const heading = node('div', 'discovery-section-label');
-                    heading.id = 'world-scope-' + item.explore.scope;
-                    heading.append(node('h3', '', item.explore.scope === 'city' ? tr('mentioning', { city: city?.name ?? tr('city') }) : tr('countryContext', { country: countryName(state.countryCode ?? city?.countryCode ?? null) })));
-                    host.append(heading);
-                    previousScope = item.explore.scope;
-                }
-                const article = options.card(item, index, selection.matchedCount);
-                article.dataset.exploreScope = item.explore.scope;
-                const language = sourceLanguage(item.card), editionLanguage = language ? languageLabel(language) : null;
-                const placeLabel = item.explore.scope === 'city' ? tr('mentioning', { city: city?.name ?? tr('city') }) : item.explore.scope === 'country' ? tr('countryContext', { country: countryName(state.countryCode ?? city?.countryCode ?? null) }) : '';
-                const label = [placeLabel, editionLanguage ? tr('sourceLanguage', { language: editionLanguage }) : ''].filter(Boolean).join(' · ');
-                article.dataset.liveSignature = JSON.stringify([getLocale(), editionCardSignature(item.card), item.explore.scope, item.explore.label, language]);
-                if (label)
-                    article.querySelector('.card-content')?.prepend(node('p', 'world-card-place', label));
-                if (item.explore.scope !== 'world') {
-                    const evidence = node('p', 'world-place-evidence', item.explore.label);
-                    evidence.lang = 'en';
-                    evidence.dir = 'ltr';
-                    article.querySelector('.evidence')?.append(evidence);
-                }
+            if (placeLabel && rows.length) {
+                const heading = node('div', 'discovery-section-label');
+                heading.id = 'world-scope-' + scope;
+                heading.append(node('h3', '', placeLabel));
+                host.append(heading);
+            }
+            rows.forEach(({ item, page: receipt, reviewed }, index) => {
+                const brief = reviewed && reviewed.expiry > now ? reviewed.brief : null;
+                const article = options.card(item, receipt, city, index, page.filteredTotal, brief);
+                article.dataset.exploreScope = scope;
+                const source = eventReadingOriginal(item, locale, receipt.countryCode), language = newsOriginalLanguage(source);
+                // Canonical card rendering already labels the original language for all-source mode.
+                if (placeLabel)
+                    article.querySelector('.card-content')?.prepend(node('p', 'world-card-place', placeLabel));
+                article.dataset.liveSignature = JSON.stringify([locale, state.cityId, state.countryCode, state.category, item, receipt.epoch, receipt.revision, receipt.startedAt, receipt.expiresAt, language, brief?.revision ?? null]);
                 host.append(article);
             });
             const anchor = [...grid.querySelectorAll('article')].find(article => { const r = article.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
@@ -318,16 +328,26 @@ export function setupExplore(options) {
                 if (Math.abs(offset) > 1)
                     window.scrollBy(0, offset);
             }
-            lastSelectionKey = key;
+            lastSelectionKey = signature;
             options.saved();
         }
-        empty.hidden = visible.length > 0;
+        if (focusNextIndex !== null && !loading) {
+            const first = grid.querySelectorAll('article')[focusNextIndex]?.querySelector('h3');
+            if (first) {
+                first.tabIndex = -1;
+                first.focus({ preventScroll: true });
+            }
+            focusNextIndex = null;
+        }
+        empty.hidden = rows.length > 0;
         emptyTitle.textContent = city ? tr('noMatches', { place: city.name }) : state.countryCode ? tr('noMatches', { place: countryName(state.countryCode) }) : tr('noCategoryMatches');
         emptyCopy.textContent = tr('noMatchesHint');
-        moreWrap.hidden = visible.length >= selection.matchedCount;
-        more.textContent = tr('showMore', { count: Math.min(PAGE_SIZE, selection.matchedCount - visible.length), remaining: selection.matchedCount - visible.length });
-        if (document.visibilityState === 'visible')
-            expiryTimer = setTimeout(update, 60000);
+        const remaining = page.filteredTotal - rows.length;
+        moreWrap.hidden = page.nextCursor === null;
+        more.disabled = loading;
+        more.textContent = loading ? tr('loadingStories') : tr('showMore', { count: Math.min(EXPLORE_PAGE_SIZE, remaining), remaining });
+        if (document.visibilityState === 'visible' && !loading)
+            expiryTimer = setTimeout(update, Math.max(1000, Math.min(60000, Date.parse(page.expiresAt) - now, Date.parse(newsEditionExpiry(page)) - now)));
     }
     function open() { write({ ...state, active: true }, true); void loadCountries(); }
     launch.addEventListener('click', open);
@@ -345,7 +365,8 @@ export function setupExplore(options) {
         write({ ...state, active: true, cityId: id, countryCode: null }, true);
     }));
     countries.addEventListener('change', () => write(selectExploreCountry(state, countries.value || null)));
-    categories.addEventListener('change', () => write(selectExploreCategory(state, (categories.value || null))));
+    categories.addEventListener('change', () => { const category = categories.value; if (category === '' || category === 'other' || isNewsCategoryId(category))
+        write(selectExploreCategory(state, category || null)); });
     search.addEventListener('submit', event => { event.preventDefault(); if (!composing)
         void lookup(); });
     query.addEventListener('input', () => { cancelSearch(); searchStatus.textContent = ''; if (!composing && query.value.trim().length >= 2)
@@ -370,14 +391,16 @@ export function setupExplore(options) {
         else
             buttons[Math.min(next, buttons.length - 1)]?.focus();
     } });
-    more.addEventListener('click', () => { const before = pageSize; pageSize += PAGE_SIZE; update(); const item = grid.querySelectorAll('article')[before]; const heading = item?.querySelector('h3'); if (heading) {
-        heading.tabIndex = -1;
-        heading.focus({ preventScroll: true });
+    more.addEventListener('click', () => { const current = reading.view(); if (!current.loading && current.page?.nextCursor) {
+        focusNextIndex = current.rows.length;
+        reading.next();
     } });
     refresh.addEventListener('click', () => { if (placeFailed)
         void resolvePlace();
-    else
-        options.refresh(); void loadCountries(); });
+    else {
+        focusNextIndex = null;
+        reading.refresh();
+    } void loadCountries(); });
     element('world-copy').addEventListener('click', () => {
         void (async () => {
             const url = localeUrl(exploreUrl(new URL('/', window.location.origin), state), getLocale());
@@ -402,7 +425,7 @@ export function setupExplore(options) {
         state = next;
         present();
         return;
-    } state = next; pageSize = PAGE_SIZE; lastSelectionKey = ''; void resolvePlace(); void loadCountries(); });
+    } state = next; reading.clear(); focusNextIndex = null; lastSelectionKey = ''; void resolvePlace(); void loadCountries(); });
     for (const id of ['entry-today', 'entry-return', 'entry-saved', 'entry-show-city'])
         element(id).addEventListener('click', () => close(true, false));
     document.addEventListener('dlkt:reader-selected', event => { if (event instanceof CustomEvent && object(event.detail) && event.detail.restored === true)
@@ -415,7 +438,7 @@ export function setupExplore(options) {
         update();
     else
         clearTimeout(expiryTimer); });
-    document.addEventListener('dlkt:language-changed', () => { cancelSearch(); searchStatus.textContent = ''; copyStatus.textContent = ''; copyFallback.hidden = true; lastSelectionKey = ''; localizeControls(); present(); });
+    document.addEventListener('dlkt:language-changed', () => { cancelSearch(); searchStatus.textContent = ''; copyStatus.textContent = ''; copyFallback.hidden = true; reading.clear(); focusNextIndex = null; lastSelectionKey = ''; localizeControls(); present(); });
     if (state.active) {
         void resolvePlace();
         void loadCountries();

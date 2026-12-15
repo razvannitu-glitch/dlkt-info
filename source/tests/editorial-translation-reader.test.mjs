@@ -1335,3 +1335,49 @@ test('expired attached readings cannot bypass the lifetime automatic attempt lim
  assert.equal(calls,EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts);
  assert.equal(row.querySelector('h3').textContent,original.card.title);
 });
+
+test('prepared-only Explore presents a validated cached pair automatically and never requests absent, expired, foreign-locale or invalid copy',async t=>{
+ let calls=0;
+ const h=mounted(t,{automatic:true,fetcher:async()=>{calls++;assert.fail('prepared-only automatic work must not fetch');}});
+ const original=translationOriginal('global'),context=editorialTranslationReaderContext(original,'11','ro');assert.ok(context);
+ const reading={version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query:context.query,key:'a'.repeat(64),expiresAt:new Date(TIME+60000).toISOString(),
+  provider:EDITORIAL_TRANSLATION_PROVIDER,fields:{title:'Titlu tradus pentru verificare.',summary:'Rezumat tradus pentru verificarea articolului.'},
+  outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:'en',summary:'en'}};
+ const exact={contentHash:original.card.contentHash,reading};
+ const row=node(h.document,original);h.reader.register(row,original,'11','prepared-only',exact);h.reader.afterRender();h.intersect(row);
+ await settled(()=>row.querySelector('h3').textContent===reading.fields.title);
+ assert.equal(row.querySelector('[data-editorial-original-field="summary"]').textContent,reading.fields.summary);
+ assert.equal(row.querySelector('[data-editorial-reading-attribution]').hidden,false);
+ for(const prepared of [undefined,{...exact,reading:{...reading,expiresAt:new Date(TIME-1).toISOString()}},
+  {...exact,reading:{...reading,query:{...reading.query,targetLanguage:'fr'}}},{...exact,contentHash:'f'.repeat(64)}]){
+  const other=node(h.document,original);h.reader.register(other,original,'11','prepared-only',prepared);h.reader.afterRender();h.intersect(other);
+  await flush();await flush();assert.equal(other.querySelector('h3').textContent,original.card.title);
+  assert.equal(other.querySelector('[data-editorial-original-field="summary"]').textContent,original.card.summary);
+  assert.notEqual(other.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
+  h.intersect(other,false);h.intersect(other);await flush();
+ }
+ assert.equal(calls,0);
+ assert.equal(original.card.summary,'A controlled excerpt.');
+});
+
+test('prepared-only receipt that expires behind occupied automatic slots never dispatches',async t=>{
+ let now=TIME;const held=[],calls=[];
+ const h=mounted(t,{automatic:true,now:()=>now,fetcher:async url=>{
+  const query=parseEditorialTranslationQuery(url);calls.push(query.id);
+  if(held.length<2)return new Promise(resolve=>held.push({query,resolve}));
+  assert.fail('expired prepared-only receipt must not request');
+ }});
+ for(const id of [8202,8203]){const original=source(id),row=node(h.document,original);h.reader.register(row,original,'11');h.reader.afterRender();h.intersect(row);}
+ assert.equal(held.length,2);
+ const original=translationOriginal('global'),row=node(h.document,original),context=editorialTranslationReaderContext(original,'11','ro');assert.ok(context);
+ const prepared={contentHash:original.card.contentHash,reading:{version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query:context.query,key:'a'.repeat(64),expiresAt:new Date(now+1000).toISOString(),
+  provider:EDITORIAL_TRANSLATION_PROVIDER,fields:{title:'Titlu tradus pentru verificare.',summary:'Rezumat tradus pentru verificarea articolului.'},
+  outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:'en',summary:'en'}}};
+ h.reader.register(row,original,'11','prepared-only',prepared);h.reader.afterRender();h.intersect(row);assert.equal(calls.length,2);
+ now+=2000;held[0].resolve(response(held[0].query));await flush();await flush();
+ assert.equal(row.querySelector('h3').textContent,original.card.title);
+ assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
+ h.intersect(row,false);h.intersect(row);await flush();
+ assert.equal(calls.length,2);
+ held[1].resolve(response(held[1].query));await flush();
+});

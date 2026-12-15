@@ -439,6 +439,59 @@ function annualResultsAnchor(card:EvidenceCard):ThreadAnchor|null {
   return {key:key('annual-institution-results',institution.toLowerCase(),year,day,countries(card),text(card.summary??'')),basis:'shared-event',strong:true};
 }
 
+/** Host appointments are a separate activity from results, nominations, and
+ * red-carpet programmes. Resolve only aliases of a precisely named ceremony.
+ * The Actor Awards organizer and Netflix's 2026-12-15 host announcement bind
+ * the SAG-AFTRA presentation and Netflix ceremony names to the same event.
+ * https://www.netflix.com/tudum/articles/actor-awards-2027-news-host-date
+ * https://www.actorawards.org/faq
+ */
+interface HostAppointment {
+ readonly base:string;readonly year:string|null;readonly summaryYears:ReadonlySet<string>;
+}
+const HOST_APPOINTMENT_EXCLUDED_NAMES=new Set(['a','the','actor','actress','star','celebrity','comedian','presenter','host','winner','nominee','reporter','announcer','and','with']);
+const HOST_APPOINTMENT_CONTRADICTION=/\b(?:rumou?rs?|rumou?red|reportedly|allegedly|unconfirmed|denies|denied|cancell?ed|postponed|withdraws?|withdrew|withdrawn|replacement|replaces?|replaced|steps? down|stepped down|(?:does|did|will|would|may|might|could|is|was|were|has|have) not (?:be |been |yet )?(?:host(?:s|ed|ing)?|emcee(?:s|d|ing)?|take (?:the helm|the stage))|(?:won't|doesn't|didn't|isn't|wasn't|can't|couldn't) (?:be )?(?:host(?:s|ed|ing)?|emcee(?:s|d|ing)?))\b/u;
+function awardHostAppointment(card:EvidenceCard):HostAppointment|null {
+ if(card.kind!=='publication'||card.sourceState!=='verified'||card.title.length>4000||!Number.isFinite(Date.parse(card.date)))return null;
+ const publisher=publisherForNewsUrl(card.sourceUrl);
+ if(!publisher||publisher.label!==card.publisher||card.identity!==card.sourceUrl||canonicalNewsUrl(card.sourceUrl)!==card.sourceUrl)return null;
+ const printed=card.title.normalize('NFKC').replace(/\s+/gu,' ').trim();
+ const match=/^(\p{Lu}[\p{L}\p{M}'’.-]+(?:[ -]\p{Lu}[\p{L}\p{M}'’.-]+){1,4}) (?:[Tt]o|[Ww]ill) [Hh]ost (.+)$/u.exec(printed);
+ if(!match)return null;
+ const person=text(match[1]??''),summary=text(card.summary??'');
+ if(person.length>70||person.split(/[ -]/u).some(word=>HOST_APPOINTMENT_EXCLUDED_NAMES.has(word))||HOST_APPOINTMENT_CONTRADICTION.test(summary))return null;
+ const tail=text(match[2]??'').replace(/^the /u,'').replace(/[.!]$/u,'');
+ const edition=/^(?:(?<year>(?:19|20)\d{2}) )?(?<ceremony>.+)$/u.exec(tail)?.groups;
+ if(!edition)return null;
+ // A bare, generic "actor awards" without the named organizer or distribution
+ // context is insufficient. Neither a sub-category, pre-show nor other role
+ // can satisfy the tightly bounded ceremony grammar.
+ const ceremony=edition.ceremony??'';
+ if(!/^(?:sag-aftra's actor awards(?: ceremony)?(?: on netflix)?|actor awards(?: ceremony)? presented by sag-aftra(?: on netflix)?|actor awards(?: ceremony)? on netflix)$/u.test(ceremony))return null;
+ const year=edition.year??null,summaryYears=new Set([...summary.matchAll(/\b((?:19|20)\d{2})\b/gu)].map(match=>match[1]!));
+ const day=new Date(card.date).toISOString().slice(0,10);
+ return {base:key('award-host-appointment','sag-aftra-actor-awards',person,day),year,summaryYears};
+}
+function awardHostKey(appointment:HostAppointment,year:string):string {return key('award-host-edition',appointment.base,year);}
+
+/** A yearless report joins an explicitly identified edition only when the
+ * entire compatible same-day candidate set has a unique year. An undated
+ * report cannot bridge competing years, and each complete key stays stable.
+ * Any contradictory printed summary year prevents the inference.
+ */
+function resolvedAwardHostKeys(records:readonly EvidenceCard[]):{readonly keys:ReadonlyMap<string,string>;readonly complete:ReadonlySet<string>} {
+ const parsed=records.flatMap(card=>{const appointment=awardHostAppointment(card);return appointment?[{card,appointment}]:[];});
+ const years=new Map<string,Set<string>>();
+ for(const {appointment} of parsed){if(appointment.year!==null){const candidates=years.get(appointment.base)??new Set<string>();candidates.add(appointment.year);years.set(appointment.base,candidates);}}
+ const keys=new Map<string,string>(),complete=new Set<string>();
+ for(const {card,appointment} of parsed){
+  const candidates=years.get(appointment.base),year=appointment.year??(candidates?.size===1?[...candidates][0]:undefined);
+  if(year===undefined||[...appointment.summaryYears].some(value=>value!==year))continue;
+  keys.set(card.id,awardHostKey(appointment,year));if(appointment.year!==null)complete.add(card.id);
+ }
+ return {keys,complete};
+}
+
 /** Identical checked BBC article editions retain their original URLs and metadata.
  * Observed in public corpus1589: www.bbc.com and www.bbc.co.uk /news/articles/
  * use the same explicit article ID, headline and publication time.
@@ -604,6 +657,9 @@ function anchor(card:EvidenceCard):ThreadAnchor|null {
   const documentary=documentaryNarrativeAnchor(card,title);if(documentary)return documentary;
   if(!EXPLANATORY.test(title)){
     const annual=annualResultsAnchor(card);if(annual)return annual;
+    const appointment=awardHostAppointment(card);
+    if(appointment)return appointment.year!==null&&[...appointment.summaryYears].every(year=>year===appointment.year)
+      ?{key:awardHostKey(appointment,appointment.year),basis:'shared-event',strong:true}:null;
     const discovery=deepestVolcanicDiscoveryAnchor(card,title);if(discovery)return discovery;
     const aid=disasterAidPledgeAnchor(card,title);if(aid)return aid;
     const romanian=identifiedRomanianIncidentAnchor(card);if(romanian)return romanian;
@@ -656,17 +712,20 @@ export function groupStories(records:readonly EvidenceCard[],compare:StoryOrder=
   if(!Array.isArray(records)||!Array.isArray(incidentContext)||records.length+incidentContext.length>MAX_RECORDS)throw Error('STORY_INPUT_INVALID');
   const consistent=consistentRecords(records),incidents=resolvedRomanianIncidentKeys([...consistent.filter(card=>card.kind==='publication').map(romanianIncidentRecord),...incidentContext]);
   const completeIncidents=new Set(consistent.filter(card=>card.kind==='publication'&&incidents.has('global:'+card.id)&&romanianIncidentThreadKey(romanianIncidentRecord(card))===incidents.get('global:'+card.id)).map(card=>card.id));
-  const buckets=new Map<string,{anchor:ThreadAnchor|null;cards:EvidenceCard[];incident:boolean}>();
+  const appointments=resolvedAwardHostKeys(consistent);
+  const buckets=new Map<string,{anchor:ThreadAnchor|null;cards:EvidenceCard[];preferComplete:boolean}>();
   for(const card of consistent){
     const incident=card.kind==='publication'?incidents.get('global:'+card.id):undefined;
-    const subject:ThreadAnchor|null=incident?{key:incident,basis:'shared-event',strong:true}:anchor(card);
-    const id=subject?anchoredKey(subject,card):key('record',card.identity,card.sourceUrl),bucket=buckets.get(id)??{anchor:subject,cards:[],incident:incident!==undefined};
+    const appointment=appointments.keys.get(card.id),resolved=incident??appointment;
+    const subject:ThreadAnchor|null=resolved?{key:resolved,basis:'shared-event',strong:true}:anchor(card);
+    const id=subject?anchoredKey(subject,card):key('record',card.identity,card.sourceUrl),bucket=buckets.get(id)??{anchor:subject,cards:[],preferComplete:resolved!==undefined};
     bucket.cards.push(card);buckets.set(id,bucket);
   }
   const groups:StoryGroup[]=[];
   for(const [id,bucket]of buckets){
     // A resolved partial remains an original source; the printed complete identity represents the thread.
-    const ordered=[...bucket.cards].sort((a,b)=>(bucket.incident?Number(completeIncidents.has(b.id))-Number(completeIncidents.has(a.id)):0)||order(compare,a,b)),primary=ordered[0];if(!primary)continue;
+    const complete=(card:EvidenceCard):boolean=>completeIncidents.has(card.id)||appointments.complete.has(card.id);
+    const ordered=[...bucket.cards].sort((a,b)=>(bucket.preferComplete?Number(complete(b))-Number(complete(a)):0)||order(compare,a,b)),primary=ordered[0];if(!primary)continue;
     groups.push(Object.freeze({key:id,card:primary,related:Object.freeze(ordered.slice(1)),basis:ordered.length>1?(bucket.anchor?.basis??'matching-headlines'):'single'}));
   }
   return Object.freeze(groups.sort((a,b)=>order(compare,a.card,b.card)||lexical(a.key,b.key)));

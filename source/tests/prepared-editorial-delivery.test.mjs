@@ -95,6 +95,54 @@ test('negotiated actual endpoint prepares the selected editorial pair, retains s
  assert.ok(JSON.parse(fresh.body).items.every(item=>item.editorialReading===null));
 });
 
+test('a degraded modern continuation recovers approved copy without replacing the verified prefix or treating valid empty as failure',async()=>{
+ const source=service(),request=parseNewsPageRequest(BASE),raw=await source.read(request);
+ const nextUrl=BASE+'&cursor='+encodeURIComponent(raw.nextCursor),next=await source.read(parseNewsPageRequest(nextUrl));
+ const firstRow=await rowFor(raw.items[0]),later=await rowFor(next.items[0]),snapshot=catalogue([firstRow,later]);
+ const available=async()=>new Response(JSON.stringify(snapshot),{headers:{'content-type':'application/json'}});
+ const modern=await call(BASE+'&readingFields=2',source,available);
+ assert.equal(modern.statusCode,200);const first=JSON.parse(modern.body);
+ assert.deepEqual(first.items[0].editorialReading,{locale:'ro',row:firstRow});
+ let attempts=0,release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const intermittent=async()=>{
+  if(++attempts===1)return new Response('unavailable',{status:503});
+  await gate;
+  return available();
+ };
+ const degraded=await call(nextUrl+'&readingFields=2',source,intermittent);
+ assert.equal(degraded.statusCode,200);const second=JSON.parse(degraded.body);
+ assert.ok(validNewsPage(second,NOW));
+ assert.ok(second.items.every(item=>!Object.hasOwn(item,'editorialReading')));
+ assert.deepEqual(second.items.map(item=>item.card),next.items.map(item=>item.card));
+ assert.deepEqual(second.items.map(item=>item.key),next.items.map(item=>item.key));
+ assert.equal(second.nextCursor,next.nextCursor);
+ let loads=0;
+ const reader=new NewsroomEditionReadings(async(locale,signal)=>{
+  loads++;assert.equal(locale,'ro');assert.equal(signal.aborted,false);
+  const recovered=await call('/api/news-page?view=readings&lang=ro&prepared=1',source,intermittent);
+  assert.equal(recovered.statusCode,200);
+  return JSON.parse(recovered.body);
+ },()=>{});
+ assert.equal(await settle(reader,first),'ready');assert.equal(loads,0);
+ const prefix=reader.reading(first.items[0],'ro',NOW);assert.equal(prefix?.title,roTitle);
+ const combined=[...first.items,...second.items];
+ assert.equal(reader.sync(first,combined),'pending');
+ assert.equal(reader.reading(first.items[0],'ro',NOW),prefix,'the valid attached prefix survives mixed delivery');
+ assert.equal(reader.reading(second.items[0],'ro',NOW),null);
+ assert.equal(reader.sync(second,combined),'pending');assert.equal(loads,1);
+ release();
+ assert.equal(await settle(reader,second,combined),'ready');
+ assert.equal(reader.reading(first.items[0],'ro',NOW),prefix);
+ assert.equal(reader.reading(second.items[0],'ro',NOW)?.summary,roSummary);
+ assert.equal(loads,1);assert.equal(attempts,2);
+ reader.reset();
+ const empty=await call(BASE+'&readingFields=3',source,async()=>new Response(JSON.stringify(catalogue([])),{headers:{'content-type':'application/json'}}));
+ const absent=JSON.parse(empty.body);assert.ok(absent.items.every(item=>item.editorialReading===null));
+ const emptyReader=new NewsroomEditionReadings(()=>{assert.fail('explicit null is not a transport failure');},()=>{});
+ assert.equal(await settle(emptyReader,absent),'ready');emptyReader.reset();
+});
+
 test('wrong original, changed editorial revision, incomplete evidence and expired source cannot be presented',async()=>{
  const source=service(),raw=await source.read(parseNewsPageRequest(BASE)),item=raw.items[0],good=await rowFor(item);
  const page=await withPreparedEditorialReadings(raw,catalogue([good]),()=>NOW);

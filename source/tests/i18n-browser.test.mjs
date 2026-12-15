@@ -38,6 +38,56 @@ test('every explicitly translated HTML interface binding exists and requires no 
  assert.ok(nodes.find(node=>node.name==='label'&&node.attribs?.for==='reader-language'));
 });
 
+test('all 30 languages update the actual homepage shell and canonical shared footer without replacing any link, icon or brand',t=>{
+ const parsed=parseDocument(read('public/iceo.html')),nodes=DomUtils.findAll(node=>node.type==='tag',parsed.children);
+ const bindings=['skipBriefing','homeWalletTitle','homeWalletPrivacy','homeWalletOpen','homeWalletCheck','refresh','homeLocalCoverageTitle'];
+ const shell=bindings.map(key=>{
+  const actual=nodes.find(node=>node.attribs?.['data-i18n']===key);assert.ok(actual,key);
+  return {dataset:{i18n:key},textContent:DomUtils.getText(actual)};
+ });
+ const footer=nodes.find(node=>node.name==='footer'&&node.attribs.class==='site-footer');assert.ok(footer);
+ const hrefs={'/about':'footerAbout','/sources':'footerSourcesMethod','/organizations':'footerOrganizations','/contact':'footerContact',
+  '/company':'footerCompany','/accessibility':'footerAccessibility','/terms':'footerTerms','/privacy':'footerPrivacy','/cookies':'footerCookies',
+  '/disclaimer':'footerDisclaimer','#top':'footerBackToTop'};
+ const nav={attributes:{},setAttribute(name,value){this.attributes[name]=value;}};
+ const icon={nodeType:1,textContent:'↑'},brand={textContent:'DLKT',lang:'',dir:'',setAttribute(name,value){this[name]=value;}};
+ const footerLinks=Object.entries(hrefs).map(([href,key])=>{
+  const actual=DomUtils.findOne(node=>node.name==='a'&&node.attribs.href===href,footer.children);assert.ok(actual,href);
+  assert.equal(actual.children[0]?.type,'text',href);
+  if(href==='#top')assert.ok(actual.children.some(node=>node.name==='span'&&node.attribs['aria-hidden']==='true'),href);
+  const label={nodeType:3,nodeValue:actual.children[0].data};const childNodes=href==='#top'?[label,icon]:[label];
+  return {key,href,firstChild:label,childNodes,getAttribute:name=>name==='href'?href:null};
+ });
+ const unrelated={firstChild:{nodeType:3,nodeValue:'Unrelated'},getAttribute:()=>'/not-a-known-footer-link'};
+ const document={documentElement:{dataset:{}},getElementById:()=>null,querySelectorAll:selector=>{
+  if(selector==='.site-footer .footer-nav')return [nav];
+  if(selector==='.site-footer .footer-nav .footer-link,.site-footer .footer-bottom .footer-link')return [...footerLinks,unrelated];
+  if(selector==='.brand-header,.brand-footer')return [brand];
+  if(selector==='[data-i18n]')return shell;
+  return [];
+ }};
+ const location={href:'https://www.dlkt.info/?lang=en'};
+ replaceGlobals(t,{document,window:{location}});
+ for(const locale of Object.keys(MESSAGES)){
+  location.href='https://www.dlkt.info/?lang='+locale;applyInterfaceLanguage(document);
+  for(const item of shell)assert.equal(item.textContent,localize(locale,item.dataset.i18n),locale+':'+item.dataset.i18n);
+  assert.equal(nav.attributes['aria-label'],localize(locale,'footerInformation'));
+  for(const item of footerLinks){
+   assert.equal(item.firstChild.nodeValue,localize(locale,item.key)+(item.href==='#top'?' ':''));
+   assert.equal(item.childNodes[0],item.firstChild);assert.equal(item.getAttribute('href'),item.href);
+   if(item.href==='#top')assert.equal(item.childNodes[1],icon);
+  }
+  assert.equal(unrelated.firstChild.nodeValue,'Unrelated');
+  assert.equal(brand.textContent,'DLKT');assert.equal(brand.lang,'en');assert.equal(brand.translate,'no');
+  if(locale!=='en')for(const key of ['skipBriefing','homeWalletTitle','homeWalletPrivacy','homeWalletOpen','homeWalletCheck','footerInformation','footerSourcesMethod','footerBackToTop']){
+   assert.notEqual(MESSAGES[locale][key],MESSAGES.en[key],locale+':'+key);
+  }
+ }
+ assert.equal(icon.textContent,'↑');
+ assert.equal(MESSAGES.ro.footerPrivacy,'Confidențialitate');
+ assert.equal(MESSAGES.ja.footerBackToTop,'ページ上部へ戻る');
+});
+
 test('all locale modules are compiled exactly and the curated public import graph resolves',()=>{
  for(const name of ['catalog','locale','browser','reading-messages','media-messages','country-hint','region-language']){
   const compiled=read(`.build/src/i18n/${name}.js`).replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'').replaceAll('../iceo/','./').replaceAll("'./region-language.js'","'./i18n-region-language.js'").replaceAll("'./reading-messages.js'","'./i18n-reading-messages.js'").replaceAll("'./media-messages.js'","'./i18n-media-messages.js'").replaceAll("'./catalog.js'","'./i18n-catalog.js'").replaceAll("'./locale.js'","'./i18n-locale.js'");
@@ -216,3 +266,4 @@ test('real country helper cannot override a restored or newly chosen manual lang
  assert.deepEqual(ui.countryEvents().map(event=>event.detail),[{countryCode:'RO',estimated:true},{countryCode:'JP',estimated:true}]);
  assert.deepEqual(ui.writes,[['dlkt-reader-language-v1','fr']]);assert.deepEqual(ui.historyCalls,[]);assertCountryTimerFinished(clock);
 });
+

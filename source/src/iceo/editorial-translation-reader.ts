@@ -23,7 +23,7 @@ export interface EditorialTranslationReaderOptions {
  readonly now?:()=>number;
  readonly schedule?:EditorialTranslationBrowserOptions['schedule'];
 }
-type TranslationActivation='automatic'|'on-request';
+type TranslationActivation='automatic'|'on-request'|'prepared-only';
 export interface EditorialTranslationReader {
  register(node:HTMLElement,source:NewsStorySource,epoch:string|null,activation?:TranslationActivation,prepared?:PreparedTranslationReading):void;
  retain(current:HTMLElement,incoming:HTMLElement):void;
@@ -92,7 +92,7 @@ interface AutomaticOriginal {
  job:string|null;visible:boolean;badgeFailed:boolean;
 }
 interface AutomaticJob {
- readonly key:string;readonly context:EditorialTranslationBrowserContext;readonly prepared?:PreparedTranslationReading;
+ readonly key:string;readonly context:EditorialTranslationBrowserContext;readonly prepared?:PreparedTranslationReading;readonly preparedOnly?:boolean;
  readonly nodes:Set<HTMLElement>;controller:ReturnType<typeof createEditorialTranslationController>|null;
  state:ReturnType<typeof createEditorialTranslationController>['state']|null;
  unsubscribe:(()=>void)|null;cancelExpiry:(()=>void)|null;started:boolean;settled:boolean;completed:boolean;delivery:'prepared'|'request'|'manual'|null;
@@ -119,7 +119,8 @@ function createAutomaticReader(
  let cancelScreenWake:(()=>void)|null=null;
  let mutations:MutationObserver|null=null;
  const connected=(node:HTMLElement):boolean=>node.isConnected&&host.contains(node);
- const eligible=(record:RegisteredOriginal|undefined):boolean=>record?.activation==='automatic'&&!nativeOriginal(record,currentLocale());
+ const eligible=(record:RegisteredOriginal|undefined):boolean=>record!==undefined&&!nativeOriginal(record,currentLocale())
+  &&(record.activation==='automatic'||record.activation==='prepared-only'&&record.prepared?.reading.query.targetLanguage===currentLocale());
  const valid=(entry:AutomaticOriginal):boolean=>{
   const record=originals.get(entry.node);
   return connected(entry.node)&&record?.fingerprint===entry.fingerprint&&eligible(record);
@@ -289,11 +290,13 @@ function createAutomaticReader(
   if(disposed||document.visibilityState==='hidden')return;prune();
   while(active<EDITORIAL_TRANSLATION_AUTO_LIMITS.concurrent&&queue.length){
    // A prepared pair does not consume the network/provider attempt allowance.
-   const preparedIndex=queue.findIndex(job=>usablePrepared(job)!==undefined||previouslyPrepared(job));
+   const preparedIndex=queue.findIndex(job=>usablePrepared(job)!==undefined||job.preparedOnly===true||previouslyPrepared(job));
    if(preparedIndex<0&&(attempts>=EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts||!canScreen()))break;
    const job=queue.splice(preparedIndex<0?0:preparedIndex,1)[0]!;if(job.started||job.settled||![...job.nodes].some(node=>{const entry=nodes.get(node);return entry?.visible===true&&valid(entry)&&entry.node.getClientRects().length>0;}))continue;
    const prepared=usablePrepared(job);
-   if(!prepared&&previouslyPrepared(job)){
+   // Prepared-only activation never enters the network branch, even on expiry
+   // before mounting, during queueing or after recycling an offscreen projection.
+   if(!prepared&&(job.preparedOnly===true||previouslyPrepared(job))){
     job.settled=true;job.state=Object.freeze({status:'expired',query:job.context.query,reply:null});update(job);continue;
    }
    // Recheck the selected receipt at dispatch, not only at queue insertion.
@@ -327,7 +330,7 @@ function createAutomaticReader(
   if(preflightDenied.get(entry.node)===key&&job?.delivery!=='manual')return;
   if(!job){
    if(queue.length>=EDITORIAL_TRANSLATION_AUTO_LIMITS.queued)return;
-   job={key,context,...(record.prepared?.reading.query.targetLanguage===query.targetLanguage?{prepared:record.prepared}:{}),nodes:new Set(),controller:null,state:null,unsubscribe:null,cancelExpiry:null,started:false,settled:false,completed:false,delivery:null};
+   job={key,context,preparedOnly:record.activation==='prepared-only',...(record.prepared?.reading.query.targetLanguage===query.targetLanguage?{prepared:record.prepared}:{}),nodes:new Set(),controller:null,state:null,unsubscribe:null,cancelExpiry:null,started:false,settled:false,completed:false,delivery:null};
    jobs.set(key,job);queue.push(job);
   }
   job.nodes.add(entry.node);entry.job=key;
@@ -598,7 +601,7 @@ export function createEditorialTranslationReader(options:EditorialTranslationRea
    const guarded=node.dataset.readingGuard==='true';
    // A missing source excerpt is a coverage gap, not text a provider can translate.
    const confirmedLocale=node.dataset.readingFields==='original'||(guarded&&node.dataset.readingTitle==='original'&&context.originalFields.summary===undefined&&Array.from(node.querySelectorAll<HTMLElement>('[data-reading-field]')).some(element=>element.dataset.readingField==='title'&&element.lang===locale&&element.textContent===context.originalFields.title))?locale:null;
-   const fingerprint=JSON.stringify([reference,context.originalFields,context.contentBinding,provenance,guarded,confirmedLocale,prepared??null]);
+   const fingerprint=JSON.stringify([reference,context.originalFields,context.contentBinding,provenance,guarded,confirmedLocale,activation,prepared??null]);
    const previous=originals.get(node),button=previous?.button??document.createElement('button');
    button.type='button';button.className='text-button';button.dataset.editorialTranslationOpen='true';button.textContent=editorialTranslationMessages(locale).translate;
    if(!previous)node.append(button);

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setupExplore} from '../.build/src/explore/browser.js';
-import {SnapshotProgress} from '../public/saved-updates.js';
-import {NEWS_CATEGORY_SOURCES} from '../.build/src/iceo/news-sources.js';
+import {NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page.js';
+import {NOW,article,local,epoch,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
 import {t as translate} from '../.build/src/i18n/locale.js';
 
 // This event/DOM fixture exercises the actual controller and deferred responses.
@@ -32,9 +32,13 @@ const cities={
  paris:{id:'2988507',name:'Paris',countryCode:'FR',country:'France',region:'Île-de-France',lat:48.85,lon:2.35,timezone:'Europe/Paris'},
 };
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-const response=data=>({ok:true,text:async()=>JSON.stringify(data)});
+const response=data=>new Response(JSON.stringify(data),{headers:{'content-type':'application/json'}});
+const KEY='test-only-explore-browser-cursor-123456789012345678901234567890';
 
-function harness(t,url='https://www.dlkt.info/?explore=1',{snapshot=null}={}){
+function harness(t,url='https://www.dlkt.info/?explore=1',{records=[],locals=[],deferNews=false}={}){
+ t.mock.method(Date,'now',()=>NOW+1000);
+ const service=new NewsPageService(new CorpusMemoryStore([epoch(records,locals)]),KEY,()=>NOW+1000);
+ const newsRequests=[];
  const originals=new Map(),restore=()=>{for(const[key,descriptor]of originals)descriptor?Object.defineProperty(globalThis,key,descriptor):delete globalThis[key];};
  const install=(key,value)=>{originals.set(key,Object.getOwnPropertyDescriptor(globalThis,key));Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});};
  const doc=new EventTarget();doc.body=new ElementFixture('body');doc.visibilityState='hidden';doc.activeElement=doc.body;doc.createElement=tag=>new ElementFixture(tag);
@@ -49,7 +53,16 @@ function harness(t,url='https://www.dlkt.info/?explore=1',{snapshot=null}={}){
  const requests=[],events=[],writes=[];
  for(const type of ['dlkt:city-selected','dlkt:reader-selected','dlkt:daily-selected'])doc.addEventListener(type,event=>events.push({type,detail:event.detail}));
  const fetch=(target,options)=>{
-  const parsed=new URL(target,win.location);assert.equal(parsed.origin,win.location.origin,'only local public lookup endpoints are used');assert.equal(parsed.pathname,'/api/places');assert.equal(options.credentials,'omit');
+  const parsed=new URL(target,win.location);assert.equal(parsed.origin,win.location.origin,'only local public lookup endpoints are used');assert.equal(options.credentials,'omit');
+  if(parsed.pathname==='/api/news-page'){
+   assert.equal(parsed.searchParams.get('explore'),'1');assert.equal(parsed.searchParams.get('sourceScope'),'all');assert.equal(parsed.searchParams.get('readingFields'),'3');
+   assert.equal(options.cache,'no-store');assert.equal(options.redirect,'error');
+   const request=parseNewsPageRequest(parsed.href);
+   const completion=()=>service.read(request).then(response);
+   if(!deferNews){newsRequests.push({url:parsed,signal:options.signal});return completion();}
+   return new Promise(resolve=>newsRequests.push({url:parsed,signal:options.signal,resolve:async()=>resolve(await completion()),fail:()=>resolve(new Response('',{status:503}))}));
+  }
+  assert.equal(parsed.pathname,'/api/places');
   if(parsed.searchParams.get('countries')==='1')return Promise.resolve(response({countries:[{code:'FR',name:'France'},{code:'JP',name:'Japan'},{code:'RO',name:'Romania'}]}));
   return new Promise(resolve=>requests.push({url:parsed,signal:options.signal,resolve:data=>resolve(response(data))}));
  };
@@ -58,13 +71,13 @@ function harness(t,url='https://www.dlkt.info/?explore=1',{snapshot=null}={}){
   sessionStorage:{setItem:(...args)=>writes.push(['sessionStorage',...args]),removeItem:(...args)=>writes.push(['sessionStorage.remove',...args]),getItem:()=>null},
   indexedDB:{open:(...args)=>{writes.push(['indexedDB.open',...args]);throw Error('EXPLORE_MUST_NOT_OPEN_PRIVATE_STORAGE');}}}))install(key,value);
  const renderings=[],renderedCards=[];
- const controller=setupExplore({snapshot:()=>snapshot,loading:()=>false,failed:()=>false,refresh:()=>{},saved:()=>{},
-  card:view=>{renderedCards.push(view.card);const article=new ElementFixture('article');article.dataset.cardId=view.card.id;const content=new ElementFixture('div');content.className='card-content';const title=new ElementFixture('h3');title.textContent=view.heading;content.append(title);const evidence=new ElementFixture('details');evidence.className='evidence';article.append(content,evidence);return article;},
+ const controller=setupExplore({saved:()=>{},
+  card:item=>{renderedCards.push(item.card);const article=new ElementFixture('article');article.dataset.cardId=item.card.id;const content=new ElementFixture('div');content.className='card-content';const title=new ElementFixture('h3');title.textContent=item.card.title;content.append(title);const evidence=new ElementFixture('details');evidence.className='evidence';article.append(content,evidence);return article;},
   reconcile:(target,next)=>{renderings.push(next.querySelectorAll('article').map(article=>({id:article.dataset.cardId,signature:article.dataset.liveSignature,scope:article.dataset.exploreScope,text:article.textContent})));target.replaceChildren(...next.children);}});
  t.after(()=>{ids.get('world-back').dispatchEvent(new Event('click'));restore();});
  const click=id=>(ids.get(id)??destinations.get(id)).dispatchEvent(new Event('click'));
  const pending=(key,value)=>requests.find(request=>request.url.searchParams.get(key)===value);
- return{doc,win,ids,click,pending,requests,writes,events,historyCalls,controller,renderings,renderedCards,
+ return{doc,win,ids,click,pending,requests,newsRequests,writes,events,historyCalls,controller,renderings,renderedCards,
   resolveCity:async city=>{const request=pending('id',city.id);assert.ok(request,'city lookup was requested');request.resolve({cities:[city],cityAliases:[city.name]});await tick();},
   pop:next=>{win.location=new URL(next,win.location);win.dispatchEvent(new Event('popstate'));}};
 }
@@ -95,29 +108,30 @@ test('history navigation invalidates a previous search even when the aborted res
 
 test('public place/category navigation and history leave private preferences untouched',async t=>{
  const h=harness(t,'https://www.dlkt.info/?explore=1&category=science');await tick();h.click(cities.tokyo.id);await h.resolveCity(cities.tokyo);
- h.ids.get('world-category').value='culture';h.ids.get('world-category').dispatchEvent(new Event('change'));
+ h.ids.get('world-category').value='01000000';h.ids.get('world-category').dispatchEvent(new Event('change'));
  h.click('world-everywhere');h.pop('https://www.dlkt.info/?explore=1&country=FR&category=culture');await tick();h.click('world-back');
  assert.deepEqual(h.writes,[]);assert.deepEqual(h.events,[],'Explore does not publish home/profile selection events');
  assert.equal(h.win.location.searchParams.has('explore'),false);assert.equal(h.ids.get('world-explore').hidden,true);
 });
 
-test('same publication changes reconciliation identity when geographical evidence changes',async t=>{
- const now=new Date().toISOString();const card=Object.freeze({id:'a'.repeat(24),identity:'explore-controller-fixture',title:'Tokyo opens a new public museum',kind:'publication',topic:'culture',publisher:'BBC',sourceUrl:'https://www.bbc.com/news/articles/controller-geography-fixture',sourceIds:Object.freeze(['news-culture']),date:now,dateLabel:'Published',observedAt:now,contentHash:'b'.repeat(64),boundary:'Controlled fixture.',deadline:null,version:null,attribution:'BBC',sourceState:'verified'});
- const before=JSON.stringify(card),snapshot={cards:[card],generatedAt:now,state:'ready'};
- const h=harness(t,'https://www.dlkt.info/?explore=1&lang=en',{snapshot});await tick();
- const world=h.renderings.at(-1)[0];assert.ok(world);assert.equal(world.scope,'world');
- h.click(cities.tokyo.id);await h.resolveCity(cities.tokyo);const local=h.renderings.at(-1)[0];
- assert.equal(local.id,world.id);assert.equal(local.scope,'city');assert.notEqual(local.signature,world.signature);assert.match(local.text,/Mentioning Tokyo/);assert.match(local.text,/not independently verified/);
- h.click('world-everywhere');const again=h.renderings.at(-1)[0];assert.equal(again.id,world.id);assert.equal(again.signature,world.signature);assert.doesNotMatch(again.text,/not independently verified/);
- assert.ok(h.renderedCards.every(record=>record===card));assert.equal(JSON.stringify(card),before);assert.equal(card.contentHash,'b'.repeat(64));
+test('city selection reads only strict city scope and never displays the previous world page',async t=>{
+ const entry=local(4),records=Array.from({length:3},(_,i)=>article(61000+i));
+ const h=harness(t,'https://www.dlkt.info/?explore=1&lang=en',{records,locals:[entry]});await tick();
+ assert.deepEqual(h.renderings.at(-1).map(item=>item.id).sort(),records.map(item=>item.id).sort());
+ h.click(cities.bucharest.id);assert.equal(h.ids.get('world-cards').querySelectorAll('article').length,0);
+ await h.resolveCity(cities.bucharest);await tick();
+ assert.equal(h.renderings.at(-1).length,4);assert.ok(h.renderings.at(-1).every(item=>item.scope==='city'));
+ assert.equal(h.newsRequests.at(-1).url.searchParams.get('city'),cities.bucharest.id);
+ assert.equal(h.newsRequests.at(-1).url.searchParams.get('country'),'RO');
+ h.click('world-everywhere');await tick();assert.deepEqual(h.renderings.at(-1).map(item=>item.id).sort(),records.map(item=>item.id).sort());
 });
-
+ 
 test('Romanian presentation changes country/category labels without changing the selected geography',async t=>{
  const h=harness(t,'https://www.dlkt.info/?explore=1&country=JP&category=culture&lang=ro');await tick();
  assert.equal(h.ids.get('world-place-title').textContent,'Japonia');
- assert.equal(h.ids.get('world-country').value,'JP');assert.equal(h.ids.get('world-category').value,'culture');
- assert.match(h.ids.get('world-category').textContent,/Cultură/);
- assert.equal(h.ids.get('world-empty-title').textContent,'Știrile actuale nu sunt disponibile.');
+ assert.equal(h.ids.get('world-country').value,'JP');assert.equal(h.ids.get('world-category').value,'01000000');
+ assert.match(h.ids.get('world-category').textContent,/Cultur[aă]/);
+ assert.equal(h.ids.get('world-empty').hidden,false);assert.equal(h.newsRequests.at(-1).url.searchParams.get('category'),'01000000');
  assert.deepEqual(h.writes,[]);assert.deepEqual(h.events,[]);
 });
 
@@ -130,33 +144,23 @@ test('changing language cancels an in-flight search and late city results cannot
  assert.match(h.ids.get('world-place-title').textContent,/[\u0600-\u06ff]/u);assert.deepEqual(h.writes,[]);
 });
 
-test('reading language preserves every eligible source while explicit geography still filters originals',async t=>{
- const now=new Date().toISOString();
- const english=Object.freeze({id:'c'.repeat(24),identity:'english-source-fixture',title:'Tokyo opens a new public museum',kind:'publication',topic:'culture',publisher:'BBC',sourceUrl:'https://www.bbc.com/news/articles/controller-language-fixture',sourceIds:Object.freeze(['news-culture']),date:now,dateLabel:'Published',observedAt:now,contentHash:'d'.repeat(64),boundary:'Controlled fixture.',deadline:null,version:null,attribution:'BBC',sourceState:'verified'});
- const japanese=Object.freeze({...english,id:'e'.repeat(24),identity:'japanese-source-fixture',title:'東京の病院が新しい診療棟を開設',topic:'health',sourceIds:Object.freeze(['news-health']),sourceUrl:'https://www.bbc.com/japanese/articles/controller-language-fixture',contentHash:'f'.repeat(64)});
- const unknown=Object.freeze({...english,id:'1'.repeat(24),identity:'unknown-language-fixture',title:'An original publication with unreviewed language',publisher:'Global Voices',sourceUrl:'https://globalvoices.org/2026/11/21/controller-language-fixture/',sourceIds:Object.freeze(['gv-world']),contentHash:'2'.repeat(64),attribution:'Global Voices'});
- const records=Object.freeze([english,japanese,unknown]),before=JSON.stringify(records),expected=records.map(record=>record.id).sort();
- const h=harness(t,'https://www.dlkt.info/?explore=1&lang=en',{snapshot:{cards:records,generatedAt:now,state:'ready'}});await tick();
- const first=h.renderings.at(-1),firstEnglish=first.find(item=>item.id===english.id);
- assert.deepEqual(first.map(item=>item.id).sort(),expected);
- assert.ok(h.ids.get('world-coverage-copy').textContent.startsWith(translate('en','homeOriginalSources')+' · '));
- for(const language of ['ro','ja','ar']){
-  h.win.location.searchParams.set('lang',language);h.doc.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:language}}));
+test('every selected locale keeps foreign originals in the canonical all-source scope',async t=>{
+ const records=[article(61101,{language:'en'}),article(61102,{language:'de'}),article(61103,{language:'es'})];
+ const expected=records.map(record=>record.id).sort();
+ const h=harness(t,'https://www.dlkt.info/?explore=1&lang=en',{records});await tick();
+ const first=h.renderings.at(-1);assert.deepEqual(first.map(item=>item.id).sort(),expected);
+ for(const language of ['ro','ja','ar','en']){
+  h.win.location.searchParams.set('lang',language);h.doc.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:language}}));await tick();
   const shown=h.renderings.at(-1);
-  assert.deepEqual(shown.map(item=>item.id).sort(),expected,'reading '+language+' does not remove a source with another or unknown original language');
-  for(const record of records)assert.ok(shown.find(item=>item.id===record.id).text.includes(record.title),'the source wording remains the exact original');
-  assert.notEqual(shown.find(item=>item.id===english.id).signature,firstEnglish.signature,'localized interface labels reconcile');
+  assert.deepEqual(shown.map(item=>item.id).sort(),expected);
+  for(const record of records)assert.ok(shown.find(item=>item.id===record.id).text.includes(record.title));
+  assert.equal(h.newsRequests.at(-1).url.searchParams.get('lang'),language);
   assert.ok(h.ids.get('world-coverage-copy').textContent.startsWith(translate(language,'homeOriginalSources')+' · '));
  }
- h.win.location.searchParams.set('lang','en');h.doc.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:'en'}}));
- assert.deepEqual(h.renderings.at(-1),first,'returning to English restores the same original cards and presentation identity');
- for(const record of records)assert.ok(h.renderedCards.includes(record));
- assert.ok(h.renderedCards.every(record=>records.includes(record)));assert.equal(JSON.stringify(records),before);assert.deepEqual(h.writes,[]);
- h.pop('https://www.dlkt.info/?explore=1&country=FR&lang=ro');await tick();assert.equal(h.ids.get('world-place-title').textContent,'Franța');
- assert.equal(h.renderings.at(-1).length,0,'explicit country selection still requires evidence in the original article');
+ h.pop('https://www.dlkt.info/?explore=1&country=FR&lang=ro');await tick();
+ assert.equal(h.ids.get('world-cards').querySelectorAll('article').length,0);
  h.pop('https://www.dlkt.info/?explore=1&lang=ro');await tick();
- assert.deepEqual(h.renderings.at(-1).map(item=>item.id).sort(),expected,'removing only the country filter restores foreign originals in Romanian');
- assert.equal(JSON.stringify(records),before);assert.deepEqual(h.writes,[]);
+ assert.deepEqual(h.renderings.at(-1).map(item=>item.id).sort(),expected);assert.deepEqual(h.writes,[]);
 });
 
 test('shared Explore URLs retain the chosen language and exclude unrelated private query values',async t=>{
@@ -169,32 +173,30 @@ test('shared Explore URLs retain the chosen language and exclude unrelated priva
  assert.equal(url.searchParams.has('private'),false);assert.equal(url.hash,'');assert.deepEqual(h.writes,[]);
 });
 
-test('an admitted snapshot with the observed empty housing category keeps worldwide country and city Explore readable',async t=>{
- // Reduced controlled records reproduce the public 2026-12-03 failure metadata.
- // The actual controller consumes the same SnapshotProgress admission as the reader.
- const generatedAt='2026-12-03T21:54:51.653Z',checkedAt='2026-12-03T21:54:33.177Z',now=Date.parse(generatedAt)+60000;
- t.mock.method(Date,'now',()=>now);
- const definitions=['news-culture','news-housing'].map(id=>NEWS_CATEGORY_SOURCES.find(source=>source.id===id));
- assert.ok(definitions.every(Boolean));
- const [culture,housing]=definitions;
- const health=(definition,count)=>({id:definition.id,label:definition.label,publisher:definition.publisher,topic:definition.topic,state:'partial',checkedAt,verifiedAt:count?checkedAt:null,count,rejected:0,error:null,retryAt:null,scope:definition.scope,termsUrl:definition.termsUrl,windowed:true});
- const titles=['Bucharest opens a new public museum in Romania','Romania announces a national scholarship programme for young artists','Tokyo launches a new festival of contemporary theatre in Japan'];
- const cards=Object.freeze(titles.map((title,index)=>Object.freeze({id:(index+1).toString(16).repeat(24),identity:'explore-empty-category-fixture:'+index,title,kind:'publication',topic:'culture',publisher:'BBC',sourceUrl:'https://www.bbc.com/news/articles/explore-empty-category-fixture-'+index,sourceIds:Object.freeze(['news-culture']),date:'2026-12-03T21:00:00.000Z',dateLabel:'Published',observedAt:checkedAt,contentHash:(index+1).toString(16).repeat(64),boundary:'Controlled publication fixture.',deadline:null,version:null,attribution:'BBC',sourceState:'verified'})));
- const candidate={version:'iceo-primary-mesh-1',product:'dlkt-info',productVersion:'0.9.46',mode:'current-source-records',generatedAt,state:'partial',cards,sources:[health(culture,3),health(housing,0)],conflictCount:0,duplicateCount:0,deltaAvailable:false,scheduledDelivery:false,accountPersistence:false,coverage:['culture']};
- const before=JSON.stringify(candidate),admission=new SnapshotProgress().accept(candidate,now);
- assert.equal(admission,'accepted');
- const h=harness(t,'https://www.dlkt.info/?explore=1&lang=ro',{snapshot:admission==='accepted'?candidate:null});await tick();
- const ids=()=>h.renderings.at(-1).map(item=>item.id).sort(),all=cards.map(card=>card.id).sort(),romanian=cards.slice(0,2).map(card=>card.id).sort();
- assert.equal(h.ids.get('world-empty').hidden,true);assert.deepEqual(ids(),all);
- assert.ok(h.renderings.at(-1).every(item=>item.scope==='world'));
- h.ids.get('world-country').value='RO';h.ids.get('world-country').dispatchEvent(new Event('change'));await tick();
- assert.equal(h.win.location.searchParams.get('country'),'RO');assert.equal(h.ids.get('world-empty').hidden,true);assert.deepEqual(ids(),romanian);
- assert.ok(h.renderings.at(-1).every(item=>item.scope==='country'));
- h.click(cities.bucharest.id);await h.resolveCity(cities.bucharest);
- assert.equal(h.win.location.searchParams.get('city'),cities.bucharest.id);assert.equal(h.ids.get('world-empty').hidden,true);assert.deepEqual(ids(),romanian);
- assert.equal(h.renderings.at(-1).find(item=>item.id===cards[0].id).scope,'city');
- assert.equal(h.renderings.at(-1).find(item=>item.id===cards[1].id).scope,'country');
- h.click('world-everywhere');assert.deepEqual(ids(),all);
- assert.equal(candidate.state,'partial');assert.equal(candidate.sources[1].verifiedAt,null);assert.equal(candidate.sources[1].count,0);
- assert.equal(JSON.stringify(candidate),before);assert.deepEqual(h.writes,[]);assert.deepEqual(h.events,[]);
+test('Explore traverses signed canonical pages, preserves cards on failure, and retries the same cursor',async t=>{
+ const records=Array.from({length:44},(_,i)=>article(61200+i));
+ const h=harness(t,'https://www.dlkt.info/?explore=1&lang=ro',{records,deferNews:true});await tick();
+ await h.newsRequests[0].resolve();await tick();
+ assert.equal(h.renderings.at(-1).length,20);assert.equal(h.ids.get('world-more-wrap').hidden,false);
+ h.click('world-more');const next=h.newsRequests.at(-1);const cursor=next.url.searchParams.get('cursor');assert.ok(cursor);
+ next.fail();await tick();assert.equal(h.renderings.at(-1).length,20);assert.equal(h.ids.get('world-more-wrap').hidden,false);
+ h.click('world-more');assert.equal(h.newsRequests.at(-1).url.searchParams.get('cursor'),cursor);
+ await h.newsRequests.at(-1).resolve();await tick();assert.equal(h.renderings.at(-1).length,40);
+ h.click('world-more');await h.newsRequests.at(-1).resolve();await tick();assert.equal(h.renderings.at(-1).length,44);
+ assert.equal(h.ids.get('world-more-wrap').hidden,true);assert.deepEqual(h.renderings.at(-1).map(item=>item.id).sort(),records.map(item=>item.id).sort());
+ assert.deepEqual(h.writes,[]);assert.deepEqual(h.events,[]);
+});
+
+test('filter and locale changes abort canonical pages even when stale responses arrive late',async t=>{
+ const records=[article(61301,{category:'01000000'}),article(61302,{category:'13000000'})];
+ const h=harness(t,'https://www.dlkt.info/?explore=1&lang=en',{records,deferNews:true});await tick();
+ const world=h.newsRequests[0];h.ids.get('world-category').value='01000000';h.ids.get('world-category').dispatchEvent(new Event('change'));
+ const filter=h.newsRequests.at(-1);assert.equal(world.signal.aborted,true);
+ h.win.location.searchParams.set('lang','ro');h.doc.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:'ro'}}));
+ const romanian=h.newsRequests.at(-1);assert.equal(filter.signal.aborted,true);
+ assert.equal(romanian.url.searchParams.get('category'),'01000000');assert.equal(romanian.url.searchParams.get('lang'),'ro');
+ await romanian.resolve();await tick();const selected=h.renderings.at(-1);assert.equal(selected.length,1);assert.equal(selected[0].id,records[0].id);
+ await world.resolve();await filter.resolve();await tick();assert.deepEqual(h.renderings.at(-1),selected);
+ h.click('world-refresh');const refresh=h.newsRequests.at(-1);assert.equal(refresh.url.searchParams.has('cursor'),false);
+ h.click('world-back');assert.equal(refresh.signal.aborted,true);await refresh.resolve();await tick();assert.equal(h.ids.get('world-cards').querySelectorAll('article').length,0);
 });
