@@ -90,7 +90,17 @@ export function defaultReadingDateEvidence(node){
  return {dates,updates:[...rows.values()]};
 }
 
-function browserProbe(readingDates) {
+/** Publisher-language citations have their own source-bound contract. They
+ * must not replace an original or silently authorize another original URL. */
+export function defaultReadingLinkEvidence(node){
+ const links=[...node.querySelectorAll('a.source-link[href],a.news-story-source-link[href]')]
+  .filter(link=>!link.closest('[data-news-updates],.local-card details.evidence'));
+ const publisher=link=>link.dataset.publisherReadingSource==='true';
+ return {urls:[...new Set(links.filter(link=>!publisher(link)).map(link=>link.href))],
+  publisherReadingLinks:{active:node.dataset.readingFields==='publisher',urls:[...new Set(links.filter(publisher).map(link=>link.href))]}};
+}
+
+function browserProbe(readingDates,readingLinks) {
   const get=id=>document.getElementById(id);
   const visible=n=>Boolean(n)&&!n.hidden&&getComputedStyle(n).display!=='none'
     &&n.getBoundingClientRect().width>0;
@@ -137,7 +147,7 @@ function browserProbe(readingDates) {
     stream:stream.map((node,index)=>({key:node.dataset.newsStreamKey,id:node.dataset.cardId??node.dataset.homeLocalId??node.dataset.localId,domStory:node.dataset.storyKey??node.dataset.newsStreamKey,
       category:node.dataset.newsCategory,title:node.querySelector('h3')?.textContent,
       dates:dateEvidence[index].dates,
-      urls:[...new Set([...node.querySelectorAll('a.source-link[href],a.news-story-source-link[href]')].filter(link=>!link.closest('[data-news-updates],.local-card details.evidence')).map(link=>link.href))]})),
+      ...readingLinks(node)})),
     editionState:get('discovery-cards')?.dataset.editionState??null,
     busy:get('discovery-cards')?.getAttribute('aria-busy')??null,
     loadingState:get('discovery')?.dataset.loading??null,
@@ -145,7 +155,7 @@ function browserProbe(readingDates) {
     title:document.title==='DLKT INFO — Daily Life. Key Things.',
   };
 }
-const PROBE='('+browserProbe.toString()+')('+defaultReadingDateEvidence.toString()+')';
+const PROBE='('+browserProbe.toString()+')('+defaultReadingDateEvidence.toString()+','+defaultReadingLinkEvidence.toString()+')';
 async function waitForEdition(call){
   const deadline=Date.now()+MAX_WAIT_MS;
   let last;
@@ -488,33 +498,57 @@ export function observedStoryProjection(item,page,contract){
  const originals=[{kind:item.kind,card:item.card},...(item.story?.related??[])];
  const selected=contract.eventReadingOriginal(item,page.language,page.countryCode);
  assert.ok(originals.some(source=>source.kind===selected.kind&&source.card===selected.card),'LIVE_BROWSE_READING_ORIGINAL_UNBOUND');
+ let publisherReading=null;
+ if(item.publisherReading!==undefined){
+  const reading=item.publisherReading,documentId=contract.commissionDocumentId?.(item.card.sourceUrl,'en');
+  assert.ok(item.kind==='global'&&!item.story&&reading&&reading.locale===page.language
+   &&reading.originalId===item.card.id&&reading.originalRevision===item.card.contentHash
+   &&contract.commissionReadingLocale?.(reading.locale)&&documentId
+   &&contract.commissionDocumentId?.(reading.url,reading.locale)===documentId,'LIVE_BROWSE_PUBLISHER_READING_UNBOUND');
+  publisherReading={locale:reading.locale,url:reading.url,originalId:reading.originalId,originalRevision:reading.originalRevision};
+ }
  return {key:item.key,id:selected.card.id,rankedId:item.card.id,apiStory:identity.story,selectionIdentity:identity,
   domStory:item.story?.key??(selected.kind==='global'?'article:'+selected.card.identity:item.key),
   category:contract.newsPresentationCategory(item,page.filter)??'other',
-  urls:[...new Set(originals.map(source=>source.card.sourceUrl))],
+  urls:[...new Set(originals.map(source=>source.card.sourceUrl))],publisherReading,
   sourceReceipts:originals.map(({kind,card})=>({id:card.id,epoch:page.epoch,
    url:card.sourceUrl,published:kind==='global'?card.date:card.news?.publishedAt,checked:kind==='global'?card.observedAt:card.checkedAt}))};
 }
 
 const sameObservedLinks=(a,b)=>JSON.stringify([...a].sort())===JSON.stringify([...b].sort());
+function samePublisherLinks(card,item){
+ const shown=card.publisherReadingLinks??{active:false,urls:[]};
+ if(typeof shown.active!=='boolean'||!Array.isArray(shown.urls))return false;
+ if(!shown.active)return shown.urls.length===0;
+ const reading=item.publisherReading;
+ return Boolean(reading&&reading.originalId===item.rankedId&&typeof reading.originalRevision==='string'
+  &&shown.urls.length===1&&shown.urls[0]===reading.url);
+}
 /** Require one exact previously observed projection, not a combination of
  * fields from different responses. Retained cards may refer to an earlier
  * edition; this does not relax source links, identity or category. */
 export function observedStoryMatch(card,known,retained=false){
  const candidates=known.filter(value=>value.key===card.key);
  const matches=value=>value.id===card.id&&value.domStory===card.domStory&&value.category===card.category;
- const item=retained?candidates.find(value=>matches(value)&&sameObservedLinks(value.urls,card.urls)):candidates[0];
- if(item&&matches(item)&&sameObservedLinks(item.urls,card.urls))return {item,mismatch:null,code:null};
- // Bounded metadata only: no headline, original link, publisher prose or cursor.
+ const item=retained?candidates.find(value=>matches(value)&&sameObservedLinks(value.urls,card.urls)&&samePublisherLinks(card,value)):candidates[0];
+ if(item&&matches(item)&&sameObservedLinks(item.urls,card.urls)&&samePublisherLinks(card,item))return {item,mismatch:null,code:null};
+ // Bounded URL hashes identify a wrong citation without retaining publisher prose or cursors.
  const safeId=value=>typeof value==='string'&&/^[a-zA-Z0-9:_-]{1,320}$/u.test(value)?value:null;
+ const linkHashes=values=>Array.isArray(values)?values.slice(0,8).map(value=>typeof value==='string'&&value.length<=3000?createHash('sha256').update(value).digest('hex'):null):[];
  const mismatch={key:safeId(card.key),observedCount:candidates.length,displayedId:safeId(card.id),displayedCategory:safeId(card.category),
   displayedStoryKind:typeof card.domStory==='string'&&card.domStory.startsWith('story:')?'group':'original',
-  displayedLinks:card.urls.length,candidates:candidates.slice(0,4).map(value=>({
+  displayedLinks:card.urls.length,displayedUrlSha256:linkHashes(card.urls),omittedDisplayedUrls:Math.max(0,card.urls.length-8),
+  publisherReadingLinks:{active:card.publisherReadingLinks?.active??false,count:card.publisherReadingLinks?.urls?.length??0,
+   urlSha256:linkHashes(card.publisherReadingLinks?.urls),omitted:Math.max(0,(card.publisherReadingLinks?.urls?.length??0)-8)},
+  candidates:candidates.slice(0,4).map(value=>({
    id:safeId(value.id),rankedId:safeId(value.rankedId),category:safeId(value.category),
    links:value.urls.length,idMatches:value.id===card.id,storyMatches:value.domStory===card.domStory,
-   categoryMatches:value.category===card.category,linksMatch:sameObservedLinks(value.urls,card.urls)}))};
+   categoryMatches:value.category===card.category,linksMatch:sameObservedLinks(value.urls,card.urls),
+   originalUrlSha256:linkHashes(value.urls),omittedOriginalUrls:Math.max(0,value.urls.length-8),publisherLinksMatch:samePublisherLinks(card,value),
+   publisherReading:value.publisherReading?{locale:safeId(value.publisherReading.locale),originalId:safeId(value.publisherReading.originalId),
+    originalRevision:safeId(value.publisherReading.originalRevision),urlSha256:linkHashes([value.publisherReading.url])[0]}:null}))};
  const code=candidates.length===0?'LIVE_DEFAULT_UNKNOWN_STORY':
-  candidates.some(matches)?'LIVE_DEFAULT_ORIGINAL_LINKS':'LIVE_DEFAULT_IDENTITY';
+  candidates.some(matches)?candidates.some(value=>matches(value)&&sameObservedLinks(value.urls,card.urls))?'LIVE_DEFAULT_PUBLISHER_LINKS':'LIVE_DEFAULT_ORIGINAL_LINKS':'LIVE_DEFAULT_IDENTITY';
  return {item:null,mismatch,code};
 }
 
@@ -1060,6 +1094,7 @@ export function checkDailyHome(state, entry) {
   const card=state.stream[index],identity=item.selectionIdentity;
   assert.equal(card.category,identity.category,'DAILY_HOME_DISPLAYED_CATEGORY');
   assert.deepEqual([...card.urls].sort(),[...item.urls].sort(),'DAILY_HOME_ORIGINAL_LINKS');
+  assert.ok(samePublisherLinks(card,item),'DAILY_HOME_PUBLISHER_LINKS');
   const keys=new Set(['story:'+identity.story,'category:'+identity.category,'publisher:'+identity.publisher,
    'topic:'+identity.topic,...(identity.citationKeys??[])]);
   for(const key of keys){
