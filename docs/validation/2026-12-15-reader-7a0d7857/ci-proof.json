@@ -1,0 +1,42 @@
+{
+  "applicationCommit": "7a0d7857c2a5ea5ae2044089f86233e870a2eeae",
+  "releaseTests": {
+    "total": 4328,
+    "packaging": 295,
+    "source": 4033,
+    "failed": 0,
+    "skipped": 0
+  },
+  "packageChecks": 142,
+  "dependencyVulnerabilities": 0,
+  "runs": [
+    {
+      "id": 49437901726,
+      "head_sha": "7a0d7857c2a5ea5ae2044089f86233e870a2eeae",
+      "run_attempt": 1,
+      "conclusion": "success"
+    },
+    {
+      "id": 49437901730,
+      "head_sha": "7a0d7857c2a5ea5ae2044089f86233e870a2eeae",
+      "run_attempt": 1,
+      "conclusion": "success"
+    },
+    {
+      "id": 49437910053,
+      "head_sha": "7a0d7857c2a5ea5ae2044089f86233e870a2eeae",
+      "run_attempt": 1,
+      "conclusion": "success"
+    },
+    {
+      "id": 49437909850,
+      "head_sha": "7a0d7857c2a5ea5ae2044089f86233e870a2eeae",
+      "run_attempt": 1,
+      "conclusion": "success"
+    }
+  ],
+  "offlineBrowserArtifact": {
+    "id": 16831813047,
+    "sha256": "af0ff4b14fa1dcf88c3fa4a80c84ad5f42cf0f6e48b871abd7276b964354eba3"
+  }
+}

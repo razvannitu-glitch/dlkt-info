@@ -1,0 +1,41 @@
+[
+  {
+    "viewport": 390,
+    "observation": 18,
+    "status": "SAME_REQUEST_RECOVERY_OBSERVED",
+    "reason": "unavailable",
+    "delayMs": 30000,
+    "failedAt": 1797298993301,
+    "phase": "recovered",
+    "requestNumber": 1,
+    "actionStartedAt": 1797298985162,
+    "requests": [
+      {
+        "status": 503,
+        "canceled": false,
+        "hasCursor": true,
+        "dispatchedAt": 1797298985162,
+        "responseAt": 1797298993300,
+        "completedAt": 1797298993299,
+        "responseMetadata": {
+          "vercelRequestId": "iad1::fra1::p22ql-1797298985167-12df598a1484",
+          "retryAfterSeconds": 30
+        },
+        "responseErrorCode": "NEWS_CORPUS_UNAVAILABLE"
+      },
+      {
+        "status": 200,
+        "canceled": false,
+        "hasCursor": true,
+        "dispatchedAt": 1797299024331,
+        "responseAt": 1797299025773,
+        "completedAt": 1797299025865,
+        "responseMetadata": {
+          "vercelRequestId": "iad1::fra1::zf64q-1797299024335-85093f50cd01",
+          "retryAfterSeconds": null
+        },
+        "responseErrorCode": null
+      }
+    ]
+  }
+]

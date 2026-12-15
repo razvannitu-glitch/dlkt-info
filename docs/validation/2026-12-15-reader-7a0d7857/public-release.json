@@ -1,0 +1,16 @@
+{
+  "status": 200,
+  "release": {
+    "format": "dlkt-info-public-build-1",
+    "product": "dlkt-info",
+    "version": "0.9.46",
+    "revision": "iceo-primary-mesh-1",
+    "manifestSha256": "1249d0fd47b5cee875d08a07c4a96b853d70e845d4e44606faebecb8eb366c29",
+    "gitCommitSha": "7a0d7857c2a5ea5ae2044089f86233e870a2eeae",
+    "indexability": "prelaunch-noindex",
+    "runtimeVerification": "not-attested-by-receipt"
+  },
+  "chrome": "Google Chrome 159.0.8154.58",
+  "observer": "7a0d7857c2a5ea5ae2044089f86233e870a2eeae",
+  "manifestSha256": "1249d0fd47b5cee875d08a07c4a96b853d70e845d4e44606faebecb8eb366c29"
+}
