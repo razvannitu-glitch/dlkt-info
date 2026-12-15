@@ -11,6 +11,7 @@ const changes=[
  ['glot-language.test.mjs','tests/glot-language.test.mjs']
 ];
 for(const [from,to] of changes)copyFileSync(join(base,from),join(source,to));
+copyFileSync(join(base,'qa-field-language.test.mjs'),'tests/qa-field-language.test.mjs');
 const assetChanges=[
  ['glot-full-quantized.ftz',assets+'/glotlid-v4.ftz'],
  ['LICENSE',assets+'/LICENSE'],
