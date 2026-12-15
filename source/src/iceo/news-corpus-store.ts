@@ -2,11 +2,14 @@ import type {RefreshClaim} from './refresh-ledger.js';
 import type {NewsDiagnostics} from './news-diagnostics.js';
 import type {NewsCorpus,NewsCorpusEpoch} from './news-corpus.js';
 import type {NewsPageItem} from './news-page-contracts.js';
+import type {NewsReadingPlanStore} from './news-reading-plan.js';
+import {createNewsReadingPlanStore} from './news-reading-plan-store.js';
 
 type NewsArticleReference={readonly id:string;readonly revision:string;readonly cityId?:string};
 
 /** Server-only capability. Readers never acquire sources or receive writer credentials. */
 export interface NewsCorpusStore {
+ readonly plans?:NewsReadingPlanStore;
  stage(claim:RefreshClaim,corpus:NewsCorpus,diagnostics?:NewsDiagnostics):Promise<{readonly epoch:string;readonly digest:string}>;
  read(epoch?:string):Promise<NewsCorpusEpoch|null>;
  /** Search exact versions across still-valid committed epochs when epoch is omitted. */
@@ -28,13 +31,15 @@ import {newsCategory} from './news-taxonomy.js';
 import {ICEO_SOURCES} from './registry.js';
 
 const WRITER=/^[A-Za-z0-9_-]{43,128}$/u,HASH=/^[a-f0-9]{64}$/u,UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
-const MAX_IO_BYTES=NEWS_CORPUS_MAX_BYTES+262144,TIMEOUT_MS=8000,LATEST_CACHE_MS=10000;
+const MAX_IO_BYTES=NEWS_CORPUS_MAX_BYTES+262144,TIMEOUT_MS=8000,READ_HEADERS_TIMEOUT_MS=4000,LATEST_CACHE_MS=10000;
 const LOOKUP_PENDING_LIMIT=128;
 const object=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const exact=(value:Record<string,unknown>,keys:readonly string[]):boolean=>Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const stamp=(value:unknown):value is string=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
-export class NewsCorpusStoreError extends Error {constructor(readonly code:'NEWS_CORPUS_INVALID'|'NEWS_CORPUS_UNAVAILABLE'){super(code);this.name='NewsCorpusStoreError';}}
-function fail(invalid=false):never {throw new NewsCorpusStoreError(invalid?'NEWS_CORPUS_INVALID':'NEWS_CORPUS_UNAVAILABLE');}
+/** Closed, server-only diagnostics. Never include a URL, response body or transport message. */
+export type NewsReadFailureReason='unknown'|'timeout-before-headers'|'timeout-after-headers'|'http-status'|'response-validation'|'transport';
+export class NewsCorpusStoreError extends Error {constructor(readonly code:'NEWS_CORPUS_INVALID'|'NEWS_CORPUS_UNAVAILABLE',readonly reason:NewsReadFailureReason='unknown'){super(code);this.name='NewsCorpusStoreError';}}
+function fail(invalid=false,reason:NewsReadFailureReason='response-validation'):never {throw new NewsCorpusStoreError(invalid?'NEWS_CORPUS_INVALID':'NEWS_CORPUS_UNAVAILABLE',reason);}
 export function validNewsCorpusEpoch(value:unknown,now=Date.now()):value is NewsCorpusEpoch {
  return object(value)&&exact(value,['version','epoch','revision','generatedAt','publishedAt','expiresAt','digest','corpus'])
   &&value.version==='dlkt-news-epoch-1'&&validNewsEpochId(value.epoch)&&typeof value.revision==='number'&&Number.isSafeInteger(value.revision)&&value.revision>0
@@ -44,7 +49,7 @@ export function validNewsCorpusEpoch(value:unknown,now=Date.now()):value is News
   &&validNewsCorpus(value.corpus,now)&&value.generatedAt===value.corpus.generatedAt&&publicSnapshotDigest(value.corpus)===value.digest;
 }
 async function json(response:Response,signal:AbortSignal):Promise<unknown> {
- if(!response.ok||!/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type')??'')){await response.body?.cancel();return fail();}
+ if(!response.ok||!/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type')??'')){await response.body?.cancel();return fail(false,response.ok?'response-validation':'http-status');}
  const length=response.headers.get('content-length');
  if(length!==null&&(!/^\d+$/u.test(length)||Number(length)>MAX_IO_BYTES)){await response.body?.cancel();return fail();}
  const reader=response.body?.getReader();if(!reader)return fail();
@@ -52,7 +57,8 @@ async function json(response:Response,signal:AbortSignal):Promise<unknown> {
  try{
   for(;;){if(signal.aborted)return fail();const chunk=await reader.read();if(chunk.done)break;bytes+=chunk.value.byteLength;
    if(bytes>MAX_IO_BYTES){await reader.cancel();return fail();}chunks.push(chunk.value);}
-  if(signal.aborted)return fail();return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+  if(signal.aborted)return fail();
+  try{return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;}catch{return fail();}
  }finally{signal.removeEventListener('abort',abort);reader.releaseLock();}
 }
 /** Reuses the existing server writer authority. Private rows and diagnostics never cross this adapter's public projection. */
@@ -65,15 +71,36 @@ export function createNewsCorpusStore(environment:Readonly<Record<string,string|
  const pendingLookups=new Map<string,Promise<string|null>>();
  async function rpc(name:string,args:Readonly<Record<string,unknown>>):Promise<unknown> {
   const body=JSON.stringify(args);if(Buffer.byteLength(body,'utf8')>MAX_IO_BYTES)return fail(true);
-  const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
+  const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined,firstReadController:AbortController|undefined,headersReceived=false,timedOut=false;
+  const timeoutReason=():NewsReadFailureReason=>headersReceived?'timeout-after-headers':'timeout-before-headers';
   try{
-   const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new NewsCorpusStoreError('NEWS_CORPUS_UNAVAILABLE'));},TIMEOUT_MS);});
-   const pending=(async():Promise<unknown>=>{
-    const response=await fetcher(new URL(name,base),{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal,
+   const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{timedOut=true;controller.abort();reject(new NewsCorpusStoreError('NEWS_CORPUS_UNAVAILABLE',timeoutReason()));},TIMEOUT_MS);});
+   const fetchResponse=async(signal:AbortSignal):Promise<Response>=>{
+    const response=await fetcher(new URL(name,base),{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',signal,
      headers:{apikey:publishableKey,Accept:'application/json','Content-Type':'application/json','x-dlkt-share-write':writerKey},body});
-    if(controller.signal.aborted){void response.body?.cancel().catch(()=>undefined);return fail();}return json(response,controller.signal);
+    // A transport may settle after abort. Its late body never reaches validation or the cache.
+    if(signal.aborted){void response.body?.cancel().catch(()=>undefined);return fail();}return response;
+   };
+   const responseWithRecovery=async():Promise<Response>=>{
+    if(name!=='dlkt_info_read_news_corpus')return fetchResponse(controller.signal);
+    const first=new AbortController();firstReadController=first;let headersTimer:ReturnType<typeof setTimeout>|undefined;
+    try{
+     // Only this idempotent read may recover a failed hop before HTTP headers.
+     // Any real response, including an error status, ends the retry decision.
+     const headersTimeout=new Promise<never>((_resolve,reject)=>{headersTimer=setTimeout(()=>{first.abort();reject(new NewsCorpusStoreError('NEWS_CORPUS_UNAVAILABLE'));},READ_HEADERS_TIMEOUT_MS);});
+     return await Promise.race([fetchResponse(first.signal),headersTimeout]);
+    }catch{
+     first.abort();if(controller.signal.aborted)return fail();
+    }finally{clearTimeout(headersTimer);}
+    return fetchResponse(controller.signal);
+   };
+   const pending=(async():Promise<unknown>=>{
+    const response=await responseWithRecovery();
+    if(controller.signal.aborted){void response.body?.cancel().catch(()=>undefined);return fail();}
+    // Only the accepted hop counts: a late response from the abandoned first hop does not.
+    headersReceived=true;return json(response,controller.signal);
    })();return await Promise.race([pending,timeout]);
-  }catch{return fail();}finally{clearTimeout(timer);controller.abort();}
+  }catch(error){return fail(false,timedOut?timeoutReason():error instanceof NewsCorpusStoreError?error.reason:'transport');}finally{clearTimeout(timer);controller.abort();firstReadController?.abort();}
  }
  function cache(value:NewsCorpusEpoch):void {
   for(const [key,entry] of epochs)if(Date.parse(entry.expiresAt)<=clock())epochs.delete(key);
@@ -96,6 +123,7 @@ export function createNewsCorpusStore(environment:Readonly<Record<string,string|
    if(!validNewsPageItem(item,now,city??undefined))return fail();return item;
  }
  return Object.freeze({
+  plans:createNewsReadingPlanStore(environment,fetcher,clock)!,
   async stage(claim:RefreshClaim,corpus:NewsCorpus,diagnostics?:NewsDiagnostics){
    const now=clock();
    if(claim.state!=='claimed'||!Number.isSafeInteger(claim.fence)||claim.fence<1||typeof claim.leaseToken!=='string'||!UUID.test(claim.leaseToken)

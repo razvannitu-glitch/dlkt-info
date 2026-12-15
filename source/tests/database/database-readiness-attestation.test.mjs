@@ -6,8 +6,8 @@ import { PGlite } from '@electric-sql/pglite';
 import {NEWS_DISCOVERY_INDEXES,NEWS_PUBLISHERS} from '../../.build/src/iceo/news-sources.js';
 import {NewsDiagnosticsBuilder,validNewsDiagnostics} from '../../.build/src/iceo/news-diagnostics.js';
 
-const FINGERPRINT = 'af4e9cb578e708e31a157df38f220df664396abcc1ce717456ecb253b0c9c223';
-const REVISION = '20261207203000_dlkt_info_reminder_push';
+const FINGERPRINT = '77d013fb91719594df00825de43db5a82126cd37342d4ad0d3f6c5387e183bea';
+const REVISION = '20261214192834_dlkt_info_news_reading_plan';
 const REPAIR_REVISION = '20261119142617_dlkt_info_public_acl_attestation';
 let db;
 let beforeRepair;
@@ -84,11 +84,11 @@ test('healthy database returns exact attestation and activation receipt', async 
   assert.equal(value.activationReceipt, createHash('sha256').update(`${value.instanceId}:${FINGERPRINT}:${REVISION}`).digest('hex'));
   assert.equal(Object.values(value.checks).every(Boolean), true);
   assert.deepEqual(value.counts, {
-    relationsExpected: 40, relationsPresent: 40, relationsTotal: 40,
-    functionsExpected: 86, functionsPresent: 86, functionsTotal: 86,
-    rlsExpected: 28, rlsPresent: 28, rlsTotal: 28,
+    relationsExpected: 41, relationsPresent: 41, relationsTotal: 41,
+    functionsExpected: 88, functionsPresent: 88, functionsTotal: 88,
+    rlsExpected: 29, rlsPresent: 29, rlsTotal: 29,
     policiesExpected: 29, policiesPresent: 29, policiesTotal: 29,
-    triggersExpected: 35, triggersPresent: 35, triggersTotal: 35,
+    triggersExpected: 36, triggersPresent: 36, triggersTotal: 36,
   });
 });
 

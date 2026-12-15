@@ -330,6 +330,23 @@ export class EditorialTranslationStore {
    throw new EditorialTranslationError(entry?.failure??'TRANSLATION_PREVIOUS_ATTEMPT');
   });
  }
+ /** Only inspect completed output. No reservation, quota recovery, charge or cache
+  * write is possible here. The service must still revalidate current rights and
+  * source identity before exposing any returned private provider bytes. */
+ async cachedReading(key:string,codepoints:number,expiresAt:number,paid=false):Promise<Extract<EditorialTranslationClaim,{state:'cached'}>|null>{
+  const now=this.#time();
+  if(!editorialHash(key)||!integer(codepoints,EDITORIAL_TRANSLATION_MAX_INPUT_CODEPOINTS)||codepoints===0
+   ||!Number.isSafeInteger(expiresAt)||expiresAt<=now)throw new EditorialTranslationError('TRANSLATION_SOURCE_UNAVAILABLE');
+  return this.#bucket<Extract<EditorialTranslationClaim,{state:'cached'}>|null>(key,(bucket,time)=>{
+   if(expiresAt<=time)return {write:false,value:null};
+   const entry=bucket.entries.find(value=>value.key===key);
+   if(!entry)return {write:false,value:null};
+   if(entry.codepoints!==codepoints||!paid&&entry.expiresAt!==expiresAt)return fail();
+   if(entry.state!=='complete'||entry.response===null)return {write:false,value:null};
+   let response:unknown;try{response=JSON.parse(entry.response) as unknown;}catch{return fail();}
+   return {write:false,value:{state:'cached',response}};
+  },paid);
+ }
  async claim(key:string,codepoints:number,expiresAt:number,paid?:{readonly cutoverAt:number;readonly publishedAt:number;readonly chargeUntil:number}):Promise<EditorialTranslationClaim>{
   const now=this.#time(),owner=randomUUID();
   if(!editorialHash(key)||!integer(codepoints,EDITORIAL_TRANSLATION_MAX_INPUT_CODEPOINTS)||codepoints===0

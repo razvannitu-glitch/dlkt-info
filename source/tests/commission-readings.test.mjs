@@ -58,6 +58,24 @@ test('normal public news API serves the publisher version, preserving article, r
   assert.deepEqual(calls.sort(),['en','ro']);
 });
 
+test('readingFields3 inherits the verified publisher pair and mode2 editorial delivery without provider work',async()=>{
+  const service=new NewsPageService(new CorpusMemoryStore([epoch([listing])]),'fixture-publisher-reader-'.repeat(4),clock);
+  const {calls,fetcher}=network([original],[translated]);let catalogues=0;
+  const load=async(input,options)=>{
+    if(String(input).startsWith('https://raw.githubusercontent.com/')){
+      catalogues++;assert.equal(input,'https://raw.githubusercontent.com/razvannitu-glitch/dlkt-info/refs/heads/dlkt-newsroom/readings/ro.json');
+      return new Response(JSON.stringify({version:1,locale:'ro',rows:[]}),{headers:{'content-type':'application/json'}});
+    }
+    return fetcher(input,options);
+  };
+  const response={setHeader(){},end(value){this.body=value;}};
+  await handleNewsPage({url:'/api/news-page?lang=ro&sourceScope=all&readingFields=3',method:'GET',headers:{}},response,service,clock,load,null);
+  assert.equal(response.statusCode,200,response.body);const result=JSON.parse(response.body);
+  assert.ok(validNewsPage(result,NOW));assert.equal(result.items[0].editorialReading,null);
+  assert.equal(result.items[0].publisherReading.title,translated.title);assert.equal(result.items[0].publisherReading.summary,translated.summary);
+  assert.deepEqual(result.items[0].card,listing);assert.deepEqual(calls.sort(),['en','ro']);assert.equal(catalogues,1);
+});
+
 test('wrong edition, same-time other document, unconfirmed fields, changed revision and incomplete readings keep the original',async()=>{
   const targetCases=[[{...translated,locale:'en'}],[{...translated,id:'ip_26_20'}],[{...translated,date:new Date(NOW-120_000).toUTCString()}],
     [{...translated,guid:root+'ro/ip_26_20'}],[{...translated,title:original.title}],[{...translated,summary:original.summary}],

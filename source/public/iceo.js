@@ -12,8 +12,12 @@ import { nextDailyEditionDelay, selectContextualToday } from './contextual-today
 import { LiveEdition, editionCardSignature, editionStorySignature, editionUpdateLabel, PUBLIC_EDITION_POLL_MS, publicEditionPollDelay } from './live-edition.js';
 import { publicEditionState } from './home-edition.js';
 import { observeNewsStream, NEWS_PAGE_SIZE } from './news-stream.js';
+import { beginNewsScrollSettlement } from './news-scroll-settle.js';
+import { captureNewsAppendBoundary } from './news-append-boundary.js';
 import { NewsroomEditionReadings } from './reviewed-event-briefs.js';
 import { NewsContinuation, fetchNewsroomReadings, continuationItems } from './news-continuation.js';
+import { newsUnavailableSourceNode } from './news-unavailable-browser.js';
+import { newsUnavailableMessages } from './news-unavailable-messages.js';
 import { newsStorySourcesNode, newsReadingUpdatesNode, syncNewsReadingUpdates, presentReviewedEventBrief, reviewedBriefForCurrentSources } from './news-story-browser.js';
 import { createEditorialTranslationReader, EDITORIAL_TRANSLATION_READER_ENABLED } from './editorial-translation-reader.js';
 import { countryEditionProfile } from './country-editions.js';
@@ -99,6 +103,7 @@ const liveEdition = new LiveEdition();
 const newsReading = new NewsReadingState();
 let newsMasonry = null;
 let displayedNewsReadingId = null;
+let unavailableReadingContext = '', unavailableVisibleCount = 20;
 let focusAfterNewsroomPresentation = null;
 const newsContinuation = new NewsContinuation(fetch, Date.now, () => queueMicrotask(renderDiscovery));
 const newsroomEdition = new NewsroomEditionReadings(fetchNewsroomReadings, () => queueMicrotask(renderDiscovery));
@@ -737,7 +742,7 @@ async function shareSource(card, button, fallback) {
         announcement.textContent = 'Copy the original source link from the selected field.';
     }
 }
-function cardNode(view, index, total, saved, automaticInsights = true, followPresentation = 'category', publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null, registerMainSource = true, deferAutomatic = false, nativeReading) {
+function cardNode(view, index, total, saved, automaticInsights = true, followPresentation = 'category', publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null, registerMainSource = true, deferAutomatic = false, nativeReading, prepared) {
     const fragment = template.content.cloneNode(true);
     const node = fragment.querySelector('article');
     if (!node)
@@ -1011,7 +1016,7 @@ function cardNode(view, index, total, saved, automaticInsights = true, followPre
     if (registerMainSource && card.kind === 'publication' && card.dateLabel === 'Published')
         presentSourceReading(node, { kind: 'global', card }, getLocale(), nativeReading);
     if (registerMainSource)
-        editorialTranslations.register(node, { kind: 'global', card }, editionEpoch, deferAutomatic ? 'on-request' : 'automatic');
+        editorialTranslations.register(node, { kind: 'global', card }, editionEpoch, deferAutomatic ? 'on-request' : 'automatic', prepared);
     return node;
 }
 function render() {
@@ -1167,8 +1172,7 @@ function reconcileDiscovery(target, next) {
             return node;
         const same = node.dataset.liveSignature !== undefined ? existing.dataset.liveSignature === node.dataset.liveSignature : existing.textContent === node.textContent && existing.dataset.weatherRevision === node.dataset.weatherRevision;
         if (!same) {
-            if (existing.dataset.newsStreamKey && existing.dataset.newsStreamKey === node.dataset.newsStreamKey
-                && existing.dataset.eventBriefRevision !== node.dataset.eventBriefRevision) {
+            if (existing.dataset.newsStreamKey && existing.dataset.newsStreamKey === node.dataset.newsStreamKey) {
                 const active = existing.ownerDocument.activeElement;
                 for (const selector of [':scope > .evidence', ':scope > .news-story-sources:not([data-news-updates])', ':scope > [data-news-updates]']) {
                     const before = existing.querySelector(selector), after = node.querySelector(selector);
@@ -1283,17 +1287,22 @@ function renderDiscovery() {
     worldExplorer?.update();
     const interactionKey = JSON.stringify([getLocale(), newsSourceScope, newsSelection, newsFilter, newsPeriod, contextualCity?.id ?? null, contextualNeighborhood ?? null, contextualLocation === 'selected' || contextualLocation === 'saved', contextualCity?.countryCode ?? contextualCountry, document.body.dataset.entryView, document.body.dataset.worldExplore ?? null]);
     editorialTranslations.setLocale(getLocale());
-    editorialTranslations.setContext(interactionKey);
     if (restartNewsEdition)
         editorialTranslations.reset();
     if (interactionKey !== newsInteractionKey || restartNewsEdition) {
         newsInteractionKey = interactionKey;
         newsInteractionRevision++;
+        newsContinuation.cancelRecovery();
     }
     renderReturnBrief();
     const section = required('#discovery'), target = required('#discovery-cards'), host = document.createElement('div'), note = required('#discovery-status'), button = required('#discovery-refresh');
     const support = required('#home-local-cards'), supportHost = document.createElement('div'), extras = required('#home-local-extras'), extrasHost = document.createElement('div'), controls = required('#home-more-controls'), toolbar = required('#home-news-toolbar'), filterTrigger = required('#home-news-options-toggle');
     button.disabled = loading;
+    const recovery = newsContinuation.view().recovery;
+    if (recovery)
+        target.dataset.newsRecovery = JSON.stringify(recovery);
+    else
+        delete target.dataset.newsRecovery;
     target.setAttribute('aria-busy', String(loading || newsContinuation.view().loading));
     const homeVisible = document.body.dataset.entryView === 'start';
     const editionContextReady = connectionHintSettled || (contextualCity !== null && hasReadingLanguageContext());
@@ -1317,13 +1326,14 @@ function renderDiscovery() {
         editorialTranslations.afterRender();
     };
     if (!homeVisible || !editionContextReady) {
+        editorialTranslations.setContext(JSON.stringify(['inactive', interactionKey]));
         newsroomEdition.reset();
         showInitialLoading();
         return;
     }
-    // At the top, late local data must not move the reader to a previously visible card.
-    // Preserve a visible reading anchor only when the viewport is already scrolled.
-    const anchors = window.scrollY > 1 && target.dataset.newsMasonry === 'true' ? [...target.querySelectorAll('article')].flatMap(node => { const rect = node.getBoundingClientRect(); return rect.top < innerHeight && rect.bottom > 0 ? [{ node, top: rect.top }] : []; }) : [];
+    // Keep the current event in view when its language changes its height. Native
+    // same-language scrolling keeps the browser's own anchor behavior.
+    const anchors = window.scrollY > 1 && (target.dataset.newsMasonry === 'true' || target.dataset.newsLanguage !== getLocale()) ? [...target.querySelectorAll('article')].flatMap(node => { const rect = node.getBoundingClientRect(); return rect.top < innerHeight && rect.bottom > 0 ? [{ node, top: rect.top }] : []; }) : [];
     const now = Date.now();
     const localNeedsCheck = contextualLocalState === 'unavailable' || contextualLocal !== null && now - Date.parse(contextualLocal.checkedAt) >= 300_000;
     if (contextualCity && contextualLocalState !== 'loading' && localNeedsCheck && document.visibilityState === 'visible' && now - lastLocalLanguageRefresh >= 120_000) {
@@ -1342,24 +1352,28 @@ function renderDiscovery() {
     const contextKey = JSON.stringify([language, newsSourceScope, context.countryCode, city?.id ?? null, contextualNeighborhood ?? null, contextualLocation === 'selected' || contextualLocation === 'saved', newsPeriod, homeDayWindow?.date ?? null, [...interests].sort()]);
     const live = liveEdition.present(candidate, contextKey, now, applyPublicUpdate, newsReading.hasVisibleLocal(now));
     const today = live.selection, reading = newsReading.present(today, local.cards, contextKey, language, now, applyPublicUpdate);
-    void newsContinuation.start({ language, sourceScope: newsSourceScope, selection: newsSelection, cityId: contextualCity?.id ?? null, cityConfirmed: contextualCity !== null && (contextualLocation === 'selected' || contextualLocation === 'saved'), countryCode: context.countryCode, filter: newsFilter, period: newsPeriod, geographicHome: true, ...(contextualNeighborhood ? { neighborhood: contextualNeighborhood } : {}), ...(newsSelection === 'browse' ? { pageLease: true } : {}), ...(contextualCity ? { city: contextualCity } : {}) }, restartNewsEdition);
+    void newsContinuation.start({ language, sourceScope: newsSourceScope, selection: newsSelection, cityId: contextualCity?.id ?? null, cityConfirmed: contextualCity !== null && (contextualLocation === 'selected' || contextualLocation === 'saved'), countryCode: context.countryCode, filter: newsFilter, period: newsPeriod, geographicHome: true, ...(contextualNeighborhood ? { neighborhood: contextualNeighborhood } : {}), ...(newsSelection === 'browse' ? { pageLease: true, positionLease: true } : {}), ...(contextualCity ? { city: contextualCity } : {}) }, restartNewsEdition);
     restartNewsEdition = false;
     applyPublicUpdate = false;
     const server = newsContinuation.view(), visible = continuationItems(server.items, now, { language, countryCode: context.countryCode, filter: newsFilter });
+    // The continuation owns edition identity. A presentation-only locale change
+    // cannot discard complete reading replies already checked for this edition.
+    editorialTranslations.setContext(JSON.stringify(['reading', server.readingId, document.body.dataset.entryView, document.body.dataset.worldExplore ?? null]));
     const checkedItems = new Set(server.items);
     for (const item of server.items) {
         const current = newsContinuation.currentSourcesFor(item.key);
         if (current)
             checkedItems.add(current.item);
     }
-    const newsroomState = newsroomEdition.sync(server.page, [...checkedItems]);
+    const newsroomState = newsroomEdition.sync(server.page, [...checkedItems], language);
     target.dataset.newsroomReadings = newsroomState;
     const deferAutomatic = newsroomState === 'pending';
     if (deferAutomatic) {
-        if (displayedNewsReadingId !== server.readingId || target.dataset.newsLanguage !== language)
+        if (displayedNewsReadingId !== server.readingId)
             showInitialLoading();
         else {
-            // Preserve the already presented reading and its focused element while new evidence is checked.
+            // The selected-language catalog replaces text on this reading. Keep its
+            // originals and existing language labels visible while that text is checked.
             target.setAttribute('aria-busy', 'true');
             const next = controls.querySelector('#home-more-button');
             if (next)
@@ -1367,6 +1381,8 @@ function renderDiscovery() {
         }
         return;
     }
+    const restoreAppendBoundary = displayedNewsReadingId === server.readingId && target.dataset.newsLanguage === language && !server.loading && server.error === null
+        ? captureNewsAppendBoundary(target, controls, visible.map(item => item.key)) : null;
     const sourcePresentation = deferAutomatic ? presentEditorialSourceOnRequest : presentEditorialSource;
     const displayedBriefs = new Map();
     if (displayedNewsReadingId === server.readingId) {
@@ -1375,9 +1391,11 @@ function renderDiscovery() {
         }
     }
     const pageItemByKey = new Map(server.items.map(item => [item.key, item]));
-    const stream = { total: server.page?.total ?? 0, counts: server.page?.counts ?? Object.fromEntries(['other', ...NEWS_CATEGORIES.map(category => category.id)].map(id => [id, 0])) };
+    const planCounts = server.page?.counts ?? Object.fromEntries(['other', ...NEWS_CATEGORIES.map(category => category.id)].map(id => [id, 0]));
+    const stream = { total: Math.max(0, (server.page?.total ?? 0) - server.unavailableCount), counts: Object.fromEntries(Object.entries(planCounts).map(([category, count]) => [category, Math.max(0, count - (server.unavailableCounts[category] ?? 0))])) };
     const newsUpdates = live.changes.total + reading.pending;
-    const topCount = server.page?.filteredTotal ?? 0, remainingCount = Math.max(0, topCount - server.activeReceivedCount), readingTotal = server.retainedCount > 0 ? visible.length : topCount, localNewsCount = server.items.filter(item => item.kind === 'local').length;
+    const topCount = Math.max(0, (server.page?.filteredTotal ?? 0) - server.unavailableCount), remainingCount = Math.max(0, (server.page?.filteredTotal ?? 0) - server.activeResolvedCount), readingTotal = server.retainedCount > 0 ? visible.length : topCount, localNewsCount = server.items.filter(item => item.kind === 'local').length;
+    const availableArticleTotal = Math.max(0, (server.page?.articleTotal ?? 0) - server.unavailableSourceCount);
     target.dataset.newsLanguage = language;
     target.dataset.sourceScope = newsSourceScope;
     target.dataset.newsSelection = newsSelection;
@@ -1481,7 +1499,7 @@ function renderDiscovery() {
     if (filterProgress.textContent !== progressCopy)
         filterProgress.textContent = progressCopy;
     progress.hidden = filterProgress.hidden = progressCopy === '';
-    progress.title = server.page ? tr(newsSourceScope === 'all' ? 'homeArticleCountAll' : 'homeArticleCountEdition', { stories: stream.total, articles: server.page.articleTotal }) : '';
+    progress.title = server.page ? tr(newsSourceScope === 'all' ? 'homeArticleCountAll' : 'homeArticleCountEdition', { stories: stream.total, articles: availableArticleTotal }) : '';
     host.dataset.editionState = editionState;
     host.dataset.dailyCoverage = 'connected-sources';
     // Named categories keep their independent discovery area. On the general
@@ -1540,7 +1558,7 @@ function renderDiscovery() {
         const currentSources = newsContinuation.currentSourcesFor(item.key);
         const reviewed = reviewedBriefForCurrentSources(originalItem, originalPage, currentSources, language, now, newsroomEdition.reading, displayedBriefs.get(item.key));
         const reviewedSources = reviewed && originalItem?.story && currentSources
-            ? newsStorySourcesNode(currentSources.item, currentSources.edition, language, contextualCity ?? undefined, presentEditorialSourceOnRequest)
+            ? newsStorySourcesNode(currentSources.item, currentSources.edition, language, contextualCity ?? undefined, presentEditorialSourceOnRequest, currentSources.edition.positionLease === true ? newsContinuation.planReferenceFor(currentSources.item) : undefined)
                 ?? retainedNewsSourcesNode(currentSources.item, currentSources.edition, language, presentEditorialSourceOnRequest) : null;
         const brief = originalItem?.story && !reviewedSources ? null : reviewed;
         if (server.retainedCount > 0 && index === server.retainedCount)
@@ -1549,9 +1567,10 @@ function renderDiscovery() {
         const native = confirmedReadingFields(originalItem, source, language);
         const candidate = originalItem?.publisherReading;
         const publisherReading = !brief && candidate?.locale === language && candidate.originalId === source.card.id && candidate.originalRevision === newsReadingRevision(source) ? candidate : null;
+        const prepared = !brief && !publisherReading && (!currentSources || currentSources.item === originalItem) ? originalItem?.preparedTranslation : undefined;
         let node;
         if (item.kind === 'global') {
-            node = cardNode(item.view, index, readingTotal, undefined, false, 'related', originalPage?.day?.timeZone ?? contextualCity?.timezone ?? 'UTC', newsSourceScope === 'all', newsSourceEvidenceEpoch(source, originalPage), brief === null && !publisherReading, deferAutomatic, native);
+            node = cardNode(item.view, index, readingTotal, undefined, false, 'related', originalPage?.day?.timeZone ?? contextualCity?.timezone ?? 'UTC', newsSourceScope === 'all', newsSourceEvidenceEpoch(source, originalPage), brief === null && !publisherReading, deferAutomatic, native, prepared);
             node.dataset.liveSignature = JSON.stringify([language, newsSourceScope, native, editionCardSignature(item.view.card), editionStorySignature(item.view)]);
         }
         else {
@@ -1562,7 +1581,7 @@ function renderDiscovery() {
             node.dataset.cityId = contextualCity.id;
             node.dataset.liveSignature = JSON.stringify([language, newsSourceScope, native, item.card]);
             if (!brief)
-                editorialTranslations.register(node, { kind: 'local', card: item.card }, newsSourceEvidenceEpoch(source, originalPage), deferAutomatic ? 'on-request' : 'automatic');
+                editorialTranslations.register(node, { kind: 'local', card: item.card }, newsSourceEvidenceEpoch(source, originalPage), deferAutomatic ? 'on-request' : 'automatic', prepared);
             const originalLanguage = newsOriginalLanguage({ kind: 'local', card: item.card });
             const title = node.querySelector('h3');
             if (title && !node.dataset.readingFields) {
@@ -1585,7 +1604,7 @@ function renderDiscovery() {
         if (originalItem?.story && originalPage) {
             node.dataset.storyKey = originalItem.story.key;
             node.dataset.liveSignature = JSON.stringify([node.dataset.liveSignature, originalItem.story, originalPage.epoch, originalPage.revision, originalPage.startedAt, brief?.revision ?? null]);
-            const sources = reviewedSources ?? newsStorySourcesNode(originalItem, originalPage, language, contextualCity ?? undefined, sourcePresentation) ?? retainedNewsSourcesNode(originalItem, originalPage, language);
+            const sources = reviewedSources ?? newsStorySourcesNode(originalItem, originalPage, language, contextualCity ?? undefined, sourcePresentation, originalPage.positionLease === true ? newsContinuation.planReferenceFor(originalItem) : undefined) ?? retainedNewsSourcesNode(originalItem, originalPage, language);
             if (sources) {
                 if (reviewedSources && currentSources)
                     sources.dataset.reviewedSourcesReceipt = JSON.stringify([currentSources.edition.epoch, currentSources.edition.revision, currentSources.edition.startedAt, currentSources.edition.expiresAt, Date.parse(currentSources.edition.expiresAt) <= now]);
@@ -1650,10 +1669,15 @@ function renderDiscovery() {
         }
         else if (server.error === 'expired') {
             streamEnd.append(make('p', 'privacy-note', tr('homeExpiredContinuation')));
-            const update = make('button', 'secondary', tr('homeContinueUnseen'));
+            const planExpired = server.page?.positionLease === true && Date.parse(newsEditionExpiry(server.page)) <= now;
+            const update = make('button', 'secondary', tr(planExpired ? 'homeCheckNewStories' : 'homeContinueUnseen'));
             update.type = 'button';
-            update.id = 'home-more-button';
-            update.dataset.publicMore = 'true';
+            if (planExpired)
+                update.dataset.newsRestart = 'true';
+            else {
+                update.id = 'home-more-button';
+                update.dataset.publicMore = 'true';
+            }
             streamEnd.append(update);
         }
         else if (server.loading || server.error || server.canContinue) {
@@ -1709,6 +1733,28 @@ function renderDiscovery() {
         label.id = 'home-local-heading';
         label.append(make('h2', '', contextualCity ? tr('todayLocalTitle', { city: cityLabel(contextualCity) }) : tr('navMyCity')));
         supportHost.append(label);
+    }
+    const unavailableContext = JSON.stringify([server.readingId, server.page?.epoch, server.page?.startedAt, language]);
+    if (unavailableContext !== unavailableReadingContext) {
+        unavailableReadingContext = unavailableContext;
+        unavailableVisibleCount = 20;
+    }
+    if (server.page && server.unavailableCount) {
+        const labels = newsUnavailableMessages(language), heading = make('div', 'discovery-section-label');
+        heading.id = 'home-unavailable-reports';
+        heading.append(make('h2', '', labels[0] + ' · ' + new Intl.NumberFormat(language).format(server.unavailableCount)), make('p', 'privacy-note', labels[1]));
+        extrasHost.append(heading);
+        for (const entry of server.unavailableEntries.slice(0, unavailableVisibleCount))
+            if (entry.outcome === 'unavailable')
+                extrasHost.append(newsUnavailableSourceNode(document, server.page, entry, language, contextualCity ?? undefined));
+        const remaining = server.unavailableCount - unavailableVisibleCount;
+        if (remaining > 0) {
+            const more = make('button', 'secondary', tr('showMore', { count: Math.min(20, remaining), remaining }));
+            more.type = 'button';
+            more.id = 'home-unavailable-more';
+            more.addEventListener('click', () => { unavailableVisibleCount += 20; renderDiscovery(); });
+            extrasHost.append(more);
+        }
     }
     if (contextualCity) {
         const localCity = contextualCity;
@@ -1772,15 +1818,17 @@ function renderDiscovery() {
     if (newsMasonry === null)
         newsMasonry = new NewsMasonry(target);
     newsMasonry.update();
+    restoreAppendBoundary?.();
     const sentinel = controls.querySelector('#home-more-button');
+    const observerRevision = newsInteractionRevision;
     if (sentinel && !server.loading && (server.error === null || server.error === 'expired' && !server.manualContinuation) && !server.limitReached && server.canContinue && server.page?.nextCursor)
-        stopNewsObserver = observeNewsStream(sentinel, () => { void showNewsPage(false); });
+        stopNewsObserver = observeNewsStream(sentinel, input => { void showNewsPage(false, input); }, () => restoreNewsContinuationBoundary(target, sentinel, server.page, server.items.length, observerRevision));
     // Edition generation and per-source verification are different facts. Never use a separate snapshot as a news-edition timestamp.
     const detailParts = [];
     if (server.page)
         detailParts.push(tr('homeEditionGenerated', { time: formatted(server.page.generatedAt) }) + '.');
     if (stream.total) {
-        detailParts.push(tr(newsSourceScope === 'all' ? 'homeArticleCountAll' : 'homeArticleCountEdition', { stories: stream.total, articles: server.page?.articleTotal ?? 0 }) + '.');
+        detailParts.push(tr(newsSourceScope === 'all' ? 'homeArticleCountAll' : 'homeArticleCountEdition', { stories: stream.total, articles: availableArticleTotal }) + '.');
         detailParts.push(tr('homeRetainedProgress', { visible: visible.length, received: server.activeReceivedCount, total: topCount }) + '.');
         if (server.retainedCount)
             detailParts.push(tr('homeRetainedReading', { count: server.retainedCount }));
@@ -1900,16 +1948,63 @@ function refreshNewsEdition() {
         renderDiscovery();
     }
 }
-async function showNewsPage(focus) {
+/** A canceled automatic reveal does not revoke a valid checkpoint. A later
+ * explicit downward gesture may restore its real boundary before observation. */
+function restoreNewsContinuationBoundary(target, sentinel, page, count, revision) {
+    const current = newsContinuation.view(), doc = target.ownerDocument, view = doc.defaultView;
+    if (!view || revision !== newsInteractionRevision || doc.visibilityState !== 'visible' || doc.body.dataset.entryView !== 'start' || doc.body.dataset.worldExplore || target.dataset.newsMasonry === 'true'
+        || !target.isConnected || doc.getElementById('discovery-cards') !== target || doc.getElementById('home-more-button') !== sentinel || !sentinel.isConnected || doc.querySelector('dialog[open]')
+        || current.page !== page || !page?.nextCursor || current.items.length !== count || current.loading || current.error !== null || !current.manualContinuation || !current.canContinue || current.limitReached)
+        return false;
+    const active = doc.activeElement;
+    const closedMenu = active && active === doc.getElementById('header-menu') && active.getAttribute('aria-expanded') === 'false' && doc.getElementById('header-navigation')?.hidden === true;
+    if (active && active !== doc.body && active !== doc.documentElement && !target.contains(active) && !closedMenu)
+        return false;
+    const control = doc.getElementById('home-more-controls'), boundary = sentinel.getBoundingClientRect();
+    if (!control || control.hidden || !control.contains(sentinel) || boundary.bottom >= -600 || boundary.right <= 0 || boundary.left >= view.innerWidth)
+        return false;
+    const reading = [...target.querySelectorAll('[data-news-stream-key], [data-knowledge-id]')];
+    if (!reading.length || reading.some(node => node.getBoundingClientRect().bottom > 0))
+        return false;
+    control.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    const restored = sentinel.getBoundingClientRect();
+    return restored.top >= 0 && restored.bottom <= view.innerHeight && restored.bottom > restored.top;
+}
+async function showNewsPage(focus, input) {
     const state = newsContinuation.view();
     if (document.visibilityState !== 'visible' || document.body.dataset.entryView !== 'start' || document.body.dataset.worldExplore || state.loading || state.limitReached || !focus && (!state.page?.nextCursor || state.error !== null && (state.error !== 'expired' || state.manualContinuation)) || !state.canContinue)
         return;
     const target = required('#discovery-cards'), before = new Set([...target.querySelectorAll('[data-news-stream-key]')].map(node => node.dataset.newsStreamKey));
     const language = getLocale(), sourceScope = newsSourceScope, filter = newsFilter, period = newsPeriod, cityId = contextualCity?.id ?? null, countryCode = contextualCity?.countryCode ?? contextualCountry, revision = newsInteractionRevision, previousCount = state.items.length;
-    await newsContinuation.next(true);
-    if (revision !== newsInteractionRevision || sourceScope !== newsSourceScope || period !== newsPeriod || language !== getLocale() || filter !== newsFilter || cityId !== (contextualCity?.id ?? null) || countryCode !== (contextualCity?.countryCode ?? contextualCountry) || document.body.dataset.entryView !== 'start' || document.body.dataset.worldExplore)
+    // A native single-column reader can pass the sentinel while a renewed edition
+    // is arriving. Capture only the continuation initiated near that boundary.
+    const view = focus || target.dataset?.newsMasonry === 'true' ? null : target.ownerDocument?.defaultView;
+    const initialControls = view ? target.ownerDocument.getElementById('home-more-controls')?.getBoundingClientRect() : undefined;
+    const scrollAtStart = view && initialControls && initialControls.top <= view.innerHeight + 600 && initialControls.bottom >= -600 && view.scrollY > 1 ? view.scrollY : null;
+    const focusedAtStart = view ? target.ownerDocument.activeElement : null;
+    const closedMenuAtStart = focusedAtStart && focusedAtStart === target.ownerDocument.getElementById('header-menu') && focusedAtStart.getAttribute('aria-expanded') === 'false' && target.ownerDocument.getElementById('header-navigation')?.hidden === true ? focusedAtStart : null;
+    const ownsContext = () => revision === newsInteractionRevision && sourceScope === newsSourceScope && period === newsPeriod && language === getLocale() && filter === newsFilter && cityId === (contextualCity?.id ?? null) && countryCode === (contextualCity?.countryCode ?? contextualCountry) && document.body.dataset.entryView === 'start' && !document.body.dataset.worldExplore;
+    // Capture the active native touch before awaiting the response, so neither a
+    // held finger nor the inertia after touchend can race a duplicate-only reveal.
+    const settlement = view && scrollAtStart !== null && input ? beginNewsScrollSettlement(view, input, ownsContext) : null;
+    try {
+        await newsContinuation.next(true);
+    }
+    catch (error) {
+        settlement?.cancel();
+        throw error;
+    }
+    if (!ownsContext()) {
+        settlement?.cancel();
         return;
-    renderDiscovery();
+    }
+    try {
+        renderDiscovery();
+    }
+    catch (error) {
+        settlement?.cancel();
+        throw error;
+    }
     if (focus && newsContinuation.view().items.length > previousCount) {
         const focusAdded = () => {
             if (revision !== newsInteractionRevision || document.visibilityState !== 'visible')
@@ -1929,6 +2024,72 @@ async function showNewsPage(focus) {
             focusAfterNewsroomPresentation = focusAdded;
         else
             focusAdded();
+    }
+    else if (view && scrollAtStart !== null) {
+        const completed = newsContinuation.view();
+        const ownsPresentation = () => {
+            if (!ownsContext() || document.visibilityState !== 'visible' || target.dataset?.newsMasonry === 'true')
+                return false;
+            const doc = target.ownerDocument, active = doc.activeElement;
+            // Escape restores focus to the closed menu before touch scrolling resumes.
+            // That unchanged focus is not a new navigation action; open settings or
+            // a newly focused external control must still retain ownership.
+            const inheritedMenuFocus = active && active === closedMenuAtStart && active === doc.getElementById('header-menu') && active.getAttribute('aria-expanded') === 'false' && doc.getElementById('header-navigation')?.hidden === true && !doc.querySelector('dialog[open]');
+            return !active || active === doc.body || active === doc.documentElement || target.contains(active) || Boolean(inheritedMenuFocus);
+        };
+        const ownsDuplicate = () => {
+            const current = newsContinuation.view();
+            return current.page === completed.page && current.page !== state.page && Boolean(current.page?.nextCursor) && current.page?.nextCursor !== state.page?.nextCursor
+                && !current.loading && current.error === null && current.manualContinuation && current.canContinue && !current.limitReached && current.items.length === previousCount;
+        };
+        const revealAdded = () => {
+            let retained = false;
+            try {
+                if (!ownsPresentation())
+                    return;
+                const displacement = view.scrollY - scrollAtStart;
+                if (displacement < -1 || !settlement && displacement > 2 * view.innerHeight)
+                    return;
+                const doc = target.ownerDocument, controlNode = doc.getElementById('home-more-controls'), controls = controlNode?.getBoundingClientRect();
+                if (!controlNode || controlNode.hidden || !controls)
+                    return;
+                const added = [...target.querySelectorAll('article[data-news-stream-key]:not([data-knowledge-id])')].filter(node => node.isConnected && !before.has(node.dataset.newsStreamKey));
+                const first = added[0], last = added[added.length - 1];
+                // Never reposition a reader whose new tail is still in or below the viewport.
+                // Recover skipped reports only; do not focus an element or reset the edition.
+                if (displacement <= 2 * view.innerHeight && controls.bottom < 0 && controls.bottom >= -view.innerHeight && completed.items.length > previousCount && first && last && last.getBoundingClientRect().bottom <= 0) {
+                    first.scrollIntoView({ block: 'start', behavior: 'instant' });
+                    return;
+                }
+                if (added.length || !ownsDuplicate() || settlement && !settlement.active())
+                    return;
+                const movedForward = displacement > 1;
+                const scrollRoot = doc.scrollingElement;
+                if (!settlement && (controls.bottom >= 0 || !movedForward && (!initialControls || initialControls.bottom >= 0 || controls.bottom < -view.innerHeight || !scrollRoot || view.scrollY + view.innerHeight < scrollRoot.scrollHeight - 1)))
+                    return;
+                const revealControl = () => {
+                    if (!ownsPresentation() || !ownsDuplicate() || doc.getElementById('home-more-controls') !== controlNode || controlNode.hidden || controlNode.getBoundingClientRect().bottom >= 0)
+                        return;
+                    const reading = [...target.querySelectorAll('[data-news-stream-key], [data-knowledge-id]')];
+                    if (reading.length && reading.every(node => node.getBoundingClientRect().bottom <= 0))
+                        controlNode.scrollIntoView({ block: settlement || movedForward ? 'nearest' : 'end', behavior: 'instant' });
+                };
+                // The exact committed cursor and the completed native motion are separate
+                // prerequisites. Check content/focus again after inertia; revealing never loads.
+                if (settlement)
+                    retained = settlement.complete(revealControl);
+                else
+                    revealControl();
+            }
+            finally {
+                if (!retained)
+                    settlement?.cancel();
+            }
+        };
+        if (target.dataset?.newsroomReadings === 'pending')
+            focusAfterNewsroomPresentation = revealAdded;
+        else
+            revealAdded();
     }
 }
 required('#discovery').addEventListener('click', event => {
@@ -2023,13 +2184,14 @@ document.addEventListener('visibilitychange', () => {
             schedulePublicRefresh();
     }
     else {
+        newsContinuation.cancelRecovery();
         editorialTranslations.reset();
         clearTimeout(discoveryExpiry);
         clearTimeout(publicRefreshTimer);
         clearTimeout(savedUpdateExpiry);
     }
 });
-window.addEventListener('pagehide', () => { editorialTranslations.reset(); stopNewsObserver(); stopKnowledgeObserver(); newsMasonry?.disconnect(); newsMasonry = null; });
+window.addEventListener('pagehide', () => { newsContinuation.cancelRecovery(); editorialTranslations.reset(); stopNewsObserver(); stopKnowledgeObserver(); newsMasonry?.disconnect(); newsMasonry = null; });
 window.addEventListener('pageshow', () => { renderDiscovery(); schedulePublicRefresh(); });
 document.addEventListener('dlkt:entry-view', event => {
     if (!(event instanceof CustomEvent) || !object(event.detail))

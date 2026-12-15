@@ -11,7 +11,7 @@ const end=reader.indexOf("required('#discovery').addEventListener('click'",start
 assert.ok(start>=0&&end>start,'test executes the actual compiled progressive-loading handler');
 const handler=reader.slice(start,end).trim();
 function harness(){
- let release,renders=0,focus=0,calls=0;const state={items:[{key:'old'}],loading:false,error:null,page:{nextCursor:'next'},initialized:true,
+ let release,renders=0,focus=0,calls=0,cancellations=0;const state={items:[{key:'old'}],loading:false,error:null,page:{nextCursor:'next'},initialized:true,
   activeReceivedCount:1,retainedCount:0,manualContinuation:false,limitReached:false,canContinue:true};
  const title={tabIndex:0,focus(){focus++;},getBoundingClientRect(){return {top:100,bottom:140};},scrollIntoView(){}};
  const old={dataset:{newsStreamKey:'old'}},added={dataset:{newsStreamKey:'new'},querySelector(){return title;}};
@@ -21,10 +21,10 @@ function harness(){
   announcement:{textContent:''},required(){return root;},getLocale(){return context.language;},tr:(key,params)=>t(context.language,key,params),
   renderDiscovery(){renders++;},
   editorialTranslations:{setLocale(){},setContext(){},reset(){}},
-  newsContinuation:{view(){return state;},next(){calls++;return new Promise(resolve=>{release=()=>{state.items.push({key:'new'});state.activeReceivedCount=state.items.length;resolve();};});}},
+  newsContinuation:{cancelRecovery(){cancellations++;},view(){return state;},next(){calls++;return new Promise(resolve=>{release=()=>{state.items.push({key:'new'});state.activeReceivedCount=state.items.length;resolve();};});}},
  };
  const run=vm.runInNewContext('('+handler+')',context);
- return {context,run,release(){release();},result(){return {renders,focus,calls,announcement:context.announcement.textContent};}};
+ return {context,run,release(){release();},cancelCount(){return cancellations;},result(){return {renders,focus,calls,announcement:context.announcement.textContent};}};
 }
 test('pending news continuation never focuses or announces a page after changing its period or reading context',async()=>{
  for(const [name,change] of [
@@ -81,11 +81,13 @@ test('returning to the same News context still invalidates a request begun befor
   const h=harness();h.context.language='it';
   if(name==='country-only'){h.context.contextualCity=null;h.context.contextualCountry='RO';}
   const update=vm.runInNewContext('(function(){'+contextGuard+'})',h.context);
-  update();const before=h.context.newsInteractionRevision,originalKey=h.context.newsInteractionKey;
+  update();const before=h.context.newsInteractionRevision,originalKey=h.context.newsInteractionKey,cancelBefore=h.cancelCount();
   const pending=h.run(true);assert.equal(h.result().calls,1,name);
   leave(h);update();returnToNews(h);update();
   assert.equal(h.context.newsInteractionKey,originalKey,'the final visible context matches the initial context');
   assert.equal(h.context.newsInteractionRevision,before+2,'both navigation changes invalidate earlier work');
+  assert.equal(h.cancelCount(),cancelBefore+2,'both navigation changes cancel the earlier automatic recovery intent');
+  update();assert.equal(h.cancelCount(),cancelBefore+2,'an unchanged rerender does not cancel a current recovery intent');
   h.release();await pending;
   assert.deepEqual(h.result(),{renders:0,focus:0,calls:1,announcement:''},name);
   assert.equal(h.context.language,'it','navigation does not alter the chosen reading language');

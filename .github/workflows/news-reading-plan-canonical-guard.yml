@@ -1,0 +1,64 @@
+name: Verify guarded canonical calculation migration
+
+on:
+  push:
+    branches:
+      - codex/lab-news-plan-canonical-20261215
+    paths:
+      - .github/workflows/news-reading-plan-canonical-guard.yml
+      - scripts/labs/news-reading-plan-canonical-forward.sql
+      - scripts/labs/news-reading-plan-canonical-rollback.sql
+      - scripts/labs/news-reading-plan-canonical-guard.test.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: news-reading-plan-canonical-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify atomic guards and create a local migration file
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Check out the isolated candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Use Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Install the existing locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify the exact forward and rollback statements in PGlite
+        run: node --test scripts/labs/news-reading-plan-canonical-guard.test.mjs
+      - name: Create the migration file with the verified Supabase CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          canonical_cli_dir="$RUNNER_TEMP/canonical-cli"
+          canonical_migration_dir="$RUNNER_TEMP/canonical-migration"
+          mkdir -p "$canonical_cli_dir" "$canonical_migration_dir"
+          curl --fail --location --silent --show-error --max-time 90 --output "$canonical_cli_dir/archive.tar.gz" https://github.com/supabase/cli/releases/download/v3.6.0/supabase_3.6.0_linux_amd64.tar.gz
+          printf '%s  %s\n' 'cbba6a39960ff3b4ca8c8052c0ae41dd150d15f0fa50fe1d86e29e2e96890327' "$canonical_cli_dir/archive.tar.gz" | sha256sum --check --strict
+          tar -xzf "$canonical_cli_dir/archive.tar.gz" -C "$canonical_cli_dir" supabase
+          canonical_cli_version=$("$canonical_cli_dir/supabase" --version)
+          test "$canonical_cli_version" = '3.6.0'
+          "$canonical_cli_dir/supabase" migration new --help
+          "$canonical_cli_dir/supabase" migration new history_canonical_scalar_fastpath --workdir "$canonical_migration_dir"
+          node --input-type=module <<'JS'
+          import {readdirSync,readFileSync,copyFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {createHash} from 'node:crypto';
+          const directory=join(process.env.RUNNER_TEMP,'canonical-migration','supabase','migrations');
+          const files=readdirSync(directory).filter(name=>/^\d{14}_history_canonical_scalar_fastpath\.sql$/.test(name));
+          if(files.length!==1)throw new Error('Exactly one CLI-generated migration is required');
+          const path=join(directory,files[0]);
+          copyFileSync('scripts/labs/news-reading-plan-canonical-forward.sql',path);
+          const bytes=readFileSync(path);
+          console.log(JSON.stringify({kind:'cli-generated-canonical-migration',cliVersion:'3.6.0',filename:files[0],bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}));
+          JS

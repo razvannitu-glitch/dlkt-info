@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
-import {editorialLanguage as language,editorialPlainText as plain,editorialSameLanguage,EDITORIAL_TRANSLATION_OUTPUT_LIMITS} from './editorial-translation-contracts.js';
+import {assessFieldLanguage} from './field-language.js';
+import {editorialLanguage as language,editorialPlainText as plain,editorialSameLanguage,editorialLocalContentPayload,EDITORIAL_TRANSLATION_OUTPUT_LIMITS} from './editorial-translation-contracts.js';
 import {localeFromPreference,type Locale} from '../i18n/locale.js';
 import {findCity} from '../local/cities.js';
 import {newsFeed,NEWS_WINDOW_MS} from '../local/news-policy.js';
@@ -132,9 +133,7 @@ export function normalizeEditorialTranslationSource(input:EditorialTranslationOr
  if(!article||!source)return null;
  // The feed hash alone does not bind this individual article's selected public text.
  // Bind original metadata too, without using the generated fallback in card.text.
- const contentHash=hash(['dlkt-editorial-local-content-v1',article.id,article.sourceId,article.cityId,article.url,
-  article.title,article.summary??null,article.publisher,article.publishedAt,article.byline??null,article.licenseUrl??null,
-  article.documentHash,article.documentUrl,article.attribution]);
+ const contentHash=createHash('sha256').update(editorialLocalContentPayload(article),'utf8').digest('hex');
  const until=Math.min(Date.parse(article.validUntil),Date.parse(article.publishedAt)+NEWS_WINDOW_MS,policyEnd(source.rightsReviewBy));
  if(!Number.isFinite(until)||until<=now)return null;
  return Object.freeze({kind:'local',cardId:article.id,identity:article.url,revision:article.documentHash,contentHash,
@@ -207,7 +206,9 @@ export const editorialTranslationFieldHash=(field:TranslationField,value:string)
 /**
  * Revalidate source and rights on every response/cache read. Provider field outcomes
  * are untrusted; unchanged wording requires a separate current human-review record
- * bound to the exact request and exact bytes. This does not certify translated meaning.
+ * bound to the exact request and exact bytes. Independently contradicted output
+ * is withheld; ambiguous language is not independent proof of readiness. This
+ * does not certify translated meaning.
  */
 export function acceptEditorialTranslation(original:EditorialTranslationOriginal,grant:unknown,target:unknown,translatorVersion:unknown,now:number,response:unknown,trustedUnchangedReviews:readonly unknown[]=[]):EditorialTranslationProjection|null {
  const request=prepareEditorialTranslation(original,grant,target,translatorVersion,now);
@@ -246,6 +247,9 @@ export function acceptEditorialTranslation(original:EditorialTranslationOriginal
    if(value!==input||editorialSameLanguage(sourceLanguage,request.input.targetLanguage)||!review||review.outputHash!==editorialTranslationFieldHash(field,value))return null;
    unchangedReviewIds[field]=review.decisionId;expires=Math.min(expires,Date.parse(review.expiresAt));
   }else return null;
+  // The same server boundary rechecks fresh and cached bytes. A reviewed
+  // invariant name/identifier follows its separate exact human-review path.
+  if(outcome!=='unchanged'&&assessFieldLanguage(value,request.input.targetLanguage)==='contradicted')return null;
   translated[field]=value;outcomes[field]=outcome;
  }
  return Object.freeze({...request.reference,key:request.key,sourceMode:request.sourceMode,sourceLanguage:request.input.sourceLanguage,sourceLanguages:Object.freeze(sourceLanguages),targetLanguage:request.input.targetLanguage,

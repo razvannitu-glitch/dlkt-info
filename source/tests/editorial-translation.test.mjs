@@ -161,7 +161,7 @@ test('local revision and individual text substitutions cannot reuse a former gra
 
 test('responses for both kinds require exact current fields, target and explicit outcomes',()=>{
  for(const original of [card({summary:undefined}),localSource()]){
-  const approval=grant(original),request=prepare(original,approval),before=JSON.stringify(original),response=reply(request,{title:'A distinct translated fixture'});
+  const approval=grant(original),request=prepare(original,approval),before=JSON.stringify(original),response=reply(request,{title:approval.targetLanguage==='ro'?'Un titlu distinct, tradus pentru verificare.':'A distinct headline translated for verification.'});
   const projection=accept(original,approval,response);assert.ok(projection);
   assert.deepEqual(projection.translated,response.fields);assert.deepEqual(projection.outcomes,{title:'translated'});
   assert.deepEqual(projection.unchangedReviewIds,{});assert.equal(projection.kind,request.reference.kind);

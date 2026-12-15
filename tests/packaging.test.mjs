@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import {mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {assertSourcePath, copyVerifiedSource, createSourcePin, sha256, verifySource} from '../lib/source-integrity.mjs';
 import {attestProduction, verifyDatabaseReadiness, requestDatabaseReadiness, classifyReadinessTransport} from '../lib/production-attestation.mjs';
 function fixture(t) {
@@ -172,10 +173,124 @@ test('private phone build checks a matched VAPID pair and four distinct purpose-
   const {createECDH,randomBytes}=await import('node:crypto');
   const {validPrivatePhoneKeys}=await import('../lib/production-attestation.mjs');
   const p=createECDH('prime256v1');p.generateKeys();
+  // Node ECDH emits a minimal-width scalar. VAPID uses a fixed-width 32-byte
+  // encoding, so a randomly generated leading zero must not make this fixture fail.
+  const raw=p.getPrivateKey(),privateKey=Buffer.alloc(32);raw.copy(privateKey,32-raw.length);
   const e={DLKT_INFO_PUSH_WORKER_KEY:randomBytes(32).toString('base64url'),DLKT_INFO_PUSH_STORAGE_KEY:randomBytes(32).toString('base64url'),
-    DLKT_INFO_PUSH_RUN_SECRET:randomBytes(32).toString('base64url'),DLKT_INFO_PUSH_VAPID_PRIVATE_KEY:p.getPrivateKey().toString('base64url'),
+    DLKT_INFO_PUSH_RUN_SECRET:randomBytes(32).toString('base64url'),DLKT_INFO_PUSH_VAPID_PRIVATE_KEY:privateKey.toString('base64url'),
     DLKT_INFO_PUSH_VAPID_PUBLIC_KEY:p.getPublicKey().toString('base64url'),DLKT_INFO_PUSH_VAPID_SUBJECT:'https://www.dlkt.info/'};
   assert.equal(validPrivatePhoneKeys(e),true);
+  // Public synthetic test scalar; not a deployed key. Preserve the security
+  // boundary: only the canonical fixed-width representation is accepted.
+  const leading=createECDH('prime256v1'),scalar=Buffer.alloc(32);scalar[31]=1;leading.setPrivateKey(scalar);
+  const pair={...e,DLKT_INFO_PUSH_VAPID_PRIVATE_KEY:scalar.toString('base64url'),DLKT_INFO_PUSH_VAPID_PUBLIC_KEY:leading.getPublicKey().toString('base64url')};
+  assert.equal(leading.getPrivateKey().length,1);
+  assert.equal(validPrivatePhoneKeys(pair),true);
+  assert.equal(validPrivatePhoneKeys({...pair,DLKT_INFO_PUSH_VAPID_PRIVATE_KEY:leading.getPrivateKey().toString('base64url')}),false);
   for(const change of [{CRON_SECRET:e.DLKT_INFO_PUSH_RUN_SECRET},{DLKT_INFO_PUSH_WORKER_KEY:e.DLKT_INFO_PUSH_STORAGE_KEY},
     {DLKT_INFO_PUSH_VAPID_PUBLIC_KEY:'invalid'},{DLKT_INFO_PUSH_VAPID_SUBJECT:'https://other.invalid/'}])assert.equal(validPrivatePhoneKeys({...e,...change}),false);
+});
+
+const READINESS_CHECKS=['rls','identity','policies','triggers','functions','relations','searchPath','privateSchema','privateTables','securityDefiner','noUnexpectedObjects','publicRpcPermissions','publicDataPermissions','privateFunctionPermissions'];
+const SCHEMA11={fingerprint:'af4e9cb578e708e31a157df38f220df664396abcc1ce717456ecb253b0c9c223',revision:'20261207203000_dlkt_info_reminder_push',counts:{relations:40,functions:86,rls:28,policies:29,triggers:35}};
+const SCHEMA12={fingerprint:'77d013fb91719594df00825de43db5a82126cd37342d4ad0d3f6c5387e183bea',revision:'20261214192834_dlkt_info_news_reading_plan',counts:{relations:41,functions:88,rls:29,policies:29,triggers:36}};
+const release12={expectedSchemaFingerprint:SCHEMA12.fingerprint,databaseReadinessMigration:SCHEMA12.revision};
+function schemaReadiness(schema,instance='fixture-database-instance'){
+ return {ready:true,instanceId:instance,version:'dlkt-info-database-readiness-2',schemaFingerprint:schema.fingerprint,schemaRevision:schema.revision,
+  automaticExecution:false,publicCardsEnabled:false,activationReceipt:sha256(instance+':'+schema.fingerprint+':'+schema.revision),
+  checks:Object.fromEntries(READINESS_CHECKS.map(name=>[name,true])),
+  counts:Object.fromEntries(Object.entries(schema.counts).flatMap(([name,value])=>['Expected','Present','Total'].map(suffix=>[name+suffix,value])))};
+}
+function rejectIncompleteReadiness(value,manifest,transition){
+ const instance=value.instanceId;
+ for(const name of Object.keys(value.counts)){
+  assert.throws(()=>verifyDatabaseReadiness({...value,counts:{...value.counts,[name]:value.counts[name]-1}},manifest,instance,transition),/MISMATCH/,name);
+  const missing={...value.counts};delete missing[name];
+  assert.throws(()=>verifyDatabaseReadiness({...value,counts:missing},manifest,instance,transition),/MISMATCH/,name);
+ }
+ assert.throws(()=>verifyDatabaseReadiness({...value,counts:{...value.counts,extra:1}},manifest,instance,transition),/MISMATCH/);
+ for(const name of READINESS_CHECKS){
+  assert.throws(()=>verifyDatabaseReadiness({...value,checks:{...value.checks,[name]:false}},manifest,instance,transition),/MISMATCH/,name);
+  const missing={...value.checks};delete missing[name];
+  assert.throws(()=>verifyDatabaseReadiness({...value,checks:missing},manifest,instance,transition),/MISMATCH/,name);
+ }
+ assert.throws(()=>verifyDatabaseReadiness({...value,checks:{...value.checks,extra:true}},manifest,instance,transition),/MISMATCH/);
+ for(const change of [{instanceId:'other'},{automaticExecution:true},{publicCardsEnabled:true},{ready:false},{version:'other'}])
+  assert.throws(()=>verifyDatabaseReadiness({...value,...change},manifest,instance,transition),/MISMATCH/);
+ assert.throws(()=>verifyDatabaseReadiness({...value,activationReceipt:'f'.repeat(64)},manifest,instance,transition),/BUILD_DATABASE_RECEIPT/);
+}
+test('v12 current production readiness requires every exact count, all 14 checks and its own receipt',()=>{
+ const current=schemaReadiness(SCHEMA12);
+ verifyDatabaseReadiness(current,release12,current.instanceId);
+ verifyDatabaseReadiness(current,release12,current.instanceId,'v12');
+ rejectIncompleteReadiness(current,release12,false);
+ assert.throws(()=>verifyDatabaseReadiness({...current,schemaRevision:SCHEMA11.revision},release12,current.instanceId),/MISMATCH/);
+});
+test('v12 bridges only its exact v11 predecessor with the dedicated transition, never the v10 boolean bridge',()=>{
+ const prior=schemaReadiness(SCHEMA11);
+ for(const transition of [undefined,false,true,'1','v10'])assert.throws(()=>verifyDatabaseReadiness(prior,release12,prior.instanceId,transition),/MISMATCH/);
+ verifyDatabaseReadiness(prior,release12,prior.instanceId,'v12');
+ rejectIncompleteReadiness(prior,release12,'v12');
+ assert.throws(()=>verifyDatabaseReadiness({...prior,schemaRevision:SCHEMA12.revision},release12,prior.instanceId,'v12'),/MISMATCH/);
+ assert.throws(()=>verifyDatabaseReadiness({...prior,counts:schemaReadiness(SCHEMA12).counts},release12,prior.instanceId,'v12'),/MISMATCH/);
+ assert.throws(()=>verifyDatabaseReadiness(prior,{...release12,expectedSchemaFingerprint:'a'.repeat(64)},prior.instanceId,'v12'),/MISMATCH/);
+ const old=schemaReadiness({fingerprint:'602faa7fff15ce376eeab49f9fdaf5df23f3c909dd23bd238bf5bbf957fd9c58',revision:'20261129214232_dlkt_info_news_history_storage',counts:{relations:37,functions:84,rls:25,policies:29,triggers:34}});
+ assert.throws(()=>verifyDatabaseReadiness(old,release12,old.instanceId,'v12'),/MISMATCH/);
+ assert.throws(()=>verifyDatabaseReadiness(old,{expectedSchemaFingerprint:SCHEMA11.fingerprint,databaseReadinessMigration:SCHEMA11.revision},old.instanceId,'v12'),/MISMATCH/);
+});
+
+/** Execute the actual production function with synthetic identity pins. Only the
+ * two public identity digests and relative module paths change in this temporary
+ * copy; schema, configuration, phone derivation and receipt guards are unchanged. */
+async function productionFixture(t){
+ const root=mkdtempSync(join(tmpdir(),'dlkt-attestation-fixture-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const instance='a1111111-2222-4333-8444-555555555555',project='abcdefghijklmnopqrst';
+ let source=readFileSync(new URL('../lib/production-attestation.mjs',import.meta.url),'utf8');
+ for(const [name,value] of [['INSTANCE_HASH',instance],['PROJECT_REF_HASH',project]]){
+  const pattern=new RegExp("const "+name+" = '[a-f0-9]{64}';",'u');assert.match(source,pattern);
+  source=source.replace(pattern,"const "+name+" = '"+sha256(value)+"';");
+ }
+ for(const [relative,target] of [['./source-integrity.mjs','../lib/source-integrity.mjs'],['../source/src/push/compact.mjs','../source/src/push/compact.mjs']]){
+  assert.ok(source.includes("'"+relative+"'"));source=source.replace("'"+relative+"'",JSON.stringify(new URL(target,import.meta.url).href));
+ }
+ const path=join(root,'production-attestation.mjs');writeFileSync(path,source);
+ const module=await import(pathToFileURL(path).href);
+ const env={VERCEL:'1',VERCEL_ENV:'production',VERCEL_PROJECT_ID:module.PROJECT_ID,VERCEL_OIDC_TOKEN:'synthetic-fixture-oidc',
+  DLKT_INFO_DATABASE_INSTANCE_ID:instance,DLKT_INFO_SUPABASE_PROJECT_REF:project,DLKT_INFO_SUPABASE_URL:'https://'+project+'.supabase.co',
+  DLKT_INFO_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture',DLKT_INFO_DATA_FOUNDATION_READY:'1',DLKT_INFO_AUTH_ENABLED:'1',
+  DLKT_INFO_ACCOUNT_BRIDGE_ENABLED:'1',DLKT_INFO_AUTH_EMAIL_READY:'1',DLKT_INFO_REAL_DATA_ENABLED:'0',DLKT_INFO_SOURCE_ACQUISITION_ENABLED:'0',DLKT_INFO_DELIVERY_WORKERS_ENABLED:'0',
+  DLKT_INFO_CONNECTIONS_ORIGIN:'https://www.dlkt.info',DLKT_INFO_CONNECTIONS_TOKEN_KEY:Buffer.alloc(32,77).toString('base64url'),
+  DLKT_INFO_REMINDERS_PREVIEW_OWNER_IDS:instance,DLKT_INFO_PUSH_PILOT_KEY:Buffer.from(Array.from({length:32},(_,index)=>index)).toString('base64url')};
+ const calls=[];
+ const run=async(value,changes={},manifest=release12)=>module.attestProduction(manifest,{...env,...changes},async(url,options)=>{
+  calls.push({url,options});assert.equal(url,env.DLKT_INFO_SUPABASE_URL+'/rest/v1/rpc/dlkt_info_read_database_readiness');
+  assert.equal(options.method,'POST');assert.equal(options.body,'{}');assert.equal(options.cache,'no-store');
+  return new Response(JSON.stringify(value),{headers:{'content-type':'application/json'}});
+ });
+ return {env,instance,calls,run};
+}
+test('production attestation preserves the configured private phone pilot on current v12 and the exact v11 transition',async t=>{
+ const f=await productionFixture(t),snapshot={...f.env};
+ const {privatePhoneEnvironment}=await import('../source/src/push/compact.mjs');
+ const keys=privatePhoneEnvironment(f.env),transitionKeys=privatePhoneEnvironment({...f.env,DLKT_INFO_SCHEMA_TRANSITION_V12:'1'});
+ assert.ok(keys);assert.ok(transitionKeys);
+ for(const name of ['DLKT_INFO_PUSH_WORKER_KEY','DLKT_INFO_PUSH_STORAGE_KEY','DLKT_INFO_PUSH_RUN_SECRET','DLKT_INFO_PUSH_VAPID_PRIVATE_KEY','DLKT_INFO_PUSH_VAPID_PUBLIC_KEY'])assert.equal(transitionKeys[name],keys[name]);
+ await f.run(schemaReadiness(SCHEMA12,f.instance));
+ await f.run(schemaReadiness(SCHEMA12,f.instance),{DLKT_INFO_SCHEMA_TRANSITION_V12:'1'});
+ await f.run(schemaReadiness(SCHEMA11,f.instance),{DLKT_INFO_SCHEMA_TRANSITION_V12:'1'});
+ const {DLKT_INFO_PUSH_PILOT_KEY:_master,...legacy}=keys;
+ await f.run(schemaReadiness(SCHEMA12,f.instance),{...legacy,DLKT_INFO_PUSH_PILOT_KEY:undefined});
+ assert.equal(f.calls.length,4);assert.deepEqual(f.env,snapshot);
+});
+test('production v12 transition ignores false and legacy flags and keeps identity, receipt and phone-key failures closed',async t=>{
+ const f=await productionFixture(t),prior=schemaReadiness(SCHEMA11,f.instance),current=schemaReadiness(SCHEMA12,f.instance);
+ for(const flag of [undefined,'0','true','yes'])await assert.rejects(f.run(prior,{DLKT_INFO_SCHEMA_TRANSITION_V12:flag}),/BUILD_DATABASE_ATTESTATION_MISMATCH/);
+ await assert.rejects(f.run(prior,{DLKT_INFO_SCHEMA_TRANSITION_V10:'1'}),/BUILD_PUSH_CAPABILITY_MISMATCH/);
+ await assert.rejects(f.run({...current,counts:{...current.counts,relationsTotal:40}}),/BUILD_DATABASE_ATTESTATION_MISMATCH/);
+ await assert.rejects(f.run({...current,activationReceipt:'f'.repeat(64)}),/BUILD_DATABASE_RECEIPT/);
+ const {privatePhoneEnvironment}=await import('../source/src/push/compact.mjs'),keys=privatePhoneEnvironment(f.env);
+ await assert.rejects(f.run(current,{...keys,DLKT_INFO_PUSH_PILOT_KEY:undefined,DLKT_INFO_PUSH_VAPID_PUBLIC_KEY:'invalid'}),/BUILD_PUSH_CAPABILITY_MISMATCH/);
+ const before=f.calls.length;
+ await assert.rejects(f.run(current,{DLKT_INFO_DATABASE_INSTANCE_ID:'foreign'}),/PRODUCTION_IDENTITY_MISMATCH/);
+ assert.equal(f.calls.length,before);
 });

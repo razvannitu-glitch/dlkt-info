@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {NEWS_INDEX_URL,NEWS_DISCOVERY_INDEXES,sourceLanguage,publisherForNewsUrl} from '../.build/src/iceo/news-sources.js';
+import {NEWS_INDEX_URL,NEWS_DISCOVERY_INDEXES,sourceLanguage,publisherForNewsUrl,sourcePublicationContext} from '../.build/src/iceo/news-sources.js';
 import {classifyNewsHeadline,EDITORIAL_CATEGORY_TOPICS} from '../.build/src/iceo/editorial-categories.js';
 import {classifyNewsSubject} from '../.build/src/iceo/news-taxonomy.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
@@ -436,4 +436,73 @@ test('a different backoff worker releases the original slot when a stored 503 de
  assert.equal(result.diagnostics.totals.verifiedNow,1);
  assert.deepEqual(result.sources.flatMap(source=>source.cards).map(card=>({sourceUrl:card.sourceUrl,date:card.date})),
   [{sourceUrl:fixture.rows[1].sourceUrl,date}]);
+});
+
+
+test('ICEO 2 gives equally underserved publication countries distinct verification opportunities within the existing request budget',()=>{
+ const examples=[
+  ['Associated Press','https://apnews.com','/article/controlled-country-'],
+  ['The Verge','https://www.theverge.com','/science/controlled-country-'],
+  ['Live Science','https://www.livescience.com','/health/controlled-country-'],
+  ['Education Week','https://www.edweek.org','/controlled-country-'],
+  ['Parents','https://www.parents.com','/controlled-country-'],
+  ['BBC','https://www.bbc.com','/news/articles/controlled-country-'],
+  ['The Guardian','https://www.theguardian.com','/health/controlled-country-'],
+  ['PC Gamer','https://www.pcgamer.com','/controlled-country-'],
+  ['The Japan Times','https://www.japantimes.co.jp','/controlled-country-'],
+  ['RTE','https://www.rte.ie','/news/controlled-country-'],
+  ['The Hindu','https://www.thehindu.com','/controlled-country-'],
+  ['ABC Australia','https://www.abc.net.au','/news/controlled-country-'],
+  ['CNA','https://www.channelnewsasia.com','/controlled-country-'],
+ ];
+ const rows=examples.map(([publisher,origin,path],i)=>publisherFixture(publisher,origin,path,8500+i));
+ const country=row=>sourcePublicationContext(row.sourceUrl)?.publisherCountryCode;
+ assert.equal(new Set(rows.map(country)).size,7);
+ assert.ok(rows.every(row=>country(row)&&sourceLanguage(row.sourceUrl)==='en'));
+ const before=JSON.stringify(rows);
+ for(let slot=0;slot<8;slot++){
+  const at=now+slot*NEWS_ACQUISITION_ROTATION_MS;
+  const chosen=newsAcquisitionOrder(rows,8,at);
+  const first=chosen.slice(0,6);
+  assert.equal(chosen.length,8);assert.equal(new Set(chosen.map(row=>row.sourceUrl)).size,8);
+  assert.equal(new Set(first.map(country)).size,6,'a large country must not exhaust the first-pass slots');
+  assert.deepEqual(chosen,newsAcquisitionOrder([...rows].reverse(),8,at));
+ }
+ assert.equal(JSON.stringify(rows),before,'no candidate evidence is rewritten');
+});
+
+test('ICEO 2 preserves unknown publication provenance and does not infer a country from an article headline or language',()=>{
+ const unknown=publisherFixture('IGN','https://www.ign.com','/articles/controlled-country-',8601,'Hospital care standards for district 8601 in Japan');
+ const first=publisherFixture('The Japan Times','https://www.japantimes.co.jp','/controlled-country-',8602);
+ const second=publisherFixture('The Hindu','https://www.thehindu.com','/controlled-country-',8603);
+ const rows=[unknown,first,second];
+ assert.equal(sourcePublicationContext(unknown.sourceUrl),null);
+ assert.ok(rows.every(row=>validateNewsCandidate(row,now)));
+ const chosen=newsAcquisitionOrder(rows,4,now);
+ assert.deepEqual(new Set(chosen.map(row=>row.sourceUrl)),new Set(rows.map(row=>row.sourceUrl)));
+ assert.equal(sourcePublicationContext(unknown.sourceUrl),null);
+});
+
+test('a reviewed country with no fresh stock rotates mixed-priority originals inside its publisher slot',()=>{
+ const candidate=(id,title)=>publisherFixture('The Japan Times','https://www.japantimes.co.jp','/news/coverage-',id,title);
+ const lead=candidate(9101,'New artificial intelligence software launches for laptops in district Alpha');
+ const other=candidate(9102,'Hospital care standards in district Beta');
+ const rows=[lead,other,...Array.from({length:120},(_,i)=>health(9200+i))];
+ const firstChoices=new Set();
+ for(let offset=0;offset<4;offset++){
+  const at=now+offset*NEWS_ACQUISITION_ROTATION_MS;
+  const schedule=(input,retained=[])=>newsAcquisitionOrder(input,60,at,new Set(),retained,undefined,true,4);
+  const batch=schedule(rows);
+  assert.equal(batch.length,60);
+  assert.equal(new Set(batch.map(row=>row.sourceUrl)).size,60);
+  const first=batch.slice(0,2).find(row=>row.publisher===lead.publisher);
+  assert.ok(first,'publisher opportunity precedes the general sweep');
+  assert.equal(schedule([...rows].reverse()).find(row=>row.publisher===lead.publisher)?.sourceUrl,first.sourceUrl);
+  firstChoices.add(first.sourceUrl);
+  assert.equal(readNewsArticleMetadata('<html><head></head></html>',lead,lead.sourceUrl,at),null);
+  assert.equal(readNewsArticleMetadata(metadata(other),other,other.sourceUrl,at)?.date,date);
+  const stock=evidence(candidate(9103,'Local council discusses new housing plans'));
+  assert.equal(schedule(rows,[stock]).find(row=>row.publisher===lead.publisher)?.sourceUrl,lead.sourceUrl);
+ }
+ assert.deepEqual(firstChoices,new Set([lead.sourceUrl,other.sourceUrl]));
 });

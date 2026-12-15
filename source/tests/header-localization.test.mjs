@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {parseDocument,DomUtils} from 'htmlparser2';
 import {setupHeader} from '../.build/src/entry/header.js';
 import {setupLanguage,cityLabel} from '../.build/src/i18n/browser.js';
@@ -162,3 +163,54 @@ test('a language change preserves the current disclosure and Escape still closes
  h.doc.dispatchEvent(new CustomEventFixture('dlkt:entry-view',{detail:{view:'start'}}));
  assert.equal(h.label.textContent,'Meniu');assert.equal(h.account.textContent,'Contul meu');assert.deepEqual(h.requests,[]);
 });
+
+// Replay the real menu/Escape path that precedes native mobile acceptance.
+// The continuation uses the shipped function and the measured run515 geometry;
+// these bounded DOM checks prove focus ownership, not the500-story live target.
+async function closedMenuContinuation(t,{asset,duplicate=false,deferred=false,before='menu',during=null}){
+ const h=harness(t),script=readFileSync(asset,'utf8'),start=script.indexOf('async function showNewsPage('),end=script.indexOf("required('#discovery').addEventListener('click'",start);
+ assert.ok(start>=0&&end>start);
+ h.menu.click();
+ const escape=new Event('keydown',{cancelable:true});Object.defineProperty(escape,'key',{value:'Escape'});h.doc.dispatchEvent(escape);
+ assert.strictEqual(h.doc.activeElement,h.menu);assert.equal(h.nav.hidden,true);assert.equal(h.menu.getAttribute('aria-expanded'),'false');
+ if(before==='body')h.doc.activeElement=h.doc.body;
+ if(before==='input')h.draft.focus();
+ if(before==='select')h.picker.focus();
+ const reveals=[],old={dataset:{newsStreamKey:'old'},isConnected:true,getBoundingClientRect:()=>({top:-1166,bottom:-602.671875})};
+ const added={dataset:{newsStreamKey:'new'},isConnected:true,getBoundingClientRect:()=>({top:-1095.671875,bottom:-602.71875}),scrollIntoView:options=>reveals.push(['news',options.block,options.behavior])};
+ let nodes=[old],rendered=false,calls=0,state={loading:false,error:null,canContinue:true,limitReached:false,manualContinuation:false,page:{nextCursor:'before'},items:[old]};
+ h.doc.visibilityState='visible';h.win.scrollY=182944;h.win.innerHeight=844;h.doc.defaultView=h.win;
+ h.doc.scrollingElement={get scrollHeight(){return h.win.scrollY+h.win.innerHeight;}};
+ const controls={hidden:false,getBoundingClientRect:()=>({top:rendered?-590.71875:-590.671875,bottom:rendered?-513.71875:-513.671875}),scrollIntoView:options=>reveals.push(['controls',options.block,options.behavior])};
+ const target={ownerDocument:h.doc,dataset:{newsroomReadings:deferred?'pending':'ready'},querySelectorAll:()=>nodes,contains:node=>nodes.includes(node)};
+ const getById=h.doc.getElementById;h.doc.getElementById=id=>id==='home-more-controls'?controls:id==='discovery-cards'?target:getById(id);
+ const changeFocus=()=>{
+  if(during==='input')h.draft.focus();
+  if(during==='menu')h.menu.focus();
+  if(during==='open-menu'){h.menu.click();h.menu.focus();}
+  if(during==='visible-navigation')h.nav.hidden=false;
+  if(during==='dialog')h.doc.body.append(element('dialog',{open:''}));
+ };
+ const context={document:h.doc,newsSourceScope:'all',newsFilter:'all',newsPeriod:'recent',newsInteractionRevision:0,contextualCity:null,contextualCountry:'US',focusAfterNewsroomPresentation:null,getLocale:()=> 'en',
+  newsContinuation:{view:()=>state,next:async()=>{calls++;h.win.scrollY+=duplicate?0:595;state={...state,manualContinuation:duplicate,page:{nextCursor:'after'},items:duplicate?[old]:[old,added]};if(!deferred)changeFocus();}},
+  required:()=>target,renderDiscovery:()=>{if(!deferred){nodes=[...state.items];rendered=true;}}};
+ runInNewContext(script.slice(start,end)+'\nthis.automatic=showNewsPage(false);',context);await context.automatic;
+ if(deferred){assert.equal(reveals.length,0);nodes=[...state.items];rendered=true;target.dataset.newsroomReadings='ready';changeFocus();context.focusAfterNewsroomPresentation?.();}
+ assert.equal(calls,1,'presentation recovery does not initiate another continuation');assert.deepEqual(h.requests,[]);
+ assert.strictEqual(state.items[0],old,'the displayed prefix is retained');
+ if(before==='menu'&&during===null)assert.strictEqual(h.doc.activeElement,h.menu,'recovery does not take keyboard focus');
+ return reveals;
+}
+
+for(const asset of ['.build/src/iceo/browser.js','public/iceo.js']){
+ for(const duplicate of [false,true])for(const deferred of [false,true]){
+  test(`${asset}: closed-menu focus permits ${duplicate?'duplicate-only boundary':'appended-tail'} recovery ${deferred?'after deferred presentation':'immediately'}`,async t=>{
+   assert.deepEqual(await closedMenuContinuation(t,{asset,duplicate,deferred}),[[duplicate?'controls':'news',duplicate?'end':'start','instant']]);
+  });
+ }
+ for(const options of [{before:'input'},{before:'select'},{during:'input'},{before:'body',during:'menu'},{during:'open-menu'},{during:'visible-navigation'},{during:'dialog'}]){
+  test(`${asset}: continuation preserves external interaction ${JSON.stringify(options)}`,async t=>{
+   assert.deepEqual(await closedMenuContinuation(t,{asset,deferred:true,...options}),[]);
+  });
+ }
+}

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newsEventTier,newsSourceEventTier} from '../.build/src/iceo/news-event-geography.js';
+import {newsEventTier,newsSourceEventTier,resolveCatalogCity,pageItemEventTier} from '../.build/src/iceo/news-event-geography.js';
 import {groupNewsStories} from '../.build/src/iceo/news-story.js';
 import {newsCard} from '../.build/src/local/service.js';
-import {findCity} from '../.build/src/local/cities.js';
+import {findCity,unambiguousEventCity} from '../.build/src/local/cities.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {article,local,hash} from './fixtures/news-corpus.mjs';
 
@@ -445,4 +445,228 @@ test('P0 2026-12-11: explicit facility incidents and territorial service withdra
   'Un post de radio dispare din Franța începând de la 1 ianuarie',
   'Police investigate series of doorbell camera thefts in Leicestershire'
  ])assert.equal(cityTier(title),'international',title);
+});
+
+
+test('P0 native incident location uses exact verified city or country independently of publisher and reading language',async()=>{
+ const {exactNativeEventPlace}=await import('../.build/src/explore/geography.js');
+ const {newsSourceEventTier:publicTier}=await import('../public/news-event-geography.js');
+ const tokyo=findCity('1850147'),osaka=findCity('1853909'),seoul=findCity('1835848'),beijing=findCity('1816670'),
+  shanghai=findCity('1796236'),cairo=findCity('360630'),nairobi=findCity('184745');
+ const positives=[
+  ['東京で火災が発生',tokyo,'JP','local'],
+  ['東京都で地震が発生した。',tokyo,'JP','local'],
+  ['大阪で停電が発生',tokyo,'JP','national'],
+  ['大阪市で交通事故が発生',osaka,'JP','local'],
+  ['日本で地震が発生',tokyo,'JP','national'],
+  ['東京で火災が発生',null,'JP','national'],
+  ['东京发生火灾',tokyo,'JP','local'],
+  ['北京发生地震',beijing,'CN','local'],
+  ['在北京市发生一起火灾。',beijing,'CN','local'],
+  ['上海市發生停電',shanghai,'CN','local'],
+  ['上海发生洪水',beijing,'CN','national'],
+  ['中國發生地震',beijing,'CN','national'],
+  ['서울에서 화재 발생',seoul,'KR','local'],
+  ['서울특별시에서 지진이 발생했다',seoul,'KR','local'],
+  ['대한민국에서 정전 발생',seoul,'KR','national'],
+  ['اندلاع حريق في القاهرة',cairo,'EG','local'],
+  ['وقوع زلزال في مصر',cairo,'EG','national'],
+  ['حدوث فيضانات في نايروبي',nairobi,'KE','local'],
+  ['انقطاع الكهرباء في القاهرة',null,'EG','national'],
+ ];
+ // Korean subject particles differ by noun; the complete locative rule must
+ // accept only grammatically bounded incident wording, not arbitrary mention.
+ for(const [title,place,country,expected] of positives){
+  assert.equal(newsSourceEventTier(global(title),place,country),expected,title);
+  assert.equal(publicTier(global(title),place,country),expected,title);
+ }
+ for(const [title,place,country] of [
+  ['東京新聞で火災が発生',tokyo,'JP'],
+  ['東京の記者が大阪の火災についてコメント',tokyo,'JP'],
+  ['東京付近で地震が発生',tokyo,'JP'],
+  ['北京附近发生火灾',beijing,'CN'],
+  ['在东京发生火灾的消息在北京传播',beijing,'CN'],
+  ['서울신문에서 화재 발생',seoul,'KR'],
+  ['서울에서 도쿄 화재 소식 시청',seoul,'KR'],
+  ['حريق قرب القاهرة',cairo,'EG'],
+  ['وقوع حادث في القاهرة الجديدة',cairo,'EG'],
+  ['اندلاع حريق في القاهرة',nairobi,'KE'],
+  ['東京で火災が発生',beijing,'CN'],
+  ['東京で火災が発生、ソウルで地震が発生',tokyo,'JP'],
+ ]){
+  assert.equal(newsSourceEventTier(global(title,{publisher:place?.name??'Fixture'}),place,country),'international',title);
+  assert.equal(publicTier(global(title),place,country),'international',title);
+ }
+ assert.equal(exactNativeEventPlace('東京新聞',tokyo,'JP'),null);
+ assert.equal(exactNativeEventPlace('서울',seoul,'KR'),'city');
+ assert.equal(exactNativeEventPlace('서울',null,'KR'),'country');
+ assert.equal(exactNativeEventPlace('서울',tokyo,'JP'),null);
+});
+
+test('P0 geographic native-original tiers and identities survive all thirty independent reading locales',async()=>{
+ const {LOCALES}=await import('../.build/src/i18n/locale.js');
+ const {NewsPageService}=await import('../.build/src/iceo/news-page.js');
+ const {validNewsPage}=await import('../.build/src/iceo/news-page-contracts.js');
+ const {validNewsPage:publicValidate}=await import('../public/news-page-contracts.js');
+ const {epoch,CorpusMemoryStore,NOW}=await import('./fixtures/news-corpus.mjs');
+ const tokyo=findCity('1850147');
+ const titles=['東京で火災が発生','大阪で停電が発生','日本で地震が発生','서울에서 화재 발생','北京发生地震','اندلاع حريق في القاهرة'];
+ const cards=titles.map((title,index)=>{
+  const card={...article(6800+index,{published:NOW-(index+1)*1000}),title};
+  card.contentHash=hash(cardContent(card));return card;
+ });
+ const service=new NewsPageService(new CorpusMemoryStore([epoch(cards,[],{now:NOW})]),'native-geography-test-writer-key-123456789012345678901234567890',()=>NOW+1000);
+ let order=null;
+ for(const {code:language} of LOCALES){
+  const page=await service.read({language,sourceScope:'all',geographicHome:true,filter:'all',cityId:tokyo.id,countryCode:'JP',cursor:null});
+  assert.equal(page.language,language);
+  assert.deepEqual(page.coverage,{local:1,national:2,international:3},language);
+  assert.equal(page.total,cards.length);
+  assert.ok(validNewsPage(page,NOW+1000,tokyo),language);
+  assert.ok(publicValidate(page,NOW+1000,tokyo),language);
+  const keys=page.items.map(item=>item.key);
+  if(order===null)order=keys;else assert.deepEqual(keys,order,language);
+  assert.deepEqual(new Set(page.items.map(item=>item.card.sourceUrl)),new Set(cards.map(card=>card.sourceUrl)));
+ }
+});
+
+test('direct affected cities and civic jurisdictions enter the national package through the exact existing catalog, not publisher nationality',()=>{
+ for(const [title,place,country,readerCity] of [
+  ['Floods hit Cluj-Napoca','Cluj-Napoca','RO',city],
+  ['Craiova city council approves new road repairs','Craiova','RO',city],
+  ['Public hospitals in Lyon','Lyon','FR',findCity('2988507')],
+  ['Earthquakes hit Lyon','Lyon','FR',null],
+  ['Cutremurul a lovit Craiova','Craiova','RO',null],
+ ]){
+  assert.equal(unambiguousEventCity(place)?.countryCode,country);
+  const source=global(title);
+  assert.equal(newsSourceEventTier(source,readerCity,country),'international',title);
+  const witness=resolveCatalogCity(source,readerCity,country,undefined,unambiguousEventCity);
+  assert.ok(witness,title);assert.equal(witness.name,place);
+  assert.equal(pageItemEventTier({...source,catalogCity:witness},readerCity,country),'national',title);
+  assert.equal(pageItemEventTier({...source,catalogCity:{...witness,revision:'0'.repeat(64)}},readerCity,country),null);
+  const foreign=country==='RO'?'FR':'RO';
+  assert.equal(resolveCatalogCity(source,null,foreign,undefined,unambiguousEventCity),null,title);
+ }
+});
+
+test('third-city subject resolution abstains from homonyms, foreign qualifiers, named objects and multiple developments',()=>{
+ for(const title of [
+  'Floods hit Alexandria',
+  'Floods hit Cluj-Napoca, Texas',
+  'Floods hit Cluj-Napoca in Canada',
+  'Floods hit Cluj-Napoca restaurant',
+  'Fans hit Craiova',
+  'Craiova launches a new product',
+  'Craiova city council approves road repairs in Madrid',
+  'Floods hit Craiova; storms hit Madrid',
+  'Public hospitals in Craiova, United States',
+ ]){
+  assert.equal(resolveCatalogCity(global(title),city,'RO',undefined,unambiguousEventCity),null,title);
+ }
+});
+
+test('canonical geographic page uses direct catalog subjects without modifying source identities or selected language',async()=>{
+ const {NewsPageService}=await import('../.build/src/iceo/news-page.js');
+ const {validNewsPage}=await import('../.build/src/iceo/news-page-contracts.js');
+ const {epoch,CorpusMemoryStore,NOW}=await import('./fixtures/news-corpus.mjs');
+ const titles=['Floods hit Cluj-Napoca','Craiova city council approves new road repairs','Floods hit Alexandria','Floods hit Lyon'];
+ const cards=titles.map((title,index)=>{
+  const card={...article(7400+index,{published:NOW-1000*(index+1)}),title};
+  card.contentHash=hash(cardContent(card));return card;
+ });
+ const stored=epoch(cards),before=JSON.stringify(stored);
+ const service=new NewsPageService(new CorpusMemoryStore([stored]),'test-only-direct-city-catalog-signing-key-not-for-production',()=>NOW+1000);
+ for(const language of ['ro','fr']){
+  const page=await service.read({language,sourceScope:'all',geographicHome:true,filter:'all',cityId:city.id,cityConfirmed:true,countryCode:'RO',cursor:null,period:'recent'});
+  assert.ok(validNewsPage(page,NOW+1000,city));assert.equal(page.language,language);
+  assert.deepEqual(page.coverage,{local:0,national:2,international:2});
+  assert.deepEqual(page.items.map(item=>item.card.id).sort(),cards.map(card=>card.id).sort());
+  assert.equal(page.items.find(item=>item.card.id===cards[0].id)?.catalogCity?.name,'Cluj-Napoca');
+  assert.equal(page.items.find(item=>item.card.id===cards[1].id)?.catalogCity?.name,'Craiova');
+  assert.equal(page.items.find(item=>item.card.id===cards[2].id)?.catalogCity,undefined);
+ }
+ assert.equal(JSON.stringify(stored),before);
+});
+
+test('direct weather and police reports require an exact location in the same clause',()=>{
+ for(const title of ['Vremea se înrăutățește în România. Sunt anunțate ninsori.',
+  'Un nou episod de iarnă grea în România. Cod galben de viscol','Severe weather across Romania']){
+  assert.equal(cityTier(title),'national',title);
+ }
+ for(const title of ['Urmărire ca în filme în București. Un șofer a fost oprit.',
+  'Ninsori abundente în București','High-speed police chase in Bucharest']){
+  assert.equal(cityTier(title),'local',title);
+ }
+ for(const title of ['Vremea se înrăutățește în Ungaria. Turiști din România',
+  'Bucureștenii urmăresc imagini cu ninsori abundente în Paris',
+  'Urmărire ca în filme lângă București','Severe weather in Romania expected next week',
+  'Heavy snowfall in Bucharest forecast for tomorrow','Heavy snowfall in Bucharest?','Heavy snowfall in Bucharest, Ohio',
+  'Forecast: Heavy snowfall in Bucharest','Prognoză: Ninsori abundente în București',
+  'Simulation | Police chase in Bucharest','Readers in Tokyo: Heavy snowfall in Bucharest',
+  'Severe weather in Romania. Severe weather in Tokyo',
+  'Police chase in Bucharest Square','Severe weather in Romania. Floods in Tokyo']){
+  assert.equal(cityTier(title),'international',title);
+ }
+ const tokyo=findCity('1850147');
+ assert.equal(newsSourceEventTier(global('Heavy snowfall in Tokyo'),tokyo,'JP'),'local');
+ assert.equal(newsSourceEventTier(global('Weather worsens in Japan'),tokyo,'JP'),'national');
+ assert.equal(newsSourceEventTier(global('Weather worsens in Japan Airlines'),tokyo,'JP'),'international');
+});
+
+test('direct reports reach the same geographic packages across reader languages',async()=>{
+ const {NewsPageService}=await import('../.build/src/iceo/news-page.js');
+ const {validNewsPage}=await import('../.build/src/iceo/news-page-contracts.js');
+ const {epoch,CorpusMemoryStore,NOW}=await import('./fixtures/news-corpus.mjs');
+ const titles=['Urmărire ca în filme în București. Un șofer a fost oprit.',
+  'Vremea se înrăutățește în România. Sunt anunțate ninsori.','Heavy snowfall in Tokyo'];
+ const cards=titles.map((title,index)=>{
+  const card={...article(7500+index,{published:NOW-1000*(index+1)}),title};
+  card.contentHash=hash(cardContent(card));return card;
+ });
+ const stored=epoch(cards),before=JSON.stringify(stored);
+ const service=new NewsPageService(new CorpusMemoryStore([stored]),'test-only-weather-edition-signing-key-not-for-production',()=>NOW+1000);
+ let order;
+ for(const language of ['ro','en','ja']){
+  const page=await service.read({language,sourceScope:'all',geographicHome:true,filter:'all',cityId:city.id,cityConfirmed:true,countryCode:'RO',cursor:null,period:'recent'});
+  assert.ok(validNewsPage(page,NOW+1000,city));assert.equal(page.language,language);
+  assert.deepEqual(page.coverage,{local:1,national:1,international:1});
+  const keys=page.items.map(item=>[item.key,item.card.sourceUrl]);
+  if(order)assert.deepEqual(keys,order);
+  order=keys;
+ }
+ assert.equal(JSON.stringify(stored),before);
+});
+
+test('observed national road-surface conditions require an exact territorial assertion',()=>{
+ // Real original, 13 December 2026 19:38, source-level regression only:
+ // https://stirileprotv.ro/stiri/actualitate/drumurile-din-romania-s-au-transformat-in-adevarate-patinoare-soferii-pusi-in-dificultate-din-cauza-ghetii.html
+ const original='Drumurile din România s-au transformat în adevărate patinoare. Șoferii, puși în dificultate din cauza gheții';
+ for(const publisher of ['Stirile ProTV','Other publisher']){
+  assert.equal(cityTier(original,{publisher}),'national');
+  assert.equal(newsSourceEventTier(global(original,{publisher}),null,'RO'),'national');
+  assert.equal(newsSourceEventTier(global(original,{publisher}),null,'HU'),'international');
+ }
+ for(const [title,country] of [
+  ['Șoselele din Franța sunt acoperite de gheață','FR'],
+  ['Drumurile din Kenya sunt alunecoase','KE'],
+  ['Drumurile naționale din Italia au devenit capcane de gheață','IT'],
+  ['Roads across Canada are icy','CA'],
+  ['Roads in New Zealand have become ice-covered','NZ'],
+ ])assert.equal(newsSourceEventTier(global(title),null,country),'national',title);
+ assert.equal(newsSourceEventTier(global('Roads across Romania are icy'),null,'GB'),'international');
+ for(const title of [
+  'Drumurile din România s-ar putea transforma în patinoare',
+  'Drumurile din România sunt acoperite de gheață în Ungaria',
+  'Drumurile din România sunt acoperite de gheață?',
+  'Roads across Romania are icy next week',
+  'Roads across Romania are icy in a simulation',
+  'Roads across Romania are icy. Floods hit Japan',
+  'Visitors from Romania examine icy roads in France',
+  'Roads across Romania are icy in a forecast',
+  'Roads across Romania Airlines are icy',
+  'Heavy snowfall in Bucharest forecast for tomorrow',
+  'Fire in Bucharest, Hungary',
+ ])assert.equal(newsSourceEventTier(global(title),null,'RO'),'international',title);
+ assert.equal(cityTier('Romania adopts new hospital rules'),'national');
 });

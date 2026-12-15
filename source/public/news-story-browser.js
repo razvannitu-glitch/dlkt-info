@@ -1,12 +1,15 @@
 import { newsEditionExpiry, validStoryCategories, newsBrowseProjection, validNewsPage, validNewsStorySourcesPage, newsOriginalLanguage, NEWS_SOURCE_PAGE_SIZE } from './news-page-contracts.js';
 import { fetchNewsStorySources, NewsStorySourcesError } from './news-continuation.js';
+import { newsHistoricalSourceNode } from './news-unavailable-browser.js';
 import { resolveLocale, t } from './i18n-locale.js';
 import { localNewsPublisherTerms } from './local-news-policy.js';
 import { pressReviewCitation } from './source-links.js';
 import { reviewedEventBrief } from './reviewed-event-briefs.js';
 /** A later check can renew the same evidence. A different original or a correction cannot inherit its brief. */
 export function reviewedBriefForCurrentSources(item, edition, current, locale, now, reading = reviewedEventBrief, displayedRevision) {
-    if (!item || !edition || !current || current.edition.language !== locale)
+    // An all-source transport retains its signed locale. The reviewed row below
+    // owns the selected reading language; source identity and expiry still apply.
+    if (!item || !edition || !current || current.edition.sourceScope !== 'all' && current.edition.language !== locale)
         return null;
     if (item.story) {
         if (current.item.story?.key !== item.story.key)
@@ -86,11 +89,12 @@ function original(item) {
 }
 function contextOf(page) {
     return Object.freeze({ epoch: page.epoch, revision: page.revision, generatedAt: page.generatedAt, startedAt: page.startedAt, expiresAt: page.expiresAt, ...(page.editionExpiresAt !== undefined ? { editionExpiresAt: page.editionExpiresAt } : {}),
+        ...(page.positionLease === true ? { positionLease: true } : {}),
         language: page.language, cityId: page.cityId, ...(page.neighborhood ? { neighborhood: page.neighborhood } : {}), cityConfirmed: page.cityConfirmed === true, countryCode: page.countryCode, period: page.period, filter: page.filter, sourceScope: page.sourceScope ?? 'edition', selection: page.selection ?? 'browse',
         day: page.day === null ? null : Object.freeze({ ...page.day }) });
 }
 function sameContext(expected, page) {
-    if (newsEditionExpiry(expected) !== newsEditionExpiry(page) || (expected.editionExpiresAt !== undefined) !== (page.editionExpiresAt !== undefined) || expected.neighborhood !== page.neighborhood || (expected.cityConfirmed === true) !== (page.cityConfirmed === true) || (expected.sourceScope ?? 'edition') !== (page.sourceScope ?? 'edition') || (expected.selection ?? 'browse') !== (page.selection ?? 'browse') || CONTEXT_FIELDS.some(key => expected[key] !== page[key]))
+    if (newsEditionExpiry(expected) !== newsEditionExpiry(page) || (expected.positionLease === true) !== (page.positionLease === true) || (expected.editionExpiresAt !== undefined) !== (page.editionExpiresAt !== undefined) || expected.neighborhood !== page.neighborhood || (expected.cityConfirmed === true) !== (page.cityConfirmed === true) || (expected.sourceScope ?? 'edition') !== (page.sourceScope ?? 'edition') || (expected.selection ?? 'browse') !== (page.selection ?? 'browse') || CONTEXT_FIELDS.some(key => expected[key] !== page[key]))
         return false;
     const a = expected.day, b = page.day;
     return a === null ? b === null : b !== null && a.date === b.date && a.timeZone === b.timeZone && a.start === b.start && a.end === b.end;
@@ -192,12 +196,15 @@ function sourceNode(source, locale, timeZone, edition, presentSource) {
     return row;
 }
 /** Inert until the reader explicitly requests more originals from a connected, open disclosure. */
-export function newsStorySourcesNode(item, page, language, city, presentSource) {
+export function newsStorySourcesNode(item, page, language, city, presentSource, reference) {
+    const locale = resolveLocale(language);
+    const historical = () => reference?.edition === page && reference.entry.outcome === 'delivered' && reference.entry.itemKey === item.key && reference.entry.storyKey === item.story?.key
+        ? newsHistoricalSourceNode(document, reference.edition, reference.entry, locale, city, item) : null;
     const initial = createNewsStorySourcesState(item, page, Date.now(), city);
     if (!initial)
-        return null;
+        return historical();
     let state = initial, request = null, expired = false;
-    const locale = resolveLocale(language), timeZone = page.day?.timeZone ?? city?.timezone ?? 'UTC';
+    const timeZone = page.day?.timeZone ?? city?.timezone ?? 'UTC';
     const details = document.createElement('details'), summary = document.createElement('summary'), note = document.createElement('p'), list = document.createElement('ol'), progress = document.createElement('p'), more = document.createElement('button'), status = document.createElement('p');
     details.className = 'news-story-sources';
     details.dataset.storyKey = state.storyKey;
@@ -228,7 +235,16 @@ export function newsStorySourcesNode(item, page, language, city, presentSource) 
         more.setAttribute('aria-disabled', String(request !== null || expired));
         more.textContent = request !== null ? t(locale, 'checkingSources') : t(locale, 'showMore', { count: Math.min(NEWS_SOURCE_PAGE_SIZE, remaining), remaining });
     };
-    const markExpired = () => { expired = true; status.textContent = t(locale, 'followStale'); update(); };
+    const showHistorical = () => {
+        if (details.querySelector('[data-historical-fallback]'))
+            return;
+        const node = historical();
+        if (node) {
+            node.dataset.historicalFallback = 'true';
+            details.append(node);
+        }
+    };
+    const markExpired = () => { expired = true; status.textContent = t(locale, 'followStale'); showHistorical(); update(); };
     const loadMore = async () => {
         if (!details.isConnected || !details.open || request !== null || state.nextCursor === null || expired)
             return;
@@ -265,8 +281,10 @@ export function newsStorySourcesNode(item, page, language, city, presentSource) 
                 return;
             if (error instanceof NewsStorySourcesError && error.code === 'expired')
                 markExpired();
-            else
+            else {
                 status.textContent = t(locale, 'storiesUnavailable') + ' ' + t(locale, 'refreshHint');
+                showHistorical();
+            }
         }
         finally {
             if (request === controller)

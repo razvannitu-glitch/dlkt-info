@@ -6,9 +6,17 @@ import type {NewsDiagnostics} from './news-diagnostics.js';
 import {createNewsCandidateStore} from './news-store.js';
 import {newsBackoffFetch} from './news-backoff.js';
 import {NEWS_CORPUS_MAX_AGE_MS,buildNewsCorpus,collectCorpusLocalNews,type NewsCorpus,type NewsCorpusLocal,type NewsCorpusEpoch} from './news-corpus.js';
-import {createNewsCorpusStore} from './news-corpus-store.js';
+import {createNewsCorpusStore,NewsCorpusStoreError} from './news-corpus-store.js';
 
 export interface EditorialCollection {readonly snapshot:IceoSnapshot;readonly corpus:NewsCorpus;readonly diagnostics:NewsDiagnostics}
+export interface EditorialCollectionDependencies {
+ readonly fetcher?:typeof fetch;
+ readonly clock?:()=>number;
+ readonly officialLoad?:()=>Promise<IceoSnapshot>;
+ readonly environment?:Readonly<Record<string,string|undefined>>;
+ readonly readCorpus?:()=>Promise<NewsCorpusEpoch|null|undefined>;
+ readonly localLoad?:(signal:AbortSignal)=>Promise<readonly NewsCorpusLocal[]>;
+}
 interface EditorialData {readonly full:IceoSnapshot;readonly diagnostics:NewsDiagnostics}
 
 function candidateObservationSignature(candidate:NewsCandidate):string{
@@ -51,16 +59,16 @@ function reconcileEditorialSources(base:IceoSnapshot,discovered:readonly SourceR
 }
 /** Public news discovery and official records share one read-only catalog; no private profile enters it. */
 async function collectEditorialData(
- fetcher:typeof fetch=fetch,clock:()=>number=Date.now,officialLoad:(()=>Promise<IceoSnapshot>)|undefined=undefined,
- environment:Readonly<Record<string,string|undefined>>=process.env,signal?:AbortSignal,previousSnapshot?:Pick<IceoSnapshot,'cards'>,revalidateRetained=false,
+ fetcher:typeof fetch,clock:()=>number,officialLoad:(()=>Promise<IceoSnapshot>)|undefined,
+ environment:Readonly<Record<string,string|undefined>>,signal:AbortSignal,previousSnapshot?:Pick<IceoSnapshot,'cards'>,
 ):Promise<EditorialData>{
- signal?.throwIfAborted();
- const boundedFetch:typeof fetch=signal?((input,init)=>{signal.throwIfAborted();return fetcher(input,{...init,signal:init?.signal?AbortSignal.any([signal,init.signal]):signal});}):fetcher;
+ signal.throwIfAborted();
+ const boundedFetch:typeof fetch=(input,init)=>{signal.throwIfAborted();return fetcher(input,{...init,signal:init?.signal?AbortSignal.any([signal,init.signal]):signal});};
  const now=clock(),official=officialLoad?officialLoad():iceoEngine.snapshot(signal);
  const news=(async()=>{
   const store=createNewsCandidateStore(environment,boundedFetch);let candidates:readonly NewsCandidate[]=[];
   if(store){try{candidates=(await store.read(now)).candidates;}catch{/* Candidate availability cannot create publication evidence. */}}
-  signal?.throwIfAborted();
+  signal.throwIfAborted();
   const newsFetch=environment.VERCEL==='1'?newsBackoffFetch(boundedFetch,clock):boundedFetch;
   return discoverNewsWithDiagnostics(newsFetch,now,candidates,async pool=>{
    if(!store?.writable)return;
@@ -71,57 +79,54 @@ async function collectEditorialData(
   },{
     ...(environment.VERCEL==='1'?{publisherIndexBatch:7,deadlineMs:27_000,maxArticleRequests:60}:{}),
     ...(previousSnapshot?{retainedCards:previousSnapshot.cards}:{}),
-    ...(revalidateRetained?{revalidateRetained:true}:{}),
+    revalidateRetained:true,
   });
  })();
- const [base,discovered]=await Promise.all([official,news]);signal?.throwIfAborted();
+ const [base,discovered]=await Promise.all([official,news]);signal.throwIfAborted();
  const combined=reconcileEditorialSources(base,discovered.sources,clock()),conflicts=combined.conflictCount+base.conflictCount;
  return {full:Object.freeze({...combined,mode:'current-source-records',conflictCount:conflicts,state:conflicts>0&&combined.state==='ready'?'partial':combined.state}),diagnostics:discovered.diagnostics};
 }
-/** Compatibility collector remains bounded; the durable job uses the full collection below. */
-export async function collectEditorialSnapshot(
- fetcher:typeof fetch=fetch,clock:()=>number=Date.now,officialLoad:(()=>Promise<IceoSnapshot>)|undefined=undefined,
- environment:Readonly<Record<string,string|undefined>>=process.env,signal?:AbortSignal,previousSnapshot?:IceoSnapshot,
-):Promise<IceoSnapshot>{
- return fitPublicSnapshot((await collectEditorialData(fetcher,clock,officialLoad,environment,signal,previousSnapshot)).full);
-}
-let pending:Promise<IceoSnapshot>|undefined;
-export function publicEditorialSnapshot(signal?:AbortSignal,previousSnapshot?:IceoSnapshot):Promise<IceoSnapshot>{
- signal?.throwIfAborted();
- pending??=collectEditorialSnapshot(fetch,Date.now,undefined,process.env,signal,previousSnapshot).finally(()=>{pending=undefined;});
- return pending;
-}
 /**
- * An expired/invalid shared snapshot cannot justify reading its entire durable
- * article corpus before each new collection. This removes unnecessary backend
- * I/O on cold recovery, without changing any retention path for eligible data.
+ * A confirmed empty or expired shared snapshot needs no retained corpus read.
+ * With an eligible catalog, its complete corpus is required: the public snapshot
+ * may omit checked originals solely to stay within its transport byte limit.
  */
 export async function retainedEditorialCards(
- previousSnapshot:Pick<IceoSnapshot,'cards'>|undefined,
+ previousSnapshot:Pick<IceoSnapshot,'cards'|'generatedAt'>|undefined,
  signal:AbortSignal,
  readFull:()=>Promise<NewsCorpusEpoch|null|undefined>,
 ):Promise<Pick<IceoSnapshot,'cards'>|undefined>{
  signal.throwIfAborted();
  if(!previousSnapshot)return undefined;
- try{
-  const previous=await readFull();
-  signal.throwIfAborted();
-  if(previous)return {cards:previous.corpus.cards};
- }catch{/* An outage never makes old records current or bypasses source checks. */}
+ const previous=await readFull();
  signal.throwIfAborted();
- return previousSnapshot;
+ if(!previous)throw new NewsCorpusStoreError('NEWS_CORPUS_UNAVAILABLE');
+ // Both records share finalizeEditorialCollection's single completion stamp.
+ // A latest corpus left by another publication cannot replace this generation.
+ if(previous.generatedAt!==previousSnapshot.generatedAt)throw new NewsCorpusStoreError('NEWS_CORPUS_INVALID');
+ return {cards:previous.corpus.cards};
+}
+/** One complete producer owns retention, source acquisition and the shared completion stamp. */
+export async function collectEditorialCollection(
+ signal:AbortSignal,previousSnapshot?:IceoSnapshot,dependencies:EditorialCollectionDependencies={},
+):Promise<EditorialCollection>{
+ signal.throwIfAborted();
+ const fetcher=dependencies.fetcher??fetch,clock=dependencies.clock??Date.now,environment=dependencies.environment??process.env;
+ const readCorpus=dependencies.readCorpus??(async()=>createNewsCorpusStore(environment,fetcher,clock)?.read());
+ const retained=await retainedEditorialCards(previousSnapshot,signal,readCorpus);
+ signal.throwIfAborted();
+ const [collected,local]=await Promise.all([
+  collectEditorialData(fetcher,clock,dependencies.officialLoad,environment,signal,retained),
+  (dependencies.localLoad??collectCorpusLocalNews)(signal),
+ ]);
+ signal.throwIfAborted();
+ // Generation describes this completed union. Individual source observation times are never rewritten.
+ return finalizeEditorialCollection(collected.full,local,collected.diagnostics,clock());
 }
 let pendingCollection:Promise<EditorialCollection>|undefined;
-/** Only the authenticated durable lease holder invokes source collection and corpus staging. */
+/** Only the authenticated durable lease holder invokes the complete producer. */
 export function publicEditorialCollection(signal:AbortSignal,previousSnapshot?:IceoSnapshot):Promise<EditorialCollection>{
  signal.throwIfAborted();
- pendingCollection??=(async()=>{
-  const retained=await retainedEditorialCards(previousSnapshot,signal,async()=>createNewsCorpusStore(process.env)?.read());
-  signal.throwIfAborted();
-  const [collected,local]=await Promise.all([collectEditorialData(fetch,Date.now,undefined,process.env,signal,retained,true),collectCorpusLocalNews(signal)]);
-  signal.throwIfAborted();
-  // Generation describes this completed union. Individual source observation times are never rewritten.
-  return finalizeEditorialCollection(collected.full,local,collected.diagnostics,Date.now());
- })().finally(()=>{pendingCollection=undefined;});
+ pendingCollection??=collectEditorialCollection(signal,previousSnapshot).finally(()=>{pendingCollection=undefined;});
  return pendingCollection;
 }

@@ -7,17 +7,20 @@ const PAGE='/__dlkt-qa/editorial-translation';
 const MODULE=PAGE+'.js';
 const AUTOMATIC_PAGE=PAGE+'-automatic';
 const AUTOMATIC_MODULE=AUTOMATIC_PAGE+'.js';
+const HANDOFF_PAGE=PAGE+'-handoff';
+const HANDOFF_MODULE=HANDOFF_PAGE+'.js';
 
 /** Runs only in the isolated loopback page. All reader/controller/view imports stay unmodified. */
 function translationHarness(payload){
  const records=new Map(),requests=[],held=new Map();
- let scenario='success',locale='ro',unexpectedFetches=0,disposed=false,snapshot=null,disposedBadge=null;
+ let scenario=payload.manualHandoff?'rate-limited':'success',locale='ro',unexpectedFetches=0,disposed=false,snapshot=null,disposedBadge=null;
  // No provider or API transport is available in this page, including accidental fallback to global fetch.
  globalThis.fetch=async()=>{unexpectedFetches++;throw Error('DLKT_TRANSLATION_QA_NETWORK_FORBIDDEN');};
  const direction=value=>value==='ar'?'rtl':'ltr';
  const responseFor=record=>{
   let value,status=200;
   if(record.scenario==='pending'){value=editorialTranslationFailure('TRANSLATION_PENDING');status=202;}
+  else if(record.scenario==='rate-limited'){value=editorialTranslationFailure('TRANSLATION_RATE_LIMITED');status=429;}
   else if(record.scenario==='unavailable'){value=editorialTranslationFailure('TRANSLATION_PROVIDER_UNAVAILABLE');status=503;}
   else{
    const stress=record.query.id===payload.stress.card.id,local=record.query.id===payload.local.card.id,rtl=record.query.targetLanguage==='ar';
@@ -31,7 +34,7 @@ function translationHarness(payload){
     provider:EDITORIAL_TRANSLATION_PROVIDER,fields,outcomes:Object.fromEntries(Object.keys(fields).map(field=>[field,'translated'])),
     sourceLanguages:Object.fromEntries(Object.keys(fields).map(field=>[field,local?'ro':'en']))};
   }
-  record.response=value;record.resolved=true;
+  record.response=value;record.responseStatus=status;record.resolved=true;
   return new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json'}});
  };
  const fetcher=async(url,options)=>{
@@ -76,11 +79,13 @@ function translationHarness(payload){
   const expected=[...requests].reverse().find(item=>item.query.id===record.source.card.id
    &&item.query.targetLanguage===locale&&item.response?.status==='translated')?.response.fields;
   return {name,connected:record.node.isConnected,titleTag:record.title.tagName,
+   titleHref:record.title===record.heading?null:record.title.href,sourceHref:record.link.href,publisher:record.link.textContent,
    title:record.title.textContent,summary:record.summary.textContent,lang:record.title.lang,dir:record.title.dir,
    summaryLang:record.summary.lang,summaryDir:record.summary.dir,translate:record.title.getAttribute('translate'),
    translated:expected!==undefined&&record.title.textContent===expected.title&&record.summary.textContent===(expected.summary??record.originalSummary??''),
    status:record.node.dataset.editorialReadingStatus??null,attributionVisible:attribution?.hidden===false,
-   badge:badge?{src:badge.getAttribute('src'),loaded:badge.complete&&badge.naturalWidth===176&&badge.naturalHeight===16}:null};
+   providerHref:badge?.closest('a')?.href??null,noticeHref:attribution?.querySelector('a[href="/translation-notice.html"]')?.getAttribute('href')??null,
+   badge:badge?{src:badge.getAttribute('src'),alt:badge.alt,loaded:badge.complete&&badge.naturalWidth===176&&badge.naturalHeight===16}:null};
  });
  const activeOriginal=()=>{
   const dialog=document.getElementById('editorial-reading-dialog'),title=dialog?.querySelector('#editorial-reading-original-title');
@@ -99,10 +104,11 @@ function translationHarness(payload){
  globalThis.__dlktTranslationQA=Object.freeze({
   mode(value){if(!['success','pending','unavailable','expiry','hold'].includes(value))throw Error('DLKT_TRANSLATION_QA_SCENARIO');scenario=value;},
   release(){const callbacks=[...held.values()];held.clear();for(const callback of callbacks)callback();return callbacks.length;},
-  setLocale(value){if(!['ro','ar'].includes(value))throw Error('DLKT_TRANSLATION_QA_LOCALE');locale=value;reader.setLocale(value);document.documentElement.lang=value;document.documentElement.dir=direction(value);},
+  setLocale(value){if(!['ro','ar','en'].includes(value))throw Error('DLKT_TRANSLATION_QA_LOCALE');locale=value;reader.setLocale(value);document.documentElement.lang=value;document.documentElement.dir=direction(value);},
   theme(value){if(!['prism','night'].includes(value))throw Error('DLKT_TRANSLATION_QA_THEME');if(document.documentElement.dataset.readerTheme!==value)document.getElementById('reader-theme-toggle').click();},
   afterRender(){reader.afterRender();},
   removeNormal(){records.get('normal').node.remove();},
+  replaceNormal(){records.get('normal').node.remove();records.delete('normal');insert('normal',payload.normal);},
   showStress(){insert('stress',payload.stress);},
   mountDuplicate(){insert('duplicate',payload.normal,false);records.get('duplicate').node.scrollIntoView({block:'center',behavior:'instant'});},
   mountLocal(){insert('local',payload.local,false);records.get('local').node.scrollIntoView({block:'center',behavior:'instant'});},
@@ -113,7 +119,7 @@ function translationHarness(payload){
   stats(){
    const dialog=document.getElementById('editorial-reading-dialog'),section=dialog?.querySelector('[data-editorial-translation]');
    const fields=[...(section?.querySelectorAll('[data-editorial-field]')??[])],last=requests.at(-1),expected=last?.response?.fields;
-   return {defaultEnabled:EDITORIAL_TRANSLATION_READER_ENABLED,automatic:payload.automatic===true,disposed,unexpectedFetches,held:held.size,originalsUnchanged:originalIntegrity(),
+   return {observedAt:Date.now(),defaultEnabled:EDITORIAL_TRANSLATION_READER_ENABLED,automatic:payload.automatic===true,disposed,unexpectedFetches,held:held.size,originalsUnchanged:originalIntegrity(),
     canonicalUnchanged:canonicalIntegrity(),projections:projections(),
     dialogCount:document.querySelectorAll('#editorial-reading-dialog').length,open:dialog?.open??false,
     modal:dialog?.matches(':modal')??false,dialogLanguage:dialog?.lang??null,dialogDirection:dialog?.dir??null,
@@ -125,7 +131,8 @@ function translationHarness(payload){
     badge:section?.querySelector('img')?.getAttribute('src')??null,activeTrigger:document.activeElement?.matches('button[data-editorial-translation-open]')??false,
     focusInside:dialog?.contains(document.activeElement)??false,controls:document.querySelectorAll('button[data-editorial-translation-open]').length,
     disposedBadge:disposedBadge?{src:disposedBadge.getAttribute('src'),connected:disposedBadge.isConnected}:null,
-    requests:requests.map(({query,aborted,resolved,method,credentials,cache,redirect,marker})=>({query,aborted,resolved,method,credentials,cache,redirect,marker}))};
+    requests:requests.map(({query,aborted,resolved,method,credentials,cache,redirect,marker,response,responseStatus})=>({query,aborted,resolved,method,credentials,cache,redirect,marker,responseStatus,
+     receipt:response?.status==='translated'?{fields:response.fields,expiresAt:response.expiresAt}:null}))};
   },
  });
 }
@@ -157,13 +164,14 @@ export async function editorialTranslationFixture({publicDir}){
   +'<script type="module" src="'+MODULE+'"></script></head><body><main class="reader-shell">'
   +'<p>Isolated synthetic layout and lifecycle check; no translation quality claim.</p>'
   +'<button id="reader-theme-toggle" class="text-button" type="button">Appearance</button><div id="qa-originals"></div></main></body></html>';
- const scriptFor=automatic=>[
+ const scriptFor=(automatic,manualHandoff=false)=>[
   'import {createEditorialTranslationReader,EDITORIAL_TRANSLATION_READER_ENABLED} from "/editorial-translation-reader.js";',
   'import {parseEditorialTranslationQuery,editorialTranslationFailure,EDITORIAL_TRANSLATION_VERSION,EDITORIAL_TRANSLATION_PROVIDER} from "/editorial-translation-contracts.js";',
   'import {editorialTranslationMessages} from "/i18n-editorial-translation-messages.js";',
-  '('+translationHarness.toString()+')('+JSON.stringify({normal,stress,local:localOriginal,epoch,automatic})+');',
+  '('+translationHarness.toString()+')('+JSON.stringify({normal,stress,local:localOriginal,epoch,automatic,manualHandoff})+');',
  ].join('\n');
  const script=scriptFor(false),automaticScript=scriptFor(true),automaticHtml=html.replace(MODULE,AUTOMATIC_MODULE);
+ const handoffScript=scriptFor(true,true),handoffHtml=html.replace(MODULE,HANDOFF_MODULE);
  let active=false,unexpectedRequests=0;
  return {
   expected:{normal,stress,local:localOriginal,epoch},get unexpectedRequests(){return unexpectedRequests;},
@@ -172,10 +180,10 @@ export async function editorialTranslationFixture({publicDir}){
    if(active&&url.pathname==='/api/news-translate'){
     unexpectedRequests++;res.writeHead(503,{'Content-Type':'application/json'}).end('{"error":"DLKT_TRANSLATION_QA_NETWORK_FORBIDDEN"}');return true;
    }
-   if(![PAGE,MODULE,AUTOMATIC_PAGE,AUTOMATIC_MODULE].includes(url.pathname))return false;
+   if(![PAGE,MODULE,AUTOMATIC_PAGE,AUTOMATIC_MODULE,HANDOFF_PAGE,HANDOFF_MODULE].includes(url.pathname))return false;
    if(!active||!['GET','HEAD'].includes(req.method)){res.writeHead(active?405:404).end();return true;}
-   const isPage=url.pathname===PAGE||url.pathname===AUTOMATIC_PAGE;
-   const body=url.pathname===PAGE?html:url.pathname===MODULE?script:url.pathname===AUTOMATIC_PAGE?automaticHtml:automaticScript;
+   const isPage=url.pathname===PAGE||url.pathname===AUTOMATIC_PAGE||url.pathname===HANDOFF_PAGE;
+   const body=url.pathname===PAGE?html:url.pathname===MODULE?script:url.pathname===AUTOMATIC_PAGE?automaticHtml:url.pathname===AUTOMATIC_MODULE?automaticScript:url.pathname===HANDOFF_PAGE?handoffHtml:handoffScript;
    res.writeHead(200,{'Content-Type':isPage?'text/html; charset=utf-8':'text/javascript; charset=utf-8'});
    res.end(req.method==='HEAD'?undefined:body);return true;
   },
@@ -248,10 +256,20 @@ async function verifyAutomaticEditorialReading({fixture,origin,openIsolated,eval
   const ready=async(name,language)=>{
    const current=await until(value=>{const item=projection(value,name);return item?.translated&&item.lang===language+'-x-mtfrom-en'&&item.badge?.loaded;},name+'_'+language);
    const item=projection(current,name);assert.equal(current.automatic,true);assert.equal(current.canonicalUnchanged,true);
+   assert.equal(item.connected,true);
    assert.equal(item.titleTag,'A','the visible leaf is the real card title-link shape, not its containing heading');
+   assert.equal(item.titleHref,fixture.expected.normal.card.sourceUrl);assert.equal(item.sourceHref,fixture.expected.normal.card.sourceUrl);
+   assert.equal(item.publisher,fixture.expected.normal.card.publisher);
    assert.equal(item.summaryLang,language+'-x-mtfrom-en');assert.equal(item.dir,language==='ar'?'rtl':'ltr');assert.equal(item.summaryDir,item.dir);
    assert.equal(item.translate,'no');assert.equal(item.attributionVisible,true);assert.equal(item.status,'ready');
+   assert.equal(item.providerHref,'https://translate.google.com/');assert.equal(item.noticeHref,'/translation-notice.html');assert.equal(item.badge.alt,'Google Translate');
    return current;
+  };
+  const exactReceipt=(current,name,receipt,label)=>{
+   assert.ok(receipt&&typeof receipt.fields.title==='string'&&typeof receipt.fields.summary==='string',label+' has a completed title and excerpt receipt');
+   assert.ok(Date.parse(receipt.expiresAt)>current.observedAt,label+' returns before the original receipt expires');
+   const item=projection(current,name);
+   assert.deepEqual({title:item.title,summary:item.summary},receipt.fields,label+' shows the exact previously returned title and excerpt');
   };
   try{
    await call('Emulation.setDeviceMetricsOverride',{...format,deviceScaleFactor:1,scale:1});
@@ -263,6 +281,7 @@ async function verifyAutomaticEditorialReading({fixture,origin,openIsolated,eval
    assert.equal(current.dialogCount,0,'the visible card translates before any user dialog action');
    assert.equal(current.requests.length,1);
    assert.deepEqual(current.requests[0].query,{id:fixture.expected.normal.card.id,revision:fixture.expected.normal.card.contentHash,cityId:null,epoch:fixture.expected.epoch,targetLanguage:'ro'});
+   const romanianReceipt=current.requests[0].receipt;exactReceipt(current,'normal',romanianReceipt,'initial Romanian reading');
    await control('mountDuplicate');current=await ready('duplicate','ro');
    assert.equal(current.requests.length,1,'a late registered duplicate uses the same canonical translation job without explicit afterRender');
    await control('afterRender');await pause(100);assert.equal((await state()).requests.length,1,'text projection and ordinary render do not create an observer request loop');
@@ -271,12 +290,29 @@ async function verifyAutomaticEditorialReading({fixture,origin,openIsolated,eval
    current=await until(value=>value.held===1&&value.requests.length===2,'HELD_AR');
    assert.equal(current.requests[1].query.targetLanguage,'ar');
    await control('mode','success');await control('setLocale','ro');current=await ready('duplicate','ro');
-   assert.equal(current.requests.length,3);assert.equal(current.requests[1].aborted,true);
+   assert.equal(current.requests.length,2,'returning to a completed Romanian reading makes no new HTTP request');
+   assert.equal(current.requests[1].aborted,true);assert.equal(current.requests[1].resolved,false);
+   exactReceipt(current,'duplicate',romanianReceipt,'Romanian return while Arabic is cancelled');
    await control('release');await pause(100);current=await ready('duplicate','ro');
-   assert.equal(current.requests.length,3,'a delayed previous-locale response does not trigger a retry');
+   assert.equal(current.requests.length,2,'a delayed previous-locale response does not trigger a retry');
+   assert.equal(current.requests[1].aborted,true);assert.equal(current.requests[1].resolved,true);
+   exactReceipt(current,'duplicate',romanianReceipt,'Romanian reading after the delayed Arabic response');
    assert.equal(current.dialogCount,0);assert.equal(current.held,0);
 
-   await control('setLocale','ar');current=await ready('duplicate','ar');assert.equal(current.requests.length,4);
+   await control('setLocale','ar');current=await ready('duplicate','ar');
+   assert.equal(current.requests.length,3,'the cancelled Arabic response is not reused as a completed reading');
+   assert.deepEqual(current.requests[2].query,{...current.requests[0].query,targetLanguage:'ar'});
+   const arabicReceipt=current.requests[2].receipt;exactReceipt(current,'duplicate',arabicReceipt,'completed Arabic reading');
+   assert.notEqual(arabicReceipt.fields.title,romanianReceipt.fields.title);assert.notEqual(arabicReceipt.fields.summary,romanianReceipt.fields.summary);
+   const retainedRequests=current.requests.map(({query,receipt})=>({query,receipt}));
+   for(const [language,receipt] of [['ro',romanianReceipt],['ar',arabicReceipt]]){
+    await control('setLocale',language);current=await ready('duplicate',language);
+    exactReceipt(current,'duplicate',receipt,'completed locale round trip to '+language);
+    assert.equal(current.requests.length,3,'completed locale round trips make no new HTTP request');
+    assert.deepEqual(current.requests.map(({query,receipt})=>({query,receipt})),retainedRequests,'locale return retains the original response fields and expiry');
+    assert.equal(current.unexpectedFetches,0);assert.equal(current.held,0);assert.equal(current.dialogCount,0);
+   }
+   assert.equal(fixture.unexpectedRequests,0,'cached locale returns never reach the HTTP translation endpoint or a provider');
    await control('theme','night');current=await ready('duplicate','ar');
    assert.equal(projection(current,'duplicate').badge.src,'/google-translate-attribution-night.png');
    const geometry=await evaluate(call,'(()=>{const card=document.getElementById("qa-original-duplicate"),title=card.querySelector("[data-editorial-original-field=title]"),badge=card.querySelector("[data-editorial-reading-attribution] img"),r=badge.getBoundingClientRect();return {width:innerWidth,documentWidth:document.documentElement.scrollWidth,titleLeaf:title.childElementCount===0,titleVisible:title.getClientRects().length>0,badge:{width:r.width,height:r.height}};})()');
@@ -291,25 +327,46 @@ async function verifyAutomaticEditorialReading({fixture,origin,openIsolated,eval
    await focusSelector(call,'#qa-original-duplicate button[data-editorial-translation-open]');await keyboard(call,'Enter');
    current=await until(value=>value.open&&value.replyMatches,'ORIGINAL_DIALOG');
    assert.equal(current.originalCopyMatches,true,'the original headline, excerpt, publisher attribution and URL remain available after automatic projection');
-   assert.equal(current.canonicalUnchanged,true);assert.equal(current.requests.length,5);
+   assert.equal(current.canonicalUnchanged,true);assert.equal(current.requests.length,4);
    await keyboard(call,'Escape');await until(value=>!value.open,'ORIGINAL_CLOSE');
    await control('mountLocal');
    current=await until(value=>{const item=projection(value,'local');return item?.translated&&item.lang==='ar-x-mtfrom-ro'&&item.badge?.loaded;},'LOCAL_REGISTRY');
    const localProjection=projection(current,'local'),localOriginal=fixture.expected.local.card.news;
-   assert.equal(current.requests.length,6,'the positive local original registers and translates through its own reviewed source registry');
+   assert.equal(current.requests.length,5,'the positive local original registers and translates through its own reviewed source registry');
    assert.equal(localProjection.titleTag,'H3');assert.equal(localProjection.dir,'rtl');assert.equal(localProjection.attributionVisible,true);
    assert.equal(current.canonicalUnchanged,true);
-   assert.deepEqual(current.requests[5].query,{id:localOriginal.id,revision:localOriginal.documentHash,cityId:localOriginal.cityId,epoch:fixture.expected.epoch,targetLanguage:'ar'});
+   assert.deepEqual(current.requests[4].query,{id:localOriginal.id,revision:localOriginal.documentHash,cityId:localOriginal.cityId,epoch:fixture.expected.epoch,targetLanguage:'ar'});
    await control('dispose');current=await state();
    assert.equal(current.originalsUnchanged,true,'disposal restores all projected global and local leaves to the unchanged originals');
-   assert.equal(current.controls,0);assert.equal(current.dialogCount,0);assert.equal(current.unexpectedFetches,0);assert.equal(current.requests.length,6);
+   assert.equal(current.controls,0);assert.equal(current.dialogCount,0);assert.equal(current.unexpectedFetches,0);assert.equal(current.requests.length,5);
    for(const request of current.requests){
     assert.equal(request.method,'POST');assert.equal(request.credentials,'omit');assert.equal(request.cache,'no-store');
     assert.equal(request.redirect,'error');assert.equal(request.marker,'editorial-reading-v1');
    }
    assert.equal(fixture.unexpectedRequests,0);
-   observations.push({viewport:format.width,requests:current.requests.length,nativeIntersectionObserver:true,visibleCardWithoutClick:true,
+   const automaticRequests=current.requests.length;
+   await call('Page.navigate',{url:origin+HANDOFF_PAGE});await loaded(call);
+   current=await until(value=>value.requests.length===1&&projection(value,'normal')?.status==='unavailable','AUTOMATIC_REFUSAL');
+   assert.equal(current.originalsUnchanged,true);assert.equal(current.requests[0].receipt,null);assert.equal(current.requests[0].responseStatus,429);
+   await control('mode','success');
+   await focusSelector(call,'#qa-original-normal button[data-editorial-translation-open]');await keyboard(call,'Enter');
+   current=await until(value=>value.open&&value.replyMatches&&value.fields.length===2,'MANUAL_RECOVERY');
+   assert.equal(current.requests.length,2);assert.equal(current.originalCopyMatches,true);
+   assert.deepEqual(current.requests[1].query,current.requests[0].query,'manual recovery retains the exact failed automatic reference');
+   const manualReceipt=current.requests[1].receipt;
+   await keyboard(call,'Escape');await until(value=>!value.open,'MANUAL_RECOVERY_CLOSE');
+   current=await ready('normal','ro');exactReceipt(current,'normal',manualReceipt,'manual recovery in the visible card');
+   await control('setLocale','en');await control('replaceNormal');
+   current=await until(value=>value.originalsUnchanged,'NATIVE_ENGLISH');assert.equal(current.requests.length,2);
+   await control('setLocale','ro');await control('replaceNormal');
+   current=await ready('normal','ro');exactReceipt(current,'normal',manualReceipt,'manual recovery after locale and DOM replacement');
+   assert.equal(current.requests.length,2,'manual recovery survives RO EN RO without another HTTP request');
+   assert.equal(current.unexpectedFetches,0);assert.equal(fixture.unexpectedRequests,0);
+   await control('dispose');assert.equal((await state()).originalsUnchanged,true);
+   observations.push({viewport:format.width,requests:automaticRequests,nativeIntersectionObserver:true,visibleCardWithoutClick:true,
+    manualHandoff:{automaticRefusal:429,requests:2,languages:['ro','en','ro'],domReplacement:true,newRequestsOnReturn:0,exactTitleAndSummary:true,unexpiredReceipt:true,realProviderCalls:0},
     lateMountedDuplicateSharesRequest:true,leafTitleLinkAndExcerpt:true,lateLocaleResponseDiscarded:true,rtlDirectionVerified:true,
+    cachedLocaleRoundTrip:{languages:['ro','ar','ro','ar'],requests:3,newRequestsOnReturn:0,exactTitleAndSummary:true,unexpiredReceipts:true},
     canonicalSourceUnchanged:true,positiveLocalRegistryProjection:true,localOriginalQueryVerified:true,originalStillAccessible:true,disposeRestoresOriginal:true,geometry,screenshot});
   }catch(error){
    try{

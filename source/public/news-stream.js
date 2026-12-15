@@ -97,13 +97,13 @@ export function newsStreamPage(selection, visible = NEWS_PAGE_SIZE) {
     return Object.freeze(selection.filtered.slice(0, visible));
 }
 /** Proximity alone never loads a page: each rendered sentinel needs fresh downward reader intent. */
-export function observeNewsStream(sentinel, next) {
+export function observeNewsStream(sentinel, next, restoreBoundary) {
     if (typeof IntersectionObserver !== 'function')
         return () => { };
     const doc = sentinel.ownerDocument, win = doc.defaultView;
     if (win === null)
         return () => { };
-    let done = false, near = false, intentUntil = 0, intentTop = 0, intentNear = false, touchX = null, touchY = null;
+    let done = false, near = false, intentUntil = 0, intentTop = 0, intentNear = false, boundaryRecovered = false, touchX = null, touchY = null;
     let observer = null;
     const interactive = (event, keyboard = false) => event.target instanceof Element
         && event.target.closest(keyboard ? 'dialog,[role="dialog"],[role="alertdialog"],input,textarea,select,button,a[href],summary,[contenteditable],[role="button"],[role="link"],[role="textbox"],[role="listbox"],[role="combobox"]'
@@ -133,15 +133,28 @@ export function observeNewsStream(sentinel, next) {
         if (done || !near || !sentinel.isConnected || doc.visibilityState !== 'visible' || intentUntil <= win.performance.now()
             || !intentNear && win.scrollY <= intentTop)
             return;
+        const input = { touch: touchX === null || touchY === null ? null : { x: touchX, y: touchY } };
         stop();
-        next();
+        next(input);
     };
     const arm = () => {
         if (done || doc.visibilityState !== 'visible')
             return;
-        intentUntil = win.performance.now() + 1000;
+        const now = win.performance.now();
+        let restored = false;
+        try {
+            restored = !near && restoreBoundary?.() === true;
+        }
+        catch {
+            intentUntil = 0;
+            return;
+        }
+        // Only fresh approved downward input can restore a canceled presentation.
+        // The actual observer must still confirm that the real sentinel is near.
+        boundaryRecovered = restored || boundaryRecovered && intentUntil > now;
+        intentUntil = now + 1000;
         intentTop = win.scrollY;
-        intentNear = near;
+        intentNear = near || boundaryRecovered;
         advance();
     };
     const wheel = (event) => {

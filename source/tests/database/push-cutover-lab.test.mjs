@@ -5,13 +5,16 @@ import {createHash,randomUUID,randomBytes,createECDH} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {verifyDatabaseReadiness} from '../../../lib/production-attestation.mjs';
 import {readDatabaseReadiness} from '../../.build/src/provisioning/guards.js';
+import {projectProvisioningControl} from '../../.build/src/provisioning/projection.js';
 import {EXPECTED_SCHEMA_FINGERPRINT,DATABASE_READINESS_MIGRATION,serializeSchemaManifest} from '../../.build/src/provisioning/readiness-manifest.js';
 import {EMPTY_REMINDER_BOOK} from '../../.build/src/personal/reminders.js';
 import {dispatchReminders} from '../../.build/src/push/dispatch.js';
 import {sealSubscription} from '../../.build/src/push/store.js';
-const v10='602faa7fff15ce376eeab49f9fdaf5df23f3c909dd23bd238bf5bbf957fd9c58';
+const previousFingerprint='af4e9cb578e708e31a157df38f220df664396abcc1ce717456ecb253b0c9c223';
+const previousRevision='20261207203000_dlkt_info_reminder_push';
+const readinessChecks=['rls','identity','policies','triggers','functions','relations','searchPath','privateSchema','privateTables','securityDefiner','noUnexpectedObjects','publicRpcPermissions','publicDataPermissions','privateFunctionPermissions'];
 const owner=randomUUID(),dev=randomUUID(),cap='a'.repeat(43),hash=s=>createHash('sha256').update(s).digest('hex');
-let db,pre,post;
+let db,pre,post,identity;
 const fingerprint=EXPECTED_SCHEMA_FINGERPRINT,revision=DATABASE_READINESS_MIGRATION;
 const read=async()=> (await db.query('select public.dlkt_info_read_database_readiness() r')).rows[0].r;
 async function role(n,uid=''){
@@ -27,18 +30,54 @@ before(async()=>{
    await db.exec(await readFile('supabase/migrations/'+n,'utf8'));
  }
  post=await read();
+ identity=(await db.query('select public.dlkt_info_read_system_identity() r')).rows[0].r;
 });
 after(async()=>{await db?.close();});
-test('physical intact v10/v11 databases produce independently verified build and runtime receipts for a staged cutover',()=>{
- assert.equal(pre.ready,true);assert.equal(pre.schemaFingerprint,v10);
+test('physical intact v11/v12 databases produce independently verified build and runtime receipts for a staged cutover',async()=>{
+ assert.equal(pre.ready,true);assert.equal(pre.schemaFingerprint,previousFingerprint);assert.equal(pre.schemaRevision,previousRevision);
  assert.equal(post.ready,true);assert.equal(post.schemaFingerprint,fingerprint);assert.equal(hash(serializeSchemaManifest()),fingerprint);
- assert.equal(post.counts.relationsTotal,40);assert.equal(post.counts.functionsTotal,86);assert.equal(post.counts.triggersTotal,35);
+ assert.equal(post.schemaRevision,revision);
+ for(const [value,expected] of [[pre,{relations:40,functions:86,rls:28,policies:29,triggers:35}],[post,{relations:41,functions:88,rls:29,policies:29,triggers:36}]]){
+  assert.deepEqual(value.counts,Object.fromEntries(Object.entries(expected).flatMap(([name,count])=>['Expected','Present','Total'].map(suffix=>[name+suffix,count]))));
+  assert.deepEqual(value.checks,Object.fromEntries(readinessChecks.map(name=>[name,true])));
+  assert.equal(value.activationReceipt,hash(value.instanceId+':'+value.schemaFingerprint+':'+value.schemaRevision));
+ }
  const mf={expectedSchemaFingerprint:fingerprint,databaseReadinessMigration:revision};
- verifyDatabaseReadiness(pre,mf,pre.instanceId,true);assert.throws(()=>verifyDatabaseReadiness(pre,mf,pre.instanceId,false));
+ verifyDatabaseReadiness(pre,mf,pre.instanceId,'v12');
+ for(const bridge of [false,true])assert.throws(()=>verifyDatabaseReadiness(pre,mf,pre.instanceId,bridge),/BUILD_DATABASE_ATTESTATION_MISMATCH/);
  verifyDatabaseReadiness(post,mf,post.instanceId);readDatabaseReadiness(pre,true);readDatabaseReadiness(post,false);
  assert.throws(()=>readDatabaseReadiness(pre,false));assert.throws(()=>readDatabaseReadiness({...post,schemaFingerprint:'a'.repeat(64)},true));
+ const runtime=(value,flags={})=>projectProvisioningControl({environment:{
+  DLKT_INFO_SUPABASE_PROJECT_REF:'abcdefghijklmnopqrst',DLKT_INFO_SUPABASE_URL:'https://abcdefghijklmnopqrst.supabase.co',
+  DLKT_INFO_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_'+'a'.repeat(32),DLKT_INFO_DATABASE_INSTANCE_ID:identity.instanceId,
+  DLKT_INFO_DATA_FOUNDATION_READY:'1',DLKT_INFO_AUTH_ENABLED:'1',DLKT_INFO_REAL_DATA_ENABLED:'0',DLKT_INFO_SOURCE_ACQUISITION_ENABLED:'0',DLKT_INFO_DELIVERY_WORKERS_ENABLED:'0',...flags,
+ },fetch:async url=>{
+  if(String(url).endsWith('/dlkt_info_read_system_identity'))return Response.json(identity);
+  assert.ok(String(url).endsWith('/dlkt_info_read_database_readiness'));return Response.json(value);
+ }});
+ assert.equal((await runtime(pre)).schemaVerified,false);
+ assert.equal((await runtime(pre,{DLKT_INFO_SCHEMA_TRANSITION_V10:'1'})).schemaVerified,false);
+ for(const [value,bridge] of [[pre,'v12'],[post,false]]){
+  const flags=bridge==='v12'?{DLKT_INFO_SCHEMA_TRANSITION_V12:'1'}:{};
+  const projected=await runtime(value,flags);
+  assert.equal(projected.schemaVerified,true);assert.equal(projected.activationReceipt,value.activationReceipt);assert.equal(projected.capabilities.auth,true);
+  for(const name of Object.keys(value.counts)){
+   const tampered={...value,counts:{...value.counts,[name]:value.counts[name]+1}};
+   assert.throws(()=>verifyDatabaseReadiness(tampered,mf,value.instanceId,bridge),/BUILD_DATABASE_ATTESTATION_MISMATCH/);
+   assert.throws(()=>readDatabaseReadiness(tampered,true));
+  }
+  for(const name of readinessChecks){
+   const tampered={...value,checks:{...value.checks,[name]:false}};
+   assert.throws(()=>verifyDatabaseReadiness(tampered,mf,value.instanceId,bridge),/BUILD_DATABASE_ATTESTATION_MISMATCH/);
+   assert.throws(()=>readDatabaseReadiness(tampered,true));
+  }
+  const tampered={...value,activationReceipt:'a'.repeat(64)};
+  assert.throws(()=>verifyDatabaseReadiness(tampered,mf,value.instanceId,bridge),/BUILD_DATABASE_RECEIPT/);
+  const rejected=await runtime(tampered,flags);
+  assert.equal(rejected.schemaVerified,false);assert.equal(rejected.blocker,'DLKT_INFO_DATABASE_ACTIVATION_RECEIPT_INVALID');
+ }
 });
-test('v11 exact allowlists fail closed on newly extended grants and a disabled admission trigger',async()=>{
+test('v12 preserves the private pilot allowlists against extended grants and a disabled admission trigger',async()=>{
  for(const [sql,check] of [
    ['grant select on dlkt_info_private.reminder_push_devices to service_role','privateTables'],
    ['grant execute on function public.dlkt_info_reminder_push(text,uuid,jsonb) to public','publicRpcPermissions'],

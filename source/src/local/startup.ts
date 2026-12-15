@@ -42,7 +42,12 @@ export async function initializeCurrentCity(port:CurrentCityStartup):Promise<Cur
   catch{return port.maySelect()?'unavailable':'superseded';}
   // A choice made while the request was pending is authoritative for this visit.
   if(!port.maySelect())return 'superseded';
-  if(!object(hint)||hint.estimated!==true||!validCity(hint.city))return 'unavailable';
+  // The actual IP endpoint always supplies both fields. A malformed, missing
+  // or conflicting country must not allow a city to overwrite the independent
+  // connection-country and language hint. Unknown cities retain country-only
+  // coverage; no inferred neighborhood or replacement location is created.
+  if(!object(hint)||hint.estimated!==true||!validCity(hint.city)
+    ||!Object.hasOwn(hint,'countryCode')||hint.countryCode!==hint.city.countryCode||hint.countryCode==='ZZ')return 'unavailable';
   await port.select(hint.city);
   return 'selected';
 }

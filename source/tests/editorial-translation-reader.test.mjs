@@ -2,17 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createEditorialTranslationReader,editorialTranslationReaderContext,EDITORIAL_TRANSLATION_READER_ENABLED,EDITORIAL_TRANSLATION_AUTO_LIMITS} from '../.build/src/iceo/editorial-translation-reader.js';
-import {parseEditorialTranslationQuery,editorialTranslationFailure,EDITORIAL_TRANSLATION_PROVIDER,EDITORIAL_TRANSLATION_VERSION} from '../.build/src/iceo/editorial-translation-contracts.js';
+import {parseEditorialTranslationQuery,editorialTranslationFailure,EDITORIAL_TRANSLATION_PROVIDER,EDITORIAL_TRANSLATION_VERSION,EDITORIAL_ORIGINAL_CONTENT_HEADER} from '../.build/src/iceo/editorial-translation-contracts.js';
 import {editorialTranslationMessages} from '../.build/src/i18n/editorial-translation-messages.js';
 import {presentSourceReading,presentPublisherReading} from '../.build/src/iceo/news-reading-fields.js';
 import {LOCALES,t as translateLabel} from '../.build/src/i18n/locale.js';
 import {newsCard} from '../.build/src/local/service.js';
 import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
 import {NOW,article,local} from './fixtures/news-corpus.mjs';
+import {original as translationOriginal,sha as translationHash} from './fixtures/editorial-translation.mjs';
 
 const TIME=NOW+1000;
 const branding={badgeUrl:'/google-translate-attribution.png',nightBadgeUrl:'/google-translate-attribution-night.png',noticeUrl:'/translation-notice.html'};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
+async function settled(predicate){const deadline=Date.now()+1500;while(!predicate()&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,5));assert.ok(predicate(),'Expected reading projection did not settle');}
 const source=id=>({kind:'global',card:article(id)});
 function response(query){
  const value={version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query,key:'a'.repeat(64),expiresAt:new Date(TIME+60000).toISOString(),
@@ -101,6 +103,39 @@ function node(document,original){
  row.append(link);document.body.append(row);return row;
 }
 const trigger=row=>row.querySelector('button[data-editorial-translation-open]');
+
+function completeOriginal(index){
+ const url=`https://www.ecb.europa.eu/press/pr/date/2026/html/reading-locale-return-${index}.en.html`;
+ return translationOriginal('global',{now:TIME,id:index.toString(16).padStart(24,'0'),identity:url,sourceUrl:url,
+  title:'A controlled headline '+index,summary:'A distinct controlled excerpt for article '+index+'.'});
+}
+function completePair(query,suffix=''){
+ const words=query.targetLanguage==='it'?['Titolo tradotto','Sintesi completa della notizia']
+  :query.targetLanguage==='en'?['Translated headline','A complete translated account of the report']
+  :['Titlu tradus','Rezumat complet al relatarii'];
+ return {title:`${words[0]} ${query.id} ${suffix}`.trim(),summary:`${words[1]} ${query.id} ${suffix}`.trim()};
+}
+function completeReply(query,{fields=completePair(query),expiresAt=TIME+60000,sourceLanguage='en'}={}){
+ return Response.json({version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query,key:'a'.repeat(64),
+  expiresAt:new Date(expiresAt).toISOString(),provider:EDITORIAL_TRANSLATION_PROVIDER,fields,
+  outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:sourceLanguage,summary:sourceLanguage}});
+}
+function displayedPair(row){
+ return {title:row.querySelector('[data-editorial-original-field="title"]').textContent,
+  summary:row.querySelector('[data-editorial-original-field="summary"]').textContent};
+}
+function assertCompletePair(row,fields,locale,sourceLanguage='en'){
+ assert.deepEqual(displayedPair(row),fields);
+ for(const field of ['title','summary']){
+  const element=row.querySelector(`[data-editorial-original-field="${field}"]`);
+  assert.equal(element.lang,locale+'-x-mtfrom-'+sourceLanguage);assert.equal(element.getAttribute('translate'),'no');
+ }
+ const attribution=row.querySelector('[data-editorial-reading-attribution]');
+ assert.ok(attribution);assert.equal(attribution.hidden,false);
+ assert.equal(attribution.querySelector('a').href,'https://translate.google.com/');
+ assert.equal(attribution.querySelector('img').alt,'Google Translate');assert.equal(attribution.querySelector('img').src,branding.badgeUrl);
+ assert.equal(trigger(row).textContent,editorialTranslationMessages(locale).showOriginal);
+}
 
 test('public build is enabled while a constructor without explicit enablement stays inert through renderer lifecycles',()=>{
  assert.equal(EDITORIAL_TRANSLATION_READER_ENABLED,true);
@@ -208,17 +243,18 @@ test('the renderer threads exact epochs through global, local, related, retained
  const browser=readFileSync(new URL('../src/iceo/browser.ts',import.meta.url),'utf8');
  assert.match(browser,/const deferAutomatic=newsroomState==='pending'/u);
  assert.match(browser,/const sourcePresentation=deferAutomatic\?presentEditorialSourceOnRequest:presentEditorialSource/u);
- assert.match(browser,/if\(registerMainSource\)editorialTranslations\.register\(node,\{kind:'global',card\},editionEpoch,deferAutomatic\?'on-request':'automatic'\)/u);
+ assert.match(browser,/const prepared=!brief&&!publisherReading&&\(!currentSources\|\|currentSources\.item===originalItem\)\?originalItem\?\.preparedTranslation:undefined/u);
+ assert.match(browser,/if\(registerMainSource\)editorialTranslations\.register\(node,\{kind:'global',card\},editionEpoch,deferAutomatic\?'on-request':'automatic',prepared\)/u);
  assert.match(browser,/editorialTranslations\.register\(row,\{kind:'global',card:item\},editionEpoch,registerMainSource&&!deferAutomatic\?'automatic':'on-request'\)/u);
- assert.match(browser,/editorialTranslations\.register\(node,\{kind:'local',card:item\.card\},newsSourceEvidenceEpoch\(source,originalPage\),deferAutomatic\?'on-request':'automatic'\)/u);
- assert.match(browser,/newsSourceScope==='all',newsSourceEvidenceEpoch\(source,originalPage\),brief===null&&!publisherReading,deferAutomatic,native\)/u);
+ assert.match(browser,/editorialTranslations\.register\(node,\{kind:'local',card:item\.card\},newsSourceEvidenceEpoch\(source,originalPage\),deferAutomatic\?'on-request':'automatic',prepared\)/u);
+ assert.match(browser,/newsSourceScope==='all',newsSourceEvidenceEpoch\(source,originalPage\),brief===null&&!publisherReading,deferAutomatic,native,prepared\)/u);
  assert.match(browser,/presentEditorialSource:NewsStorySourcePresentation=.*editorialTranslations\.register\(node,source,newsSourceEvidenceEpoch\(source,edition\)\)/u);
  assert.match(browser,/presentSource:NewsStorySourcePresentation=presentEditorialSource/u);
  assert.match(browser,/presentSource\(row,source,page\)/u);
  assert.match(browser,/retainedNewsSourcesNode\(currentSources\.item,currentSources\.edition,language,presentEditorialSourceOnRequest\)/u);
- assert.match(browser,/newsStorySourcesNode\(originalItem,originalPage,language,contextualCity\?\?undefined,sourcePresentation\)/u);
+ assert.match(browser,/newsStorySourcesNode\(originalItem,originalPage,language,contextualCity\?\?undefined,sourcePresentation,originalPage\.positionLease===true\?newsContinuation\.planReferenceFor\(originalItem\):undefined\)/u);
  assert.match(browser,/presentEditorialSourceOnRequest:NewsStorySourcePresentation=.*editorialTranslations\.register\(node,source,newsSourceEvidenceEpoch\(source,edition\),'on-request'\)/u);
- assert.match(browser,/reviewed&&originalItem\?\.story&&currentSources\s*\?newsStorySourcesNode\(currentSources\.item,currentSources\.edition,language,contextualCity\?\?undefined,presentEditorialSourceOnRequest\)/u);
+ assert.match(browser,/reviewed&&originalItem\?\.story&&currentSources\s*\?newsStorySourcesNode\(currentSources\.item,currentSources\.edition,language,contextualCity\?\?undefined,presentEditorialSourceOnRequest,currentSources\.edition\.positionLease===true\?newsContinuation\.planReferenceFor\(currentSources\.item\):undefined\)/u);
  assert.match(browser,/newsReadingUpdatesNode\(newsContinuation\.updatesFor\(item\.key\),language,contextualCity\?\?undefined,currentSources,brief\?presentEditorialSourceOnRequest:sourcePresentation\)/u);
  assert.match(browser,/syncNewsReadingUpdates\(existing,node\);\s*editorialTranslations\.retain\(existing,node\)/u);
  assert.match(browser,/reconcileDiscovery\(extras,extrasHost\);pruneInsights\(\);editorialTranslations\.afterRender\(\)/u);
@@ -378,7 +414,9 @@ test('native global and local cards skip the translation control, automatic pref
  for(const row of rows)assert.equal(row.querySelector('[data-editorial-reading-status-text]'),null);
  h.reader.setLocale('it');
  for(const row of rows){assert.equal(trigger(row).hidden,false);h.intersect(row);}
- await flush();assert.equal(h.calls.length,3);assert.ok(h.calls.every(call=>call.query.targetLanguage==='it'));
+ // Local source binding uses asynchronous WebCrypto. Await the actual
+ // three authorized requests, not a single event-loop tick.
+ await settled(()=>h.calls.length===3);assert.equal(h.calls.length,3);assert.ok(h.calls.every(call=>call.query.targetLanguage==='it'));
  h.reader.setLocale('ro');
  for(const [index,row] of rows.entries()){
   assert.equal(trigger(row).hidden,true);assert.equal(row.querySelector('[data-editorial-reading-status-text]'),null);
@@ -460,6 +498,322 @@ test('automatic reader limits observed projections and lifetime attempts without
  assert.deepEqual(rows.map(row=>row.querySelector('h3').textContent),rows.map((_row,index)=>source(100+index).card.title));
 });
 
+test('forty complete requested readings survive RO to IT to RO within the same eighty-request allowance',async t=>{
+ const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});return completeReply(query);
+ }});
+ const originals=Array.from({length:40},(_value,index)=>completeOriginal(6000+index)),canonical=JSON.stringify(originals);
+ const context='country=RO;city=683506;scope=all;period=recent;epoch=901';h.reader.setContext(context);
+ const rows=originals.map(original=>{const row=node(h.document,original);h.reader.register(row,original,'901');return row;});
+ const links=rows.map(row=>row.querySelector('a'));h.reader.afterRender();
+ for(const [language,total] of [['ro',40],['it',80]]){
+  h.reader.setLocale(language);h.reader.setContext(context);
+  for(const [index,row] of rows.entries()){
+   const query=editorialTranslationReaderContext(originals[index],'901',language).query;
+   h.intersect(row);await settled(()=>displayedPair(row).summary===completePair(query).summary);
+   assertCompletePair(row,completePair(query),language);
+  }
+  assert.equal(h.calls.length,total);
+ }
+ assert.deepEqual(h.calls.map(call=>call.query),['ro','it'].flatMap(targetLanguage=>originals.map(original=>({
+  id:original.card.id,revision:original.card.contentHash,cityId:null,epoch:'901',targetLanguage,
+ }))));
+ assert.ok(h.calls.every(call=>call.options.headers[EDITORIAL_ORIGINAL_CONTENT_HEADER]===call.query.revision));
+ h.reader.setLocale('ro');h.reader.setContext(context);h.reader.afterRender();
+ for(const row of rows)h.intersect(row);await flush();
+ assert.equal(h.calls.length,80,'returning to valid complete readings cannot spend a third set of automatic attempts');
+ for(const [index,row] of rows.entries()){
+  const query=editorialTranslationReaderContext(originals[index],'901','ro').query;
+  assertCompletePair(row,completePair(query),'ro');
+  assert.equal(row.querySelector('a'),links[index]);assert.equal(links[index].href,originals[index].card.sourceUrl);
+ }
+ assert.equal(JSON.stringify(originals),canonical,'projection must retain every original URL, revision and source field');
+});
+
+test('manual handoff reuses a complete pair after an automatic refusal through RO EN RO and DOM replacement',async t=>{
+ const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  return h.calls.length===2?completeReply(query):Response.json(editorialTranslationFailure('TRANSLATION_RATE_LIMITED'),{status:429});
+ }});
+ const original=completeOriginal(6300),canonical=JSON.stringify(original),context='reading:manual-handoff';
+ const render=locale=>{
+  const row=readingCard(h.document,original);presentSourceReading(row,original,locale,locale==='en'?'both':null);
+  h.reader.register(row,original,'910');h.reader.afterRender();return row;
+ };
+ h.reader.setContext(context);let row=render('ro');h.intersect(row);await flush();
+ assert.equal(h.calls.length,1);const reference=row.dataset.editorialReference;
+ trigger(row).fire('click');await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')!==null);
+ const fields=completePair(h.calls[1].query);h.document.body.querySelector('dialog').querySelector('button').fire('click');
+ assertCompletePair(row,fields,'ro');assert.equal(row.dataset.readingFields,'translated');
+ for(const locale of ['en','ro']){
+  h.reader.setLocale(locale);h.reader.setContext(context);row.remove();row=render(locale);h.intersect(row);await flush();
+ }
+ assertCompletePair(row,fields,'ro');assert.equal(row.dataset.editorialReference,reference);
+ assert.equal(h.calls.length,2,'a manual receipt must not require a third HTTP request on return');
+ assert.equal(JSON.stringify(original),canonical);assert.ok(row.querySelectorAll('a').some(link=>link.href===original.card.sourceUrl));
+});
+
+test('manual handoff supersedes late automatic failure without releasing its active slot early',async t=>{
+ const held=[];
+ const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  if(h.calls.length===3)return completeReply(query);
+  return new Promise(resolve=>held.push({query,options,resolve}));
+ }});
+ const originals=[6301,6302,6303].map(completeOriginal),rows=originals.map(original=>{
+  const row=node(h.document,original);h.reader.register(row,original,'911');return row;
+ });
+ h.reader.afterRender();for(const row of rows)h.intersect(row);
+ assert.equal(h.calls.length,2);trigger(rows[0]).fire('click');
+ await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')!==null);
+ const fields=completePair(h.calls[2].query);assertCompletePair(rows[0],fields,'ro');
+ assert.equal(held[0].options.signal.aborted,true);assert.equal(held[1].options.signal.aborted,false);
+ assert.equal(h.calls.length,3,'the unrelated queued request waits for the old active load to settle');
+ held[0].resolve(Response.json(editorialTranslationFailure('TRANSLATION_RATE_LIMITED'),{status:429}));await flush();await flush();
+ assertCompletePair(rows[0],fields,'ro');assert.equal(h.calls.length,4);assert.equal(h.calls[3].query.id,originals[2].card.id);
+ for(const request of held.slice(1))request.resolve(completeReply(request.query));await flush();
+ assertCompletePair(rows[0],fields,'ro');
+});
+
+test('manual handoff has an independent exact expiry after dialog close and ignores a replaced timer',async t=>{
+ let now=TIME;
+ const h=mounted(t,{automatic:true,now:()=>now,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  return completeReply(query,{fields:completePair(query,'receipt '+h.calls.length),expiresAt:now+60000});
+ }});
+ const original=completeOriginal(6304),row=node(h.document,original);h.reader.register(row,original,'912');h.reader.afterRender();
+ trigger(row).fire('click');await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')!==null);
+ h.document.body.querySelector('dialog').querySelector('button').fire('click');h.intersect(row);await flush();
+ const firstFields=completePair(h.calls[0].query,'receipt 1');assertCompletePair(row,firstFields,'ro');assert.equal(h.calls.length,1);
+ const firstTimers=h.timers.filter(timer=>!timer.cancelled&&timer.delay===60000);assert.ok(firstTimers.length>0);
+ now=TIME+10000;trigger(row).fire('click');
+ await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')?.textContent===completePair(h.calls[1].query,'receipt 2').summary);
+ h.document.body.querySelector('dialog').querySelector('button').fire('click');
+ const secondFields=completePair(h.calls[1].query,'receipt 2');assertCompletePair(row,secondFields,'ro');assert.equal(h.calls.length,2);
+ now=TIME+60001;for(const timer of firstTimers)timer.callback();assertCompletePair(row,secondFields,'ro');
+ now=TIME+70001;
+ for(const timer of h.timers.filter(timer=>!timer.cancelled&&timer.delay===60000))timer.callback();
+ assert.deepEqual(displayedPair(row),{title:original.card.title,summary:original.card.summary},'the visible pair expires without another UI action');
+ h.reader.setLocale('en');h.reader.setLocale('ro');h.reader.afterRender();h.intersect(row);await flush();
+ assert.deepEqual(displayedPair(row),{title:original.card.title,summary:original.card.summary});
+ assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
+ assert.equal(h.calls.length,2,'expired handoff cannot silently dispatch another provider request');
+});
+
+test('manual handoff releases a denied shared copy even after that copy was recycled',async t=>{
+ const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  return h.calls.length===2?completeReply(query):Response.json(editorialTranslationFailure('TRANSLATION_NO_REVIEWED_GRANT'),{status:403});
+ }});
+ const original=completeOriginal(6307),first=node(h.document,original);
+ h.reader.register(first,original,'916');h.reader.afterRender();h.intersect(first);await flush();
+ assert.equal(h.calls.length,1);first.remove();h.reader.afterRender();
+ const second=node(h.document,original);h.reader.register(second,original,'916');h.reader.afterRender();
+ trigger(second).fire('click');await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')!==null);
+ h.document.body.querySelector('dialog').querySelector('button').fire('click');h.intersect(second);await flush();
+ const fields=completePair(h.calls[1].query);assertCompletePair(second,fields,'ro');
+ h.document.body.append(first);h.reader.afterRender();h.intersect(first);await flush();
+ assertCompletePair(first,fields,'ro');assert.equal(h.calls.length,2,'a previously denied copy shares the validated pair without new HTTP');
+});
+
+test('manual handoff bounds retained pairs without replenishing automatic attempts',async t=>{
+ let manual=false;
+ const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  return manual?completeReply(query):Response.json(editorialTranslationFailure('TRANSLATION_RATE_LIMITED'),{status:429});
+ }});
+ const rows=[];
+ for(let i=0;i<EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts+1;i++){
+  const original=completeOriginal(6400+i),row=node(h.document,original);rows.push({row,original});
+  h.reader.register(row,original,'917');h.reader.afterRender();h.intersect(row);await flush();
+ }
+ assert.equal(h.calls.length,EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts);manual=true;
+ for(const {row} of rows){
+  trigger(row).fire('click');await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')!==null);
+  h.document.body.querySelector('dialog').querySelector('button').fire('click');
+ }
+ for(const {row,original} of rows.slice(0,-1))assertCompletePair(row,completePair(editorialTranslationReaderContext(original,'917','ro').query),'ro');
+ const last=rows.at(-1);assert.deepEqual(displayedPair(last.row),{title:last.original.card.title,summary:last.original.card.summary});
+ const requests=h.calls.length;assert.equal(requests,EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts*2+1);
+ h.reader.setLocale('en');h.reader.setLocale('ro');h.reader.afterRender();
+ for(const {row} of rows)h.intersect(row);await flush();
+ assert.equal(h.calls.length,requests,'manual success and locale changes cannot reset the lifetime request allowance');
+ assertCompletePair(rows[0].row,completePair(editorialTranslationReaderContext(rows[0].original,'917','ro').query),'ro');
+ assert.deepEqual(displayedPair(last.row),{title:last.original.card.title,summary:last.original.card.summary});
+});
+
+test('manual handoff cannot cross changed local content with the same feed document receipt',async t=>{
+ const h=mounted(t,{automatic:true,locale:'it',fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  return h.calls.length===1?completeReply(query,{sourceLanguage:'ro'}):Response.json(editorialTranslationFailure('TRANSLATION_RATE_LIMITED'),{status:429});
+ }});
+ const original=translationOriginal('local',{now:TIME,summary:'Primaria publica programul detaliat al transportului.'});
+ const row=node(h.document,original),context=editorialTranslationReaderContext(original,'918','it');
+ h.reader.register(row,original,'918');h.reader.afterRender();trigger(row).fire('click');
+ await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')!==null);
+ h.document.body.querySelector('dialog').querySelector('button').fire('click');h.intersect(row);await flush();
+ assertCompletePair(row,completePair(context.query),'it','ro');assert.equal(h.calls.length,1);
+ const changed=translationOriginal('local',{now:TIME,summary:'Primaria corecteaza traseul si intervalul de circulatie.'});
+ const changedContext=editorialTranslationReaderContext(changed,'918','it');
+ assert.deepEqual(changedContext.query,context.query);assert.notEqual(changedContext.contentBinding.localPayload,context.contentBinding.localPayload);
+ row.querySelector('h3').textContent=changed.card.title;row.querySelector('p').textContent=changed.card.news.summary;
+ h.reader.register(row,changed,'918');h.reader.afterRender();h.intersect(row);await settled(()=>h.calls.length===2);await flush();
+ assert.equal(h.calls.length,2);assert.equal(h.calls[1].options.headers[EDITORIAL_ORIGINAL_CONTENT_HEADER],translationHash(changedContext.contentBinding.localPayload));
+ assert.deepEqual(displayedPair(row),{title:changed.card.title,summary:changed.card.news.summary});
+ assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
+});
+
+test('manual handoff preserves manual-only and on-request originals and never retains a partial pair',async t=>{
+ for(const mode of ['manual-only','on-request','partial']){
+  const h=mounted(t,{automatic:mode!=='manual-only',fetcher:async(url,options)=>{
+   const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+   return mode==='partial'?response(query):completeReply(query);
+  }});
+  const original=completeOriginal(6305),row=node(h.document,original),canonical=displayedPair(row);
+  h.reader.register(row,original,'913',mode==='on-request'?'on-request':'automatic');h.reader.afterRender();
+  trigger(row).fire('click');await settled(()=>h.document.body.querySelector('[data-editorial-field="title"]')!==null);
+  h.document.body.querySelector('dialog').querySelector('button').fire('click');
+  assert.deepEqual(displayedPair(row),canonical);assert.equal(h.calls.length,1);
+ }
+});
+
+test('manual handoff is cleared by context reset, disposal or a changed exact source receipt',async t=>{
+ for(const change of ['context','reset','dispose','epoch','revision']){
+  const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+   const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+   return h.calls.length===1?completeReply(query):Response.json(editorialTranslationFailure('TRANSLATION_RATE_LIMITED'),{status:429});
+  }});
+  const original=completeOriginal(6306),row=node(h.document,original);h.reader.setContext('reading:one');
+  h.reader.register(row,original,'914');h.reader.afterRender();trigger(row).fire('click');
+  await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')!==null);
+  h.document.body.querySelector('dialog').querySelector('button').fire('click');h.intersect(row);await flush();
+  assertCompletePair(row,completePair(h.calls[0].query),'ro');assert.equal(h.calls.length,1);
+  if(change==='context')h.reader.setContext('reading:two');
+  else if(change==='reset')h.reader.reset();
+  else if(change==='dispose')h.reader.dispose();
+  else h.reader.register(row,change==='revision'?{...original,card:{...original.card,contentHash:'b'.repeat(64)}}:original,change==='epoch'?'915':'914');
+  h.reader.afterRender();h.intersect(row);await flush();
+  assert.deepEqual(displayedPair(row),{title:original.card.title,summary:original.card.summary});
+  assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
+ }
+});
+
+test('returning to a locale cannot reuse an expired complete request even when its expiry timer has not run',async t=>{
+ let now=TIME;
+ const h=mounted(t,{automatic:true,now:()=>now,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  if(h.calls.length===1)return completeReply(query);
+  return new Promise(()=>{});
+ }});
+ const original=completeOriginal(6100),row=node(h.document,original),originalFields={title:original.card.title,summary:original.card.summary};
+ h.reader.register(row,original,'902');h.reader.afterRender();h.intersect(row);
+ await settled(()=>displayedPair(row).summary===completePair(h.calls[0].query).summary);
+ assertCompletePair(row,completePair(h.calls[0].query),'ro');
+ h.reader.setLocale('it');now=TIME+60000;
+ // A background tab may deliver its timer after the reader switches back.
+ h.reader.setLocale('ro');h.reader.afterRender();h.intersect(row);await flush();
+ assert.deepEqual(displayedPair(row),originalFields);
+ assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
+ assert.ok(h.calls.length>=1&&h.calls.length<=2);
+ if(h.calls.length===2)assert.deepEqual(h.calls[1].query,h.calls[0].query);
+});
+
+test('a completed reading cannot cross a real edition change, an explicit reset or disposal',async t=>{
+ for(const change of ['context','reset','dispose']){
+  let release;
+  const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+   const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+   if(h.calls.length===1)return completeReply(query);
+   return new Promise(resolve=>{release=resolve;});
+  }});
+  const original=completeOriginal(6101),row=node(h.document,original),originalFields={title:original.card.title,summary:original.card.summary};
+  h.reader.setContext('country=RO;city=683506;scope=all;period=recent');
+  h.reader.register(row,original,'903');h.reader.afterRender();h.intersect(row);
+  await settled(()=>displayedPair(row).summary===completePair(h.calls[0].query).summary);
+  assertCompletePair(row,completePair(h.calls[0].query),'ro');h.reader.setLocale('it');
+  if(change==='context')h.reader.setContext('country=IT;city=3173435;scope=all;period=recent');
+  else h.reader[change]();
+  h.reader.setLocale('ro');h.reader.afterRender();h.intersect(row);await flush();
+  assert.deepEqual(displayedPair(row),originalFields,change);
+  assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false,change);
+  if(change==='dispose'){
+   h.reader.register(row,original,'903');h.reader.afterRender();h.intersect(row);await flush();
+   assert.equal(h.calls.length,1);assert.equal(trigger(row),null);continue;
+  }
+  assert.equal(h.calls.length,2,change+' requires a newly authorized result even for an unchanged original');
+  assert.deepEqual(h.calls[1].query,h.calls[0].query);
+  const fields=completePair(h.calls[1].query,'after '+change);
+  release(completeReply(h.calls[1].query,{fields}));await settled(()=>displayedPair(row).summary===fields.summary);
+  assertCompletePair(row,fields,'ro');
+ }
+});
+
+test('a source revision change cannot reuse a completed reading retained for the previous exact original',async t=>{
+ let release;
+ const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  if(h.calls.length===1)return completeReply(query);
+  return new Promise(resolve=>{release=resolve;});
+ }});
+ const original=completeOriginal(6102),canonical=JSON.stringify(original),row=node(h.document,original);
+ h.reader.register(row,original,'904');h.reader.afterRender();h.intersect(row);
+ await settled(()=>displayedPair(row).summary===completePair(h.calls[0].query).summary);
+ h.reader.setLocale('it');
+ const changed=translationOriginal('global',{now:TIME,id:original.card.id,identity:original.card.identity,sourceUrl:original.card.sourceUrl,
+  title:'A corrected controlled headline',summary:'A corrected distinct source excerpt.'});
+ assert.notEqual(changed.card.contentHash,original.card.contentHash);
+ row.querySelector('h3').textContent=changed.card.title;row.querySelector('p').textContent=changed.card.summary;
+ h.reader.register(row,changed,'904');h.reader.setLocale('ro');h.reader.afterRender();h.intersect(row);await flush();
+ assert.equal(h.calls.length,2);assert.equal(h.calls[1].query.revision,changed.card.contentHash);
+ assert.equal(h.calls[1].options.headers[EDITORIAL_ORIGINAL_CONTENT_HEADER],changed.card.contentHash);
+ assert.deepEqual(displayedPair(row),{title:changed.card.title,summary:changed.card.summary});
+ assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
+ const fields=completePair(h.calls[1].query,'corrected');
+ release(completeReply(h.calls[1].query,{fields}));await settled(()=>displayedPair(row).summary===fields.summary);
+ assertCompletePair(row,fields,'ro');assert.equal(row.querySelector('a').href,changed.card.sourceUrl);
+ assert.equal(JSON.stringify(original),canonical);
+});
+
+test('completed local pairs retain their controller binding across locales and a changed local payload requires a new request',async t=>{
+ let hold=false,release;
+ const h=mounted(t,{automatic:true,locale:'it',fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  if(hold)return new Promise(resolve=>{release=resolve;});
+  return completeReply(query,{sourceLanguage:'ro'});
+ }});
+ const original=translationOriginal('local',{now:TIME,summary:'Primaria publica programul detaliat al transportului.'}),canonical=JSON.stringify(original);
+ const row=node(h.document,original),context=editorialTranslationReaderContext(original,'905','it');
+ assert.equal(typeof context.contentBinding.localPayload,'string');
+ h.reader.register(row,original,'905');h.reader.afterRender();
+ for(const language of ['it','en']){
+  h.reader.setLocale(language);h.intersect(row);
+  const query=editorialTranslationReaderContext(original,'905',language).query;
+  await settled(()=>displayedPair(row).summary===completePair(query).summary);
+  assertCompletePair(row,completePair(query),language,'ro');
+ }
+ assert.equal(h.calls.length,2);
+ assert.ok(h.calls.every(call=>call.query.cityId===original.card.news.cityId&&call.query.revision===original.card.news.documentHash));
+ const contentHash=translationHash(context.contentBinding.localPayload);
+ assert.ok(h.calls.every(call=>call.options.headers[EDITORIAL_ORIGINAL_CONTENT_HEADER]===contentHash));
+ h.reader.setLocale('it');h.reader.afterRender();h.intersect(row);
+ await settled(()=>displayedPair(row).summary===completePair(context.query).summary);
+ assert.equal(h.calls.length,2);assertCompletePair(row,completePair(context.query),'it','ro');
+ const changed=translationOriginal('local',{now:TIME,summary:'Primaria corecteaza traseul si intervalul de circulatie.'});
+ const changedContext=editorialTranslationReaderContext(changed,'905','it');
+ assert.deepEqual(changedContext.query,context.query,'the document receipt stays fixed in this content-binding regression');
+ assert.notEqual(changedContext.contentBinding.localPayload,context.contentBinding.localPayload);
+ hold=true;row.querySelector('h3').textContent=changed.card.title;row.querySelector('p').textContent=changed.card.news.summary;
+ h.reader.register(row,changed,'905');h.reader.afterRender();h.intersect(row);await settled(()=>h.calls.length===3);
+ assert.deepEqual(displayedPair(row),{title:changed.card.title,summary:changed.card.news.summary});
+ assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
+ assert.equal(h.calls[2].options.headers[EDITORIAL_ORIGINAL_CONTENT_HEADER],translationHash(changedContext.contentBinding.localPayload));
+ assert.notEqual(h.calls[2].options.headers[EDITORIAL_ORIGINAL_CONTENT_HEADER],contentHash);
+ const fields=completePair(h.calls[2].query,'updated payload');
+ release(completeReply(h.calls[2].query,{fields,sourceLanguage:'ro'}));await settled(()=>displayedPair(row).summary===fields.summary);
+ assertCompletePair(row,fields,'it','ro');assert.equal(row.querySelector('a').href,original.card.sourceUrl);
+ assert.equal(JSON.stringify(original),canonical);
+});
+
 test('deep pagination observes newly mounted receipts after hundreds of licensed-source preflight denials',async t=>{
  let now=TIME;
  const eligible=source(799),calls=[];
@@ -527,12 +881,23 @@ test('preflight pacing resumes a visible eligible card automatically after the m
 
 test('locale and geography changes abort automatic requests and ignore delayed prior-language output',async t=>{
  const held=[];const h=mounted(t,{automatic:true,fetcher:async(url,options)=>new Promise(resolve=>held.push({query:parseEditorialTranslationQuery(url),options,resolve}))});
- const original=source(250),row=node(h.document,original),title=row.querySelector('h3');h.reader.register(row,original,'250');h.reader.afterRender();h.intersect(row);
+ const original=completeOriginal(6103),canonical=JSON.stringify(original),row=node(h.document,original);
+ const originalFields={title:original.card.title,summary:original.card.summary};
+ h.reader.register(row,original,'250');h.reader.afterRender();h.intersect(row);
  assert.equal(held.length,1);h.reader.setLocale('it');assert.equal(held[0].options.signal.aborted,true);
- held[0].resolve(response(held[0].query));await flush();assert.equal(title.textContent,original.card.title);
+ held[0].resolve(completeReply(held[0].query,{fields:completePair(held[0].query,'late RO')}));await flush();
+ assert.deepEqual(displayedPair(row),originalFields);assert.equal(held.length,1);
+ assert.equal(row.querySelector('[data-editorial-reading-attribution]'),null);
  h.intersect(row);assert.equal(held.length,2);assert.equal(held[1].query.targetLanguage,'it');
- h.reader.setContext('another-city');assert.equal(held[1].options.signal.aborted,true);
- held[1].resolve(response(held[1].query));await flush();assert.equal(title.textContent,original.card.title);assert.equal(row.querySelector('[data-editorial-reading-attribution]'),null);
+ h.reader.setLocale('ro');assert.equal(held[1].options.signal.aborted,true);
+ held[1].resolve(completeReply(held[1].query,{fields:completePair(held[1].query,'late IT')}));await flush();
+ assert.deepEqual(displayedPair(row),originalFields);assert.equal(held.length,2);
+ assert.equal(row.querySelector('[data-editorial-reading-attribution]'),null);
+ h.intersect(row);assert.equal(held.length,3);assert.equal(held[2].query.targetLanguage,'ro');
+ h.reader.setContext('another-city');assert.equal(held[2].options.signal.aborted,true);
+ held[2].resolve(completeReply(held[2].query,{fields:completePair(held[2].query,'late previous city')}));await flush();
+ assert.deepEqual(displayedPair(row),originalFields);assert.equal(row.querySelector('[data-editorial-reading-attribution]'),null);
+ assert.equal(JSON.stringify(original),canonical);assert.equal(row.querySelector('a').href,original.card.sourceUrl);
 });
 
 test('an original revision replacement cannot receive an older automatic translation',async t=>{
@@ -567,7 +932,7 @@ test('expiry and missing provider attribution restore the original without anoth
 
 test('automatic translation applies local originals with exact city identity and target direction',async t=>{
  const h=mounted(t,{automatic:true,locale:'ar'}),localRecord=local(2),card=newsCard(localRecord.snapshot.articles[0],localRecord.city),original={kind:'local',card};
- const row=node(h.document,original);h.reader.register(row,original,'256');h.reader.afterRender();h.intersect(row);await flush();
+ const row=node(h.document,original);h.reader.register(row,original,'256');h.reader.afterRender();h.intersect(row);await settled(()=>h.calls.length===1&&row.querySelector('h3').dir==='rtl');
  assert.equal(h.calls.length,1);assert.equal(h.calls[0].query.cityId,card.news.cityId);assert.equal(h.calls[0].query.revision,card.news.documentHash);
  assert.equal(h.calls[0].query.targetLanguage,'ar');assert.equal(row.querySelector('h3').dir,'rtl');
  h.document.documentElement.dataset.readerTheme='night';h.documentEvent('dlkt:theme-changed');
@@ -633,9 +998,9 @@ test('local original dialog retains the byline and publisher terms without infer
   title:'Bucuresti: programul unei expozitii',publisher:feed.publisher,url:'https://buletin.de/bucuresti/programul-unei-expozitii/',
   documentUrl:feed.endpoint,attribution:'Legacy source attribution claiming CC BY 4.0',licenseUrl:'https://creativecommons.org/licenses/by/4.0/',byline:'By Controlled Author'};
  const card=newsCard(article,localRecord.city),original={kind:'local',card},before=JSON.stringify(original),row=node(h.document,original);
- h.reader.register(row,original,null);h.reader.afterRender();h.intersect(row);await flush();
+ h.reader.register(row,original,null);h.reader.afterRender();h.intersect(row);await settled(()=>h.calls.length===1&&row.querySelector('h3').textContent!==article.title);
  assert.equal(h.calls.length,1);assert.notEqual(row.querySelector('h3').textContent,article.title);
- trigger(row).fire('click');await flush();
+ trigger(row).fire('click');await settled(()=>h.calls.length===2);
  const copy=h.document.body.querySelector('[data-editorial-original-copy]');assert.ok(copy);
  const links=copy.querySelectorAll('a');assert.ok(links.some(link=>link.href===article.url));assert.ok(links.some(link=>link.href===feed.termsUrl&&link.textContent===translateLabel('ar','localNewsTerms')));
  assert.equal(links.some(link=>link.href===article.licenseUrl),false);
@@ -824,4 +1189,149 @@ test('P0 screenshot regression: retained fallback headings and excerpts are rest
   assert.equal(row.dataset.readingFields,'unavailable');
   assert.ok(row.querySelectorAll('a').some(a=>a.href===original.card.sourceUrl));
  }
+});
+
+test('ICEO 2 automatic presentation uses an attached complete pair and retains provider attribution without another HTTP request',async t=>{
+ const {original:translationOriginal}=await import('./fixtures/editorial-translation.mjs');
+ const original=translationOriginal('global');
+ let calls=0;
+ const env=mounted(t,{automatic:true,fetcher:async()=>{calls++;assert.fail('attached prepared content must not fetch');}});
+ const row=node(env.document,original),context=editorialTranslationReaderContext(original,'11','ro');
+ assert.ok(context);
+ const value={version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query:context.query,key:'a'.repeat(64),expiresAt:new Date(TIME+60000).toISOString(),
+  provider:EDITORIAL_TRANSLATION_PROVIDER,fields:{title:'Titlu tradus pentru verificare.',summary:'Rezumat tradus pentru verificarea articolului.'},
+  outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:'en',summary:'en'}};
+ env.reader.register(row,original,'11','automatic',{contentHash:original.card.contentHash,reading:value});env.reader.afterRender();env.intersect(row);
+ await settled(()=>row.querySelector('h3').textContent===value.fields.title);
+ assert.equal(row.querySelector('[data-editorial-original-field="summary"]').textContent,value.fields.summary);
+ assert.equal(row.querySelector('[data-editorial-reading-attribution]').hidden,false);
+ assert.equal(original.card.summary,'A controlled excerpt.');assert.equal(calls,0);
+});
+
+async function preparedJourney(t,count,options={}){
+ const {original:translationOriginal}=await import('./fixtures/editorial-translation.mjs');
+ let calls=0;
+ const h=mounted(t,{...options,automatic:true,fetcher:async(...args)=>{calls++;if(options.fetcher)return options.fetcher(...args);assert.fail('complete prepared reading must not fetch');}});
+ const rows=[];
+ for(let index=0;index<count;index++){
+  if(rows.length)h.intersect(rows.at(-1).row,false);
+  const url=`https://www.ecb.europa.eu/press/pr/date/2026/html/prepared-journey-${index}.en.html`;
+  const original=translationOriginal('global',{id:index.toString(16).padStart(24,'0'),identity:url,sourceUrl:url,
+   title:`A controlled headline ${index}`,summary:`A controlled excerpt for article ${index}.`});
+  const context=editorialTranslationReaderContext(original,'11','ro');assert.ok(context);
+  const reading={version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query:context.query,key:'a'.repeat(64),expiresAt:new Date(TIME+60000).toISOString(),
+   provider:EDITORIAL_TRANSLATION_PROVIDER,fields:{title:`Titlu verificat pentru articolul ${index}.`,summary:`Rezumat verificat cu informatii despre articolul ${index}.`},
+   outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:'en',summary:'en'}};
+  const row=node(h.document,original);
+  h.reader.register(row,original,'11','automatic',{contentHash:original.card.contentHash,reading});h.reader.afterRender();h.intersect(row);
+  await settled(()=>row.querySelector('h3').textContent===reading.fields.title).catch(()=>assert.fail(`Prepared card ${index+1} did not become readable`));
+  assert.equal(row.querySelector('[data-editorial-original-field="summary"]').textContent,reading.fields.summary);
+  assert.equal(row.querySelector('[data-editorial-reading-attribution]').hidden,false);
+  rows.push({row,original,reading});
+ }
+ return {...h,rows,get requested(){return calls;}};
+}
+
+test('prepared reading covers a 500-card journey and returning to an earlier card without provider requests',async t=>{
+ const h=await preparedJourney(t,500),first=h.rows[0];
+ h.intersect(h.rows.at(-1).row,false);h.intersect(first.row);
+ await settled(()=>first.row.querySelector('h3').textContent===first.reading.fields.title);
+ assert.equal(first.row.querySelector('[data-editorial-reading-attribution]').hidden,false);
+ assert.equal(first.original.card.title,'A controlled headline 0');assert.equal(h.requested,0);
+ assert.ok(h.document.body.querySelectorAll('[data-editorial-reading-status-text]').length<=EDITORIAL_TRANSLATION_AUTO_LIMITS.nodes);
+});
+
+test('a completed prepared receipt that expires offscreen remains original on return without a new provider attempt',async t=>{
+ let now=TIME;
+ const h=await preparedJourney(t,129,{now:()=>now}),first=h.rows[0];
+ assert.equal(first.row.querySelector('h3').textContent,first.original.card.title,'recycling restores the exact source');
+ now=TIME+60001;
+ for(const timer of h.timers)if(!timer.cancelled&&timer.delay===60000)timer.callback();
+ h.intersect(h.rows.at(-1).row,false);h.intersect(first.row);await flush();
+ assert.equal(first.row.querySelector('h3').textContent,first.original.card.title);
+ assert.equal(first.row.querySelector('[data-editorial-original-field="summary"]').textContent,first.original.card.summary);
+ assert.equal(first.row.dataset.editorialReadingStatus,'expired');
+ assert.equal(first.row.querySelector('[data-editorial-reading-attribution]').hidden,true);assert.equal(h.requested,0);
+});
+
+test('replaying a completed prepared receipt cannot start a provider request when it expires in the queue',async t=>{
+ const {original:translationOriginal}=await import('./fixtures/editorial-translation.mjs');
+ let now=TIME;const held=[];
+ const h=await preparedJourney(t,129,{now:()=>now,fetcher:()=>new Promise(resolve=>held.push(resolve))}),first=h.rows[0];
+ h.intersect(h.rows.at(-1).row,false);
+ for(let index=0;index<2;index++){
+  const original=translationOriginal('global',{id:(5000+index).toString(16).padStart(24,'0'),title:`A pending source headline ${index}`});
+  const row=node(h.document,original);h.reader.register(row,original,'11');h.reader.afterRender();h.intersect(row);
+ }
+ await settled(()=>held.length===2);h.intersect(first.row);
+ assert.equal(first.row.querySelector('h3').textContent,first.original.card.title);
+ now=TIME+60001;
+ for(const resolve of held)resolve(new Response(JSON.stringify(editorialTranslationFailure('TRANSLATION_NO_REVIEWED_GRANT')),{status:403,headers:{'content-type':'application/json'}}));
+ await settled(()=>first.row.dataset.editorialReadingStatus==='expired');
+ assert.equal(first.row.querySelector('h3').textContent,first.original.card.title);
+ assert.equal(first.row.querySelector('[data-editorial-reading-attribution]').hidden,true);assert.equal(h.requested,2);
+});
+
+test('recycled prepared reading binds a changed language and rejects a superseded original before using its replacement',async t=>{
+ const {original:translationOriginal}=await import('./fixtures/editorial-translation.mjs');
+ const h=await preparedJourney(t,129),first=h.rows[0];
+ h.reader.setLocale('it');
+ const italian={...first.reading,query:editorialTranslationReaderContext(first.original,'11','it').query,
+  fields:{title:'Titolo verificato per il primo articolo.',summary:'Un riepilogo verificato con i fatti del primo articolo.'}};
+ h.reader.register(first.row,first.original,'11','automatic',{contentHash:first.original.card.contentHash,reading:italian});h.reader.afterRender();h.intersect(first.row);
+ await settled(()=>first.row.querySelector('h3').textContent===italian.fields.title);
+ assert.equal(first.row.querySelector('h3').lang,'it-x-mtfrom-en');
+ const revised=translationOriginal('global',{...first.original.card,title:'The corrected controlled source headline',summary:'The corrected source has a distinct informative excerpt.'});
+ first.row.querySelector('h3').textContent=revised.card.title;first.row.querySelector('h3').lang='en';
+ first.row.querySelector('[data-editorial-original-field="summary"]').textContent=revised.card.summary;
+ h.reader.register(first.row,revised,'11','automatic',{contentHash:first.original.card.contentHash,reading:italian});h.reader.afterRender();h.intersect(first.row);
+ await settled(()=>first.row.dataset.editorialReadingStatus==='unavailable');
+ assert.equal(first.row.querySelector('h3').textContent,revised.card.title);
+ const replacement={...italian,query:editorialTranslationReaderContext(revised,'11','it').query,
+  fields:{title:'Titolo corretto e verificato del primo articolo.',summary:'Un riepilogo aggiornato e verificato dei fatti corretti.'}};
+ h.reader.register(first.row,revised,'11','automatic',{contentHash:revised.card.contentHash,reading:replacement});h.reader.afterRender();h.intersect(first.row);
+ await settled(()=>first.row.querySelector('h3').textContent===replacement.fields.title);
+ assert.equal(first.row.querySelector('[data-editorial-original-field="summary"]').textContent,replacement.fields.summary);
+ assert.equal(first.row.querySelector('[data-editorial-reading-attribution]').hidden,false);assert.equal(h.requested,0);
+});
+
+test('expired attached readings use only the ordinary bounded authorization path, including expiry while queued',async t=>{
+ const {original:translationOriginal}=await import('./fixtures/editorial-translation.mjs');
+ let now=TIME;const held=[],calls=[];
+ const h=mounted(t,{automatic:true,now:()=>now,fetcher:async url=>{
+  const query=parseEditorialTranslationQuery(url);calls.push(query.id);
+  if(held.length<2)return new Promise(resolve=>held.push({query,resolve}));
+  return new Response(JSON.stringify(editorialTranslationFailure('TRANSLATION_NO_REVIEWED_GRANT')),{status:403,headers:{'content-type':'application/json'}});
+ }});
+ for(const id of [8200,8201]){const original=source(id),row=node(h.document,original);h.reader.register(row,original,'11');h.reader.afterRender();h.intersect(row);}
+ assert.equal(held.length,2);
+ const original=translationOriginal('global'),row=node(h.document,original),context=editorialTranslationReaderContext(original,'11','ro');assert.ok(context);
+ const prepared={contentHash:original.card.contentHash,reading:{version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query:context.query,key:'a'.repeat(64),expiresAt:new Date(now+1000).toISOString(),
+  provider:EDITORIAL_TRANSLATION_PROVIDER,fields:{title:'Titlu tradus pentru verificare.',summary:'Rezumat tradus pentru verificarea articolului.'},
+  outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:'en',summary:'en'}}};
+ h.reader.register(row,original,'11','automatic',prepared);h.reader.afterRender();h.intersect(row);
+ assert.equal(calls.length,2,'queued receipt makes no additional request');
+ now+=2000;held[0].resolve(response(held[0].query));
+ await settled(()=>calls.includes(original.card.id));await flush();
+ assert.equal(row.querySelector('h3').textContent,original.card.title,'expired receipt and denied rights cannot publish translated wording');
+ assert.equal(calls.filter(id=>id===original.card.id).length,1);
+ h.intersect(row,false);h.intersect(row);await flush();
+ assert.equal(calls.filter(id=>id===original.card.id).length,1,'denied receipt cannot repeatedly screen on intersection');
+ held[1].resolve(response(held[1].query));await flush();
+});
+
+test('expired attached readings cannot bypass the lifetime automatic attempt limit',async t=>{
+ const {original:translationOriginal}=await import('./fixtures/editorial-translation.mjs');
+ let calls=0;const h=mounted(t,{automatic:true,fetcher:async url=>{calls++;return response(parseEditorialTranslationQuery(url));}});
+ for(let i=0;i<EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts;i++){
+  const original=source(9000+i),row=node(h.document,original);h.reader.register(row,original,'11');h.reader.afterRender();h.intersect(row);await flush();h.intersect(row,false);
+ }
+ assert.equal(calls,EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts);
+ const original=translationOriginal('global'),row=node(h.document,original),context=editorialTranslationReaderContext(original,'11','ro');assert.ok(context);
+ const prepared={contentHash:original.card.contentHash,reading:{version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query:context.query,key:'a'.repeat(64),expiresAt:new Date(TIME-1).toISOString(),
+  provider:EDITORIAL_TRANSLATION_PROVIDER,fields:{title:'Titlu tradus pentru verificare.',summary:'Rezumat tradus pentru verificarea articolului.'},
+  outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:'en',summary:'en'}}};
+ h.reader.register(row,original,'11','automatic',prepared);h.reader.afterRender();h.intersect(row);await flush();
+ assert.equal(calls,EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts);
+ assert.equal(row.querySelector('h3').textContent,original.card.title);
 });

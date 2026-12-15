@@ -1,11 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { refreshPublicIceoSnapshot, type DailyRefreshReceipt, type ContinuousRefreshReceipt } from '../src/iceo/daily-cache.js';
+import { refreshPublicIceoSnapshot, type ContinuousRefreshReceipt } from '../src/iceo/daily-cache.js';
 import {validRefreshTrigger,type RefreshTrigger} from '../src/iceo/refresh-ledger.js';
 
 interface RefreshDependencies {
   readonly environment?: Readonly<Record<string, string | undefined>>;
-  readonly refresh?: (trigger:RefreshTrigger) => Promise<DailyRefreshReceipt|ContinuousRefreshReceipt>;
+  readonly refresh?: (trigger:RefreshTrigger) => Promise<ContinuousRefreshReceipt>;
   readonly now?:()=>number;
 }
 

@@ -1,15 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collectEditorialSnapshot} from '../.build/src/iceo/editorial-engine.js';
+import {collectEditorialCollection} from '../.build/src/iceo/editorial-engine.js';
 import {extract} from '../.build/src/iceo/extract.js';
 import {reconcile} from '../.build/src/iceo/engine.js';
 import {ICEO_SOURCES} from '../.build/src/iceo/registry.js';
-import {buildNewsCorpus} from '../.build/src/iceo/news-corpus.js';
+import {validNewsCorpus} from '../.build/src/iceo/news-corpus.js';
 import {NEWS_INDEX_URL} from '../.build/src/iceo/news-sources.js';
 import {validTopicSnapshot} from '../.build/src/daily/contracts.js';
 import {validDailySnapshot} from '../.build/src/iceo/daily-cache.js';
 import {currentCard} from '../.build/src/share/current-card.js';
 import {validArchiveCard} from '../.build/src/share/archive.js';
+
+const localLoad=async()=>[];
 
 test('verified public news survives an isolated official-record conflict and resolves the same share',async()=>{
   const now=Date.now(),stamp=new Date(now).toISOString(),date=new Date(now-60_000).toISOString();
@@ -22,16 +24,20 @@ test('verified public news survives an isolated official-record conflict and res
     if(address===url)return response(`<html><head><link rel="canonical" href="${url}"><script type="application/ld+json">${JSON.stringify({'@type':'NewsArticle',url,headline:title,datePublished:date})}</script></head></html>`,'text/html');
     return new Response('',{status:503});
   };
+  const source=ICEO_SOURCES.find(source=>source.id==='ecb-news');
   const official={version:'iceo-primary-mesh-1',product:'dlkt-info',productVersion:'test',mode:'current-official-records',generatedAt:stamp,state:'partial',
-    sources:[{id:'ecb-news',label:'ECB',publisher:'European Central Bank',topic:'business',state:'partial',checkedAt:stamp,verifiedAt:stamp,count:0,rejected:2,error:null,retryAt:null,scope:'Conflicting records isolated.',termsUrl:'https://www.ecb.europa.eu/services/disclaimer/html/index.en.html',windowed:true}],
+    sources:[{id:source.id,label:source.label,publisher:source.publisher,topic:source.topic,state:'partial',checkedAt:stamp,verifiedAt:stamp,count:0,rejected:2,error:null,retryAt:null,scope:source.scope,termsUrl:source.termsUrl,windowed:true}],
     cards:[],conflictCount:1,duplicateCount:0,deltaAvailable:false,scheduledDelivery:false,accountPersistence:false,coverage:['business']};
-  const snapshot=await collectEditorialSnapshot(fetcher,()=>now,async()=>official,{});
+  const {snapshot,corpus}=await collectEditorialCollection(new AbortController().signal,undefined,
+    {fetcher,clock:()=>now,officialLoad:async()=>official,environment:{},localLoad});
   assert.equal(snapshot.mode,'current-source-records');assert.equal(snapshot.state,'partial');assert.equal(snapshot.conflictCount,1);
   assert.equal(snapshot.cards.length,1);assert.equal(snapshot.cards[0].publisher,'Reuters');
   assert.equal(validTopicSnapshot(snapshot,now),true);assert.equal(validDailySnapshot(snapshot,now),true);
   const card=snapshot.cards[0],resolved=currentCard(snapshot,{id:card.id,revision:card.contentHash},now,true);
   assert.equal(resolved.card.sourceUrl,url);assert.equal(validArchiveCard(resolved.card),true);
   assert.equal(snapshot.sources.find(source=>source.id==='news-world').count,1);
+  assert.equal(validNewsCorpus(corpus,now),true);assert.equal(corpus.generatedAt,snapshot.generatedAt);
+  assert.deepEqual(corpus.cards,snapshot.cards);
 });
 
 
@@ -83,8 +89,12 @@ async function candidateCollection({now,seeds,incoming,advanceMs=0,originals=[..
   const official={version:'iceo-primary-mesh-1',product:'dlkt-info',productVersion:'test',mode:'current-official-records',
     generatedAt:stamp,state:'partial',sources:[],cards:[],conflictCount:0,duplicateCount:0,deltaAvailable:false,
     scheduledDelivery:false,accountPersistence:false,coverage:[]};
-  const snapshot=await collectEditorialSnapshot(fetcher,()=>current,async()=>official,candidateEnvironment);
-  return {snapshot,posts,reads,persistAt:current,publishedAt};
+  const collection=await collectEditorialCollection(new AbortController().signal,undefined,
+    {fetcher,clock:()=>current,officialLoad:async()=>official,environment:candidateEnvironment,localLoad});
+  assert.equal(validNewsCorpus(collection.corpus,current),true);
+  assert.equal(collection.snapshot.generatedAt,new Date(current).toISOString());
+  assert.equal(collection.corpus.generatedAt,collection.snapshot.generatedAt);
+  return {...collection,posts,reads,persistAt:current,publishedAt};
 }
 
 test('candidate persistence expires a seed at the write clock without discarding fresh discovery',async()=>{
@@ -162,24 +172,27 @@ test('discovery rotation preserves the exact current publisher revision and quar
    if(address===url)return response('<html><head><link rel="canonical" href="'+url+'"><script type="application/ld+json">'+JSON.stringify({'@type':'NewsArticle',url,headline,datePublished:articleDate,articleSection:'Culture'})+'</script></head></html>','text/html');
    return new Response('',{status:503});
   };
-  return collectEditorialSnapshot(fetcher,()=>now,async()=>official(primary),{});
+  return collectEditorialCollection(new AbortController().signal,undefined,
+   {fetcher,clock:()=>now,officialLoad:async()=>official(primary),environment:{},localLoad});
  };
- const thin=(await collect({primary:null})).cards.find(card=>card.sourceUrl===url);
+ const thin=(await collect({primary:null})).snapshot.cards.find(card=>card.sourceUrl===url);
  assert.ok(thin);assert.notEqual(thin.contentHash,officialCard.contentHash);assert.equal(thin.byline,undefined);
  const collision=reconcile([{health,cards:[officialCard]},{health:{...health,id:thin.sourceIds[0]},cards:[thin]}]);
  assert.equal(collision.conflictCount,1);assert.equal(collision.cards.length,0,'equal-authority reconciliation stays strict');
  for(const indexed of [false,true,false,true]){
-  const edition=await collect({indexed});
+  const {snapshot:edition,corpus}=await collect({indexed});
   assert.equal(edition.conflictCount,0);assert.equal(edition.cards.length,1);
   assert.deepEqual(edition.cards[0],officialCard,'retain the entire original including observation time, publisher rights and geography');
   assert.equal(edition.sources.find(row=>row.id===source.id).count,1);
   if(indexed)assert.equal(edition.duplicateCount,1);
-  assert.equal(buildNewsCorpus(edition,[],now).cards[0].contentHash,officialCard.contentHash);
+  assert.equal(corpus.cards[0].contentHash,officialCard.contentHash);
+  assert.equal(corpus.generatedAt,edition.generatedAt);assert.equal(validNewsCorpus(corpus,now),true);
  }
  for(const facts of [{headline:'A distinct claim about the community school'},{articleDate:new Date(published+10_000).toISOString()}]){
-  const disputed=await collect(facts);assert.equal(disputed.conflictCount,1);assert.equal(disputed.cards.length,0);
+  const {snapshot:disputed,corpus}=await collect(facts);assert.equal(disputed.conflictCount,1);assert.equal(disputed.cards.length,0);
+  assert.equal(corpus.cards.length,0);
  }
  const expired={...officialCard,observedAt:new Date(now-3_600_001).toISOString()};
- const latest=(await collect({primary:expired})).cards[0];
+ const latest=(await collect({primary:expired})).snapshot.cards[0];
  assert.equal(latest.contentHash,thin.contentHash);assert.equal(latest.licenseUrl,undefined);assert.deepEqual(latest.sourceIds,thin.sourceIds);
 });

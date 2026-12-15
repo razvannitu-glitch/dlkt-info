@@ -53,13 +53,18 @@ test('NASA embedded HTML documents do not suppress the reviewed RSS metadata',()
 });
 test('NASA APOD navigation and a repeated title fragment do not become a publisher excerpt',()=>{
  const title='APOD: 2026 November 15 – Nebula and stars';
- const link='https://science.nasa.gov/image-article/apod-2026-november-15-nebula-and-stars/';
  const template='APOD Science APOD APOD: 2026 November 15 –… Today’s APOD Archive Submissions Index Search Calendar RSS Education About Discuss APOD Astronomy Picture of the Day Discover the cosmos! Each day a different image or photograph of our fascinating universe is featured, along with a brief explanation written by a professional astronomer. ';
- const listing=extract(rss(nasa,{title,link,summary:template+'Nebula and […]'}),nasa,now);
- assert.equal(listing.rejected,0);assert.equal(listing.cards.length,1);
- assert.equal(listing.cards[0].title,title);assert.equal(listing.cards[0].sourceUrl,link);assert.equal(listing.cards[0].summary,undefined);
- for(const summary of ['An original account of the image.',template+'The image shows newly identified stars […]']){
-  assert.equal(extract(rss(nasa,{title,link,summary}),nasa,now).cards[0].summary,summary);
+ for(const path of ['/image-article/apod-2026-november-15-nebula-and-stars/','/image-article/apod/apod-2026-november-15-nebula-and-stars/']){
+  const link='https://science.nasa.gov'+path;
+  const listing=extract(rss(nasa,{title,link,summary:template+'Nebula and […]'}),nasa,now);
+  assert.equal(listing.rejected,0);assert.equal(listing.cards.length,1);
+  assert.equal(listing.cards[0].title,title);assert.equal(listing.cards[0].sourceUrl,link);assert.equal(listing.cards[0].summary,undefined,link);
+  for(const summary of ['An original account of the image.',template+'The image shows newly identified stars […]']){
+   assert.equal(extract(rss(nasa,{title,link,summary}),nasa,now).cards[0].summary,summary);
+  }
+ }
+ for(const link of ['https://science.nasa.gov/image-article/mission/apod-example/','https://www.nasa.gov/image-article/apod/apod-example/']){
+  assert.equal(extract(rss(nasa,{title,link,summary:template+'Nebula and […]'}),nasa,now).cards[0].summary,template+'Nebula and […]');
  }
 });
 test('publisher excerpts are included in content identity without observation-time churn',()=>{

@@ -57,10 +57,10 @@ if (manifest.product !== 'dlkt-info'
   || manifest.provisioningControlVersion !== 'dlkt-info-provisioning-control-2'
   || manifest.systemIdentityVersion !== 'dlkt-info-system-identity-1'
   || manifest.databaseReadinessVersion !== 'dlkt-info-database-readiness-2'
-  || manifest.schemaManifestVersion !== 'dlkt-info-schema-manifest-11'
+  || manifest.schemaManifestVersion !== 'dlkt-info-schema-manifest-12'
   || manifest.provisioningIdentityMigration !== '20261113115256_dlkt_info_provisioning_identity_guard'
-  || manifest.databaseReadinessMigration !== '20261207203000_dlkt_info_reminder_push'
-  || manifest.expectedSchemaFingerprint !== 'af4e9cb578e708e31a157df38f220df664396abcc1ce717456ecb253b0c9c223'
+  || manifest.databaseReadinessMigration !== '20261214192834_dlkt_info_news_reading_plan'
+  || manifest.expectedSchemaFingerprint !== '77d013fb91719594df00825de43db5a82126cd37342d4ad0d3f6c5387e183bea'
   || manifest.revision !== 'iceo-primary-mesh-1'
   || manifest.iceoVersion !== 'iceo-primary-mesh-1'
   || manifest.publicSourceCount !== 51
@@ -915,9 +915,9 @@ for (const fragment of [
 ]) if (!databaseReadinessMigration.includes(fragment)) throw new Error(`RELEASE_DATABASE_READINESS_MIGRATION:${fragment}`);
 for (const fragment of [
   "DATABASE_READINESS_VERSION = 'dlkt-info-database-readiness-2'",
-  "SCHEMA_MANIFEST_VERSION = 'dlkt-info-schema-manifest-11'",
-  "EXPECTED_SCHEMA_FINGERPRINT = 'af4e9cb578e708e31a157df38f220df664396abcc1ce717456ecb253b0c9c223'",
-  '"relations": 40', '"functions": 86', '"rls": 28', '"policies": 29', '"triggers": 35',
+  "SCHEMA_MANIFEST_VERSION = 'dlkt-info-schema-manifest-12'",
+  "EXPECTED_SCHEMA_FINGERPRINT = '77d013fb91719594df00825de43db5a82126cd37342d4ad0d3f6c5387e183bea'",
+  '"relations": 41', '"functions": 88', '"rls": 29', '"policies": 29', '"triggers": 36',
 ]) if (!provisioningReadinessManifest.includes(fragment)) throw new Error(`RELEASE_SCHEMA_MANIFEST:${fragment}`);
 for (const fragment of [
   'create table public.dlkt_info_shared_cards',
@@ -1078,7 +1078,7 @@ for(const file of ['public/share-content.js','public/content.js'])if(existsSync(
 for(const file of ['api/article-photo.ts','src/media/article-photo-source.ts','src/media/article-photo-raster.ts','src/media/article-photo-service.ts','src/media/article-photo-reference.ts','public/article-photo-reference.js'])if(!expected.has(file))throw new Error('RELEASE_ARTICLE_PHOTO_FILE:'+file);
 
 const migrationResult = execFileSync(process.execPath, ['tests/database/migration-smoke.mjs'], { encoding: 'utf8' }).trim();
-if (!migrationResult.includes('\"tables\":40')
+if (!migrationResult.includes('\"tables\":41')
   || !migrationResult.includes('\"companion_functions\":2')
   || !migrationResult.includes('\"acquisition_functions\":4')
   || !migrationResult.includes('\"trial_functions\":5')
@@ -1132,7 +1132,7 @@ console.log('DLKT_INFO_RELEASE_OK', JSON.stringify({
   files: Object.keys(manifest.files).length,
 }));
 
-for(const file of ['api/news-page.ts','src/iceo/news-corpus.ts','src/iceo/news-corpus-store.ts','src/iceo/news-page.ts','src/iceo/news-page-contracts.ts','src/iceo/news-continuation.ts','public/news-page-contracts.js','public/news-continuation.js','public/article-subject.js'])if(!expected.has(file))throw new Error('RELEASE_NEWS_CORPUS_FILE:'+file);
+for(const file of ['api/news-page.ts','src/iceo/news-corpus.ts','src/iceo/news-corpus-store.ts','src/iceo/news-page.ts','src/iceo/news-page-contracts.ts','src/iceo/news-continuation.ts','public/news-page-contracts.js','public/news-continuation.js','src/iceo/news-reading-resolution.ts','public/news-reading-resolution.js','src/iceo/news-unavailable-browser.ts','public/news-unavailable-browser.js','src/iceo/news-unavailable-messages.ts','public/news-unavailable-messages.js','public/article-subject.js'])if(!expected.has(file))throw new Error('RELEASE_NEWS_CORPUS_FILE:'+file);
 
 // Country handling and local commercial enquiries ship with their browser-safe dependencies.
 for(const file of ['src/iceo/country-editions.ts','public/country-editions.js','src/iceo/commercial.ts','src/iceo/commercial-browser.ts','public/commercial.js','public/commercial-browser.js','public/commercial.css','src/iceo/news-story.ts','src/iceo/news-story-browser.ts','public/news-story-browser.js','public/news-story.css'])if(!expected.has(file))throw new Error('RELEASE_COUNTRY_STORY_COMMERCIAL_FILE:'+file);

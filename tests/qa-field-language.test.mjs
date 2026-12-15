@@ -68,25 +68,42 @@ test('native and publisher Chinese fields require the same positive language and
  }
 });
 
-test('the news function can read both fields with only its explicitly packaged model files',async t=>{
- const {mkdtempSync,mkdirSync,copyFileSync,readFileSync,rmSync}=await import('node:fs');
- const {tmpdir}=await import('node:os'),{join,dirname}=await import('node:path'),{pathToFileURL}=await import('node:url');
+test('the news and translation functions can use every explicitly packaged language model in isolation',async t=>{
+ const {mkdtempSync,mkdirSync,copyFileSync,cpSync,writeFileSync,readFileSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os'),{join,dirname}=await import('node:path'),{pathToFileURL,fileURLToPath}=await import('node:url');
+ const {default:ts}=await import('typescript');
  const stage=mkdtempSync(join(tmpdir(),'dlkt-language-stage-'));
  t.after(()=>rmSync(stage,{recursive:true,force:true}));
- const readConfig=path=>JSON.parse(readFileSync(new URL(path,import.meta.url),'utf8')).functions['api/news-page.ts'];
- const source=readConfig('../source/vercel.public.json');
- assert.deepEqual(readConfig('../vercel.json'),source);
- const match=/^node_modules\/tinyld\/\{([^}]+)\}$/u.exec(source.includeFiles);assert.ok(match);
- for(const name of match[1].split(',')){
-  const relative='node_modules/tinyld/'+name,dest=join(stage,relative);
-  mkdirSync(dirname(dest),{recursive:true});copyFileSync(new URL('../'+relative,import.meta.url),dest);
+ const readConfig=path=>JSON.parse(readFileSync(new URL(path,import.meta.url),'utf8')).functions;
+ const source=readConfig('../source/vercel.public.json'),root=readConfig('../vercel.json');
+ const paths=['node_modules/tinyld/package.json','node_modules/tinyld/dist/tinyld.heavy.node.js',
+  'node_modules/fasttext.wasm.js/**','node_modules/franc/**','node_modules/trigram-utils/**',
+  'node_modules/collapse-white-space/**','node_modules/n-gram/**'];
+ for(const route of ['api/news-page.ts','api/news-translate.ts']){
+  assert.deepEqual(root[route],source[route]);
+  const match=/^\{([^{}]+)\}$/u.exec(source[route].includeFiles);assert.ok(match);
+  assert.deepEqual(match[1].split(','),paths,'the complete dependency graph must be explicitly present');
  }
- const module=join(stage,'field-language.mts');
- copyFileSync(new URL('../source/src/iceo/field-language.ts',import.meta.url),module);
+ for(const pattern of paths){
+  const tree=pattern.endsWith('/**'),relative=tree?pattern.slice(0,-3):pattern;
+  const dest=join(stage,relative),origin=fileURLToPath(new URL('../'+relative,import.meta.url));
+  mkdirSync(dirname(dest),{recursive:true});
+  if(tree)cpSync(origin,dest,{recursive:true});else copyFileSync(origin,dest);
+ }
+ writeFileSync(join(stage,'package.json'),JSON.stringify({type:'module'}));
+ for(const name of ['field-language','field-language-expanded']){
+  const input=readFileSync(new URL('../source/src/iceo/'+name+'.ts',import.meta.url),'utf8');
+  const output=ts.transpileModule(input,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.NodeNext},fileName:name+'.mts'}).outputText;
+  writeFileSync(join(stage,name+'.js'),output);
+ }
  copyFileSync(new URL('../source/src/iceo/unihan-variants.mjs',import.meta.url),join(stage,'unihan-variants.mjs'));
- const deployed=await import(pathToFileURL(module));
+ const deployed=await import(pathToFileURL(join(stage,'field-language.js')));
+ const expanded=await import(pathToFileURL(join(stage,'field-language-expanded.js')));
  assert.equal(deployed.confirmsFieldLanguage('The city council has approved a new budget for schools.','en'),true);
  assert.equal(deployed.confirmsFieldLanguage('The city council has approved a new budget for schools.','ro'),false);
  assert.equal(deployed.confirmsFieldLanguage('芬兰与乌克兰召集峰会，讨论平民避难设施','zh-Hans'),true);
  assert.equal(deployed.confirmsFieldLanguage('芬蘭與烏克蘭召開峰會，討論平民避難設施','zh-Hant'),true);
+ const swahili='Kwa mujibu wa serikali ya Uingereza, majukwaa yanayohusika yatalazimika kuthibitisha umri wa watumiaji na kuwazuia walio chini ya miaka 16 kuyatumia.';
+ assert.equal(await expanded.confirmsExpandedFieldLanguage(swahili,'sw'),true,'both expanded models work from the isolated package');
+ assert.equal(await expanded.confirmsExpandedFieldLanguage('The city council has approved a new budget for schools.','sw'),false);
 });

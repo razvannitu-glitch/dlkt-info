@@ -64,6 +64,11 @@ const RELATIONS = [
     // by requiring this complete actor, response, resource and incident relationship.
     { category: '02000000', rule: 'police-body-discovery-response', incident: true,
         pattern: /\b(?:police|detectives?|saps|south african police service)\s+(?:(?:has|have)\s+)?(?:mobilis(?:e[sd]?|ing)|mobiliz(?:e[sd]?|ing)|deploy(?:s|ed|ing)?|send(?:s|ing)?|sent)\s+(?:(?:additional|extra|more|national|specialist|specialised|specialized|forensic|investigative)\s+){0,4}(?:resources|investigators|detectives|officers|teams)\s+(?:after|following)\s+(?:the\s+)?discovery\s+(?:of\s+)?(?:(?:more than|at least|over)\s+)?(?:\d{1,4}\s+)?(?:bodies|a body|human remains)\b/u },
+    // An asserted vehicular impact is an accident; incidental stolen electronics do
+    // not turn a road incident into science or technology. Keep the vehicle object
+    // and driving actor (or explicitly unlicensed pursuer) in the same relation.
+    { category: '03000000', rule: 'road-vehicle-impact-ro', incident: true,
+        pattern: /\b(?:(?:(?:sofer(?:ul|ita)?|conducatorul auto|autoturism(?:ul)?|autobuz(?:ul)?|autocar(?:ul)?|masin(?:a|ile)|vehicul(?:ul)?|camion(?:ul)?)(?:\s+fara permis(?: de conducere)?)?)|(?:(?:barbat(?:ul)?|tanar(?:ul)?|femei(?:e|a))\s+fara permis(?: de conducere)?))(?:\s+(?:a|au)\s+(?:fugit|incercat sa fuga)\s+de\s+politi(?:sti|stii|e|a)\s+si)?\s+(?:a|au)\s+(?:lovit|izbit|tamponat)\s+(?:(?:un|o|doua)\s+)?(?:autobuz(?:ul|e|ele)?|autocar(?:ul|e|ele)?|autoturism(?:ul|e|ele)?|masin(?:a|i|ile)|vehicul(?:ul|e|ele)?|camion(?:ul|e|ele)?|tramvai(?:ul|e|ele)?|motociclet(?:a|e|ele)?)\b(?!\s+cu\s+(?:pumnul|piciorul|mana|mainile|o\s+(?:bata|ranga|piatra)|un\s+ciocan|pietre)\b)/u },
     // A targeted strike with human casualties is the reported development. The location
     // may be a shopping mall; neither a country name nor that incidental location classifies it.
     { category: '16000000', rule: 'targeted-strike-casualties', incident: true,

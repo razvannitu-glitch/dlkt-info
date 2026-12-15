@@ -1,4 +1,5 @@
 import {readPublisherArticleProof} from './publisher-article-proof.js';
+import {atomXhtmlSummaries} from './atom-xhtml-summary.js';
 import {editorialTopic} from './editorial-topics.js';
 import {cardContent} from './card-validation.js';
 import {contextForCard,contextFromPublisherCategories} from './context.js';
@@ -103,6 +104,41 @@ function feedText(value: unknown, maximum: number): string {
   for(const node of DomUtils.findAll(n=>['script','style','iframe','object','template'].includes(n.name),document.children))DomUtils.removeElement(node);
   return text(DomUtils.textContent(document),maximum);
 }
+function firstFeedParagraph(value:string,visualBreaks:boolean):string|undefined {
+ const document=parseDocument(value,{decodeEntities:true});
+ const paragraph=DomUtils.findOne(node=>node.name==='p',document.children);
+ if(!paragraph)return undefined;
+ if(!visualBreaks)return feedText(DomUtils.getOuterHTML(paragraph),1000);
+ const suppressed=(node:{readonly attribs:Record<string,string>}):boolean=>
+  ['hidden','inert','style'].some(attribute=>Object.hasOwn(node.attribs,attribute))||node.attribs['aria-hidden']?.toLowerCase()==='true';
+ const hiddenContent=(node:{readonly name:string;readonly attribs:Record<string,string>}):boolean=>
+  suppressed(node)||['template','noscript'].includes(node.name);
+ if(suppressed(paragraph))return undefined;
+ for(let ancestor=DomUtils.getParent(paragraph);ancestor;ancestor=DomUtils.getParent(ancestor)){
+  if('name' in ancestor&&(hiddenContent(ancestor)||['script','style','iframe','object'].includes(ancestor.name)))return undefined;
+ }
+ // SAnews uses consecutive direct <br> elements for publisher paragraphs.
+ // Only the first visual paragraph is approved. A single break preserves its
+ // qualification; an empty or overlong first paragraph never selects a later one.
+ const parts:string[]=[];let breaks=0,ended=false;
+ for(const node of paragraph.children){
+  if(node.type==='tag'&&(hiddenContent(node)||DomUtils.findOne(hiddenContent,node.children)))return undefined;
+  if(node.type==='tag'&&node.name==='br'){
+   // Only the observed unstyled delimiter establishes a visual boundary.
+   if(Object.keys(node.attribs).length)return undefined;
+   if(++breaks===2){ended=true;break;}
+   parts.push(' ');
+  }else if(node.type==='comment'){
+   continue;
+  }else{
+   if(node.type!=='text'||node.data.trim())breaks=0;
+   parts.push(DomUtils.getOuterHTML(node));
+  }
+ }
+ const summary=feedText(parts.join(''),1000);
+ if(ended&&(!/[.!?]$/u.test(summary)||/["“”„«»]|(?:^|\s)['‘][^\s]|\.{3}|…/u.test(summary)))return undefined;
+ return summary;
+}
 /** EFF's published copyright policy permits attributed original material,
  * not material from third parties or explicitly excluded works.
  * The reviewed RSS endpoint supplies the article body rather than a short
@@ -202,7 +238,8 @@ function nasaMetadataXml(xml:string):string {
 // This APOD listing sometimes contains only the series navigation and a truncated copy of its title.
 const apodNavigation='Today’s APOD Archive Submissions Index Search Calendar RSS Education About Discuss APOD Astronomy Picture of the Day Discover the cosmos! Each day a different image or photograph of our fascinating universe is featured, along with a brief explanation written by a professional astronomer.';
 function apodNavigationOnly(sourceUrl:string,title:string,summary:string):boolean {
-  if(!sourceUrl.startsWith('https://science.nasa.gov/image-article/apod-'))return false;
+  if(!sourceUrl.startsWith('https://science.nasa.gov/image-article/apod-')
+    &&!sourceUrl.startsWith('https://science.nasa.gov/image-article/apod/apod-'))return false;
   const match=/^(APOD: [0-9]{4} [A-Za-z]+ [0-9]{1,2} –) (.+)$/u.exec(title);
   if(!match)return false;
   const prefix='APOD Science APOD '+match[1]+'… '+apodNavigation+' ';
@@ -244,8 +281,9 @@ function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction
   const values=config.format==='rss'?channel.item:channel.entry;
   const items:unknown[]=values===undefined?[]:Array.isArray(values)?values:[values];
   if(items.length>200)throw new Error('SOURCE_SCHEMA_INVALID');
+  const xhtmlSummaries=config.format==='atom'&&config.summary==='summary'?atomXhtmlSummaries(body,items.length):[];
   const cards:EvidenceCard[]=[];let rejected=0;
-  for(const item of items){try{
+  for(const [index,item] of items.entries()){try{
     const row=object(item),rawDate=text(row[config.dateField],100);
     if(config.format==='rss'&&config.requireDateTimezone&&!/\d{1,2}:\d{2}(?::\d{2})?\s+(?:GMT|UTC|[+-]\d{4})$/u.test(rawDate))throw new Error('SOURCE_DATE_INVALID');
     if(config.format==='atom'&&!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u.test(rawDate))throw new Error('SOURCE_DATE_INVALID');
@@ -280,11 +318,11 @@ function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction
       if(config.format==='atom'&&typeof value!=='string'){
         const entry=object(value);
         if(entry['@_type']==='html')summary=feedText(entry['#text'],1000);
+        else if(entry['@_type']==='xhtml')summary=text(xhtmlSummaries[index],1000);
         else if(entry['@_type']===undefined||entry['@_type']==='text')summary=text(entry['#text'],1000);
       }else if(config.summaryMode==='first-paragraph'&&typeof value==='string'){
-       const document=parseDocument(value,{decodeEntities:true});
-       const paragraph=DomUtils.findOne(node=>node.name==='p',document.children);
-       if(paragraph)summary=feedText(DomUtils.getOuterHTML(paragraph),1000);
+       summary=firstFeedParagraph(value,source.id==='sanews'&&source.publisher==='SAnews'
+        &&source.endpoint==='https://www.sanews.gov.za/south-africa-news-stories.xml');
       }else if(source.id==='eff-digital'){
         try{summary=feedText(value,1000);}catch{summary=effPublisherLead(value,source,credits,sourceUrl);effLead=summary!==undefined;}
       }else summary=feedText(value,1000);

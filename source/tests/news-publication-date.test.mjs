@@ -61,19 +61,20 @@ test('the compiled news renderer keeps the original edition zone and accumulated
  assert.ok(renderStart>=0&&renderEnd>renderStart);
  const call=source.slice(renderStart,renderEnd).match(/node = cardNode\([^;]+;/u)?.[0];
  assert.ok(call);
- assert.match(source,/function cardNode\([^)]*publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null, registerMainSource = true, deferAutomatic = false, nativeReading\)/u);
- for(const [brief,publisherReading,native] of [[null,null,null],[null,null,'title'],[null,{locale:'fr'},null],[{revision:'reviewed-fr'},null,null]])for(const deferAutomatic of [false,true])for(const newsSourceScope of ['all','edition'])for(const [page,city,expected]of [
+ assert.match(source,/function cardNode\([^)]*publicationTimeZone = 'UTC', showOriginalLanguage = false, editionEpoch = null, registerMainSource = true, deferAutomatic = false, nativeReading, prepared\)/u);
+ for(const [brief,publisherReading,native] of [[null,null,null],[null,null,'title'],[null,{locale:'fr'},null],[{revision:'reviewed-fr'},null,null]])for(const deferAutomatic of [false,true])for(const prepared of [undefined,Object.freeze({receipt:'exact-prepared-pair'})])for(const newsSourceScope of ['all','edition'])for(const [page,city,expected]of [
   [{day:{timeZone:'Europe/Rome'},epoch:'1796205600000'},{timezone:'America/New_York'},'Europe/Rome'],
   [{day:null},{timezone:'Europe/Bucharest'},'Europe/Bucharest'],
   [null,{timezone:'America/New_York'},'America/New_York'],
   [{day:null},null,'UTC'],
  ]){
   const view={card:{id:'original-publication'}},calls=[];
-  const context={newsSourceEvidenceEpoch,source:{kind:'global',card:view.card},server:{page:{day:{timeZone:'Pacific/Auckland'}}},originalPage:page,contextualCity:city,brief,publisherReading,native,deferAutomatic,newsSourceScope,item:{view},index:3,topCount:40,readingTotal:64,node:null,
+  const context={newsSourceEvidenceEpoch,source:{kind:'global',card:view.card},server:{page:{day:{timeZone:'Pacific/Auckland'}}},originalPage:page,contextualCity:city,brief,publisherReading,native,prepared,deferAutomatic,newsSourceScope,item:{view},index:3,topCount:40,readingTotal:64,node:null,
    cardNode:(...args)=>{calls.push(args);return {dataset:{}};}};
   runInNewContext(call,context);
   assert.equal(calls.length,1);assert.strictEqual(calls[0][0],view);
-  assert.deepEqual(calls[0].slice(1),[3,64,undefined,false,'related',expected,newsSourceScope==='all',page?.epoch??null,brief===null&&!publisherReading,deferAutomatic,native]);
+  assert.deepEqual(calls[0].slice(1),[3,64,undefined,false,'related',expected,newsSourceScope==='all',page?.epoch??null,brief===null&&!publisherReading,deferAutomatic,native,prepared]);
+  assert.strictEqual(calls[0][12],prepared);
  }
 });
 
@@ -85,7 +86,7 @@ test('the compiled renderer resolves the exact source revision independently whe
  for(const [observedAt,expected] of [['2026-11-23T11:59:00.000Z','42'],['2026-11-23T12:01:00.000Z',null]]){
   const card={id:'exact-original',observedAt},view={card},calls=[];
   runInNewContext(call,{newsSourceEvidenceEpoch,source:{kind:'global',card},originalPage:page,contextualCity:null,
-   brief:null,publisherReading:null,native:null,deferAutomatic:false,newsSourceScope:'all',item:{view},index:3,readingTotal:520,node:null,
+   brief:null,publisherReading:null,native:null,prepared:undefined,deferAutomatic:false,newsSourceScope:'all',item:{view},index:3,readingTotal:520,node:null,
    cardNode:(...args)=>{calls.push(args);return {dataset:{}};}});
   assert.equal(calls.length,1);assert.equal(calls[0][8],expected);
   assert.strictEqual(calls[0][0].card,card);

@@ -153,7 +153,7 @@ test('News has one compact accessible toolbar and separate continuation/supporti
 });
 
 test('manual continuation awaits its page and focuses after final placement while automatic continuation preserves focus',async()=>{
- const source=readFileSync('.build/src/iceo/browser.js','utf8'),start=source.indexOf('async function showNewsPage(focus)'),end=source.indexOf("required('#discovery').addEventListener('click'",start);
+ const source=readFileSync('.build/src/iceo/browser.js','utf8'),start=source.indexOf('async function showNewsPage('),end=source.indexOf("required('#discovery').addEventListener('click'",start);
  assert.ok(start>=0&&end>start);const body=source.slice(start,end);
  let laidOut=false,focuses=0,scrolls=0,requests=0,renders=0,finishNext;
  const old={dataset:{newsStreamKey:'old'},height:300};
@@ -192,7 +192,7 @@ test('manual continuation awaits its page and focuses after final placement whil
  laidOut=false;runInNewContext('this.changedContext = showNewsPage(true);',context);language='ro';
  finishNext([...nodes,{dataset:{newsStreamKey:'late'},height:100}]);await context.changedContext;
  assert.equal(renders,2);assert.equal(focuses,1);assert.equal(scrolls,1);assert.equal(nodes.length,3);
- const render=source.slice(source.indexOf('function renderDiscovery()'),source.indexOf('async function showNewsPage(focus)'));
+ const render=source.slice(source.indexOf('function renderDiscovery()'),source.indexOf('async function showNewsPage('));
  assert.ok(render.indexOf('newsMasonry.update()')>=0);assert.ok(render.indexOf('observeNewsStream(sentinel')>=0);assert.ok(render.indexOf('for (const anchor of anchors)')>=0);
  assert.ok(render.indexOf('newsMasonry.update()')<render.indexOf('observeNewsStream(sentinel'));
  assert.ok(render.indexOf('newsMasonry.update()')<render.indexOf('for (const anchor of anchors)'));
@@ -327,4 +327,79 @@ test('the mixed reader keeps category rounds and inserts separate general-intere
  assert.deepEqual(new Set(todayInterludes.map(node=>node.card.id)),new Set(todayCards.map(card=>card.id)));
  assert.ok(todayInterludes.every(node=>node.dataset.editionPart==='knowledge'),'current evergreen and prior publications are separately labelled from today’s news');
  assert.equal(JSON.stringify(originals),originalsBefore);
+});
+
+
+test('automatic single-column continuation reveals an appended news tail skipped by native anchoring, without focusing or overriding navigation',async()=>{
+ const source=readFileSync('.build/src/iceo/browser.js','utf8'),start=source.indexOf('async function showNewsPage('),end=source.indexOf("required('#discovery').addEventListener('click'",start);
+ assert.ok(start>=0&&end>start);
+ const body=source.slice(start,end);
+ async function scenario({endBottom=-645,tailBottom=-734,delta=1069,desktop=false,away=false,changed=false,deferred=false,empty=false,initialTop=-214}={}){
+  const reveals=[],old={dataset:{newsStreamKey:'old'},getBoundingClientRect:()=>({bottom:-800})};
+  const added={dataset:{newsStreamKey:'new'},isConnected:true,getBoundingClientRect:()=>({top:tailBottom-400,bottom:tailBottom}),scrollIntoView:options=>reveals.push({...options}),querySelector(){throw Error('automatic continuation must not focus a heading');}};
+  let nodes=[old],appended=false,state={loading:false,error:null,canContinue:true,limitReached:false,manualContinuation:false,page:{nextCursor:'next'},items:[old]};
+  const viewport={scrollY:168596,innerHeight:844},documentBody={dataset:{entryView:'start'}};
+  const control={getBoundingClientRect:()=>appended?{top:endBottom-77,bottom:endBottom}:{top:initialTop-17,bottom:initialTop+44}};
+  const doc={visibilityState:'visible',body:documentBody,documentElement:{},defaultView:viewport,activeElement:documentBody,getElementById:id=>id==='home-more-controls'?control:null};
+  const target={ownerDocument:doc,dataset:{newsMasonry:desktop?'true':undefined,newsroomReadings:deferred?'pending':'ready'},querySelectorAll:()=>nodes,contains:()=>false};
+  const context={document:doc,newsSourceScope:'all',newsFilter:'all',newsPeriod:'today',newsInteractionRevision:0,contextualCity:{id:'683506'},contextualCountry:null,focusAfterNewsroomPresentation:null,getLocale:()=> 'ro',
+   newsContinuation:{view:()=>state,next:async()=>{viewport.scrollY+=delta;if(away)doc.activeElement={};if(changed)context.newsInteractionRevision++;state={...state,items:empty?[old]:[old,added]};}},
+   required:()=>target,renderDiscovery:()=>{if(!deferred){nodes=[...state.items];appended=true;}}};
+  runInNewContext(body+'\nthis.automatic = showNewsPage(false);',context);
+  await context.automatic;
+  if(deferred&&!changed){assert.equal(reveals.length,0);nodes=[...state.items];appended=true;target.dataset.newsroomReadings='ready';context.focusAfterNewsroomPresentation?.();}
+  return reveals;
+ }
+ assert.deepEqual(await scenario(),[{block:'start',behavior:'instant'}]);
+ assert.deepEqual(await scenario({deferred:true}),[{block:'start',behavior:'instant'}]);
+ for(const options of [{desktop:true},{endBottom:20},{tailBottom:20},{delta:-100},{delta:2000},{away:true},{changed:true},{empty:true},{endBottom:-900},{initialTop:1700}])assert.deepEqual(await scenario(options),[],JSON.stringify(options));
+});
+
+async function duplicateContinuationScenario({duplicate=true,advanced=true,manual=true,delta=0,desktop=false,away=false,changed=false,deferred=false,atBottom=true,initialBottom=-513.265625,endBottom=-513.265625,lastBottom=-602.265625,error=null,hasCursor=true,canContinue=true,knowledgeBottom=null,limitReached=false,loading=false,sameCursor=false,hidden=false,replacedPage=false}={}){
+ const source=readFileSync('.build/src/iceo/browser.js','utf8'),start=source.indexOf('async function showNewsPage('),end=source.indexOf("required('#discovery').addEventListener('click'",start);
+ assert.ok(start>=0&&end>start);
+ const body=source.slice(start,end);
+  const reveals=[],old={dataset:{newsStreamKey:'old'},isConnected:true,getBoundingClientRect:()=>({bottom:lastBottom,top:lastBottom-400})};
+  const knowledge=knowledgeBottom===null?null:{dataset:{knowledgeId:'fact'},isConnected:true,getBoundingClientRect:()=>({bottom:knowledgeBottom,top:knowledgeBottom-300})};
+  const added={dataset:{newsStreamKey:'new'},isConnected:true,getBoundingClientRect:()=>({bottom:lastBottom,top:lastBottom-400}),scrollIntoView:options=>reveals.push(['news',options.block,options.behavior])};
+  let nodes=[old],appended=false,state={loading:false,error:null,canContinue:true,limitReached:false,manualContinuation:false,page:{nextCursor:'prior'},items:[old]};
+  const viewport={scrollY:178366,innerHeight:844},documentBody={dataset:{entryView:'start'}};
+  const control={hidden,getBoundingClientRect:()=>appended?{top:endBottom-77,bottom:endBottom}:{top:initialBottom-77,bottom:initialBottom},scrollIntoView:options=>reveals.push(['controls',options.block,options.behavior])};
+  const doc={visibilityState:'visible',body:documentBody,documentElement:{},scrollingElement:{get scrollHeight(){return viewport.scrollY+viewport.innerHeight+(atBottom?0:100)}},defaultView:viewport,activeElement:documentBody,getElementById:id=>id==='home-more-controls'?control:null};
+  const target={ownerDocument:doc,dataset:{newsMasonry:desktop?'true':undefined,newsroomReadings:deferred?'pending':'ready'},querySelectorAll:selector=>selector.includes(',')&&knowledge?[...nodes,knowledge]:nodes,contains:()=>false};
+  const context={document:doc,newsSourceScope:'all',newsFilter:'all',newsPeriod:'recent',newsInteractionRevision:0,contextualCity:null,contextualCountry:'US',focusAfterNewsroomPresentation:null,getLocale:()=> 'en',
+   newsContinuation:{view:()=>state,next:async()=>{viewport.scrollY+=delta;if(away)doc.activeElement={};if(changed)context.newsInteractionRevision++;state={...state,error,canContinue,limitReached,loading,manualContinuation:manual,page:advanced?{nextCursor:hasCursor?sameCursor?'prior':'next':null}:state.page,items:duplicate?[old]:[old,added]};}},
+   required:()=>target,renderDiscovery:()=>{if(!deferred){nodes=[...state.items];appended=true;}}};
+  runInNewContext(body+'\nthis.automatic=showNewsPage(false);',context);
+  await context.automatic;
+  if(deferred&&!changed){assert.equal(reveals.length,0);nodes=[...state.items];appended=true;target.dataset.newsroomReadings='ready';if(replacedPage)state={...state,page:{nextCursor:'another'}};context.focusAfterNewsroomPresentation?.();}
+  return reveals;
+}
+test('duplicate-only continuation recovers the actual offscreen control at the empty mobile document boundary',async()=>{
+ const scenario=duplicateContinuationScenario;
+ // Geometry from live browser run 49013050806: 368 news, 390x844,
+ // scroll=maxScroll=178366, controls bottom=-513.265625, tail bottom=-602.265625.
+ assert.deepEqual(await scenario(),[['controls','end','instant']]);
+ assert.deepEqual(await scenario({deferred:true}),[['controls','end','instant']]);
+ assert.deepEqual(await scenario({duplicate:false}),[['news','start','instant']]);
+ for(const x of [{advanced:false},{manual:false},{delta:-10},{desktop:true},{away:true},{changed:true},{atBottom:false},{initialBottom:10},{endBottom:10},{endBottom:-900},{lastBottom:10},{error:'unavailable'},{hasCursor:false},{canContinue:false}])assert.deepEqual(await scenario(x),[],JSON.stringify(x));
+});
+
+for(const options of [
+ {delta:491,atBottom:false,initialBottom:-396.953125,endBottom:-887.953125,lastBottom:-976.953125},
+ {delta:491,atBottom:false,initialBottom:94.046875,endBottom:-396.953125,lastBottom:-485.953125},
+ {delta:491,atBottom:false,initialBottom:-396.953125,endBottom:-887.953125,lastBottom:-976.953125,deferred:true},
+ {delta:10,atBottom:false,knowledgeBottom:-30},
+])test('duplicate-only mobile scan keeps the real control reachable after bounded forward motion '+JSON.stringify(options),async()=>{
+ assert.deepEqual(await duplicateContinuationScenario(options),[['controls','nearest','instant']]);
+});
+
+test('moving duplicate recovery retains cursor ownership, navigation, content and viewport guards',async()=>{
+ const observed={delta:491,atBottom:false,initialBottom:-396.953125,endBottom:-887.953125,lastBottom:-976.953125};
+ for(const options of [{duplicate:false},{advanced:false},{sameCursor:true},{manual:false},{delta:-10},{delta:1689},
+  {desktop:true},{away:true},{changed:true},{initialBottom:-601},{initialBottom:1600},{endBottom:10},{lastBottom:10},
+  {knowledgeBottom:20},{knowledgeBottom:900},{error:'unavailable'},{hasCursor:false},{canContinue:false},{limitReached:true},
+  {loading:true},{hidden:true},{deferred:true,replacedPage:true}]){
+  assert.deepEqual(await duplicateContinuationScenario({...observed,...options}),[],JSON.stringify(options));
+ }
 });

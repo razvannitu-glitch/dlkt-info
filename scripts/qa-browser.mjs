@@ -19,6 +19,8 @@ import {verifyCardMotion} from './qa-card-motion.mjs';
 import {countryHintFixture,verifyCountryContext} from './qa-country-context.mjs';
 import {localCancellationFixture,verifyLocalRequestCancellation} from './qa-local-request-cancellation.mjs';
 import {locationBoundaryFixture,verifyLocationBoundary} from './qa-location-boundary.mjs';
+import {verifyMobileTailReplay,verifyMobileAppendAnchoringReplay} from './qa-mobile-tail-replay.mjs';
+import {readDefaultRecoveryWitness} from './qa-live-reader.mjs';
 
 const root=resolve(fileURLToPath(new URL('..',import.meta.url)));
 const publicDir=join(root,'.dlkt-local-build','public-launch');
@@ -82,7 +84,10 @@ function localServer(fixture,personal,knowledge,audience,translation,localCancel
   }
   if(url.pathname.startsWith('/api/')){
    res.setHeader('Content-Type','application/json; charset=utf-8');
-   void fixture.response(url).then(({status,value})=>res.writeHead(status).end(JSON.stringify(value))).catch(()=>res.writeHead(500).end(JSON.stringify({error:'DLKT_QA_FIXTURE_FAILED'})));return;
+   void fixture.response(url).then(({status,value,retryAfterSeconds})=>{
+    if(retryAfterSeconds!==undefined){assert.equal(retryAfterSeconds,1);res.setHeader('Retry-After',String(retryAfterSeconds));}
+    res.writeHead(status).end(JSON.stringify(value));
+   }).catch(()=>res.writeHead(500).end(JSON.stringify({error:'DLKT_QA_FIXTURE_FAILED'})));return;
   }
   const candidate=routes.get(url.pathname)??(url.pathname==='/'?'/index.html':url.pathname);
   if(!candidate.startsWith('/')||candidate.includes('..')||candidate.includes('\\')||candidate.includes('\0')){
@@ -221,6 +226,15 @@ async function loaded(call){
 }
 
 
+// The owned-card fixture requests Today. Keep all synthetic timestamps in
+// its local day, including the first seconds after midnight. Never change
+// real originals, the service clock or the reader's calendar boundaries.
+function ownedPublicationTimes(checked,start,count){
+ const firstAge=10,oldestAge=firstAge+count-1;
+ const step=Math.min(1000,Math.floor((checked-start)/oldestAge));
+ return Array.from({length:count},(_,index)=>checked-(firstAge+index)*step);
+}
+
 /** Controlled evidence exercises the real page service; it is never a claim of a live source check. */
 async function newsFixture(){
  const [{NewsPageService,NewsPageError,parseNewsPageRequest,parseNewsSourcesRequest},{article,local:localNewsFixture,epoch,CorpusMemoryStore,snapshot,hash},{cardContent},{findCity},{SPECIALIST_ROWS},{pressReviewCitation},{currentLocalSnapshot},{selectHomeLocal},{localReading}]=await Promise.all([
@@ -234,9 +248,21 @@ async function newsFixture(){
  const {newsSelectionIdentity}=await import('../source/.build/src/iceo/news-page-contracts.js');
  const {newsCategory}=await import('../source/.build/src/iceo/news-taxonomy.js');
  const {parseArticlePhotoReference}=await import('../source/.build/src/media/article-photo-reference.js');
- const {newsDayWindow}=await import('../source/.build/src/iceo/news-day.js');
+ const {newsDayWindow,newsPublishedInDay}=await import('../source/.build/src/iceo/news-day.js');
  const {validateKnowledgeCatalog}=await import('../source/.build/src/iceo/knowledge.js');
  const now=Date.now(),city=findCity('683506');assert.ok(city,'controlled Bucharest city is registered');
+ // Reproduce the observed 00:00:15 failure using the real city calendar.
+ const midnight=Date.parse('2026-12-12T22:00:00.000Z');
+ for(const elapsed of [0,1,15000,29000,60000]){
+  const checked=midnight+elapsed,day=newsDayWindow(checked,city.timezone);
+  assert.equal(Date.parse(day.start),midnight);
+  const times=ownedPublicationTimes(checked,Date.parse(day.start),20);
+  assert.equal(times.length,20);
+  assert.ok(times.every(at=>at<=checked&&newsPublishedInDay(new Date(at).toISOString(),day)));
+  assert.equal(newsPublishedInDay(new Date(midnight-1).toISOString(),day),false);
+  if(elapsed>=15000)assert.equal(new Set(times).size,20);
+  if(elapsed>=29000)assert.deepEqual(times,Array.from({length:20},(_,i)=>checked-10000-i*1000));
+ }
  const countryHint=countryHintFixture(city);
  const cmtebUrl='https://www.cmteb.ro/functionare_sistem_termoficare.php';
  const weatherUrl='https://api.met.no/weatherapi/locationforecast/2.0/compact?lat='+city.lat.toFixed(4)+'&lon='+city.lon.toFixed(4);
@@ -370,20 +396,27 @@ async function newsFixture(){
  assert.equal(observedNf.items.length,1);assert.equal(observedNf.nextCursor,null);activeNf=observedNf;activeBrowse=selected;activeStoryCount=selected.items.length;
  const {newsroomRevisionPayload,parseNewsroomReadings}=await import('../source/.build/src/iceo/newsroom-readings.js');
  const {reviewedEvidenceDigest}=await import('../source/.build/src/iceo/reviewed-event-briefs.js');
- let newsroomRows=[],releaseNewsroom,heldNewsroomLocale=null;
+ const {prepareNewsroomCatalog,withPreparedEditorialReadings}=await import('../source/.build/src/iceo/newsroom-preparation.js');
+ let newsroomRows=[],releaseNewsroom,heldNewsroomLocale=null,newsroomMode='attached',catalogueRequests=0,newsroomPageRequests=0;
  const newsroom={
-  async activate(){
+  get catalogueRequests(){return catalogueRequests;},
+  get pageRequests(){return newsroomPageRequests;},
+  async activate(mode='legacy'){
+   assert.ok(['legacy','attached'].includes(mode));newsroomMode=mode;catalogueRequests=0;newsroomPageRequests=0;
    const targets=[selected.items.find(item=>item.card.id===english.id),grouped];
    assert.equal(grouped.story.basis,'matching-headlines','similar headlines alone cannot authorize a shared editorial reading');
    newsroomRows=await Promise.all(targets.map(async(item,index)=>{
     const sources=[item,...(item.story?.related??[])];
     const row={key:item.story?.key??item.key,url:item.card.sourceUrl,evidenceSha256:await reviewedEvidenceDigest(sources),
-     title:index?'Trei surse descriu acelasi eveniment in scenariul de test':'Cititorul primeste versiunea in romana a articolului de test',
-     summary:'Acest rezumat controlat verifica textul afisat pe card si pastreaza accesul la publicatiile originale.',
+     title:index?'Trei surse descriu același eveniment în scenariul de test':'Cercetătorii au prezentat rezultatele unui nou studiu despre calculul cuantic',
+     summary:index?'Acest rezumat controlat verifică textul afișat pe card și păstrează accesul la publicațiile originale.':'Articolul de test prezintă un rezultat al cercetării în domeniul calculului cuantic și trimite cititorii la publicația originală.',
      evidence:sources.map(source=>({url:source.card.sourceUrl,note:'Controlled loopback fixture.'}))};
     return {...row,revision:'ro-'+createHash('sha256').update(newsroomRevisionPayload(row)).digest('hex').slice(0,24)};
    }));
-   this.hold('ro');
+   if(mode==='legacy')this.hold('ro');
+   else this.release();
+   const checked=await prepareNewsroomCatalog({version:1,locale:'ro',rows:newsroomRows});
+   assert.deepEqual(checked.rows.map(row=>row.revision),newsroomRows.map(row=>row.revision),'both controlled rows must pass actual language preparation before testing evidence admission');
    return targets.map((item,index)=>({...newsroomRows[index],cardKey:item.key,applicable:!item.story,
     sources:[...new Set([item,...(item.story?.related??[])].map(source=>source.card.sourceUrl))].sort()}));
   },
@@ -393,12 +426,24 @@ async function newsFixture(){
   },
   hold(locale){this.release();heldNewsroomLocale=locale;this.pending=new Promise(resolve=>{releaseNewsroom=resolve;});},
   release(){releaseNewsroom?.();heldNewsroomLocale=null;this.pending=null;},
-  reset(){this.release();newsroomRows=[];memory.latest=stored.epoch;},
+  reset(){this.release();newsroomRows=[];newsroomMode='attached';catalogueRequests=0;memory.latest=stored.epoch;},
   async response(url){
-   const locale=url.searchParams.get('lang');
+   catalogueRequests++;
+   const locale=url.searchParams.get('lang'),prepared=url.searchParams.has('prepared'),keys=[...url.searchParams.keys()];
+   const valid=keys.length===(prepared?3:2)&&new Set(keys).size===keys.length&&keys.every(key=>['view','lang','prepared'].includes(key))
+    &&url.searchParams.get('view')==='readings'&&(!prepared||url.searchParams.get('prepared')==='1');
+   const value=valid?parseNewsroomReadings({version:1,locale,rows:locale==='ro'?newsroomRows:[]},locale):null;
+   if(!value)return {status:400,value:{error:'NEWSROOM_INVALID'}};
    if(locale===heldNewsroomLocale)await this.pending;
-   const value=parseNewsroomReadings({version:1,locale,rows:locale==='ro'?newsroomRows:[]},locale);
-   return url.searchParams.size===2&&value?{status:200,value}:{status:400,value:{error:'NEWSROOM_INVALID'}};
+   return {status:200,value:prepared?await prepareNewsroomCatalog(value):value};
+  },
+  async prepare(page,url){
+   // Explicit legacy-transport compatibility scenario only. Ordinary reader
+   // fixtures exercise the negotiated preparation code, not fabricated receipts.
+   if(newsroomMode==='legacy'||!['2','3'].includes(url.searchParams.get('readingFields')))return page;
+   const value=parseNewsroomReadings({version:1,locale:page.language,rows:page.language==='ro'?newsroomRows:[]},page.language);
+   assert.ok(value);
+   return withPreparedEditorialReadings(page,value);
   },
  };
  const observedBrowse={
@@ -510,8 +555,9 @@ async function newsFixture(){
     'Controlled fixture: Hazel foundation translates a medieval poetry volume',
     'Controlled fixture: Slate researchers measure glacier sediment layers',
    ];
+   const published=ownedPublicationTimes(checked,start,newsCount);
    activeCards=titles.slice(0,newsCount).map((title,index)=>{
-    const original=article(2000+index,{now:checked,language:'en',published:checked-10_000-index*1000});
+    const original=article(2000+index,{now:checked,language:'en',published:published[index]});
     const science=motion?NEWS_SOURCES.find(source=>source.id==='news-science'&&source.topic==='science'):null;
     if(motion)assert.ok(science,'motion fixtures use the actual registered science/topic binding');
     const card={...original,title,...(science?{topic:science.topic,sourceIds:[science.id]}:{}),boundary:'Synthetic distinct event for controlled browser acceptance; not a real article or live source check.'};
@@ -540,13 +586,13 @@ async function newsFixture(){
  // A bounded real-service corpus, isolated from the observed originals and Knowledge catalog.
  const continuation={
   active:false,receipts:[],expected:[],currentEpoch:null,initialCards:[],firstPage:null,
-  async publish(cardsToPublish,{expire=false}={}){
+  async publish(cardsToPublish,{purgePrevious=false}={}){
    const checked=Date.now(),previous=this.currentEpoch,revision=++updateRevision;
    const value=epoch(cardsToPublish,[],{now:checked,id:String(revision),revision});
    memory.epochs.set(value.epoch,value);memory.latest=value.epoch;
-   if(expire&&previous!==null)memory.epochs.delete(previous);
+   if(purgePrevious&&previous!==null)memory.epochs.delete(previous);
    activeCards=cardsToPublish;activeNow=checked;layoutActive=true;lastNewsEpoch=null;this.currentEpoch=value.epoch;
-   const request={language:'ro',cityId:city.id,countryCode:city.countryCode,geographicHome:true,filter:'all',cursor:null,period:'recent',sourceScope:'all',selection:'browse'};
+   const request={language:'ro',cityId:city.id,countryCode:city.countryCode,geographicHome:true,filter:'all',cursor:null,period:'recent',sourceScope:'all',selection:'browse',pageLease:true,positionLease:true};
    const pages=[];let page=await service.read(request);this.firstPage=page;activeBrowse=page;activeStoryCount=page.items.length;
    for(let round=0;round<4;round++){
     pages.push(page);if(page.nextCursor===null)break;
@@ -571,25 +617,26 @@ async function newsFixture(){
    assert.equal(result.total,45);assert.equal(result.originals,47);assert.equal(result.pageSizes.length,3);
    return result;
   },
-  async advance({expire=false}={}){
+  async advance({purgePrevious=false}={}){
    const checked=Date.now(),fresh=article(6900,{now:checked,language:'en',category:'13000000',published:checked-1000,
     boundary:'Synthetic newly published continuation acceptance record; not a real article or live source check.'});
-   const result=await this.publish([...this.initialCards,fresh],{expire});
+   const result=await this.publish([...this.initialCards,fresh],{purgePrevious});
    assert.equal(result.total,46);assert.equal(result.originals,48);return {...result,newId:fresh.id};
   },
-  record(url,status,page){
+  record(url,status,page,requestedAt=Date.now(),retryAfterSeconds=null){
    if(!this.active)return;
    assert.ok(this.receipts.length<32,'continuation acceptance has an explicit per-session request budget');
-   this.receipts.push({query:Object.fromEntries(url.searchParams),status,error:page.error??null,
-    selection:page.selection??'browse',epoch:page.epoch??null,revision:page.revision??null,language:page.language??null,
+   this.receipts.push({query:Object.fromEntries(url.searchParams),requestUrl:url.pathname+url.search,requestedAt,respondedAt:Date.now(),retryAfterSeconds,status,error:page.error??null,
+    selection:page.selection??'browse',epoch:page.epoch??null,revision:page.revision??null,startedAt:page.startedAt??null,positionLease:page.positionLease===true,language:page.language??null,
     cityId:page.cityId??null,countryCode:page.countryCode??null,filter:page.filter??null,sourceScope:page.sourceScope??null,
     period:page.period??null,day:page.day??null,keys:page.items?.map(item=>item.key)??[],nextCursor:page.nextCursor??null});
   },
-  reset(){this.active=false;this.receipts=[];this.expected=[];this.currentEpoch=null;this.firstPage=null;this.initialCards=[];owned.reset();},
+  reset(){this.active=false;this.receipts=[];this.expected=[];this.currentEpoch=null;this.firstPage=null;this.initialCards=[];loadingTransport.unavailableOnce=false;owned.reset();},
  };
  // Explicit loopback-only transport states for loading acceptance.
  const loadingTransport={
-  mode:'ready',waiting:[],requests:0,cursorRequests:0,
+  mode:'ready',waiting:[],requests:0,cursorRequests:0,unavailableOnce:false,
+  recoverNextCursor(){assert.equal(this.unavailableOnce,false);this.unavailableOnce=true;},
   set(mode){
    assert.ok(['ready','pending','error'].includes(mode));
    this.mode=mode;
@@ -639,14 +686,21 @@ async function newsFixture(){
     &&card.photoRevision===reference.revision&&card.photoRevision!==card.context?.documentHash?localPhotoPixels:null;
   },
   async response(url){
+   const requestedAt=Date.now();
    if(url.pathname==='/api/news-page'&&url.searchParams.get('view')==='readings'){
     const reply=await newsroom.response(url);countryHint.recordCatalog(reply);return reply;
    }
    const countryAttempt=url.pathname==='/api/news-page'?countryHint.attempt(url):null;
    if(['/api/iceo','/api/news-page'].includes(url.pathname)&&await loadingTransport.gate(url)==='error'){
     const value={error:'DLKT_CONTROLLED_LOADING_FAILURE'};
-    if(url.pathname==='/api/news-page')continuation.record(url,503,value);
+    if(url.pathname==='/api/news-page')continuation.record(url,503,value,requestedAt);
     return {status:503,value};
+   }
+   if(url.pathname==='/api/news-page'&&url.searchParams.has('cursor')&&loadingTransport.unavailableOnce){
+    assert.equal(continuation.active,true,'the temporary 503 exists only inside controlled continuation acceptance');
+    loadingTransport.unavailableOnce=false;
+    const value={error:'NEWS_CORPUS_UNAVAILABLE'};
+    continuation.record(url,503,value,requestedAt,1);return {status:503,value,retryAfterSeconds:1};
    }
    if(url.pathname==='/api/places'&&url.searchParams.get('hint')==='1')return {status:200,value:countryHint.active?await countryHint.hint():{city,countryCode:city.countryCode,estimated:true}};
    if(url.pathname==='/api/places'){const candidates=countryHint.candidates(url);if(candidates)return {status:200,value:candidates};}
@@ -657,19 +711,21 @@ async function newsFixture(){
    }
    if(url.pathname==='/api/iceo')return {status:200,value:snapshot(activeCards,activeNow)};
    if(url.pathname==='/api/news-page'){
+    newsroomPageRequests++;
     try{
      const cursor=parseNewsSourcesRequest(url);
-     const value=cursor===null?await service.read(parseNewsPageRequest(url)):await service.readSources(cursor);
+     const original=cursor===null?await service.read(parseNewsPageRequest(url)):await service.readSources(cursor);
+     const value=cursor===null?await newsroom.prepare(original,url):original;
      if(cursor===null){
       lastNewsEpoch=value.epoch;if(value.selection==='nf'&&value.filter==='all')activeNf=value;
       if((value.selection??'browse')==='browse'&&value.filter==='all')activeBrowse=value;
-      countryHint.record(url,value,countryAttempt);continuation.record(url,200,value);
+      countryHint.record(url,value,countryAttempt);continuation.record(url,200,value,requestedAt);
      }
      return {status:200,value};
     }catch(error){
      if(!(error instanceof NewsPageError))throw error;
      const status=error.code==='NEWS_EDITION_EXPIRED'?410:error.code==='NEWS_CORPUS_UNAVAILABLE'?503:400;
-     const value={error:error.code};continuation.record(url,status,value);return {status,value};
+     const value={error:error.code};continuation.record(url,status,value,requestedAt);return {status,value};
     }
    }
    return {status:503,value:{error:'DLKT_OFFLINE_UI_QA_ONLY'}};
@@ -733,17 +789,19 @@ async function verifyNewsroomEdition(call,origin,fixture){
   await waitFor('ro','ready');
   assert.ok(await evaluate(call,'window.__qaSourceDisclosure.isConnected && window.__qaSourceDisclosure.parentNode.open && document.activeElement===window.__qaSourceDisclosure'),
    'a fresh receipt with the same reviewed copy preserves the article, its open original and focus');
+  const pageRequestsBeforeLanguages=fixture.newsroom.pageRequests;
   for(const [index,locale] of ['ro','fr','ro'].entries()){
    if(index>0){
     fixture.newsroom.hold(locale);
     await switchLanguage(locale);
     const pending=await waitFor(locale,'pending');
-    assert.equal(pending.cards.length,0,'switching language clears the previous reading while the target catalog is pending');
+    assert.deepEqual(pending.cards.map(card=>[card.key,card.sources]),identities,'a language-only wait keeps the current events and original links available');
     assert.equal(pending.busy,'true');
     fixture.newsroom.release();
    }
    const state=await waitFor(locale,'ready');
    assert.deepEqual(state.cards.map(card=>[card.key,card.sources]),identities);
+   assert.equal(fixture.newsroom.pageRequests,pageRequestsBeforeLanguages,'a language change must not request a replacement news edition');
    for(const row of expected){
     const card=state.cards.find(card=>card.key===row.cardKey);
     if(locale==='fr'||!row.applicable){assert.notEqual(card.reviewed,row.revision);continue;}
@@ -754,6 +812,46 @@ async function verifyNewsroomEdition(call,origin,fixture){
   }
   return {locales:['ro','fr','ro'],drawnReviewedCards:expected.filter(row=>row.applicable).length,
    matchingHeadlinesExcluded:true,firstPaintChecked:true,sourceDisclosurePreserved:true,sameOrderAndOriginals:true};
+ }finally{fixture.newsroom.reset();}
+}
+/** Exercise the real compiled preparation and presentation paths with modern
+ * page-bound evidence. Keep the legacy pending/disclosure regression separate. */
+async function verifyAttachedNewsroomEdition(call,origin,fixture){
+ const expected=await fixture.newsroom.activate('attached');
+ const read=()=>evaluate(call,'('+readVisibleNews.toString()+')()');
+ const wait=async(locale)=>{
+  const deadline=Date.now()+12_000;
+  do{
+   const state=await read();
+   if(state.locale===locale&&state.newsroom==='ready'&&state.busy==='false'
+     &&expected.every(row=>state.cards.some(card=>card.key===row.cardKey)))return state;
+   await pause(50);
+  }while(Date.now()<deadline);
+  throw Error('DLKT_QA_ATTACHED_NEWSROOM_TIMEOUT_'+locale);
+ };
+ try{
+  await call('Page.navigate',{url:origin+completeEditionPath+'&lang=ro'});
+  let identities,pageRequests;
+  for(const [index,locale] of ['ro','fr','ro'].entries()){
+   if(index>0){
+    await focusSelector(call,'#reader-language');
+    await evaluate(call,'(()=>{const picker=document.querySelector("#reader-language");picker.value='+JSON.stringify(locale)+';picker.dispatchEvent(new Event("change",{bubbles:true}));return picker.value;})()');
+    await keyboard(call,'Escape');
+   }
+   const state=await wait(locale),actual=state.cards.map(card=>[card.key,card.sources]);
+   if(index===0){identities=actual;pageRequests=fixture.newsroom.pageRequests;}
+   else assert.deepEqual(actual,identities,'prepared reading does not reorder originals');
+   assert.equal(fixture.newsroom.pageRequests,pageRequests,'prepared-language changes keep the same transport edition');
+   for(const row of expected){
+    const card=state.cards.find(card=>card.key===row.cardKey);
+    if(locale!=='ro'||!row.applicable){assert.notEqual(card.reviewed,row.revision);continue;}
+    assert.deepEqual([card.title?.text,card.titleLang,card.summary?.text,card.summary?.lang,card.reviewed],
+      [row.title,locale,row.summary,locale,row.revision]);
+    assert.deepEqual(card.sources,row.sources);assert.ok(card.credit.includes('DLKT'));
+   }
+   assert.equal(fixture.newsroom.catalogueRequests,index===0?0:1,'only the locale absent from this unchanged page requests its matching catalogue');
+  }
+  return {locales:['ro','fr','ro'],preparedPairs:expected.filter(row=>row.applicable).length,matchingHeadlinesExcluded:true,independentCatalogueRequests:1,sameOrderAndOriginals:true,sameTransportEdition:true};
  }finally{fixture.newsroom.reset();}
 }
 /** Run inside Chrome: actual layout and computed styles, without replacing production DOM. */
@@ -2400,6 +2498,7 @@ function continuationProbe(anchorKey=null){
   city:document.querySelector('#glance-city-label')?.textContent,busy:root.getAttribute('aria-busy'),scroll:scrollY,
   documentWidth:document.documentElement.scrollWidth,anchorKey:anchor?.dataset.newsStreamKey??null,anchorVisible:Boolean(anchor&&intersects(anchor)),anchorTop:anchor?.getBoundingClientRect().top??null,
   more:Boolean(more),publicMore:Boolean(more?.hasAttribute('data-public-more')),restart:Boolean(document.querySelector('[data-news-restart]')),
+  recovery:root.dataset.newsRecovery??null,
   reading:[...root.querySelectorAll('article[data-news-stream-key]')].map(card=>({kind:card.dataset.knowledgeId?'knowledge':'news',key:card.dataset.newsStreamKey})),
   cards:nodes.map(node=>({key:node.dataset.newsStreamKey,id:node.dataset.cardId??node.dataset.homeLocalId??node.dataset.localId,domStory:node.dataset.storyKey??node.dataset.newsStreamKey,
    category:node.dataset.newsCategory,title:node.querySelector('h3')?.textContent,
@@ -2440,19 +2539,20 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
   assert.ok(transport.receipts.length>0&&transport.receipts.length<=32);
   for(const receipt of transport.receipts){
    assert.equal(receipt.query.selection??'browse','browse','the first request and every continuation use the actual browse contract');
-   assert.equal(receipt.query.readingFields,'1','the current reader negotiates field receipts on every continuation page');
+   assert.equal(receipt.query.readingFields,'3','the current reader negotiates prepared field receipts on every continuation page');
+   assert.equal(receipt.query.lease,'page2','every actual browser request negotiates the durable position plan');
    assert.equal(receipt.query.category,'all');assert.equal(receipt.query.lang,'ro');
    assert.equal(receipt.query.period,'recent');assert.equal(receipt.query.sourceScope,'all');
    if(receipt.query.city===fixture.city.id)assert.equal(receipt.query.geographicHome,'3','the estimated city Home requests the geographic edition on every page');
    if(receipt.status===200){
-    assert.equal(receipt.selection,'browse');assert.equal(receipt.filter,'all');assert.equal(receipt.language,'ro');
+    assert.equal(receipt.positionLease,true);assert.equal(receipt.selection,'browse');assert.equal(receipt.filter,'all');assert.equal(receipt.language,'ro');
     assert.equal(receipt.sourceScope,'all');assert.equal(receipt.period,'recent');
    }
   }
  };
- async function session(expire){
-  const initial=await transport.activate(),isolated=await openIsolated(),call=isolated.call;
-  const objectGroup='dlkt-default-continuation-'+format.width+'-'+String(expire);
+ async function session(purgeCorpus){
+  const initial=await transport.activate(),initialExpected=transport.expected,isolated=await openIsolated(),call=isolated.call;
+  const objectGroup='dlkt-default-continuation-'+format.width+'-'+String(purgeCorpus);
   let held=null;
   try{
    await call('Page.bringToFront');await call('Emulation.setFocusEmulationEnabled',{enabled:true});
@@ -2473,9 +2573,10 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
     assert.equal(result.exceptionDetails,undefined);assert.equal(result.result?.value,true,'the actual original DOM prefix survives every page, refresh and recovery');
    };
    let prior=first;
-   const pageSizes=[first.cards.length],anchors=[];
+   const pageSizes=[first.cards.length],anchors=[],transientRecoveries=[],provedTransient=new Set();
    async function scrollNext(){
     const beforeRequests=fixture.loading.cursorRequests;
+    const receiptStart=transport.receipts.length,recoverUnavailable=format.width===390&&!purgeCorpus&&anchors.length===0;
     fixture.loading.set('pending');
     try{
      const gesture=await scrollDefaultSentinel(call,format,()=>fixture.loading.cursorRequests>beforeRequests);
@@ -2485,8 +2586,15 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
      const anchorHandle=await call('Runtime.evaluate',{expression:'[...document.querySelectorAll("#discovery-cards article[data-news-stream-key]")].find(node=>node.dataset.newsStreamKey==='+JSON.stringify(anchorKey)+')',objectGroup,returnByValue:false});
      assert.equal(anchorHandle.exceptionDetails,undefined);assert.ok(anchorHandle.result?.objectId);
      assert.deepEqual(anchored.cards.slice(0,prior.cards.length),prior.cards,'loading a page cannot rewrite the already read prefix');
+     if(recoverUnavailable)fixture.loading.recoverNextCursor();
      fixture.loading.set('ready');
-     await wait(call,state=>state.busy==='false'&&(state.cards.length>prior.cards.length||(!state.more&&state.restart)),'append');
+     try{await wait(call,state=>state.busy==='false'&&(state.cards.length>prior.cards.length||(!state.more&&state.restart)),'append');}
+     catch(error){
+      if(recoverUnavailable)console.log('DLKT_UNAVAILABLE_RECOVERY_REPLAY '+JSON.stringify({status:'FAILED',
+       responses:transport.receipts.slice(receiptStart).map(entry=>({status:entry.status,requestedAt:entry.requestedAt,respondedAt:entry.respondedAt,retryAfterSeconds:entry.retryAfterSeconds})),
+       recovery:readDefaultRecoveryWitness((await read(call)).recovery)}));
+      throw error;
+     }
      const settled=await read(call,anchorKey);
      assertArticles(settled);assert.deepEqual(settled.cards.slice(0,prior.cards.length),prior.cards,'later pages retain the complete original prefix');
      assert.ok(anchored.anchorTop!==null&&settled.anchorTop!==null&&settled.anchorVisible);
@@ -2496,40 +2604,63 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
       arguments:[{value:anchorKey}],returnByValue:true});
      assert.equal(retainedAnchor.exceptionDetails,undefined);assert.equal(retainedAnchor.result?.value,true,'the measured visible anchor is the same original DOM node after append');
      await assertHeld();
+     if(recoverUnavailable){
+      const requests=transport.receipts.slice(receiptStart),witness=readDefaultRecoveryWitness(settled.recovery);
+      assert.equal(requests.length,2,'one automatic retry remains inside the existing three-GET action budget');
+      assert.deepEqual(requests.map(entry=>entry.status),[503,200],'the failure remains recorded before the valid response');
+      assert.equal(requests[0].error,'NEWS_CORPUS_UNAVAILABLE');assert.equal(requests[0].retryAfterSeconds,1);
+      assert.equal(requests[1].requestUrl,requests[0].requestUrl,'the retry uses the same exact signed request');
+      assert.ok(requests[0].query.cursor,'the controlled failure belongs to a real signed continuation');
+      assert.ok(witness&&witness.reason==='unavailable'&&witness.phase==='recovered'&&witness.requestNumber===1);
+      assert.equal(witness.delayMs,1000);assert.ok(witness.actionStartedAt<=requests[0].requestedAt);
+      assert.ok(witness.failedAt>=requests[0].respondedAt-1);
+      assert.ok(requests[1].requestedAt+1>=witness.failedAt+witness.delayMs,'server arrival independently proves the exact cooldown was respected');
+      assert.ok(requests[1].respondedAt<=witness.actionStartedAt+54_001);
+      provedTransient.add(requests[0]);
+      const proof={status:'SAME_CURSOR_UNAVAILABLE_RECOVERY_PASS',witness,
+       responses:requests.map(entry=>({status:entry.status,requestedAt:entry.requestedAt,respondedAt:entry.respondedAt,retryAfterSeconds:entry.retryAfterSeconds})),
+       sameRequest:true,originalDomPrefix:true,anchorBefore:anchored.anchorTop,anchorAfter:settled.anchorTop};
+      transientRecoveries.push(proof);console.log('DLKT_UNAVAILABLE_RECOVERY_REPLAY '+JSON.stringify(proof));
+     }
      for(const receipt of transport.receipts.filter(receipt=>receipt.status===200&&receipt.query.cursor))
       assert.deepEqual(context(receipt),context(pinned),'signed continuation preserves language, location, scope and day context');
      pageSizes.push(settled.cards.length-prior.cards.length);anchors.push({key:anchorKey,before:anchored.anchorTop,after:settled.anchorTop,scroll:settled.scroll,originalDomNode:true,gesture});
      prior=settled;
     }finally{fixture.loading.set('ready');}
    }
+   const pinnedRequestCount=transport.receipts.length;
    let advanced=null;
-   if(expire)advanced=await transport.advance({expire:true});
-   const expectedTotal=expire?advanced.total:initial.total;
-   for(let page=0;page<5&&prior.cards.length<expectedTotal;page++)await scrollNext();
-   const complete=await wait(call,state=>state.busy==='false'&&state.cards.length===expectedTotal&&!state.more&&state.restart,'exhausted');
-   assertArticles(complete);await assertHeld();
+   if(purgeCorpus)advanced=await transport.advance({purgePrevious:true});
+   // A refreshed corpus does not change the already committed page2 positions.
+   for(let page=0;page<5&&prior.cards.length<initial.total;page++)await scrollNext();
+   const complete=await wait(call,state=>state.busy==='false'&&state.cards.length===initial.total&&!state.more&&state.restart,'exhausted');
+   assertArticles(complete,initialExpected);await assertHeld();
+   assert.deepEqual(pageSizes,[20,20,5],'the actual observer delivers three distinct pages from the committed plan');
+   assert.deepEqual(complete.cards.map(card=>card.key),initialExpected.map(item=>item.key),'the full initial reading order equals the committed cursor order');
    assert.equal(transport.receipts.filter(receipt=>receipt.status===200).at(-1).nextCursor,null,'the terminal control is backed by actual server exhaustion');
-   if(expire){
-    const expiredIndex=transport.receipts.findIndex(receipt=>receipt.status===410&&receipt.error==='NEWS_EDITION_EXPIRED');
-    assert.ok(expiredIndex>=0,'the real service rejected the removed epoch through the actual 410 contract');
-    assert.equal(transport.receipts.filter(receipt=>receipt.status===410).length,1,'one expired cursor triggers one bounded recovery');
-    const recovered=transport.receipts[expiredIndex+1];
-    assert.equal(recovered.status,200);assert.equal(recovered.query.cursor,undefined,'recovery restarts without the expired cursor');
-    assert.equal(recovered.epoch,advanced.epoch);assert.deepEqual(context(recovered),context(pinned));
-    assert.deepEqual(complete.cards.slice(0,first.cards.length),first.cards,'expiry recovery preserves all original wording, dates, source links and ordering');
-   }else{
-    assert.deepEqual(pageSizes,[20,20,5],'the actual observer delivers three distinct default pages');
-    assert.deepEqual(complete.cards.map(card=>card.key),transport.expected.map(item=>item.key),'the full initial reading order equals real cursor order');
-    const beforeRefresh=complete.cards,requestCount=fixture.loading.requests;
-    advanced=await transport.advance();
-    await focusSelector(call,'#discovery-refresh');await keyboard(call,'Enter');
-    const refreshed=await wait(call,state=>state.busy==='false'&&state.cards.length===advanced.total,'refresh');
-    assert.ok(fixture.loading.requests>requestCount,'Refresh starts actual browse acquisition after exhaustion');
-    assertArticles(refreshed);assert.deepEqual(refreshed.cards.slice(0,beforeRefresh.length),beforeRefresh,'all-category Refresh keeps the original prefix intact');
-    assert.ok(refreshed.cards.some(card=>card.id===advanced.newId),'Refresh adds the new original story');
-    await assertHeld();prior=refreshed;
-    for(let page=0;page<3&&prior.more;page++)await scrollNext();
-    await wait(call,state=>state.busy==='false'&&!state.more&&state.restart,'refresh-exhausted');
+   for(const receipt of transport.receipts.slice(pinnedRequestCount)){
+    if(provedTransient.has(receipt))continue;
+    assert.equal(receipt.status,200,'a durable plan remains readable after the previous corpus is removed');
+    assert.ok(receipt.query.cursor,'automatic continuation never replays the head');
+    assert.equal(receipt.query.renew,undefined,'continuation does not renew the committed plan');
+    assert.equal(receipt.epoch,pinned.epoch);assert.equal(receipt.startedAt,pinned.startedAt);
+    assert.deepEqual(context(receipt),context(pinned));
+   }
+   const beforeRefresh=complete.cards,requestCount=fixture.loading.requests,receiptCount=transport.receipts.length;
+   if(advanced===null)advanced=await transport.advance();
+   await focusSelector(call,'#discovery-refresh');await keyboard(call,'Enter');
+   const refreshed=await wait(call,state=>state.busy==='false'&&state.cards.length===advanced.total,'refresh');
+   assert.ok(fixture.loading.requests>requestCount,'Refresh starts actual browse acquisition after exhaustion');
+   const renewed=transport.receipts.slice(receiptCount);
+   assert.ok(renewed.length>0&&renewed.length<=3,'explicit Refresh retains the existing bounded acquisition budget');
+   assert.equal(renewed[0].query.cursor,undefined);assert.equal(renewed[0].query.renew,'1');
+   assert.equal(renewed[0].epoch,advanced.epoch);assert.deepEqual(context(renewed[0]),context(pinned));
+   assertArticles(refreshed);assert.deepEqual(refreshed.cards.slice(0,beforeRefresh.length),beforeRefresh,'all-category Refresh keeps the original prefix intact');
+   assert.ok(refreshed.cards.some(card=>card.id===advanced.newId),'explicit Refresh adds the new original story');
+   await assertHeld();prior=refreshed;
+   for(let page=0;page<3&&prior.more;page++)await scrollNext();
+   await wait(call,state=>state.busy==='false'&&!state.more&&state.restart,'refresh-exhausted');
+   if(!purgeCorpus){
     fixture.loading.set('error');
     const beforeFailure=fixture.loading.requests;
     await focusSelector(call,'#discovery-refresh');await keyboard(call,'Enter');
@@ -2542,14 +2673,15 @@ async function verifyDefaultContinuation({openIsolated,origin,fixture,format,out
     await assertHeld();prior=retried;
    }
    assertRequests();
-   const screenshot='dlkt-default-continuation-'+format.width+(expire?'-expired':'')+'.png';
+   const screenshot='dlkt-default-continuation-'+format.width+(purgeCorpus?'-corpus-purged':'')+'.png';
    const picture=(await call('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})).data;
    assert.ok(typeof picture==='string'&&picture.length>=1000);writeFileSync(join(outputDir,screenshot),Buffer.from(picture,'base64'),{mode:0o600});
-   if(!expire)await emitVisualPreview(call,'default-continuation',format.width);
-   results.push({mode:expire?'expired-cursor':'pages-refresh-retry',initialStories:initial.total,initialOriginals:initial.originals,
+   if(!purgeCorpus)await emitVisualPreview(call,'default-continuation',format.width);
+   results.push({mode:purgeCorpus?'pinned-plan-corpus-purge-explicit-refresh':'pages-refresh-retry',initialStories:initial.total,initialOriginals:initial.originals,
+    pinnedStories:complete.cards.length,pinnedOriginals:initial.originals,pinnedPlanPreserved:true,automaticHeadReplay:false,
     deliveredStories:advanced.total,deliveredOriginals:advanced.originals,visiblePageDeltas:pageSizes,anchors,requests:transport.receipts.length,
-    servicePages:transport.receipts.map(receipt=>({status:receipt.status,error:receipt.error,epoch:receipt.epoch,items:receipt.keys.length,cursor:Boolean(receipt.query.cursor),more:receipt.nextCursor!==null})),
-    originalDomPrefix:true,originalLinks:true,editorialCadence:true,realExhaustion:true,screenshot});
+    servicePages:transport.receipts.map(receipt=>({status:receipt.status,error:receipt.error,epoch:receipt.epoch,items:receipt.keys.length,cursor:Boolean(receipt.query.cursor),renew:receipt.query.renew==='1',positionLease:receipt.positionLease,more:receipt.nextCursor!==null})),
+    originalDomPrefix:true,originalLinks:true,editorialCadence:true,realExhaustion:true,transientRecoveries,screenshot});
   }finally{
    fixture.loading.set('ready');
    try{await call('Runtime.releaseObjectGroup',{objectGroup});}catch{/* Preserve the original assertion. */}
@@ -3418,11 +3550,16 @@ async function run(){
   let newsroomEdition;
   try{newsroomEdition=await verifyNewsroomEdition(newsroomSession.call,'http://'+HOST+':'+binding.port,fixture);}
   finally{await newsroomSession.close();}
+  const attachedSession=await openIsolatedChrome(port);
+  try{newsroomEdition={...newsroomEdition,attached:await verifyAttachedNewsroomEdition(attachedSession.call,'http://'+HOST+':'+binding.port,fixture)};}
+  finally{await attachedSession.close();}
   const localizedLoading=await verifyLocalizedDiscoveryLoading({
    openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,outputDir,
   });
   const defaultContinuation=[];
   for(const format of formats.filter(format=>[390,1440].includes(format.width)))defaultContinuation.push(await verifyDefaultContinuation({openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,format,outputDir}));
+  const mobileTailReplay=await verifyMobileTailReplay({openIsolated:()=>openIsolatedChrome(port),evaluate,browserSource:readFileSync(join(publicDir,'iceo.js'),'utf8')});
+  const mobileAppendAnchoring=await verifyMobileAppendAnchoringReplay({openIsolated:()=>openIsolatedChrome(port),evaluate,browserSource:readFileSync(join(publicDir,'iceo.js'),'utf8'),appendBoundarySource:readFileSync(join(publicDir,'news-append-boundary.js'),'utf8'),settlementSource:readFileSync(join(publicDir,'news-scroll-settle.js'),'utf8')});
   await fixture.layout.activate();
   const reviewedEventBrief=await verifyReviewedEventBrief({openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,evaluate,loaded});
   const cardMotion=await verifyCardMotion({openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,evaluate,loaded,focusSelector,keyboard,pause,outputDir});
@@ -3525,7 +3662,7 @@ async function run(){
   const localRequestCancellation=await verifyLocalRequestCancellation({transport:localCancellation,openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,evaluate,loaded,focusSelector,keyboard,pause});
   const locationBoundaryResult=await verifyLocationBoundary({transport:locationBoundary,openIsolated:()=>openIsolatedChrome(port),origin:'http://'+HOST+':'+binding.port,fixture,evaluate,loaded,focusSelector,keyboard,pause});
   const result={version:'dlkt-info-offline-browser-smoke-3',status:'OFFLINE_BROWSER_PASS',
-   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',articleLayout:{selectedStories:7,selectedOriginals:9},legacyFiniteNf:{layoutStories:7,layoutOriginals:9,observedCorpusStories:fixture.observedNfStoryCount},viewports:observations,knowledgeDistribution,audienceChoice,editorialTranslation,localNewsHeadline,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,countryContext,localRequestCancellation,locationBoundary:locationBoundaryResult,localizedLoading,defaultContinuation,cardMotion,reviewedEventBrief,newsroomEdition,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
+   scope:'local-built-reader-with-controlled-news-local-and-private-profile-transport',articleLayout:{selectedStories:7,selectedOriginals:9},legacyFiniteNf:{layoutStories:7,layoutOriginals:9,observedCorpusStories:fixture.observedNfStoryCount},viewports:observations,knowledgeDistribution,audienceChoice,editorialTranslation,localNewsHeadline,continuousLocal,account,personalProfile,savedNavigation,accountPreferences,authenticationEmail,localePreference,countryContext,localRequestCancellation,locationBoundary:locationBoundaryResult,localizedLoading,defaultContinuation,mobileTailReplay,mobileAppendAnchoring,cardMotion,reviewedEventBrief,newsroomEdition,fixture:{storyCount:fixture.storyCount,articleTotal:fixture.articleTotal,groupOriginals:fixture.urls.length,sourceOnlyOriginals:fixture.sourceOnly.length,localCards:fixture.localIds.length,localContract:'currentLocalSnapshot'},
    limitations:['News pages use the actual service over controlled corpus fixtures. The additional private phase uses synthetic account identities; no external publisher request, hosted authentication, payment or production runtime availability is tested.',
     'The three grouped publisher headlines and four reviewed-source originals reproduce observed metadata and remain unchanged in an explicit browse scenario. Main article layout adds six explicitly synthetic stories with valid source/topic bindings; the explicit Today finite selection and its geographic priority are exercised separately from the bare rolling homepage; source-check and publication dates are controlled fixtures.',
     'Local weather and CMTEB records are synthetic controlled fixtures validated by the actual city/source contracts, not live operator or forecast checks.',

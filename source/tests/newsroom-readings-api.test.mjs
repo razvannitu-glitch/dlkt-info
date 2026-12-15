@@ -122,3 +122,34 @@ test('every row must identify its exact original and unique editorial evidence',
     assert.equal(parseNewsroomReadings({...french,rows:[{...example,...change}]},'fr'),null);
   }
 });
+
+test('prepared catalogue verifies actual title and summary and reports omissions without changing legacy delivery',async()=>{
+ const romanian={title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',
+  summary:'Locuitorii vor beneficia de servicii suplimentare de transport public în cadrul noului program de investiții.'};
+ const english={title:'The city council approved a new public transport plan after a lengthy debate on Tuesday.',
+  summary:'Local residents will receive additional public transport services under the new investment programme.'};
+ const patches=[romanian,english,{...romanian,summary:english.summary},{...romanian,summary:'DLKT'}];
+ const rows=patches.map((fields,index)=>resign({...example,...fields,key:'article:'+String(index+1).repeat(24)},'ro'));
+ let upstream={version:1,locale:'ro',rows},calls=0;
+ const fetcher=async()=>{calls++;return data(upstream);};
+ const prepared=base+'ro&prepared=1';
+ const [old,first,second]=await Promise.all([call(base+'ro',fetcher),call(prepared,fetcher),call(prepared,fetcher)]);
+ assert.equal(calls,1);assert.deepEqual(JSON.parse(old.body),upstream);
+ for(const r of [first,second]){
+  assert.equal(r.statusCode,200);
+  assert.deepEqual(JSON.parse(r.body),{...upstream,rows:[rows[0]]});
+  assert.equal(r.headers['X-DLKT-Catalog-Rows'],'4');assert.equal(r.headers['X-DLKT-Prepared-Rows'],'1');
+ }
+ assert.equal(old.headers['X-DLKT-Prepared-Rows'],undefined);
+ // Same key but changed editorial revision must not reuse language readiness.
+ const changed=resign({...rows[0],...english},'ro');
+ upstream={...upstream,rows:[changed]};
+ const corrected=await call(prepared,fetcher);
+ assert.deepEqual(JSON.parse(corrected.body),{...upstream,rows:[]});
+ assert.equal(corrected.headers['X-DLKT-Catalog-Rows'],'1');assert.equal(corrected.headers['X-DLKT-Prepared-Rows'],'0');
+ assert.equal(calls,2);
+ for(const url of [base+'ro&prepared=0',prepared+'&prepared=1',prepared+'&city=683506',prepared+'&lang=fr']){
+  assert.equal((await call(url,fetcher)).statusCode,400);
+ }
+ assert.equal(calls,2);
+});

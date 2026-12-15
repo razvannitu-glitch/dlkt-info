@@ -3,7 +3,7 @@ import {getVercelOidcTokenSync} from '@vercel/oidc';
 import {createEditorialTranslationService,reportEditorialTranslationFailure,type EditorialTranslationReader,type EditorialTranslationFailureObserver,type EditorialTranslationFailurePhase} from '../src/iceo/editorial-translation-service.js';
 import {readEditorialTranslationConfiguration} from '../src/iceo/editorial-translation-configuration.js';
 import {
- EDITORIAL_TRANSLATION_MARKER,EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES,EditorialTranslationError,
+ EDITORIAL_TRANSLATION_MARKER,EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES,EDITORIAL_ORIGINAL_CONTENT_HEADER,EditorialTranslationError,editorialHash,
  editorialTranslationFailure,parseEditorialTranslationQuery,validEditorialTranslationReply,
 } from '../src/iceo/editorial-translation-contracts.js';
 
@@ -51,13 +51,15 @@ export async function handleNewsTranslate(request:IncomingMessage,response:Serve
  let phase:EditorialTranslationFailurePhase='endpoint-request';
  try{
   const query=parseEditorialTranslationQuery(request.url??'');
+  const binding=request.headers[EDITORIAL_ORIGINAL_CONTENT_HEADER];
+  if(binding!==undefined&&!editorialHash(binding))throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
   phase='endpoint-configuration';const environment=requestEnvironment(dependencies),configuration=readEditorialTranslationConfiguration(environment);
   if(configuration.state!=='ready'){reportEditorialTranslationFailure(phase,'TRANSLATION_DISABLED',dependencies.observeFailure);send(503,editorialTranslationFailure('TRANSLATION_DISABLED'));return;}
   if(!sameOrigin(request,configuration.origins)){send(403,editorialTranslationFailure('TRANSLATION_ORIGIN_REJECTED'));return;}
   phase='endpoint-body';await emptyBody(request);if(controller.signal.aborted)throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
   phase='endpoint-reader-creation';const reader=dependencies.reader===undefined?createEditorialTranslationService(environment,dependencies.observeFailure?{observeFailure:dependencies.observeFailure}:{}):dependencies.reader;
   if(!reader){reportEditorialTranslationFailure(phase,'TRANSLATION_DISABLED',dependencies.observeFailure);send(503,editorialTranslationFailure('TRANSLATION_DISABLED'));return;}
-  phase='endpoint-read';const result=await reader.read(query,controller.signal),now=(dependencies.now??Date.now)();
+  phase='endpoint-read';const result=await reader.read(query,controller.signal,typeof binding==='string'?binding:undefined),now=(dependencies.now??Date.now)();
   phase='endpoint-reply';
   if(controller.signal.aborted||response.destroyed)throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
   if(!validEditorialTranslationReply(result,query,now))throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');

@@ -237,20 +237,21 @@ test('an expired response cannot replace an earlier update receipt',async()=>{
 
 test('a late aborted generation cannot add changes or owners to the replacement context',async()=>{
  for(const Controller of Controllers){
-  const a=original(71),foreign=original(72);let resolveOld,requests=0;
-  const model=new Controller(async url=>{
-   requests++;if(requests===2)return new Promise(resolve=>{resolveOld=resolve;});
+  const a=original(71),foreign=original(72),replacement={...context,sourceScope:'edition'};let resolveOld,oldSignal,requests=0;
+  const model=new Controller(async(url,init)=>{
+   requests++;if(requests===2){oldSignal=init.signal;return new Promise(resolve=>{resolveOld=resolve;});}
    const query=new URL(url,'https://www.dlkt.info').searchParams;
-   return reply(page([item(a)],requests,NOW,{language:query.get('lang')}));
+   return reply(page([item(a)],requests,NOW,{language:query.get('lang'),sourceScope:query.get('sourceScope')}));
   },()=>NOW);
   await model.start(context);const owner=model.view().items[0].key;
   const pending=model.start(context,true);assert.equal(typeof resolveOld,'function');
-  await model.start({...context,language:'ro'});
+  // Source selection changes membership. Display language alone does not.
+  await model.start(replacement);assert.equal(oldSignal.aborted,true);assert.equal(requests,3);
   const originalReceipt=model.editionFor(owner);
   resolveOld(reply(page([group([changed(a,{summary:'Late unaccepted wording.'}),foreign])],2,NOW)));
   await pending;assert.equal(model.view().error,null);assert.equal(model.view().items.length,1);
   assert.deepEqual(model.updatesFor(owner),[]);assert.strictEqual(model.editionFor(owner),originalReceipt);
-  assert.equal(model.view().page.language,'ro');
+  assert.equal(model.view().page.language,context.language);assert.equal(model.view().page.sourceScope,'edition');
  }
 });
 
@@ -273,16 +274,34 @@ test('a failed refresh preserves accepted changes and a successful retry attache
 
 test('a context change and an explicit reset clear updates together with their old ownership',async()=>{
  for(const Controller of Controllers){
-  const a=original(91);let corrected=false,checked=NOW;
+  const a=original(91),replacement={...context,sourceScope:'edition'};let corrected=false,checked=NOW;
   const model=new Controller(async url=>{
    const query=new URL(url,'https://www.dlkt.info').searchParams;
-   return reply(page([item(changed(a,{...(corrected?{summary:'Context-specific correction.'}:{}),observedAt:iso(++checked)}))],corrected?2:1,NOW,{language:query.get('lang')}));
+   return reply(page([item(changed(a,{...(corrected?{summary:'Context-specific correction.'}:{}),observedAt:iso(++checked)}))],corrected?2:1,NOW,{language:query.get('lang'),sourceScope:query.get('sourceScope')}));
   },()=>NOW);
   await model.start(context);const owner=model.view().items[0].key;corrected=true;await model.start(context,true);
   assert.equal(model.updatesFor(owner).length,1);
-  await model.start({...context,language:'ro'});assert.deepEqual(model.updatesFor(owner),[]);
-  corrected=false;await model.start({...context,language:'ro'},true);assert.equal(model.updatesFor(owner).length,1);
+  await model.start(replacement);assert.deepEqual(model.updatesFor(owner),[]);assert.equal(model.view().page.sourceScope,'edition');
+  corrected=false;await model.start(replacement,true);assert.equal(model.updatesFor(owner).length,1);
   await model.reset();assert.deepEqual(model.updatesFor(owner),[]);assert.equal(model.view().retainedCount,0);
+ }
+});
+
+test('all-source presentation-language changes retain checked updates, ownership and original source receipts',async()=>{
+ for(const Controller of Controllers){
+  const a=original(92),reading=rawReader(Controller,[item(a)]);await reading.model.start(context);
+  const owner=reading.model.view().items[0].key;
+  await reading.refresh([item(changed(a,{summary:'The accepted correction remains attached in every reading language.'}))]);
+  const before=reading.model.view(),history=reading.model.updatesFor(owner),receipt=reading.model.editionFor(owner),current=reading.model.currentSourcesFor(owner),requests=reading.requests.length;
+  assert.equal(history.length,1);
+  for(const language of ['ro','fr','en']){
+   await reading.model.start({...context,language});
+   assert.equal(reading.requests.length,requests);assert.equal(reading.model.view().readingId,before.readingId);
+   assert.strictEqual(reading.model.view().page,before.page);assert.strictEqual(reading.model.view().items,before.items);
+   assert.strictEqual(reading.model.updatesFor(owner),history);assert.strictEqual(reading.model.editionFor(owner),receipt);
+   assert.strictEqual(reading.model.currentSourcesFor(owner),current);
+   assert.equal(history[0].changes[0].card.summary,'The accepted correction remains attached in every reading language.');
+  }
  }
 });
 

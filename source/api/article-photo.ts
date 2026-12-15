@@ -27,6 +27,23 @@ export interface ArticlePhotoDependencies {
 }
 const corpusStore=createNewsCorpusStore(process.env);
 const dependencies:ArticlePhotoDependencies={...(corpusStore?{corpus:corpusStore}:{}),global:publicIceoSnapshot,local:city=>localNewsService.snapshot(city),official:city=>localPublicationService.snapshot(city),photos:articlePhotoService,clock:Date.now};
+const MAX_PHOTO_RESOLUTIONS=8;
+const pendingResolutions=new WeakMap<ArticlePhotoDependencies,Map<string,Promise<PhotoArticle|null>>>();
+/** Bound source resolution before database/snapshot I/O. Share only unfinished
+ * exact references; completed authority is always checked again, even for cached photos. */
+function admittedPhotoArticle(reference:ArticlePhotoReference,services:ArticlePhotoDependencies):Promise<PhotoArticle|null>{
+ const pending=pendingResolutions.get(services)??new Map<string,Promise<PhotoArticle|null>>();
+ pendingResolutions.set(services,pending);
+ const key=JSON.stringify([reference.id,reference.revision,reference.cityId??null]),existing=pending.get(key);
+ if(existing)return existing;
+ if(pending.size>=MAX_PHOTO_RESOLUTIONS)return Promise.reject(Error('ARTICLE_PHOTO_BUSY'));
+ // Reserve before invoking injected I/O; settle, not a subscriber's abort,
+ // releases the slot. Photo acquisition keeps its own independent capacity.
+ const job:Promise<PhotoArticle|null>=Promise.resolve().then(()=>resolvePhotoArticle(reference,services)).finally(()=>{
+  if(pending.get(key)===job)pending.delete(key);
+ });
+ pending.set(key,job);return job;
+}
 /** Resolve server-side from a current, validated listing. No remote URL is accepted by this endpoint. */
 export async function resolvePhotoArticle(reference:ArticlePhotoReference,services:ArticlePhotoDependencies):Promise<PhotoArticle|null>{
  if(reference.id.startsWith('bucharest:arcub:')){
@@ -81,9 +98,13 @@ export async function handleArticlePhoto(req:IncomingMessage,res:ServerResponse,
  const error=(status:number):void=>{res.statusCode=status;res.setHeader('Content-Type','application/json; charset=utf-8');res.end(req.method==='HEAD'?'':JSON.stringify({error:status===400?'INVALID_PHOTO_REFERENCE':status===405?'METHOD_NOT_ALLOWED':'ARTICLE_PHOTO_UNAVAILABLE'}));};
  if(!['GET','HEAD'].includes(req.method??'')){res.setHeader('Allow','GET, HEAD');error(405);return;}
  const reference=parseArticlePhotoReference(req.url??'');if(!reference){error(400);return;}
+ if(req.aborted||res.destroyed)return;
  try{
-  const article=await resolvePhotoArticle(reference,services);if(!article){error(404);return;}
+  const article=await admittedPhotoArticle(reference,services);
+  if(req.aborted||res.destroyed)return;
+  if(!article){error(404);return;}
   const photo=await services.photos.read(article);
+  if(req.aborted||res.destroyed)return;
   if(!photo||photo.until<=services.clock()||photo.metadata.articleUrl!==article.sourceUrl){res.setHeader('Cache-Control','public, max-age=0, s-maxage=30');error(404);return;}
   const etag='"'+photo.sha256+'"',age=Math.max(0,Math.min(60,Math.floor((photo.until-services.clock())/1000)));
   res.setHeader('Content-Type',photo.mime);res.setHeader('ETag',etag);res.setHeader('Cache-Control','public, max-age=0, s-maxage='+age+', must-revalidate');
@@ -91,6 +112,6 @@ export async function handleArticlePhoto(req:IncomingMessage,res:ServerResponse,
   res.setHeader('Link','<'+article.sourceUrl+'>; rel="canonical"');
   if(req.headers['if-none-match']===etag){res.statusCode=304;res.end();return;}
   res.setHeader('Content-Length',String(photo.bytes.byteLength));res.statusCode=200;res.end(req.method==='HEAD'?undefined:photo.bytes);
- }catch{res.setHeader('Retry-After','30');error(503);}
+ }catch{if(req.aborted||res.destroyed)return;res.setHeader('Retry-After','30');error(503);}
 }
 export default handleArticlePhoto;

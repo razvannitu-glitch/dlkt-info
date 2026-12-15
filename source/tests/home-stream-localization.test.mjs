@@ -111,12 +111,13 @@ test('the compiled compact refresh keeps the exact accessible update count while
 });
 
 test('the localized reader distinguishes unknown story counts from a confirmed empty edition',()=>{
- const source=block("const progress = required('#home-news-progress');","host.dataset.editionState");
+ const source=block('const availableArticleTotal =','target.dataset.newsLanguage')+
+  block("const progress = required('#home-news-progress');","host.dataset.editionState");
  const html=readFileSync('public/iceo.html','utf8');
  assert.match(html,/<p id="discovery-loading-kicker"[^>]*data-i18n="dailyBriefTitle"/u);
  for(const locale of ['ro','it']){
   const progress=new Element('p'),filterProgress=new Element('p');
-  const environment={...context(locale),server:{page:null,retainedCount:0,activeReceivedCount:0},visible:[],topCount:0,
+  const environment={...context(locale),server:{page:null,retainedCount:0,activeReceivedCount:0,unavailableSourceCount:0},visible:[],topCount:0,
    stream:{total:0},newsSourceScope:'all',required:selector=>selector==='#home-news-progress'?progress:filterProgress};
   const render=runInNewContext('(function(){'+source+'})',environment);
   render();
@@ -126,6 +127,7 @@ test('the localized reader distinguishes unknown story counts from a confirmed e
   assert.equal(progress.hidden,false);assert.equal(filterProgress.hidden,false);
   assert.equal(progress.textContent,t(locale,'homeShownProgress',{visible:0,total:0}));
   assert.equal(filterProgress.textContent,progress.textContent);
+  assert.equal(progress.title,t(locale,'homeArticleCountAll',{stories:0,articles:0}));
   environment.server.page=null;render();
   assert.equal(progress.textContent,'');assert.equal(filterProgress.textContent,'');assert.equal(progress.title,'');
  }

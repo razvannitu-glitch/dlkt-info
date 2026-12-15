@@ -9,7 +9,9 @@ import {editionUpdateLabel} from '../.build/src/iceo/live-edition.js';
 const reader=readFileSync('.build/src/iceo/browser.js','utf8');
 const start=reader.indexOf('const detailParts = [];'),end=reader.indexOf("let languages = editionDetails.querySelector",start);
 assert.ok(start>=0&&end>start,'actual compiled edition-detail renderer');
-const source=reader.slice(start,end);
+const availableStart=reader.indexOf('const availableArticleTotal ='),availableEnd=reader.indexOf('target.dataset.newsLanguage',availableStart);
+assert.ok(availableStart>=0&&availableEnd>availableStart,'actual compiled available-original count');
+const source=reader.slice(availableStart,availableEnd)+reader.slice(start,end);
 const date='2026-11-29T12:34:00.000Z',city={name:'東京',countryCode:'JP',country:'Japan'};
 const page={generatedAt:date,articleTotal:18};
 function draw(code,patch={}){
@@ -25,6 +27,7 @@ function draw(code,patch={}){
   cityLabel:value=>{assert.strictEqual(value,city,'the renderer uses the selected city');return value.name;},
   getLocale:()=>code,formatted:value=>{assert.equal(value,date,'never use independent snapshot timestamp');return '29/11/2026 12:34';},countryLabel:(id,name)=>{assert.equal(id,'JP');assert.equal(name,'Japan');return '日本';},
   tr,required:element,note,compactEditionStatus,editionUpdateLabel,Intl,Date,...patch};
+ env.server={unavailableSourceCount:0,...env.server};
  runInNewContext(source,env);
  return {text:element('#discovery-details-copy').textContent,compact:note.textContent,hidden:element('#discovery-details').hidden,tr};
 }
@@ -86,5 +89,14 @@ test('location and local detail statements reflect only the available context',(
   assert.ok(unknown.text.includes(tr('homeLocalCoverageBelow')),code);
   for(const key of ['homeLocationSelected','homeLocationSaved','homeLocationEstimated'])assert.equal(unknown.text.includes(tr(key)),false,code+':'+key);
   assert.equal(unknown.text.includes(tr('homeUpdateApplyHint',{action:tr('homeShowUpdates')})),false,code);
+ }
+});
+
+test('localized edition details exclude historical unavailable sources from the current article count',()=>{
+ for(const {code} of LOCALES){
+  const result=draw(code,{server:{page,loading:false,error:null,activeReceivedCount:4,retainedCount:2,unavailableSourceCount:5},
+   stream:{total:10},topCount:7});
+  assert.ok(result.text.includes(result.tr('homeArticleCountAll',{stories:10,articles:13})),code);
+  assert.equal(result.text.includes(result.tr('homeArticleCountAll',{stories:10,articles:18})),false,code);
  }
 });

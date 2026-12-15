@@ -2,6 +2,14 @@ import { localeFromPreference } from './i18n-locale.js';
 export const EDITORIAL_TRANSLATION_VERSION = 'dlkt-editorial-reading-1';
 export const EDITORIAL_TRANSLATION_ROUTE = '/api/news-translate';
 export const EDITORIAL_TRANSLATION_MARKER = 'editorial-reading-v1';
+export const EDITORIAL_ORIGINAL_CONTENT_HEADER = 'x-dlkt-original-content-sha256';
+/** Keep the local article identity identical on the server and in the reader.
+ * A feed revision alone does not bind the selected title, excerpt or attribution. */
+export function editorialLocalContentPayload(article) {
+    return JSON.stringify(['dlkt-editorial-local-content-v1', article.id, article.sourceId, article.cityId, article.url,
+        article.title, article.summary ?? null, article.publisher, article.publishedAt, article.byline ?? null, article.licenseUrl ?? null,
+        article.documentHash, article.documentUrl, article.attribution]);
+}
 export const EDITORIAL_TRANSLATION_PROVIDER = 'google-basic-v2-nmt';
 export const EDITORIAL_TRANSLATION_FIELDS = Object.freeze(['title', 'summary']);
 export const EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES = 65536;
@@ -151,4 +159,33 @@ export function validEditorialTranslationReply(value, query, now) {
 export function editorialTranslationFailure(code) {
     return Object.freeze({ version: EDITORIAL_TRANSLATION_VERSION, status: code === 'TRANSLATION_PENDING' ? 'pending' : 'unavailable', code,
         retryAfter: code === 'TRANSLATION_PENDING' ? 3 : code === 'TRANSLATION_RATE_LIMITED' ? 60 : null });
+}
+export function matchesEditorialOriginal(reply, context) {
+    return EDITORIAL_TRANSLATION_FIELDS.every(field => {
+        const text = reply.fields[field];
+        if (text === undefined)
+            return true;
+        const original = context.originalFields[field];
+        if (original === undefined)
+            return false;
+        return reply.outcomes[field] === 'translated' ? text.normalize('NFC').trim() !== original.normalize('NFC').trim() : text === original;
+    });
+}
+/** Local article content hashes also require the asynchronous digest check
+ * at presentation; a feed document hash alone does not establish a binding. */
+export function validPreparedTranslationReading(value, context, now) {
+    if (!editorialObject(value) || !editorialExact(value, ['contentHash', 'reading']) || !editorialHash(value.contentHash)
+        || !context.contentBinding || ('hash' in context.contentBinding && value.contentHash !== context.contentBinding.hash)
+        || !validEditorialTranslationReply(value.reading, context.query, now))
+        return false;
+    const reading = value.reading;
+    if (reading.status !== 'translated' && reading.status !== 'original' || reading.status === 'original' && reading.provider !== null)
+        return false;
+    const { title, summary } = reading.fields;
+    const distinct = (a, b) => a.normalize('NFC').trim().replace(/\s+/gu, ' ') !== b.normalize('NFC').trim().replace(/\s+/gu, ' ');
+    return typeof title === 'string' && typeof summary === 'string' && distinct(title, summary)
+        && typeof context.originalFields.title === 'string' && typeof context.originalFields.summary === 'string'
+        && distinct(context.originalFields.title, context.originalFields.summary)
+        && EDITORIAL_TRANSLATION_FIELDS.every(field => reading.outcomes[field] === 'translated' || reading.outcomes[field] === 'original')
+        && matchesEditorialOriginal(reading, context);
 }

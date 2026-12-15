@@ -8,6 +8,9 @@ import {createEditorialTranslationService} from '../.build/src/iceo/editorial-tr
 import {EditorialTranslationError} from '../.build/src/iceo/editorial-translation-contracts.js';
 import {paidEditorialArticle} from '../.build/src/iceo/editorial-translation.js';
 import {NOW,iso,sha,hash,fixture,providerReply,original,grant,registry,configuration} from './fixtures/editorial-translation.mjs';
+import {prepareAuthorizedEditionReadings,reusePreparedEditionReadings} from '../../scripts/prepare-reviewed-readings.mjs';
+import {NewsPageService} from '../.build/src/iceo/news-page.js';
+import {epoch,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
 
 const HOUR=3600000;
 const reader=(item,provider)=>createEditorialTranslationService(item.env,{storage:item.storage,corpus:item.corpus,now:item.clock,provider,observeFailure:()=>{}});
@@ -225,4 +228,132 @@ for(const missing of ['unspent','charged'])test('live operator with an unavailab
   assert.deepEqual(await activate(),receipt);
  }
  assert.equal(provider.calls,1);
+});
+
+test('prepared paid reading survives reobservation without starting another supplier attempt',async()=>{
+ const title='The city council approved a new public transport plan after a lengthy debate on Tuesday.';
+ const summary='Local residents will receive additional public transport services under the new investment programme.';
+ const fields={title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',
+  summary:'Locuitorii vor beneficia de servicii suplimentare de transport public în cadrul noului program de investiții.'};
+ const ends=iso(NOW+6*HOUR);
+ const item=await fixture({originalPatch:{title,summary},grantPatch:{fields:['title','summary'],expiresAt:ends},
+  registryPatch:{expiresAt:ends,provider:{...registry(configuration(),[]).provider,expiresAt:ends}}});
+ await beforeStory(item);
+ const provider={calls:0,async translate(request){this.calls++;return providerReply(request,fields);}};
+ const service=reader(item,provider);
+ assert.equal(await service.readPrepared(item.query),null);
+ assert.equal(provider.calls,0);assert.equal((await item.budget()).charges.length,0);
+ const first=await service.read(item.query);
+ assert.deepEqual(await service.readPrepared(item.query),first);
+ const originalRecords=item.storage.list().filter(record=>record.pathname.includes('/paid/'));
+ assert.equal(originalRecords.length,1);
+ item.advance(HOUR+5000);
+ await assert.rejects(service.readPrepared(item.query),{code:'TRANSLATION_SOURCE_UNAVAILABLE'});
+ item.setSource(original('global',{title,summary,observedAt:iso(item.clock()-500)}));
+ const prepared=await service.readPrepared(item.query);
+ assert.ok(prepared);assert.notEqual(prepared.key,first.key);assert.deepEqual(prepared.fields,fields);
+ assert.deepEqual(item.storage.list().filter(record=>record.pathname.includes('/paid/')),originalRecords);
+ const book=await item.budget();
+ assert.equal(provider.calls,1);assert.equal(Object.keys(book.tombstones).length,1);
+ assert.equal(book.counters.find(entry=>entry.key.startsWith('M:')).providers,1);
+});
+
+const preparationOriginal={
+ title:'The city council approved a new public transport plan after a lengthy debate on Tuesday.',
+ summary:'Local residents will receive additional public transport services under the new investment programme.',
+};
+const preparationFields={
+ title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',
+ summary:'Locuitorii vor beneficia de servicii suplimentare de transport public în cadrul noului program de investiții.',
+};
+async function preparationFixture(fields=['title','summary'],patch={}){
+ const ends=iso(NOW+6*HOUR);
+ return fixture({originalPatch:{...preparationOriginal,...patch},grantPatch:{fields,expiresAt:ends},
+  registryPatch:{expiresAt:ends,provider:{...registry(configuration(),[]).provider,expiresAt:ends}}});
+}
+const preparationProvider=()=>({calls:0,async translate(request){this.calls++;return providerReply(request,preparationFields);}});
+test('ICEO 2 proactive preparation requires the stable paid fence and shares one authorized charge with ordinary readers after reobservation',async()=>{
+ const item=await preparationFixture(),provider=preparationProvider(),source=reader(item,provider);
+ await assert.rejects(source.prepareAuthorized(item.query,undefined,item.source.card.contentHash),{code:'TRANSLATION_DISABLED'});
+ assert.equal(provider.calls,0);assert.equal((await item.budget()).charges.length,0);
+ // Test fixture only: enable the existing stable paid identity before the story.
+ await beforeStory(item);
+ const service=reader(item,provider);
+ await assert.rejects(service.prepareAuthorized(item.query,undefined,'bad'),{code:'TRANSLATION_INVALID_REQUEST'});
+ await assert.rejects(service.prepareAuthorized(item.query,undefined,'a'.repeat(64)),{code:'TRANSLATION_SOURCE_UNAVAILABLE'});
+ assert.equal(provider.calls,0);
+ const prepared=await service.prepareAuthorized(item.query,undefined,item.source.card.contentHash);
+ assert.ok(prepared);assert.deepEqual(prepared.fields,preparationFields);
+ assert.deepEqual(await service.readPrepared(item.query,undefined,item.source.card.contentHash),prepared);
+ assert.deepEqual(await service.read(item.query),prepared);assert.equal(provider.calls,1);
+ item.advance(HOUR+5000);const updated=original('global',{...preparationOriginal,observedAt:iso(item.clock()-500)});
+ item.setSource(updated);assert.equal(updated.card.contentHash,item.source.card.contentHash);
+ const next=await service.prepareAuthorized(item.query,undefined,updated.card.contentHash);
+ assert.ok(next);assert.notEqual(next.key,prepared.key);assert.deepEqual(next.fields,prepared.fields);
+ assert.equal(provider.calls,1);const book=await item.budget();
+ assert.equal(book.counters.find(entry=>entry.key.startsWith('M:')).providers,1);
+ assert.equal(Object.keys(book.tombstones).length,1);
+});
+test('ICEO 2 proactive preparation does not buy partial or repeated fields',async()=>{
+ for(const item of [await preparationFixture(['title']),await preparationFixture(['title','summary'],{summary:preparationOriginal.title})]){
+  const provider=preparationProvider();await beforeStory(item);
+  assert.equal(await reader(item,provider).prepareAuthorized(item.query,undefined,item.source.card.contentHash),null);
+  assert.equal(provider.calls,0);assert.equal((await item.budget()).charges.length,0);
+  assert.equal(Object.keys((await item.budget()).tombstones).length,0);
+ }
+});
+test('ICEO 2 private preparation connects the exact captured edition to the existing paid cache, without publication or another service',async()=>{
+ const item=await preparationFixture(),provider=preparationProvider();await beforeStory(item);
+ const service=reader(item,provider);
+ const page=await new NewsPageService(new CorpusMemoryStore([epoch([item.source.card],[],{now:NOW})]),'fixture-edition-signing-key-not-used-in-production-12345',item.clock)
+  .read({language:'ro',sourceScope:'all',cityId:null,countryCode:'RO',filter:'all',cursor:null});
+ const catalogue={version:1,locale:'ro',rows:[]},before=JSON.stringify(page);
+ assert.equal((await reusePreparedEditionReadings([page],'ro',catalogue,service,{clock:item.clock})).prepared.length,0);
+ assert.equal(provider.calls,0);
+ const result=await prepareAuthorizedEditionReadings([page],'ro',catalogue,service,{clock:item.clock});
+ assert.equal(result.mode,'private-authorized');assert.equal(result.prepared.length,1);assert.equal(result.attempts,1);
+ assert.deepEqual(result.prepared[0].reading.fields,preparationFields);
+ assert.equal(result.prepared[0].reading.provider,'google-basic-v2-nmt');
+ assert.equal(result.prepared[0].contentHash,item.source.card.contentHash);
+ assert.equal((await reusePreparedEditionReadings([page],'ro',catalogue,service,{clock:item.clock})).prepared.length,1);
+ assert.equal(provider.calls,1);assert.equal(JSON.stringify(page),before);
+ const cancelled=await prepareAuthorizedEditionReadings([page],'ro',catalogue,service,{clock:item.clock,signal:AbortSignal.abort()});
+ assert.equal(cancelled.attempts,0);assert.equal(cancelled.prepared.length,0);assert.equal(cancelled.deferred.length,1);
+ await assert.rejects(prepareAuthorizedEditionReadings([page],'ro',catalogue,service,{clock:item.clock,maxReads:5}),/Invalid authorized preparation configuration/);
+ assert.equal(provider.calls,1);
+});
+
+test('scheduled preparation is disabled by default, uses the committed epoch and shares exactly one paid identity when explicitly enabled in a fixture',async()=>{
+ const item=await preparationFixture(),provider=preparationProvider();await beforeStory(item);
+ const committed=epoch([item.source.card],[],{now:NOW}),before=JSON.stringify(committed);
+ const active=new AbortController().signal;
+ assert.equal(await reader(item,provider).prepareCommittedCorpus(committed,1,NOW+65000,active),'disabled');
+ assert.equal(provider.calls,0);assert.equal(item.lookups.length,0);
+ item.env.DLKT_INFO_TRANSLATION_AUTONOMOUS_PREPARATION='1';
+ const service=reader(item,provider);
+ assert.equal(await service.prepareCommittedCorpus(committed,1,NOW+40000,active),'deferred');
+ assert.equal(await service.prepareCommittedCorpus(committed,1,NOW+65000,AbortSignal.abort()),'deferred');
+ assert.equal(await service.prepareCommittedCorpus({...committed,digest:'a'.repeat(64)},1,NOW+65000,active),'deferred');
+ assert.equal(provider.calls,0);assert.equal(item.lookups.length,0);
+ assert.equal(await service.prepareCommittedCorpus(committed,1,NOW+65000,active),'prepared');
+ assert.equal(provider.calls,1);assert.ok(item.lookups.every(entry=>entry.epoch===committed.epoch));
+ assert.deepEqual((await service.readPrepared(item.query,undefined,item.source.card.contentHash)).fields,preparationFields);
+ assert.equal(await service.prepareCommittedCorpus(committed,2,NOW+65000,active),'prepared');
+ assert.equal(provider.calls,1);assert.equal((await item.budget()).counters.find(entry=>entry.key.startsWith('M:')).providers,1);
+ assert.equal(JSON.stringify(committed),before);
+});
+
+test('scheduled preparation never dispatches without a full pair, an exact grant or the stable paid fence',async()=>{
+ const active=new AbortController().signal;
+ for(const [item,expected] of [[await preparationFixture(['title']),'no-eligible-pair'],[await preparationFixture(['title','summary'],{summary:preparationOriginal.title}),'no-eligible-pair']]){
+  item.env.DLKT_INFO_TRANSLATION_AUTONOMOUS_PREPARATION='1';await beforeStory(item);
+  const provider=preparationProvider(),service=reader(item,provider);
+  assert.equal(await service.prepareCommittedCorpus(epoch([item.source.card],[],{now:NOW}),1,NOW+65000,active),expected);
+  assert.equal(provider.calls,0);assert.equal(item.lookups.length,0);
+ }
+ const item=await preparationFixture(),provider=preparationProvider();item.env.DLKT_INFO_TRANSLATION_AUTONOMOUS_PREPARATION='1';
+ const service=reader(item,provider),other=original('global',{...preparationOriginal,title:preparationOriginal.title+' Updated.'});
+ assert.equal(await service.prepareCommittedCorpus(epoch([other.card],[],{now:NOW}),1,NOW+65000,active),'no-eligible-pair');
+ await assert.rejects(service.prepareCommittedCorpus(epoch([item.source.card],[],{now:NOW}),1,NOW+65000,active),{code:'TRANSLATION_DISABLED'});
+ assert.equal(provider.calls,0);assert.equal((await item.budget()).charges.length,0);
 });

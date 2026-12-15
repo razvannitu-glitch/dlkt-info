@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {createHash} from 'node:crypto';
 import {NewsContinuation,continuationItems} from '../.build/src/iceo/news-continuation.js';
-import {NEWS_MAX_RESPONSE_BYTES} from '../.build/src/iceo/news-page-contracts.js';
+import {NEWS_MAX_RESPONSE_BYTES,NEWS_RESOLUTION_VERSION,validNewsPage,newsCitationKeys,newsReadingRevision,newsEditionExpiry} from '../.build/src/iceo/news-page-contracts.js';
 import {NEWS_CATEGORIES} from '../.build/src/iceo/news-taxonomy.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {findCity} from '../.build/src/local/cities.js';
@@ -28,6 +28,19 @@ function page(offset=0,total=60,overrides={}){
  return {version:'dlkt-news-page-5',epoch:'101',revision:3,generatedAt:iso,startedAt:iso,expiresAt:new Date(now+900000).toISOString(),
   language:'en',cityId:null,countryCode:null,period:'recent',day:null,coverage:{national:0,local:0,international:total},filter:'all',items:Array.from({length:Math.min(20,total-offset)},(_,i)=>item(offset+i)),total,articleTotal:total,filteredTotal:total,counts,
   nextCursor:offset+20<total?cursor(offset+20):null,...overrides};
+}
+/** The compiled homepage negotiates page2; its controlled response must carry every position receipt. */
+function homepagePage(value,offset=0){
+ const result={...value,editionExpiresAt:value.expiresAt,positionLease:true,resolution:{
+  version:NEWS_RESOLUTION_VERSION,from:offset,to:offset+value.items.length,checkedAt:value.startedAt,
+  entries:value.items.map((item,index)=>({position:offset+index,editionPosition:offset+index,key:item.key,
+   storyKey:item.story?.key??'story:'+hash(item.key),primaryCategory:item.category??'other',categories:[item.category??'other'],
+   scope:'international',citationKeys:newsCitationKeys([item]),sources:[{kind:item.kind,id:item.card.id,revision:newsReadingRevision(item)}],
+   sourceReferencesCursor:cursor('reference-'+value.epoch+'-'+(offset+index)),outcome:'delivered',itemKey:item.key})),
+ }};
+ assert.equal(validNewsPage(result,Date.parse(value.startedAt),value.cityId?findCity(value.cityId):undefined),true,
+  'the controlled homepage response satisfies the actual page2 contract');
+ return result;
 }
 test('reading language selects a whole same-story report without changing the reading key or geographic tier',()=>{
  const first=item(17),second=item(18);
@@ -85,9 +98,50 @@ test('three server pages preserve the exact prefix and fetch continuation only o
  assert.deepEqual(continuationItems(model.view().items,now).map(v=>v.key),model.view().items.map(v=>v.key));
  assert.equal(new URL(requests[1].url,'https://www.dlkt.info').searchParams.get('cursor'),cursor(20));
  assert.equal(new URL(requests[1].url,'https://www.dlkt.info').searchParams.get('lang'),'en');
- for(const entry of requests)assert.equal(new URL(entry.url,'https://www.dlkt.info').searchParams.get('readingFields'),'1','initial editions and their continuations negotiate the same wire format');
+ for(const entry of requests)assert.equal(new URL(entry.url,'https://www.dlkt.info').searchParams.get('readingFields'),'3','initial editions and their continuations negotiate the same wire format');
  assert.equal(requests.every(r=>r.init.credentials==='omit'),true);
  await model.next();assert.equal(requests.length,3);
+});
+test('all-source RO to EN to RO preserves the exact two-page reading and original continuation during corpus renewal',async()=>{
+ const selected={...context,language:'ro',sourceScope:'all',geographicHome:true,pageLease:true};
+ const packages={local:[],national:[],international:Array.from({length:60},()=>1)},requests=[];
+ const model=new NewsContinuation(async url=>{
+  const query=new URL(url,'https://www.dlkt.info').searchParams;requests.push(query);
+  const next=query.get('cursor'),offset=next===cursor(20)?20:next===cursor(40)?40:0;
+  const renewed=requests.length>1&&next===null;
+  return response(page(offset,60,{language:query.get('lang'),sourceScope:'all',geographicPackages:packages,
+   ...(renewed?{epoch:'102',revision:4,items:Array.from({length:20},(_,i)=>item(100+i))}:{})}));
+ },()=>now);
+ await model.start(selected);await model.next(true);
+ const before=model.view(),keys=before.items.map(item=>item.key),urls=before.items.map(item=>item.card.sourceUrl);
+ assert.equal(before.items.length,40);
+ for(const language of ['en','ro']){
+  await model.start({...selected,language});
+  const after=model.view();
+  assert.equal(requests.length,2,'a display-language change cannot request a different first-page corpus');
+  assert.equal(after.page,before.page);assert.equal(after.readingId,before.readingId);
+  assert.deepEqual(after.items.map(item=>item.key),keys);assert.deepEqual(after.items.map(item=>item.card.sourceUrl),urls);
+ }
+ await model.start({...selected,language:'en'});await model.next(true);
+ assert.equal(requests.length,3);assert.equal(requests[2].get('cursor'),cursor(40));
+ assert.deepEqual(requests.map(query=>query.get('lang')),['ro','ro','ro'],'signed source transport keeps its original locale');
+ assert.equal(model.view().items.length,60);assert.equal(model.view().error,null);
+ assert.deepEqual(model.view().items.slice(0,40).map(item=>item.key),keys);
+});
+test('a pending all-source page survives a presentation-locale change with its original response binding',async()=>{
+ const selected={...context,language:'ro',sourceScope:'all'},requests=[];let release;
+ const model=new NewsContinuation((url,options)=>{
+  const query=new URL(url,'https://www.dlkt.info').searchParams;requests.push({query,signal:options.signal});
+  const result=response(page(query.has('cursor')?20:0,40,{language:query.get('lang'),sourceScope:'all'}));
+  return requests.length===2?new Promise(resolve=>{release=()=>resolve(result);}):Promise.resolve(result);
+ },()=>now);
+ await model.start(selected);const before=model.view(),continuing=model.next();
+ const switched=model.start({...selected,language:'en'}),aborted=requests[1].signal.aborted;
+ release();await Promise.all([continuing,switched]);
+ assert.equal(aborted,false);assert.equal(requests.length,2);
+ assert.equal(model.view().items.length,40);assert.equal(model.view().readingId,before.readingId);
+ assert.equal(model.view().page.language,'ro');assert.equal(model.view().error,null);
+ assert.deepEqual(model.view().items.slice(0,20),before.items);
 });
 test('a network failure keeps the page and retries the same cursor without duplicates',async()=>{
  const requests=[];const model=new NewsContinuation(async url=>{
@@ -221,7 +275,7 @@ test('a mismatched period response cannot replace or append to the selected Toda
 });
 
 /** Execute the compiled UI bindings and actual controller, not a copy of the refresh action. */
-function continuationActions(model,selected){
+function continuationActions(model,selected,clock=()=>now){
  const reader=readFileSync('.build/src/iceo/browser.js','utf8');
  const actionStart=reader.indexOf('function refreshNewsEdition()'),clickStart=reader.indexOf("required('#discovery').addEventListener('click'",actionStart);
  const filtersStart=reader.indexOf('bindNewsFilters({',clickStart);
@@ -240,7 +294,7 @@ function continuationActions(model,selected){
   closest(selector){return selector==='[data-news-restart]'&&this.dataset.newsRestart?this:selector==='[data-public-more]'&&this.dataset.publicMore?this:null;}
  }
  const controls=new Element('div');
- const environment={completeNewsEdition:true,Element,language:selected.language,getLocale:()=>selected.language,tr:(key,params)=>t(selected.language,key,params),newsInteractionRevision:0,announcement:{textContent:''},newsSourceScope:selected.sourceScope??'edition',newsFilter:selected.filter,newsPeriod:selected.period??'recent',
+ const environment={completeNewsEdition:true,Element,newsEditionExpiry,language:selected.language,getLocale:()=>selected.language,tr:(key,params)=>t(selected.language,key,params),newsInteractionRevision:0,announcement:{textContent:''},newsSourceScope:selected.sourceScope??'edition',newsFilter:selected.filter,newsPeriod:selected.period??'recent',
   contextualNeighborhood:selected.neighborhood,contextualCity:selected.city??null,contextualLocation:Object.hasOwn(selected,'locationOrigin')?selected.locationOrigin:'estimated',contextualCountry:selected.countryCode??null,context:{countryCode:selected.city?.countryCode??selected.countryCode??null},contextualLocalState:'loaded',restartNewsEdition:false,applyPublicUpdate:false,
   document:{visibilityState:'visible',body:{dataset:{entryView:'start'}},createElement:tag=>new Element(tag)},
   controls,make:(tag,_class,text)=>Object.assign(new Element(tag),{textContent:text}),
@@ -252,7 +306,7 @@ function continuationActions(model,selected){
  runInNewContext(reader.slice(actionStart,filtersStart)+'\n'+header,environment);
  return {
   clickFooter(){
-   environment.server=model.view();environment.visible=model.view().items;environment.remainingCount=Math.max(0,(model.view().page?.filteredTotal??0)-model.view().activeReceivedCount);
+   environment.now=clock();environment.server=model.view();environment.visible=model.view().items;environment.remainingCount=Math.max(0,(model.view().page?.filteredTotal??0)-model.view().activeReceivedCount);
    runInNewContext(footer,environment);
    const button=controls.childNodes.find(node=>node.tag==='button'&&(node.dataset.newsRestart==='true'||node.dataset.publicMore==='true'));
    assert.ok(button,'the actual terminal/expired UI offers the explicit update action');
@@ -267,10 +321,10 @@ function continuationActions(model,selected){
 test('all-category and category header and footer updates keep the reading prefix while adopting a fresh browse cursor',async()=>{
  const city=findCity('683506');assert.ok(city);
  for(const filter of ['all','04000000'])for(const trigger of ['exhausted footer','expired footer','header']){
-  const selected={...context,sourceScope:'all',selection:'browse',geographicHome:true,filter,cityId:city.id,city,period:'recent'};
+  const selected={...context,sourceScope:'all',selection:'browse',geographicHome:true,pageLease:true,positionLease:true,filter,cityId:city.id,city,period:'recent'};
   let time=now,release;
   const requests=[];
-  const edition=(offset,total,extra={})=>page(offset,total,{geographicPackages:{local:[],national:[],international:Array.from({length:Math.ceil(total/2)},(_,i)=>Math.min(2,total-i*2))},sourceScope:selected.sourceScope,filter:selected.filter,cityId:city.id,countryCode:city.countryCode,...extra});
+  const edition=(offset,total,extra={})=>homepagePage(page(offset,total,{geographicPackages:{local:[],national:[],international:Array.from({length:Math.ceil(total/2)},(_,i)=>Math.min(2,total-i*2))},sourceScope:selected.sourceScope,filter:selected.filter,cityId:city.id,countryCode:city.countryCode,...extra}),offset);
   const model=new NewsContinuation(async(url,init)=>{
    requests.push({url,init});
    if(requests.length<=2)return response(edition(requests.length===1?0:20,31));
@@ -281,15 +335,16 @@ test('all-category and category header and footer updates keep the reading prefi
   await model.start(selected);await model.next();
   assert.equal(model.view().items.length,31);assert.equal(model.view().page.nextCursor,null);
   if(trigger==='expired footer'){time+=900001;assert.equal(model.view().error,'expired');}
-  const actions=continuationActions(model,selected),before=[...model.view().items];
+  const actions=continuationActions(model,selected,()=>time),before=[...model.view().items];
   await actions.automatic();
   assert.deepEqual(model.view().items,before,'automatic continuation cannot restart a completed or expired edition');
   assert.equal(requests.length,2);assert.deepEqual(actions.checks(),{sourceChecks:0,localChecks:0,accepted:[]});
   if(trigger==='header')actions.clickHeader();else actions.clickFooter();
   assert.equal(requests.length,3,trigger);assert.equal(model.view().loading,true);assert.deepEqual(model.view().items,before);
-  assert.equal(actions.checks().sourceChecks,trigger==='expired footer'?0:1);assert.equal(actions.checks().localChecks,trigger==='expired footer'?0:1);
-  if(trigger!=='expired footer')assert.equal(actions.checks().accepted[0],true);
+  assert.equal(actions.checks().sourceChecks,1);assert.equal(actions.checks().localChecks,1);
+  assert.equal(actions.checks().accepted[0],true,'an expired page2 plan offers the same explicit fresh-edition action as the header');
   const query=new URL(requests[2].url,'https://www.dlkt.info').searchParams;
+  assert.equal(query.get('lease'),'page2');assert.equal(query.get('renew'),'1');
   assert.equal(query.has('cursor'),false);assert.equal(query.get('lang'),selected.language);
   assert.equal(query.get('city'),city.id);assert.equal(query.get('category'),selected.filter);assert.equal(query.get('period'),'recent');
   assert.equal(query.get('selection'),null,'browse keeps its legacy-compatible query');assert.equal(query.get('sourceScope'),'all');
@@ -303,13 +358,13 @@ test('all-category and category header and footer updates keep the reading prefi
 
 test('compiled homepage updates and an error-footer retry preserve originals while accepting a fresh browse edition',async()=>{
  const city=findCity('683506');assert.ok(city);
- const selected={...context,sourceScope:'all',selection:'browse',geographicHome:true,cityId:city.id,city,period:'recent'};
+ const selected={...context,sourceScope:'all',selection:'browse',geographicHome:true,pageLease:true,positionLease:true,cityId:city.id,city,period:'recent'};
  for(const trigger of ['header','terminal footer'])for(const result of ['valid','unavailable']){
   let time=now,release;const requests=[];
   const old=item(0),fresh=item(101);
   fresh.card.date=new Date(now+1000).toISOString();fresh.card.observedAt=new Date(now+1000).toISOString();
   fresh.card.contentHash=hash(cardContent(fresh.card));fresh.nf.publishedAt=fresh.card.date;
-  const edition=(original,extra={})=>page(0,1,{geographicPackages:{local:[],national:[],international:[1]},selection:'browse',sourceScope:'all',cityId:city.id,countryCode:city.countryCode,items:[original],...extra});
+  const edition=(original,extra={})=>homepagePage(page(0,1,{geographicPackages:{local:[],national:[],international:[1]},selection:'browse',sourceScope:'all',cityId:city.id,countryCode:city.countryCode,items:[original],...extra}));
   const first=edition(old),updated=edition(fresh,{epoch:'102',revision:4,generatedAt:new Date(now+1000).toISOString(),
    startedAt:new Date(now+1000).toISOString(),expiresAt:new Date(now+901000).toISOString()});
   const model=new NewsContinuation(async(url,init)=>{
@@ -320,7 +375,7 @@ test('compiled homepage updates and an error-footer retry preserve originals whi
   },()=>time);
   await model.start(selected);const before=model.view(),original=JSON.stringify(before.items[0].card);
   assert.equal(before.error,null);assert.equal(before.items.length,1);assert.equal(before.page.selection,'browse');
-  const actions=continuationActions(model,selected);await actions.automatic();
+  const actions=continuationActions(model,selected,()=>time);await actions.automatic();
   assert.equal(requests.length,1);assert.deepEqual(actions.checks(),{sourceChecks:0,localChecks:0,accepted:[]});
   time+=1000;if(trigger==='header')actions.clickHeader();else actions.clickFooter();
   assert.equal(requests.length,2);assert.equal(model.view().loading,true);
@@ -328,6 +383,7 @@ test('compiled homepage updates and an error-footer retry preserve originals whi
   assert.equal(model.view().page,before.page);assert.equal(model.view().readingId,before.readingId);
   assert.equal(actions.checks().sourceChecks,1);assert.equal(actions.checks().localChecks,1);assert.equal(actions.checks().accepted[0],true);
   const query=new URL(requests[1].url,'https://www.dlkt.info').searchParams;
+  assert.equal(query.get('lease'),'page2');assert.equal(query.get('renew'),'1');
   assert.equal(query.get('selection'),null);assert.equal(query.get('sourceScope'),'all');assert.equal(query.get('category'),'all');
   assert.equal(query.get('lang'),selected.language);assert.equal(query.get('city'),city.id);assert.equal(query.get('period'),'recent');assert.equal(query.has('cursor'),false);
   assert.equal(requests[1].init.method,'GET');assert.equal(requests[1].init.credentials,'omit');assert.equal(requests[1].init.cache,'no-store');
@@ -482,10 +538,49 @@ test('compiled homepage sends city confirmation only for an explicitly selected 
   const selected={...context,language:'ro',sourceScope:'all',cityId:city.id,city,locationOrigin},requests=[],confirmed=locationOrigin==='selected'||locationOrigin==='saved';
   const model=new NewsContinuation(async url=>{
    requests.push(new URL(url,'https://www.dlkt.info'));
-   return response(page(0,0,{language:'ro',sourceScope:'all',cityId:city.id,countryCode:'RO',geographicPackages:{local:[],national:[],international:[]},...(confirmed?{cityConfirmed:true}:{})}));
+   return response(homepagePage(page(0,0,{language:'ro',sourceScope:'all',cityId:city.id,countryCode:'RO',geographicPackages:{local:[],national:[],international:[]},...(confirmed?{cityConfirmed:true}:{})})));
   },()=>now);
   const actions=continuationActions(model,selected);actions.clickHeader();await actions.finish();
-  assert.equal(requests.length,1);assert.equal(requests[0].searchParams.get('cityConfirmed'),confirmed?'1':null,locationOrigin);
+  assert.equal(requests.length,1);assert.equal(requests[0].searchParams.get('lease'),'page2');
+  assert.equal(requests[0].searchParams.get('cityConfirmed'),confirmed?'1':null,locationOrigin);
   assert.equal(model.view().error,null);assert.equal(model.view().page.cityConfirmed===true,confirmed);
  }
+});
+
+test('changing page-lease policy starts a new context and fences a late old response',async()=>{
+ const jobs=[];const model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url,signal:init.signal,resolve})),()=>now);
+ const old=model.start(context),leased=model.start({...context,pageLease:true});
+ assert.equal(jobs.length,2,'lease is an independent session identity dimension');
+ assert.equal(jobs[0].signal.aborted,true);
+ assert.equal(new URL(jobs[1].url,'https://www.dlkt.info').searchParams.get('lease'),'page');
+ jobs[1].resolve(response(page(0,20,{epoch:'102',revision:4,editionExpiresAt:new Date(now+1800000).toISOString()})));await leased;
+ jobs[0].resolve(response(page(0,40)));await old;
+ assert.equal(model.view().error,null);assert.equal(model.view().page.epoch,'102');assert.equal(model.view().items.length,20);
+ await model.start({...context,pageLease:true});assert.equal(jobs.length,2);
+});
+test('invalid language, filter and transport policy cannot cancel the valid pending reading',async()=>{
+ const jobs=[];const model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url,signal:init.signal,resolve})),()=>now);
+ const valid=model.start(context);
+ for(const invalid of [{language:'xx'},{language:'zh'},{filter:'unknown'},{period:'yesterday'},{sourceScope:'other'},{selection:'unknown'},{selection:'nf',pageLease:true}]){
+  await assert.rejects(model.start({...context,...invalid}),/NEWS_CONTEXT_INVALID/);
+  assert.equal(jobs.length,1);assert.equal(jobs[0].signal.aborted,false);
+ }
+ jobs[0].resolve(response(page(0,20)));await valid;
+ assert.equal(model.view().error,null);assert.equal(model.view().items.length,20);
+});
+
+test('a wire lease migration preserves the existing reading and fences an in-flight legacy cursor',async()=>{
+ const jobs=[];const model=new NewsContinuation((url,init)=>new Promise(resolve=>jobs.push({url,init,resolve})),()=>now);
+ const initial=model.start(context);jobs[0].resolve(response(page(0,40)));await initial;
+ const old=model.view(),prior=model.next();
+ const migrated=model.start({...context,pageLease:true});
+ assert.equal(jobs.length,3);assert.equal(jobs[1].init.signal.aborted,true);
+ assert.equal(model.view().readingId,old.readingId);assert.equal(model.view().items,old.items);assert.equal(model.view().page,old.page);
+ const query=new URL(jobs[2].url,'https://www.dlkt.info').searchParams;
+ assert.equal(query.get('lease'),'page');assert.equal(query.has('cursor'),false);assert.equal(jobs[2].init.cache,'no-store');
+ jobs[2].resolve(response(page(0,20,{epoch:'102',revision:4,editionExpiresAt:new Date(now+1800000).toISOString()})));await migrated;
+ jobs[1].resolve(response(page(20,40)));await prior;
+ const after=model.view();assert.equal(after.error,null);assert.equal(after.page.epoch,'102');assert.equal(after.readingId,old.readingId);
+ assert.equal(after.items.length,20);for(let index=0;index<old.items.length;index++)assert.equal(after.items[index],old.items[index]);
+ assert.equal(after.retainedCount,20);assert.equal(after.activeReceivedCount,20);
 });

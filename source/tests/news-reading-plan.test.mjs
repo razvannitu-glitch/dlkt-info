@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {validNewsReadingPlan,newsReadingPlanDigest,newsReadingPlanScopeDigest,NEWS_READING_PLAN_TTL_MS} from '../.build/src/iceo/news-reading-plan.js';
+import {createHash} from 'node:crypto';
+import {cardContent} from '../.build/src/iceo/card-validation.js';
+import {createNewsReadingPlanStore} from '../.build/src/iceo/news-reading-plan-store.js';
+import {createNewsCorpusStore} from '../.build/src/iceo/news-corpus-store.js';
+import {validNewsGlobalCard} from '../.build/src/iceo/news-page-contracts.js';
+import {NOW,article,epoch,local,hash} from './fixtures/news-corpus.mjs';
+import {planFixture} from './fixtures/news-reading-plan.mjs';
+const writer='test-only-manifest-writer-key-123456789012345678901234567890';
+const environment={DLKT_INFO_SUPABASE_PROJECT_REF:'a'.repeat(20),DLKT_INFO_SUPABASE_URL:'https://'+'a'.repeat(20)+'.supabase.co',DLKT_INFO_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_'+'b'.repeat(30),DLKT_INFO_SHARE_ARCHIVE_WRITE_KEY:writer};
+const json=value=>Response.json(value);
+const handle=plan=>({id:newsReadingPlanDigest(plan),digest:newsReadingPlanDigest(plan),expiresAt:plan.expiresAt});
+const commit=plan=>({handle:handle(plan),plan});
+
+test('a fixed receipt outlives its old epoch without extending any original evidence',async()=>{
+ const original=epoch([article(101),article(102)]),startedAt=NOW+3_500_000,plan=await planFixture(original,{startedAt});
+ const clock=NOW+3_650_000;
+ assert.equal(validNewsGlobalCard(original.corpus.cards[0],clock),false);
+ assert.equal(validNewsReadingPlan(plan,clock),true);
+ assert.equal(Date.parse(plan.expiresAt),startedAt+NEWS_READING_PLAN_TTL_MS);
+ assert.equal(plan.groups.flatMap(group=>group.sources).every(source=>Date.parse(source.expiresAt)<clock),true);
+ assert.deepEqual(new Set(plan.groups.flatMap(group=>group.sources.map(source=>source.url))),new Set(original.corpus.cards.map(card=>card.sourceUrl)));
+ assert.equal(validNewsReadingPlan(plan,Date.parse(plan.expiresAt)),false);
+ assert.equal(JSON.stringify(plan).includes('Quantum computing'),false);
+});
+test('closed plan contract rejects hidden content, fake evidence, changed counts and duplicate originals',async()=>{
+ const plan=await planFixture(epoch([article(201),article(202)]));assert.equal(validNewsReadingPlan(plan,NOW+60_000),true);
+ const mutations=[
+  value=>{value.groups[0].sources[0].title='Hidden retained publisher wording';},
+  value=>{value.groups[0].sources[0].summary='Hidden retained summary';},
+  value=>{value.groups[0].nf.body='Hidden retained body';},
+  value=>{value.context.cursor='should-not-be-persisted';},
+  value=>{value.groups[1].sources[0]=value.groups[0].sources[0];},
+  value=>{value.articleTotal++;},value=>{value.counts['13000000']++;},
+  value=>{value.groups[0].sources[0].expiresAt=value.expiresAt;},
+  value=>{value.expiresAt=new Date(Date.parse(value.expiresAt)+1).toISOString();},
+  value=>{value.groups[0].eventWitness={kind:'global',id:'f'.repeat(24),revision:'a'.repeat(64)};},
+  value=>{value.geographicPackages={title:'Hidden retained wording'};},
+ ];
+ for(const mutate of mutations){const invalid=structuredClone(plan);mutate(invalid);assert.equal(validNewsReadingPlan(invalid,NOW+60_000),false,mutate.toString());}
+});
+test('local source references preserve the existing five-minute evidence deadline and exact city',async()=>{
+ const entry=local(2),plan=await planFixture(epoch([article(301)],[entry]),{context:{language:'ro',cityId:entry.city.id,countryCode:'RO',filter:'all',sourceScope:'all',period:'recent'}});
+ assert.equal(validNewsReadingPlan(plan,NOW+60_000),true);
+ assert.equal(validNewsReadingPlan(plan,NOW+360_000),true,'receipt remains history, not fresh local evidence');
+ const wrong=structuredClone(plan);wrong.context.cityId='3165524';wrong.context.countryCode='IT';assert.equal(validNewsReadingPlan(wrong,NOW+60_000),false);
+});
+test('store uses existing authority, immutable digest admission and read-only continuation without touching retention',async()=>{
+ const plan=await planFixture(epoch([article(401)])),calls=[];let saved=null,clock=NOW+60_000;
+ const store=createNewsReadingPlanStore(environment,async(url,init)=>{
+  const args=JSON.parse(init.body);calls.push({url:String(url),args,init});
+  if(args.p_action==='put'){saved=args.p_plan;return json(commit(saved));}return json(saved);
+ },()=>clock);
+ assert.ok(store);assert.equal(createNewsReadingPlanStore({...environment,DLKT_INFO_SHARE_ARCHIVE_WRITE_KEY:undefined}),null);
+ const accepted=await store.put(plan);assert.deepEqual(accepted,commit(plan));const receipt=accepted.handle;
+ clock+=3_590_000;assert.deepEqual(await store.read(receipt),plan);assert.deepEqual(await store.read(receipt),plan);
+ assert.deepEqual(calls.map(call=>call.args.p_action),['put'],'immutable cache avoids rereading the same manifest, without renewing it');
+ assert.ok(calls.every(call=>call.url.endsWith('/dlkt_info_news_reading_plan')&&call.init.credentials==='omit'&&call.init.redirect==='error'&&call.init.cache==='no-store'&&call.init.headers['x-dlkt-share-write']===writer));
+ assert.ok(calls.slice(1).every(call=>call.args.p_plan===null));
+ assert.equal(Date.parse(receipt.expiresAt),NOW+3_660_000);
+ assert.equal(JSON.stringify(receipt).includes(writer),false);
+});
+test('the legacy corpus still expires while the distinct receipt remains readable after that deadline',async()=>{
+ const origin=epoch([article(501)]),plan=await planFixture(origin,{startedAt:NOW+3_500_000}),receipt=handle(plan);let clock=NOW+3_550_000;
+ const calls=[],store=createNewsCorpusStore(environment,async(url,init)=>{
+  calls.push([String(url),JSON.parse(init.body)]);
+  if(String(url).endsWith('/dlkt_info_read_news_corpus'))return json(clock>=NOW+3_600_000?null:origin);
+  return json(plan);
+ },()=>clock);
+ assert.equal((await store.read(origin.epoch)).epoch,origin.epoch);
+ clock=NOW+3_650_000;assert.equal(await store.read(origin.epoch),null);assert.deepEqual(await store.plans.read(receipt),plan);
+ assert.deepEqual(calls.map(call=>call[1].p_action??'legacy'),['legacy','legacy','read']);
+});
+test('transport snapshots input, verifies content digest and rejects non-JSON, oversize and private backend details',async()=>{
+ const plan=await planFixture(epoch([article(601)])),original=structuredClone(plan);let release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const store=createNewsReadingPlanStore(environment,async(_url,init)=>{const sent=JSON.parse(init.body).p_plan;await gate;return json(commit(sent));},()=>NOW+60_000);
+ const pending=store.put(plan);plan.groups[0].sources[0].publisher='Changed after dispatch';release();assert.deepEqual(await pending,commit(original));
+ for(const response of [
+  ()=>new Response('private backend detail',{status:403}),
+  ()=>new Response('{}',{headers:{'content-type':'text/plain'}}),
+  ()=>new Response('{}',{headers:{'content-type':'application/json','content-length':'5000000'}}),
+  ()=>json({...original,secret:'never-retained'}),
+  ()=>json({...original,orderVersion:'dlkt-forged-order'}),
+ ]){
+  const invalid=createNewsReadingPlanStore(environment,async()=>response(),()=>NOW+60_000);
+  await assert.rejects(invalid.read(handle(original)),error=>error.message==='NEWS_READING_PLAN_UNAVAILABLE');
+ }
+});
+
+test('admissible long publisher URLs are preserved and exact scope reuse adopts the first plan',async()=>{
+ const original=article(701),url='https://www.dw.com/en/'+('valid-publisher-path-'.repeat(122))+'/a-12500701';
+ assert.ok(url.length>2048&&url.length<3000);
+ const card={...original,sourceUrl:url,identity:url,id:hash(url).slice(0,24)};
+ card.contentHash=createHash('sha256').update(JSON.stringify(cardContent(card))).digest('hex');
+ assert.equal(validNewsGlobalCard(card,NOW+60_000),true);
+ const origin=epoch([card]),first=await planFixture(origin),later=await planFixture(origin,{startedAt:NOW+90_000});
+ assert.equal(validNewsReadingPlan(first,NOW+60_000),true);assert.equal(newsReadingPlanScopeDigest(first),newsReadingPlanScopeDigest(later));
+ let clock=NOW+90_000;
+ const store=createNewsReadingPlanStore(environment,async()=>json(commit(first)),()=>clock);
+ const accepted=await store.put(later);assert.deepEqual(accepted,commit(first));assert.notEqual(accepted.plan.startedAt,later.startedAt);
+ assert.throws(()=>{accepted.plan.groups[0].sources[0].publisher='mutation';},TypeError);
+ const different=structuredClone(later);different.context.language='ro';assert.notEqual(newsReadingPlanScopeDigest(first),newsReadingPlanScopeDigest(different));
+ await assert.rejects(store.put(different),{code:'NEWS_READING_PLAN_UNAVAILABLE'});
+ clock=Date.parse(first.expiresAt);await assert.rejects(store.read(handle(first)),{code:'NEWS_READING_PLAN_UNAVAILABLE'},'cached receipt expires at its fixed deadline');
+});
+
+test('immutable read cache is bounded to four plans and concurrent duplicate reads coalesce',async()=>{
+ const plans=await Promise.all([801,802,803,804,805].map(async id=>planFixture(epoch([article(id)],[],{id:String(id)}))));
+ const values=new Map(plans.map(plan=>[handle(plan).id,plan])),calls=[];let release;
+ const gate=new Promise(resolve=>{release=resolve;});let blocked=true;
+ const store=createNewsReadingPlanStore(environment,async(_url,init)=>{const args=JSON.parse(init.body);calls.push(args.p_id);if(blocked)await gate;return json(values.get(args.p_id)??null);},()=>NOW+60_000);
+ const first=store.read(handle(plans[0])),same=store.read(handle(plans[0]));release();assert.deepEqual(await first,await same);assert.equal(calls.length,1);blocked=false;
+ for(const plan of plans.slice(1))assert.deepEqual(await store.read(handle(plan)),plan);
+ assert.equal(calls.length,5);await store.read(handle(plans[0]));assert.equal(calls.length,6,'oldest fifth receipt was evicted only from process cache');
+ assert.ok(calls.every(id=>values.has(id)));
+});

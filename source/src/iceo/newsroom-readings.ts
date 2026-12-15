@@ -64,3 +64,17 @@ export function parseNewsroomReadings(value: unknown, locale: Locale): NewsroomR
   }
   return {version: 1, locale, rows};
 }
+
+/** Negotiated editorial projection. Null is an explicit preparation deficit;
+ * omission belongs only to older wire representations. Neither carries new rights. */
+export interface PreparedEditorialReading {
+ readonly locale:Locale;
+ readonly row:NewsroomReading;
+}
+export function validPreparedEditorialReading(value:unknown,key:string,urls:readonly string[]):value is PreparedEditorialReading {
+ if(!exact(value,['locale','row'])||typeof value.locale!=='string')return false;
+ const locale=localeFromPreference(value.locale);
+ if(locale===null||locale!==value.locale||!validRow(value.row,locale)||value.row.key!==key)return false;
+ const row=value.row,refs=new Set(row.evidence.map(entry=>entry.url));
+ return urls.length>0&&urls.includes(row.url)&&urls.every(url=>refs.has(url));
+}
