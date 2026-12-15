@@ -7,8 +7,7 @@ function slowReference(input,neighborhood){
  const active=scopes.filter(scope=>neighborhood||scope!=='neighborhood');
  const queues=active.map(scope=>input.filter(event=>event.scope===scope));
  const rounds=[];
- for(let depth=0;depth<Math.max(0,...queues.map(queue=>queue.length));depth++)for(const queue of queues){
-  const entry=queue[depth];if(!entry)continue;
+ for(const queue of queues)for(const entry of queue){
   const keys=['category:'+entry.category,...entry.citationKeys];
   let round=rounds.find(r=>keys.every(key=>!r.used.has(key)));
   if(!round){round={used:new Set(),events:[]};rounds.push(round);}
@@ -78,4 +77,11 @@ test('reject duplicate event identity, disabled neighborhood and invalid citatio
   assert.throws(()=>planGeographicEdition([bad],false),/ICEO2_EDITION_(EVENT|CITATION)/);
  }
  assert.throws(()=>planGeographicEdition([valid,valid],false),/ICEO2_EDITION_EVENT/);
+});
+
+test('a farther rank-one story cannot displace a compatible second city story from the opening round',()=>{
+ const input=[event('city-a','local','01000000',['city-a'],['city-a']),event('city-b','local','02000000',['city-b'],['city-b']),event('country','national','03000000',['country'],['country']),event('world','international','02000000',['world'],['world'])];
+ const plan=verify(input,false);
+ assert.deepEqual(plan.items,['city-a','city-b','country','world']);
+ assert.deepEqual(plan.geographicPackages,{local:[2],national:[1],international:[0,1]});
 });

@@ -18,7 +18,8 @@ type Round<T>={readonly used:Set<string>;readonly packages:Map<Scope,T[]>};
  * Rank is supplied by the existing editorial evidence owner. Locale, publisher
  * nationality, network, clock and source acquisition are deliberately absent.
  * Empty scopes remain empty. Every event is placed once, in the earliest round
- * compatible with its category and ALL cited publishers/topics. */
+ * compatible with its category and ALL cited publishers/topics. Closer
+ * geographic tiers reserve those slots before farther tiers. */
 export function planGeographicEdition<T>(events:readonly GeographicEditionEvent<T>[],includeNeighborhood:boolean):GeographicEditionPlan<T> {
  if(!Array.isArray(events)||events.length>MAX_EVENTS||typeof includeNeighborhood!=='boolean')throw Error('ICEO2_EDITION_INPUT');
  const scopes=NEWS_GEOGRAPHIC_SCOPES.filter(scope=>includeNeighborhood||scope!=='neighborhood');
@@ -45,9 +46,8 @@ export function planGeographicEdition<T>(events:readonly GeographicEditionEvent<
  // A key's occupied initial prefix can never contain a compatible round.
  // Index it once rather than repeatedly scanning a single-publisher tail.
  const firstFree=new Map<string,number>();
- const depth=Math.max(0,...scopes.map(scope=>queues.get(scope)!.length));
- for(let rank=0;rank<depth;rank++)for(const scope of scopes){
-  const entry=queues.get(scope)![rank];if(!entry)continue;
+ // Allocate each closer tier before a farther one can reserve its categories or citations.
+ for(const scope of scopes)for(const entry of queues.get(scope)!){
   let index=0;
   for(const key of entry.keys)index=Math.max(index,firstFree.get(key)??0);
   while(index<rounds.length&&entry.keys.some(key=>rounds[index]!.used.has(key)))index++;

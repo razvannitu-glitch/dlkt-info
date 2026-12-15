@@ -168,3 +168,17 @@ for(const theme of ['prism','night']){
     check.report();
   });
 }
+
+// The approved extra swatch is additive, not a replacement for the existing gold surface.
+test('Prism: approved #FFDE21 swatch preserves readable text, links and controls',t=>{
+ const base=`html[data-reader-theme=prism] ${toneCards}[data-reader-surface]`;
+ const swatch=`html[data-reader-theme=prism] ${toneCards}[data-reader-surface=yellow]`;
+ const vars=Object.assign(variables('prism'),declarations(themeRules,base),declarations(themeRules,swatch));
+ assert.equal(vars['--card-tone-surface'].toUpperCase(),'#FFDE21');
+ const background=color('var(--card-tone-surface)',vars),check=checks(t);
+ for(const name of ['ink','muted','link'])check.add(name,color(`var(--reader-${name})`,vars),background,4.5);
+ for(const name of ['edge','action','focus'])check.add(name,color(`var(--reader-${name})`,vars),background,3);
+ check.add('action text',color('var(--reader-action-ink)',vars),color('var(--reader-action)',vars),4.5);
+ check.add('hover text',color('var(--reader-action-hover-ink)',vars),color('var(--reader-action-hover)',vars),4.5);
+ check.report();
+});

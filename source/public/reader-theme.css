@@ -321,7 +321,7 @@ html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-card
  }
 }
 
-/* Six North Ledger swatches are assigned to stable reading positions by reader-theme.js.
+/* Seven North Ledger swatches are assigned to stable reading positions by reader-theme.js.
    The surface IDs remain stable internal keys, independent of the displayed colors.
    Reset semantic roles for nested cards before the dark overrides, then rebind
    aliases already computed on html or an enclosing Daily context card. */
@@ -347,6 +347,7 @@ html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-card
 html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-cards,#cards,#daily-cards,#local-cards,#edition-content) .info-card[data-reader-surface=berry]{--card-tone-surface:#142D44}
 html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-cards,#cards,#daily-cards,#local-cards,#edition-content) .info-card[data-reader-surface=wine]{--card-tone-surface:#7D969B}
 html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-cards,#cards,#daily-cards,#local-cards,#edition-content) .info-card[data-reader-surface=gold]{--card-tone-surface:#B7C4C3}
+html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-cards,#cards,#daily-cards,#local-cards,#edition-content) .info-card[data-reader-surface=yellow]{--card-tone-surface:#FFDE21}
 html[data-reader-theme=prism] :is(#discovery-cards,#home-local-cards,#world-cards,#cards,#daily-cards,#local-cards,#edition-content) .info-card[data-reader-surface=berry]{
  --reader-ink:#F0EDE5;--reader-muted:#D8D6CD;--reader-rule:#B7C4C3;--reader-edge:#B7C4C3;
  --reader-action:#F66061;--reader-action-ink:#121416;--reader-action-hover:#F0EDE5;--reader-action-hover-ink:#142D44;

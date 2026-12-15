@@ -6,7 +6,7 @@ import {parseDocument,DomUtils} from 'htmlparser2';
 
 const preferenceKey='dlkt-reader-theme-v1';
 const surfaceRoots=['discovery-cards','home-local-cards','world-cards','cards','daily-cards','local-cards','edition-content'];
-const surfaceNames=['paper','ivory','coral','berry','wine','gold'];
+const surfaceNames=['paper','ivory','coral','berry','wine','gold','yellow'];
 const compiled=readFileSync('.build/src/theme/browser.js','utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'');
 const classic=compiled.replace(/^export \{\};\r?\n?/mu,'');
 const script=new Script(classic,{filename:'reader-theme.js'});
@@ -214,11 +214,11 @@ function completeCycles(values){
  for(let index=1;index<values.length;index++)assert.notEqual(values[index],values[index-1],`Repeated neighboring surface at ${index}`);
 }
 
-test('all six reading roots receive complete shuffled cycles and a repaired cycle boundary',()=>{
- let draw=0;const h=harness({cardCounts:Object.fromEntries(surfaceRoots.map(id=>[id,12])),random:()=>draw++<5?0:.999});
+test('all seven reading roots receive complete shuffled cycles and a repaired cycle boundary',()=>{
+ let draw=0;const h=harness({cardCounts:Object.fromEntries(surfaceRoots.map(id=>[id,14])),random:()=>draw++<6?0:.999});
  assert.equal(h.surfaceQueries.length,0);h.ready();assert.equal(h.observers.length,7);
- for(const id of surfaceRoots){completeCycles(h.colors(id));assert.equal(h.hosts.get(id).children.length,12);}
- assert.ok(h.randomCalls()>60,'The forced equal boundary must consume a repair draw');
+ for(const id of surfaceRoots){completeCycles(h.colors(id));assert.equal(h.hosts.get(id).children.length,14);}
+ assert.ok(h.randomCalls()>84,'The forced equal boundary must consume a repair draw');
  assert.deepEqual(h.writes,[]);assert.deepEqual(h.reads,[preferenceKey]);assert.deepEqual(h.sideEffects,[]);
 });
 
@@ -257,6 +257,6 @@ test('shrinking releases whole unused cycles; temporary empty roots keep only on
  host.children=[];h.paint('local-cards');const draws=h.randomCalls();
  host.children=Array.from({length:6},(_,i)=>h.makeCard(i));h.paint('local-cards');assert.deepEqual(h.colors('local-cards'),prefix);assert.equal(h.randomCalls(),draws);
  host.children.push(...Array.from({length:114},(_,i)=>h.makeCard(i+6)));h.paint('local-cards');
- assert.ok(h.randomCalls()>=draws+19*5,'Discarded unused cycles are newly drawn instead of retaining an unbounded history');completeCycles(h.colors('local-cards'));
+ assert.ok(h.randomCalls()>=draws+(Math.ceil(120/surfaceNames.length)-1)*(surfaceNames.length-1),'Discarded unused cycles are newly drawn instead of retaining an unbounded history');completeCycles(h.colors('local-cards'));
  assert.deepEqual(h.writes,[]);assert.deepEqual(h.sideEffects,[]);
 });
