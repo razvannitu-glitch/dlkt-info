@@ -1236,7 +1236,7 @@
     "tests/news-ticker.test.mjs": "3c6e5f26d3d5489adf3103727fd6665fcc09fd15bfd4b5985eea52ba770051b5",
     "tests/news-unavailable-browser.test.mjs": "bdffe4fcc21ecfdbeed32fb0674adfc1521a9f58239c1f55d8b580bad87396ef",
     "tests/news-unavailable-recovery.test.mjs": "f20c6a7ebde791bc91524c0d059671460b2927660e3633bfb791283539698545",
-    "tests/newsroom-authoring.test.mjs": "0194ac37dbdb1afb9f2a9b43f7fdac0840080d4d50b833c0825ee67b9384eb49",
+    "tests/newsroom-authoring.test.mjs": "73ba897c7a2f754aff71300ef866fbea8dc04380421221d549d8004027707e1b",
     "tests/newsroom-reader.test.mjs": "fe321b5a7533e6d525eac73cf48fec958b3815cf2737c53631c2a9f1b4ce51ca",
     "tests/newsroom-readings-api.test.mjs": "c346b18f83352f4271344714fb2a3dc62816e32ace6ac447beb580fa39bfc298",
     "tests/operational-ledger-api.test.mjs": "813bfd26b4b5040e315cdad7c3435049ac1778e4b5684c49a7a9c62014484787",
