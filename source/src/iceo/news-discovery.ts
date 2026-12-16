@@ -447,12 +447,20 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
  // reservation. Within equally supplied publishers, allocate opportunities
  // across distinct reviewed publication countries before repeating a country.
  // Unreviewed provenance gets its own bucket, never a guessed country.
- const publisherCoverage=new Map<string,number>(),countryCoverage=new Map<string,number>(),byPublisher=new Map<string,NewsCandidate[]>();
+ const publisherCoverage=new Map<string,number>(),publisherEditionCoverage=new Map<string,number>(),countryCoverage=new Map<string,number>(),byPublisher=new Map<string,NewsCandidate[]>();
+ // The same reviewed publisher can operate independent language editions.
+ // Stock in one edition cannot prove that another has verified originals.
+ const publisherEditionKey=(id:string,language:NewsSourceLanguage):string=>id+'|'+language;
  const countryBucket=(country:string|null):string=>country===null?'unreviewed':'country:'+country;
  for(const card of fresh.values()){
   const publisher=publisherForNewsUrl(card.sourceUrl);if(!publisher)continue;
   publisherCoverage.set(publisher.id,(publisherCoverage.get(publisher.id)??0)+1);
-  const country=countryBucket(sourcePublicationContext(card.sourceUrl)?.publisherCountryCode??null);
+  const publication=sourcePublicationContext(card.sourceUrl),language=publication?.language??null;
+  if(language!==null){
+   const key=publisherEditionKey(publisher.id,language);
+   publisherEditionCoverage.set(key,(publisherEditionCoverage.get(key)??0)+1);
+  }
+  const country=countryBucket(publication?.publisherCountryCode??null);
   countryCoverage.set(country,(countryCoverage.get(country)??0)+1);
  }
  for(const row of ordered){
@@ -464,6 +472,15 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
  const rotatedPublishers=[...publisherKeys.slice(publisherOffset),...publisherKeys.slice(0,publisherOffset)];
  const publisherRank=new Map(rotatedPublishers.map((id,index)=>[id,index]));
  const countryForPublisher=(id:string):string=>countryBucket(facts(byPublisher.get(id)![0]!).country);
+ // A zero-stock reviewed edition participates in the existing publisher
+ // opportunity even if another edition of that publisher is well supplied.
+ // Unknown provenance retains its established publisher-level stock rule.
+ const missingPublisherEdition=(id:string,row:NewsCandidate):boolean=>{
+  const language=facts(row).language;
+  return language!==null&&!publisherEditionCoverage.has(publisherEditionKey(id,language));
+ };
+ const publisherStock=new Map([...byPublisher].map(([id,rows])=>[id,
+  rows.some(row=>missingPublisherEdition(id,row))?0:publisherCoverage.get(id)??0]));
  const countryAttempts=new Map<string,number>();
  const reserveCountry=(row:NewsCandidate):void=>{
   const country=countryBucket(facts(row).country);
@@ -489,7 +506,7 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
   // Rank fresh opportunities again after each selection rather than trusting
   // a precomputed country order that ignores previous allocations.
   remainingPublishers.sort((a,b)=>{
-   const stock=(publisherCoverage.get(a)??0)-(publisherCoverage.get(b)??0);
+   const stock=publisherStock.get(a)!-publisherStock.get(b)!;
    if(stock!==0)return stock;
    const left=countryForPublisher(a),right=countryForPublisher(b);
    return (countryAttempts.get(left)??0)-(countryAttempts.get(right)??0)
@@ -509,17 +526,18 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
   available.sort(rank);
   let row=available[0];
   // Ranking after rotation can nominate the same rejected original on
-  // every pass. For publishers without their own fresh stock, alternate the
-  // ranking with a stable URL sweep inside that publisher's opportunity.
-  // Another publisher's country stock (or unknown provenance) must not
-  // prevent this publisher from checking distinct candidates.
+  // every pass. Alternate ranking with a stable sweep of a publisher's
+  // own zero-stock reviewed editions; fresh stock in another language,
+  // publisher or country must not mask this opportunity. For an entirely
+  // empty publisher retain its existing sweep across all available URLs.
   // Feed-only publishers advance once per index cycle.
-  if(revalidateRetained&&row&&available.length>1
-   &&!publisherCoverage.has(publisherId)&&rank(row,available[available.length-1]!)!==0){
+  if(revalidateRetained&&row&&available.length>1){
+   const emptyPublisher=!publisherCoverage.has(publisherId);
+   const sweepRows=emptyPublisher?available:available.filter(candidate=>missingPublisherEdition(publisherId,candidate));
    const turn=currentFeedPublishers.has(publisherId)?Math.floor(slot/publisherCycleSlots):slot;
-   if(turn%2===1){
-    available.sort((a,b)=>a.sourceUrl<b.sourceUrl?-1:a.sourceUrl>b.sourceUrl?1:0);
-    row=available[Math.floor(turn/2)%available.length];
+   if(turn%2===1&&sweepRows.length&&(sweepRows.length!==available.length||rank(row,available[available.length-1]!)!==0)){
+    sweepRows.sort((a,b)=>a.sourceUrl<b.sourceUrl?-1:a.sourceUrl>b.sourceUrl?1:0);
+    row=sweepRows[Math.floor(turn/2)%sweepRows.length];
    }
   }
   if(row&&take(row))reserveCountry(row);

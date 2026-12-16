@@ -421,7 +421,7 @@ test('geographic Home opts in independently of location confirmation and binds o
  const store=new CorpusMemoryStore([epoch(cards)]),service=new NewsPageService(store,KEY,()=>NOW+1000);
  const geo=await service.read(home),old=await service.read(neutral),priorHome=await service.read(legacy);
  const meta=page=>JSON.parse(Buffer.from(page.nextCursor.split('.')[0],'base64url'));
- assert.equal(meta(geo).orderVersion,'dlkt-home-diversity-20261216-r30-geo10');
+ assert.equal(meta(geo).orderVersion,'dlkt-home-diversity-20261216-r30-geo11');
  const one=await service.read(single);assert.equal(meta(one).orderVersion,'dlkt-geographic-home-single-20261208-r30');
  await assert.rejects(service.read({...home,cursor:one.nextCursor}),/NEWS_EDITION_EXPIRED/);
  assert.equal((await service.read({...single,cursor:one.nextCursor})).items.length,20);
@@ -630,7 +630,7 @@ test('v3 keeps a deep native report on the shared-event card and follows its sig
  assert.equal(validNewsPage({...page,items:[forged]},NOW+1000),false);
  const ids=[item.card.id,...item.story.related.map(source=>source.card.id)];let cursor=item.story.nextSourcesCursor;
  const sourceReceipt=JSON.parse(Buffer.from(cursor.split('.')[0],'base64url'));
- assert.equal(sourceReceipt.orderVersion,'dlkt-home-diversity-20261216-r30-geo10');
+ assert.equal(sourceReceipt.orderVersion,'dlkt-home-diversity-20261216-r30-geo11');
  const staleBody=Buffer.from(JSON.stringify({...sourceReceipt,orderVersion:'dlkt-home-diversity-20261211-r30-geo5'})).toString('base64url');
  const signingKey=createHmac('sha256',KEY).update('dlkt-info/news-page/cursor-key/v1').digest();
  const staleCursor=staleBody+'.'+createHmac('sha256',signingKey).update('dlkt-info/news-page/cursor/v1:'+staleBody).digest('base64url');

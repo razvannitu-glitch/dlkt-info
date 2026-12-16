@@ -2,7 +2,7 @@ import {LOCALES,type Locale} from '../i18n/locale.js';
 import {NEWS_MAX_RESPONSE_BYTES,newsOriginalLanguage,newsReadingRevision,nativeOriginalReadingPayload,type NewsPage,type NewsPageItem,type NewsStorySource,type NativeReadingField,type NativeNewsReading,type NativeOriginalReading} from './news-page-contracts.js';
 import {newsLanguageMatches} from './news-sources.js';
 
-import {confirmsFieldLanguage} from './field-language.js';
+import {confirmsFieldLanguage,unambiguousFieldLocale} from './field-language.js';
 import {prepareReadingLanguage} from './reading-language-preparation.js';
 
 const checked=new WeakMap<NewsStorySource['card'],Map<Locale,readonly NativeReadingField[]>>();
@@ -74,8 +74,23 @@ export async function withPreparedNativeReadings(page:NewsPage,includeOriginalRe
  return includeOriginalReadings?withPreparedNativeOriginalReadings(prepared):prepared;
 }
 
+/** Unknown publisher edition metadata is not evidence that the actual source
+ * text is unknown. Only a distinct, compact-confirmed title and summary in one
+ * supported language can identify an otherwise unhinted candidate. No default
+ * locale, no provider and no reinterpretation of a reviewed language hint. */
+const supportedLocales=LOCALES.map(value=>value.code);
+function unhintedOriginalLocale(source:NewsStorySource):Locale|null {
+ const title=source.card.title,summary=source.kind==='global'?source.card.summary:source.card.news?.summary;
+ const normalized=(value:string):string=>value.normalize('NFC').trim().replace(/\s+/gu,' ');
+ if(!summary?.trim()||normalized(summary)===normalized(title))return null;
+ const locale=unambiguousFieldLocale(summary,supportedLocales);
+ return locale!==null&&confirmsFieldLanguage(title,locale)?locale:null;
+}
+
 /** Additional native evidence has one bounded preparation window per page,
- * one hinted candidate locale per admitted original, and no new acquisition. */
+ * at most one independently supported candidate per admitted original, and
+ * no new acquisition. Existing reviewed hints can still yield partial proof;
+ * an unknown hint can yield a complete pair only. */
 export const NATIVE_ORIGINAL_PREPARATION_MS=1500;
 type OriginalPreparation=(source:NewsStorySource,locale:Locale)=>Promise<readonly NativeReadingField[]>;
 const noFields:readonly NativeReadingField[]=Object.freeze([]);
@@ -87,11 +102,14 @@ export async function withPreparedNativeOriginalReadings(page:NewsPage,prepare:O
  originals:for(const [index,item] of page.items.entries()){
   const proofs:NativeOriginalReading[]=[];
   for(const source of [item,...(item.story?.related??[])]){
-   const hint=newsOriginalLanguage(source),locale=LOCALES.find(value=>newsLanguageMatches(hint,value.code))?.code;
-   if(locale===undefined||locale===page.language)continue;
-   const remaining=deadline-clock();if(!Number.isFinite(remaining)||remaining<=0)break originals;
+   const hint=newsOriginalLanguage(source),known=hint!==null?LOCALES.find(value=>newsLanguageMatches(hint,value.code))?.code:undefined;
+   if(known===page.language||hint!==null&&known===undefined)continue;
+   let remaining=deadline-clock();if(!Number.isFinite(remaining)||remaining<=0)break originals;
    const payload=nativeOriginalReadingPayload(source),revision=newsReadingRevision(source);
    if(payload===null||revision===undefined)continue;
+   const locale=known??unhintedOriginalLocale(source);
+   if(locale===null||locale===page.language)continue;
+   if(hint===null){remaining=deadline-clock();if(!Number.isFinite(remaining)||remaining<=0)break originals;}
    let timer:ReturnType<typeof setTimeout>|undefined;
    let verified:readonly NativeReadingField[];
    try{
@@ -105,7 +123,7 @@ export async function withPreparedNativeOriginalReadings(page:NewsPage,prepare:O
    const fields:NativeOriginalReading['fields']|null=verified.length===2&&verified[0]==='title'&&verified[1]==='summary'
     ?Object.freeze(['title','summary'] as const):verified.length===1&&verified[0]==='title'?Object.freeze(['title'] as const)
     :verified.length===1&&verified[0]==='summary'?Object.freeze(['summary'] as const):null;
-   if(fields===null)continue;
+   if(fields===null||hint===null&&fields.length!==2)continue;
    const proof=Object.freeze({locale,sourceId:source.card.id,revision,fields,payload});
    const candidate=Object.freeze({...items[index]!,nativeOriginalReadings:Object.freeze([...proofs,proof])});
    const delta=Buffer.byteLength(JSON.stringify(candidate),'utf8')-Buffer.byteLength(JSON.stringify(items[index]),'utf8');

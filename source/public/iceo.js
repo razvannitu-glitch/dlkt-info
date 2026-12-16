@@ -2361,11 +2361,12 @@ function exploreReadingCard(original, page, city, index, total, verifiedBrief) {
         node = cardNode(item.view, index, total, undefined, false, 'related', city?.timezone ?? 'UTC', true, newsSourceEvidenceEpoch(source, page), !brief && !publisher, true, native, prepared, 'prepared-only');
     }
     else {
-        if (!city)
+        const localOrigin = city ?? (source.kind === 'local' ? source.card.originCity : undefined);
+        if (!localOrigin)
             throw Error('EXPLORE_READING_CITY_MISSING');
-        node = localCardNode(item.card, city, now, { sourceReadingPrepared: Boolean(brief), nativeReading: native });
+        node = localCardNode(item.card, localOrigin, now, { sourceReadingPrepared: Boolean(brief), nativeReading: native });
         node.dataset.homeLocalId = item.card.id;
-        node.dataset.cityId = city.id;
+        node.dataset.cityId = localOrigin.id;
         if (!brief)
             editorialTranslations.register(node, source, newsSourceEvidenceEpoch(source, page), 'prepared-only', prepared);
         const title = node.querySelector('h3'), originalLanguage = newsOriginalLanguage(source);

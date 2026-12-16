@@ -59,6 +59,13 @@ function globalOriginal(id,{title:headline=englishTitle,summary:excerpt=englishS
   ...(excerpt===null?{}:{summary:excerpt}),...patch};
  card.contentHash=hash(cardContent(card));return card;
 }
+function originalWithoutEditionHint(id,headline,excerpt){
+ const definition=DAILY_FEEDS.find(source=>source.id==='ec-press'),url='https://ec.europa.eu/commission/presscorner/detail/en/ip_26_'+id;
+ const card={...article(id,{now:NOW}),id:hash(url).slice(0,24),identity:url,sourceUrl:url,publisher:definition.publisher,
+  sourceIds:[definition.id],topic:definition.topic,attribution:definition.attribution,title:headline,
+  byline:definition.publisher,licenseUrl:'https://creativecommons.org/licenses/by/4.0/',...(excerpt===null?{}:{summary:excerpt})};
+ card.contentHash=hash(cardContent(card));return card;
+}
 function catalogueFetcher(rows=[],locale='en',calls=[]){
  return async(url,options)=>{
   calls.push(String(url));assert.equal(url,'https://raw.githubusercontent.com/razvannitu-glitch/dlkt-info/refs/heads/dlkt-newsroom/readings/'+locale+'.json');
@@ -228,6 +235,46 @@ test('candidate locales normalize reviewed regional codes and remain absent for 
   const result=await native.withPreparedNativeOriginalReadings(page,async(_original,locale)=>{calls.push(locale);return [];});
   assert.deepEqual(calls,expected===null?[]:[expected]);assert.ok(result.items.every(item=>item.nativeOriginalReadings===undefined));
  }
+});
+
+test('an original without a reviewed edition hint can retain a complete positively verified reading across locale changes',async()=>{
+ for(const [headline,excerpt,transportLocale,readingLocale] of [[englishTitle,englishSummary,'ro','en'],[title,summary,'en','ro']]){
+  const {source}=service([originalWithoutEditionHint(960,headline,excerpt)],[]);
+  const page=await source.read(parseNewsPageRequest(base.replace('lang=en','lang='+transportLocale))),before=JSON.stringify(page);
+  assert.equal(page.items.length,1);assert.equal(contracts.newsOriginalLanguage(page.items[0]),null);
+  assert.equal(contracts.confirmedReadingFields(page.items[0],page.items[0],readingLocale),null);
+  const result=await native.withPreparedNativeReadings(page,true),item=result.items[0];
+  assert.equal(contracts.newsOriginalLanguage(item),null,'field-language proof never changes publisher metadata');
+  assert.equal(contracts.confirmedReadingFields(item,item,readingLocale),'both');
+  assert.equal(contracts.validNewsPage(result,NOW,city),true);
+  assert.equal(item.nativeOriginalReadings.length,1);assert.deepEqual(item.nativeOriginalReadings[0].fields,['title','summary']);
+  assert.equal(item.key,page.items[0].key);assert.deepEqual(item.card,page.items[0].card);
+  assert.equal(result.nextCursor,page.nextCursor);assert.equal(JSON.stringify(page),before);
+
+  const partial={...item,nativeOriginalReadings:[{...item.nativeOriginalReadings[0],fields:['title']}]};
+  assert.equal(contracts.validNewsPage({...result,items:[partial]},NOW,city),false);
+  assert.equal(contracts.confirmedReadingFields(partial,partial,readingLocale),null);
+  const tampered={...item,card:{...item.card,summary:item.card.summary+' Updated.'}};
+  assert.equal(contracts.confirmedReadingFields(item,tampered,readingLocale),null);
+  assert.equal(contracts.validNewsPage({...result,items:[tampered]},NOW,city),false);
+ }
+});
+
+test('unknown publisher edition cannot default to a language, replace a known hint, or certify an incomplete pair',async()=>{
+ for(const [headline,excerpt] of [[englishTitle,null],[englishTitle,englishTitle],[englishTitle,summary],['1234',englishSummary]]){
+  const {source}=service([originalWithoutEditionHint(961,headline,excerpt)],[]);
+  const page=await source.read(parseNewsPageRequest(base.replace('lang=en','lang=ro')));let calls=0;
+  const result=await native.withPreparedNativeOriginalReadings(page,async()=>{calls++;return ['title','summary'];});
+  assert.equal(calls,0,'incomplete, mixed or duplicate actual originals never start auxiliary preparation');
+  assert.equal(result.items[0].nativeOriginalReadings,undefined);
+ }
+ const {source}=service([originalWithoutEditionHint(962,englishTitle,englishSummary)],[]);
+ const page=await source.read(parseNewsPageRequest(base.replace('lang=en','lang=ro')));let calls=0;
+ const result=await native.withPreparedNativeOriginalReadings(page,async(_original,locale)=>{calls++;assert.equal(locale,'en');return ['title'];});
+ assert.equal(calls,1);assert.equal(result.items[0].nativeOriginalReadings,undefined,'the final independent preparation must prove both fields');
+ const hinted=service([globalOriginal(963,{title,summary})],[]),hintedPage=await hinted.source.read(parseNewsPageRequest(base.replace('lang=en','lang=fr')));
+ const hintedResult=await native.withPreparedNativeOriginalReadings(hintedPage,async(_original,locale)=>{assert.equal(locale,'en');return [];});
+ assert.equal(hintedResult.items[0].nativeOriginalReadings,undefined,'positive text cannot override a reviewed edition hint');
 });
 
 test('late inference cannot bind changed text and one page has a finite auxiliary preparation deadline',async()=>{

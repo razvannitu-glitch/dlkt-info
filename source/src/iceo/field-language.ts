@@ -132,6 +132,23 @@ export function confirmsFieldLanguage(value:unknown,locale:string):boolean {
  return fieldLanguage(value,locale);
 }
 
+/** A candidate for an original whose publisher edition has no reviewed
+ * language. No fallback locale and no target-restricted detection: only an
+ * unambiguous supported model label plus the existing writing-system gate.
+ * Chinese still needs the actual variant, not just the Mandarin label. */
+export function unambiguousFieldLocale<L extends string>(value:unknown,locales:readonly L[]):L|null {
+ if(typeof value!=='string'||value.length>12000||!value.trim())return null;
+ try{
+  const text=value.normalize('NFC').replace(/(?:https?:\/\/|www\.)\S+/giu,' ').trim();
+  const candidates=languageDetector()?.detectAll(text);
+  if(candidates?.length!==1)return null;
+  const language=canonicalModelLanguage(candidates[0]!.lang);
+  if(language===null)return null;
+  const confirmed=locales.filter(locale=>canonicalModelLanguage(locale)===language&&confirmsFieldLanguage(value,locale));
+  return confirmed.length===1?confirmed[0]!:null;
+ }catch{return null;}
+}
+
 /** Only for a publisher-declared translation independently bound to its verified original. */
 export function confirmsPublisherFieldLanguage(value:unknown,locale:string):boolean {
  return fieldLanguage(value,locale,true);

@@ -50,8 +50,22 @@ test('Explore uses event geography instead of publication country and never fill
  assert.equal(cityPage.articleTotal,4);assert.equal(cityPage.nextCursor,null);
  const countryPage=await service.read(query({countryCode:'RO'}));
  assert.equal(countryPage.explore,true);assert.ok(validNewsPage(countryPage,NOW+1000));
- assert.deepEqual(countryPage.coverage,{local:0,national:2,international:0});
- assert.deepEqual(new Set(countryPage.items.map(item=>item.card.id)),new Set(national.map(card=>card.id)));
+ assert.deepEqual(countryPage.coverage,{local:0,national:6,international:0});
+ assert.deepEqual(new Set(countryPage.items.map(item=>item.card.id)),new Set([...national,...entry.snapshot.articles].map(card=>card.id)));
+ const localItem=countryPage.items.find(item=>item.kind==='local');
+ assert.ok(localItem);assert.deepEqual(localItem.card.originCity,city);
+ const forged=structuredClone(countryPage);
+ forged.items.find(item=>item.kind==='local').card.originCity.countryCode='FR';
+ assert.equal(validNewsPage(forged,NOW+1000),false);
+ const missing=structuredClone(countryPage);
+ delete missing.items.find(item=>item.kind==='local').card.originCity;
+ assert.equal(validNewsPage(missing,NOW+1000),false);
+ assert.ok(cityPage.items.every(item=>item.card.originCity===undefined));
+ const world=await pages(service,query());
+ assert.ok(world.flatMap(page=>page.items).some(item=>item.kind==='local'&&item.card.id===localItem.card.id));
+ assert.ok(world.every(page=>validNewsPage(page,NOW+1000)));
+ const abroad=await service.read(query({countryCode:'FR'}));
+ assert.ok(abroad.items.every(item=>item.kind!=='local'));
  assert.ok(countryPage.items.every(item=>item.card.id!==foreign.id));
  const category=countryPage.items[0].category??'other',filtered=await service.read(query({countryCode:'RO',filter:category}));
  assert.equal(filtered.total,countryPage.total);assert.equal(filtered.filteredTotal,countryPage.counts[category]);assert.ok(filtered.items.some(item=>item.key===countryPage.items[0].key));
@@ -97,7 +111,7 @@ test('Explore source continuation preserves all originals and their story identi
  let cursor=item.story.nextSourcesCursor;
  while(cursor){
   const page=await service.readSources(cursor);
-  assert.ok(validNewsStorySourcesPage(page,NOW+1000));assert.equal(page.storyKey,item.story.key);
+  assert.ok(validNewsStorySourcesPage(page,NOW+1000));assert.equal(page.explore,true);assert.equal(page.storyKey,item.story.key);
   assert.equal(page.epoch,world.epoch);assert.equal(page.offset,ids.length);
   ids.push(...page.sources.map(source=>source.card.id));cursor=page.nextCursor;
  }
