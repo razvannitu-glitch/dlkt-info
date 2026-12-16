@@ -97,7 +97,7 @@ test('World Explore retains the immutable corpus identities over all signed page
 test('Explore preserves the verified event at the chosen city when its story mentions a foreign summit debrief',async()=>{
  const summit=publication(60101,'BBC','https://www.bbc.com/news/articles/cqkgr5yeze9po','Trump closes G20 summit saying Putin wants a deal, but Zelensky does not');
  const paris=publication(60102,'The Guardian','https://www.theguardian.com/world/2026/nov/22/controlled-paris-debrief','Macron welcomes Zelenskyy in Paris for talks on Ukraine and G20 debrief – Europe live');
- const country=publication(60103,'The Guardian','https://www.theguardian.com/world/2026/nov/22/controlled-london-debrief','Leader welcomes diplomat in London, United Kingdom for talks and G7 debrief');
+ const country=publication(60103,'The Guardian','https://www.theguardian.com/world/2026/nov/22/controlled-london-debrief','Starmer welcomes Macron in London, United Kingdom for talks and G7 debrief');
  const other=publication(60104,'BBC','https://www.bbc.com/news/articles/cqkgr5yeze9zz','G7 summit leaders reach a new trade agreement');
  const service=new NewsPageService(new CorpusMemoryStore([epoch([summit,paris,country,other])]),KEY,()=>NOW+1000);
  const cityPage=await service.read(query({cityId:'2988507',countryCode:'FR'}));
