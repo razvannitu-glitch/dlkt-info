@@ -74,6 +74,49 @@ function courtJurisdiction(wording:string):string|undefined {
  const match=decidingCourtBefore.exec(wording)??decidingCourtAfter.exec(wording);
  return match?.slice(1).find(place=>place!==undefined)?.replace(/['’]s$/iu,'');
 }
+// A law-making body's directly reported legislative action is evidence of
+// the body's jurisdiction, not of countries mentioned in the legislation.
+// Match the complete territorial operand and the legislative object. These
+// are original-language constructions, not a publisher-country shortcut.
+const legislaturePatterns:readonly RegExp[]=Object.freeze([
+ /^(?<place>[^\u0000-\u001f?？؟:;,]{2,100}?)(?:['’]s)?\s+(?:house(?: of representatives)?|senate|parliament|congress|national assembly|government|cabinet)\s+(?:passes|passed|approves|approved|adopts|adopted|rejects|rejected)\s+(?:[^.!?;\s]+\s+){0,8}(?:bill|law|act|budget|legislation)(?=$|[^\p{L}\p{M}])/iu,
+ /^(?:le\s+)?(?:parlement|sénat|gouvernement|assemblée nationale)\s+(?:de|du|des)\s+(?<place>[^\u0000-\u001f?？؟:;,]{2,100}?)\s+(?:adopte|approuve|rejette)\s+(?:[^.!?;\s]+\s+){0,8}(?:loi|budget|législation)(?=$|[^\p{L}\p{M}])/iu,
+ /^(?:el\s+)?(?:parlamento|senado|congreso|gobierno|asamblea nacional)\s+(?:de|del)\s+(?<place>[^\u0000-\u001f?？؟:;,]{2,100}?)\s+(?:aprueba|adopta|rechaza)\s+(?:[^.!?;\s]+\s+){0,8}(?:ley|presupuesto|legislación)(?=$|[^\p{L}\p{M}])/iu,
+ /^(?:parlamentul|senatul|guvernul|camera deputaților)\s+din\s+(?<place>[^\u0000-\u001f?？؟:;,]{2,100}?)\s+(?:adopt[ăa]|aprob[ăa]|respinge)\s+(?:[^.!?;\s]+\s+){0,8}(?:legea|lege|legislația|bugetul|buget|proiectul de lege)(?=$|[^\p{L}\p{M}])/iu,
+ /^(?:il\s+)?(?:parlamento|senato|governo)\s+(?:di|del|della)\s+(?<place>[^\u0000-\u001f?？؟:;,]{2,100}?)\s+(?:approva|adotta|respinge)\s+(?:[^.!?;\s]+\s+){0,8}(?:legge|bilancio|legislazione)(?=$|[^\p{L}\p{M}])/iu,
+ /^(?:o\s+)?(?:parlamento|senado|congresso|governo)\s+(?:de|do|da|dos|das)\s+(?<place>[^\u0000-\u001f?？؟:;,]{2,100}?)\s+(?:aprova|adota|rejeita)\s+(?:[^.!?;\s]+\s+){0,8}(?:lei|orçamento|legislação)(?=$|[^\p{L}\p{M}])/iu,
+]);
+function legislativeJurisdiction(wording:string):string|undefined {
+ if(/[?？؟]/u.test(wording)||/\b(?:simulation|fictional|virtual|hypothetical|imaginary|forecast)\b/iu.test(wording))return undefined;
+ for(const pattern of legislaturePatterns){
+  const place=pattern.exec(wording)?.groups?.place?.trim();
+  if(place)return place;
+ }
+ return undefined;
+}
+// Distinguish an expressly located diplomatic meeting from readers, a
+// commentary, a visitor's origin, a planned trip, or another place named
+// merely as the subject of talks. A complete named place is mandatory.
+const meetingSitePatterns:readonly RegExp[]=Object.freeze([
+ new RegExp(String.raw`^${properPlace}\s+(?:welcomes?|welcomed|hosts?|hosted|meets?|met)\s+${properPlace}\s+in\s+(?<place>${properPlace})(?:,\s*(?<parent>${properPlace}))?\s+for\s+(?:(?:bilateral|peace|trade|official|diplomatic)\s+)?(?:talks|negotiations|a meeting)\b`,'u'),
+ new RegExp(String.raw`^${properPlace}\s+(?:accueille|reçoit|rencontre)\s+${properPlace}\s+à\s+(?<place>${properPlace})(?:,\s*(?<parent>${properPlace}))?\s+pour\s+(?:des\s+)?(?:pourparlers|discussions|négociations|une réunion)(?=$|[^\p{L}\p{M}])`,'u'),
+ new RegExp(String.raw`^${properPlace}\s+(?:recibe|acoge)\s+(?:a\s+)?${properPlace}\s+en\s+(?<place>${properPlace})(?:,\s*(?<parent>${properPlace}))?\s+para\s+(?:conversaciones|negociaciones|una reunión)(?=$|[^\p{L}\p{M}])`,'u'),
+ new RegExp(String.raw`^${properPlace}\s+(?:primește|primeşte|îl primește|îl primeşte)\s+(?:pe\s+)?${properPlace}\s+(?:la|în)\s+(?<place>${properPlace})(?:,\s*(?<parent>${properPlace}))?\s+pentru\s+(?:discuții|discuţii|negocieri|o întâlnire)(?=$|[^\p{L}\p{M}])`,'u'),
+]);
+const otherMeetingPlace=new RegExp(String.raw`(?<![\p{L}\p{N}])(?:[Ee]n|[Ee]m|[Dd]e|[Aa]|[Aa]u|[Aa]ux)\s+(${properPlace})`,'gu');
+function directMeetingSite(wording:string):{place:string;parent?:string}|undefined {
+ if(/[?？؟]/u.test(wording)||/\b(?:simulation|fictional|virtual|hypothetical|imaginary|planned|proposed|forecast)\b/iu.test(wording))return undefined;
+ for(const pattern of meetingSitePatterns){
+  const result=pattern.exec(wording),place=result?.groups?.place;
+  if(!result||!place)continue;
+  // A second explicit locative can be another event or the true meeting site.
+  const tail=wording.slice(result[0].length);
+  if([...tail.matchAll(locationPhrase),...tail.matchAll(otherMeetingPlace)].length>0)return undefined;
+  const parent=result.groups?.parent;
+  return parent===undefined?{place}:{place,parent};
+ }
+ return undefined;
+}
 // Observed road-surface conditions identify the expressly named national jurisdiction.
 // A complete assertion is required: forecasts, comparisons, other locations and
 // unrelated additional clauses must continue through the existing conservative rules.
@@ -149,6 +192,20 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
   }
   const court=courtJurisdiction(wording);
   if(court)return {tier:namedCountryJurisdiction(court,country)?'national':'international',located:true};
+  const legislature=legislativeJurisdiction(wording);
+  if(legislature&&namedCountryJurisdiction(legislature,country))return {tier:'national',located:true};
+  if(legislature&&isNamedCountryQualifier(legislature))return {tier:'international',located:true};
+  const meeting=directMeetingSite(wording);
+  if(meeting){
+   const {place,parent}=meeting;
+   if(parent!==undefined&&!namedCountryJurisdiction(parent,country))return {tier:'international',located:true};
+   // A selected city must match the complete site, not another city named in
+   // the topic of the meeting. Other cities use the existing unique-catalog
+   // witness; no guess based on a politician or publisher is introduced.
+   if(city&&isEditionTerritoryName(place,city)&&scope(place)==='local'&&full==='local')return {tier:'local',located:true};
+   if(namedCountryJurisdiction(place,country)||parent!==undefined||domesticPlace?.(place))return {tier:'national',located:true};
+   return {tier:'international',located:true};
+  }
   const roadCondition=nationalRoadCondition.exec(wording);
   if(roadCondition){
    const place=roadCondition[1]??roadCondition[2];

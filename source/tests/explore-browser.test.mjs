@@ -130,13 +130,13 @@ test('public place/category navigation and history leave private preferences unt
 test('city selection reads only strict city scope and never displays the previous world page',async t=>{
  const entry=local(4),records=Array.from({length:3},(_,i)=>article(61000+i));
  const h=harness(t,'https://www.dlkt.info/?explore=1&lang=en',{records,locals:[entry]});await tick();
- assert.deepEqual(h.renderings.at(-1).map(item=>item.id).sort(),records.map(item=>item.id).sort());
+ assert.deepEqual(h.renderings.at(-1).map(item=>item.id).sort(),[...records,...entry.snapshot.articles].map(item=>item.id).sort());
  h.click(cities.bucharest.id);assert.equal(h.ids.get('world-cards').querySelectorAll('article').length,0);
  await h.resolveCity(cities.bucharest);await tick();
  assert.equal(h.renderings.at(-1).length,4);assert.ok(h.renderings.at(-1).every(item=>item.scope==='city'));
  assert.equal(h.newsRequests.at(-1).url.searchParams.get('city'),cities.bucharest.id);
  assert.equal(h.newsRequests.at(-1).url.searchParams.get('country'),'RO');
- h.click('world-everywhere');await tick();assert.deepEqual(h.renderings.at(-1).map(item=>item.id).sort(),records.map(item=>item.id).sort());
+ h.click('world-everywhere');await tick();assert.deepEqual(h.renderings.at(-1).map(item=>item.id).sort(),[...records,...entry.snapshot.articles].map(item=>item.id).sort());
 });
  
 test('Romanian presentation changes country/category labels without changing the selected geography',async t=>{

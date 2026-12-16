@@ -621,3 +621,42 @@ test('publishers without their own fresh stock rotate distinct candidates even i
   assert.deepEqual(seen,new Set(rows.map(row=>row.sourceUrl)));
  }
 });
+
+test('stock in one reviewed publisher edition does not suppress acquisition opportunities for another edition',()=>{
+ const make=(edition,suffix,category,title)=>({
+  sourceUrl:'https://www.france24.com/'+edition+'/acquisition-'+suffix,
+  title,publisher:'France 24',indexedAt:new Date(now).toISOString(),category,
+ });
+ const high=make('en','zzz','technology','New artificial intelligence software launches for laptops in district Alpha');
+ const lowA=make('fr','aaa','health','Les hôpitaux discutent de soins dans le district Delta');
+ const lowB=make('fr','bbb','health','Les hôpitaux discutent de soins dans le district Epsilon');
+ const healthy=(url,publisher)=>({...card(900,{identity:url,sourceUrl:url,publisher,title:'Hospitals discuss routine care in district Gamma'}),topic:'health',sourceIds:['news-health']});
+ const en=healthy('https://www.france24.com/en/already-verified','France 24');
+ const fr=healthy('https://www.france24.com/fr/already-verified','France 24');
+ const rows=[high,lowA,lowB];
+ assert.equal(sourceLanguage(high.sourceUrl),'en');
+ assert.equal(sourceLanguage(lowA.sourceUrl),'fr');
+ assert.equal(headlineDiscoveryPriority(high.title,high.category),1);
+ assert.equal(headlineDiscoveryPriority(lowA.title,lowA.category),0);
+ const seen=new Set();
+ for(let round=0;round<6;round++){
+  const at=now+round*NEWS_ACQUISITION_ROTATION_MS,slot=Math.floor(at/NEWS_ACQUISITION_ROTATION_MS);
+  const chosen=newsAcquisitionOrder(round%2?rows:[...rows].reverse(),2,at,new Set(),[en],undefined,true);
+  assert.equal(chosen.length,2);
+  assert.equal(new Set(chosen.map(row=>row.sourceUrl)).size,2);
+  const expected=slot%2===1?[lowA,lowB][Math.floor(slot/2)%2]:high;
+  assert.equal(chosen[0].sourceUrl,expected.sourceUrl,'the missing reviewed edition gets the existing rotating publisher opportunity');
+  seen.add(chosen[0].sourceUrl);
+  const stocked=newsAcquisitionOrder(rows,2,at,new Set(),[en,fr],undefined,true);
+  assert.equal(stocked[0].sourceUrl,high.sourceUrl,'with stock in both editions the normal headline ranking remains');
+ }
+ assert.deepEqual(seen,new Set(rows.map(row=>row.sourceUrl)));
+ // The multi-edition publisher also gets a bounded opportunity when its
+ // healthy edition has more originals than the competing single edition.
+ const enSecond=healthy('https://www.france24.com/en/second-verified','France 24');
+ const verge=healthy('https://www.theverge.com/health/already-verified','The Verge');
+ const other={...high,sourceUrl:'https://www.theverge.com/technology/another-candidate',publisher:'The Verge'};
+ const result=newsAcquisitionOrder([...rows,other],2,now+NEWS_ACQUISITION_ROTATION_MS,new Set(),[en,enSecond,verge],undefined,true);
+ assert.equal(result.length,2);
+ assert.equal(sourceLanguage(result[0].sourceUrl),'fr','healthy stock in another edition cannot raise the missing edition above the competing publisher stock');
+});

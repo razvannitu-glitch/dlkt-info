@@ -267,7 +267,7 @@ test('the public page binds the four package levels, their counts and its cursor
  const {createHmac}=await import('node:crypto');
  const previous=JSON.parse(Buffer.from(first.nextCursor.split('.')[0],'base64url').toString('utf8'));
  const fixtureKey=createHmac('sha256','test-only-news-cursor-writer-123456789012345678901234567890').update('dlkt-info/news-page/cursor-key/v1').digest();
- for(const orderVersion of ['dlkt-home-diversity-20261208-r30','dlkt-home-diversity-20261215-r30-geo9']){
+ for(const orderVersion of ['dlkt-home-diversity-20261208-r30','dlkt-home-diversity-20261215-r30-geo9','dlkt-home-diversity-20261216-r30-geo10']){
   const encoded=Buffer.from(JSON.stringify({...previous,orderVersion}),'utf8').toString('base64url');
   const previousCursor=encoded+'.'+createHmac('sha256',fixtureKey).update('dlkt-info/news-page/cursor/v1:'+encoded).digest('base64url');
   await assert.rejects(service.read({...query,neighborhood,cursor:previousCursor}),/NEWS_EDITION_EXPIRED/);
@@ -726,4 +726,89 @@ test('observed national road-surface conditions require an exact territorial ass
   'Fire in Bucharest, Hungary',
  ])assert.equal(newsSourceEventTier(global(title),null,'RO'),'international',title);
  assert.equal(cityTier('Romania adopts new hospital rules'),'national');
+});
+
+test('current corpus originals: directly located diplomatic talks and a national legislature passing a bill',async()=>{
+ const {newsSourceEventTier:publicTier}=await import('../public/news-event-geography.js');
+ const paris=findCity('2988507');
+ // Read-only production corpus observation on 2026-12-16, fence 15493, revision 14838.
+ // Preserve the reported place and actual source; the title and URL are not invented.
+ const meeting=global('Macron welcomes Zelenskyy in Paris for talks on Ukraine and G20 debrief – Europe live',{
+  publisher:'The Guardian',sourceUrl:'https://www.theguardian.com/world/live/2026/dec/16/france-ukraine-macron-zelenskyy-russia-putin-g20-europe-latest-news'});
+ const legislation=global('US House passes college sports bill capping international athletes at 20%',{
+  publisher:'The Guardian',sourceUrl:'https://www.theguardian.com/sport/2026/dec/15/us-house-passes-sweeping-overhaul-college-sports'});
+ for(const tier of [newsSourceEventTier,publicTier]){
+  assert.equal(tier(meeting,paris,'FR'),'local');
+  assert.equal(tier(meeting,null,'UA'),'international');
+  assert.equal(tier(legislation,null,'US'),'national');
+  assert.equal(tier(legislation,null,'GB'),'international');
+  assert.equal(tier(legislation,null,'CA'),'international');
+ }
+});
+
+test('diplomatic sites and legislative jurisdictions use the complete named place, not a foreign topic or an attribution',async()=>{
+ const {newsSourceEventTier:publicTier}=await import('../public/news-event-geography.js');
+ const paris=findCity('2988507'),madrid=findCity('3117735');
+ const cases=[
+  ['Macron welcomes Zelenskyy in Paris, France for talks on Ukraine',null,'FR','national'],
+  ['Macron welcomes Zelenskyy in Paris, Texas for talks on Ukraine',paris,'FR','international'],
+  ['Macron welcomes Zelenskyy in Lyon for talks on Paris',paris,'FR','international'],
+  ['Macron welcomes Zelenskyy in Paris for talks in London',paris,'FR','international'],
+  ['Macron welcomes Zelenskyy in Paris for talks?',paris,'FR','international'],
+  ['Macron welcomes Zelenskyy in Paris for virtual talks',paris,'FR','international'],
+  ['Macron accueille Zelenskyy à Paris pour des pourparlers',paris,'FR','local'],
+  ['Sánchez recibe a Macron en Madrid para conversaciones',madrid,'ES','local'],
+  ['Nicușor Dan îl primește pe Macron la București pentru discuții',city,'RO','local'],
+  ['Le parlement de France adopte une loi sur le Japon',null,'FR','national'],
+  ['Le parlement de France adopte une loi sur le Japon',null,'JP','international'],
+  ['El parlamento de España aprueba una ley sobre Japón',null,'ES','national'],
+  ['Parlamentul din România aprobă o lege despre Japonia',null,'RO','national'],
+  ['Il parlamento di Italia approva la legge',null,'IT','national'],
+  ['O parlamento de Portugal aprova uma lei',null,'PT','national'],
+  ['Bucharest government adopts new law',city,'RO','local'],
+  ['France House passes legislation in a simulation',null,'FR','international'],
+  ['US House passes college sports bill?',null,'US','international'],
+  ['US House passes college sports bill about Canada',null,'CA','international'],
+  ['US House passes a motion about Canada',null,'CA','international'],
+  ['Foreign politicians evaluate US House passes college sports bill',null,'US','international'],
+  ['US House passes college sports bill, says Japan',null,'JP','international'],
+  ['Paris welcomes Canada in London for talks in Paris',paris,'FR','international'],
+ ];
+ for(const [title,area,country,expect] of cases){
+  const s=global(title,{publisher:'Reuters'});
+  assert.equal(newsSourceEventTier(s,area,country),expect,title);
+  assert.equal(publicTier(s,area,country),expect,title);
+ }
+ // An unambiguous directly named third city uses the existing replayable
+ // original-bound catalog witness. An unqualified homonym remains unverified.
+ for(const [title,place,country] of [
+  ['Macron welcomes Zelenskyy in Lyon for talks on trade','Lyon','FR'],
+  ['Marin welcomes Ionescu in Craiova for talks','Craiova','RO'],
+ ]){
+  const source=global(title);
+  assert.equal(unambiguousEventCity(place)?.countryCode,country);
+  const witness=resolveCatalogCity(source,null,country,undefined,unambiguousEventCity);
+  assert.ok(witness,title);
+  assert.equal(witness.name,place);
+  assert.equal(pageItemEventTier({...source,catalogCity:witness},null,country),'national',title);
+  assert.equal(pageItemEventTier({...source,catalogCity:{...witness,revision:'0'.repeat(64)}},null,country),null,title);
+ }
+ assert.equal(resolveCatalogCity(global('Macron welcomes Zelenskyy in Alexandria for talks'),null,'EG',undefined,unambiguousEventCity),null);
+});
+
+test('a legislative object accepts exact localized national labels in all supported reading locales',async()=>{
+ const {LOCALES}=await import('../.build/src/i18n/locale.js');
+ const {newsSourceEventTier:publicTier}=await import('../public/news-event-geography.js');
+ assert.equal(LOCALES.length,30);
+ for(const {code:locale} of LOCALES)for(const [country,foreign] of [['NL','JP'],['FI','BR'],['BR','KR']]){
+  // Controlled grammar and the locale's exact CLDR region label. This checks
+  // the common resolver, not an unrestricted original-language parser.
+  const label=new Intl.DisplayNames([locale],{type:'region',fallback:'none'}).of(country);
+  assert.ok(label&&label!==country,locale+':'+country);
+  const source=global(label+' parliament passes a bill',{publisher:'Reuters'});
+  for(const tier of [newsSourceEventTier,publicTier]){
+   assert.equal(tier(source,null,country),'national',locale+':'+label);
+   assert.equal(tier(source,null,foreign),'international',locale+':'+foreign);
+  }
+ }
 });
