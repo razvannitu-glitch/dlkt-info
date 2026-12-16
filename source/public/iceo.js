@@ -2346,7 +2346,7 @@ setupLanguage();
 /** Explore consumes the same verified originals, text rights and complete source drawers as Home,
  * without touching the Home location/reading state or triggering visibility-based paid work. */
 function exploreReadingCard(original, page, city, index, total, verifiedBrief) {
-    const language = getLocale(), now = Date.now(), item = continuationItems([original], now, page)[0];
+    const language = getLocale(), now = Date.now(), item = continuationItems([original], now, { language, countryCode: page.countryCode, filter: page.filter })[0];
     if (!item)
         throw Error('EXPLORE_READING_ITEM_MISSING');
     const source = item.kind === 'global' ? { kind: 'global', card: item.view.card } : { kind: 'local', card: item.card };
