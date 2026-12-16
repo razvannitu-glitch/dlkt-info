@@ -118,6 +118,12 @@ function nativeIncidentPlace(wording:string):string|null {
  }
  return null;
 }
+// Match the complete location operand of a direct incident assertion before
+// consulting the all-locale country labels. Unlike a free-text place mention,
+// the whole operand must be the country name: a second place, a qualifier, a
+// quoted incident, an audience or a publisher cannot supply a country here.
+// This also permits uncased scripts that cannot match the properPlace grammar.
+const completeCountryIncident=/^(?:(?:fire|fires|flood|floods|earthquake|earthquakes|quake|quakes|storm|storms)\s+(?:in|across)|(?:floods?|storms?|earthquakes?|fires?)\s+(?:hit|strike|struck)|(?:incendiu|incendii|inunda[țt]ii|cutremur|cutremure)\s+în|(?:incendios?|inundaci[oó]n(?:es)?|terremotos?)\s+en|(?:incendi(?:o)?|alluvion[ei]|terremot[oi])\s+(?:a|in)|(?:incendies?|inondations?|[sS][eé]ismes?)\s+(?:à|en|au|aux)|(?:Brand|Brände|Erdbeben|Überschwemmung(?:en)?)\s+in)\s+(?<place>[^\u0000-\u001f?？؟]{2,100}?)[.!]?$/iu;
 const locationPrefix=/^(?:in|near|outside|across|throughout|to|în|la|lângă|langa|près de|dans|à)\s+/iu;
 const districtPrefix=/^(?:(?:cartierul|cartier|zona|district|neighborhood|neighbourhood|quartier)\s+)/u;
 function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null,country:string,neighborhood?:string,localAnchor?:string,domesticPlace?:(name:string)=>boolean):{tier:NewsEventTier;located:boolean} {
@@ -134,6 +140,12 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
   if(nativePlace!==null){
    const verified=exactNativeEventPlace(nativePlace,city,country);
    return {tier:verified==='city'?'local':verified==='country'?'national':'international',located:true};
+  }
+  const countryPlace=completeCountryIncident.exec(wording)?.groups?.place;
+  if(countryPlace&&namedCountryJurisdiction(countryPlace,country)){
+   // Preserve the established nearer tier in a city sharing the name of its
+   // country. Exact country evidence is not otherwise evidence for that city.
+   return {tier:full==='local'&&scope(countryPlace)==='local'?'local':'national',located:true};
   }
   const court=courtJurisdiction(wording);
   if(court)return {tier:namedCountryJurisdiction(court,country)?'national':'international',located:true};

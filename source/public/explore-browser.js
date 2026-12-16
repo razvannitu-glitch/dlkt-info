@@ -5,6 +5,8 @@ import { NEWS_CATEGORIES, newsCategoryLabel, isNewsCategoryId } from './news-tax
 import { eventReadingOriginal, newsEditionExpiry, newsOriginalLanguage } from './news-page-contracts.js';
 import { parseExploreState, exploreUrl, selectExploreCity, selectExploreCountry, selectExploreCategory, exploreCategoryFilter } from './explore-state.js';
 import { ExploreReading, EXPLORE_PAGE_SIZE } from './explore-canonical-reading.js';
+import { NewsroomEditionReadings } from './reviewed-event-briefs.js';
+import { fetchNewsroomReadings } from './news-continuation.js';
 function element(id) {
     const node = document.getElementById(id);
     if (!node)
@@ -49,6 +51,9 @@ export function setupExplore(options) {
     let searchTimer, expiryTimer;
     let lastSelectionKey = '', returnFocus = null;
     const reading = new ExploreReading(() => queueMicrotask(update));
+    // Explore has its own prepared catalogue. It never writes Home state, fetches
+    // a paid translation, or changes the signed transport when only language changes.
+    const newsroomEdition = new NewsroomEditionReadings(fetchNewsroomReadings, () => queueMicrotask(update));
     const placeCache = new Map();
     function localizeControls() {
         const allCategories = node('option', '', tr('allCategories'));
@@ -86,6 +91,7 @@ export function setupExplore(options) {
         cancelSearch();
         clearTimeout(expiryTimer);
         reading.clear();
+        newsroomEdition.reset();
         grid.replaceChildren();
         lastSelectionKey = '';
         focusNextIndex = null;
@@ -129,6 +135,7 @@ export function setupExplore(options) {
         const oldCity = state.cityId;
         state = next;
         reading.clear();
+        newsroomEdition.reset();
         focusNextIndex = null;
         lastSelectionKey = '';
         copyStatus.textContent = '';
@@ -285,6 +292,7 @@ export function setupExplore(options) {
         countryView.textContent = city ? tr('exploreCountry', { country: countryName(city.countryCode) }) : tr('viewCountry');
         resetCategory.hidden = state.category === null;
         if (placePending || placeFailed || !page) {
+            newsroomEdition.reset();
             grid.replaceChildren();
             moreWrap.hidden = true;
             empty.hidden = false;
@@ -298,9 +306,19 @@ export function setupExplore(options) {
         const checked = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', timeZone: city?.timezone ?? 'UTC' }).format(new Date(page.generatedAt));
         status.textContent = [tr('matchingStories', { count: page.filteredTotal }), tr('last24Hours'), tr('checkedAt', { time: checked + (city ? '' : ' UTC') }), tr('partialCoverage'), loading ? tr('checkingUpdates') : failed ? tr('refreshUnavailable') : ''].filter(Boolean).join(' · ');
         coverage.textContent = [tr('homeOriginalSources'), tr('homeArticleCountAll', { stories: page.total, articles: page.articleTotal }), tr('homeCoverageBreakdown', { national: page.coverage.national, local: page.coverage.local, international: page.coverage.international }), tr('partialCoverage')].join(' · ');
+        // An explicit null receipt is a preparation deficit, not permission to fetch
+        // another catalogue in the same locale. On omitted receipts or a changed
+        // presentation locale, use the same validated prepared catalogue as Home.
+        const needsCatalogue = rows.length > 0 && (locale !== page.language || rows.some(({ item }) => item.editorialReading === undefined));
+        if (needsCatalogue)
+            newsroomEdition.sync(page, rows.map(row => row.item), locale);
+        else
+            newsroomEdition.reset();
+        const displayedRows = rows.map(row => ({ ...row, brief: row.page.language === locale && row.reviewed && row.reviewed.expiry > now
+                ? row.reviewed.brief : newsroomEdition.reading(row.item, locale, now) }));
         const scope = city ? 'city' : state.countryCode ? 'country' : 'world';
         const placeLabel = scope === 'city' ? tr('city') + ': ' + city?.name : scope === 'country' ? tr('countryContext', { country: countryName(state.countryCode) }) : '';
-        const signature = JSON.stringify([locale, state.cityId, state.countryCode, state.category, page.filteredTotal, rows.map(({ item, page: receipt, reviewed }) => [item, receipt.epoch, receipt.revision, receipt.startedAt, receipt.expiresAt, reviewed && reviewed.expiry > now ? reviewed.brief.revision : null])]);
+        const signature = JSON.stringify([locale, state.cityId, state.countryCode, state.category, page.filteredTotal, displayedRows.map(({ item, page: receipt, brief }) => [item, receipt.epoch, receipt.revision, receipt.startedAt, receipt.expiresAt, brief?.revision ?? null])]);
         if (signature !== lastSelectionKey) {
             const host = document.createElement('div');
             if (placeLabel && rows.length) {
@@ -309,8 +327,7 @@ export function setupExplore(options) {
                 heading.append(node('h3', '', placeLabel));
                 host.append(heading);
             }
-            rows.forEach(({ item, page: receipt, reviewed }, index) => {
-                const brief = reviewed && reviewed.expiry > now ? reviewed.brief : null;
+            displayedRows.forEach(({ item, page: receipt, brief }, index) => {
                 const article = options.card(item, receipt, city, index, page.filteredTotal, brief);
                 article.dataset.exploreScope = scope;
                 const source = eventReadingOriginal(item, locale, receipt.countryCode), language = newsOriginalLanguage(source);
@@ -425,7 +442,12 @@ export function setupExplore(options) {
         state = next;
         present();
         return;
-    } state = next; reading.clear(); focusNextIndex = null; lastSelectionKey = ''; void resolvePlace(); void loadCountries(); });
+    } if (state.active && state.cityId === next.cityId && state.countryCode === next.countryCode && state.category === next.category) {
+        state = next;
+        localizeControls();
+        present();
+        return;
+    } state = next; reading.clear(); newsroomEdition.reset(); focusNextIndex = null; lastSelectionKey = ''; void resolvePlace(); void loadCountries(); });
     for (const id of ['entry-today', 'entry-return', 'entry-saved', 'entry-show-city'])
         element(id).addEventListener('click', () => close(true, false));
     document.addEventListener('dlkt:reader-selected', event => { if (event instanceof CustomEvent && object(event.detail) && event.detail.restored === true)
@@ -438,7 +460,7 @@ export function setupExplore(options) {
         update();
     else
         clearTimeout(expiryTimer); });
-    document.addEventListener('dlkt:language-changed', () => { cancelSearch(); searchStatus.textContent = ''; copyStatus.textContent = ''; copyFallback.hidden = true; reading.clear(); focusNextIndex = null; lastSelectionKey = ''; localizeControls(); present(); });
+    document.addEventListener('dlkt:language-changed', () => { cancelSearch(); searchStatus.textContent = ''; copyStatus.textContent = ''; copyFallback.hidden = true; localizeControls(); present(); });
     if (state.active) {
         void resolvePlace();
         void loadCountries();

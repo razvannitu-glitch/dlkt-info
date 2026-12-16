@@ -4,6 +4,9 @@ const INITIAL = Object.freeze({ rows: Object.freeze([]), page: null, loading: fa
 export function exploreReadingKey(context) {
     return JSON.stringify([context.locale, context.city?.id ?? null, context.countryCode, context.category]);
 }
+function samePlaceSelection(a, b) {
+    return a.city?.id === b.city?.id && a.countryCode === b.countryCode && a.category === b.category;
+}
 function explorePageUrl(context, cursor) {
     const query = new URLSearchParams({ explore: '1', lang: context.locale, sourceScope: 'all', selection: 'browse', period: 'recent', category: context.category, readingFields: '3' });
     if (context.city)
@@ -93,7 +96,10 @@ export class ExploreReading {
     notify;
     fetcher;
     clock;
+    // The signed transport retains the locale of the committed edition. Presentation
+    // chooses its current language separately; a new head uses that selected language.
     context = null;
+    presentationContext = null;
     key = '';
     request = null;
     seenCursors = new Set();
@@ -108,20 +114,26 @@ export class ExploreReading {
         this.request?.abort();
         this.request = null;
         this.context = null;
+        this.presentationContext = null;
         this.key = '';
         this.seenCursors.clear();
         this.current = INITIAL;
     }
     select(context) {
         const key = exploreReadingKey(context);
+        if (this.context && this.current.page && samePlaceSelection(this.context, context)) {
+            this.presentationContext = context;
+            return;
+        }
         if (this.key === key)
             return;
         this.clear();
         this.key = key;
         this.context = context;
+        this.presentationContext = context;
         void this.read(null);
     }
-    refresh() { const context = this.context; if (context) {
+    refresh() { const context = this.presentationContext; if (context) {
         this.clear();
         this.select(context);
     } }

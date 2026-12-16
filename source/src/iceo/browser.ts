@@ -1347,7 +1347,7 @@ setupLanguage();
 /** Explore consumes the same verified originals, text rights and complete source drawers as Home,
  * without touching the Home location/reading state or triggering visibility-based paid work. */
 function exploreReadingCard(original:NewsPageItem,page:NewsPage,city:City|null,index:number,total:number,verifiedBrief:EventBrief|null):HTMLElement {
- const language=getLocale(),now=Date.now(),item=continuationItems([original],now,page)[0];
+ const language=getLocale(),now=Date.now(),item=continuationItems([original],now,{language,countryCode:page.countryCode,filter:page.filter})[0];
  if(!item)throw Error('EXPLORE_READING_ITEM_MISSING');
  const source:NewsStorySource=item.kind==='global'?{kind:'global',card:item.view.card}:{kind:'local',card:item.card};
  const native=confirmedReadingFields(original,source,language),candidate=original.publisherReading;

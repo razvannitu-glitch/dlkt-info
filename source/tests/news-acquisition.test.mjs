@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createHash} from 'node:crypto';
-import {NEWS_INDEX_URL,NEWS_DISCOVERY_INDEXES,NEWS_SOURCES,sourceLanguage} from '../.build/src/iceo/news-sources.js';
+import {NEWS_INDEX_URL,NEWS_DISCOVERY_INDEXES,NEWS_SOURCES,sourceLanguage,sourcePublicationContext} from '../.build/src/iceo/news-sources.js';
 import {mergeNewsCandidates,newsAcquisitionOrder,NEWS_ACQUISITION_ROTATION_MS,NewsVerificationCache,discoverNews,discoverNewsWithDiagnostics,readPublisherNewsCandidates,readNewsArticleMetadata} from '../.build/src/iceo/news-discovery.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {classifyNewsSubject} from '../.build/src/iceo/news-taxonomy.js';
@@ -582,4 +582,42 @@ test('repeating RSS eligibility phases visit every original even when the queue 
   for(const row of chosen){assert.ok(allowed.includes(row));seen.add(row.sourceUrl);}
  }
  assert.deepEqual(seen,expected);
+});
+
+test('publishers without their own fresh stock rotate distinct candidates even in a covered country or with unknown provenance',()=>{
+ const make=(host,publisher,section,suffix,title)=>({
+  sourceUrl:'https://www.'+host+'/'+section+'/acquisition-'+suffix,
+  title,publisher,indexedAt:new Date(now).toISOString(),category:section,
+ });
+ const healthTitle='Hospitals discuss routine care in district Gamma';
+ const healthyCard=(url,publisher)=>({
+  ...card(900,{identity:url,sourceUrl:url,publisher,title:healthTitle}),
+  topic:'health',sourceIds:['news-health'],
+ });
+ const other=healthyCard('https://www.theverge.com/health/covered-country','The Verge');
+ assert.equal(sourcePublicationContext(other.sourceUrl)?.publisherCountryCode,'US');
+ for(const [host,publisher,country] of [['edweek.org','Education Week','US'],['cbc.ca','CBC',null]]){
+  const high=make(host,publisher,'technology','zzz','New artificial intelligence software launches for laptops in district Alpha');
+  const lowA=make(host,publisher,'health','aaa','Hospitals discuss routine care in district Delta');
+  const lowB=make(host,publisher,'health','bbb','Hospitals discuss routine care in district Epsilon');
+  const rows=[high,lowA,lowB];
+  assert.equal(sourcePublicationContext(high.sourceUrl)?.publisherCountryCode??null,country);
+  assert.equal(headlineDiscoveryPriority(high.title,high.category),1);
+  assert.equal(headlineDiscoveryPriority(lowA.title,lowA.category),0);
+  assert.equal(classifyNewsSubject(high.title,high.sourceUrl)?.category,'13000000');
+  const seen=new Set(),own=healthyCard('https://www.'+host+'/health/already-verified',publisher);
+  for(let round=0;round<6;round++){
+   const at=now+round*NEWS_ACQUISITION_ROTATION_MS,slot=Math.floor(at/NEWS_ACQUISITION_ROTATION_MS);
+   const chosen=newsAcquisitionOrder(round%2?rows:[...rows].reverse(),2,at,new Set(),[other],undefined,true);
+   assert.equal(chosen.length,2);
+   assert.equal(new Set(chosen.map(row=>row.sourceUrl)).size,2);
+   const byUrl=[...rows].sort((a,b)=>a.sourceUrl<b.sourceUrl?-1:a.sourceUrl>b.sourceUrl?1:0);
+   const expected=slot%2===1?byUrl[Math.floor(slot/2)%byUrl.length]:high;
+   assert.equal(chosen[0].sourceUrl,expected.sourceUrl,'the already-budgeted publisher opportunity rotates when the publisher has no fresh stock');
+   seen.add(chosen[0].sourceUrl);
+   const healthy=newsAcquisitionOrder(rows,2,at,new Set(),[other,own],undefined,true);
+   assert.equal(healthy[0].sourceUrl,high.sourceUrl,'a healthy publisher keeps ranked selection');
+  }
+  assert.deepEqual(seen,new Set(rows.map(row=>row.sourceUrl)));
+ }
 });
