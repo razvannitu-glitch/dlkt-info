@@ -17,13 +17,13 @@ const documentHtml=readFileSync(join(publicDir,'iceo.html'),'utf8')
 const browser=process.env.DLKT_CHROME_BIN;
 assert.ok(browser,'DLKT_CHROME_BIN must point to an installed browser');
 assert.equal(LOCALES.length,30);
-const profile=mkdtempSync(join(tmpdir(),'dlkt-control-layout-'));
+const profile=mkdtempSync(join(process.env.RUNNER_TEMP??tmpdir(),'dlkt-control-layout-'));
 const server=createServer((req,res)=>{
  if(req.url!=='/'){res.writeHead(404).end();return;}
  res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"}).end(documentHtml);
 });
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-let processChrome,socket;
+let processChrome,socket,chromeError='';
 function client(ws){
  let seq=0;const jobs=new Map();
  ws.addEventListener('message',event=>{
@@ -40,10 +40,12 @@ function client(ws){
 async function run(){
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const url='http://127.0.0.1:'+server.address().port+'/';
- processChrome=spawn(browser,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
+ processChrome=spawn(browser,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--no-first-run','--no-default-browser-check','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--remote-allow-origins=*','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','pipe']});
+ processChrome.stderr.on('data',bytes=>{chromeError=(chromeError+bytes.toString()).slice(-1800);});
+ processChrome.on('error',error=>{chromeError=error.message;});
  let port;
- for(let i=0;i<80;i++){try{port=Number(readFileSync(join(profile,'DevToolsActivePort'),'utf8').split('\n')[0]);if(port)break;}catch{}await pause(100);}
- assert.ok(port,'Chrome did not start');
+ for(let i=0;i<300;i++){if(processChrome.exitCode!==null)break;try{port=Number(readFileSync(join(profile,'DevToolsActivePort'),'utf8').split('\n')[0]);if(Number.isSafeInteger(port)&&port>0)break;}catch{}await pause(100);}
+ assert.ok(port,'Chrome did not start (exit '+processChrome.exitCode+'): '+chromeError);
  const target=(await(await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(2000)})).json()).find(x=>x.type==='page');
  assert.ok(target?.webSocketDebuggerUrl);
  socket=new WebSocket(target.webSocketDebuggerUrl);
