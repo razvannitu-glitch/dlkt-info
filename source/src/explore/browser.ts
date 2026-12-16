@@ -5,7 +5,8 @@ import {NEWS_CATEGORIES,newsCategoryLabel,isNewsCategoryId} from '../iceo/news-t
 import {eventReadingOriginal,newsEditionExpiry,newsOriginalLanguage,type NewsPage,type NewsPageItem} from '../iceo/news-page-contracts.js';
 import {parseExploreState,exploreUrl,selectExploreCity,selectExploreCountry,selectExploreCategory,exploreCategoryFilter,type ExploreState} from './state.js';
 import {ExploreReading,EXPLORE_PAGE_SIZE} from './canonical-reading.js';
-import type {EventBrief} from '../iceo/reviewed-event-briefs.js';
+import {NewsroomEditionReadings,type EventBrief} from '../iceo/reviewed-event-briefs.js';
+import {fetchNewsroomReadings} from '../iceo/news-continuation.js';
 
 interface ExploreOptions {
  readonly card:(item:NewsPageItem,page:NewsPage,city:City|null,index:number,total:number,brief:EventBrief|null)=>HTMLElement;
@@ -50,6 +51,9 @@ export function setupExplore(options:ExploreOptions):ExploreController {
  let searchTimer:ReturnType<typeof setTimeout>|undefined,expiryTimer:ReturnType<typeof setTimeout>|undefined;
  let lastSelectionKey='',returnFocus:HTMLElement|null=null;
  const reading=new ExploreReading(()=>queueMicrotask(update));
+ // Explore has its own prepared catalogue. It never writes Home state, fetches
+ // a paid translation, or changes the signed transport when only language changes.
+ const newsroomEdition=new NewsroomEditionReadings(fetchNewsroomReadings,()=>queueMicrotask(update));
  const placeCache=new Map<string,PlaceResult>();
  function localizeControls():void {
   const allCategories=node('option','',tr('allCategories'));allCategories.value='';categories.replaceChildren(allCategories);
@@ -64,7 +68,7 @@ export function setupExplore(options:ExploreOptions):ExploreController {
  function cancelSearch():void {++searchTicket;searchAbort?.abort();searchAbort=null;clearTimeout(searchTimer);matches.replaceChildren();matches.hidden=true;query.setAttribute('aria-expanded','false');}
  function countryName(code:string|null):string{return code?countryLabel(code,countryList.find(value=>value.code===code)?.name??code):tr('aroundWorld');}
  function close(updateUrl=true,restoreFocus=true):void {
-  if(!state.active)return;state={...state,active:false};++placeTicket;placeAbort?.abort();placePending=false;cancelSearch();clearTimeout(expiryTimer);reading.clear();grid.replaceChildren();lastSelectionKey='';focusNextIndex=null;
+  if(!state.active)return;state={...state,active:false};++placeTicket;placeAbort?.abort();placePending=false;cancelSearch();clearTimeout(expiryTimer);reading.clear();newsroomEdition.reset();grid.replaceChildren();lastSelectionKey='';focusNextIndex=null;
   section.hidden=true;delete document.body.dataset.worldExplore;navigation.setAttribute('aria-expanded','false');navigation.removeAttribute('aria-current');
   if(document.body.dataset.entryView==='start')element<HTMLButtonElement>('entry-today').setAttribute('aria-current','page');
   document.dispatchEvent(new CustomEvent('dlkt:explore-view'));
@@ -83,7 +87,7 @@ export function setupExplore(options:ExploreOptions):ExploreController {
  }
  function write(next:ExploreState,focus=false):void {
   if(!state.active){returnFocus=document.activeElement instanceof HTMLElement?document.activeElement:launch;}
-  const oldCity=state.cityId;state=next;reading.clear();focusNextIndex=null;lastSelectionKey='';copyStatus.textContent='';copyFallback.hidden=true;cancelSearch();searchStatus.textContent='';
+  const oldCity=state.cityId;state=next;reading.clear();newsroomEdition.reset();focusNextIndex=null;lastSelectionKey='';copyStatus.textContent='';copyFallback.hidden=true;cancelSearch();searchStatus.textContent='';
   history.pushState(null,'',exploreUrl(window.location.href,state));
   if(oldCity!==state.cityId||state.cityId&&!city)void resolvePlace();else present();
   if(!state.cityId){city=null;query.value='';placePending=false;placeFailed=false;present();}
@@ -145,7 +149,7 @@ export function setupExplore(options:ExploreOptions):ExploreController {
   placeDate.textContent=new Intl.DateTimeFormat(locale,{weekday:'short',day:'numeric',month:'long',year:'numeric',timeZone:city?.timezone??'UTC'}).format(now)+(city?' · '+city.timezone.replaceAll('_',' '):' · UTC');
   countryView.hidden=!city;countryView.textContent=city?tr('exploreCountry',{country:countryName(city.countryCode)}):tr('viewCountry');resetCategory.hidden=state.category===null;
   if(placePending||placeFailed||!page){
-   grid.replaceChildren();moreWrap.hidden=true;empty.hidden=false;
+   newsroomEdition.reset();grid.replaceChildren();moreWrap.hidden=true;empty.hidden=false;
    emptyTitle.textContent=placePending?tr('openingPlace'):placeFailed?tr('placeError'):loading?tr('loadingStories'):tr('storiesUnavailable');
    emptyCopy.textContent=placePending?tr('homeUnchanged'):placeFailed?tr('chooseAgain'):tr('refreshHint');
    status.textContent=placePending?tr('lookupLoading'):placeFailed?tr('placeError'):loading?tr('checkingSources'):tr('storiesUnavailable');
@@ -154,14 +158,21 @@ export function setupExplore(options:ExploreOptions):ExploreController {
   const checked=new Intl.DateTimeFormat(locale,{hour:'2-digit',minute:'2-digit',timeZone:city?.timezone??'UTC'}).format(new Date(page.generatedAt));
   status.textContent=[tr('matchingStories',{count:page.filteredTotal}),tr('last24Hours'),tr('checkedAt',{time:checked+(city?'':' UTC')}),tr('partialCoverage'),loading?tr('checkingUpdates'):failed?tr('refreshUnavailable'):''].filter(Boolean).join(' · ');
   coverage.textContent=[tr('homeOriginalSources'),tr('homeArticleCountAll',{stories:page.total,articles:page.articleTotal}),tr('homeCoverageBreakdown',{national:page.coverage.national,local:page.coverage.local,international:page.coverage.international}),tr('partialCoverage')].join(' · ');
+  // An explicit null receipt is a preparation deficit, not permission to fetch
+  // another catalogue in the same locale. On omitted receipts or a changed
+  // presentation locale, use the same validated prepared catalogue as Home.
+  const needsCatalogue=rows.length>0&&(locale!==page.language||rows.some(({item})=>item.editorialReading===undefined));
+  if(needsCatalogue)newsroomEdition.sync(page,rows.map(row=>row.item),locale);
+  else newsroomEdition.reset();
+  const displayedRows=rows.map(row=>({...row,brief:row.page.language===locale&&row.reviewed&&row.reviewed.expiry>now
+   ?row.reviewed.brief:newsroomEdition.reading(row.item,locale,now)}));
   const scope=city?'city':state.countryCode?'country':'world';
   const placeLabel=scope==='city'?tr('city')+': '+city?.name:scope==='country'?tr('countryContext',{country:countryName(state.countryCode)}):'';
-  const signature=JSON.stringify([locale,state.cityId,state.countryCode,state.category,page.filteredTotal,rows.map(({item,page:receipt,reviewed})=>[item,receipt.epoch,receipt.revision,receipt.startedAt,receipt.expiresAt,reviewed&&reviewed.expiry>now?reviewed.brief.revision:null])]);
+  const signature=JSON.stringify([locale,state.cityId,state.countryCode,state.category,page.filteredTotal,displayedRows.map(({item,page:receipt,brief})=>[item,receipt.epoch,receipt.revision,receipt.startedAt,receipt.expiresAt,brief?.revision??null])]);
   if(signature!==lastSelectionKey){
    const host=document.createElement('div');
    if(placeLabel&&rows.length){const heading=node('div','discovery-section-label');heading.id='world-scope-'+scope;heading.append(node('h3','',placeLabel));host.append(heading);}
-   rows.forEach(({item,page:receipt,reviewed},index)=>{
-    const brief=reviewed&&reviewed.expiry>now?reviewed.brief:null;
+   displayedRows.forEach(({item,page:receipt,brief},index)=>{
     const article=options.card(item,receipt,city,index,page.filteredTotal,brief);article.dataset.exploreScope=scope;
     const source=eventReadingOriginal(item,locale,receipt.countryCode),language=newsOriginalLanguage(source);
     // Canonical card rendering already labels the original language for all-source mode.
@@ -206,13 +217,13 @@ export function setupExplore(options:ExploreOptions):ExploreController {
   try{if(!navigator.clipboard?.writeText)throw Error('CLIPBOARD_UNAVAILABLE');await navigator.clipboard.writeText(url);copyStatus.textContent=tr('linkCopied');}
   catch{copyFallback.value=url;copyFallback.hidden=false;copyFallback.focus();copyFallback.select();copyStatus.textContent=tr('copyLinkFallback');}
  })();});
- window.addEventListener('popstate',()=>{cancelSearch();searchStatus.textContent='';copyStatus.textContent='';copyFallback.hidden=true;const next=parseExploreState(window.location.href);if(!next.active){close(false);state=next;present();return;}state=next;reading.clear();focusNextIndex=null;lastSelectionKey='';void resolvePlace();void loadCountries();});
+ window.addEventListener('popstate',()=>{cancelSearch();searchStatus.textContent='';copyStatus.textContent='';copyFallback.hidden=true;const next=parseExploreState(window.location.href);if(!next.active){close(false);state=next;present();return;}if(state.active&&state.cityId===next.cityId&&state.countryCode===next.countryCode&&state.category===next.category){state=next;localizeControls();present();return;}state=next;reading.clear();newsroomEdition.reset();focusNextIndex=null;lastSelectionKey='';void resolvePlace();void loadCountries();});
  for(const id of ['entry-today','entry-return','entry-saved','entry-show-city'])element<HTMLButtonElement>(id).addEventListener('click',()=>close(true,false));
  document.addEventListener('dlkt:reader-selected',event=>{if(event instanceof CustomEvent&&object(event.detail)&&event.detail.restored===true)return;close(true,false);});
  document.addEventListener('dlkt:city-selected',event=>{if(!(event instanceof CustomEvent)||!object(event.detail)||event.detail.restored===true||event.detail.estimated===true)return;close(true,false);});
  document.addEventListener('dlkt:daily-selected',event=>{if(event instanceof CustomEvent&&object(event.detail)&&event.detail.restored===true)return;close(true,false);});
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')update();else clearTimeout(expiryTimer);});
- document.addEventListener('dlkt:language-changed',()=>{cancelSearch();searchStatus.textContent='';copyStatus.textContent='';copyFallback.hidden=true;reading.clear();focusNextIndex=null;lastSelectionKey='';localizeControls();present();});
+ document.addEventListener('dlkt:language-changed',()=>{cancelSearch();searchStatus.textContent='';copyStatus.textContent='';copyFallback.hidden=true;localizeControls();present();});
  if(state.active){void resolvePlace();void loadCountries();}else present();
  return Object.freeze({update});
 }

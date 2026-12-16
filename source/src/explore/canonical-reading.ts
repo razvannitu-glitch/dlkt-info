@@ -16,6 +16,9 @@ const INITIAL:ExploreReadingView=Object.freeze({rows:Object.freeze([]),page:null
 export function exploreReadingKey(context:ExploreReadingContext):string {
  return JSON.stringify([context.locale,context.city?.id??null,context.countryCode,context.category]);
 }
+function samePlaceSelection(a:ExploreReadingContext,b:ExploreReadingContext):boolean {
+ return a.city?.id===b.city?.id&&a.countryCode===b.countryCode&&a.category===b.category;
+}
 function explorePageUrl(context:ExploreReadingContext,cursor:string|null):string{
  const query=new URLSearchParams({explore:'1',lang:context.locale,sourceScope:'all',selection:'browse',period:'recent',category:context.category,readingFields:'3'});
  if(context.city)query.set('city',context.city.id);
@@ -63,7 +66,10 @@ function originalKeys(item:NewsPageItem):readonly string[]{
 }
 /** An independent public reading: all pagination remains bound to one exact, signed edition. */
 export class ExploreReading {
+ // The signed transport retains the locale of the committed edition. Presentation
+ // chooses its current language separately; a new head uses that selected language.
  private context:ExploreReadingContext|null=null;
+ private presentationContext:ExploreReadingContext|null=null;
  private key='';
  private request:AbortController|null=null;
  private seenCursors=new Set<string>();
@@ -71,13 +77,17 @@ export class ExploreReading {
  constructor(private readonly notify:()=>void,private readonly fetcher:typeof fetch=fetch,private readonly clock:()=>number=Date.now){}
  view():ExploreReadingView{return this.current;}
  clear():void{
-  this.request?.abort();this.request=null;this.context=null;this.key='';this.seenCursors.clear();this.current=INITIAL;
+  this.request?.abort();this.request=null;this.context=null;this.presentationContext=null;this.key='';this.seenCursors.clear();this.current=INITIAL;
  }
  select(context:ExploreReadingContext):void{
-  const key=exploreReadingKey(context);if(this.key===key)return;
-  this.clear();this.key=key;this.context=context;void this.read(null);
+  const key=exploreReadingKey(context);
+  if(this.context&&this.current.page&&samePlaceSelection(this.context,context)){
+   this.presentationContext=context;return;
+  }
+  if(this.key===key)return;
+  this.clear();this.key=key;this.context=context;this.presentationContext=context;void this.read(null);
  }
- refresh():void{const context=this.context;if(context){this.clear();this.select(context);}}
+ refresh():void{const context=this.presentationContext;if(context){this.clear();this.select(context);}}
  next():void{
   const cursor=this.current.page?.nextCursor;if(this.current.loading||!cursor)return;
   if(Date.parse(newsEditionExpiry(this.current.page!))<=this.clock()){this.refresh();return;}

@@ -509,12 +509,13 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
   available.sort(rank);
   let row=available[0];
   // Ranking after rotation can nominate the same rejected original on
-  // every pass. For countries without fresh stock, alternate the ranking
-  // with a stable URL sweep inside the publisher's existing opportunity.
+  // every pass. For publishers without their own fresh stock, alternate the
+  // ranking with a stable URL sweep inside that publisher's opportunity.
+  // Another publisher's country stock (or unknown provenance) must not
+  // prevent this publisher from checking distinct candidates.
   // Feed-only publishers advance once per index cycle.
-  const country=countryForPublisher(publisherId);
-  if(revalidateRetained&&row&&available.length>1&&country!=='unreviewed'
-   &&!countryCoverage.has(country)&&rank(row,available[available.length-1]!)!==0){
+  if(revalidateRetained&&row&&available.length>1
+   &&!publisherCoverage.has(publisherId)&&rank(row,available[available.length-1]!)!==0){
    const turn=currentFeedPublishers.has(publisherId)?Math.floor(slot/publisherCycleSlots):slot;
    if(turn%2===1){
     available.sort((a,b)=>a.sourceUrl<b.sourceUrl?-1:a.sourceUrl>b.sourceUrl?1:0);

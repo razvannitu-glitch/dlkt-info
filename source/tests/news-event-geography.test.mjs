@@ -41,6 +41,61 @@ test('one directly located development works across publishers and reading langu
  assert.equal(cityTier('VIDEO | Hospital reopens in Bucharest — Reuters'),'local');
 });
 
+test('a complete, directly located incident recognizes exact country names in every supported locale',async()=>{
+ const {LOCALES}=await import('../.build/src/i18n/locale.js');
+ const {newsSourceEventTier:publicTier}=await import('../public/news-event-geography.js');
+ // A controlled original with an already supported incident construction and
+ // an explicit CLDR label exercises the shared place resolver, not translation.
+ // No free-text mention, publisher or selected reading language is evidence.
+ assert.equal(LOCALES.length,30);
+ for(const {code:locale} of LOCALES){
+  const display=new Intl.DisplayNames([locale],{type:'region',fallback:'none'});
+  for(const [country,foreign] of [['NL','JP'],['FI','BR'],['BR','KR']]){
+   const label=display.of(country);
+   assert.ok(label&&label!==country,locale+':'+country);
+   const source=global('Fire in '+label,{publisher:'Reuters'});
+   assert.equal(newsSourceEventTier(source,null,country),'national',locale+':'+label);
+   assert.equal(publicTier(source,null,country),'national',locale+':'+label);
+   assert.equal(newsSourceEventTier(source,null,foreign),'international',locale+':foreign');
+  }
+ }
+ for(const title of ['Fire near Nederland','Fire outside Nederland','Fire in Nederland, Germany',
+  'Fire in Nederland and Germany','Readers in Nederland discuss a fire in London',
+  'Storm in London — Nederland Chronicle','Floods hit Nederland, Germany','Fire in Nederland?']){
+  const source=global(title,{publisher:'Nederland Chronicle'});
+  assert.equal(newsSourceEventTier(source,null,'NL'),'international',title);
+  assert.equal(publicTier(source,null,'NL'),'international',title);
+ }
+ assert.equal(newsSourceEventTier(global('Fire in Suomi?'),null,'FI'),'international');
+ assert.equal(publicTier(global('Fire in Suomi？'),null,'FI'),'international');
+ assert.equal(newsSourceEventTier(global('Fire in Georgia'),null,'GE'),'international');
+ assert.equal(newsSourceEventTier(global('Fire in Paris, Texas'),findCity('2988507'),'FR'),'international');
+ assert.equal(newsSourceEventTier(global('Fire in Singapore'),findCity('1880252'),'SG'),'local');
+});
+
+test('exact localized incident places participate in canonical geographic packages without a false city result',async()=>{
+ const {NewsPageService}=await import('../.build/src/iceo/news-page.js');
+ const {validNewsPage}=await import('../.build/src/iceo/news-page-contracts.js');
+ const {validNewsPage:publicValidate}=await import('../public/news-page-contracts.js');
+ const {epoch,CorpusMemoryStore,NOW}=await import('./fixtures/news-corpus.mjs');
+ const home=findCity('2759794'); // Amsterdam, Netherlands
+ assert.equal(home.countryCode,'NL');
+ const titles=['Fire in Nederland','Storm near Nederland','Earthquake in Nederland, Germany','Floods hit Amsterdam'];
+ const cards=titles.map((title,index)=>{
+  const card={...article(47200+index),title};card.contentHash=hash(cardContent(card));return card;
+ });
+ const service=new NewsPageService(new CorpusMemoryStore([epoch(cards)]),'country-label-test-writer-key-123456789012345678901234567890',()=>NOW+1000);
+ for(const language of ['ro','ja','nl']){
+  const query={language,sourceScope:'all',geographicHome:true,filter:'all',cityId:home.id,countryCode:'NL',cursor:null};
+  const page=await service.read(query);
+  assert.deepEqual(page.coverage,{local:1,national:1,international:2},language);
+  assert.ok(validNewsPage(page,NOW+1000,home),language);
+  assert.ok(publicValidate(page,NOW+1000,home),language);
+  const order=page.items.map(item=>item.card.title);
+  assert.ok(order.indexOf(titles[3])>=0&&order.indexOf(titles[0])>order.indexOf(titles[3]),language);
+ }
+});
+
 test('a transit launch or an excavation explicitly locates the reported development',()=>{
  const launch='STB lansează două autobuze tematice de Crăciun în București. Traseele și programul curselor';
  const discovery='Gold-covered wreaths discovered in lavish 2,200-year-old burial mound the length of a football field in Romania';
@@ -211,10 +266,12 @@ test('the public page binds the four package levels, their counts and its cursor
  // A previously issued geographic cursor must not resume a differently classified edition.
  const {createHmac}=await import('node:crypto');
  const previous=JSON.parse(Buffer.from(first.nextCursor.split('.')[0],'base64url').toString('utf8'));
- const encoded=Buffer.from(JSON.stringify({...previous,orderVersion:'dlkt-home-diversity-20261208-r30'}),'utf8').toString('base64url');
  const fixtureKey=createHmac('sha256','test-only-news-cursor-writer-123456789012345678901234567890').update('dlkt-info/news-page/cursor-key/v1').digest();
- const previousCursor=encoded+'.'+createHmac('sha256',fixtureKey).update('dlkt-info/news-page/cursor/v1:'+encoded).digest('base64url');
- await assert.rejects(service.read({...query,neighborhood,cursor:previousCursor}),/NEWS_EDITION_EXPIRED/);
+ for(const orderVersion of ['dlkt-home-diversity-20261208-r30','dlkt-home-diversity-20261215-r30-geo9']){
+  const encoded=Buffer.from(JSON.stringify({...previous,orderVersion}),'utf8').toString('base64url');
+  const previousCursor=encoded+'.'+createHmac('sha256',fixtureKey).update('dlkt-info/news-page/cursor/v1:'+encoded).digest('base64url');
+  await assert.rejects(service.read({...query,neighborhood,cursor:previousCursor}),/NEWS_EDITION_EXPIRED/);
+ }
  const continuation=await service.read({...query,neighborhood,cursor:first.nextCursor});
  assert.equal(continuation.neighborhood,neighborhood);assert.ok(validNewsPage(continuation,NOW+1000,city));
  const estimated=await service.read({...query,cityConfirmed:false});

@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import {setupExplore} from '../.build/src/explore/browser.js';
 import {NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page.js';
 import {NOW,article,local,epoch,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
-import {t as translate} from '../.build/src/i18n/locale.js';
+import {LOCALES,t as translate} from '../.build/src/i18n/locale.js';
+import {createHash} from 'node:crypto';
+import {reviewedEvidenceDigest} from '../.build/src/iceo/reviewed-event-briefs.js';
+import {newsroomRevisionPayload} from '../.build/src/iceo/newsroom-readings.js';
 
 // This event/DOM fixture exercises the actual controller and deferred responses.
 // It does not claim CSS layout, browser rendering or live provider coverage.
@@ -32,13 +35,17 @@ const cities={
  paris:{id:'2988507',name:'Paris',countryCode:'FR',country:'France',region:'Île-de-France',lat:48.85,lon:2.35,timezone:'Europe/Paris'},
 };
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
+async function waitFor(check){
+ for(let i=0;i<200;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,10));}
+ assert.ok(check(),'rendered result did not settle');
+}
 const response=data=>new Response(JSON.stringify(data),{headers:{'content-type':'application/json'}});
 const KEY='test-only-explore-browser-cursor-123456789012345678901234567890';
 
-function harness(t,url='https://www.dlkt.info/?explore=1',{records=[],locals=[],deferNews=false}={}){
+function harness(t,url='https://www.dlkt.info/?explore=1',{records=[],locals=[],deferNews=false,deferCatalogue=false,attachNull=false}={}){
  t.mock.method(Date,'now',()=>NOW+1000);
  const service=new NewsPageService(new CorpusMemoryStore([epoch(records,locals)]),KEY,()=>NOW+1000);
- const newsRequests=[];
+ const newsRequests=[],catalogueRequests=[],newsPages=[];
  const originals=new Map(),restore=()=>{for(const[key,descriptor]of originals)descriptor?Object.defineProperty(globalThis,key,descriptor):delete globalThis[key];};
  const install=(key,value)=>{originals.set(key,Object.getOwnPropertyDescriptor(globalThis,key));Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});};
  const doc=new EventTarget();doc.body=new ElementFixture('body');doc.visibilityState='hidden';doc.activeElement=doc.body;doc.createElement=tag=>new ElementFixture(tag);
@@ -55,10 +62,16 @@ function harness(t,url='https://www.dlkt.info/?explore=1',{records=[],locals=[],
  const fetch=(target,options)=>{
   const parsed=new URL(target,win.location);assert.equal(parsed.origin,win.location.origin,'only local public lookup endpoints are used');assert.equal(options.credentials,'omit');
   if(parsed.pathname==='/api/news-page'){
+   if(parsed.searchParams.get('view')==='readings'){
+    assert.equal(parsed.searchParams.get('prepared'),'1');assert.equal(options.method,'GET');
+    assert.equal(options.cache,'no-store');assert.equal(options.redirect,'error');
+    if(deferCatalogue)return new Promise(resolve=>catalogueRequests.push({url:parsed,signal:options.signal,resolve:data=>resolve(response(data))}));
+    catalogueRequests.push({url:parsed,signal:options.signal});return Promise.resolve(response({version:1,locale:parsed.searchParams.get('lang'),rows:[]}));
+   }
    assert.equal(parsed.searchParams.get('explore'),'1');assert.equal(parsed.searchParams.get('sourceScope'),'all');assert.equal(parsed.searchParams.get('readingFields'),'3');
    assert.equal(options.cache,'no-store');assert.equal(options.redirect,'error');
    const request=parseNewsPageRequest(parsed.href);
-   const completion=()=>service.read(request).then(response);
+   const completion=()=>service.read(request).then(raw=>{const page=attachNull?{...raw,items:raw.items.map(item=>({...item,editorialReading:null}))}:raw;newsPages.push(page);return response(page);});
    if(!deferNews){newsRequests.push({url:parsed,signal:options.signal});return completion();}
    return new Promise(resolve=>newsRequests.push({url:parsed,signal:options.signal,resolve:async()=>resolve(await completion()),fail:()=>resolve(new Response('',{status:503}))}));
   }
@@ -72,12 +85,12 @@ function harness(t,url='https://www.dlkt.info/?explore=1',{records=[],locals=[],
   indexedDB:{open:(...args)=>{writes.push(['indexedDB.open',...args]);throw Error('EXPLORE_MUST_NOT_OPEN_PRIVATE_STORAGE');}}}))install(key,value);
  const renderings=[],renderedCards=[];
  const controller=setupExplore({saved:()=>{},
-  card:item=>{renderedCards.push(item.card);const article=new ElementFixture('article');article.dataset.cardId=item.card.id;const content=new ElementFixture('div');content.className='card-content';const title=new ElementFixture('h3');title.textContent=item.card.title;content.append(title);const evidence=new ElementFixture('details');evidence.className='evidence';article.append(content,evidence);return article;},
-  reconcile:(target,next)=>{renderings.push(next.querySelectorAll('article').map(article=>({id:article.dataset.cardId,signature:article.dataset.liveSignature,scope:article.dataset.exploreScope,text:article.textContent})));target.replaceChildren(...next.children);}});
+  card:(item,page,_city,_index,_total,brief)=>{renderedCards.push(item.card);const article=new ElementFixture('article');article.dataset.cardId=item.card.id;article.dataset.transportLocale=page.language;article.dataset.briefRevision=brief?.revision??'';const content=new ElementFixture('div');content.className='card-content';const title=new ElementFixture('h3');title.textContent=brief?.title??item.card.title;content.append(title);if(brief){const summary=new ElementFixture('p');summary.textContent=brief.summary;content.append(summary);}const evidence=new ElementFixture('details');evidence.className='evidence';article.append(content,evidence);return article;},
+  reconcile:(target,next)=>{renderings.push(next.querySelectorAll('article').map(article=>({id:article.dataset.cardId,signature:article.dataset.liveSignature,scope:article.dataset.exploreScope,text:article.textContent,transportLocale:article.dataset.transportLocale,briefRevision:article.dataset.briefRevision})));target.replaceChildren(...next.children);}});
  t.after(()=>{ids.get('world-back').dispatchEvent(new Event('click'));restore();});
  const click=id=>(ids.get(id)??destinations.get(id)).dispatchEvent(new Event('click'));
  const pending=(key,value)=>requests.find(request=>request.url.searchParams.get(key)===value);
- return{doc,win,ids,click,pending,requests,newsRequests,writes,events,historyCalls,controller,renderings,renderedCards,
+ return{doc,win,ids,click,pending,requests,newsRequests,catalogueRequests,newsPages,writes,events,historyCalls,controller,renderings,renderedCards,
   resolveCity:async city=>{const request=pending('id',city.id);assert.ok(request,'city lookup was requested');request.resolve({cities:[city],cityAliases:[city.name]});await tick();},
   pop:next=>{win.location=new URL(next,win.location);win.dispatchEvent(new Event('popstate'));}};
 }
@@ -149,12 +162,14 @@ test('every selected locale keeps foreign originals in the canonical all-source 
  const expected=records.map(record=>record.id).sort();
  const h=harness(t,'https://www.dlkt.info/?explore=1&lang=en',{records});await tick();
  const first=h.renderings.at(-1);assert.deepEqual(first.map(item=>item.id).sort(),expected);
- for(const language of ['ro','ja','ar','en']){
+ const headCount=h.newsRequests.length;
+ for(const language of [...LOCALES.map(({code})=>code).filter(code=>code!=='en'),'en']){
   h.win.location.searchParams.set('lang',language);h.doc.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:language}}));await tick();
   const shown=h.renderings.at(-1);
   assert.deepEqual(shown.map(item=>item.id).sort(),expected);
   for(const record of records)assert.ok(shown.find(item=>item.id===record.id).text.includes(record.title));
-  assert.equal(h.newsRequests.at(-1).url.searchParams.get('lang'),language);
+  assert.equal(h.newsRequests.length,headCount,'language alone must not replace the committed edition');
+  assert.equal(h.newsRequests.at(-1).url.searchParams.get('lang'),'en');
   assert.ok(h.ids.get('world-coverage-copy').textContent.startsWith(translate(language,'homeOriginalSources')+' · '));
  }
  h.pop('https://www.dlkt.info/?explore=1&country=FR&lang=ro');await tick();
@@ -187,7 +202,7 @@ test('Explore traverses signed canonical pages, preserves cards on failure, and 
  assert.deepEqual(h.writes,[]);assert.deepEqual(h.events,[]);
 });
 
-test('filter and locale changes abort canonical pages even when stale responses arrive late',async t=>{
+test('filter and initial locale changes abort uncommitted canonical pages even when stale responses arrive late',async t=>{
  const records=[article(61301,{category:'01000000'}),article(61302,{category:'13000000'})];
  const h=harness(t,'https://www.dlkt.info/?explore=1&lang=en',{records,deferNews:true});await tick();
  const world=h.newsRequests[0];h.ids.get('world-category').value='01000000';h.ids.get('world-category').dispatchEvent(new Event('change'));
@@ -199,4 +214,58 @@ test('filter and locale changes abort canonical pages even when stale responses 
  await world.resolve();await filter.resolve();await tick();assert.deepEqual(h.renderings.at(-1),selected);
  h.click('world-refresh');const refresh=h.newsRequests.at(-1);assert.equal(refresh.url.searchParams.has('cursor'),false);
  h.click('world-back');assert.equal(refresh.signal.aborted,true);await refresh.resolve();await tick();assert.equal(h.ids.get('world-cards').querySelectorAll('article').length,0);
+});
+
+
+async function reviewedRow(item,locale,title,summary,stale=false){
+ const sources=[item,...(item.story?.related??[])];
+ const row={key:item.story?.key??item.key,url:item.card.sourceUrl,
+  evidenceSha256:stale?'a'.repeat(64):await reviewedEvidenceDigest(sources),title,summary,
+  evidence:sources.map(source=>({url:source.card.sourceUrl,note:'Controlled editorial test evidence.'}))};
+ row.revision=locale+'-'+createHash('sha256').update(newsroomRevisionPayload(row)).digest('hex').slice(0,24);
+ return row;
+}
+test('committed Explore survives locale changes during continuation, applies only the selected prepared catalogue and preserves exact cursor',async t=>{
+ const records=Array.from({length:44},(_,i)=>article(62100+i));
+ const h=harness(t,'https://www.dlkt.info/?explore=1&lang=en',{records,deferNews:true,deferCatalogue:true,attachNull:true});await tick();
+ await h.newsRequests[0].resolve();await tick();
+ const first=h.renderings.at(-1),firstIds=first.map(item=>item.id);assert.equal(first.length,20);
+ assert.equal(h.catalogueRequests.length,0,'explicit null is not a same-language catalogue fallback');
+ h.click('world-more');const next=h.newsRequests.at(-1),cursor=next.url.searchParams.get('cursor');assert.ok(cursor);
+ h.win.location.searchParams.set('lang','ro');h.doc.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:'ro'}}));
+ assert.equal(next.signal.aborted,false);assert.equal(h.newsRequests.length,2);
+ const romanian=h.catalogueRequests.at(-1);assert.equal(romanian.url.searchParams.get('lang'),'ro');
+ const matching=await reviewedRow(h.newsPages[0].items[0],'ro','Titlu editorial in limba romana.','Rezumat editorial distinct al evenimentului verificat.');
+ const stale=await reviewedRow(h.newsPages[0].items[1],'ro','Titlu neactualizat.','Rezumat neactualizat al unei relatari diferite.',true);
+ romanian.resolve({version:1,locale:'ro',rows:[matching,stale]});
+ await waitFor(()=>h.renderings.at(-1)?.[0]?.briefRevision===matching.revision);
+ assert.deepEqual(h.renderings.at(-1).map(item=>item.id),firstIds);
+ assert.equal(h.renderings.at(-1)[1].briefRevision,'','wrong evidence cannot supply translated text');
+ assert.ok(h.renderings.at(-1)[0].text.includes(matching.summary));
+ await next.resolve();await tick();
+ assert.equal(h.renderings.at(-1).length,40);assert.deepEqual(h.renderings.at(-1).slice(0,20).map(item=>item.id),firstIds);
+ assert.equal(h.renderings.at(-1)[0].briefRevision,matching.revision);
+ assert.equal(h.catalogueRequests.length,1,'continuation must reuse the prepared catalogue for its edition');
+ h.win.location.searchParams.set('lang','ar');h.doc.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:'ar'}}));
+ const arabic=h.catalogueRequests.at(-1);assert.equal(arabic.url.searchParams.get('lang'),'ar');assert.equal(h.renderings.at(-1)[0].briefRevision,'');
+ h.pop('https://www.dlkt.info/?explore=1&lang=en');assert.equal(arabic.signal.aborted,true);
+ arabic.resolve({version:1,locale:'ar',rows:[]});await tick();assert.equal(h.renderings.at(-1).length,40);
+ assert.ok(h.renderings.at(-1).every(item=>item.transportLocale==='en'&&item.briefRevision===''));
+ h.click('world-more');const third=h.newsRequests.at(-1);
+ assert.equal(third.url.searchParams.get('lang'),'en');assert.notEqual(third.url.searchParams.get('cursor'),cursor);
+ await third.resolve();await tick();assert.equal(h.renderings.at(-1).length,44);
+ assert.deepEqual(h.renderings.at(-1).map(item=>item.id).sort(),records.map(item=>item.id).sort());
+ h.win.location.searchParams.set('lang','ja');h.doc.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:'ja'}}));
+ h.click('world-refresh');const refresh=h.newsRequests.at(-1);
+ assert.equal(refresh.url.searchParams.get('lang'),'ja');assert.equal(refresh.url.searchParams.has('cursor'),false,'explicit refresh alone may take a new head in the selected locale');
+});
+
+test('legacy omission uses the exact approved catalogue in Explore without replacing originals',async t=>{
+ const h=harness(t,'https://www.dlkt.info/?explore=1&lang=ro',{records:[article(62200)],deferCatalogue:true});
+ await waitFor(()=>h.catalogueRequests.length===1);
+ const item=h.newsPages[0].items[0],row=await reviewedRow(item,'ro','Un titlu editorial aprobat.','Un rezumat verificat distinct.');
+ h.catalogueRequests[0].resolve({version:1,locale:'ro',rows:[row]});
+ await waitFor(()=>h.renderings.at(-1)?.[0]?.briefRevision===row.revision);
+ assert.equal(h.newsRequests.length,1);assert.equal(h.renderings.at(-1)[0].id,item.card.id);
+ assert.equal(h.renderedCards.at(-1).sourceUrl,item.card.sourceUrl);
 });
