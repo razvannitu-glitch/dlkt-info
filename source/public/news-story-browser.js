@@ -89,12 +89,12 @@ function original(item) {
 }
 function contextOf(page) {
     return Object.freeze({ epoch: page.epoch, revision: page.revision, generatedAt: page.generatedAt, startedAt: page.startedAt, expiresAt: page.expiresAt, ...(page.editionExpiresAt !== undefined ? { editionExpiresAt: page.editionExpiresAt } : {}),
-        ...(page.positionLease === true ? { positionLease: true } : {}),
+        ...(page.positionLease === true ? { positionLease: true } : {}), ...(page.explore === true ? { explore: true } : {}),
         language: page.language, cityId: page.cityId, ...(page.neighborhood ? { neighborhood: page.neighborhood } : {}), cityConfirmed: page.cityConfirmed === true, countryCode: page.countryCode, period: page.period, filter: page.filter, sourceScope: page.sourceScope ?? 'edition', selection: page.selection ?? 'browse',
         day: page.day === null ? null : Object.freeze({ ...page.day }) });
 }
 function sameContext(expected, page) {
-    if (newsEditionExpiry(expected) !== newsEditionExpiry(page) || (expected.positionLease === true) !== (page.positionLease === true) || (expected.editionExpiresAt !== undefined) !== (page.editionExpiresAt !== undefined) || expected.neighborhood !== page.neighborhood || (expected.cityConfirmed === true) !== (page.cityConfirmed === true) || (expected.sourceScope ?? 'edition') !== (page.sourceScope ?? 'edition') || (expected.selection ?? 'browse') !== (page.selection ?? 'browse') || CONTEXT_FIELDS.some(key => expected[key] !== page[key]))
+    if ((expected.explore === true) !== (page.explore === true) || newsEditionExpiry(expected) !== newsEditionExpiry(page) || (expected.positionLease === true) !== (page.positionLease === true) || (expected.editionExpiresAt !== undefined) !== (page.editionExpiresAt !== undefined) || expected.neighborhood !== page.neighborhood || (expected.cityConfirmed === true) !== (page.cityConfirmed === true) || (expected.sourceScope ?? 'edition') !== (page.sourceScope ?? 'edition') || (expected.selection ?? 'browse') !== (page.selection ?? 'browse') || CONTEXT_FIELDS.some(key => expected[key] !== page[key]))
         return false;
     const a = expected.day, b = page.day;
     return a === null ? b === null : b !== null && a.date === b.date && a.timeZone === b.timeZone && a.start === b.start && a.end === b.end;
