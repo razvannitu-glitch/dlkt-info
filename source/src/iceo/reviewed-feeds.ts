@@ -1,6 +1,14 @@
 import type {SourceDefinition} from './contracts.js';
 
-const rights = {rightsCheckedAt:'2026-11-15',rightsReviewBy:'2026-12-15'} as const;
+// Re-reviewed 2026-12-16: existing text-only scopes unchanged. Publisher policies:
+// https://www.nasa.gov/nasa-brand-center/images-and-media/
+// https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
+// https://www.fda.gov/about-fda/about-website/website-policies
+// https://www.gov.uk/help/terms-conditions
+// Exact feed HTTP 200 and production extractor identity: Actions 49903470057 / job 153796744214.
+// USGS's currently advertised RSS URL redirects to the existing registered URL.
+// This review grants no additional translation, text, media or provider permission.
+const rights = {rightsCheckedAt:'2026-12-16',rightsReviewBy:'2027-01-15'} as const;
 /** Feed discovery, terms and robots were reviewed separately; no arbitrary visitor URLs. */
 export const REVIEWED_FEEDS: readonly SourceDefinition[] = Object.freeze([
   {

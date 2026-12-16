@@ -151,3 +151,21 @@ test('new source cache intervals avoid repeated FDA acquisition and 304 does not
  assert.equal((await windowed.read(nasa)).cards.length,1);clock+=3600001;
  assert.equal((await windowed.read(nasa)).cards.length,0);assert.equal(calls,2);
 });
+
+// The renewed source review does not change discovery endpoints or exceptions.
+// Each verified feed must remain collectible beyond the old expiry and fail
+// closed after the new date rather than silently granting perpetual rights.
+test('current reviewed feed evidence restores collection without bypassing the next rights deadline',()=>{
+ for(const source of [nasa,usgs,fda,gov,ICEO_SOURCES.find(s=>s.id==='eff-digital')]){
+  assert.ok(source);
+  assert.equal(source.rightsCheckedAt,'2026-12-16');
+  assert.equal(sourceRequest(source,Date.parse('2026-12-17T00:00:00Z')).href,source.endpoint);
+  assert.equal(sourceRequest(source,Date.parse('2027-01-15T23:59:59Z')).href,source.endpoint);
+  assert.throws(()=>sourceRequest(source,Date.parse('2027-01-16T00:00:00Z')),/RIGHTS_REVIEW_EXPIRED/);
+ }
+ for(const id of ['gv-world','gv-culture']){
+  const source=ICEO_SOURCES.find(s=>s.id===id);
+  assert.ok(source);
+  assert.throws(()=>sourceRequest(source,Date.parse('2026-12-17T00:00:00Z')),/RIGHTS_REVIEW_EXPIRED/);
+ }
+});
