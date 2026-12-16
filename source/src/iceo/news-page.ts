@@ -43,13 +43,13 @@ function unavailable(phase:NewsPageFailurePhase,error:unknown):NewsPageError {
 // Subject classification participates in every selection and source-order receipt.
 const NEWS_CURSOR_VERSION='news-cursor-12' as const;
 // Source cursors include the order of same-story originals shown for the chosen language.
-const NEWS_COUNTRY_ORDER_VERSION='dlkt-nf-v2-finite-selection-20261208-r30' as const;
-const LEGACY_HOME_ORDER_VERSION='dlkt-geographic-home-legacy-20261208-r30' as const;
-const SINGLE_HOME_ORDER_VERSION='dlkt-geographic-home-single-20261208-r30' as const;
+const NEWS_COUNTRY_ORDER_VERSION='dlkt-nf-v2-finite-selection-20261216-r30-geo12' as const;
+const LEGACY_HOME_ORDER_VERSION='dlkt-geographic-home-legacy-20261216-r30-geo12' as const;
+const SINGLE_HOME_ORDER_VERSION='dlkt-geographic-home-single-20261216-r30-geo12' as const;
 // Geography rules participate in the immutable order receipt.
-const NEWS_HOME_ORDER_VERSION='dlkt-home-diversity-20261216-r30-geo11' as const;
+const NEWS_HOME_ORDER_VERSION='dlkt-home-diversity-20261216-r30-geo12' as const;
 // Explore filters the same immutable corpus to one verified event scope. Its offsets must never replay against Home.
-const NEWS_EXPLORE_ORDER_VERSION='dlkt-explore-20261216-r30-geo11' as const;
+const NEWS_EXPLORE_ORDER_VERSION='dlkt-explore-20261216-r30-geo12' as const;
 function pageOrderVersion(geographicHome:NewsPageRequest['geographicHome'],explore?:true) {
  if(explore===true)return NEWS_EXPLORE_ORDER_VERSION;
  if(geographicHome==='single')return SINGLE_HOME_ORDER_VERSION;

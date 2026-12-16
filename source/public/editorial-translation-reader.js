@@ -67,8 +67,12 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
     let cancelScreenWake = null;
     let mutations = null;
     const connected = (node) => node.isConnected && host.contains(node);
+    const jobKey = (record) => JSON.stringify([{ ...record.context.query, targetLanguage: currentLocale() }, record.fingerprint]);
+    // A user-requested complete pair is also prepared for this exact card and
+    // locale. It may be projected without opening a new automatic request.
     const eligible = (record) => record !== undefined && !nativeOriginal(record, currentLocale())
-        && (record.activation === 'automatic' || record.activation === 'prepared-only' && record.prepared?.reading.query.targetLanguage === currentLocale());
+        && (record.activation === 'automatic' || record.activation === 'prepared-only' && (record.prepared?.reading.query.targetLanguage === currentLocale()
+            || jobs.get(jobKey(record))?.delivery === 'manual'));
     const valid = (entry) => {
         const record = originals.get(entry.node);
         return connected(entry.node) && record?.fingerprint === entry.fingerprint && eligible(record);
@@ -390,7 +394,7 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             return;
         const query = Object.freeze({ ...record.context.query, targetLanguage: currentLocale() });
         const context = Object.freeze({ ...record.context, query });
-        const key = JSON.stringify([query, record.fingerprint]);
+        const key = jobKey(record);
         let job = jobs.get(key);
         // A later validated manual pair also belongs to an exact shared copy whose
         // earlier preflight denial survived its offscreen projection being recycled.
@@ -514,12 +518,12 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
     const api = {
         accept(node, fingerprint, state) {
             const record = originals.get(node);
-            if (disposed || !connected(node) || record?.fingerprint !== fingerprint || !eligible(record))
+            if (disposed || !connected(node) || record?.fingerprint !== fingerprint || nativeOriginal(record, currentLocale()) || record.activation === 'on-request')
                 return;
             const context = Object.freeze({ ...record.context, query: Object.freeze({ ...record.context.query, targetLanguage: currentLocale() }) });
             if (!completeReading(context, state) || !state?.reply || !('expiresAt' in state.reply))
                 return;
-            const key = JSON.stringify([context.query, fingerprint]);
+            const key = jobKey(record);
             let job = jobs.get(key);
             // Manual clicks do not replenish request attempts. Their retained pairs use
             // a separate fixed memory bound, including expired attempt markers.
@@ -558,6 +562,10 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
                 expireCompleted(accepted);
             }, Math.max(1, Date.parse(state.reply.expiresAt) - clock()));
             update(job);
+            // A prepared-only card without a page receipt was not previously observed.
+            // The accepted, settled job now enables visibility-bound projection.
+            if (record.activation === 'prepared-only')
+                api.afterRender();
         },
         refresh() { if (!disposed)
             prune(); },

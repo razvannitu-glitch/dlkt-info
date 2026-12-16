@@ -110,6 +110,17 @@ const SCHEDULE=/\b(?:schedule|fixtures?|draw|calendar|calendrier|tirage|calendar
 const TICKETS=/\b(?:tickets?|ticketing|billets?|entradas|bilhetes|bilete)\b|チケット|入場券|门票|門票|입장권|تذاكر/u;
 const OPENING=/\b(?:opening ceremony|ceremonie d'ouverture|ceremonia de apertura|cerimonia de abertura|eroffnungsfeier|ceremonia de deschidere)\b|開会式|开幕式|開幕式|개막식|حفل الافتتاح/u;
 const EXPLANATORY=/\b(?:anniversary|retrospective|documentary|documentaire|documental|documentario|biography|biographie|novel|roman|history of|anniversaire|aniversario|jahrestag|aniversare)\b|周年|回顧|纪录片|紀錄片|다큐멘터리/u;
+// A debrief, recap or post-meeting report can be the subject of a separate
+// event in another city. Do not equate negotiation words in that headline
+// with negotiation at the named summit. Only reject contextual references;
+// a distinct explicit mention of the summit itself remains eligible.
+const summitName=String.raw`\b(?:g7|g8|g20|brics|asean|apec|(?:cop|unga)\s*-?\s*\d{1,3})\b`;
+const summitDescriptor=String.raw`(?:\s+(?:summit|meeting|conference|sommet|cumbre|cupula|gipfel|summitul))?`;
+const summitReference=new RegExp(String.raw`${summitName}${summitDescriptor}\s+(?:debrief(?:ing)?|recap|retrospective|bilanz|nachbesprechung)\b|\b(?:debrief(?:ing)?|recap|retrospective|bilan|balance|balanco|bilant|retrospectiva)\s+(?:(?:of|on|about|du|des|de|del|do|da|al|a)\s+)(?:(?:the|le|la|el|o|a|dos|des|summit|sommet|cumbre|cupula|summitul)\s+){0,3}${summitName}|\bpost[- ]${summitName}`,'gu');
+function contextualSummitOnly(title:string):boolean {
+  const withoutReferences=title.replace(summitReference,' ');
+  return withoutReferences!==title&&!new RegExp(summitName,'u').test(withoutReferences);
+}
 
 /** The identified meeting itself overruns; employment hours or a side event do not establish this. */
 function meetingProgress(value:string):boolean {
@@ -142,7 +153,7 @@ function numberedEventAnchor(card:EvidenceCard,title:string):ThreadAnchor|null {
   const summits=[...title.matchAll(/\b(cop|unga)\s*-?\s*(\d{1,3})\b/gu)].map(match=>`${match[1]}:${Number(match[2])}`);
   const annual=[...title.matchAll(/\b(g7|g8|g20|brics|asean|apec)\b/gu)].map(match=>`${match[1]}:${explicitYear(title,match[1]??'',year)}`);
   const meetings=[...new Set([...summits,...annual])];
-  if(meetings.length===1){const subject=summitSubject(title,meetingProgress(card.title));if(subject)return{key:key('summit',meetings[0],subject),basis:'shared-event',strong:true};}
+  if(meetings.length===1&&!contextualSummitOnly(title)){const subject=summitSubject(title,meetingProgress(card.title));if(subject)return{key:key('summit',meetings[0],subject),basis:'shared-event',strong:true};}
   if(meetings.length)return null;
   // Tournament edition + a unique activity, not a category-wide sports bucket.
   const tournament=/\b(?:fifa world cup|world cup|coupe du monde|copa del mundo|copa do mundo|weltmeisterschaft|campionatul mondial)\b|ワールドカップ|世界杯|世界盃|월드컵|كأس العالم/u.test(title)?'world-cup'

@@ -267,7 +267,7 @@ test('the public page binds the four package levels, their counts and its cursor
  const {createHmac}=await import('node:crypto');
  const previous=JSON.parse(Buffer.from(first.nextCursor.split('.')[0],'base64url').toString('utf8'));
  const fixtureKey=createHmac('sha256','test-only-news-cursor-writer-123456789012345678901234567890').update('dlkt-info/news-page/cursor-key/v1').digest();
- for(const orderVersion of ['dlkt-home-diversity-20261208-r30','dlkt-home-diversity-20261215-r30-geo9','dlkt-home-diversity-20261216-r30-geo10']){
+ for(const orderVersion of ['dlkt-home-diversity-20261208-r30','dlkt-home-diversity-20261215-r30-geo9','dlkt-home-diversity-20261216-r30-geo10','dlkt-home-diversity-20261216-r30-geo11']){
   const encoded=Buffer.from(JSON.stringify({...previous,orderVersion}),'utf8').toString('base64url');
   const previousCursor=encoded+'.'+createHmac('sha256',fixtureKey).update('dlkt-info/news-page/cursor/v1:'+encoded).digest('base64url');
   await assert.rejects(service.read({...query,neighborhood,cursor:previousCursor}),/NEWS_EDITION_EXPIRED/);

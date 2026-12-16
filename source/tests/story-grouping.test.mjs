@@ -78,6 +78,29 @@ test('the framework handles separate numbered summits and tournament editions, b
  assert.equal(groupStories([card(1,'G20 summit 2026 reaches an agreement'),card(2,'G20 summit 2027 reaches an agreement')]).length,2);
 });
 
+test('a different meeting discussing a summit debrief does not inherit the summit thread',()=>{
+ const summit=card(1,'Trump closes G20 summit saying Putin wants a deal, but Zelensky does not',{
+  publisher:'BBC',sourceUrl:'https://www.bbc.com/news/articles/cqkgr5yeze9po',
+ });
+ const paris=card(2,'Macron welcomes Zelenskyy in Paris for talks on Ukraine and G20 debrief – Europe live',{publisher:'The Guardian'});
+ const summitUpdate=card(3,'G20 summit leaders reach a new trade agreement');
+ const before=JSON.stringify([summit,paris,summitUpdate]);
+ for(const records of [[summit,paris,summitUpdate],[paris,summitUpdate,summit]]){
+  const groups=groupStories(records);
+  assert.equal(groups.length,2);
+  assert.deepEqual(titles(groups.find(group=>group.card===paris)),[paris.title]);
+  assert.deepEqual(titles(groups.find(group=>group.card!==paris)),[summit.title,summitUpdate.title].sort());
+ }
+ assert.equal(JSON.stringify([summit,paris,summitUpdate]),before);
+ for(const [active,context] of [
+  ['COP32 talks continue over a draft agreement','Le président reçoit ses homologues à Paris pour des négociations et le bilan de la COP32'],
+  ['G20 summit leaders reach a new trade agreement','El presidente recibe a su homólogo en Madrid para negociaciones y balance del G20'],
+  ['ASEAN talks reach a draft agreement','Leader hosts diplomat in Manila for trade talks and ASEAN summit recap'],
+  ['G7 summit adopts draft deal','Leaders meet in Ottawa for post-G7 trade negotiations'],
+ ])assert.equal(groupStories([card(1,active),card(2,context)]).length,2,context);
+ assert.equal(groupStories([summit,card(4,'G20 summit leaders discuss draft agreement and G20 debrief')]).length,1);
+});
+
 test('same-event negations, reported numbers and negotiation stages remain separate accessible attributed reports',()=>{
  const records=[
   card(1,'COP31 draft deal includes fossil fuels',{summary:'Publisher A reports support from 80 countries.'}),

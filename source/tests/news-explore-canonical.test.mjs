@@ -94,6 +94,23 @@ test('World Explore retains the immutable corpus identities over all signed page
  await assert.rejects(service.read({...world,countryCode:'RO',cursor:first.nextCursor}),/NEWS_CONTEXT_MISMATCH/);
 });
 
+test('Explore preserves the verified event at the chosen city when its story mentions a foreign summit debrief',async()=>{
+ const summit=publication(60101,'BBC','https://www.bbc.com/news/articles/cqkgr5yeze9po','Trump closes G20 summit saying Putin wants a deal, but Zelensky does not');
+ const paris=publication(60102,'The Guardian','https://www.theguardian.com/world/2026/nov/22/controlled-paris-debrief','Macron welcomes Zelenskyy in Paris for talks on Ukraine and G20 debrief – Europe live');
+ const country=publication(60103,'The Guardian','https://www.theguardian.com/world/2026/nov/22/controlled-london-debrief','Starmer welcomes Macron in London, United Kingdom for talks and G7 debrief');
+ const other=publication(60104,'BBC','https://www.bbc.com/news/articles/cqkgr5yeze9zz','G7 summit leaders reach a new trade agreement');
+ const service=new NewsPageService(new CorpusMemoryStore([epoch([summit,paris,country,other])]),KEY,()=>NOW+1000);
+ const cityPage=await service.read(query({cityId:'2988507',countryCode:'FR'}));
+ assert.deepEqual(cityPage.items.map(item=>item.card.title),[paris.title]);
+ assert.deepEqual(cityPage.coverage,{local:1,national:0,international:0});
+ assert.equal(cityPage.articleTotal,1);
+ const countryPage=await service.read(query({countryCode:'GB'}));
+ assert.deepEqual(countryPage.items.map(item=>item.card.title),[country.title]);
+ assert.equal(countryPage.articleTotal,1);
+ const world=await service.read(query());
+ assert.deepEqual(new Set(world.items.map(item=>item.card.title)),new Set([summit,paris,country,other].map(card=>card.title)));
+});
+
 test('Explore source continuation preserves all originals and their story identity under the same signed order',async()=>{
  const {ICEO_SOURCES}=await import('../.build/src/iceo/registry.js');
  const feed=ICEO_SOURCES.find(source=>source.id==='nist-news'),url='https://www.nist.gov/news-events/news/controlled-security-notice/';
