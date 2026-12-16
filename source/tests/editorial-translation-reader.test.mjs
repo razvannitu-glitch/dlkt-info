@@ -1381,3 +1381,42 @@ test('prepared-only receipt that expires behind occupied automatic slots never d
  assert.equal(calls.length,2);
  held[1].resolve(response(held[1].query));await flush();
 });
+
+test('prepared-only Explore reuses a complete manually requested pair inline without additional requests',async t=>{
+ let now=TIME;
+ const h=mounted(t,{automatic:true,now:()=>now,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});return completeReply(query);
+ }});
+ const original=completeOriginal(6307),canonical={title:original.card.title,summary:original.card.summary};
+ const render=locale=>{
+  const row=readingCard(h.document,original);presentSourceReading(row,original,locale,null);
+  h.reader.register(row,original,'915','prepared-only');h.reader.afterRender();return row;
+ };
+ let row=render('ro');h.intersect(row);await flush();
+ assert.deepEqual(displayedPair(row),canonical);assert.equal(h.calls.length,0);
+ trigger(row).fire('click');await settled(()=>h.document.body.querySelector('[data-editorial-field="summary"]')!==null);
+ h.document.body.querySelector('dialog').querySelector('button').fire('click');h.intersect(row);await flush();
+ const query=h.calls[0].query;
+ assertCompletePair(row,completePair(query),'ro');assert.equal(row.dataset.readingFields,'translated');assert.equal(h.calls.length,1);
+ for(const locale of ['it','ro']){
+  h.reader.setLocale(locale);row.remove();row=render(locale);h.intersect(row);await flush();
+  if(locale==='it')assert.deepEqual(displayedPair(row),canonical);else assertCompletePair(row,completePair(query),'ro');
+ }
+ row.remove();row=render('ro');h.intersect(row);await flush();
+ assertCompletePair(row,completePair(query),'ro');assert.equal(h.calls.length,1);
+ now=TIME+61000;h.reader.afterRender();h.intersect(row);await flush();
+ assert.deepEqual(displayedPair(row),canonical);assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
+ assert.equal(h.calls.length,1,'an expired manually prepared pair cannot silently dispatch another request');
+});
+
+test('prepared-only Explore never applies a partial manual translation inline',async t=>{
+ const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});return response(query);
+ }});
+ const original=completeOriginal(6308),row=node(h.document,original),canonical=displayedPair(row);
+ h.reader.register(row,original,'916','prepared-only');h.reader.afterRender();h.intersect(row);await flush();assert.equal(h.calls.length,0);
+ trigger(row).fire('click');await settled(()=>h.document.body.querySelector('[data-editorial-field="title"]')!==null);
+ h.document.body.querySelector('dialog').querySelector('button').fire('click');h.intersect(row);await flush();
+ assert.deepEqual(displayedPair(row),canonical);assert.equal(h.calls.length,1);
+ assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
+});

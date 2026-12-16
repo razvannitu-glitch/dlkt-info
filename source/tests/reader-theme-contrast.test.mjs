@@ -182,3 +182,28 @@ test('Prism: approved #FFDE21 swatch preserves readable text, links and controls
  check.add('hover text',color('var(--reader-action-hover-ink)',vars),color('var(--reader-action-hover)',vars),4.5);
  check.report();
 });
+
+test('Prism: peer navigation and destination controls have equal grid tracks and a high-contrast yellow active state',t=>{
+ const vars=variables('prism'),check=checks(t);
+ const nav='.site-header #reader-primary-nav',destinations='.world-destinations';
+ assert.equal(property(themeRules,nav,'display'),'grid');
+ assert.equal(property(themeRules,nav,'grid-template-columns'),'repeat(4,minmax(0,1fr))');
+ assert.equal(property(themeRules,nav+' .text-button','width'),'100%');
+ assert.equal(property(themeRules,nav+' .text-button','box-sizing'),'border-box');
+ assert.equal(property(themeRules,nav+' .text-button>span','overflow-wrap'),'anywhere');
+ assert.equal(property(themeRules,destinations,'display'),'grid');
+ assert.equal(property(themeRules,destinations,'grid-template-columns'),'repeat(auto-fit,minmax(min(100%,8.5rem),1fr))');
+ assert.equal(property(themeRules,destinations,'grid-auto-rows'),'1fr');
+ assert.equal(property(themeRules,destinations+'>button','width'),'100%');
+ assert.equal(property(themeRules,destinations+'>button','box-sizing'),'border-box');
+ for(const selector of [
+  'html[data-reader-theme=prism] '+nav+' .text-button[aria-current=page]',
+  'html[data-reader-theme=prism] '+destinations+' button[aria-pressed=true]',
+ ]){
+  assert.equal(resolve(property(themeRules,selector,'background'),vars),'#FFDE21');
+  check.add(selector+' text',color(property(themeRules,selector,'color'),vars),color(property(themeRules,selector,'background'),vars),4.5);
+  check.add(selector+' border',color(property(themeRules,selector,'border-color'),vars),color(property(themeRules,selector,'background'),vars),3);
+ }
+ assert.equal(Object.hasOwn(variables('night'),'--reader-control-highlight'),false);
+ check.report();
+});
