@@ -9,6 +9,7 @@ import {GeneralKnowledgeReadingOrder} from '../.build/src/iceo/knowledge-stream.
 import {NewsContinuation as PublicContinuation} from '../public/news-continuation.js';
 import {NewsPageService,parseNewsPageRequest,NewsPageError} from '../.build/src/iceo/news-page.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
+import {pageItemEventTier} from '../.build/src/iceo/news-event-geography.js';
 import {sourceEditionCountryCode} from '../.build/src/iceo/news-sources.js';
 import {NOW,article,local,hash,epoch,CorpusMemoryStore,CATEGORIES} from './fixtures/news-corpus.mjs';
 
@@ -191,7 +192,7 @@ test('estimated and selected city Home preserve the complete city, national-edit
  const entry=local(3),national=Array.from({length:24},(_,index)=>{
   const sourceUrl='https://hotnews.ro/geo-fixture-'+(33010+index),publisher='HotNews.ro';
   const card={...article(33010+index),id:hash(sourceUrl).slice(0,24),identity:sourceUrl,sourceUrl,publisher,
-   title:'Parlamentul aproba proiectul economic in Romania '+index,attribution:'Source: '+publisher+'. Open the original publication.'};
+   title:'Parlamentul din Romania aproba proiectul de lege economic: comunicat '+index,attribution:'Source: '+publisher+'. Open the original publication.'};
   card.contentHash=hash(cardContent(card));return card;
  });
  const international=Array.from({length:21},(_,index)=>article(33500+index,{category:'03000000'}));
@@ -243,7 +244,7 @@ test('a named category keeps national and international stories in geographic or
  const category='03000000',entry=local(2);
  const national=Array.from({length:23},(_,index)=>{
   const sourceUrl='https://hotnews.ro/geo-category-fixture-'+index,publisher='HotNews.ro';
-  const card={...article(38000+index,{category}),title:'Earthquake damages coastal town in Romania '+index,sourceUrl,identity:sourceUrl,id:hash(sourceUrl).slice(0,24),publisher,
+  const card={...article(38000+index,{category}),title:'Earthquake damages coastal town in Romania: bulletin '+index,sourceUrl,identity:sourceUrl,id:hash(sourceUrl).slice(0,24),publisher,
    attribution:'Source: '+publisher+'. Open the original publication.'};
   card.contentHash=hash(cardContent(card));return card;
  });
@@ -259,6 +260,8 @@ test('a named category keeps national and international stories in geographic or
   await homeStart(all.model,{selectedCity:entry.city});await exhaust(all.model);
   assert.deepEqual(view.items.map(item=>item.key),all.model.view().items.filter(item=>item.category===category).map(item=>item.key));
   assert.deepEqual(new Set(view.items.map(item=>item.card.sourceUrl)),new Set([...national,...international].map(card=>card.sourceUrl)));
+  const provenNational=view.items.filter(item=>pageItemEventTier(item,entry.city,'RO')==='national');
+  assert.deepEqual(new Set(provenNational.map(item=>item.card.id)),new Set(national.map(card=>card.id)),'all intended national originals establish the national tier independently of the publisher');
   assert.equal(state.requests.length,3);
   assert.ok(state.requests.every(({query})=>query.geographicHome&&query.filter===category));
   await homeStart(state.model,{selectedCity:entry.city,filter:'05000000'});
