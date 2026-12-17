@@ -3,7 +3,7 @@ import test from 'node:test';
 import {createHash} from 'node:crypto';
 import {NEWS_DISCOVERY_INDEXES,NEWS_INDEX_URL,sourceLanguage,canonicalNewsUrl} from '../.build/src/iceo/news-sources.js';
 import {classifyNewsHeadline,EDITORIAL_CATEGORY_TOPICS} from '../.build/src/iceo/editorial-categories.js';
-import {readPublisherNewsCandidates,readNewsArticleMetadata,matchingNewsHeadline,discoverNews} from '../.build/src/iceo/news-discovery.js';
+import {readPublisherNewsCandidates,readNewsArticleMetadata,matchingNewsHeadline,discoverNews,discoverNewsWithDiagnostics,NewsVerificationCache} from '../.build/src/iceo/news-discovery.js';
 import {cardContent,validCard} from '../.build/src/iceo/card-validation.js';
 
 const now=Date.parse('2026-11-22T12:00:00.000Z'),published='2026-11-22T10:55:55.327Z';
@@ -181,4 +181,55 @@ test('native-index discovery preserves canonical identity, primary-title hash an
   assert.equal(repeated.contentHash,card.contentHash);assert.equal(repeated.id,card.id);
   assert.notEqual(repeated.observedAt,card.observedAt);
   assert.deepEqual(unexpected,[],'both acquisitions stay within the explicit fixture');
+});
+
+test('reviewed native headlines win same-cycle GAL ties independent of response order',async()=>{
+  const source=index('dw-ro-news');
+  const nativeTitle='Software nou pentru utilizatorii de laptopuri';
+  const galTitle='New software for laptop users';
+  const native=sitemap([{sourceUrl:roUrl,title:nativeTitle,language:'ro'}]);
+  const gal='<rss><channel><title>GDELT Article List RSS Feed</title><link>'+escape(NEWS_INDEX_URL)+'</link><lastBuildDate>'+new Date(now).toUTCString()+'</lastBuildDate><item><title>'+escape(galTitle)+'</title><link>'+escape(roUrl)+'</link></item></channel></rss>';
+  const original=document(article({headline:nativeTitle,alternativeHeadline:undefined}));
+  assert.equal(matchingNewsHeadline(galTitle,nativeTitle,'DW','ro'),false);
+  assert.equal(readNewsArticleMetadata(original,candidate(roUrl,galTitle),roUrl,now),null);
+  const variants=[];
+  for(const order of [[NEWS_INDEX_URL,source.url],[source.url,NEWS_INDEX_URL],[NEWS_INDEX_URL]]){
+    const fixtureResponses=[];let requests=0,stored;
+    let releaseFirst;
+    const firstCompleted=new Promise(resolve=>{releaseFirst=resolve;});
+    const fetcher=async input=>{
+      const url=String(input);
+      if(order.includes(url)){
+        if(url===order[1])await firstCompleted;
+        fixtureResponses.push(url);
+        if(url===order[0])setImmediate(releaseFirst);
+        return response(url===NEWS_INDEX_URL?gal:native,'application/xml');
+      }
+      if(url===roUrl){requests++;return response(original,'text/html');}
+      if(NEWS_DISCOVERY_INDEXES.some(value=>value.url===url))return new Response('Index not supplied by this fixture',{status:404});
+      assert.fail('Unexpected outbound request: '+url);
+    };
+    const result=await discoverNewsWithDiagnostics(fetcher,now,[],async rows=>{stored=rows;},{
+      publisherIndexes:order.length>1,frontpageHighlights:false,maxArticleRequests:1,verificationCache:new NewsVerificationCache(),
+    });
+    const cards=result.sources.flatMap(row=>row.cards);
+    assert.deepEqual(fixtureResponses,order,'controlled opposite index response order');
+    assert.equal(requests,1);
+    assert.equal(result.diagnostics.totals.requestAttempts,1);
+    assert.equal(stored.length,1);
+    variants.push({order,storedTitle:stored[0].title,cards,diagnostics:result.diagnostics.totals});
+  }
+  for(const variant of variants.slice(0,2)){
+    assert.equal(variant.storedTitle,nativeTitle,'native title, not a third-party translation: '+variant.order.join(' then '));
+    assert.equal(variant.cards.length,1);
+    const card=variant.cards[0];
+    assert.ok(validCard(card));assert.equal(card.title,nativeTitle);
+    assert.equal(card.identity,canonicalNewsUrl(roUrl));assert.equal(card.date,published);
+    assert.equal(card.contentHash,createHash('sha256').update(JSON.stringify(cardContent(card))).digest('hex'));
+    assert.equal(variant.diagnostics.verifiedNow,1);
+  }
+  assert.deepEqual(variants[0].cards,variants[1].cards);
+  assert.equal(variants[2].storedTitle,galTitle,'GAL-only discovery metadata remains unchanged');
+  assert.equal(variants[2].cards.length,0,'GAL-only mismatched metadata is still rejected');
+  assert.equal(variants[2].diagnostics.rejected,1);
 });

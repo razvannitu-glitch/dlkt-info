@@ -15,13 +15,16 @@ export type NewsEventTier='neighborhood'|'local'|'national'|'international';
 const agencies=new Set(['reuters','afp','ap','associated press','agence france-presse']);
 const originOfActor=/(?:^|[^\p{L}])(?:tourists?|visitors?|players?|athletes?|runners?|officials?|turi[sș]t(?:ul|a|i|ii|ele)?|sportiv(?:ul|a|i|ii|ele)?)\s+(?:from|din)\s+[\p{Lu}][\p{L}\p{M}'’-]*(?:\s+[\p{Lu}][\p{L}\p{M}'’-]*)*/gu;
 const aside=/\s*(?:[,;–—]\s*)?(?:according to|compared (?:with|to)|spre deosebire de|potrivit unui raport din)\s+/iu;
-function geographicWording(value:string,publisher:string):string {
+function publisherlessWording(value:string,publisher:string):string {
  const ending=/\s+[|｜–—-]\s+([^|｜–—]+)$/u.exec(value);
  if(ending){
   const tail=ending[1]!.trim().toLowerCase();
   if(agencies.has(tail)||tail===publisher.trim().toLowerCase())value=value.slice(0,ending.index);
  }
- return value.split(aside,1)[0]!.replace(originOfActor,' ');
+ return value;
+}
+function geographicWording(value:string,publisher:string):string {
+ return publisherlessWording(value,publisher).split(aside,1)[0]!.replace(originOfActor,' ');
 }
 const locationPhrase=/(?<![\p{L}\p{N}])(?:[Ii]n|[Nn]ear|[Oo]utside|[Aa]cross|[Tt]hroughout|[Tt]o|[Îî]n|[Ll]a|[Ll][âa]ng[ăa]|[Pp]rès de|[Dd]ans|[Àà])\s+(?:(?:cartierul|zona|district|neighborhood|neighbourhood|quartier)\s+)?(?:[Ss]ector(?:ul|ului)?\s+[1-6](?![\p{L}\p{N}])|[\p{Lu}][\p{L}\p{M}'’-]*(?:\s+(?:(?:[Oo]f\s+)?[\p{Lu}][\p{L}\p{M}'’-]*|\d{1,2})){0,3})/gu;
 // A location phrase must describe the development. A minister giving a reaction
@@ -163,11 +166,30 @@ const nativeIncidentPatterns:readonly RegExp[]=Object.freeze([
  /^(?<place>[\p{Script=Hangul}]{2,40})에서\s*(?:화재|지진|홍수|정전|교통사고)(?:가|이)?\s*(?:발생(?:했다|해)?|일어났다)?[.!?]?$/u,
  /^(?:اندلاع\s+حريق|وقوع\s+(?:زلزال|حادث(?:\s+مروري)?)|انقطاع\s+الكهرباء|حدوث\s+فيضانات|حريق)\s+في\s+(?<place>[\p{Script=Arabic}\p{M}][\p{Script=Arabic}\p{M} ]{1,79})[.!؟،]?$/u,
 ]);
-function nativeIncidentPlace(wording:string):string|null {
+// The direct-incident patterns deliberately cover a small grammar. An
+// explicit question/denial of the same kinds of incidents may fall outside
+// that grammar, but must never become affirmative evidence through a tagged
+// excerpt. Inspect the incident-bearing clause; a separate question about
+// the consequences of an asserted event is not itself a denial.
+const nativeIncidentLexeme=/(?:火災|火灾|地震|洪水|停電|停电|交通事故|화재|지진|홍수|정전|교통사고|حريق|زلزال|حادث|انقطاع\s+الكهرباء|فيضانات)/u;
+const nativeIncidentNonAssertions:readonly RegExp[]=Object.freeze([
+ /[?？؟]/u,
+ /(?:(?:発生(?:した|しました)?|起き(?:た|ました|る))か(?:もしれない|(?=$|[\s、，,）)]))|発生(?:していない|しなかった|せず)|起き(?:ていない|なかった))/u,
+ /(?:(?:没(?:有)?|沒有|并未|並未|尚未|未|是否|会不会|會不會)(?:发生|發生)|[吗嗎](?=$|[\s、，,）)]))/u,
+ /(?:발생(?:했나(?:요)?|했습니까|하지\s+않)|일어나지\s+않)/u,
+ /(?<![\p{Script=Arabic}\p{M}])(?:هل\s+|لم\s+(?:يندلع|يحدث|يقع|تقع)\s+|لا\s+(?:يوجد\s+)?حريق(?![\p{Script=Arabic}\p{M}]))/u,
+]);
+function hasNativeIncidentNonAssertion(wording:string):boolean {
+ return wording.split(/[。.!！؛;]+/u).some(clause=>nativeIncidentLexeme.test(clause)&&nativeIncidentNonAssertions.some(pattern=>pattern.test(clause)));
+}
+function nativeIncidentPlace(wording:string):{place:string;asserted:boolean}|null {
  if(wording.length>240)return null;
+ // Recognize a question or unfinished punctuation as a located non-assertion
+ // rather than falling through to an unrelated excerpt or publisher tag.
+ const sentence=wording.replace(/[.。!！?？؟،、，,;；…]+$/u,'');
  for(const pattern of nativeIncidentPatterns){
-  const place=pattern.exec(wording)?.groups?.place?.trim();
-  if(place)return place;
+  const place=pattern.exec(sentence)?.groups?.place?.trim();
+  if(place)return {place,asserted:pattern.test(wording)&&!/[?？؟،、，,;；…]/u.test(wording)&&!sentence.endsWith('起きる')};
  }
  return null;
 }
@@ -189,9 +211,14 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
    return matched==='local'&&full==='local'?'local':'national';
   };
   if(commentary.test(wording))return {tier:'international',located:true};
+  if(hasNativeIncidentNonAssertion(publisherlessWording(raw,publisher)))return {tier:'international',located:true};
   const nativePlace=nativeIncidentPlace(wording);
   if(nativePlace!==null){
-   const verified=exactNativeEventPlace(nativePlace,city,country);
+   // The narrow native grammar means a complete original assertion, not a
+   // partial sentence manufactured by removing an attribution or comparison.
+   // An exact publisher byline may be removed; other qualifiers may not.
+   if(!nativePlace.asserted||publisherlessWording(raw,publisher)!==wording)return {tier:'international',located:true};
+   const verified=exactNativeEventPlace(nativePlace.place,city,country);
    return {tier:verified==='city'?'local':verified==='country'?'national':'international',located:true};
   }
   const countryPlace=completeCountryIncident.exec(wording)?.groups?.place;
