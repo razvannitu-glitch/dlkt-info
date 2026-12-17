@@ -55,6 +55,16 @@ const incidentLocation=new RegExp(String.raw`(?<![\p{L}\p{N}])(?:`+
 // stronger than the publisher's nationality. Keep the affected place separate
 // from an audience, origin of an actor, or an adjacent foreign jurisdiction.
 const explicitFacilityIncident=new RegExp(String.raw`^(?:[Pp]anic[ăa]|[Ii]ncident|[Aa]tac|[Ii]ncendiu|[Ee]xplozie)\s+la\s+(?:spitalul|clinica|[șşs]coala|gara|aeroportul|fabrica)\s+din\s+(${properPlace})`,'u');
+// A located hotel fire is a physical incident, not the country of the publisher.
+// Admit a complete direct assertion or explicit evacuation from the burning hotel.
+// The place itself still has to resolve through the existing exact city/country rules.
+const hotelFireReport=new RegExp(String.raw`^[Ii]ncendiu\s+la\s+(?:hotelul|un\s+(?:cunoscut\s+)?hotel)\s+din\s+(?<place>${properPlace})$`,'u');
+const hotelFireEvacuation=new RegExp(String.raw`^(?:(?:[Zz]eci|[Ss]ute|\d{1,5}) de (?:copii|persoane|oameni|turi[șşs]ti)|[Mm]ai mul[țţt]i (?:copii|oameni|turi[șşs]ti)|[Cc]opiii|[Tt]uri[șşs]tii|[Pp]ersoanele)(?: [șşs]i (?:doi|trei|patru|\d{1,4}) (?:profesori|adul[țţt]i))?\s+au\s+(?:ie[șşs]it|fost evacua[țţt]i)\s+(?:[îi]n miezul nop[țţt]ii\s+)?din\s+hotelul\s+din\s+(?<place>${properPlace})\s+care\s+a\s+luat\s+foc$`,'u');
+// Permit only the directly related physical damage/evacuation continuation,
+// never arbitrary second sentences (which can deny or relocate the incident).
+const hotelFireAftermath=/^(?:\.\s*(?:Focul a afectat (?:etajul|acoperi[șşs]ul)(?: [șşs]i (?:etajul|acoperi[șşs]ul))?(?: cl[ăa]dirii)?(?:\.\s*\d{1,5} de (?:persoane|oameni) s-au autoevacuat)?\.?)?)?$/u;
+const hotelFireEvacuationAftermath=/^(?:\.\s*(?:Unde a pornit incendiul\.?)?)?$/u;
+const uncertainHotelFire=/(?:^|[^\p{L}])(?:nu|dac[ăa]|ipotetic[ăa]?|fictiv[ăa]?|simulare|exerci[țţt]iu|ar fi|ar putea)(?=$|[^\p{L}])/iu;
 const territorialWithdrawal=new RegExp(String.raw`^(?:(?:[Uu]n|[Uu]na|[Aa]|[Tt]he)\s+)?(?:[\p{L}]+\s+){0,3}(?:post de radio|canal TV|serviciu|radio station|TV channel|service)\s+(?:dispare din|se retrage din|is withdrawn from|withdraws from|ceases operations in)\s+(${properPlace})`,'u');
 // A directly affected place (“floods hit Bucharest”) or a governing subject
 // (“Romania adopts …”, “Bucharest City Council approves …”) is also eligible.
@@ -223,6 +233,23 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
      if(namedCountryJurisdiction(place,country)||domesticPlace?.(place))return {tier:'national',located:true};
     }
     return {tier:'international',located:true};
+   }
+  }
+  // The whole assertion must match a supported direct report, including any
+  // continuation. A place mentioned in a second story, denial or ambiguous
+  // inflection cannot be promoted. Reuse the exact territorial evidence owner.
+  const hotelWording=raw.trim();
+  if(!/[?？؟]/u.test(hotelWording)&&!uncertainHotelFire.test(hotelWording)){
+   const first=hotelWording.split('.',1)[0]!.trim();
+   const remainder=hotelWording.slice(first.length);
+   const direct=hotelFireReport.exec(first)?.groups?.place;
+   const evacuation=hotelFireEvacuation.exec(first)?.groups?.place;
+   const place=direct&&hotelFireAftermath.test(remainder)?direct:
+    evacuation&&hotelFireEvacuationAftermath.test(remainder)?evacuation:undefined;
+   if(place){
+    const tier=city&&isEditionTerritoryName(place,city)&&scope(place)==='local'&&full==='local'?'local':
+     namedCountryJurisdiction(place,country)||domesticPlace?.(place)?'national':'international';
+    return {tier,located:true};
    }
   }
   const exactSite=explicitFacilityIncident.exec(wording)??territorialWithdrawal.exec(wording);
