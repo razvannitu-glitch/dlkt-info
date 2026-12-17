@@ -209,9 +209,9 @@ test('only authenticated complete bounded CloudEvents tuple marks a scheduled ru
 });
 
 test('public API cache is at most ten seconds and retains conditional GET',async()=>{
-  const first=response();await handleIceo({method:'GET',url:'/api/iceo',headers:{}},first,async()=>snapshot());
+  const first=response();await handleIceo({method:'GET',url:'/api/iceo',headers:{}},first,async()=>snapshot(),()=>START);
   assert.equal(first.headers['Cache-Control'],'public, max-age=0, s-maxage=10, must-revalidate');assert.equal(first.headers['X-ICEO-Source-Checked-At'],iso(START));
-  const next=response();await handleIceo({method:'GET',url:'/api/iceo',headers:{'if-none-match':first.headers.ETag}},next,async()=>snapshot());assert.equal(next.statusCode,304);assert.equal(next.body,'');
+  const next=response();await handleIceo({method:'GET',url:'/api/iceo',headers:{'if-none-match':first.headers.ETag}},next,async()=>snapshot(),()=>START);assert.equal(next.statusCode,304);assert.equal(next.body,'');
 });
 
 test('ledger read carries no writer secret and validates exact public envelope',async()=>{

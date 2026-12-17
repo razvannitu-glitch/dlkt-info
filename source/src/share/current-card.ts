@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {cardContent} from '../iceo/card-validation.js';
+import {sourceRightsReviewEnd} from '../iceo/registry.js';
 import {validTopicSnapshot,DAILY_TOPIC_FRESHNESS_MS} from '../daily/contracts.js';
 import type {EvidenceCard,IceoSnapshot} from '../iceo/contracts.js';
 import type {CardReference} from './link.js';
@@ -16,7 +17,7 @@ export function currentCard(snapshot:IceoSnapshot,ref:CardReference,now:number,e
  if(exactRevision&&ref.revision!==card.contentHash)throw new PublicCardError(410,'CARD_REVISION_CHANGED');
  const sources=snapshot.sources.filter(s=>card.sourceIds.includes(s.id));
  if(card.sourceState==='stale'||sources.length!==card.sourceIds.length||!sources.length||sources.some(s=>!['verified','partial'].includes(s.state)||s.error!==null||s.verifiedAt===null||Date.parse(s.verifiedAt)>now+300000||Date.parse(s.verifiedAt)<now-DAILY_TOPIC_FRESHNESS_MS))throw new PublicCardError(503,'CARD_NOT_CURRENT');
- const validUntil=Math.min(Date.parse(card.observedAt)+DAILY_TOPIC_FRESHNESS_MS,...sources.map(s=>Date.parse(s.verifiedAt??'')+DAILY_TOPIC_FRESHNESS_MS));
+ const validUntil=Math.min(Date.parse(card.observedAt)+DAILY_TOPIC_FRESHNESS_MS,...sources.map(s=>Date.parse(s.verifiedAt??'')+DAILY_TOPIC_FRESHNESS_MS),...card.sourceIds.map(sourceRightsReviewEnd));
  if(!Number.isFinite(validUntil)||validUntil<=now)throw new PublicCardError(503,'CARD_EXPIRED');
  return {card,validUntil,partial:sources.some(s=>s.state==='partial')};
 }

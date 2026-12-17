@@ -25,6 +25,9 @@ export const ICEO_SOURCES: readonly SourceDefinition[] = Object.freeze([
   ...DAILY_FEEDS,
   ...NEWS_SOURCES,
 ]);
+/** The reviewed UTC calendar date remains inclusive; unknown source IDs fail closed. */
+const RIGHTS_REVIEW_ENDS:ReadonlyMap<string,number>=new Map(ICEO_SOURCES.map(source=>[source.id,Date.parse(source.rightsReviewBy+'T00:00:00.000Z')+86_400_000]));
+export function sourceRightsReviewEnd(id:string):number {return RIGHTS_REVIEW_ENDS.get(id)??0;}
 export function sourceRequest(source: SourceDefinition, now: number): URL {
   const registered = ICEO_SOURCES.find((entry) => entry.id === source.id);
   if (!registered || JSON.stringify(registered) !== JSON.stringify(source)) throw new Error('SOURCE_NOT_REGISTERED');

@@ -215,6 +215,14 @@ function recordedSource({byKey, byUrl}, url) {
  return byKey.get(key);
 }
 
+// A complete capture can include continuation receipts that the card's reader
+// does not have. Match the runtime completeSources gate in reviewed-event-briefs.
+function inlineEditorialMembership(item) {
+ const story=item.story;
+ return !story||(story.basis==='shared-event'&&story.nextSourcesCursor===null
+  &&story.sourceTotal===1+story.related.length);
+}
+
 function mergeReviewedDrafts(index, locale, drafts, previous) {
  const retained = previous === undefined ? [] : checkedCatalog(previous, locale).rows;
  const rows = new Map(retained.map(row => [row.key, row])), existingUrls = new Map(retained.map(row => [row.url, row]));
@@ -224,6 +232,7 @@ function mergeReviewedDrafts(index, locale, drafts, previous) {
   const entry = recordedSource(index, draft.url);
   const {key} = entry;
   if (!entry.digest || amended.has(key)) throw Error('Incomplete, withdrawn, or repeated story: ' + key);
+  if (!inlineEditorialMembership(entry.item)) throw Error('Editorial delivery requires complete inline source membership: ' + key);
   amended.add(key);
   const previousRows = [rows.get(key), ...entry.sources.map(source => existingUrls.get(source.card.sourceUrl))].filter(Boolean);
   const changed = previousRows.some(row => row.evidenceSha256 !== entry.digest);
@@ -323,7 +332,8 @@ async function missingForLocale(index,locale,current) {
   const entry={url:item.card.sourceUrl,publisher:reading.card.publisher,sourceLanguage:newsOriginalLanguage(reading),
    originalHasSummary:Boolean(summary),evidenceSha256:digest};
   if(item.story)Object.assign(entry,{key,sourceUrls:sources.map(source=>source.card.sourceUrl),sourceTotal:item.story.sourceTotal,
-   ...(digest===null?{reason:item.story.basis==='shared-event'?'incomplete-membership':'matching-headlines'}:{})});
+   ...(digest===null?{reason:item.story.basis==='shared-event'?'incomplete-membership':'matching-headlines'}
+    :!inlineEditorialMembership(item)?{reason:'delivery-membership-not-inline'}:{})});
   if(!missing.has(key))missing.set(key,entry);
  }
  return missing;

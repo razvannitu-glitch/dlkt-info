@@ -7,11 +7,14 @@ import {fileURLToPath} from 'node:url';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {bindReviewedReadings, buildReviewedCatalog, buildMultilingualCatalogs, pendingFrenchOriginals, pendingReviewedReadings, pendingMultilingualReadings} from '../../scripts/prepare-reviewed-readings.mjs';
 import {LOCALES} from '../.build/src/i18n/locale.js';
-import {NewsPageService} from '../.build/src/iceo/news-page.js';
+import {NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page.js';
+import {cardContent} from '../.build/src/iceo/card-validation.js';
+import {findCity} from '../.build/src/local/cities.js';
+import {normalizeNewsEditionContext,newsEditionPageQuery} from '../.build/src/iceo/news-edition-context.js';
 import {prepareReviewedEventBriefs, reviewedEventBrief, reviewedEvidenceDigest} from '../.build/src/iceo/reviewed-event-briefs.js';
 import {extract} from '../.build/src/iceo/extract.js';
 import {DAILY_FEEDS} from '../.build/src/iceo/daily-feeds.js';
-import {CorpusMemoryStore, article, epoch, NOW} from './fixtures/news-corpus.mjs';
+import {CorpusMemoryStore, article, epoch, NOW, hash} from './fixtures/news-corpus.mjs';
 
 const sourceFixture = JSON.parse(readFileSync(new URL('./fixtures/worksite-fire-originals.json',import.meta.url)));
 const program = fileURLToPath(new URL('../../scripts/prepare-reviewed-readings.mjs',import.meta.url));
@@ -111,6 +114,57 @@ test('a shared event binds all distinct originals independently of their represe
  assert.equal(unavailable.reason,'incomplete-membership');
  assert.equal(unavailable.evidenceSha256,null);
  await assert.rejects(buildReviewedCatalog([partial],[draft]),/Incomplete/);
+});
+
+test('complete source receipts preserve the digest, but paginated membership cannot deliver reviewed copy',async t=>{
+ const cards=Array.from({length:27},(_,index)=>{
+  const card={...article(index+1000),title:'COP31: New draft deal aims to avert collapse of talks at climate summit'};
+  return {...card,contentHash:hash(cardContent(card))};
+ });
+ const service=new NewsPageService(new CorpusMemoryStore([epoch(cards)]),key,()=>NOW);
+ const city=findCity('683506');
+ const context=normalizeNewsEditionContext({language:'de',cityId:city.id,city,countryCode:city.countryCode,cityConfirmed:true,
+  geographicHome:true,filter:'all',period:'recent',sourceScope:'all',selection:'browse',pageLease:true,positionLease:true});
+ const request=newsEditionPageQuery(context,null).toString(),query=parseNewsPageRequest('/api/news-page?'+request),pages=[];
+ let cursor=null;
+ do{
+  const page=await service.read({...query,cursor}),record={cursor,receivedAt:NOW,page,sources:[]};
+  for(const item of page.items){
+   if(!item.story?.nextSourcesCursor)continue;
+   const group={itemKey:item.key,pages:[]};let next=item.story.nextSourcesCursor;
+   do{const sourcePage=await service.readSources(next);group.pages.push({cursor:next,receivedAt:NOW,page:sourcePage});next=sourcePage.nextCursor;}while(next);
+   record.sources.push(group);
+  }
+  pages.push(record);cursor=page.nextCursor;
+ }while(cursor);
+ const item=pages[0].page.items[0];
+ assert.equal(item.story.basis,'shared-event');
+ assert.equal(item.story.sourceTotal,27);
+ assert.ok(item.story.nextSourcesCursor);
+ const capture={version:'dlkt-reading-edition-capture-1',release:{gitCommitSha:'a'.repeat(40),manifestSha256:'b'.repeat(64)},request,city,pages};
+ const sources=[item,...item.story.related,...pages[0].sources[0].pages.flatMap(receipt=>receipt.page.sources)];
+ assert.equal(sources.length,item.story.sourceTotal);
+ const digest=await reviewedEvidenceDigest(sources),draft={...review(item,'de'),evidenceSha256:digest,
+  evidence:sources.map(source=>({url:source.card.sourceUrl,note:'Reviewed source fixture.'}))};
+ const empty=locale=>({version:1,locale,rows:[]});
+ await t.test('both authoring paths fail before emitting an undeliverable catalog row',async()=>{
+  await assert.rejects(buildReviewedCatalog(capture,[draft]),/delivery requires complete inline source membership/);
+  await assert.rejects(buildMultilingualCatalogs(capture,[{url:draft.url,evidenceSha256:digest,evidence:draft.evidence,
+   readings:[{locale:'de',title:draft.title,summary:draft.summary}]}],empty),/delivery requires complete inline source membership/);
+ });
+ await t.test('single- and all-locale queues distinguish delivery limitations from missing source receipts',async()=>{
+  const row=(await pendingReviewedReadings(capture)).find(entry=>entry.key===item.story.key);
+  assert.equal(row.evidenceSha256,digest);
+  assert.equal(row.sourceTotal,27);
+  assert.equal(row.reason,'delivery-membership-not-inline');
+  const queue=await pendingMultilingualReadings(capture,empty),work=queue.pending.find(entry=>entry.key===item.story.key);
+  assert.equal(work.evidenceSha256,digest);
+  assert.equal(work.sourceTotal,27);
+  assert.equal(work.reason,'delivery-membership-not-inline');
+  assert.deepEqual(work.missingLocales,LOCALES.map(locale=>locale.code));
+  assert.equal(queue.requiredPairs,30);
+  assert.equal(queue.missingPairs,30);
+ });
 });
 
 test('CLI emits JSON, accepts its own previous catalog, and retains the French row-array format',async t=>{
