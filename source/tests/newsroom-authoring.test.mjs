@@ -12,6 +12,7 @@ import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {normalizeNewsEditionContext,newsEditionPageQuery} from '../.build/src/iceo/news-edition-context.js';
 import {prepareReviewedEventBriefs, reviewedEventBrief, reviewedEvidenceDigest} from '../.build/src/iceo/reviewed-event-briefs.js';
+import {prepareNewsroomCatalog, withPreparedEditorialReadings} from '../.build/src/iceo/newsroom-preparation.js';
 import {extract} from '../.build/src/iceo/extract.js';
 import {DAILY_FEEDS} from '../.build/src/iceo/daily-feeds.js';
 import {CorpusMemoryStore, article, epoch, NOW, hash} from './fixtures/news-corpus.mjs';
@@ -147,17 +148,27 @@ test('complete source receipts preserve the digest, but paginated membership can
  const digest=await reviewedEvidenceDigest(sources),draft={...review(item,'de'),evidenceSha256:digest,
   evidence:sources.map(source=>({url:source.card.sourceUrl,note:'Reviewed source fixture.'}))};
  const empty=locale=>({version:1,locale,rows:[]});
- await t.test('both authoring paths fail before emitting an undeliverable catalog row',async()=>{
-  await assert.rejects(buildReviewedCatalog(capture,[draft]),/delivery requires complete inline source membership/);
-  await assert.rejects(buildMultilingualCatalogs(capture,[{url:draft.url,evidenceSha256:digest,evidence:draft.evidence,
-   readings:[{locale:'de',title:draft.title,summary:draft.summary}]}],empty),/delivery requires complete inline source membership/);
+ const catalog=await buildReviewedCatalog(capture,[draft]);
+ await t.test('both authoring paths bind complete evidence but the initial card cannot deliver it',async()=>{
+  const catalogs=await buildMultilingualCatalogs(capture,[{url:draft.url,evidenceSha256:digest,evidence:draft.evidence,
+   readings:[{locale:'de',title:draft.title,summary:draft.summary}]}],empty);
+  assert.deepEqual(catalogs.de,catalog);
+  assert.equal(catalog.rows.length,1);
+  assert.equal(catalog.rows[0].evidenceSha256,digest);
+  assert.deepEqual(catalog.rows[0].evidence,draft.evidence);
+  assert.equal((await prepareNewsroomCatalog(catalog)).rows.length,1);
+  const delivered=await withPreparedEditorialReadings(pages[0].page,catalog,()=>NOW);
+  assert.equal(delivered.items[0].editorialReading,null);
+  await prepareReviewedEventBriefs([item],'de',300,catalog);
+  assert.equal(reviewedEventBrief(item,'de',NOW),null);
  });
  await t.test('single- and all-locale queues distinguish delivery limitations from missing source receipts',async()=>{
-  const row=(await pendingReviewedReadings(capture)).find(entry=>entry.key===item.story.key);
+  const row=(await pendingReviewedReadings(capture,catalog)).find(entry=>entry.key===item.story.key);
   assert.equal(row.evidenceSha256,digest);
   assert.equal(row.sourceTotal,27);
   assert.equal(row.reason,'delivery-membership-not-inline');
-  const queue=await pendingMultilingualReadings(capture,empty),work=queue.pending.find(entry=>entry.key===item.story.key);
+  const queue=await pendingMultilingualReadings(capture,locale=>locale==='de'?catalog:empty(locale));
+  const work=queue.pending.find(entry=>entry.key===item.story.key);
   assert.equal(work.evidenceSha256,digest);
   assert.equal(work.sourceTotal,27);
   assert.equal(work.reason,'delivery-membership-not-inline');

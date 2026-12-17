@@ -216,7 +216,8 @@ function recordedSource({byKey, byUrl}, url) {
 }
 
 // A complete capture can include continuation receipts that the card's reader
-// does not have. Match the runtime completeSources gate in reviewed-event-briefs.
+// does not have. Classify delivery using the runtime completeSources gate,
+// without restricting authoring against the complete captured evidence.
 function inlineEditorialMembership(item) {
  const story=item.story;
  return !story||(story.basis==='shared-event'&&story.nextSourcesCursor===null
@@ -232,7 +233,6 @@ function mergeReviewedDrafts(index, locale, drafts, previous) {
   const entry = recordedSource(index, draft.url);
   const {key} = entry;
   if (!entry.digest || amended.has(key)) throw Error('Incomplete, withdrawn, or repeated story: ' + key);
-  if (!inlineEditorialMembership(entry.item)) throw Error('Editorial delivery requires complete inline source membership: ' + key);
   amended.add(key);
   const previousRows = [rows.get(key), ...entry.sources.map(source => existingUrls.get(source.card.sourceUrl))].filter(Boolean);
   const changed = previousRows.some(row => row.evidenceSha256 !== entry.digest);
