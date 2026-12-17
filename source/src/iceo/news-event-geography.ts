@@ -1,5 +1,6 @@
 import {eventPlaceMention,exactNativeEventPlace,isEditionTerritoryName,namedCountryJurisdiction,isNamedCountryQualifier,isKnownGeographicName} from '../explore/geography.js';
 import type {City} from '../local/contracts.js';
+import {foldEventPlace,eventCountryCode,isGuardedEventCountryLabel,isEventCountryLabel,resolveEventCityProof,validEventCityProof,type EventCityProof,type EventPlaceResolution} from '../explore/event-city-identity.js';
 import {newsFeed} from '../local/news-policy.js';
 import type {EvidenceCard} from './contracts.js';
 import {contextForCard} from './context.js';
@@ -44,7 +45,7 @@ const temperaturePrelude=/^(?:(?:dup[ăa] (?:(?:un episod|episoade) de )?(?:ger|
 // explicitly launched transit service or the physical site of an excavation.
 const transitLaunch=/(?:^|[^\p{L}])(?:lanseaz[ăa]|inaugureaz[ăa])\s+(?:(?:un|o|doi|dou[ăa]|trei|patru|\d{1,3})\s+)?(?:noi\s+)?(?:autobuze|tramvaie|linii|rute|curse)(?:\s+(?:noi|electrice|speciale|tematice)){0,3}(?:\s+de\s+[\p{L}]+)?$/iu;
 const excavationSite=/(?:^|[^\p{L}])(?:discovered|unearthed|uncovered|excavated|found)\s+(?:in|at)\s+(?:(?:an?|the|lavish|ancient|historic|prehistoric|royal|roman|[\d,]+-year-old)\s+){0,5}(?:burial mound|tomb|grave|site)(?:\s+the\s+(?:length|size|width|height)\s+of\s+(?:an?|the)\s+(?:(?!in\b|at\b|from\b)[a-z-]+\s+){0,2}[a-z-]+)?$/iu;
-const properPlace=String.raw`[\p{Lu}][\p{L}\p{M}'’-]*(?:\s+(?:[Oo]f\s+)?[\p{Lu}][\p{L}\p{M}'’-]*){0,3}`;
+const properPlace=String.raw`[\p{Lu}][\p{L}\p{M}'’-]*(?:\s+(?:(?:of|de|da|do|del|della|di|des|du|es|am|an|auf|der|den|van|von|en|sur|la|le|las|los|el)\s+){0,3}[\p{Lu}][\p{L}\p{M}'’-]*){0,5}`;
 // These locatives require a named incident immediately before the place. Words like
 // Spanish “en” and Italian “a” also introduce audiences, destinations and bylines.
 const incidentLocation=new RegExp(String.raw`(?<![\p{L}\p{N}])(?:`+
@@ -163,7 +164,7 @@ function placeQualifier(after:string):string|undefined {
 const nativeIncidentPatterns:readonly RegExp[]=Object.freeze([
  /^(?<place>[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{2,40})で(?:火災|地震|洪水|停電|交通事故)(?:が)?(?:発生(?:した)?|起きた|起きる)?[。！？]?$/u,
  /^(?:在)?(?<place>[\p{Script=Han}]{2,40})(?:发生|發生)(?:一起|一宗)?(?:火灾|火災|地震|洪水|停电|停電|交通事故)[。！？]?$/u,
- /^(?<place>[\p{Script=Hangul}]{2,40})에서\s*(?:화재|지진|홍수|정전|교통사고)(?:가|이)?\s*(?:발생(?:했다|해)?|일어났다)?[.!?]?$/u,
+ /^(?<place>[\p{Script=Hangul}]{1,40})에서\s*(?:화재|지진|홍수|정전|교통사고)(?:가|이)?\s*(?:발생(?:했다|해)?|일어났다)?[.!?]?$/u,
  /^(?:اندلاع\s+حريق|وقوع\s+(?:زلزال|حادث(?:\s+مروري)?)|انقطاع\s+الكهرباء|حدوث\s+فيضانات|حريق)\s+في\s+(?<place>[\p{Script=Arabic}\p{M}][\p{Script=Arabic}\p{M} ]{1,79})[.!؟،]?$/u,
 ]);
 // The direct-incident patterns deliberately cover a small grammar. An
@@ -171,13 +172,13 @@ const nativeIncidentPatterns:readonly RegExp[]=Object.freeze([
 // that grammar, but must never become affirmative evidence through a tagged
 // excerpt. Inspect the incident-bearing clause; a separate question about
 // the consequences of an asserted event is not itself a denial.
-const nativeIncidentLexeme=/(?:火災|火灾|地震|洪水|停電|停电|交通事故|화재|지진|홍수|정전|교통사고|حريق|زلزال|حادث|انقطاع\s+الكهرباء|فيضانات)/u;
+const nativeIncidentLexeme=/(?:火災|火灾|地震|洪水|停電|停电|交通事故|화재|지진|홍수|정전|교통사고|حريق|حرائق|زلزال|حادث|انقطاع\s+الكهرباء|فيضانات)/u;
 const nativeIncidentNonAssertions:readonly RegExp[]=Object.freeze([
  /[?？؟]/u,
- /(?:(?:発生(?:した|しました)?|起き(?:た|ました|る))か(?:もしれない|(?=$|[\s、，,）)]))|発生(?:していない|しなかった|せず)|起き(?:ていない|なかった))/u,
- /(?:(?:没(?:有)?|沒有|并未|並未|尚未|未|是否|会不会|會不會)(?:发生|發生)|[吗嗎](?=$|[\s、，,）)]))/u,
- /(?:발생(?:했나(?:요)?|했습니까|하지\s+않)|일어나지\s+않)/u,
- /(?<![\p{Script=Arabic}\p{M}])(?:هل\s+|لم\s+(?:يندلع|يحدث|يقع|تقع)\s+|لا\s+(?:يوجد\s+)?حريق(?![\p{Script=Arabic}\p{M}]))/u,
+ /(?:(?:発生(?:した|しました)?|起き(?:た|ました|る))(?:の)?か(?:もしれない|(?=$|[\s、，,）)]))|発生(?:していない|しなかった|せず)|起き(?:ていない|なかった))/u,
+ /(?:(?:没(?:有)?|沒有|并未|並未|尚未|未|是否|会不会|會不會)(?:发生|發生)|(?:没(?:有)?|沒有|并未|並未|尚未)(?:地震|火灾|火災|洪水|停电|停電|交通事故)|[吗嗎](?=$|[\s、，,）)]))/u,
+ /(?:발생(?:했나(?:요)?|했습니까|하지\s+않)|일어나지\s+않|(?:화재|지진|홍수|정전|교통사고)(?:가|이)?\s*없었)/u,
+ /(?<![\p{Script=Arabic}\p{M}])(?:هل\s+|لم\s+(?:يندلع|يحدث|يقع|تقع|تشهد)\s+|لا\s+(?:(?:يوجد|توجد)\s+)?(?:حريق|حرائق)(?![\p{Script=Arabic}\p{M}]))/u,
 ]);
 function hasNativeIncidentNonAssertion(wording:string):boolean {
  return wording.split(/[。.!！؛;]+/u).some(clause=>nativeIncidentLexeme.test(clause)&&nativeIncidentNonAssertions.some(pattern=>pattern.test(clause)));
@@ -198,18 +199,60 @@ function nativeIncidentPlace(wording:string):{place:string;asserted:boolean}|nul
 // the whole operand must be the country name: a second place, a qualifier, a
 // quoted incident, an audience or a publisher cannot supply a country here.
 // This also permits uncased scripts that cannot match the properPlace grammar.
-const completeCountryIncident=/^(?:(?:fire|fires|flood|floods|earthquake|earthquakes|quake|quakes|storm|storms)\s+(?:in|across)|(?:floods?|storms?|earthquakes?|fires?)\s+(?:hit|strike|struck)|(?:incendiu|incendii|inunda[țt]ii|cutremur|cutremure)\s+în|(?:incendios?|inundaci[oó]n(?:es)?|terremotos?)\s+en|(?:incendi(?:o)?|alluvion[ei]|terremot[oi])\s+(?:a|in)|(?:incendies?|inondations?|[sS][eé]ismes?)\s+(?:à|en|au|aux)|(?:Brand|Brände|Erdbeben|Überschwemmung(?:en)?)\s+in)\s+(?<place>[^\u0000-\u001f?？؟]{2,100}?)[.!]?$/iu;
+const completeCountryIncident=/^(?:(?:fire|fires|flood|floods|earthquake|earthquakes|quake|quakes|storm|storms)\s+(?:in|across)|(?:floods?|storms?|earthquakes?|fires?)\s+(?:hit|strike|struck)|(?:incendiu|incendii|inunda[țt]ii|cutremur|cutremure)\s+în|(?:incendios?|inundaci[oó]n(?:es)?|terremotos?)\s+en|(?:incendi(?:o)?|alluvion[ei]|terremot[oi])\s+(?:a|in)|(?:incendies?|inondations?|[sS][eé]ismes?)\s+(?:à|en|au|aux)|(?:Brand|Brände|Erdbeben|Überschwemmung(?:en)?)\s+in)\s+(?<place>[^\u0000-\u001f?？؟]{1,100})$/iu;
 const locationPrefix=/^(?:in|near|outside|across|throughout|to|în|la|lângă|langa|près de|dans|à)\s+/iu;
 const districtPrefix=/^(?:(?:cartierul|cartier|zona|district|neighborhood|neighbourhood|quartier)\s+)/u;
-function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null,country:string,neighborhood?:string,localAnchor?:string,domesticPlace?:(name:string)=>boolean):{tier:NewsEventTier;located:boolean} {
+type IdentityLookup=(name:string,qualifiers:readonly string[])=>{known:boolean;resolved:EventPlaceResolution|null};
+// A complete original operand may explicitly name one or two parent territories.
+// A reader's edition, a publisher, and a translated field are never qualifiers.
+function completePlace(value:string):{place:string;qualifiers:readonly string[]}|null {
+ const raw=value.trim();if(!raw||raw.length>100||/[?？؟\u0000-\u001f]/u.test(raw))return null;
+ const parentheses=/^([^(),]+)\s*\(([^()]+)\)$/u.exec(raw);
+ const parts=(parentheses?[parentheses[1]!,...parentheses[2]!.split(',')]:raw.split(',')).map(part=>part.trim());
+ if(parts.length<1||parts.length>3||parts.some(part=>!part||/[()]/u.test(part)))return null;
+ return {place:parts[0]!,qualifiers:parts.slice(1)};
+}
+function strictLocationQualifiers(after:string):readonly string[]|null {
+ const tail=after.trim();
+ if(!tail||/^[.!:;|](?:\s|$)/u.test(tail))return [];
+ if(/^(?:\((?:VIDEO|PHOTO|FOTO|IMAGINI)\)|,\s*(?:(?:damaging (?:homes|roads)|(?:thousands|hundreds) evacuated|(?:mayor|officials?) confirms? closure|Reuters reports)))[.!]?$/iu.test(tail))return [];
+ const parent=/^(?:,\s*|\(\s*|(?:din|in|în)\s+)(.+)$/iu.exec(tail);
+ if(!parent)return null;
+ const literal=parent[1]!.replace(/^(.+?)\)\s*[.!]?$/u,'$1').replace(/[.!]$/u,'');
+ // Keep whole Unicode country labels (including parentheses or commas).
+ if(isEventCountryLabel(literal))return [literal];
+ const values=literal.split(',').map(value=>value.trim());
+ return values.length>=1&&values.length<=2&&values.every(value=>value.length>0&&value.length<=100&&!/[()?!:;|]/u.test(value))?values:null;
+}
+function identityPlaceTier(identity:IdentityLookup,place:string,qualifiers:readonly string[],city:City|null,country:string):{tier:NewsEventTier;known:boolean} {
+ if(!qualifiers.length&&isGuardedEventCountryLabel(place))return {tier:'international',known:true};
+ const found=identity(place,qualifiers),resolved=found.resolved;
+ // A complete country label takes precedence over a city's coincident alias.
+ // Preserve exact canonical city-state labels only when the catalog itself
+ // identifies the selected city uniquely, not when it merely shares an alias.
+ if(!qualifiers.length&&(eventCountryCode(place)===country||namedCountryJurisdiction(place,country))){
+  const local=city!==null&&resolved?.cityId===city.id&&resolved.countryCode===country&&foldEventPlace(place)===foldEventPlace(city.name);
+  return {tier:local?'local':'national',known:true};
+ }
+ if(!qualifiers.length&&isEventCountryLabel(place))return {tier:'international',known:true};
+ return {tier:resolved?.countryCode===country?(resolved.cityId!==null&&resolved.cityId===city?.id?'local':'national'):'international',known:found.known};
+}
+function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null,country:string,neighborhood?:string,localAnchor?:string,domesticPlace?:(name:string)=>boolean,identity?:IdentityLookup,anchorScope?:PlaceScope):{tier:NewsEventTier;located:boolean} {
   const wording=geographicWording(raw,publisher);
   // Keep the surrounding original for homonym guards such as “Paris, Texas”.
   const full=scope(wording);
-  const locatedScope=(fragment:string,place?:string):NewsEventTier=>{
+  const locatedScope=(fragment:string,place?:string,qualifiers:readonly string[]=[]):NewsEventTier=>{
+   if(identity){
+    const operand=place??fragment,verified=identityPlaceTier(identity,operand,qualifiers,city,country);
+    // An omitted membership proof is not proof of absence. Never use an
+    // unresolved operand to borrow a city's identity from the selected feed.
+    return verified.tier;
+   }
    const matched=scope(fragment);
    if(matched==='international'||full==='international')return place&&domesticPlace?.(place)?'national':'international';
    return matched==='local'&&full==='local'?'local':'national';
   };
+  if(identity&&(/[?？؟]/u.test(publisherlessWording(raw,publisher))||/^(?:no|not|false report of|rumou?r of|simulation of|exercise simulating|niciun|nicio|nu a avut loc|fals|simulare|exercițiu de)\s+/iu.test(wording)))return {tier:'international',located:true};
   if(commentary.test(wording))return {tier:'international',located:true};
   if(hasNativeIncidentNonAssertion(publisherlessWording(raw,publisher)))return {tier:'international',located:true};
   const nativePlace=nativeIncidentPlace(wording);
@@ -218,14 +261,64 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
    // partial sentence manufactured by removing an attribution or comparison.
    // An exact publisher byline may be removed; other qualifiers may not.
    if(!nativePlace.asserted||publisherlessWording(raw,publisher)!==wording)return {tier:'international',located:true};
+   if(identity)return {tier:locatedScope(nativePlace.place,nativePlace.place),located:true};
    const verified=exactNativeEventPlace(nativePlace.place,city,country);
    return {tier:verified==='city'?'local':verified==='country'?'national':'international',located:true};
   }
   const countryPlace=completeCountryIncident.exec(wording)?.groups?.place;
-  if(countryPlace&&namedCountryJurisdiction(countryPlace,country)){
+  if(countryPlace&&identity){
+   // Reject qualifying/aside editing of the original; use the complete
+   // operand with its literal punctuation first (e.g. EE. UU. or A.S.).
+   if(publisherlessWording(raw,publisher)!==wording)return {tier:'international',located:true};
+   // Only a complete, explicitly marked district and its parent can identify
+   // a sub-city place. An arbitrary unrecognized city is not a district.
+   const districtLiteral=countryPlace.replace(/[.!。！]$/u,'');
+   const district=/^(?:cartierul|cartier|zona|district|neighborhood|neighbourhood|quartier)\s+(.+?)\s+(?:din|in|în)\s+(.+?)$/iu.exec(districtLiteral)
+    ??/^(sector(?:ul|ului)?\s+[1-6])\s*,\s*(.+)$/iu.exec(districtLiteral);
+   if(district&&city){
+    const parent=identityPlaceTier(identity,district[2]!,[],city,country);
+    if(parent.tier==='local'){
+     const same=neighborhood!==undefined&&validNewsNeighborhood(neighborhood,city)&&equivalentNeighborhood(district[1]!,neighborhood);
+     return {tier:same?'neighborhood':'local',located:true};
+    }
+    return {tier:'international',located:true};
+   }
+   // Preserve only previously reviewed, article-bound exact non-city anchors,
+   // independent of certificate presence. A selected area alone is no proof.
+   const anchorOperand=countryPlace.replace(/[.!。！]$/u,'');
+   const anchored=anchorScope?.(anchorOperand)??'international';
+   if(anchored!=='international'){
+    const same=neighborhood!==undefined&&city!==null&&validNewsNeighborhood(neighborhood,city)&&equivalentNeighborhood(anchorOperand,neighborhood);
+    return {tier:same?'neighborhood':anchored,located:true};
+   }
+   for(const literal of [...new Set([countryPlace,countryPlace.replace(/[.!。！]$/u,'')])]){
+    if(isEventCountryLabel(literal))return {tier:identityPlaceTier(identity,literal,[],city,country).tier,located:true};
+   }
+   for(const literal of [...new Set([countryPlace,countryPlace.replace(/[.!。！]$/u,'')])]){
+    if(!/[,()]/u.test(literal))continue;
+    const verified=identityPlaceTier(identity,literal,[],city,country);
+    if(verified.known)return {tier:verified.tier,located:true};
+   }
+   // A narrow reporting suffix is not a second geographical operand. Do not
+   // strip arbitrary prose, a phrase about an audience, or a further incident.
+   const report=/^(.+?)(?:\s*\((?:VIDEO|PHOTO|FOTO|IMAGINI)\)|,\s*(?:(?:damaging (?:homes|roads)|(?:thousands|hundreds) evacuated|(?:mayor|officials?) confirms? closure|Reuters reports)))$/iu.exec(countryPlace.replace(/[.!。！]$/u,''));
+   if(report){
+    const operand=completePlace(report[1]!);
+    if(operand)return {tier:identityPlaceTier(identity,operand.place,operand.qualifiers,city,country).tier,located:true};
+   }
+   for(const literal of [...new Set([countryPlace,countryPlace.replace(/[.!。！]$/u,'')])]){
+    // Country labels can contain literal commas and parentheses (CLDR).
+    const operand=completePlace(literal);if(!operand)continue;
+    const verified=identityPlaceTier(identity,operand.place,operand.qualifiers,city,country);
+    if(verified.known||verified.tier!=='international')return {tier:verified.tier,located:true};
+   }
+   return {tier:'international',located:true};
+  }
+  const legacyCountryPlace=countryPlace?.replace(/[.!]$/u,'');
+  if(!identity&&countryPlace&&(namedCountryJurisdiction(countryPlace,country)||legacyCountryPlace!==undefined&&namedCountryJurisdiction(legacyCountryPlace,country))){
    // Preserve the established nearer tier in a city sharing the name of its
    // country. Exact country evidence is not otherwise evidence for that city.
-   return {tier:full==='local'&&scope(countryPlace)==='local'?'local':'national',located:true};
+   return {tier:full==='local'&&scope(legacyCountryPlace??countryPlace)==='local'?'local':'national',located:true};
   }
   const court=courtJurisdiction(wording);
   if(court)return {tier:namedCountryJurisdiction(court,country)?'national':'international',located:true};
@@ -235,6 +328,7 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
   const meeting=directMeetingSite(wording);
   if(meeting){
    const {place,parent}=meeting;
+   if(identity)return {tier:locatedScope(place,place,parent===undefined?[]:[parent]),located:true};
    if(parent!==undefined&&!namedCountryJurisdiction(parent,country))return {tier:'international',located:true};
    // A selected city must match the complete site, not another city named in
    // the topic of the meeting. Other cities use the existing unique-catalog
@@ -256,6 +350,7 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
     const competing=[...remainder.matchAll(otherObservationPlace)].some(match=>foldPlace(match[1]!)!==foldPlace(place));
     const predicted=/^\s+(?:forecasts?|estimates?|projections?|predictions?|projected|expected|in (?:a|the) (?:simulation|model))\b/iu.test(remainder);
     if(!competing&&!predicted){
+     if(identity)return {tier:locatedScope(place,place),located:true};
      if(city&&isEditionTerritoryName(place,city)&&scope(place)==='local'&&full==='local')return {tier:'local',located:true};
      if(namedCountryJurisdiction(place,country)||domesticPlace?.(place))return {tier:'national',located:true};
     }
@@ -274,6 +369,7 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
    const place=direct&&hotelFireAftermath.test(remainder)?direct:
     evacuation&&hotelFireEvacuationAftermath.test(remainder)?evacuation:undefined;
    if(place){
+    if(identity)return {tier:locatedScope(place,place),located:true};
     const tier=city&&isEditionTerritoryName(place,city)&&scope(place)==='local'&&full==='local'?'local':
      namedCountryJurisdiction(place,country)||domesticPlace?.(place)?'national':'international';
     return {tier,located:true};
@@ -281,7 +377,11 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
   }
   const exactSite=explicitFacilityIncident.exec(wording)??territorialWithdrawal.exec(wording);
   if(exactSite){
-   const place=exactSite[1]!,parent=placeQualifier(wording.slice(exactSite[0].length));
+   const place=exactSite[1]!,tail=wording.slice(exactSite[0].length),parent=placeQualifier(tail);
+   if(identity){
+    const qualified=/^\s*[,(/]|^\s+(?:din|in|în)\s/iu.test(tail)?strictLocationQualifiers(tail):[];
+    return {tier:qualified===null?'international':locatedScope(place,place,qualified),located:true};
+   }
    if(parent!==undefined&&scope(parent)==='international')return {tier:'international',located:true};
    return {tier:locatedScope(place,place),located:true};
   }
@@ -291,7 +391,7 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
   for(const phrase of phrases){
    // Proximity is not administrative membership. An explicitly named parent
    // territory or a second location clause can still establish its own scope.
-   if(/^(?:near|outside|l[âa]ng[ăa]|près de)\s/iu.test(phrase[0]))continue;
+   if(/^(?:near|outside|l[âa]ng[ăa]|près de)\s/iu.test(phrase[0])||identity&&/^to\s/iu.test(phrase[0]))continue;
    const before=wording.slice(0,phrase.index).split(/[.!?;:|]/u).at(-1)!.trim();
    const preceding=before.split(/\s+/u).slice(-5).join(' ');
    const following=wording.slice(phrase.index+phrase[0].length).replace(/^[,\s]+/u,'');
@@ -307,23 +407,27 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
    }
    if(!explicitSite&&!direct&&!development.test(preceding)&&!development.test(following.split(/\s+/u).slice(0,before?2:6).join(' ')))continue;
    const reference=phrase[0].replace(locationPrefix,'').replace(districtPrefix,'');
-   if(direct&&!(city&&isEditionTerritoryName(reference,city))&&!namedCountryJurisdiction(reference,country)&&!domesticPlace?.(reference)){
+   if(!identity&&direct&&!(city&&isEditionTerritoryName(reference,city))&&!namedCountryJurisdiction(reference,country)&&!domesticPlace?.(reference)){
     scopes.push('international');continue;
    }
    const after=wording.slice(phrase.index+phrase[0].length),parent=placeQualifier(after);
+   const qualified=identity?strictLocationQualifiers(after):parent===undefined?[]:[parent];
+   if(qualified===null){scopes.push('international');continue;}
    const cityPrefix=/^([^:|]{2,80}):\s*/u.exec(wording)?.[1];
-   const parentScope=parent===undefined?null:scope(parent);
-   const verifiedCity=parentScope===null?cityPrefix!==undefined&&scope(cityPrefix)==='local':parentScope==='local';
-   const matched=locatedScope(phrase[0],reference);
+   const parentScope=identity?(qualified.length===1?locatedScope(qualified[0]!,qualified[0]!):null):parent===undefined?null:scope(parent);
+   const verifiedCity=parentScope===null?cityPrefix!==undefined&&(identity?locatedScope(cityPrefix,cityPrefix):scope(cityPrefix))==='local':parentScope==='local';
+   const matched=locatedScope(phrase[0],reference,qualified);
    const sameDistrict=neighborhood!==undefined&&city!==null&&equivalentNeighborhood(reference,neighborhood)&&validNewsNeighborhood(neighborhood,city);
    if(sameDistrict&&(verifiedCity||!parent&&localAnchor!==undefined&&equivalentNeighborhood(localAnchor,reference)))scopes.push('neighborhood');
+   else if(identity)scopes.push((districtPrefix.test(phrase[0].replace(locationPrefix,''))||/^sector(?:ul|ului)?\s+[1-6]$/iu.test(reference))&&parentScope==='local'?'local':matched);
    else if(parentScope!==null)scopes.push(parentScope==='international'?'international':nearest([matched,parentScope]));
    else scopes.push(matched);
    if(scopes.at(-1)!=='international'&&/^(?:in|în|la|dans|à)\s/iu.test(phrase[0]))attachedLocations.push(phrase.index);
   }
   for(const incident of wording.matchAll(incidentLocation)){
    const place=incident[1]!,after=wording.slice(incident.index+incident[0].length),parent=placeQualifier(after);
-   scopes.push(parent!==undefined&&scope(parent)==='international'?'international':locatedScope(place,place));
+   const qualified=identity?strictLocationQualifiers(after):parent===undefined?[]:[parent];
+   scopes.push(qualified===null?'international':identity?locatedScope(place,place,qualified):parent!==undefined&&scope(parent)==='international'?'international':locatedScope(place,place));
   }
   const affected=[...wording.matchAll(affectedPlace)];
   const governing=[...wording.matchAll(governingPlace)];
@@ -336,13 +440,32 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
   let unresolvedAffected=false;
   for(const part of subjects){
    const place=part[1]!;
-   let subject=locatedScope(place);
    const after=wording.slice(part.index+part[0].length);
+   const parent=part[0].endsWith(part[1]!)&&/^\s*[,(]/u.test(after)?placeQualifier(after):undefined;
+   const qualified=identity&&part[0].endsWith(part[1]!)&&/^\s*[,(]/u.test(after)?strictLocationQualifiers(after):parent===undefined?[]:[parent];
+   let subject=qualified===null?'international':locatedScope(place,place,qualified);
+   if(identity){
+    const terminal=/^[.!]?$/u.test(after.trim())||parent!==undefined&&/^[\s,(]/u.test(after);
+    const incident=terminal&&affected.includes(part)
+     &&/^(?:(?:the|un|o)\s+)?(?:floods?|storms?|earthquakes?|quakes?|wildfires?|fires?|tornadoes?|inunda[țt]ii|furtuni|cutremur(?:ul|e)?|incendii|incendiul)$/iu.test(wording.slice(0,part.index).trim());
+    const civic=terminal&&civicJurisdictions.includes(part)&&part.index===0;
+    const council=governing.includes(part)&&part.index===0&&/^\s+(?:city council|government|parliament|council|voters)\s+/iu.test(part[0].slice(place.length));
+    const sovereign=governing.includes(part)&&part.index===0&&namedCountryJurisdiction(place,country);
+    const explicit=incident||civic||council||sovereign;
+    if(!explicit)subject='international';
+    if(explicit&&subject==='international'){scopes.push('international');continue;}
+    // An unverified proper governing subject cannot disappear just because
+    // the browser was not sent its proof. Ordinary generic service subjects
+    // are grammatical non-place roles, not a catalog absence assertion.
+    if(governing.includes(part)&&!explicit&&!/^(?:the\s+)?(?:hospitals?|clinics?|schools?|universit(?:y|ies)|theatres?|theaters?|museums?|buildings?|centres?|centers?|stations?|offices?|facilit(?:y|ies)|campuses?|markets?|warehouses?|factor(?:y|ies)|church(?:es)?|stadiums?|librar(?:y|ies)|stores?|hotels?|spitalul|școala|clădirea|muzeul)$/iu.test(place)){
+     unresolvedAffected=true;continue;
+    }
+   }
    // Direct named geographic subjects previously bypassed the canonical city
    // resolver. Permit only a complete incident site, explicit civic service,
    // or a single unqualified municipal decision. A name of a person, company,
    // facility, audience, another clause or conflicting qualifier is not enough.
-   if(subject==='international'&&domesticPlace&&subjects.length===1){
+   if(!identity&&subject==='international'&&domesticPlace&&subjects.length===1){
     const terminal=/^[.!?]?$/u.test(after.trim());
     const incident=terminal&&affected.includes(part)
      &&/^(?:(?:the|un|o)\s+)?(?:floods?|storms?|earthquakes?|quakes?|wildfires?|fires?|tornadoes?|inunda[țt]ii|furtuni|cutremur(?:ul|e)?|incendii|incendiul)$/iu.test(wording.slice(0,part.index).trim());
@@ -351,39 +474,38 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
      &&/^\s+city council\s+/iu.test(part[0].slice(place.length));
     if((incident||civic||council)&&domesticPlace(place))subject='national';
    }
-   const parent=part[0].endsWith(part[1]!)&&/^\s*[,(]/u.test(after)?placeQualifier(after):undefined;
    const domesticParent=parent!==undefined&&namedCountryJurisdiction(parent,country);
    const foreignParent=parent!==undefined&&!domesticParent&&isNamedCountryQualifier(parent);
    if(subject!=='international')scopes.push(foreignParent?'international':subject);
-   else if(domesticParent||foreignParent)scopes.push(domesticParent?'national':'international');
+   else if(!identity&&(domesticParent||foreignParent))scopes.push(domesticParent?'national':'international');
    // A named affected object with its own attached, admitted locative is not
    // independent geographic evidence. Known places and separate clauses remain conservative.
    else if(affected.includes(part)){
     const end=part.index+part[0].length;
     const attached=attachedLocations.some(start=>start>=end&&/^\s+(?:(?:hospital|clinic|school|university|theatre|theater|museum|building|centre|center|station|office|facility|campus|market|warehouse|factory|church|stadium|library|store|hotel|spital|școală|clădire|muzeu)\s+){0,2}$/iu.test(wording.slice(end,start)));
-    if(isKnownGeographicName(part[1]!)||!attached)unresolvedAffected=true;
+    if(identity?!attached||!/^(?:the\s+)?(?:national theatre|red cross|hospital|clinic|school|university|theatre|theater|museum)$/iu.test(place):isKnownGeographicName(place)||!attached)unresolvedAffected=true;
    }
-   else if(governing.includes(part)&&isKnownGeographicName(part[1]!))unresolvedAffected=true;
+   else if(!identity&&governing.includes(part)&&isKnownGeographicName(place))unresolvedAffected=true;
   }
   if(unresolvedAffected&&scopes.some(tier=>tier!=='international'))scopes.push('international');
   // Multiple independently located developments of different geographic scope
   // cannot establish a single local event from this original.
   return {tier:scopes.includes('international')?'international':nearest(scopes),located:phrases.length>0||scopes.length>0};
  }
-function publishedTier(card:EvidenceCard,city:City|null,country:string,neighborhood?:string,domesticPlace?:(name:string)=>boolean):NewsEventTier {
+function publishedTier(card:EvidenceCard,city:City|null,country:string,neighborhood?:string,domesticPlace?:(name:string)=>boolean,identity?:IdentityLookup):NewsEventTier {
  const scope=(value:string):NewsEventTier=>{
   const place=eventPlaceMention(value,city,country);
   return place==='city'?'local':place==='country'?'national':'international';
  };
- const evidence=(raw:string)=>wordingTier(raw,card.publisher,scope,city,country,neighborhood);
- const headline=wordingTier(card.title,card.publisher,scope,city,country,neighborhood,undefined,domesticPlace);
+ const evidence=(raw:string)=>wordingTier(raw,card.publisher,scope,city,country,neighborhood,undefined,undefined,identity);
+ const headline=wordingTier(card.title,card.publisher,scope,city,country,neighborhood,undefined,domesticPlace,identity);
  if(headline.located||!card.summary)return headline.tier;
  const excerpt=evidence(card.summary);
  if(excerpt.tier==='international')return excerpt.tier;
  const context=contextForCard(card);
  const countryTag=context.basis==='publisher-category'&&context.countries.length===1&&context.countries[0]?.code===country;
  if(excerpt.tier==='neighborhood')return 'international';
- const tagged=validArticleSubject(card.articleSubject,card.sourceUrl)?card.articleSubject.keywords.map(scope):[];
+ const tagged=validArticleSubject(card.articleSubject,card.sourceUrl)?card.articleSubject.keywords.map(value=>identity?identityPlaceTier(identity,value,[],city,country).tier:scope(value)):[];
  if(tagged.includes(excerpt.tier))return excerpt.tier;
  return countryTag?'national':'international';
 }
@@ -391,7 +513,7 @@ function publishedTier(card:EvidenceCard,city:City|null,country:string,neighborh
 /** Event scope relative to this edition. The international package also retains
  * originals with no positive evidence for either nearer scope. The reader's IP
  * supplies only the comparison area, never street or neighborhood evidence. */
-export function newsSourceEventTier(source:NewsStorySource,city:City|null,countryCode:string|null,neighborhood?:string,domesticPlace?:(name:string)=>boolean):NewsEventTier {
+export function newsSourceEventTier(source:NewsStorySource,city:City|null,countryCode:string|null,neighborhood?:string,domesticPlace?:(name:string)=>boolean,identity?:IdentityLookup):NewsEventTier {
  if(city&&countryCode!==null&&city.countryCode!==countryCode)return 'international';
  const country=city?.countryCode??countryCode;
  if(!country)return 'international';
@@ -401,6 +523,13 @@ export function newsSourceEventTier(source:NewsStorySource,city:City|null,countr
     ||feed?.cityId!==article.cityId||feed.countryCode!==country)return 'international';
   const cityTier=article.cityId===city?.id?'local':'national';
   const anchorSet=new Set(article.geoAnchors.map(foldPlace));
+  // These are the reviewed local feed's own explicitly named infrastructure
+  // and urban-area references, not city aliases or the reader's edition.
+  const reviewedLocalAnchor=(value:string)=>article.cityId==='683506'&&/^(?:sector(?:ul|ului)?\s*[1-6]|metrorex|termoenergetica|pmb|drumul taberei|vatra noua|colosseum mall|pajura|parcul pantelimon|aleea privighetorilor|calea victoriei|piata universitatii)$/u.test(value);
+  const anchorScope=(wording:string):NewsEventTier=>{
+   const name=foldPlace(wording);
+   return anchorSet.has(name)&&reviewedLocalAnchor(name)?cityTier:'international';
+  };
   const scope=(wording:string):NewsEventTier=>{
    const place=eventPlaceMention(wording,city,country);
    if(place==='city')return 'local';
@@ -409,14 +538,21 @@ export function newsSourceEventTier(source:NewsStorySource,city:City|null,countr
    return [...anchorSet].some(name=>text.includes(' '+name+' '))?cityTier:'international';
   };
   const anchor=neighborhood&&article.geoAnchors.find(name=>equivalentNeighborhood(name,neighborhood));
-  const headline=wordingTier(article.title,article.publisher,scope,city,country,neighborhood,anchor,domesticPlace);
+  const headline=wordingTier(article.title,article.publisher,scope,city,country,neighborhood,anchor,domesticPlace,identity,anchorScope);
   if(headline.located)return headline.tier;
   // For short local service notices the headline itself may identify the city or
   // its infrastructure. References solely in a background excerpt do not qualify.
   const wording=foldPlace(geographicWording(article.title,article.publisher));
-  return [...anchorSet].some(name=>(' '+wording.replace(/[^\p{L}\p{N}]+/gu,' ')+' ').includes(' '+name+' '))?cityTier:'international';
+  const matching=[...anchorSet].filter(name=>(' '+wording.replace(/[^\p{L}\p{N}]+/gu,' ')+' ').includes(' '+name+' '));
+  if(identity){
+   const serviceNotice=/(?:^|\s)(?:publica|anunta|modifica|suspenda|inchide|redeschide|deschide|suplimenteaza|restrictioneaza|intrerupe|reia|programul|program|avarii|lucrari)(?=$|[^\p{L}])/u.test(wording);
+   if(!serviceNotice)return 'international';
+   const tiers=matching.map(name=>reviewedLocalAnchor(name)?cityTier:identityPlaceTier(identity,name,[],city,country).tier);
+   return !tiers.length||tiers.includes('international')?'international':nearest(tiers);
+  }
+  return matching.length?cityTier:'international';
  }
- return publishedTier(source.card,city,country,neighborhood,domesticPlace);
+ return publishedTier(source.card,city,country,neighborhood,domesticPlace,identity);
 }
 
 /** One event takes the nearest tier supported by any of its admitted originals. */
@@ -424,48 +560,65 @@ export function newsEventTier(sources:readonly NewsStorySource[],city:City|null,
  return nearest(sources.map(source=>newsSourceEventTier(source,city,countryCode,neighborhood)));
 }
 
-/** A small server-resolved city record, tied to the precise original the browser can inspect. */
+/** Source-bound catalog membership certificates are verified against the
+ * immutable global catalog commitment. No publisher, reader locale or request
+ * location can manufacture identity; an ambiguous label can at most name its
+ * uniquely established country. The same grammar is replayed by the browser. */
 export interface NewsCatalogCity {
- readonly id:string; readonly name:string; readonly countryCode:string; readonly sourceId:string; readonly revision:string;
+ readonly version:'event-city-identity-1';readonly sourceId:string;readonly revision:string;readonly places:readonly EventCityProof[];
 }
-const revisionOf=(s:NewsStorySource)=>s.kind==='global'?s.card.contentHash:s.card.news?.documentHash;
+const revisionOf=(source:NewsStorySource)=>source.kind==='global'?source.card.contentHash:source.card.news?.documentHash;
+const MAX_EVENT_CITY_PROOFS=8;
 export function validCatalogCity(value:unknown):value is NewsCatalogCity {
  if(value===null||typeof value!=='object'||Array.isArray(value))return false;
  const row=value as Record<string,unknown>;
- return Object.keys(row).length===5&&typeof row.id==='string'&&/^\d{1,12}$/u.test(row.id)
-  &&typeof row.name==='string'&&row.name.length>=2&&row.name.length<=100&&!/[\u0000-\u001f]/u.test(row.name)
-  &&typeof row.countryCode==='string'&&/^[A-Z]{2}$/u.test(row.countryCode)&&typeof row.sourceId==='string'&&row.sourceId.length<=300
-  &&typeof row.revision==='string'&&/^[a-f0-9]{64}$/u.test(row.revision);
+ if(Object.keys(row).length!==4||row.version!=='event-city-identity-1'||typeof row.sourceId!=='string'||row.sourceId.length<1||row.sourceId.length>300
+  ||typeof row.revision!=='string'||!/^[a-f0-9]{64}$/u.test(row.revision)||!Array.isArray(row.places)||row.places.length<1||row.places.length>MAX_EVENT_CITY_PROOFS)return false;
+ const labels=new Set<string>();
+ for(const proof of row.places){if(!validEventCityProof(proof)||labels.has(proof.label))return false;labels.add(proof.label);}
+ return true;
 }
-function supportsCatalogCity(source:NewsStorySource,witness:NewsCatalogCity,city:City|null,country:string,neighborhood?:string):boolean {
- if(witness.countryCode!==country||witness.id===city?.id||source.card.id!==witness.sourceId||revisionOf(source)!==witness.revision)return false;
- let used=false;
- const tier=newsSourceEventTier(source,city,country,neighborhood,name=>{
-  if(foldPlace(name)!==foldPlace(witness.name))return false;
-  used=true;return true;
- });
- return used&&tier==='national';
+export function resolveSourceGeography(source:NewsStorySource,city:City|null,country:string|null,neighborhood:string|undefined,lookup:(name:string)=>EventCityProof|null):{tier:NewsEventTier;witness:NewsCatalogCity|null} {
+ if(country===null)return {tier:'international',witness:null};
+ const proofs=new Map<string,EventCityProof|null>();let overflow=false;
+ const identity:IdentityLookup=(name,qualifiers)=>{
+  const label=foldEventPlace(name);
+  if(!proofs.has(label)){
+   const proof=lookup(name);proofs.set(label,proof);
+   if([...proofs.values()].filter(Boolean).length>MAX_EVENT_CITY_PROOFS)overflow=true;
+  }
+  const proof=proofs.get(label)??null;
+  return {known:proof!==null,resolved:proof?resolveEventCityProof(proof,name,qualifiers):null};
+ };
+ const tier=newsSourceEventTier(source,city,country,neighborhood,undefined,identity),revision=revisionOf(source);
+ if(tier==='international'||overflow)return {tier:'international',witness:null};
+ const places=[...proofs.values()].filter((proof):proof is EventCityProof=>proof!==null);
+ if(!places.length)return {tier,witness:null};
+ if(!revision||!/^[a-f0-9]{64}$/u.test(revision))return {tier:'international',witness:null};
+ const witness:NewsCatalogCity={version:'event-city-identity-1',sourceId:source.card.id,revision,places};
+ return {tier,witness};
 }
-/** Called only for a group whose originals had no closer explicit city or country evidence. */
-export function resolveCatalogCity(source:NewsStorySource,city:City|null,country:string,neighborhood:string|undefined,lookup:(name:string)=>City|null):NewsCatalogCity|null {
- const candidates=new Map<string,City>();
- const tier=newsSourceEventTier(source,city,country,neighborhood,name=>{
-  const match=lookup(name);
-  if(!match||match.id===city?.id||match.countryCode!==country||foldPlace(name)!==foldPlace(match.name))return false;
-  candidates.set(match.id,match);return true;
- });
- const revision=revisionOf(source);
- if(tier!=='national'||!revision)return null;
- for(const {id,name,countryCode} of candidates.values()){
-  const witness={id,name,countryCode,sourceId:source.card.id,revision};
-  if(supportsCatalogCity(source,witness,city,country,neighborhood))return witness;
- }
- return null;
+/** Compatibility name for callers needing a source-bound catalog witness;
+ * active edition code calls resolveSourceGeography for every original. */
+export function resolveCatalogCity(source:NewsStorySource,city:City|null,country:string,neighborhood:string|undefined,lookup:(name:string)=>EventCityProof|null):NewsCatalogCity|null {
+ return resolveSourceGeography(source,city,country,neighborhood,lookup).witness;
 }
 export function pageItemEventTier(item:NewsPageItem,city:City|null,country:string|null,neighborhood?:string):NewsEventTier|null {
- const sources=[item,...(item.story?.related??[])],basic=newsEventTier(sources,city,country,neighborhood);
- if(item.catalogCity===undefined)return basic;
- const witness=item.catalogCity;
- if(basic!=='international'||!country||!validCatalogCity(witness))return null;
- return sources.some(source=>supportsCatalogCity(source,witness,city,country,neighborhood))?'national':null;
+ const sources=[item,...(item.story?.related??[])],witness=item.catalogCity;
+ if(witness!==undefined&&(!country||!validCatalogCity(witness)))return null;
+ const bound=witness===undefined?undefined:sources.find(source=>source.card.id===witness.sourceId&&revisionOf(source)===witness.revision);
+ if(witness!==undefined&&!bound)return null;
+ const proofs=new Map(witness?.places.map(proof=>[proof.label,proof])??[]),used=new Set<string>();
+ let boundTier:NewsEventTier|undefined;
+ const tiers=sources.map(source=>{
+  const result=resolveSourceGeography(source,city,country,neighborhood,name=>{
+   if(source!==bound)return null;const label=foldEventPlace(name),proof=proofs.get(label)??null;
+   if(proof)used.add(label);return proof;
+  });
+  if(source===bound)boundTier=result.tier;
+  return result.tier;
+ });
+ const tier=nearest(tiers);
+ if(witness!==undefined&&(used.size!==proofs.size||boundTier==='international'||boundTier!==tier))return null;
+ return tier;
 }

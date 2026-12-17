@@ -18,6 +18,7 @@ for(const [name,target] of [['personal-relevance','personal-relevance'],['countr
 
 const eventGeography=readFileSync('public/news-event-geography.js','utf8')
  .replaceAll("'../explore/geography.js'","'./explore-geography.js'")
+ .replaceAll("'../explore/event-city-identity.js'","'./explore-event-city-identity.js'")
  .replaceAll("'../local/news-policy.js'","'./local-news-policy.js'");
 writeFileSync('public/news-event-geography.js',eventGeography);
 
@@ -28,11 +29,11 @@ for(const [source,target] of [['account/contracts','account-contracts'],['accoun
  writeFileSync(`public/${target}.js`,compiled);
 }
 const main=readFileSync('public/iceo.js','utf8').replaceAll("'../local/startup.js'","'./local-startup.js'").replaceAll("'../edition/browser.js'","'./edition-browser.js'").replaceAll("'../local/contracts.js'","'./local-contracts.js'").replaceAll("'../local/card-node.js'","'./local-card-node.js'").replaceAll("'../local/presentation.js'","'./local-presentation.js'").replaceAll("'../explore/browser.js'","'./explore-browser.js'");writeFileSync('public/iceo.js',main);
-for(const name of ['state','selection','geography','browser','canonical-reading']){
+for(const name of ['state','selection','geography','event-city-identity','browser','canonical-reading']){
  const compiled=readFileSync(`.build/src/explore/${name}.js`,'utf8').replace(/^\/\/# sourceMappingURL=.*\r?\n?/gmu,'')
   .replaceAll("'../i18n/locale.js'","'./i18n-locale.js'")
   .replaceAll('../iceo/','./').replaceAll("'../local/contracts.js'","'./local-contracts.js'")
-  .replaceAll("'./state.js'","'./explore-state.js'").replaceAll("'./selection.js'","'./explore-selection.js'").replaceAll("'./geography.js'","'./explore-geography.js'").replaceAll("'./canonical-reading.js'","'./explore-canonical-reading.js'");
+  .replaceAll("'./state.js'","'./explore-state.js'").replaceAll("'./selection.js'","'./explore-selection.js'").replaceAll("'./geography.js'","'./explore-geography.js'").replaceAll("'./event-city-identity.js'","'./explore-event-city-identity.js'").replaceAll("'./canonical-reading.js'","'./explore-canonical-reading.js'");
  writeFileSync(`public/explore-${name}.js`,compiled);
 }
 for(const name of ['home-local','personal-relevance','news-reading-state','news-page-contracts','news-continuation','news-unavailable-browser','news-unavailable-messages','news-edition-context','reviewed-event-briefs']){

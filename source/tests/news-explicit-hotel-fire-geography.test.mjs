@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {eventCityProof} from '../.build/src/local/cities.js';
 import {newsSourceEventTier,resolveCatalogCity,pageItemEventTier} from '../.build/src/iceo/news-event-geography.js';
 
 // Controlled originals exercise the exact grammatical constructions observed in
 // the 17 December 2026 geographic incident, without assigning publisher nationality.
 const city={id:'680332',name:'Craiova',countryCode:'RO',country:'Romania',region:'Dolj',lat:44.3167,lon:23.8,timezone:'Europe/Bucharest'};
-const lookup=name=>name===city.name?city:null;
+const lookup=eventCityProof;
 const original=(title,publisher='Foreign Daily')=>({kind:'global',card:{id:'a'.repeat(24),contentHash:'b'.repeat(64),title,publisher}});
 const reports=[
  'Incendiu la un cunoscut hotel din Craiova. Focul a afectat acoperișul clădirii.',
@@ -20,7 +21,7 @@ test('directly reported hotel fire and evacuation locate the incident for city a
   assert.equal(newsSourceEventTier(item,city,'RO'),'local',title);
   const witness=resolveCatalogCity(item,null,'RO',undefined,lookup);
   assert.ok(witness,title);
-  assert.equal(witness.id,city.id);assert.equal(witness.revision,item.card.contentHash);
+  assert.ok(witness.places.some(proof=>proof.candidates.some(c=>c[0]===city.id&&c[1]===city.name)));assert.equal(witness.revision,item.card.contentHash);
   assert.equal(pageItemEventTier({...item,catalogCity:witness},null,'RO'),'national');
   assert.equal(pageItemEventTier({...item,catalogCity:{...witness,revision:'c'.repeat(64)}},null,'RO'),null);
   assert.equal(newsSourceEventTier(item,null,'FR'),'international');
