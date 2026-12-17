@@ -231,7 +231,10 @@ function identityPlaceTier(identity:IdentityLookup,place:string,qualifiers:reado
  // Preserve exact canonical city-state labels only when the catalog itself
  // identifies the selected city uniquely, not when it merely shares an alias.
  if(!qualifiers.length&&(eventCountryCode(place)===country||namedCountryJurisdiction(place,country))){
-  const local=city!==null&&resolved?.cityId===city.id&&resolved.countryCode===country&&foldEventPlace(place)===foldEventPlace(city.name);
+  // Preserve the explicitly established Singapore city-state contract only.
+  // A country and a coincident city spelling are not a general equivalence
+  // (e.g. Mozambique, Djibouti or San Marino).
+  const local=country==='SG'&&city?.id==='1880252'&&resolved?.cityId===city.id&&resolved.countryCode===country&&foldEventPlace(place)===foldEventPlace(city.name);
   return {tier:local?'local':'national',known:true};
  }
  if(!qualifiers.length&&isEventCountryLabel(place))return {tier:'international',known:true};
