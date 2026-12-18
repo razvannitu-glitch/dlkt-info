@@ -335,6 +335,20 @@ function matchesQualifier(candidate, qualifier) {
         || aliasesForCountry(code).some(alias => /^[A-Z.]{2,6}$/u.test(alias) ? qualifier.trim() === alias : foldEventPlace(alias) === folded)
         || region !== '' && foldEventPlace(region) === folded;
 }
+/** Canonical names with a distinguishing Latin accent in the pinned catalog.
+ * Every alternate spelling of every competing city is checked by the catalog
+ * regression test. The complete proof is still required. Never use a reader's
+ * location, preferred language or publisher to break a geographic tie. */
+const distinctAccentedCities = new Set(('10152760 10469921 114593 1148205 114930 11628556 119264 1253610 1255211 1257461 1263949 1268651 1273181 1273892 ' +
+    '1276652 1276663 1278365 1279023 1279396 134636 134721 136399 137929 142000 1445156 1511368 163806 164898 ' +
+    '1847826 1859079 1861290 1862302 1876373 2111677 2216645 2282006 2282827 2362669 2394814 2429296 2490183 2503468 ' +
+    '2521410 256429 256575 264516 2720501 2946478 3053281 3057769 3115739 3121519 3173162 319104 319357 327694 ' +
+    '330652 3386551 339319 3398255 342641 3437954 3438735 3439389 3454031 3455923 3457595 3460005 347422 350422 ' +
+    '3512067 3601403 361546 3624468 3626302 3628267 3632072 3644918 3672761 3682018 3692667 3832694 3945985 418446 ' +
+    '569273 6325494 6415294 6822184 685948 71273 733905 749795 787657 9188982').split(' '));
+function exactCityText(value) {
+    return value.trim().normalize('NFC').toLowerCase().replaceAll('ş', 'ș').replaceAll('ţ', 'ț');
+}
 /** Intersect the complete globally committed candidate set with qualifiers
  * from that source's original locative. Never filter by selected edition or
  * interface language; no population-based tie-breaker or guessed geography. */
@@ -360,5 +374,12 @@ export function resolveEventCityProof(proof, label, qualifiers = []) {
     const first = matches[0];
     if (matches.length === 1)
         return Object.freeze({ countryCode: first[2], cityId: first[0], name: first[1], region: first[4] });
+    if (!names.length && matches.some(candidate => candidate[2] !== first[2])) {
+        const spelling = exactCityText(label);
+        const canonical = matches.filter(([, name]) => foldEventPlace(name) === folded);
+        const city = canonical.length === 1 ? canonical[0] : undefined;
+        if (city && distinctAccentedCities.has(city[0]) && exactCityText(city[1]) === spelling)
+            return Object.freeze({ countryCode: city[2], cityId: city[0], name: city[1], region: city[4] });
+    }
     return matches.every(candidate => candidate[2] === first[2]) ? Object.freeze({ countryCode: first[2], cityId: null }) : null;
 }

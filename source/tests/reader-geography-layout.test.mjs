@@ -31,7 +31,7 @@ test('backend groups the complete corpus before finite NF selection or browsing 
  assert.match(backend,/selection=query.selection\?\?'browse'/,'omitted selection retains the browsing contract');
  assert.match(engine.slice(scope,selection),/newsCitationKeys\(story\.sources\)/,'reserve every source in the event');
  assert.match(engine.slice(selection,balancing),/newsSelectionIdentity\(story\.primary,story\.storyKey,[^;]+story\.primary\.category\?\?story\.categories\[0\]\?\?null\)/,'reserve the displayed category');
- assert.match(backend,/dlkt-nf-v2-finite-selection-20261216-r30-geo14/);
+ assert.ok(backend.includes('dlkt-nf-v2-finite-selection-20261216-r30-geo${NEWS_GEOGRAPHIC_GENERATION}'),'server and browser must share the signed order generation');
  assert.doesNotMatch(backend,/sort\(\(a,b\)=>scopePriority\(a\)-scopePriority\(b\)\)/,'complete selection is not replaced with per-page geography sorting');
  assert.match(backend.slice(call,projection),/this\.orders\.set\(key,edition\);return edition;/,'the complete order remains immutable between pages');
 });

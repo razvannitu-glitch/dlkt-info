@@ -658,11 +658,49 @@ function identifiedRomanianIncidentAnchor(card:EvidenceCard):ThreadAnchor|null {
  return incident?.anchorKey?{key:incident.anchorKey,basis:'shared-event',strong:false}:null;
 }
 
+/** A short football report can omit the division. It may follow one explicit
+ * award, never infer a division from the years or bridge competing editions.
+ * Other rights, territories, speculation and contextual excerpts stay separate. */
+function footballRights(card:EvidenceCard):{base:string;division:string|null}|null {
+ if(card.kind!=='publication'||card.sourceState!=='verified'||card.topic!=='sport'||card.dateLabel!=='Published'
+   ||card.summary!==undefined||card.title.length>280||!Number.isFinite(Date.parse(card.date)))return null;
+ const title=text(card.title);
+ if(!title.includes('world cup')||!title.includes('rights'))return null;
+ const explicit=/^fifa (?:announces|confirms) (?<winner>[a-z][a-z0-9]{1,39}) (?:wins|secures) (?:us|u\.s\.|united states) broadcast rights to (?:the )?(?<first>20\d\d) (?:and|&) (?<second>20\d\d) (?<division>men's|women's) world cups\.?$/u.exec(title)?.groups;
+ const parts=explicit??/^world cup rights: (?<winner>[a-z][a-z0-9]{1,39}) (?:wins|secures) rights to show (?:the )?(?<first>20\d\d) (?:and|&) (?<second>20\d\d) tournaments in (?:the )?(?:us|u\.s\.|united states)\.?$/u.exec(title)?.groups;
+ if(!parts||Number(parts.second)!==Number(parts.first)+4||Number(parts.first)<new Date(card.date).getUTCFullYear())return null;
+ if(!parts.winner||/^(?:it|he|she|who|firm|network|broadcaster|company|channel|streamer|platform)$/u.test(parts.winner))return null;
+ const publisher=publisherForNewsUrl(card.sourceUrl);
+ if(!publisher||publisher.label!==card.publisher||card.identity!==card.sourceUrl||canonicalNewsUrl(card.sourceUrl)!==card.sourceUrl
+   ||!/^\/sport\/football\//u.test(new URL(card.sourceUrl).pathname))return null;
+ return {base:key('fifa-world-cup-broadcast-rights','US',parts.winner,parts.first,parts.second,Math.floor(Date.parse(card.date)/WINDOW_MS)),
+   division:explicit?.division??null};
+}
+function resolvedFootballRights(records:readonly EvidenceCard[]){
+ const entries=new Map<string,{base:string;division:string|null}>(),divisions=new Map<string,Set<string>>();
+ for(const card of records){
+  const pair=footballRights(card);if(!pair)continue;
+  entries.set(card.id,pair);
+  if(pair.division){
+   const set=divisions.get(pair.base)??new Set<string>();set.add(pair.division);divisions.set(pair.base,set);
+  }
+ }
+ const keys=new Map<string,string>(),complete=new Set<string>();
+ for(const [id,pair] of entries){
+  const options=divisions.get(pair.base),division=pair.division??(options?.size===1?[...options][0]:undefined);
+  if(!division)continue;
+  keys.set(id,key('division',pair.base,division));if(pair.division)complete.add(id);
+ }
+ return {keys,complete};
+}
+
 function anchor(card:EvidenceCard):ThreadAnchor|null {
   if(card.kind!=='publication'||!card.title.trim()||card.title.length>4000||!Number.isFinite(Date.parse(card.date)))return null;
   const title=text(card.title);
   // This incident can be identified only in the context of the complete edition.
   if(isWorksiteFireHeadline(title))return null;
+  const rights=footballRights(card);
+  if(rights?.division)return {key:key('division',rights.base,rights.division),basis:'shared-event',strong:true};
   const revenue=launchRevenueAnchor(card,title);if(revenue)return revenue;
   const toll=reportedTollAnchor(card);if(toll)return toll;
   const documentary=documentaryNarrativeAnchor(card,title);if(documentary)return documentary;
@@ -723,11 +761,11 @@ export function groupStories(records:readonly EvidenceCard[],compare:StoryOrder=
   if(!Array.isArray(records)||!Array.isArray(incidentContext)||records.length+incidentContext.length>MAX_RECORDS)throw Error('STORY_INPUT_INVALID');
   const consistent=consistentRecords(records),incidents=resolvedRomanianIncidentKeys([...consistent.filter(card=>card.kind==='publication').map(romanianIncidentRecord),...incidentContext]);
   const completeIncidents=new Set(consistent.filter(card=>card.kind==='publication'&&incidents.has('global:'+card.id)&&romanianIncidentThreadKey(romanianIncidentRecord(card))===incidents.get('global:'+card.id)).map(card=>card.id));
-  const appointments=resolvedAwardHostKeys(consistent);
+  const appointments=resolvedAwardHostKeys(consistent),rights=resolvedFootballRights(consistent);
   const buckets=new Map<string,{anchor:ThreadAnchor|null;cards:EvidenceCard[];preferComplete:boolean}>();
   for(const card of consistent){
     const incident=card.kind==='publication'?incidents.get('global:'+card.id):undefined;
-    const appointment=appointments.keys.get(card.id),resolved=incident??appointment;
+    const appointment=appointments.keys.get(card.id),resolved=incident??appointment??rights.keys.get(card.id);
     const subject:ThreadAnchor|null=resolved?{key:resolved,basis:'shared-event',strong:true}:anchor(card);
     const id=subject?anchoredKey(subject,card):key('record',card.identity,card.sourceUrl),bucket=buckets.get(id)??{anchor:subject,cards:[],preferComplete:resolved!==undefined};
     bucket.cards.push(card);buckets.set(id,bucket);
@@ -735,7 +773,7 @@ export function groupStories(records:readonly EvidenceCard[],compare:StoryOrder=
   const groups:StoryGroup[]=[];
   for(const [id,bucket]of buckets){
     // A resolved partial remains an original source; the printed complete identity represents the thread.
-    const complete=(card:EvidenceCard):boolean=>completeIncidents.has(card.id)||appointments.complete.has(card.id);
+    const complete=(card:EvidenceCard):boolean=>completeIncidents.has(card.id)||appointments.complete.has(card.id)||rights.complete.has(card.id);
     const ordered=[...bucket.cards].sort((a,b)=>(bucket.preferComplete?Number(complete(b))-Number(complete(a)):0)||order(compare,a,b)),primary=ordered[0];if(!primary)continue;
     groups.push(Object.freeze({key:id,card:primary,related:Object.freeze(ordered.slice(1)),basis:ordered.length>1?(bucket.anchor?.basis??'matching-headlines'):'single'}));
   }

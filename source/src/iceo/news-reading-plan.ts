@@ -124,9 +124,9 @@ export function validNewsReadingPlan(value:unknown,now=Date.now()):value is News
   ||!Array.isArray(value.groups)||value.groups.length>NEWS_READING_PLAN_MAX_SOURCES||!count(value.articleTotal)
   ||!object(value.counts)||!exact(value.counts,categoryKeys)||!Object.values(value.counts).every(entry=>count(entry)))return false;
  const started=Date.parse(value.startedAt),generated=Date.parse(value.generatedAt),expires=Date.parse(value.expiresAt),ctx=value.context;
- // Historical geo13 receipts must keep the same evidence checks as geo14.
+ // The source-bound format has been mandatory since geo13.
  // The page reader independently requires the active signed order for replay.
- const identityOrder=value.orderVersion.endsWith('-geo13')||value.orderVersion.endsWith('-geo14');
+ const identityOrder=/-geo(?:1[3-9]|[2-9][0-9]|[1-9][0-9]{2,})$/u.test(value.orderVersion);
  if(generated>now+5000||started>now+5000||started<generated-5000||started>=generated+NEWS_READING_PLAN_TTL_MS||expires<=now)return false;
  let end=started+NEWS_READING_PLAN_TTL_MS;
  if((ctx.period??'recent')==='recent'){if(value.day!==null)return false;}

@@ -35,7 +35,7 @@ export type NewsStorySource=
  |{readonly kind:'global';readonly card:EvidenceCard}
  |{readonly kind:'local';readonly card:NewsPageLocalCard};
 
-export const NEWS_GEOGRAPHIC_GENERATION=14 as const;
+export const NEWS_GEOGRAPHIC_GENERATION=15 as const;
 export const NEWS_GENERATION_HEADER='X-DLKT-Edition-Generation';
 
 /** One wire capability for Home, Explore and the independent public audit. */

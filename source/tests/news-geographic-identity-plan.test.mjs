@@ -28,13 +28,13 @@ const receipt=plan=>{
  return {handle:{id:digest,digest,expiresAt:plan.expiresAt},plan};
 };
 
-test('geo14 position plans persist only the winning immutable source, then reconstruct the catalog proof for the actual reader page',async()=>{
+test('geo15 position plans persist only the winning immutable source, then reconstruct the catalog proof for the actual reader page',async()=>{
  const cards=fixture(),store=new CorpusMemoryStore([epoch(cards)]),put=store.plans.put;let retained;
  store.plans.put=async plan=>{retained=structuredClone(plan);return put(plan);};
  const service=new NewsPageService(store,KEY,clock),page=await service.read(QUERY);
  assert.equal(page.positionLease,true);
  assert.ok(validNewsPage(page,clock(),READER_CITY));
- assert.ok(retained.orderVersion.endsWith('-geo14'));
+ assert.ok(retained.orderVersion.endsWith('-geo15'));
  assert.ok(validNewsReadingPlan(retained,clock()));
  assert.ok(retained.groups.every(group=>!Object.hasOwn(group,'catalogCity')));
  const joined=retained.groups.find(group=>group.sources.some(source=>source.id===cards[1].id));
@@ -52,14 +52,16 @@ test('geo14 position plans persist only the winning immutable source, then recon
  const rejected=page.items.find(item=>item.card.id===cards[3].id);
  assert.equal(rejected.catalogCity,undefined);
  const legacy={id:'680332',name:'Craiova',countryCode:'RO',sourceId:cards[1].id,revision:cards[1].contentHash};
- const previous=structuredClone(retained);previous.orderVersion=previous.orderVersion.replace(/geo14$/,'geo13');
- assert.equal(validNewsReadingPlan(previous,clock()),true,'existing geo13 data retains the source-bound format');
- const missingWinner=structuredClone(previous);
- delete missingWinner.groups.find(group=>group.storyKey===joined.storyKey).eventWitness;
- assert.equal(validNewsReadingPlan(missingWinner,clock()),false,'old identity plans still require the winning original');
- previous.groups.find(group=>group.storyKey===joined.storyKey).catalogCity=legacy;
- assert.equal(validNewsReadingPlan(previous,clock()),false,'geo13 must never downgrade to the legacy evidence format');
- const historical=structuredClone(retained);historical.orderVersion=historical.orderVersion.replace(/geo14$/,'geo12');
+ for(const generation of ['geo13','geo14']){
+  const previous=structuredClone(retained);previous.orderVersion=previous.orderVersion.replace(/geo15$/,generation);
+  assert.equal(validNewsReadingPlan(previous,clock()),true,'existing source-bound data retains the source-bound format');
+  const missingWinner=structuredClone(previous);
+  delete missingWinner.groups.find(group=>group.storyKey===joined.storyKey).eventWitness;
+  assert.equal(validNewsReadingPlan(missingWinner,clock()),false,'old identity plans still require the winning original');
+  previous.groups.find(group=>group.storyKey===joined.storyKey).catalogCity=legacy;
+  assert.equal(validNewsReadingPlan(previous,clock()),false,'prior plans must never downgrade to the legacy evidence format');
+ }
+ const historical=structuredClone(retained);historical.orderVersion=historical.orderVersion.replace(/geo15$/,'geo12');
  historical.groups.find(group=>group.storyKey===joined.storyKey).catalogCity=legacy;
  assert.equal(validNewsReadingPlan(historical,clock()),true,'existing DB legacy shape remains readable only as history');
  const forged=structuredClone(retained);
@@ -93,7 +95,7 @@ test('removing the winning original binding from a single-source proved location
  await assert.rejects(new NewsPageService(store,KEY,clock).read(QUERY),error=>error.code==='NEWS_CORPUS_UNAVAILABLE');
 });
 
-test('a genuine geo14 position cursor replays, while authenticated geo12 and geo13 cursors expire before plan access',async()=>{
+test('a genuine geo15 position cursor replays, while authenticated geo12 through geo14 cursors expire before plan access',async()=>{
  const cards=Array.from({length:NEWS_SERVER_PAGE_SIZE+3},(_,index)=>make(8700+index,'Independent controlled report from issuer '+index+' on item '+(8700+index)));
  const store=new CorpusMemoryStore([epoch(cards)]);let reads=0;
  const read=store.plans.read;store.plans.read=async reference=>{reads++;return read(reference);};
@@ -101,10 +103,10 @@ test('a genuine geo14 position cursor replays, while authenticated geo12 and geo
  const first=await service.read(QUERY);assert.ok(first.nextCursor);
  const [encoded]=first.nextCursor.split('.');
  const cursor=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));
- assert.ok(cursor.orderVersion.endsWith('-geo14'));
+ assert.ok(cursor.orderVersion.endsWith('-geo15'));
  const before=reads;
- for(const previous of ['geo12','geo13']){
-  const old=signOrder(cursor,cursor.orderVersion.replace(/geo14$/,previous));
+ for(const previous of ['geo12','geo13','geo14']){
+  const old=signOrder(cursor,cursor.orderVersion.replace(/geo15$/,previous));
   await assert.rejects(service.read({...QUERY,cursor:old}),error=>error.code==='NEWS_EDITION_EXPIRED');
   assert.equal(reads,before,'obsolete order receipts expire without a plan-store lookup');
  }
@@ -122,7 +124,7 @@ function signOrder(payload,orderVersion){
  return encoded+'.'+createHmac('sha256',key).update('dlkt-info/news-page/cursor/v1:'+encoded).digest('base64url');
 }
 
-test('geo13 signed page offsets for all five orders expire before a corpus read',async()=>{
+test('geo13 and geo14 signed page offsets for all five orders expire before a corpus read',async()=>{
  const store=new CorpusMemoryStore([epoch(Array.from({length:44},(_,index)=>article(8800+index)))]);
  const service=new NewsPageService(store,KEY,clock);
  const base={language:'ro',sourceScope:'all',cityId:null,countryCode:'RO',filter:'all',cursor:null,period:'recent'};
@@ -137,13 +139,15 @@ test('geo13 signed page offsets for all five orders expire before a corpus read'
   assert.ok(page.nextCursor,name);
   const [encoded,signature]=page.nextCursor.split('.');
   const payload=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));
-  assert.equal(payload.orderVersion,'dlkt-'+name+'-20261216-r30-geo14');
-  const stale=signOrder(payload,'dlkt-'+name+'-20261216-r30-geo13');
-  const before=store.reads.length;
-  await assert.rejects(service.read({...query,cursor:stale}),{code:'NEWS_EDITION_EXPIRED'});
-  const tampered=stale.split('.')[0]+'.'+signature;
-  await assert.rejects(service.read({...query,cursor:tampered}),{code:'NEWS_CURSOR_INVALID'});
-  assert.equal(store.reads.length,before);
+  assert.equal(payload.orderVersion,'dlkt-'+name+'-20261216-r30-geo15');
+  for(const old of ['geo13','geo14']){
+   const stale=signOrder(payload,'dlkt-'+name+'-20261216-r30-'+old);
+   const before=store.reads.length;
+   await assert.rejects(service.read({...query,cursor:stale}),{code:'NEWS_EDITION_EXPIRED'});
+   const tampered=stale.split('.')[0]+'.'+signature;
+   await assert.rejects(service.read({...query,cursor:tampered}),{code:'NEWS_CURSOR_INVALID'});
+   assert.equal(store.reads.length,before);
+  }
   const next=await service.read({...query,cursor:page.nextCursor});
   assert.equal(next.epoch,page.epoch);
   assert.ok(next.items.length>0);

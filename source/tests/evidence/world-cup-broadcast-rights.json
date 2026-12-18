@@ -1,0 +1,64 @@
+{
+  "epoch": "16926",
+  "generatedAt": "2026-12-18T09:34:52.392Z",
+  "startedAt": "2026-12-18T09:36:14.246Z",
+  "cards": [
+    {
+      "id": "d6a7b53fc7be22158b892e29",
+      "date": "2026-12-18T05:19:41.000Z",
+      "kind": "publication",
+      "title": "FIFA announces Netflix wins U.S. broadcast rights to the 2030 and 2034 men’s World Cups",
+      "topic": "sport",
+      "version": null,
+      "boundary": "Original publisher headline and publication metadata checked. Discovery uses GDELT and reviewed publisher news indexes; not independent corroboration of the reported facts.",
+      "deadline": null,
+      "identity": "https://www.thehindu.com/sport/football/fifa-announces-netflix-wins-us-broadcast-rights-to-the-2030-and-2034-mens-world-cups/article71829894.ece",
+      "dateLabel": "Published",
+      "publisher": "The Hindu",
+      "sourceIds": [
+        "news-sport"
+      ],
+      "sourceUrl": "https://www.thehindu.com/sport/football/fifa-announces-netflix-wins-us-broadcast-rights-to-the-2030-and-2034-mens-world-cups/article71829894.ece",
+      "observedAt": "2026-12-18T08:50:50.201Z",
+      "attribution": "Source: The Hindu. News discovery: GDELT (https://www.gdeltproject.org/) and public publisher indexes. No article body or images republished.",
+      "contentHash": "08259a42240c19bbabdab227cb5e133984e23a4fe7d947c886e3d077f2aaba25",
+      "sourceState": "verified",
+      "articleSubject": {
+        "basis": "publisher-jsonld",
+        "keywords": [
+          "FIFA Netflix Gianni Infantino statement",
+          "Fox Sports World Cup viewership 2026",
+          "Netflix FIFA World Cup 2030 2034 US rights",
+          "Netflix Women&#039;s World Cup 2027 2031",
+          "Netflix World Cup streaming rights $4 billion"
+        ],
+        "sections": [
+          "Football"
+        ],
+        "articleUrl": "https://www.thehindu.com/sport/football/fifa-announces-netflix-wins-us-broadcast-rights-to-the-2030-and-2034-mens-world-cups/article71829894.ece"
+      }
+    },
+    {
+      "id": "01055e5d186daf98cc527d48",
+      "date": "2026-12-17T23:09:32.357Z",
+      "kind": "publication",
+      "title": "World Cup rights: Netflix wins rights to show 2030 & 2034 tournaments in US",
+      "topic": "sport",
+      "version": null,
+      "boundary": "Original publisher headline and publication metadata checked. Discovery uses GDELT and reviewed publisher news indexes; not independent corroboration of the reported facts.",
+      "deadline": null,
+      "identity": "https://www.bbc.com/sport/football/articles/cmy9771elvwjo",
+      "dateLabel": "Published",
+      "publisher": "BBC",
+      "sourceIds": [
+        "news-sport",
+        "editorial-frontpage"
+      ],
+      "sourceUrl": "https://www.bbc.com/sport/football/articles/cmy9771elvwjo",
+      "observedAt": "2026-12-18T08:52:39.907Z",
+      "attribution": "Source: BBC. News discovery: GDELT (https://www.gdeltproject.org/) and public publisher indexes. No article body or images republished.",
+      "contentHash": "f41fe1a614aa1ac2935e1e91c673f4ae7414e726b23c19a289fea5a421ad63d6",
+      "sourceState": "verified"
+    }
+  ]
+}
