@@ -113,6 +113,13 @@ function legislativeJurisdiction(wording:string):string|undefined {
 // publisher's edition. Require the complete affirmative original; do not
 // truncate comparisons, predictions or a second development to fit this rule.
 const monetaryPolicyCountry=String.raw`[^\u0000-\u001f?？؟:;|]{2,100}?`;
+// Admit only an observed country-wide wage change or a measured pay
+// distribution. A currency, a publisher or a hypothetical is insufficient.
+const earningsReports:readonly RegExp[]=Object.freeze([
+ new RegExp(String.raw`^(?<place>${monetaryPolicyCountry}) din spatele salariului mediu:\s*(?:jum[ăa]tate|\d{1,2}%) dintre (?:angaja[țt]i|salaria[țt]i) c[âa][șs]tig[ăa] (?:cel mult|cel pu[țt]in|sub|peste) \d[\d.,]{0,12} (?:de )?(?:lei|euro|dolari)(?: [îi]n m[âa]n[ăa])?[.!]?$`,'iu'),
+ new RegExp(String.raw`^salariul (?:mediu|median|minim)(?: net| brut)? (?:[îi]n|din) (?<place>${monetaryPolicyCountry}) a (?:crescut|sc[ăa]zut) cu \d{1,3}(?:[.,]\d{1,2})?\s*%[.!]?$`,'iu'),
+ new RegExp(String.raw`^(?:the )?(?:average|median|minimum) (?:wages?|earnings|pay|salar(?:y|ies)) in (?<place>${monetaryPolicyCountry}) (?:rose|fell|increased|decreased) by \d{1,3}(?:[.,]\d{1,2})?\s*%[.!]?$`,'iu'),
+]);
 const monetaryPolicyAction=String.raw`(?:raises?|raised|cuts?|cut|lowers?|lowered|holds?|held|keeps?|kept|increases?|increased|reduces?|reduced)\s+(?:(?:its|the)\s+)?(?:(?:benchmark|policy|base|key)\s+)?interest rates?(?:\s+(?:by|to)\s+\d{1,4}(?:[.,]\d{1,4})?\s*(?:%|percent|percentage points?|basis points?))?(?:\s+(?:in (?:a )?bid\s+)?to\s+(?:stabili[sz]e|curb|tame|contain|combat|fight|slow|ease)\s+inflation)?(?:\s+marking\s+(?:a\s+)?(?:new\s+)?\d{1,3}-year\s+(?:high|low))?[.!]?$`;
 const monetaryPolicyPatterns:readonly RegExp[]=Object.freeze([
  new RegExp(String.raw`^(?<place>${monetaryPolicyCountry})['’]s\s+central bank\s+${monetaryPolicyAction}`,'iu'),
@@ -372,6 +379,12 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
   const legislature=legislativeJurisdiction(wording);
   if(legislature&&namedCountryJurisdiction(legislature,country))return {tier:'national',located:true};
   if(legislature&&isNamedCountryQualifier(legislature))return {tier:'international',located:true};
+  for(const pattern of earningsReports){
+   const place=pattern.exec(publisherlessWording(raw,publisher))?.groups?.place;
+   if(!place)continue;
+   const code=isGuardedEventCountryLabel(place)?null:eventCountryCode(place);
+   return {tier:code!==null&&code===country?'national':'international',located:true};
+  }
   const monetary=monetaryPolicyJurisdiction(raw,publisher);
   if(monetary){
    // Use exact, guarded country identity, never a city or generic place match.
@@ -563,6 +576,56 @@ function publishedTier(card:EvidenceCard,city:City|null,country:string,neighborh
  return countryTag?'national':'international';
 }
 
+// Reviewed feeds already bind each article to a set of literal territorial
+// references. Require a factual service action in the SAME headline clause.
+// These signal families are read in the original, independent of UI locale.
+// A section, source country, excerpt or publication name cannot supply a site.
+const civicAction=/\b(?:publica|anunta|modifica|suspenda|inchide|redeschide|deschide|deschiderea|inaugurarea|suplimenteaza|restrictioneaza|intrerupe|reia|ajunge|incepe|incep|modernizarea|supraimpozitat[ae]|impozitat[ae]|saboteze|sabotat|renoveaza|repara|rehabiliteaza|introduce|aproba|instaleaza|announc(?:es|ed)|suspend(?:s|ed)?|begins?|opens?|reopens?|closes?|opening|repairs?|launches|approves|restores|annonce|ferme|ouvre|rouvre|inaugure|anuncia|abre|cierra|suspende|inaugura|sospende|annuncia|apre|chiude|sperrt|offnet|schliesst|eroffnet)\b/u;
+const civicSubject=/\b(?:cladiri\w*|imobil\w*|terenuri\w*|birou\w*|primari\w*|scoli\w*|scoala|spital\w*|podul|parc\w*|magazin\w*|hipermarket\w*|supermarket\w*|infrastructur\w*|consili\w*|transport\w*|trafic\w*|strada|linie|statie|sediu\w*|servici\w*|office|council|schools?|clinics?|hospitals?|museums?|shops?|stations?|bridges?|roads?|streets?|transport|services?|mairie|ecoles?|hopital|ayuntamiento|municipio|prefeitura|obras|lavori|stadtverwaltung|brucke)\b/u;
+const serviceBulletin=/\b(?:avarii|lucrari|outages?|closures?|travaux|baustelle)\b/u;
+const uncertainService=/[?？؟]|\b(?:nu|niciun\w*|fals\w*|infirm\w*|zvon\w*|simular\w*|exercitiu|ar putea|ar urma|ar fi|retras\w*|anulat\w*|posibil\w*|daca|ipote\w*|propun\w*|neaga|no|not|never|might|could|would|may|hypothetical|simulation|rumou?rs?|denies|fake|if|possibly|pas|pourrait|peut-etre|rumeur|podria|posible|nao|poderia|non|potrebbe|nicht|kein\w*|konnte|vielleicht)\b/u;
+const indirectService=/\b(?:turist\w*|vizitator\w*|sportiv\w*|proprietari\w*|delegati\w*|rezident\w*|pacient\w*|compani\w* din|originar\w*|plecat\w*|tourists?|visitors?|players?|officials?|from|touristes?|visiteurs?|turistas?|touristen|turisti|compar\w*|spre deosebire|fata de|versus|unlike|contrairement|a diferencia|im vergleich|langa|aproape de|in apropierea|in strainatate|peste hotare|abroad|overseas|near|outside|pres de|cerca de|vicino a|nahe)\b/u;
+const localLocator=/(?<![\p{L}\p{N}])(?:[Ii]n|[Îî]n|[Dd]in|[Ll]a|[Ss]pre|[Aa]t|[Tt]o|[Aa]cross|[Dd]ans|[Àà]|[Ee]n|[Ee]m|[Bb]ei|[Aa]us)\s+(?:(?:ora[șşs]ul|municipiul|satul|localitatea|jude[țţt]ul|city of|town of|ville de)\s+)?([\p{Lu}][\p{L}\p{M}'’-]*(?:\s+(?:[\p{Lu}][\p{L}\p{M}'’-]*|\d+)){0,3})/gu;
+const serviceTerritory=/(?<![\p{L}\p{N}])([\p{Lu}][\p{L}\p{M}'’-]*(?:\s+[\p{Lu}][\p{L}\p{M}'’-]*){0,2})\s+(?:offices?|hospitals?|schools?|clinics?|museums?|shops?|stations?|bridges?|council)\b/gu;
+function localDevelopment(title:string,names:readonly string[],identity:IdentityLookup,country:string):'reject'|'supported'|'unknown' {
+ const text=foldPlace(title);
+ if(uncertainService.test(text)||indirectService.test(text)||commentary.test(title)||aside.test(title))return 'reject';
+ const contains=(s:string,name:string)=>(' '+s.replace(/[^\p{L}\p{N}]+/gu,' ')+' ').includes(' '+name+' ');
+ const districtNames=names.filter(name=>/^sector(?:ul|ului)?\s*[1-6]$/u.test(name));
+ if(districtNames.some(name=>!equivalentNeighborhood(name,districtNames[0]!)))return 'reject';
+ // Explicit alternative sites outrank the publisher area. A named facility
+ // is not a second municipality. Do not truncate a qualified city to a prefix.
+ for(const match of title.matchAll(localLocator)){
+  const operand=foldPlace(match[1]!);
+  if(!names.includes(operand)&&!/(?:^| )(?:mall|center|centre|park|plaza|arena)$/u.test(operand))return 'reject';
+ }
+ for(const match of title.matchAll(/(?:\s+(?:și|si|and|et|und|y|e)\s+|,\s*|\s*\()([\p{Lu}][\p{L}\p{M}'’-]*(?:\s+[\p{Lu}][\p{L}\p{M}'’-]*){0,2})/gu)){
+  const extra=match[1]!;
+  if(!names.includes(foldPlace(extra))&&(isKnownGeographicName(extra)||identity(extra,[]).known))return 'reject';
+ }
+ // A foreign office can be named before the facility rather than after a
+ // preposition. An explicitly marked area may also be a neighborhood sharing
+ // an alias with a distant city. Resolve its domestic parent independently.
+ for(const match of title.matchAll(serviceTerritory)){
+  const place=match[1]!;
+  if(!names.includes(foldPlace(place))&&(isKnownGeographicName(place)||identity(place,[]).known))return 'reject';
+ }
+ for(const match of title.matchAll(/\b(?:zona|district|quartier)\s+([\p{Lu}][\p{L}\p{M}'’-]*(?:\s+[\p{Lu}][\p{L}\p{M}'’-]*){0,2})/gu)){
+  const area=match[1]!;
+  if(!names.includes(foldPlace(area))&&(!districtNames.length||isKnownGeographicName(area)||identity(area,[]).resolved?.countryCode===country))return 'reject';
+ }
+ let supported=false;
+ for(const clause of text.split(/[.!;|]/u)){
+  const attached=names.filter(name=>contains(clause,name));
+  const operator=attached.some(name=>/^(?:metrorex|termoenergetica|pmb)$/u.test(name));
+  const service=serviceBulletin.test(clause)||operator&&/\bprogram(?:ul)?\b/u.test(clause)
+    ||civicAction.test(clause)&&(civicSubject.test(clause)||operator);
+  if(!attached.length&&(service||development.test(clause)))return 'reject';
+  if(service&&attached.length)supported=true;
+ }
+ return supported?'supported':'unknown';
+}
+
 /** Event scope relative to this edition. The international package also retains
  * originals with no positive evidence for either nearer scope. The reader's IP
  * supplies only the comparison area, never street or neighborhood evidence. */
@@ -591,19 +654,30 @@ export function newsSourceEventTier(source:NewsStorySource,city:City|null,countr
    return [...anchorSet].some(name=>text.includes(' '+name+' '))?cityTier:'international';
   };
   const anchor=neighborhood&&article.geoAnchors.find(name=>equivalentNeighborhood(name,neighborhood));
+  const original=publisherlessWording(article.title,article.publisher);
+  const titleWords=' '+foldPlace(original).replace(/[^\p{L}\p{N}]+/gu,' ')+' ';
+  const matching=[...anchorSet].filter(name=>titleWords.includes(' '+name+' '));
+  if(identity&&matching.length){
+   const evidence=localDevelopment(original,matching,identity,country);
+   if(evidence==='reject')return 'international';
+   if(evidence==='supported'){
+    for(const name of matching){
+     if(reviewedLocalAnchor(name))continue;
+     // Bind each city operand to the actual catalog entry, never to the feed
+     // alone. The browser has to revalidate the very same membership proof.
+     const place=identity(name,[]).resolved;
+     if(place?.cityId!==article.cityId||place.countryCode!==country)return 'international';
+    }
+    const selected=cityTier==='local'&&city&&neighborhood&&validNewsNeighborhood(neighborhood,city)
+      &&matching.some(name=>reviewedLocalAnchor(name)&&equivalentNeighborhood(name,neighborhood));
+    return selected?'neighborhood':cityTier;
+   }
+  }
   const headline=wordingTier(article.title,article.publisher,scope,city,country,neighborhood,anchor,domesticPlace,identity,anchorScope);
   if(headline.located)return headline.tier;
-  // For short local service notices the headline itself may identify the city or
-  // its infrastructure. References solely in a background excerpt do not qualify.
-  const wording=foldPlace(geographicWording(article.title,article.publisher));
-  const matching=[...anchorSet].filter(name=>(' '+wording.replace(/[^\p{L}\p{N}]+/gu,' ')+' ').includes(' '+name+' '));
-  if(identity){
-   const serviceNotice=/(?:^|\s)(?:publica|anunta|modifica|suspenda|inchide|redeschide|deschide|suplimenteaza|restrictioneaza|intrerupe|reia|programul|program|avarii|lucrari)(?=$|[^\p{L}])/u.test(wording);
-   if(!serviceNotice)return 'international';
-   const tiers=matching.map(name=>reviewedLocalAnchor(name)?cityTier:identityPlaceTier(identity,name,[],city,country).tier);
-   return !tiers.length||tiers.includes('international')?'international':nearest(tiers);
-  }
-  return matching.length?cityTier:'international';
+  if(identity)return 'international';
+  const wording=' '+foldPlace(geographicWording(article.title,article.publisher)).replace(/[^\p{L}\p{N}]+/gu,' ')+' ';
+  return matching.some(name=>wording.includes(' '+name+' '))?cityTier:'international';
  }
  return publishedTier(source.card,city,country,neighborhood,domesticPlace,identity);
 }

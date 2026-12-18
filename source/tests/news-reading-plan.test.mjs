@@ -174,3 +174,18 @@ test('put reuse is bounded by the existing cache, context and the exact server d
  clock=Date.parse(first.expiresAt);
  assert.deepEqual(await store.put(later),commit(later));assert.equal(calls,7);
 });
+
+test('large edition can accept a slow authenticated acknowledgement without a second write',async t=>{
+ const plan=await planFixture(epoch(Array.from({length:1100},(_,i)=>article(15000+i))));
+ assert.ok(Buffer.byteLength(JSON.stringify(plan))>512*1024);
+ t.mock.timers.enable({apis:['setTimeout']});
+ let calls=0;
+ const remote=createNewsReadingPlanStore(environment,async()=>{
+  calls++;await new Promise(resolve=>setTimeout(resolve,4700));
+  return json(commit(plan));
+ },()=>NOW+60_000);
+ const pending=remote.put(plan);
+ t.mock.timers.tick(4701);
+ const result=await pending;
+ assert.equal(result.handle.id,newsReadingPlanDigest(plan));assert.equal(calls,1);
+});

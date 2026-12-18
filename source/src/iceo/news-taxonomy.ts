@@ -38,7 +38,7 @@ export interface NewsCategoryDefinition {
  readonly id:NewsCategoryId; readonly qcode:`medtop:${NewsCategoryId}`; readonly uri:string;
  readonly iptcLabel:string; readonly label:string; readonly labelRo:string;
 }
-export const NEWS_TAXONOMY_VERSION='iptc-media-topics-top-level-2026-10-16-dlkt-9' as const;
+export const NEWS_TAXONOMY_VERSION='iptc-media-topics-top-level-2026-10-16-dlkt-10' as const;
 export const NEWS_CATEGORIES:readonly NewsCategoryDefinition[]=Object.freeze(DEFINITIONS.map(([id,iptcLabel,label,labelRo])=>
  Object.freeze({id,qcode:('medtop:'+id) as `medtop:${NewsCategoryId}`,uri:'http://cv.iptc.org/newscodes/mediatopic/'+id,iptcLabel,label,labelRo})));
 const ids:ReadonlySet<string>=new Set(NEWS_CATEGORIES.map(category=>category.id));

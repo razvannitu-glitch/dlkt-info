@@ -31,7 +31,7 @@ test('backend groups the complete corpus before finite NF selection or browsing 
  const finite=backend.slice(selection,balancing);
  assert.match(finite,/newsCitationKeys\(group\.sources\)/,'reserve every source in the event');
  assert.match(finite,/newsSelectionIdentity\(group\.primary,group\.storyKey,[^;]+group\.primary\.category\?\?group\.categories\[0\]\?\?null\)/,'reserve the displayed category of the grouped event');
- assert.match(backend,/dlkt-nf-v2-finite-selection-20261216-r30-geo13/);
+ assert.match(backend,/dlkt-nf-v2-finite-selection-20261216-r30-geo14/);
  assert.doesNotMatch(backend,/sort\(\(a,b\)=>scopePriority\(a\)-scopePriority\(b\)\)/,'complete selection is not replaced with per-page geography sorting');
  assert.match(backend,/this\.orders\.set\(key,result\)/,'the complete order remains immutable between pages');
 });

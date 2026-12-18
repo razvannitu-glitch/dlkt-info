@@ -2,27 +2,27 @@ import {publicSnapshotDigest} from './refresh-ledger.js';
 import {nativeOriginalFields} from './news-original-language.js';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import {localeFromPreference,type Locale} from '../i18n/locale.js';
-import {findCity,listCountries,eventCityProof} from '../local/cities.js';
+import {findCity,listCountries} from '../local/cities.js';
 import type {City} from '../local/contracts.js';
 import {newsCard} from '../local/service.js';
 import {newsFeed,NEWS_WINDOW_MS,validLocalNewsArticle} from '../local/news-policy.js';
 import {ICEO_SOURCES} from './registry.js';
 import {rankEditorialOriginals} from './editorial-ranking.js';
 import {headlineSignalPriority} from './editorial-categories.js';
-import {NEWS_CATEGORIES,newsCategory} from './news-taxonomy.js';
+import {newsCategory} from './news-taxonomy.js';
 import {validNewsOrderEvidence,compareNewsOrderPriority,compareNewsOrderStable,type NewsOrderEvidence} from './news-order-evidence.js';
 import {isWithdrawnNewsUrl,newsLanguageMatches,selectNewsLanguage} from './news-sources.js';
 import {balanceNewsEdition,selectFiniteNewsEdition} from './news-edition-order.js';
-import {planGeographicEdition,type GeographicEditionPlan} from './news-geographic-edition.js';
+import {buildGeographicEdition,categoryCounts,groupEventGeography} from './iceo-edition-engine.js';
 import type {NewsStreamFilter} from './news-stream.js';
 import {NEWS_ORDER_VERSION,NEWS_CORPUS_MAX_AGE_MS,type NewsCorpusEpoch} from './news-corpus.js';
 import {createNewsCorpusStore,NewsCorpusStoreError,type NewsCorpusStore,type NewsReadFailureReason} from './news-corpus-store.js';
 import {NewsReadingPlanStoreError,planPutMetrics,type PlanPutMetrics} from './news-reading-plan-store.js';
 import {NEWS_READING_PLAN_VERSION,NEWS_READING_PLAN_TTL_MS,validNewsReadingPlan,newsReadingPlanDigest,validNewsReadingPlanHandle,type NewsReadingPlan,type NewsReadingPlanGroup,type NewsReadingPlanSource,type NewsReadingPlanHandle} from './news-reading-plan.js';
 import {validNewsNeighborhood} from '../local/edition-area.js';
-import {resolveSourceGeography,type NewsCatalogCity} from './news-event-geography.js';
+import {type NewsCatalogCity} from './news-event-geography.js';
 import {groupNewsStories,type NewsStoryGroup} from './news-story.js';
-import {validNewsGlobalCard,validNewsLocalCard,NEWS_PAGE_VERSION,NEWS_STORY_SOURCES_VERSION,NEWS_RESOLUTION_VERSION,NEWS_PLAN_REFERENCES_VERSION,NEWS_SERVER_PAGE_SIZE,NEWS_SOURCE_PAGE_SIZE,NEWS_STORY_PREVIEW_SIZE,NEWS_MAX_RESPONSE_BYTES,validNewsCityId,validNewsCountryCode,validNewsEpochId,validNewsStreamFilter,validNewsPage,validNewsStorySourcesPage,validNewsPlanReferencesPage,validNewsSourceScope,validNewsSelection,newsSelectionIdentity,newsCitationKeys,newsReadingRevision,type NativeNewsReading,type NativeReadingField,NEWS_GEOGRAPHIC_SCOPES,type NewsGeographicPackages,geographicHomeAvailable,geographicReadingTiers,geographicPackageSlots,newsCoverageTier,
+import {validNewsGlobalCard,validNewsLocalCard,NEWS_PAGE_VERSION,NEWS_STORY_SOURCES_VERSION,NEWS_RESOLUTION_VERSION,NEWS_PLAN_REFERENCES_VERSION,NEWS_SERVER_PAGE_SIZE,NEWS_SOURCE_PAGE_SIZE,NEWS_STORY_PREVIEW_SIZE,NEWS_MAX_RESPONSE_BYTES,validNewsCityId,validNewsCountryCode,validNewsEpochId,validNewsStreamFilter,validNewsPage,validNewsStorySourcesPage,validNewsPlanReferencesPage,validNewsSourceScope,validNewsSelection,newsSelectionIdentity,newsCitationKeys,newsReadingRevision,type NativeNewsReading,type NativeReadingField,type NewsGeographicPackages,geographicHomeAvailable,geographicReadingTiers,geographicPackageSlots,newsCoverageTier,
  type NewsSourceScope,type NewsPage,type NewsPageOriginal,type NewsPageItem,type NewsStorySource,type NewsStorySourcesPage,type NewsCountryCoverage,type NewsPageErrorCode,type NewsSourceIdentity,type NewsPlanSourceReference,type NewsResolutionEntry,type NewsResolutionCause,type NewsPlanReferencesPage} from './news-page-contracts.js';
 import type {PersistenceFetch} from '../persistence/contracts.js';
 import {newsDayWindow,newsPublishedInDay,validNewsDayWindow,validNewsPeriod,type NewsPeriod,type NewsDayWindow} from './news-day.js';
@@ -43,14 +43,16 @@ function unavailable(phase:NewsPageFailurePhase,error:unknown):NewsPageError {
 }
 // Subject classification participates in every selection and source-order receipt.
 const NEWS_CURSOR_VERSION='news-cursor-12' as const;
+// geo14 changes event scope and category membership. Expire every previous
+// page, source and position offset together, retaining the signed wire format.
 // Source cursors include the order of same-story originals shown for the chosen language.
-const NEWS_COUNTRY_ORDER_VERSION='dlkt-nf-v2-finite-selection-20261216-r30-geo13' as const;
-const LEGACY_HOME_ORDER_VERSION='dlkt-geographic-home-legacy-20261216-r30-geo13' as const;
-const SINGLE_HOME_ORDER_VERSION='dlkt-geographic-home-single-20261216-r30-geo13' as const;
+const NEWS_COUNTRY_ORDER_VERSION='dlkt-nf-v2-finite-selection-20261216-r30-geo14' as const;
+const LEGACY_HOME_ORDER_VERSION='dlkt-geographic-home-legacy-20261216-r30-geo14' as const;
+const SINGLE_HOME_ORDER_VERSION='dlkt-geographic-home-single-20261216-r30-geo14' as const;
 // Geography rules participate in the immutable order receipt.
-const NEWS_HOME_ORDER_VERSION='dlkt-home-diversity-20261216-r30-geo13' as const;
+const NEWS_HOME_ORDER_VERSION='dlkt-home-diversity-20261216-r30-geo14' as const;
 // Explore filters the same immutable corpus to one verified event scope. Its offsets must never replay against Home.
-const NEWS_EXPLORE_ORDER_VERSION='dlkt-explore-20261216-r30-geo13' as const;
+const NEWS_EXPLORE_ORDER_VERSION='dlkt-explore-20261216-r30-geo14' as const;
 function pageOrderVersion(geographicHome:NewsPageRequest['geographicHome'],explore?:true) {
  if(explore===true)return NEWS_EXPLORE_ORDER_VERSION;
  if(geographicHome==='single')return SINGLE_HOME_ORDER_VERSION;
@@ -142,19 +144,6 @@ type ResolvedPlanGroup={readonly planned:NewsReadingPlanGroup;readonly group:New
  |{readonly planned:NewsReadingPlanGroup;readonly group:null;readonly cause:NewsResolutionCause};
 const lexical=(a:string,b:string):number=>a<b?-1:a>b?1:0;
 const primaryCategory=(group:NewsStoryGroup)=>group.primary.category??group.categories[0]??'other';
-/** Resolve each admitted original against the same global identity catalog.
- * Ties retain the stable original order; the witness belongs to the exact
- * source attaining the nearest tier and is never borrowed from another card. */
-function groupEventGeography(sources:readonly NewsStorySource[],city:City|null,country:string|null,neighborhood?:string):
- Readonly<ReturnType<typeof resolveSourceGeography>&{source:NewsStorySource}> {
- let nearest:Readonly<ReturnType<typeof resolveSourceGeography>&{source:NewsStorySource}>|undefined;
- for(const source of sources){
-  const resolved=resolveSourceGeography(source,city,country,neighborhood,eventCityProof);
-  if(!nearest||NEWS_GEOGRAPHIC_SCOPES.indexOf(resolved.tier)<NEWS_GEOGRAPHIC_SCOPES.indexOf(nearest.tier))nearest={...resolved,source};
- }
- if(!nearest)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
- return nearest;
-}
 const matchesFilter=(group:Pick<NewsStoryGroup,'categories'>,filter:NewsStreamFilter):boolean=>
  filter==='all'||(filter==='other'?group.categories.length===0:group.categories.includes(filter));
 /** Keep each tier's ranked heads available by category. Prefer a different category
@@ -187,17 +176,6 @@ function geographicHomeOrder(tiers:Record<keyof NewsCountryCoverage,NewsStoryGro
   previous=chosen;
  }
  return Object.freeze(result);
-}
-/** Adapt existing verified story and geographic evidence to the ICEO 2 planner.
- * Do not infer location, language or citations in the scheduling boundary. */
-function geographicEdition(groups:readonly NewsStoryGroup[],scopes:ReadonlyMap<string,keyof NewsCountryCoverage>,includeNeighborhood:boolean):GeographicEditionPlan<NewsStoryGroup> {
- try{
-  return planGeographicEdition(groups.map(group=>{
-   const scope=scopes.get(group.storyKey),citationKeys=newsCitationKeys(group.sources);
-   if(!scope||!citationKeys)throw Error('ICEO2_EDITION_EVIDENCE');
-   return {key:group.storyKey,scope,category:primaryCategory(group),citationKeys,item:group};
-  }),includeNeighborhood);
- }catch{throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');}
 }
 /**
  * The initial preview must contain the originals used to rank, filter and render this story.
@@ -346,12 +324,27 @@ export class NewsPageService implements NewsPageReader {
   const evidenceFor=(source:NewsStorySource):NewsOrderEvidence=>{
    const evidence=bySource.get(sourceKey(source));if(evidence===undefined)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');return evidence;
   };
+  // Both active read surfaces go through one evidence and package compiler.
+  if(query.geographicHome===true||query.explore===true){
+   let plan:ReturnType<typeof buildGeographicEdition>;
+   try{
+    plan=buildGeographicEdition(originals,{
+     city:query.cityId===null?null:findCity(query.cityId)??null,country:countryCode,neighborhood:query.neighborhood,
+     view:query.explore===true?'explore':'home',finite:selection==='nf',legacyFinite,
+    },evidenceFor);
+   }catch{throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','validation','response-validation');}
+   const sources=plan.items.flatMap(group=>group.sources);
+   const expires=Math.min(Date.parse(epoch.expiresAt),Date.parse(epoch.generatedAt)+NEWS_CORPUS_MAX_AGE_MS,day===null?Infinity:Date.parse(day.end),...(query.pageLease===true?[]:sources.map(itemExpires)));
+   const edition={...plan,legacyFinite,epoch,articleTotal:sources.length,expiresAt:new Date(expires).toISOString(),period,day};
+   if(this.orders.size>=16)this.orders.delete(this.orders.keys().next().value??'');
+   this.orders.set(key,edition);return edition;
+  }
+  // Old transport formats do not carry the catalog proof or package slots.
   const comparePriority=(a:NewsStorySource,b:NewsStorySource):number=>compareNewsOrderPriority(evidenceFor(a),evidenceFor(b));
   const compareStable=(a:NewsStorySource,b:NewsStorySource):number=>compareNewsOrderStable(evidenceFor(a),evidenceFor(b));
   originals.sort((a,b)=>comparePriority(a,b)||compareStable(a,b)||lexical(a.key,b.key));
   const orderEvidence=new Map<string,NewsOrderEvidence>();
-  const eventGeography=query.geographicHome===true||query.explore===true;
-  const groups=groupNewsStories(originals,eventGeography);
+  const groups=groupNewsStories(originals,false);
   for(const group of groups){
    let best=group.sources[0];if(best===undefined)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
    for(const source of group.sources.slice(1))if((comparePriority(source,best)||compareStable(source,best))<0)best=source;
@@ -359,58 +352,27 @@ export class NewsPageService implements NewsPageReader {
   }
   const priority=(a:NewsStoryGroup,b:NewsStoryGroup):number=>compareNewsOrderPriority(orderEvidence.get(a.storyKey)!,orderEvidence.get(b.storyKey)!);
   const stable=(a:NewsStoryGroup,b:NewsStoryGroup):number=>compareNewsOrderStable(orderEvidence.get(a.storyKey)!,orderEvidence.get(b.storyKey)!)||lexical(a.storyKey,b.storyKey);
-  const eventCity=eventGeography&&query.cityId!==null?findCity(query.cityId):null;
-  const eventWitnesses=new Map<string,NewsStorySource>(),catalogCities=new Map<string,NewsCatalogCity>();
-  const groupTiers=new Map<string,keyof NewsCountryCoverage>();
-  for(const group of groups){
-   let tier:keyof NewsCountryCoverage;
-   if(eventGeography){
-    const resolved=groupEventGeography(group.sources,eventCity,countryCode,query.neighborhood);
-    tier=resolved.tier;
-    if(resolved.witness)catalogCities.set(group.storyKey,resolved.witness);
-    if(group.sources.length>1||resolved.witness)eventWitnesses.set(group.storyKey,resolved.source);
-   }else tier=newsCoverageTier(group.primary,countryCode);
-   groupTiers.set(group.storyKey,tier);
-  }
-  const geographicPriority=(a:NewsStoryGroup,b:NewsStoryGroup):number=>
-   NEWS_GEOGRAPHIC_SCOPES.indexOf(groupTiers.get(a.storyKey)!)-NEWS_GEOGRAPHIC_SCOPES.indexOf(groupTiers.get(b.storyKey)!)||priority(a,b);
-  // World has no geography restriction; a country or city selection cannot borrow
-  // a broader/foreign story to fill an empty edition. Filter full story groups,
-  // retaining all their admitted originals and category facets.
-  const exploreScope=query.cityId!==null?'local':countryCode!==null?'national':'international';
-  const scopedGroups=query.explore===true?groups.filter(group=>groupTiers.get(group.storyKey)===exploreScope):groups;
-  const rankedGroups=selection==='nf'?selectFiniteNewsEdition(scopedGroups,{
+  const rankedGroups=selection==='nf'?selectFiniteNewsEdition(groups,{
    identity:group=>{
     const cited=newsCitationKeys(group.sources);
     // Older finite readers also reject two unclassified primaries, even when their displayed categories differ.
     const keys=legacyFinite&&cited?[...cited,'legacy-category:'+(group.primary.category??'other')]:cited;
     return newsSelectionIdentity(group.primary,group.storyKey,keys,group.primary.category??group.categories[0]??null);
    },
-   comparePriority:query.geographicHome===true?geographicPriority:priority,compareStable:stable,
-  }):balanceNewsEdition(scopedGroups,{
+   comparePriority:priority,compareStable:stable,
+  }):balanceNewsEdition(groups,{
    category:primaryCategory,publisher:group=>group.primary.card.publisher,
    comparePriority:priority,compareStable:stable,
   });
-  const packageOrder=eventGeography?geographicEdition(rankedGroups,groupTiers,query.neighborhood!==undefined):null;
-  // Compatibility selections remain separate; the current homepage uses only the new plan.
-  const tiers={local:[] as NewsStoryGroup[],national:[] as NewsStoryGroup[],international:[] as NewsStoryGroup[],neighborhood:[] as NewsStoryGroup[]};
-  const counts:Record<string,number>={other:0};
-  for(const category of NEWS_CATEGORIES)counts[category.id]=0;
-  const primaryCounts={...counts};
-  for(const group of rankedGroups){
-   const primary=primaryCategory(group);
-   primaryCounts[primary]=(primaryCounts[primary]??0)+1;
-   for(const category of group.categories.length?group.categories:['other'])counts[category]=(counts[category]??0)+1;
-   if(!packageOrder)tiers[groupTiers.get(group.storyKey)!].push(group);
-  }
-  const coverage=packageOrder?.coverage??{local:tiers.local.length,national:tiers.national.length,international:tiers.international.length};
+  const tiers:Record<keyof NewsCountryCoverage,NewsStoryGroup[]>={local:[],national:[],international:[],neighborhood:[]};
+  for(const group of rankedGroups)tiers[newsCoverageTier(group.primary,countryCode)].push(group);
+  const coverage={local:tiers.local.length,national:tiers.national.length,international:tiers.international.length};
   let items=rankedGroups;
-  if(packageOrder)items=packageOrder.items;
   if(query.geographicHome==='single')items=geographicHomeOrder(tiers,coverage);
   if(query.geographicHome==='legacy')items=Object.freeze([...tiers.local,...tiers.national,...tiers.international]);
   const sources=items.flatMap(group=>group.sources),articleTotal=sources.length;
   const expires=Math.min(Date.parse(epoch.expiresAt),Date.parse(epoch.generatedAt)+NEWS_CORPUS_MAX_AGE_MS,day===null?Infinity:Date.parse(day.end),...(query.pageLease===true?[]:sources.map(itemExpires)));
-  const result={legacyFinite,epoch,items,orderEvidence,articleTotal,counts:Object.freeze(counts),...(Object.keys(counts).some(category=>counts[category]!==primaryCounts[category])?{primaryCounts:Object.freeze(primaryCounts)}:{}),coverage:Object.freeze(coverage),...(packageOrder?{geographicPackages:packageOrder.geographicPackages,eventWitnesses,catalogCities}:{}),expiresAt:new Date(expires).toISOString(),period,day};
+  const result={legacyFinite,epoch,items,orderEvidence,articleTotal,...categoryCounts(items),coverage:Object.freeze(coverage),expiresAt:new Date(expires).toISOString(),period,day};
   if(this.orders.size>=16)this.orders.delete(this.orders.keys().next().value??'');
   this.orders.set(key,result);return result;
  }

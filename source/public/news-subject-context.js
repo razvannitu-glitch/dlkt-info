@@ -214,8 +214,59 @@ function unassertedIncident(prefix, suffix) {
     // A later film festival or a city hosting a simulation is an asserted location.
     return /^\s+in\s+(?:(?:a|an|the)\s+)?(?:(?:realistic|fictional|hypothetical|imagined|simulated|staged|virtual|digital|computer-generated|computer-based|military|training|historical)\s+)*(?:simulation|fiction|film|movie)\b(?=\s*(?:$|[,;.!?]|\b(?:and|but|while|of|about|where|depicting)\b))/u.test(suffix);
 }
-function frames(text, clause, role) {
+// An actual robbery is a crime development, including a victim-first
+// headline that elides the passive auxiliary. Do not infer the robbery from
+// nationality, publisher, location, a quoted method, or an article's URL.
+const ROBBERY_NOMINAL = /^(?:jaf(?:ul|ului|uri|urile|urilor)?|talhari(?:e|a|i|ile|ilor)|robber(?:y|ies))$/u;
+const ROBBERY_TERMS = /\b(?:jefuit(?:a|i|e)?|jefuieste|jefuiesc|jefuisera|robbed|robs|robbing|jaf(?:ul|ului|uri|urile|urilor)?|talhari(?:e|a|i|ile|ilor)|robber(?:y|ies))\b/u;
+const ROBBERY_NEGATIVE_RO = /\b(?:nu\s+(?:(?:a|au|era|erau|s-a|s-au|este|sunt)\s+){0,2}(?:fost\s+)?|(?:ar\s+fi\s+(?:fost|putut\s+fi)|putea(?:u)?\s+fi|posibil(?:ul|a)?|presupus(?:ul|a)?|ipotetic(?:ul|a)?|fictiv(?:ul|a)?|simulare\s+de|scena\s+de|risc(?:ul)?\s+de|prevenirea|prevenit\w*|neaga|a\s+negat|dezminte|nu\s+exista\s+dovezi\s+(?:de|despre)|niciun|nicio)\s+(?:(?:un|o|ca|ar\s+fi\s+fost)\s+)?)$/u;
+const ROBBERY_NEGATIVE_EN = /\b(?:(?:not|never|no|possible|suspected|would-be)\s+(?:(?:been|a|an|the)\s+)?|(?:may|might|could|would)\s+(?:(?:have|be|been)\s+){0,3}|(?:avoid(?:s|ed|ing)?|prevent(?:s|ed|ing)?|risk\s+of|simulat(?:e|es|ed|ion)\s+(?:of\s+)?|scene\s+of|deny|denies|denied|no\s+evidence\s+of)\s+(?:(?:a|an|the)\s+)?)$/u;
+const ROBBERY_REPRESENTED_RO = /\b(?:film(?:ul)?|serial(?:ul)?|roman(?:ul)?|povestea fictiva|joc(?:ul)? video)\b[^;.!?]{0,80}\b(?:despre|cu|in care|recreeaza|ilustreaza|simuleaza)\b[^;.!?]{0,40}$/u;
+const ROBBERY_REPRESENTED_SUFFIX = /^\s+(?:(?:in|din)\s+(?:(?:un|o|noul|noua|acest|aceasta)\s+)?(?:film(?:ul)?|serial(?:ul)?|roman(?:ul)?|scena|simulare|joc(?:ul)? video)\b|(?:(?:a|au)\s+fost\s+)?(?:simulat\w*|dejucat\w*|prevenit\w*)\b|(?:prevention|prevenire|exercise|training|scene|simulation)\b)/u;
+const ROBBERY_FIGURATIVE = /^\s+(?:de\s+(?:(?:o|un|propriile|propriul)\s+)?(?:victorie|titlu|sansa|oportunitat\w*|timp|copilarie|drepturi|vise|taxe|impozite|puncte|goluri|demnitate)\b|fiscal\b|comercial\b|legal\b)/u;
+// In English "robbed of" often means deprived figuratively. Only an explicit
+// money/property object establishes theft in this construction.
+const ROBBERY_MATERIAL_OBJECT = /^\s+of\s+(?:(?:the|his|her|their|our|my|a|an|all|nearly|about|over|at\s+least)\s+)*(?:cash|money|savings|wallets?|purses?|handbags?|phones?|laptops?|jewell?ery|belongings?|possessions?|valuables?|property|goods|vehicles?|cars?|bikes?|\d[\d,.]*\s+(?:dollars?|pounds?|euros?|lei)|[$£€]\s*\d[\d,.]*)\b/u;
+const ROBBERY_UNCERTAIN_SUFFIX = /^\s*[^,;.!?]{0,80}\b(?:(?:may|might|could|would)\s+have\s+(?:occurred|happened|taken\s+place)|ar\s+fi\s+(?:avut\s+loc|fost\s+comis)|nu\s+s-a\s+produs)\b/u;
+const ROBBERY_RO_PASSIVE = /\b(?:(?:a|au|era|erau|este|sunt)\s+(?:fost\s+)?|(?:a|au)\s+)$/u;
+const ROBBERY_HEADLINE_ACTOR = /^[\p{L}\p{N}' -]{2,100},\s*$/u;
+const ROBBERY_RO_ACTOR = /^\s*(?:(?:un|o|doi|doua|trei|patru|cinci|sase|sapte|opt|noua|zece|[1-9]\d?)\s+(?:(?!(?:nu|nici|ar|fi|fost|este|sunt|era|erau|poate|putea|risca|sa|aproape|urma)\b)[\p{L}'-]+\s+){1,6}|(?:turist(?:a|i|e)?|barbat(?:ul|i|ii)?|femei(?:a|e)?|tanar(?:ul|a|i|ii)?|persoan(?:a|e)|sofer(?:ul|i|ii)?|pasager(?:ul|i|ii)?)\s+)$/u;
+const ROBBERY_EN_ACTOR = /^\s*(?:(?:the|a|an|one|two|three|four|five|six|seven|eight|nine|ten|[1-9]\d?)\s+)?(?:tourists?|visitors?|travell?ers?|men|man|women|woman|people|persons?|famil(?:y|ies)|children|residents?|customers?|drivers?|passengers?|thieves|robbers?|suspects?|gang|shopkeepers?|students?)\s+(?:from\s+(?:[\p{L}'-]+\s+){1,4})?$/u;
+function robberyEvidence(text, clause, role, question) {
+    if (!ROBBERY_TERMS.test(text))
+        return [];
     const found = [];
+    for (const match of text.matchAll(new RegExp(ROBBERY_TERMS.source, 'gu'))) {
+        const index = match.index ?? 0, term = match[0], prefix = text.slice(0, index), suffix = text.slice(index + term.length);
+        const scoped = scopedPrefix(text, index), nominal = ROBBERY_NOMINAL.test(term);
+        const represented = question || ROBBERY_NEGATIVE_RO.test(prefix) || ROBBERY_NEGATIVE_EN.test(prefix)
+            || ROBBERY_REPRESENTED_RO.test(prefix) || ROBBERY_REPRESENTED_SUFFIX.test(suffix) || ROBBERY_FIGURATIVE.test(suffix)
+            || ROBBERY_UNCERTAIN_SUFFIX.test(suffix) || /^robbed$/u.test(term) && /^\s+of\s+/u.test(suffix) && !ROBBERY_MATERIAL_OBJECT.test(suffix)
+            || /\b(?:prevent\w*|stop\w*)\b[^,;.!?]{0,80}\bfrom\s+(?:being\s+)?$/u.test(prefix)
+            || creativeRepresentation(scoped, suffix) || unassertedIncident(prefix, suffix)
+            || /\b(?:robbery|jaf|talharie)\s+(?:prevention|prevenire|prevention training)\b/u.test(term + suffix);
+        if (represented) {
+            found.push({ category: '02000000', rule: 'robbery-occurrence', clause, predicate: true, role: 'context' });
+            continue;
+        }
+        // Bare crime nouns retain the existing fallback rules. A new predicate
+        // needs an actual occurrence assertion in the same clause.
+        const location = /^\s+(?:in|at|near|outside|inside|la|langa)\s+\p{L}/u.test(suffix);
+        const occurrence = /^\s+(?:(?:a|au)\s+avut\s+loc|s-a\s+produs|occurred|happened|took\s+place|was\s+reported)\b/u.test(suffix)
+            || /\b(?:(?:a|au)\s+avut\s+loc|s-a\s+produs|reported|committed)\s+(?:(?:un|o|a|an|the)\s+)?$/u.test(prefix);
+        const nominalReport = nominal && (occurrence || location && /^(?:a|an|the|un|o|another|inca un)?$/u.test(prefix.trim()));
+        const romanianVerb = /^jefu/u.test(term) && (ROBBERY_RO_PASSIVE.test(prefix) || ROBBERY_HEADLINE_ACTOR.test(prefix) || ROBBERY_RO_ACTOR.test(prefix)
+            || /^jefui(?:este|esc|sera)$/u.test(term) && /\p{L}\s*$/u.test(prefix));
+        const englishVerb = /^rob(?:bed|s|bing)$/u.test(term) && (/\b(?:(?:is|are|was|were|has|have|had|been|being|is being|are being)\s+)+$/u.test(prefix)
+            || ROBBERY_EN_ACTOR.test(prefix) || /^robs$/u.test(term) && /\p{L}\s*$/u.test(prefix));
+        if (nominalReport || romanianVerb || englishVerb)
+            found.push({ category: '02000000', rule: 'robbery-occurrence', clause, predicate: true, role });
+    }
+    return found;
+}
+function frames(text, clause, role, question = false) {
+    const found = [];
+    found.push(...robberyEvidence(text, clause, role, question));
     for (const frame of FRAMES) {
         if (frame.exclude?.test(text))
             continue;
@@ -264,18 +315,18 @@ function independentClauses(clause) {
 export function analyzeSubjectContext(projectedHeadline) {
     if (!projectedHeadline.trim() || projectedHeadline.length > 4000 || /[\u0000-\u001f\u007f]/u.test(projectedHeadline))
         return resolveSubjectEvidence([]);
-    const clauses = fold(projectedHeadline).split(/[.!?;]+/u).filter(Boolean).flatMap(independentClauses);
+    const clauses = [...fold(projectedHeadline).matchAll(/([^.!?;]+)([.!?;]+|$)/gu)].flatMap(match => independentClauses(match[1] ?? '').map(value => ({ value, question: (match[2] ?? '').includes('?') })));
     const evidence = [];
-    for (const [index, clause] of clauses.entries()) {
-        const all = frames(clause, index, 'development'), incident = all.some(item => item.category === '03000000' && item.role === 'development');
+    for (const [index, { value: clause, question }] of clauses.entries()) {
+        const all = frames(clause, index, 'development', question), incident = all.some(item => item.category === '03000000' && item.role === 'development');
         const careConsequence = incident && !NEW_CARE.test(clause);
         const contextualizeCare = (items) => items.map(item => careConsequence && item.rule === 'care-delivery' ? { ...item, role: 'context' } : item);
         const trimmed = clause.trim(), foreground = contextual(trimmed);
         // A second pass on an unchanged foreground cannot add evidence.
-        const focus = foreground === trimmed ? [] : contextualizeCare(frames(foreground, index, 'development'));
+        const focus = foreground === trimmed ? [] : contextualizeCare(frames(foreground, index, 'development', question));
         // Only a supported independent development makes its complement/history secondary.
         if (focus.some(item => item.role === 'development')) {
-            evidence.push(...focus, ...frames(clause, index, 'context'));
+            evidence.push(...focus, ...frames(clause, index, 'context', question));
         }
         else
             evidence.push(...contextualizeCare(all));

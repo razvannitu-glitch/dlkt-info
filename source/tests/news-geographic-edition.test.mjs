@@ -102,3 +102,34 @@ test('closer packages do not monopolize future rounds when wider tiers compete o
  const plan=verify([...national,...international],false);
  assert.deepEqual(plan.items,[...international.flatMap((e,i)=>[national[i].item,e.item]),...national.slice(21).map(e=>e.item)]);
 });
+
+test('a conflict inside a city must not strand compatible city categories behind a national story',async()=>{
+ const {prepareAreaQueues}=await import('../.build/src/iceo/news-geographic-edition.js');
+ const input=[
+  event('local1','local','01000000',['a'],['a']),
+  event('local2','local','01000000',['b'],['b']),
+  event('local3','local','02000000',['c'],['c']),
+  event('country','national','02000000',['d'],['d']),
+ ];
+ for(const conflict of ['category','publisher','topic']){
+  const rows=structuredClone(input);
+  if(conflict!=='category'){
+   rows[1].category='03000000';
+   const index=rows[1].citationKeys.findIndex(key=>key.startsWith(conflict+':'));
+   rows[1].citationKeys[index]=rows[0].citationKeys[index];
+  }
+  const plan=planGeographicEdition(prepareAreaQueues(rows),false);
+  assert.deepEqual(plan.items,['local1','local3','local2','country']);
+  assert.deepEqual(plan.geographicPackages.local,[2,1]);
+ }
+});
+
+test('a nearer reservation cannot block the next eligible city or national item',async()=>{
+ const {prepareAreaQueues}=await import('../.build/src/iceo/news-geographic-edition.js');
+ for(const [a,b,c] of [['neighborhood','local','national'],['local','national','international']]){
+  const input=[event('first',a,'01000000',['a'],['a']),event('blocked',b,'01000000',['b'],['b']),
+   event('near',b,'02000000',['c'],['c']),event('far',c,'02000000',['d'],['d'])];
+  const plan=planGeographicEdition(prepareAreaQueues(input),a==='neighborhood');
+  assert.deepEqual(plan.items,['first','near','blocked','far']);
+ }
+});

@@ -82,6 +82,20 @@ test('exact canonical scope reuses the first start/order while distinct language
  assert.equal(await count(),3);assert.deepEqual(await put(plan),accepted);
 });
 
+test('geo14 and geo13 retain separate immutable scopes for the same corpus and reader',async()=>{
+ const draft=await fixture();
+ const older={...draft,orderVersion:'dlkt-nf-v2-finite-selection-20261216-r30-geo13'};
+ const current={...draft,orderVersion:'dlkt-nf-v2-finite-selection-20261216-r30-geo14'};
+ assert.ok(validNewsReadingPlan(older,Date.now())&&validNewsReadingPlan(current,Date.now()));
+ assert.notEqual(newsReadingPlanScopeDigest(older),newsReadingPlanScopeDigest(current));
+ const prior=await put(older),active=await put(current);
+ assert.notEqual(prior.handle.id,active.handle.id);
+ assert.deepEqual(await read(prior.handle.id),older);
+ assert.deepEqual(await read(active.handle.id),current);
+ assert.deepEqual(await put(current),active);
+ assert.equal(await count(),2);
+});
+
 test('source provenance includes local immutable content and forbidden retained publisher text fails atomically',async()=>{
  const now=Date.now(),entry=local(2,{now});
  const plan=await fixture({cards:[article(102,{now})],locals:[entry],context:{language:'ro',cityId:entry.city.id,countryCode:'RO',filter:'all',sourceScope:'all',period:'recent'}});

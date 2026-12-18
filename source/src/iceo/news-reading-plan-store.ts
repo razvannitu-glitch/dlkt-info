@@ -89,11 +89,14 @@ export function createNewsReadingPlanStore(environment:Readonly<Record<string,st
  async function request(name:string,body:string,maximum=MAX_IO_BYTES,measurePut=false):Promise<unknown>{
   const requestBytes=Buffer.byteLength(body,'utf8');
   if(requestBytes>maximum)return fail(true);
+  // Reserve two extra seconds for a large immutable plan, never retry a
+  // timed-out write and never emit a cursor without its authenticated receipt.
+  const timeoutMs=measurePut&&requestBytes>=512*1024?6000:TIMEOUT_MS;
   const progress=measurePut?new PutProgress():undefined;
   const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined,headersReceived=false,timedOut=false;
   const timeoutReason=():NewsReadFailureReason=>headersReceived?'timeout-after-headers':'timeout-before-headers';
   try{
-   const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{timedOut=true;controller.abort();reject(new NewsReadingPlanStoreError('NEWS_READING_PLAN_UNAVAILABLE',timeoutReason()));},TIMEOUT_MS);});
+   const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{timedOut=true;controller.abort();reject(new NewsReadingPlanStoreError('NEWS_READING_PLAN_UNAVAILABLE',timeoutReason()));},timeoutMs);});
    const job=(async():Promise<unknown>=>{
     const response=await fetcher(new URL('/rest/v1/rpc/'+name,baseUrl),{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal,
      headers:{apikey:publishable,'x-dlkt-share-write':writerKey,Accept:'application/json','Content-Type':'application/json'},body});

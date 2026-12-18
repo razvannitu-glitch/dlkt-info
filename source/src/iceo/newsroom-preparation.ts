@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {prepareReadingLanguage} from './reading-language-preparation.js';
-import {newsroomRevisionPayload,type NewsroomReadings,type NewsroomReading} from './newsroom-readings.js';
+import {newsroomRevisionPayload,parseNewsroomReadings,type NewsroomReadings,type NewsroomReading} from './newsroom-readings.js';
 import type {Locale} from '../i18n/locale.js';
 import {NEWS_MAX_RESPONSE_BYTES,eventReadingOriginal,newsSourceEvidenceEpoch,newsTranslationContext,confirmedReadingFields,type NewsPage,type NewsPageItem} from './news-page-contracts.js';
 import {normalizeEditorialTranslationSource} from './editorial-translation.js';
@@ -8,43 +8,58 @@ import {validPreparedTranslationReading,editorialErrorCode,type PreparedTranslat
 import type {PreparedEditorialTranslationReader} from './editorial-translation-service.js';
 import {verifyPreparedEditorialReading} from './reviewed-event-briefs.js';
 
-/** Editorial authority and source evidence remain separate from the shared
- * ICEO 2 language receipts. The exact signed authoring row must still match. */
-async function preparedRow(row:NewsroomReading,locale:Locale):Promise<boolean> {
- const payload=newsroomRevisionPayload(row);
- const digest=createHash('sha256').update(payload).digest('hex');
- if(row.revision!==locale+'-'+digest.slice(0,24))return false;
- const fields=await prepareReadingLanguage(row.title,row.summary,locale);
- return fields.length===2&&row.revision===locale+'-'+digest.slice(0,24)&&newsroomRevisionPayload(row)===payload;
+const byteLength=(value:unknown):number=>Buffer.byteLength(JSON.stringify(value),'utf8');
+const readingKey=(item:NewsPageItem):string=>item.story?.key??item.key;
+
+/** Capture exactly the relevant rows before the first asynchronous check.
+ * A duplicate identity cannot choose its own winning revision by array order.
+ * Never freeze or retain the caller's mutable publisher or catalogue data. */
+function candidateRows(snapshot:NewsroomReadings,keys?:ReadonlySet<string>):readonly NewsroomReading[]{
+ const subset=keys?{...snapshot,rows:snapshot.rows.filter(row=>keys.has(row.key))}:snapshot;
+ const catalog=parseNewsroomReadings(subset,snapshot.locale);
+ if(!catalog)return [];
+ return catalog.rows.map(row=>Object.freeze({...row,
+  evidence:Object.freeze(row.evidence.map(reference=>Object.freeze({...reference})))}));
 }
-/** Only the existing structurally validated upstream catalogue reaches here.
- * No external inference, authorization, or mutation of the original evidence. */
-export async function prepareNewsroomCatalog(snapshot:NewsroomReadings):Promise<NewsroomReadings> {
- const rows:NewsroomReading[]=[];
- for(const row of snapshot.rows)if(await preparedRow(row,snapshot.locale))rows.push(row);
- return Object.freeze({version:1 as const,locale:snapshot.locale,rows:Object.freeze(rows)});
+async function confirmedPair(row:NewsroomReading,locale:Locale):Promise<boolean>{
+ return (await prepareReadingLanguage(row.title,row.summary,locale)).length===2;
 }
 
-/** ICEO 2 delivery: check only catalogue rows for this exact page. Keep
- * originals, source order, signed continuations and edition expiry intact.
- * No provider dispatch or invented text; unresolved rows remain explicit null. */
+/** A catalogue can establish revision and language. Original membership and
+ * the independent evidence deadline must still be verified on each page. */
+export async function prepareNewsroomCatalog(snapshot:NewsroomReadings):Promise<NewsroomReadings> {
+ const locale=snapshot.locale,rows:NewsroomReading[]=[];
+ for(const row of candidateRows(snapshot)){
+  const digest=createHash('sha256').update(newsroomRevisionPayload(row)).digest('hex');
+  if(row.revision===locale+'-'+digest.slice(0,24)&&await confirmedPair(row,locale))rows.push(row);
+ }
+ return Object.freeze({version:1 as const,locale,rows:Object.freeze(rows)});
+}
+
+/** Null denotes a checked absence. Omission preserves a bounded catalogue
+ * recovery path when an approved pair cannot fit in the wire response.
+ * Every attached receipt still binds the exact revision and complete evidence. */
 export async function withPreparedEditorialReadings(page:NewsPage,snapshot:NewsroomReadings|null,clock:()=>number=Date.now):Promise<NewsPage> {
+ const locale=page.language,deadline=Date.parse(page.expiresAt);
  const items:NewsPageItem[]=page.items.map(item=>Object.freeze({...item,editorialReading:null}));
- let bytes=Buffer.byteLength(JSON.stringify({...page,items}),'utf8');
- // A legacy wire response is safer than exceeding the existing hard limit.
+ let bytes=byteLength({...page,items});
  if(bytes>NEWS_MAX_RESPONSE_BYTES)return page;
- if(snapshot?.locale===page.language){
-  const rows=new Map(snapshot.rows.map(row=>[row.key,row]));
+ if(snapshot?.locale===locale&&Number.isFinite(deadline)){
+  const rows=new Map(candidateRows(snapshot,new Set(items.map(readingKey))).map(row=>[row.key,row]));
   for(const [index,item] of items.entries()){
-   if(clock()>=Date.parse(page.expiresAt))break;
-   const row=rows.get(item.story?.key??item.key);if(!row)continue;
-   const receipt=Object.freeze({locale:page.language,row});
-   const checked=await verifyPreparedEditorialReading(item,page.language,receipt);
-   if(!checked||checked.expiry<=clock()||!await preparedRow(row,page.language)||checked.expiry<=clock()||clock()>=Date.parse(page.expiresAt))continue;
+   const row=rows.get(readingKey(item));if(!row)continue;
+   const now=clock();if(!Number.isFinite(now)||now>=deadline)break;
+   const receipt=Object.freeze({locale,row});
+   const checked=await verifyPreparedEditorialReading(item,locale,receipt);
+   if(!checked||!Number.isFinite(checked.expiry)||checked.expiry<=clock()||!await confirmedPair(row,locale))continue;
+   const completed=clock();if(!Number.isFinite(completed)||completed>=Math.min(deadline,checked.expiry))continue;
    const candidate=Object.freeze({...item,editorialReading:receipt});
-   const delta=Buffer.byteLength(JSON.stringify(candidate),'utf8')-Buffer.byteLength(JSON.stringify(item),'utf8');
-   if(bytes+delta>NEWS_MAX_RESPONSE_BYTES)continue;
-   items[index]=candidate;bytes+=delta;
+   const before=byteLength(item),delta=byteLength(candidate)-before;
+   if(bytes+delta<=NEWS_MAX_RESPONSE_BYTES){items[index]=candidate;bytes+=delta;}
+   else{
+    const {editorialReading:_absent,...recoverable}=item;
+    items[index]=Object.freeze(recoverable);bytes+=byteLength(recoverable)-before;
+   }
   }
  }
  return Object.freeze({...page,items:Object.freeze(items)});
@@ -61,7 +76,7 @@ export async function withPreparedTranslations(page:NewsPage,reader:PagePrepared
  if(!reader||typeof reader.readPrepared!=='function'||!Number.isFinite(clock())||Date.parse(page.expiresAt)-clock()<=CACHE_DELIVERY_MS+15000)return page;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),CACHE_DELIVERY_MS),signal=controller.signal;
  const deadline=clock()+CACHE_DELIVERY_MS,items=[...page.items];
- let attempts=0,bytes=Buffer.byteLength(JSON.stringify(page),'utf8'),changed=false;
+ let attempts=0,bytes=byteLength(page),changed=false;
  const stopped=():boolean=>signal.aborted||clock()>=deadline||Date.parse(page.expiresAt)<=clock();
  try{
   for(const [index,item] of page.items.entries()){
@@ -78,11 +93,17 @@ export async function withPreparedTranslations(page:NewsPage,reader:PagePrepared
     try{
      const reading=await reader.readPrepared(context.query,signal,original.contentHash);
      if(!reading||stopped())return {receipt:null,stop:stopped()};
+     // Validate the unmodified cache response before clamping its lease.
+     // Parsing and reformatting an invalid timestamp must never grant it validity.
+     if(!validPreparedTranslationReading({contentHash:original.contentHash,reading},context,clock()))return {receipt:null,stop:false};
      const expiry=Math.min(Date.parse(reading.expiresAt),Date.parse(page.expiresAt),Date.parse(original.availableUntil),clock()+300000);
      if(!Number.isFinite(expiry)||expiry<=clock()+15000)return {receipt:null,stop:false};
-     const receipt=Object.freeze({contentHash:original.contentHash,reading:Object.freeze({...reading,expiresAt:new Date(expiry).toISOString()})});
-     if(!validPreparedTranslationReading(receipt,context,clock())||stopped())return {receipt:null,stop:stopped()};
-     if((await prepareReadingLanguage(reading.fields.title,reading.fields.summary,page.language)).length!==2||stopped())return {receipt:null,stop:stopped()};
+     const fields=Object.freeze({...reading.fields});
+     const receipt=Object.freeze({contentHash:original.contentHash,reading:Object.freeze({...reading,fields,
+      query:Object.freeze({...reading.query}),outcomes:Object.freeze({...reading.outcomes}),
+      sourceLanguages:Object.freeze({...reading.sourceLanguages}),expiresAt:new Date(expiry).toISOString()})});
+     if((await prepareReadingLanguage(fields.title,fields.summary,page.language)).length!==2||stopped())return {receipt:null,stop:stopped()};
+     if(!validPreparedTranslationReading(receipt,context,clock())||expiry<=clock()+15000)return {receipt:null,stop:false};
      return {receipt,stop:false};
     }catch(error){
      const code=typeof error==='object'&&error!==null&&'code' in error&&editorialErrorCode(error.code)?error.code:'TRANSLATION_STORAGE_UNAVAILABLE';
@@ -94,7 +115,7 @@ export async function withPreparedTranslations(page:NewsPage,reader:PagePrepared
    const result=await Promise.race([work,cancel]);signal.removeEventListener('abort',abort);
    if(stopped()||result.stop)break;
    if(!result.receipt)continue;
-   const candidate=Object.freeze({...item,preparedTranslation:result.receipt}),delta=Buffer.byteLength(JSON.stringify(candidate),'utf8')-Buffer.byteLength(JSON.stringify(item),'utf8');
+   const candidate=Object.freeze({...item,preparedTranslation:result.receipt}),delta=byteLength(candidate)-byteLength(item);
    if(bytes+delta>NEWS_MAX_RESPONSE_BYTES)continue;
    items[index]=candidate;bytes+=delta;changed=true;
   }
