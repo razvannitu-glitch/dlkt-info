@@ -53,6 +53,24 @@
       ]
     },
     {
+      "key": "article:0f3835218b9cd96f3afe4112",
+      "url": "https://stirileprotv.ro/stiri/actualitate/metoda-maradona-update-in-2026-cum-functioneaza-hotia-pe-strainii-din-bucuresti.html",
+      "evidenceSha256": "addc6b3c02610f0fbb1d47320b8d95436f8cb3b73d0681a64c3408d6fb030bdd",
+      "revision": "ro-a9f5af515ecb04189f249646",
+      "title": "Poliția Capitalei cercetează trei bărbați suspectați de furturi în Sectorul 1",
+      "summary": "Polițiștii au efectuat două percheziții pe 16 decembrie. Trei persoane sunt cercetate în legătură cu furturi de bani de la cetățeni străini și cu pretinderea unei calități oficiale. Ancheta nu stabilește vinovăția celor cercetați.",
+      "evidence": [
+        {
+          "url": "https://stirileprotv.ro/stiri/actualitate/metoda-maradona-update-in-2026-cum-functioneaza-hotia-pe-strainii-din-bucuresti.html",
+          "note": "Exact original headline and identity in official live receipt; factual brief independently composed, no article prose republished."
+        },
+        {
+          "url": "https://b.politiaromana.ro/ro/stiri-si-media/stiri/metoda-maradona-perchezitii-ale-politistilor-capitalei-intr-un-dosar-penal-de-furt-si-uzurpare-de-calitati-oficiale",
+          "note": "DGPMB official release: three suspects, two searches on 16 December, theft and impersonation allegations in Bucharest Sector 1."
+        }
+      ]
+    },
+    {
       "key": "article:13d121b0574190db0c8e7e29",
       "url": "https://www.france24.com/fr/france/20261207-places-suppl%C3%A9mentaires-boursiers-les-annonces-de-lecornu-pour-les-lyc%C3%A9ens-et-%C3%A9tudiants",
       "evidenceSha256": "d904e96a44fd013ad56a7298c46e276f4ea28555a08982e0231b0cdb72835b0f",
@@ -117,6 +135,42 @@
         {
           "url": "https://www.hollywoodreporter.com/movies/movie-news/the-simpsons-movie-teaser-trailer-the-avengers-1236770895/",
           "note": "The Hollywood Reporter identifies the parody, feature title and announced theatrical release date."
+        }
+      ]
+    },
+    {
+      "key": "article:25d24d9fdf4b93b45b1f45b2",
+      "url": "https://www.theverge.com/entertainment/1058062/gta-6-launch-sales-numbers-us",
+      "evidenceSha256": "0142bcbf78bcd6ed202a84fa5630588154c897b55dbd737d023736ee9745b444",
+      "revision": "ro-cfbb12316d25b059a301b5ac",
+      "title": "GTA VI stabilește un record la lansare pe piața jocurilor video din SUA",
+      "summary": "Compania de analiză Circana a precizat că acest record se referă la încasări, nu la numărul de jocuri vândute. În luna noiembrie, cumpărătorii din SUA au cheltuit în total peste 7,1 miliarde de dolari pe jocuri, console și accesorii.",
+      "evidence": [
+        {
+          "url": "https://www.theverge.com/entertainment/1058062/gta-6-launch-sales-numbers-us",
+          "note": "Exact original headline and identity in official live receipt; factual brief independently composed, no article prose republished."
+        },
+        {
+          "url": "https://gamesbeat.com/grand-theft-auto-vi-sets-records-for-november-and-every-other-month-circana/",
+          "note": "GamesBeat attributes the sales-revenue record and November 2026 sector data directly to Circana and its analysts."
+        }
+      ]
+    },
+    {
+      "key": "article:29def75265a7cbe79f9486d1",
+      "url": "https://techcrunch.com/2026/12/17/thinking-machines-launches-its-real-time-ai-model-in-limited-preview-about-seven-months-after-first-showing-it/",
+      "evidenceSha256": "ce72c0a93b6aa1260c9a38a10ac641999f6311fce9f236ad03d5c257a705a87f",
+      "revision": "ro-fb2c8e095ac2c3eb2030a72c",
+      "title": "Thinking Machines deschide accesul de probă la un model de inteligență artificială interactiv",
+      "summary": "Modelul Inkling Interaction poate purta o conversație și prelucra date video în timp real. Compania a deschis testarea pentru adulți din Statele Unite și a limitat accesul prin interfața de programare la un grup de parteneri.",
+      "evidence": [
+        {
+          "url": "https://techcrunch.com/2026/12/17/thinking-machines-launches-its-real-time-ai-model-in-limited-preview-about-seven-months-after-first-showing-it/",
+          "note": "Exact original headline and identity in official live receipt; factual brief independently composed, no article prose republished."
+        },
+        {
+          "url": "https://thinkingmachines.ai/news/inkling-interaction/",
+          "note": "Primary company announcement: real-time multimodal interaction, preview for adults in the United States, limited API access for partners."
         }
       ]
     },
@@ -579,6 +633,24 @@
       ]
     },
     {
+      "key": "article:982f5bd1825acb28358ef709",
+      "url": "https://www.bbc.com/news/articles/c6gree49gg9ro",
+      "evidenceSha256": "4452015cd759130f87f893a4870a3ad088718d16e712f46dd9883e79c6dbb4e5",
+      "revision": "ro-1f7daa78225f20d0b009024f",
+      "title": "Poliția britanică investighează amenințările adresate unor moschei și școli musulmane",
+      "summary": "Poliția Metropolitană a anunțat pe 17 decembrie că mesajele de amenințare ar fi vizat în jur de 40 de instituții din Regatul Unit. Verificările inițiale nu au indicat existența unui pericol credibil, însă ancheta continuă.",
+      "evidence": [
+        {
+          "url": "https://www.bbc.com/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live receipt; BBC article body not accessible to reviewer; facts verified in the official Metropolitan Police announcement."
+        },
+        {
+          "url": "https://news.met.police.uk/news/counter-terrorism-policing-london-lead-response-to-email-threats-to-muslim-venues-516289",
+          "note": "Official police statement dated 17 December: approximately 40 venues including mosques and Islamic schools; initial assessment not credible; investigation continues."
+        }
+      ]
+    },
+    {
       "key": "article:9ad88d32cbc8b741c6ece93c",
       "url": "https://www.digi24.ro/stiri/actualitate/politica/robert-negoita-despre-majorarea-taxelor-si-impozitelor-fix-cu-noi-nu-s-a-discutat-si-anul-trecut-am-incasat-mai-putin-4069345",
       "evidenceSha256": "d8dd6988a5a4195ae3570354c0cec3678d6879fc0e38656d48fe0bc756e20d1e",
@@ -671,6 +743,42 @@
         {
           "url": "https://agerpres.ro/educatie-stiinta/2026/12/07/protest-al-studentilor---luni-la-sediul-ministerului-educatiei--1619786",
           "note": "AGERPRES redă anunțul ANOSR cu data, locul și motivul protestului."
+        }
+      ]
+    },
+    {
+      "key": "article:b29b8a32b8dd56be999b4511",
+      "url": "https://www.theguardian.com/sport/2026/dec/18/marketa-vondrousova-doping-ban-barred-from-attending-australian-open-2027",
+      "evidenceSha256": "7f79926432ce5e8de11c01bb57e84c1f3097cd9f95d6f6e7c352fcc6aa1fa027",
+      "revision": "ro-8f8d9bf6a56973b2bd1435da",
+      "title": "Markéta Vondroušová nu poate asista la Australian Open pe durata suspendării",
+      "summary": "Agenția pentru Integritatea Tenisului a confirmat în iunie o suspendare de patru ani, după ce sportiva a refuzat un test antidoping. Sancțiunea este în vigoare până la 21 iunie 2030 și interzice inclusiv participarea ca spectator la turneele vizate.",
+      "evidence": [
+        {
+          "url": "https://www.theguardian.com/sport/2026/dec/18/marketa-vondrousova-doping-ban-barred-from-attending-australian-open-2027",
+          "note": "Exact original headline and identity in official live receipt; factual brief independently composed, no article prose republished."
+        },
+        {
+          "url": "https://itia.tennis/news/sanctions/marketa-vondrousova-suspended-for-refusing-anti-doping-test/",
+          "note": "ITIA official disciplinary decision: four-year suspension until 21 June 2030 for refusal to provide an anti-doping sample; attendance at sanctioned events prohibited."
+        }
+      ]
+    },
+    {
+      "key": "article:b7846661b88ffa3985c9a3db",
+      "url": "https://www.descopera.ro/dnews/21172608-cel-mai-scazut-nivel-din-ultimii-24-de-ani-pentru-emisiile-de-carbon-generate-de-incendii",
+      "evidenceSha256": "3a812d766561938909e1967b3c80dda78675e8edb987e669ede9056db02a2916",
+      "revision": "ro-0ad04ee80fa472aae5d83116",
+      "title": "Emisiile globale de carbon ale incendiilor ating minimul seriei Copernicus din ultimii 24 de ani",
+      "summary": "Potrivit serviciului european, incendiile din întreaga lume au eliberat aproximativ 1,32 miliarde de tone de carbon până la 12 decembrie. Chiar și în acest an, incendiile din Indonezia au afectat grav calitatea aerului în regiune.",
+      "evidence": [
+        {
+          "url": "https://www.descopera.ro/dnews/21172608-cel-mai-scazut-nivel-din-ultimii-24-de-ani-pentru-emisiile-de-carbon-generate-de-incendii",
+          "note": "Exact original headline and identity in official live receipt; factual brief independently composed, no article prose republished."
+        },
+        {
+          "url": "https://atmosphere.copernicus.eu/copernicus-lowest-global-fire-emissions-2026-despite-significant-el-nino-related-activity",
+          "note": "CAMS official data release dated 16 December: 1,320 Mt carbon through 12 December, lowest level in 24-year database; regional Indonesia episodes."
         }
       ]
     },
