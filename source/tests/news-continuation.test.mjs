@@ -587,8 +587,11 @@ test('a wire lease migration preserves the existing reading and fences an in-fli
 
 test('only an empty reader with a newer incompatible geographic generation can request an update',async()=>{
  const {NEWS_GEOGRAPHIC_GENERATION:gen,NEWS_GENERATION_HEADER:header}=await import('../.build/src/iceo/news-page-contracts.js');
- const versions=[...readFileSync(new URL('../src/iceo/news-page.ts',import.meta.url),'utf8').matchAll(/_ORDER_VERSION='[^']+-geo(\d+)'/gu)];
- assert.equal(versions.length,5);assert.ok(versions.every(match=>Number(match[1])===gen));
+ const backend=readFileSync(new URL('../src/iceo/news-page.ts',import.meta.url),'utf8');
+ const versions=[...backend.matchAll(/const (\w+_ORDER_VERSION)=`dlkt-[a-z0-9-]+-geo\$\{NEWS_GEOGRAPHIC_GENERATION\}` as const;/gu)];
+ assert.deepEqual(versions.map(match=>match[1]).sort(),['LEGACY_HOME_ORDER_VERSION','NEWS_COUNTRY_ORDER_VERSION','NEWS_EXPLORE_ORDER_VERSION','NEWS_HOME_ORDER_VERSION','SINGLE_HOME_ORDER_VERSION']);
+ const browser=await import('../public/news-page-contracts.js');
+ assert.equal(browser.NEWS_GEOGRAPHIC_GENERATION,gen);assert.equal(browser.NEWS_GENERATION_HEADER,header);
  const reply=(value,h)=>{const r=response(value);if(h!==null)r.headers.set(header,h);return r;};
  for(const h of [null,'','0','14x','00015',String(gen-1),String(gen),String(gen+1)]){
   let requests=0;
