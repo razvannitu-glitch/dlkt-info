@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import {newsEventTier,newsSourceEventTier,resolveCatalogCity,pageItemEventTier} from '../.build/src/iceo/news-event-geography.js';
 import {groupNewsStories} from '../.build/src/iceo/news-story.js';
 import {newsCard} from '../.build/src/local/service.js';
-import {findCity,unambiguousEventCity} from '../.build/src/local/cities.js';
+import {findCity,unambiguousEventCity,eventCityProof} from '../.build/src/local/cities.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {article,local,hash} from './fixtures/news-corpus.mjs';
 
 const city=findCity('683506'),oxford='Counter-terrorism police investigate posting of suspicious package to Oxfordshire barracks';
 const global=(title,extra={})=>({kind:'global',card:{...article(54),title,...extra}});
+const witnessIdentifies=(witness,name)=>witness?.version==='event-city-identity-1'&&witness.places.some(proof=>proof.candidates.some(candidate=>candidate[1]===name));
 const cityTier=(title,extra)=>newsSourceEventTier(global(title,extra),city,'RO');
 
 test('an incident explicitly located by the original uses the city across four European languages',()=>{
@@ -80,7 +81,10 @@ test('exact localized incident places participate in canonical geographic packag
  const {epoch,CorpusMemoryStore,NOW}=await import('./fixtures/news-corpus.mjs');
  const home=findCity('2759794'); // Amsterdam, Netherlands
  assert.equal(home.countryCode,'NL');
- const titles=['Fire in Nederland','Storm near Nederland','Earthquake in Nederland, Germany','Floods hit Amsterdam'];
+ // Amsterdam names two global catalog IDs (Netherlands and New York, USA).
+ // Keep the intended local fixture with an explicit original qualifier, and
+ // verify that the unqualified homonym is no longer assigned by reader location.
+ const titles=['Fire in Nederland','Storm near Nederland','Earthquake in Nederland, Germany','Floods hit Amsterdam, Netherlands','Floods hit Amsterdam'];
  const cards=titles.map((title,index)=>{
   const card={...article(47200+index),title};card.contentHash=hash(cardContent(card));return card;
  });
@@ -88,7 +92,8 @@ test('exact localized incident places participate in canonical geographic packag
  for(const language of ['ro','ja','nl']){
   const query={language,sourceScope:'all',geographicHome:true,filter:'all',cityId:home.id,countryCode:'NL',cursor:null};
   const page=await service.read(query);
-  assert.deepEqual(page.coverage,{local:1,national:1,international:2},language);
+  assert.deepEqual(page.coverage,{local:1,national:1,international:3},language);
+  assert.equal(pageItemEventTier(page.items.find(item=>item.card.title===titles[4]),home,'NL'),'international');
   assert.ok(validNewsPage(page,NOW+1000,home),language);
   assert.ok(publicValidate(page,NOW+1000,home),language);
   const order=page.items.map(item=>item.card.title);
@@ -267,7 +272,7 @@ test('the public page binds the four package levels, their counts and its cursor
  const {createHmac}=await import('node:crypto');
  const previous=JSON.parse(Buffer.from(first.nextCursor.split('.')[0],'base64url').toString('utf8'));
  const fixtureKey=createHmac('sha256','test-only-news-cursor-writer-123456789012345678901234567890').update('dlkt-info/news-page/cursor-key/v1').digest();
- for(const orderVersion of ['dlkt-home-diversity-20261208-r30','dlkt-home-diversity-20261215-r30-geo9','dlkt-home-diversity-20261216-r30-geo10','dlkt-home-diversity-20261216-r30-geo11']){
+ for(const orderVersion of ['dlkt-home-diversity-20261208-r30','dlkt-home-diversity-20261215-r30-geo9','dlkt-home-diversity-20261216-r30-geo10','dlkt-home-diversity-20261216-r30-geo11','dlkt-home-diversity-20261216-r30-geo12']){
   const encoded=Buffer.from(JSON.stringify({...previous,orderVersion}),'utf8').toString('base64url');
   const previousCursor=encoded+'.'+createHmac('sha256',fixtureKey).update('dlkt-info/news-page/cursor/v1:'+encoded).digest('base64url');
   await assert.rejects(service.read({...query,neighborhood,cursor:previousCursor}),/NEWS_EDITION_EXPIRED/);
@@ -322,11 +327,12 @@ test('the server locates an unambiguous third city and the reader verifies the n
  assert.equal(model.view().error,null);assert.ok(validNewsPage(page,NOW+1000,city));
  assert.deepEqual(page.coverage,{local:0,national:2,international:3});
  const group=page.items.find(i=>i.story);
- assert.equal(group.story.sourceTotal,2);assert.equal(group.catalogCity.name,'Craiova');
+ assert.equal(group.story.sourceTotal,2);assert.equal(witnessIdentifies(group.catalogCity,'Craiova'),true);
  assert.equal(group.catalogCity.sourceId,cards[1].id);
- const standalone=page.items.find(i=>i.card.id===cards[2].id);assert.equal(standalone.catalogCity.name,'Cluj-Napoca');
+ const standalone=page.items.find(i=>i.card.id===cards[2].id);assert.equal(witnessIdentifies(standalone.catalogCity,'Cluj-Napoca'),true);
  assert.ok(model.view().items.some(i=>i.key===standalone.key));
- for(const changed of [{countryCode:'IT'},{name:'Timișoara'},{revision:'0'.repeat(64)},{sourceId:cards[0].id},{id:city.id}]){
+ const proof=standalone.catalogCity.places[0];
+ for(const changed of [{places:[{...proof,candidates:proof.candidates.map(c=>[c[0],c[1],'IT',c[3],c[4]])}]},{places:[{...proof,label:'timisoara'}]},{revision:'0'.repeat(64)},{sourceId:cards[0].id},{places:[{...proof,candidates:proof.candidates.map(c=>[city.id,...c.slice(1)])}]}]){
   const items=page.items.map(i=>i===standalone?{...i,catalogCity:{...i.catalogCity,...changed}}:i);
   assert.equal(validNewsPage({...page,items},NOW+1000,city),false);
  }
@@ -598,12 +604,12 @@ test('direct affected cities and civic jurisdictions enter the national package 
   assert.equal(unambiguousEventCity(place)?.countryCode,country);
   const source=global(title);
   assert.equal(newsSourceEventTier(source,readerCity,country),'international',title);
-  const witness=resolveCatalogCity(source,readerCity,country,undefined,unambiguousEventCity);
-  assert.ok(witness,title);assert.equal(witness.name,place);
+  const witness=resolveCatalogCity(source,readerCity,country,undefined,eventCityProof);
+  assert.ok(witness,title);assert.equal(witnessIdentifies(witness,place),true);
   assert.equal(pageItemEventTier({...source,catalogCity:witness},readerCity,country),'national',title);
   assert.equal(pageItemEventTier({...source,catalogCity:{...witness,revision:'0'.repeat(64)}},readerCity,country),null);
   const foreign=country==='RO'?'FR':'RO';
-  assert.equal(resolveCatalogCity(source,null,foreign,undefined,unambiguousEventCity),null,title);
+  assert.equal(resolveCatalogCity(source,null,foreign,undefined,eventCityProof),null,title);
  }
 });
 
@@ -619,7 +625,7 @@ test('third-city subject resolution abstains from homonyms, foreign qualifiers, 
   'Floods hit Craiova; storms hit Madrid',
   'Public hospitals in Craiova, United States',
  ]){
-  assert.equal(resolveCatalogCity(global(title),city,'RO',undefined,unambiguousEventCity),null,title);
+  assert.equal(resolveCatalogCity(global(title),city,'RO',undefined,eventCityProof),null,title);
  }
 });
 
@@ -639,8 +645,8 @@ test('canonical geographic page uses direct catalog subjects without modifying s
   assert.ok(validNewsPage(page,NOW+1000,city));assert.equal(page.language,language);
   assert.deepEqual(page.coverage,{local:0,national:2,international:2});
   assert.deepEqual(page.items.map(item=>item.card.id).sort(),cards.map(card=>card.id).sort());
-  assert.equal(page.items.find(item=>item.card.id===cards[0].id)?.catalogCity?.name,'Cluj-Napoca');
-  assert.equal(page.items.find(item=>item.card.id===cards[1].id)?.catalogCity?.name,'Craiova');
+  assert.ok(witnessIdentifies(page.items.find(item=>item.card.id===cards[0].id)?.catalogCity,'Cluj-Napoca'));
+  assert.ok(witnessIdentifies(page.items.find(item=>item.card.id===cards[1].id)?.catalogCity,'Craiova'));
   assert.equal(page.items.find(item=>item.card.id===cards[2].id)?.catalogCity,undefined);
  }
  assert.equal(JSON.stringify(stored),before);
@@ -787,13 +793,13 @@ test('diplomatic sites and legislative jurisdictions use the complete named plac
  ]){
   const source=global(title);
   assert.equal(unambiguousEventCity(place)?.countryCode,country);
-  const witness=resolveCatalogCity(source,null,country,undefined,unambiguousEventCity);
+  const witness=resolveCatalogCity(source,null,country,undefined,eventCityProof);
   assert.ok(witness,title);
-  assert.equal(witness.name,place);
+  assert.equal(witnessIdentifies(witness,place),true);
   assert.equal(pageItemEventTier({...source,catalogCity:witness},null,country),'national',title);
   assert.equal(pageItemEventTier({...source,catalogCity:{...witness,revision:'0'.repeat(64)}},null,country),null,title);
  }
- assert.equal(resolveCatalogCity(global('Macron welcomes Zelenskyy in Alexandria for talks'),null,'EG',undefined,unambiguousEventCity),null);
+ assert.equal(resolveCatalogCity(global('Macron welcomes Zelenskyy in Alexandria for talks'),null,'EG',undefined,eventCityProof),null);
 });
 
 test('a legislative object accepts exact localized national labels in all supported reading locales',async()=>{

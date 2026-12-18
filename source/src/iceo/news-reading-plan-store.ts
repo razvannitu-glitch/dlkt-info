@@ -70,7 +70,9 @@ export function createNewsReadingPlanStore(environment:Readonly<Record<string,st
  const configuration=readPersistenceConfiguration(environment),writer=environment.DLKT_INFO_SHARE_ARCHIVE_WRITE_KEY;
  if(configuration.state!=='ready'||typeof writer!=='string'||!WRITER.test(writer))return null;
  const publishable=configuration.publishableKey,writerKey=writer,baseUrl=configuration.url;
- const cache=new Map<string,{readonly plan:NewsReadingPlan;readonly bytes:number}>(),pending=new Map<string,Promise<NewsReadingPlan|null>>();
+ type Admission={readonly draftKey:string;readonly handle:NewsReadingPlanHandle};
+ const cache=new Map<string,{readonly plan:NewsReadingPlan;readonly bytes:number;readonly admission:Admission|null}>();
+ const pendingPuts=new Map<string,Promise<NewsReadingPlanCommit>>(),pending=new Map<string,Promise<NewsReadingPlan|null>>();
  let cacheBytes=0,capabilityValue:{readonly value:'ready'|'previous-schema';readonly until:number}|null=null,capabilityPending:Promise<'ready'|'previous-schema'>|null=null;
  function forget(id:string):void {const old=cache.get(id);if(old){cacheBytes-=old.bytes;cache.delete(id);}}
  function cached(id:string):NewsReadingPlan|null {
@@ -78,11 +80,11 @@ export function createNewsReadingPlanStore(environment:Readonly<Record<string,st
   if(Date.parse(entry.plan.expiresAt)<=clock()){forget(id);return null;}
   cache.delete(id);cache.set(id,entry);return entry.plan;
  }
- function retain(plan:NewsReadingPlan,id:string):NewsReadingPlan {
+ function retain(plan:NewsReadingPlan,id:string,admission:Admission|null=null):NewsReadingPlan {
   const bytes=Buffer.byteLength(JSON.stringify(plan),'utf8');freeze(plan);forget(id);
   for(const [key,entry]of cache)if(Date.parse(entry.plan.expiresAt)<=clock())forget(key);
   while(cache.size>=CACHE_ENTRIES||cacheBytes+bytes>CACHE_BYTES){const first=cache.keys().next().value as string|undefined;if(first===undefined)break;forget(first);}
-  cache.set(id,{plan,bytes});cacheBytes+=bytes;return plan;
+  cache.set(id,{plan,bytes,admission});cacheBytes+=bytes;return plan;
  }
  async function request(name:string,body:string,maximum=MAX_IO_BYTES,measurePut=false):Promise<unknown>{
   const requestBytes=Buffer.byteLength(body,'utf8');
@@ -108,6 +110,15 @@ export function createNewsReadingPlanStore(environment:Readonly<Record<string,st
  }
  const rpc=(action:'put'|'read',id:string,plan:NewsReadingPlan|null):Promise<unknown>=>
   request(RPC,JSON.stringify({p_action:action,p_id:id,p_plan:plan}),MAX_IO_BYTES,action==='put');
+ async function commit(snapshot:NewsReadingPlan,draftKey:string):Promise<NewsReadingPlanCommit>{
+  const digest=newsReadingPlanDigest(snapshot),result=await rpc('put',digest,snapshot);
+  if(result===null||typeof result!=='object'||Array.isArray(result)||Object.keys(result).length!==2||!('handle'in result)||!('plan'in result)
+   ||!validNewsReadingPlanHandle(result.handle)||!validNewsReadingPlan(result.plan,clock())
+   ||newsReadingPlanDigest(result.plan)!==result.handle.id||result.handle.expiresAt!==result.plan.expiresAt
+   ||newsReadingPlanScopeDigest(snapshot)!==newsReadingPlanScopeDigest(result.plan))return fail();
+  const handle=Object.freeze({...result.handle});
+  return Object.freeze({handle,plan:retain(result.plan,handle.id,{draftKey,handle})});
+ }
  return Object.freeze({
   async capability():Promise<'ready'|'previous-schema'> {
    if(capabilityValue&&capabilityValue.until>clock())return capabilityValue.value;
@@ -129,12 +140,24 @@ export function createNewsReadingPlanStore(environment:Readonly<Record<string,st
    // Snapshot caller-owned objects before awaiting I/O. Later mutation cannot alter the accepted receipt.
    const snapshot=JSON.parse(JSON.stringify(plan)) as unknown;
    if(!validNewsReadingPlan(snapshot,clock()))return fail(true);
-   const digest=newsReadingPlanDigest(snapshot),result=await rpc('put',digest,snapshot);
-   if(result===null||typeof result!=='object'||Array.isArray(result)||Object.keys(result).length!==2||!('handle'in result)||!('plan'in result)
-    ||!validNewsReadingPlanHandle(result.handle)||!validNewsReadingPlan(result.plan,clock())
-    ||newsReadingPlanDigest(result.plan)!==result.handle.id||result.handle.expiresAt!==result.plan.expiresAt
-    ||newsReadingPlanScopeDigest(snapshot)!==newsReadingPlanScopeDigest(result.plan))return fail();
-   return Object.freeze({handle:Object.freeze({...result.handle}),plan:retain(result.plan,result.handle.id)});
+   // The RPC adopts the first immutable plan in a scope. Match more strictly here:
+   // only the two request lease timestamps may differ. All evidence, order, day
+   // and context must match a draft the server already accepted in this store.
+   const draftKey=createHash('sha256').update(JSON.stringify({...snapshot,startedAt:null,expiresAt:null})).digest('hex');
+   const admission=Array.from(cache.values()).find(entry=>entry.admission?.draftKey===draftKey)?.admission;
+   if(admission){
+    const known=cached(admission.handle.id);
+    if(known&&validNewsReadingPlan(known,clock()))return Object.freeze({handle:admission.handle,plan:known});
+   }
+   const pendingPut=pendingPuts.get(draftKey);
+   if(pendingPut){
+    const accepted=await pendingPut;
+    if(!validNewsReadingPlan(accepted.plan,clock()))return fail();
+    return accepted;
+   }
+   const task=commit(snapshot,draftKey);
+   if(pendingPuts.size<CACHE_ENTRIES)pendingPuts.set(draftKey,task);
+   try{return await task;}finally{if(pendingPuts.get(draftKey)===task)pendingPuts.delete(draftKey);}
   },
   async read(reference:Pick<NewsReadingPlanHandle,'id'|'digest'>):Promise<NewsReadingPlan|null>{
    if(reference===null||typeof reference!=='object'||Array.isArray(reference)||!Object.hasOwn(reference,'id')||!Object.hasOwn(reference,'digest')

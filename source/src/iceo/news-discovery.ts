@@ -953,20 +953,25 @@ export async function discoverNewsWithDiagnostics(fetcher:typeof fetch,now:numbe
   const verificationCache=options.verificationCache??sharedNewsVerificationCache;verificationCache.prune(now);
   const budget:Budget={deadline:Date.now()+bounded(options.deadlineMs,35_000,35_000),timeout:bounded(options.requestTimeoutMs,4000,4000),remaining:bounded(options.maxArticleRequests,80,80),blocked:options.originBackoff??new Map()};
   const promotionalOriginals=new Set<string>(),currentFeedOriginals=new Set<string>();
-  let incoming:NewsCandidate[]=[],indexError:string|null=null,indexRetry:string|null=null,successfulIndexes=0,indexCursor=0;
-  const indexWorker=async():Promise<void>=>{for(;;){const index=indexes[indexCursor++];if(index===undefined)return;
+  const foundByIndex=new Array<readonly NewsCandidate[]|undefined>(indexes.length);
+  let indexError:string|null=null,indexRetry:string|null=null,successfulIndexes=0,indexCursor=0;
+  const indexWorker=async():Promise<void>=>{for(;;){const position=indexCursor++,index=indexes[position];if(index===undefined)return;
     let attempted=false;
     try{
       const response=await fetchText(fetcher,index?.url??NEWS_INDEX_URL,index?HTML_BYTES:INDEX_BYTES,budget,false,now,()=>{attempted=true;});
       const found=index?readPublisherNewsCandidates(response.text,index,now,url=>{promotionalOriginals.add(url);}):readNewsCandidates(response.text,now);
       if(index?.requireCurrentFeed)for(const candidate of found)currentFeedOriginals.add(candidate.sourceUrl);
-      incoming.push(...found);successfulIndexes++;diagnostics.index(index,attempted,null);
+      foundByIndex[position]=found;successfulIndexes++;diagnostics.index(index,attempted,null);
     }catch(error){indexError=error instanceof NewsRequestError?error.code:error instanceof Error&&/^NEWS_/u.test(error.message)?error.message:'NEWS_INDEX_UNAVAILABLE';indexRetry=error instanceof NewsRequestError?error.retryAt:null;diagnostics.index(index,attempted,indexError);}
   }};
   await Promise.all(Array.from({length:Math.min(4,indexes.length)},()=>indexWorker()));
   // An explicit current RSS rejection also vetoes the same original from GAL,
   // stored seeds and retained cards. Absence from a feed is never a veto.
-  incoming=incoming.filter(candidate=>!promotionalOriginals.has(candidate.sourceUrl));
+  // All current index candidates have the same indexedAt. Prefer reviewed native
+  // metadata to GAL on ties, preserving configured native index order rather
+  // than the nondeterministic order in which the concurrent fetches complete.
+  const incoming=[...foundByIndex.slice(1).flatMap(found=>found??[]),...(foundByIndex[0]??[])]
+    .filter(candidate=>!promotionalOriginals.has(candidate.sourceUrl));
   const pool=mergeNewsCandidates([...incoming,...seedCandidates.slice(0,MAX_CANDIDATES)],now).filter(candidate=>!promotionalOriginals.has(candidate.sourceUrl));
   diagnostics.discovered(incoming);diagnostics.pool(pool);
   const unavailableFrontpages={urls:[] as readonly string[],checkedAt:new Date(now).toISOString(),available:false,rejected:4};

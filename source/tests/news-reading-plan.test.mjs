@@ -1,3 +1,4 @@
+import {NewsPageService} from '../.build/src/iceo/news-page.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {validNewsReadingPlan,newsReadingPlanDigest,newsReadingPlanScopeDigest,NEWS_READING_PLAN_TTL_MS} from '../.build/src/iceo/news-reading-plan.js';
@@ -6,7 +7,7 @@ import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {createNewsReadingPlanStore} from '../.build/src/iceo/news-reading-plan-store.js';
 import {createNewsCorpusStore} from '../.build/src/iceo/news-corpus-store.js';
 import {validNewsGlobalCard} from '../.build/src/iceo/news-page-contracts.js';
-import {NOW,article,epoch,local,hash} from './fixtures/news-corpus.mjs';
+import {NOW,article,epoch,local,hash,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
 import {planFixture} from './fixtures/news-reading-plan.mjs';
 const writer='test-only-manifest-writer-key-123456789012345678901234567890';
 const environment={DLKT_INFO_SUPABASE_PROJECT_REF:'a'.repeat(20),DLKT_INFO_SUPABASE_URL:'https://'+'a'.repeat(20)+'.supabase.co',DLKT_INFO_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_'+'b'.repeat(30),DLKT_INFO_SHARE_ARCHIVE_WRITE_KEY:writer};
@@ -116,4 +117,60 @@ test('immutable read cache is bounded to four plans and concurrent duplicate rea
  for(const plan of plans.slice(1))assert.deepEqual(await store.read(handle(plan)),plan);
  assert.equal(calls.length,5);await store.read(handle(plans[0]));assert.equal(calls.length,6,'oldest fifth receipt was evicted only from process cache');
  assert.ok(calls.every(id=>values.has(id)));
+});
+
+test('Bucharest JA repeat heads share a committed plan across start times and preserve authoritative continuation',async()=>{
+ const corpus=new CorpusMemoryStore([epoch(Array.from({length:45},(_,i)=>article(900+i)))]),authority=corpus.plans;
+ const query={language:'ja',sourceScope:'all',geographicHome:true,cityId:'683506',cityConfirmed:true,countryCode:'RO',
+  filter:'all',cursor:null,period:'recent',pageLease:true,positionLease:true};
+ let clock=NOW+60_000,writes=0;
+ const remote=()=>createNewsReadingPlanStore(environment,async(_url,init)=>{
+  const args=JSON.parse(init.body);
+  if(args.p_action==='read')return json(await authority.read({id:args.p_id,digest:args.p_id}));
+  if(++writes>1)throw new Error('redundant write unavailable');
+  return json(await authority.put(args.p_plan));
+ },()=>clock);
+ const reader=()=>new NewsPageService({read:()=>corpus.read(),plans:{...remote(),capability:authority.capability}},writer,()=>clock);
+ const service=reader(),first=await service.read(query);
+ assert.ok(first.nextCursor);clock+=1000;
+ const second=await service.read(query);
+ assert.equal(second.startedAt,first.startedAt);assert.equal(second.editionExpiresAt,first.editionExpiresAt);
+ assert.equal(second.nextCursor,first.nextCursor);assert.equal(writes,1);
+ const next=await reader().read({...query,cursor:second.nextCursor});
+ assert.equal(next.resolution.from,second.resolution.to);assert.equal(writes,1);
+ corpus.latest=undefined;
+ await assert.rejects(service.read(query),{code:'NEWS_CORPUS_UNAVAILABLE',phase:'corpus'});
+});
+
+test('overlapping identical drafts wait for one validated receipt and failures never prime a later put',async()=>{
+ const origin=epoch([article(950)]),first=await planFixture(origin),second=await planFixture(origin,{startedAt:NOW+61_000});
+ let calls=0,release,fail=true;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const store=createNewsReadingPlanStore(environment,async()=>{
+  calls++;await gate;if(fail)return json({...commit(first),handle:{...handle(first),digest:'0'.repeat(64)}});
+  return json(commit(first));
+ },()=>NOW+61_000);
+ const pending=Promise.allSettled([store.put(first),store.put(second)]);
+ release();const results=await pending;
+ assert.ok(results.every(entry=>entry.status==='rejected'&&entry.reason.code==='NEWS_READING_PLAN_UNAVAILABLE'));
+ assert.equal(calls,1);fail=false;
+ const accepted=await Promise.all([store.put(first),store.put(second)]);
+ assert.deepEqual(accepted,[commit(first),commit(first)]);assert.equal(calls,2);
+ const forged=structuredClone(second);forged.groups[0].sources[0].immutableDigest='f'.repeat(64);
+ assert.ok(validNewsReadingPlan(forged,NOW+61_000));fail=true;
+ await assert.rejects(store.put(forged),{code:'NEWS_READING_PLAN_UNAVAILABLE'});assert.equal(calls,3);
+});
+
+test('put reuse is bounded by the existing cache, context and the exact server deadline',async()=>{
+ const first=await planFixture(epoch([article(960)])),later=await planFixture(epoch([article(960)]),{startedAt:NOW+61_000});
+ let calls=0,clock=NOW+61_000;
+ const store=createNewsReadingPlanStore(environment,async(_url,init)=>{
+  calls++;const plan=JSON.parse(init.body).p_plan;
+  return json(commit(plan.context.language==='en'&&clock<Date.parse(first.expiresAt)?first:plan));
+ },()=>clock);
+ assert.deepEqual(await store.put(later),commit(first));assert.deepEqual(await store.put(later),commit(first));assert.equal(calls,1);
+ for(const language of ['ro','ja','fr','de'])await store.put({...later,context:{...later.context,language}});
+ assert.equal(calls,5);assert.deepEqual(await store.put(later),commit(first));assert.equal(calls,6);
+ clock=Date.parse(first.expiresAt);
+ assert.deepEqual(await store.put(later),commit(later));assert.equal(calls,7);
 });

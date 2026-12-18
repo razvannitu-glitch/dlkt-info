@@ -73,7 +73,8 @@ export class NewsTicker {
             return;
         this.signature = signature;
         this.items = items;
-        this.summary.textContent = items.length ? items.map(i => `${i.label}: ${i.value}. ${i.note}.`).join(' ') : 'Your daily signals are hidden. Customize to bring them back.';
+        // An empty reserved ribbon says nothing about the individually visible utility tiles.
+        this.summary.textContent = items.map(i => `${i.label}: ${i.value}. ${i.note}.`).join(' ');
         this.layout();
     }
     sequence() {

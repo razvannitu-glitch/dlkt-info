@@ -5,7 +5,7 @@ import {NEWS_CHECK_MS,NEWS_WINDOW_MS,NEWS_TOPIC_LABELS,newsSourceForUrl} from '.
 import {validNewsDayWindow,validNewsPeriod,type NewsDayWindow} from './news-day.js';
 import {validNewsOrderEvidence,type NewsOrderEvidence} from './news-order-evidence.js';
 import {NEWS_CATEGORIES,isNewsCategoryId,type NewsCategoryId} from './news-taxonomy.js';
-import {validCatalogCity,validNewsNeighborhood,type NewsCatalogCity} from './news-event-geography.js';
+import {validNewsNeighborhood} from './news-event-geography.js';
 import {geographicHomeAvailable,geographicPackageSlots,validNewsCityId,validNewsCountryCode,validNewsEpochId,validNewsSourceScope,validNewsStreamFilter,type NewsCountryCoverage,type NewsGeographicPackages} from './news-page-contracts.js';
 import {PUBLIC_TOPICS} from './topics.js';
 import {safeLink} from './source-links.js';
@@ -24,11 +24,14 @@ export interface NewsReadingPlanSource {
  readonly expiresAt:string;readonly immutableDigest:string;
 }
 export interface NewsReadingPlanIdentity {readonly kind:'global'|'local';readonly id:string;readonly revision:string}
+/** Historic plans used the database's legacy city shape. Active geographic
+ * identity plans persist only the bound original and reconstruct its proof. */
+interface LegacyPlanCatalogCity {readonly id:string;readonly name:string;readonly countryCode:string;readonly sourceId:string;readonly revision:string}
 export interface NewsReadingPlanGroup {
  readonly key:string;readonly storyKey:string;readonly basis:'single'|'matching-headlines'|'shared-event';
  readonly primaryCategory:NewsCategoryId|null;readonly categories:readonly NewsCategoryId[];
  readonly citationKeys:readonly string[];readonly nf:NewsOrderEvidence;readonly scope:keyof NewsCountryCoverage;
- readonly catalogCity?:NewsCatalogCity;readonly eventWitness?:NewsReadingPlanIdentity;
+ readonly catalogCity?:LegacyPlanCatalogCity;readonly eventWitness?:NewsReadingPlanIdentity;
  /** Primary first. Every original remains accountable even when a group is unavailable. */
  readonly sources:readonly NewsReadingPlanSource[];
 }
@@ -80,6 +83,13 @@ function identity(value:unknown):value is NewsReadingPlanIdentity {
  return object(value)&&exact(value,['kind','id','revision'])&&(value.kind==='global'||value.kind==='local')&&hash(value.revision)
   &&typeof value.id==='string'&&(value.kind==='global'?/^[a-f0-9]{24}$/u.test(value.id):/^local-news:[1-9]\d{0,11}:[a-z0-9-]{1,80}:[a-f0-9]{24}$/u.test(value.id));
 }
+function legacyPlanCatalogCity(value:unknown):value is LegacyPlanCatalogCity {
+ return object(value)&&exact(value,['id','name','countryCode','sourceId','revision'])
+  &&typeof value.id==='string'&&/^\d{1,12}$/u.test(value.id)
+  &&typeof value.name==='string'&&value.name.length>=2&&value.name.length<=100&&!/[\u0000-\u001f]/u.test(value.name)
+  &&typeof value.countryCode==='string'&&/^[A-Z]{2}$/u.test(value.countryCode)&&typeof value.sourceId==='string'&&value.sourceId.length<=300
+  &&hash(value.revision);
+}
 function source(value:unknown,startedAt:number,cityId:string|null):value is NewsReadingPlanSource {
  if(!object(value)||!exact(value,['kind','id','revision','url','publisher','publishedAt','observedAt','expiresAt','immutableDigest'])
   ||!identity({kind:value.kind,id:value.id,revision:value.revision})||!text(value.url,3000)
@@ -114,6 +124,7 @@ export function validNewsReadingPlan(value:unknown,now=Date.now()):value is News
   ||!Array.isArray(value.groups)||value.groups.length>NEWS_READING_PLAN_MAX_SOURCES||!count(value.articleTotal)
   ||!object(value.counts)||!exact(value.counts,categoryKeys)||!Object.values(value.counts).every(entry=>count(entry)))return false;
  const started=Date.parse(value.startedAt),generated=Date.parse(value.generatedAt),expires=Date.parse(value.expiresAt),ctx=value.context;
+ const identityOrder=value.orderVersion.endsWith('-geo13');
  if(generated>now+5000||started>now+5000||started<generated-5000||started>=generated+NEWS_READING_PLAN_TTL_MS||expires<=now)return false;
  let end=started+NEWS_READING_PLAN_TTL_MS;
  if((ctx.period??'recent')==='recent'){if(value.day!==null)return false;}
@@ -148,7 +159,8 @@ export function validNewsReadingPlan(value:unknown,now=Date.now()):value is News
    ||!item.citationKeys.every((key,index,all)=>text(key,320)&&(index===0||key>all[index-1])
     &&(key.startsWith('topic:')?((PUBLIC_TOPICS as readonly string[]).includes(key.slice(6))||Object.hasOwn(NEWS_TOPIC_LABELS,key.slice(6))):key.startsWith('publisher:')&&key.length>10&&key.slice(10)===key.slice(10).normalize('NFKC').trim().toLowerCase().replace(/\s+/gu,' '))))return false;
   const catalog=item.catalogCity,witness=item.eventWitness;
-  if(catalog!==undefined&&(!validCatalogCity(catalog)||!sources.some(entry=>entry.id===catalog.sourceId&&entry.revision===catalog.revision)))return false;
+  if(catalog!==undefined&&(identityOrder||!legacyPlanCatalogCity(catalog)||!sources.some(entry=>entry.id===catalog.sourceId&&entry.revision===catalog.revision)))return false;
+  if(identityOrder&&ctx.geographicHome===true&&sources.length>1&&witness===undefined)return false;
   if(witness!==undefined&&(!identity(witness)||!sources.some(entry=>entry.kind===witness.kind&&entry.id===witness.id&&entry.revision===witness.revision)))return false;
   keys.add(item.key);stories.add(item.storyKey);coverage.set(String(item.scope),(coverage.get(String(item.scope))??0)+1);
   for(const category of item.categories.length?item.categories:['other'])observedCounts.set(category,(observedCounts.get(category)??0)+1);

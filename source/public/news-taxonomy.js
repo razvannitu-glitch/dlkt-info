@@ -160,6 +160,21 @@ function humanitarianWar(title) {
         && /\b(?:chok(?:e|es|ed|ing)|disrupt(?:s|ed|ing)?|threaten(?:s|ed|ing)?|block(?:s|ed|ing)?|halt(?:s|ed|ing)?|cut(?:s|ting)?|displac(?:e|es|ed|ing)|leave|leaves|left)\b/u.test(title)
         && !/\b(?:(?:trade|price|culture|console|streaming|tariff|currency|bidding|brand) wars?|wars? of words|war on (?:drugs|poverty)|films?|movies?|novels?|fiction(?:al)?|video games?|videogames?|gaming|gameplay|playstation|xbox|nintendo)\b/u.test(title);
 }
+// Commercial competition can use a Romanian war metaphor. Mask only the
+// evidenced phrase, not the headline or independent military developments.
+const COMMERCIAL_WAR_RO = /\brazboi(?:ul|ului)?\s+(?:comercial|tarifar|(?:al )?preturilor|de preturi|al retailerilor|al supermarketurilor|al hipermarketurilor)\b/gu;
+const RETAIL_TITANS_RO = /\brazboi(?:ul|ului)?\s+(?:de (?:o zi|doua zile|\d{1,2} zile) )?(?:al )?titanilor\b/gu;
+const RETAIL_SUBJECT_RO = /\b(?:retailer(?:ul|ii|ilor)?|supermarket(?:ul|uri|urile|urilor)?|hipermarket(?:ul|uri|urile|urilor)?|magazin(?:ul|e|ele|elor)?)\b/u;
+const RETAIL_ACTION_RO = /\b(?:deschider(?:ea|e|ii)|deschide|deschis(?:e|a)?|inaugur\w*|reduceri(?:le|lor)?|preturi(?:le|lor)?|oferte(?:le|lor)?)\b/u;
+const LITERAL_MILITARY_RO = /\b(?:bombardament(?:ul|ului|e|ele|elor)?|conflict armat|trupe(?:le|lor)?|armata|armatei|armistitiu|incetarea focului|soldat(?:ul|ului|i|ii|ilor)?|atac(?:uri|ul|ului)? (?:armat(?:e)?|aerian(?:e)?))\b/u;
+function commercialWarSubject(title) {
+    // A mixed title keeps its prior literal military interpretation; a shop can be an incidental wartime location.
+    if (LITERAL_MILITARY_RO.test(title))
+        return { warText: title, commercial: false };
+    const explicit = title.replace(COMMERCIAL_WAR_RO, ' ');
+    const warText = RETAIL_SUBJECT_RO.test(title) && RETAIL_ACTION_RO.test(title) ? explicit.replace(RETAIL_TITANS_RO, ' ') : explicit;
+    return { warText, commercial: warText !== title };
+}
 // A newly recognized shooting must not turn explicit warfare or a fictional depiction into crime reporting.
 const REPORTED_SHOOTING = /\b(?:a|au) fost impuscat(?:a|e|i)?\b/u;
 const FICTIONAL_SHOOTING = /\b(?:in|din) (?:(?:noul|acest|un) )?(?:film(?:ul)?|serial(?:ul)?|roman(?:ul)?)\b/u;
@@ -170,21 +185,24 @@ function headlineEvidence(title, originalTitle) {
     const evidence = [...contextual.evidence], crimeTitle = fold(crimeSubjectText(originalTitle));
     const add = (category, rule, role = 'context') => { evidence.push({ category, rule, role, clause: 0 }); };
     const excluded = new Set(contextual.evidence.filter(item => item.role === 'context').map(item => item.category));
+    const { warText, commercial } = commercialWarSubject(title);
     // Existing reviewed event predicates remain usable; a represented/anticipated event is context only.
     for (const [category, pattern] of DIRECT.slice(0, 3)) {
-        if (pattern.test(category === '02000000' ? crimeTitle : title))
+        if (pattern.test(category === '02000000' ? crimeTitle : category === '16000000' ? warText : title))
             add(category, 'reported-event', excluded.has(category) ? 'context' : 'development');
     }
     // A genitive war reference needs an armed participant in the same headline.
     // Trade wars and fictional portrayals do not establish an armed conflict.
-    if (/\brazboiului\b/u.test(title)
+    if (/\brazboiului\b/u.test(warText)
         && /\b(?:soldat(?:ul|ului|i|ii|ilor)?|trupe(?:le|lor)?|armata|armatei)\b/u.test(title)
         && !/\b(?:comercial|tarifar|economic|preturilor|cuvintelor|film(?:ul)?|serial(?:ul)?|roman(?:ul)?|joc(?:ul)? video)\b/u.test(title)) {
         add('16000000', 'military-war', excluded.has('16000000') ? 'context' : 'development');
     }
-    if (humanitarianWar(title))
+    if (humanitarianWar(warText))
         add('16000000', 'humanitarian-war', 'development');
-    if (REPORTED_SHOOTING.test(title) && !DIRECT[2]?.[1].test(title) && !FICTIONAL_SHOOTING.test(title) && !/\bnu (?:a|au) fost impuscat(?:a|e|i)?\b/u.test(title))
+    if (commercial)
+        add('04000000', 'commercial-competition');
+    if (REPORTED_SHOOTING.test(title) && !DIRECT[2]?.[1].test(warText) && !FICTIONAL_SHOOTING.test(title) && !/\bnu (?:a|au) fost impuscat(?:a|e|i)?\b/u.test(title))
         add('02000000', 'reported-shooting', 'development');
     const adultBusiness = ADULT_BUSINESS.test(title);
     if (adultBusiness && SECTOR_REGULATION.test(title))

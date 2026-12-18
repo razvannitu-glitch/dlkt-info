@@ -11,7 +11,7 @@ import {createEditorialTranslationService,scheduledReadingEnabled,SCHEDULED_READ
 import {PUBLIC_EDITORIAL_CATEGORIES,EDITORIAL_CATEGORIES_VERSION,type PublicEditorialCategory} from './editorial-categories.js';
 import {NEWS_DISCOVERY_INDEXES} from './news-sources.js';
 import {NEWS_DIAGNOSTIC_REASONS,validNewsDiagnostics} from './news-diagnostics.js';
-import { ICEO_SOURCES } from './registry.js';
+import { ICEO_SOURCES,sourceRightsReviewEnd } from './registry.js';
 import { safeLink } from './source-links.js';
 import { PUBLIC_TOPICS } from './topics.js';
 import {CONTINUOUS_REFRESH_INTERVAL_MS,CONTINUOUS_REFRESH_DEADLINE_MS,createRefreshLedger,publicSnapshotDigest,validSharedEnvelope,validRefreshTrigger,RefreshLedgerError,
@@ -153,6 +153,26 @@ export function validDailySnapshot(value:unknown,now:number):value is IceoSnapsh
   return dailySnapshotFailure(value,now)===null;
 }
 
+/** Registry review dates are inclusive UTC calendar dates. Keep the durable
+ * snapshot and digest unchanged; only the delivered public view loses rights. */
+export function projectPublicSnapshotRights(snapshot:IceoSnapshot,now:number):{readonly snapshot:IceoSnapshot;readonly reviewExpiresAt:number} {
+  const allowed=(id:string):boolean=>Number.isFinite(now)&&sourceRightsReviewEnd(id)>now;
+  const reviewExpiresAt=Math.min(Infinity,...snapshot.sources.filter(source=>allowed(source.id)).map(source=>sourceRightsReviewEnd(source.id)));
+  const cards=snapshot.cards.filter(card=>card.sourceIds.length>0&&card.sourceIds.every(allowed));
+  if(cards.length===snapshot.cards.length&&snapshot.sources.every(source=>allowed(source.id)))return {snapshot,reviewExpiresAt};
+  // Mixed provenance is not stripped or attributed to a different source. A
+  // card is eligible only while every bound source permits delivery.
+  const counts=new Map<string,number>();
+  for(const card of cards)for(const id of new Set(card.sourceIds))counts.set(id,(counts.get(id)??0)+1);
+  const sources=snapshot.sources.map(source=>{
+    if(!allowed(source.id))return Object.freeze({...source,state:'unavailable' as const,verifiedAt:null,count:0,error:'RIGHTS_REVIEW_EXPIRED',retryAt:null});
+    const count=counts.get(source.id)??0;return source.count===count?source:Object.freeze({...source,count});
+  });
+  const state=snapshot.state==='unavailable'||sources.every(source=>source.state==='unavailable')?'unavailable':'partial';
+  return {snapshot:Object.freeze({...snapshot,state,conflictCount:cards.length?snapshot.conflictCount:0,sources:Object.freeze(sources),cards:Object.freeze(cards),
+    coverage:Object.freeze([...new Set(cards.map(card=>card.topic))])}),reviewExpiresAt};
+}
+
 class VercelDailyCacheStore implements DailyCacheStore {
   private readonly cache = getCache({namespace: DAILY_CACHE_NAMESPACE});
   async read(key: string): Promise<unknown> { return this.cache.get(key); }
@@ -196,10 +216,14 @@ export class ContinuousSnapshotService {
   async snapshot():Promise<IceoSnapshot>{return (await this.read()).snapshot;}
   async read():Promise<PublicIceoRead>{
     const now=this.clock();
-    if(this.memory&&now>=this.memory.at&&now-this.memory.at<CONTINUOUS_PUBLIC_CACHE_MS&&validDailySnapshot(this.memory.result.snapshot,now))return this.memory.result;
-    if(this.pendingRead)return this.pendingRead;
+    if(this.memory&&now>=this.memory.at&&now-this.memory.at<CONTINUOUS_PUBLIC_CACHE_MS&&validDailySnapshot(this.memory.result.snapshot,now))return this.delivered(this.memory.result);
+    if(this.pendingRead)return this.delivered(await this.pendingRead);
     const pending=this.readShared();this.pendingRead=pending;
-    try{return await pending;}finally{if(this.pendingRead===pending)this.pendingRead=undefined;}
+    try{return this.delivered(await pending);}finally{if(this.pendingRead===pending)this.pendingRead=undefined;}
+  }
+  private delivered(result:PublicIceoRead):PublicIceoRead {
+    const {snapshot}=projectPublicSnapshotRights(result.snapshot,this.clock());
+    return snapshot===result.snapshot?result:Object.freeze({...result,snapshot});
   }
   private key():string{return `continuous-read:${Math.floor(this.clock()/CONTINUOUS_PUBLIC_CACHE_MS)}`;}
   private publicView(value:unknown):PublicIceoRead{

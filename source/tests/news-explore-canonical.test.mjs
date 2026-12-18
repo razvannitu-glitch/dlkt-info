@@ -4,6 +4,7 @@ import {NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page
 import {validNewsPage,validNewsStorySourcesPage} from '../.build/src/iceo/news-page-contracts.js';
 import {NEWS_SOURCES} from '../.build/src/iceo/news-sources.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
+import {eventCityProof} from '../.build/src/local/cities.js';
 import {NOW,iso,hash,article,local,epoch,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
 
 const KEY='test-only-news-cursor-writer-123456789012345678901234567890';
@@ -94,9 +95,19 @@ test('World Explore retains the immutable corpus identities over all signed page
  await assert.rejects(service.read({...world,countryCode:'RO',cursor:first.nextCursor}),/NEWS_CONTEXT_MISMATCH/);
 });
 
+test('Explore retains the unqualified original in World without selecting an ambiguous Paris from reader preferences',async()=>{
+ const proof=eventCityProof('Paris');assert.ok(proof);assert.deepEqual(new Set(proof.candidates.map(candidate=>candidate[2])),new Set(['FR','US','ZA']));
+ const ambiguous=publication(60102,'The Guardian','https://www.theguardian.com/world/2026/nov/22/controlled-paris-debrief','Macron welcomes Zelenskyy in Paris for talks on Ukraine and G20 debrief – Europe live');
+ const service=new NewsPageService(new CorpusMemoryStore([epoch([ambiguous])]),KEY,()=>NOW+1000);
+ for(const scope of [{cityId:'2988507',countryCode:'FR'},{countryCode:'FR'},{cityId:'4717560',countryCode:'US'},{countryCode:'US'}]){
+  const page=await service.read(query(scope));assert.equal(page.total,0);assert.equal(page.articleTotal,0);assert.deepEqual(page.items,[]);assert.deepEqual(page.coverage,{local:0,national:0,international:0});
+ }
+ const world=await service.read(query());assert.equal(world.total,1);assert.equal(world.articleTotal,1);assert.equal(world.items[0].card.title,ambiguous.title);assert.equal(world.items[0].card.sourceUrl,ambiguous.sourceUrl);assert.deepEqual(world.coverage,{local:0,national:0,international:1});
+});
+
 test('Explore preserves the verified event at the chosen city when its story mentions a foreign summit debrief',async()=>{
  const summit=publication(60101,'BBC','https://www.bbc.com/news/articles/cqkgr5yeze9po','Trump closes G20 summit saying Putin wants a deal, but Zelensky does not');
- const paris=publication(60102,'The Guardian','https://www.theguardian.com/world/2026/nov/22/controlled-paris-debrief','Macron welcomes Zelenskyy in Paris for talks on Ukraine and G20 debrief – Europe live');
+ const paris=publication(60102,'The Guardian','https://www.theguardian.com/world/2026/nov/22/controlled-paris-debrief','Macron welcomes Zelenskyy in Paris, France for talks on Ukraine and G20 debrief – Europe live');
  const country=publication(60103,'The Guardian','https://www.theguardian.com/world/2026/nov/22/controlled-london-debrief','Starmer welcomes Macron in London, United Kingdom for talks and G7 debrief');
  const other=publication(60104,'BBC','https://www.bbc.com/news/articles/cqkgr5yeze9zz','G7 summit leaders reach a new trade agreement');
  const service=new NewsPageService(new CorpusMemoryStore([epoch([summit,paris,country,other])]),KEY,()=>NOW+1000);
