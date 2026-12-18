@@ -43,6 +43,12 @@ test('refreshed and repopulated signals animate automatically; hidden pages temp
  e.doc.visibilityState='visible';e.doc.listeners.get('visibilitychange')();assert.equal(e.track.lastAnimation.state,'running');
  e.ticker.update([]);assert.equal(e.root.dataset.tickerEmpty,'true');e.update();assert.equal(e.track.lastAnimation.state,'running');assert.equal(e.root.dataset.tickerEmpty,'false');
 });
+test('an empty reserved ribbon makes no false signal-visibility announcement',t=>{
+ const e=environment(t,false),summary=e.doc.getElementById('glance-screen-summary');
+ e.ticker.update([]);assert.equal(summary.textContent,'','an empty ribbon must not assert that weather and currency are hidden');
+ e.update();assert.equal(summary.textContent,'Currency: 1 EUR = 1.1 USD. ECB reference · dated source.');
+ e.ticker.update([]);assert.equal(summary.textContent,'','obsolete source descriptions must be cleared');
+});
 test('ordinary mobile motion resumes after touch end, cancellation and window blur',t=>{
  const e=environment(t,false);e.update();assert.equal(e.track.lastAnimation.state,'running');
  for(const event of ['pointerup','pointercancel','blur']){e.viewport.dispatch('pointerdown',{pointerType:'touch'});assert.equal(e.track.lastAnimation.state,'paused');e.win.listeners.get(event)();assert.equal(e.track.lastAnimation.state,'running');}

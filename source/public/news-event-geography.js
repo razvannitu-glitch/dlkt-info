@@ -105,6 +105,25 @@ function legislativeJurisdiction(wording) {
     }
     return undefined;
 }
+// An expressly named country's central bank acting on its own policy rate
+// establishes national jurisdiction, not the bank's headquarters or the
+// publisher's edition. Require the complete affirmative original; do not
+// truncate comparisons, predictions or a second development to fit this rule.
+const monetaryPolicyCountry = String.raw `[^\u0000-\u001f?？؟:;|]{2,100}?`;
+const monetaryPolicyAction = String.raw `(?:raises?|raised|cuts?|cut|lowers?|lowered|holds?|held|keeps?|kept|increases?|increased|reduces?|reduced)\s+(?:(?:its|the)\s+)?(?:(?:benchmark|policy|base|key)\s+)?interest rates?(?:\s+(?:by|to)\s+\d{1,4}(?:[.,]\d{1,4})?\s*(?:%|percent|percentage points?|basis points?))?(?:\s+(?:in (?:a )?bid\s+)?to\s+(?:stabili[sz]e|curb|tame|contain|combat|fight|slow|ease)\s+inflation)?(?:\s+marking\s+(?:a\s+)?(?:new\s+)?\d{1,3}-year\s+(?:high|low))?[.!]?$`;
+const monetaryPolicyPatterns = Object.freeze([
+    new RegExp(String.raw `^(?<place>${monetaryPolicyCountry})['’]s\s+central bank\s+${monetaryPolicyAction}`, 'iu'),
+    new RegExp(String.raw `^(?:the\s+)?central bank of\s+(?<place>${monetaryPolicyCountry})\s+${monetaryPolicyAction}`, 'iu'),
+]);
+function monetaryPolicyJurisdiction(raw, publisher) {
+    const complete = publisherlessWording(raw, publisher);
+    for (const pattern of monetaryPolicyPatterns) {
+        const place = pattern.exec(complete)?.groups?.place?.trim();
+        if (place)
+            return place;
+    }
+    return undefined;
+}
 // Distinguish an expressly located diplomatic meeting from readers, a
 // commentary, a visitor's origin, a planned trip, or another place named
 // merely as the subject of talks. A complete named place is mandatory.
@@ -357,6 +376,12 @@ function wordingTier(raw, publisher, scope, city, country, neighborhood, localAn
         return { tier: 'national', located: true };
     if (legislature && isNamedCountryQualifier(legislature))
         return { tier: 'international', located: true };
+    const monetary = monetaryPolicyJurisdiction(raw, publisher);
+    if (monetary) {
+        // Use exact, guarded country identity, never a city or generic place match.
+        const code = isGuardedEventCountryLabel(monetary) ? null : eventCountryCode(monetary);
+        return { tier: code !== null && code === country ? 'national' : 'international', located: true };
+    }
     const meeting = directMeetingSite(wording);
     if (meeting) {
         const { place, parent } = meeting;
