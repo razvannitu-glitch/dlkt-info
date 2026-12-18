@@ -584,3 +584,26 @@ test('a wire lease migration preserves the existing reading and fences an in-fli
  assert.equal(after.items.length,20);for(let index=0;index<old.items.length;index++)assert.equal(after.items[index],old.items[index]);
  assert.equal(after.retainedCount,20);assert.equal(after.activeReceivedCount,20);
 });
+
+test('only an empty reader with a newer incompatible geographic generation can request an update',async()=>{
+ const {NEWS_GEOGRAPHIC_GENERATION:gen,NEWS_GENERATION_HEADER:header}=await import('../.build/src/iceo/news-page-contracts.js');
+ const versions=[...readFileSync(new URL('../src/iceo/news-page.ts',import.meta.url),'utf8').matchAll(/_ORDER_VERSION='[^']+-geo(\d+)'/gu)];
+ assert.equal(versions.length,5);assert.ok(versions.every(match=>Number(match[1])===gen));
+ const reply=(value,h)=>{const r=response(value);if(h!==null)r.headers.set(header,h);return r;};
+ for(const h of [null,'','0','14x','00015',String(gen-1),String(gen),String(gen+1)]){
+  let requests=0;
+  const model=new NewsContinuation(async()=>++requests===1?reply({},h):response(page()),()=>now);
+  await model.start(context);
+  assert.equal(model.view().error,'invalid');assert.equal(model.needsReaderUpdate,h===String(gen+1));
+  assert.equal(requests,1);
+  await model.next(true);assert.equal(model.needsReaderUpdate,false);assert.equal(model.view().items.length,20);
+ }
+ const first=page();
+ let n=0;
+ const model=new NewsContinuation(async()=>reply(n++?{}:first,String(gen+1)),()=>now);
+ await model.start(context);assert.equal(model.needsReaderUpdate,false);
+ await model.next();assert.equal(model.view().error,'invalid');assert.equal(model.needsReaderUpdate,false);
+ assert.deepEqual(model.view().items,first.items);
+ const offline=new NewsContinuation(async()=>{throw new Error('offline');},()=>now);
+ await offline.start(context);assert.equal(offline.needsReaderUpdate,false);
+});

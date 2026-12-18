@@ -109,6 +109,7 @@ export function verifiedPreparedReading(item,page,at) {
 }
 
 /** Availability in the captured public API and catalog, without a translation-provider request. */
+export const availableReadingStatus = value => successful.has(value);
 export function availableReadingField(expected, field, locale, at=Date.now()) {
   if (expected.brief) return 'reviewed';
   const publisher=expected.publisherReading;
@@ -149,9 +150,9 @@ export function assessReading(locale, expected, snapshot, eligibleEditionTotal=e
     return {key:item.key, title:classify('title', row, item, locale,at), summary:classify('summary', row, item, locale,at),
       sourcesMatch: Boolean(row) && JSON.stringify(row.sources) === JSON.stringify(item.sources)};
   });
-  const title = rows.filter(row => successful.has(row.title)).length;
-  const summary = rows.filter(row => successful.has(row.summary)).length;
-  const complete = rows.filter(row => successful.has(row.title) && successful.has(row.summary)).length;
+  const title = rows.filter(row => availableReadingStatus(row.title)).length;
+  const summary = rows.filter(row => availableReadingStatus(row.summary)).length;
+  const complete = rows.filter(row => availableReadingStatus(row.title) && availableReadingStatus(row.summary)).length;
   const sameOrder = expected.length === snapshot.cards.length && byKey.size === expected.length
     && new Set(expected.map(item => item.key)).size === expected.length
     && expected.every((item, index) => item.key === snapshot.cards[index].key);
@@ -196,7 +197,7 @@ export async function expectedReadings(page, catalog, observedAt, presentationLo
 export async function newsroomQueue(page, assessment, verifiedSourceGroups, presentationLocale=page.language) {
   const missing=[];
   for (const [index,row] of assessment.rows.entries()) {
-    if (successful.has(row.title) && successful.has(row.summary)) continue;
+    if (availableReadingStatus(row.title) && availableReadingStatus(row.summary)) continue;
     const item=page.items[index];
     if (item.key !== row.key) throw Error('READING_QUEUE_ORDER_CHANGED');
     const sources=verifiedSourceGroups?.[index] ?? [item,...(item.story?.related??[])];
@@ -504,7 +505,7 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
           const applicable = expected.filter(item=>published.has(item.brief?.revision));
           const shown = new Set(assessed.rows.filter(row=>row.title==='reviewed' && row.summary==='reviewed').map(row=>row.key));
           const preparedRows=expected.filter(item=>item.prepared!==null);
-          const preparedShown=preparedRows.filter(item=>{const row=assessed.rows.find(value=>value.key===item.key);return row&&successful.has(row.title)&&successful.has(row.summary);}).length;
+          const preparedShown=preparedRows.filter(item=>{const row=assessed.rows.find(value=>value.key===item.key);return row&&availableReadingStatus(row.title)&&availableReadingStatus(row.summary);}).length;
           receipt = {prepared:{attached:page.items.filter(item=>item.preparedTranslation!==undefined).length,verified:preparedRows.length,shown:preparedShown},
             reader:snapshot.newsroom,mode:attached?'attached':'catalogue',status:attached?entry.status:observed?.status??null,
             error:attached?entry.error:observed?.error??null,rows:attachedRows?.length??previousCatalog?.rows.length??null,

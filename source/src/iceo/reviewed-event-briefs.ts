@@ -1,6 +1,9 @@
 import {localeFromPreference,type Locale} from '../i18n/locale.js';
 import {newsroomRevisionPayload,validPreparedEditorialReading,type PreparedEditorialReading,type NewsroomReading,type NewsroomReadings} from './newsroom-readings.js';
-import {completeEditorialSourceMembership, newsEditionExpiry, type NewsPage, type NewsPageItem, type NewsStorySource} from './news-page-contracts.js';
+import type {City,LocalCard} from '../local/contracts.js';
+import type {EvidenceCard} from './contracts.js';
+import {isWithdrawnNewsUrl} from './news-sources.js';
+import {immutableOriginalFields, validNewsGlobalCard, validNewsLocalCard, completeEditorialSourceMembership, newsEditionExpiry, type NewsPage, type NewsPageItem, type NewsStorySource} from './news-page-contracts.js';
 
 export interface EventBrief {
   readonly title: string;
@@ -71,6 +74,13 @@ function articleEvidence(source: NewsStorySource): string {
     source.kind === 'global' ? source.card.date : local?.publishedAt, local?.cityId, local?.sourceId,
     source.kind === 'global' ? source.card.contentHash : null,
   ]);
+}
+
+// Database and local endpoint objects can have different property orders.
+function immutableKey(source:NewsStorySource):string {
+  return JSON.stringify(immutableOriginalFields(source),(_key,entry:unknown)=>
+    entry!==null&&typeof entry==='object'&&!Array.isArray(entry)
+      ?Object.fromEntries(Object.entries(entry).sort(([a],[b])=>a<b?-1:a>b?1:0)):entry);
 }
 
 function evidenceExpiry(source: NewsStorySource): number {
@@ -232,6 +242,29 @@ export class NewsroomEditionReadings {
 
   readonly reading = (item: NewsPageItem, locale: Locale, asOf: number): EventBrief | null =>
     currentBrief(this.edition?.verified.get(item), locale, asOf);
+
+  /** Refresh only the evidence of a verified singleton. The displayed text,
+   * language, edition, original and order stay immutable. No new request. */
+  private renewEvidence(item:NewsPageItem,fresh:NewsStorySource,now:number,city?:City):boolean {
+    const edition=this.edition,prior=edition?.verified.get(item);
+    if(!edition||!prior||prior.locale!==edition.locale||item.story||item.kind!==fresh.kind||
+        !Number.isFinite(now)||!Number.isFinite(edition.expiresAt)||now>=edition.expiresAt||
+        now>=prior.expiry||item.card.id!==fresh.card.id||isWithdrawnNewsUrl(fresh.card.sourceUrl))return false;
+    const expires=evidenceExpiry(fresh);
+    if(!Number.isFinite(expires)||expires<=prior.expiry)return false;
+    if(fresh.kind==='local'){
+      if(!city||!validNewsLocalCard(fresh.card,city.id,now,city)||Date.parse(fresh.card.checkedAt)>now)return false;
+    }else if(!validNewsGlobalCard(fresh.card,now)||fresh.card.sourceState!=='verified'||Date.parse(fresh.card.observedAt)>now)return false;
+    if(immutableKey(item)!==immutableKey(fresh))return false;
+    edition.verified.set(item,{...prior,expiry:Math.min(edition.expiresAt,expires)});
+    return true;
+  }
+  renewLocalEvidence(item:NewsPageItem,card:LocalCard,city:City,now:number):boolean {
+    return this.renewEvidence(item,{kind:'local',card},now,city);
+  }
+  renewGlobalEvidence(item:NewsPageItem,card:EvidenceCard,now:number):boolean {
+    return this.renewEvidence(item,{kind:'global',card},now);
+  }
 
   /** A transient catalogue outage must not poison the current edition. One
    * bounded recovery uses the same public prepared-catalogue endpoint, never

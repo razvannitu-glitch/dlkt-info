@@ -24,7 +24,7 @@ const level=(scope:Area)=>NEWS_GEOGRAPHIC_SCOPES.indexOf(scope);
 const lexical=(a:string,b:string)=>a===b?0:a<b?-1:1;
 const priority=(a:Candidate,b:Candidate)=>compareNewsOrderPriority(a.evidence,b.evidence);
 const stable=(a:Candidate,b:Candidate)=>compareNewsOrderStable(a.evidence,b.evidence)||lexical(a.story.storyKey,b.story.storyKey);
-const categoryFor=(story:NewsStoryGroup)=>story.primary.category??story.categories[0]??'other';
+export const primaryCategory=(story:NewsStoryGroup)=>story.primary.category??story.categories[0]??'other';
 
 /** The same decision is used during creation and signed continuation.
  * A location must be proved by an original in this event, never by the UI. */
@@ -43,7 +43,7 @@ function categoryCounts(items:readonly NewsStoryGroup[]){
  for(const entry of NEWS_CATEGORIES)counts[entry.id]=0;
  const primaryCounts={...counts};
  for(const item of items){
-  const main=categoryFor(item);
+  const main=primaryCategory(item);
   primaryCounts[main]=(primaryCounts[main]??0)+1;
   for(const facet of item.categories.length?item.categories:['other'])counts[facet]=(counts[facet]??0)+1;
  }
@@ -90,7 +90,7 @@ export function buildGeographicEdition(originals:readonly NewsPageOriginal[],ctx
   if(story.sources.length>1||proof.witness)eventWitnesses.set(key,proof.source);
   if(proof.witness)catalogCities.set(key,proof.witness);
   orderEvidence.set(key,evidence);
-  return {key,scope:proof.tier,category:categoryFor(story),citationKeys:references,item:story};
+  return {key,scope:proof.tier,category:primaryCategory(story),citationKeys:references,item:story};
  })),ctx.neighborhood!==undefined);
  return {...plan,...categoryCounts(plan.items),eventWitnesses,catalogCities,orderEvidence};
 }

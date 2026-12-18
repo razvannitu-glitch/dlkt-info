@@ -35,6 +35,24 @@ export type NewsStorySource=
  |{readonly kind:'global';readonly card:EvidenceCard}
  |{readonly kind:'local';readonly card:NewsPageLocalCard};
 
+export const NEWS_GEOGRAPHIC_GENERATION=14 as const;
+export const NEWS_GENERATION_HEADER='X-DLKT-Edition-Generation';
+
+/** One wire capability for Home, Explore and the independent public audit. */
+export const NEWS_READING_HEADERS=Object.freeze({Accept:'application/json','X-DLKT-Edition-Pairs':'1'});
+
+/** Only observation times may differ on a rechecked original. Shared by
+ * the signed server plan and the browser reading the same cited article. */
+export function immutableOriginalFields(source:NewsStorySource):object|null {
+ if(source.kind==='global'){
+  const {observedAt:_observed,...card}=source.card;return card;
+ }
+ const {checkedAt:_checked,validFrom:_from,validTo:_to,news,...card}=source.card;
+ if(!news)return null;
+ const {checkedAt:_articleChecked,validUntil:_until,...article}=news;
+ return {...card,news:article};
+}
+
 /** Editorial synthesis of a complete story is allowed for established events,
  * or narrowly for two checked editions of the very same BBC article. Matching
  * headlines alone are insufficient. Keep both originals and their full digest;

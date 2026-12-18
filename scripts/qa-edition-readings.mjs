@@ -11,14 +11,13 @@ import {appendNewsStorySources, createNewsStorySourcesState} from '../source/pub
 import {newsEventTier, pageItemEventTier} from '../source/public/news-event-geography.js';
 import {NEWS_MAX_RESPONSE_BYTES, geographicPackageSlots, newsEditionExpiry, validNewsCityId, validNewsPage} from '../source/public/news-page-contracts.js';
 import {readOfficialRelease, verifyNewsroomRevisions, verifyProducerManifest} from './qa-live-reader.mjs';
-import {availableReadingField, expectedReadings, newsroomQueue} from './qa-reading-language.mjs';
+import {availableReadingStatus, availableReadingField, expectedReadings, newsroomQueue} from './qa-reading-language.mjs';
 import {editionOptions, traceEditionEvent} from './qa-event-trace.mjs';
 import {appendNewsReadingResolution, EMPTY_NEWS_RESOLUTION} from '../source/public/news-reading-resolution.js';
 import {newsEditionPageQuery, normalizeNewsEditionContext} from '../source/public/news-edition-context.js';
 import {READING_CAPTURE_VERSION, READING_CAPTURE_MAX_PAGES, READING_CAPTURE_MAX_BYTES, readingCaptureHeader,
   assertCapturedMembership, validateReadingEditionCapture} from './reading-edition-capture.mjs';
 
-const available = new Set(['source', 'reviewed', 'publisher']);
 // Keep a small, ordered private sample for every observed pair of field outcomes.
 const samplesPerReason = 3;
 
@@ -108,7 +107,7 @@ export async function walkReadingEdition(readPage, visitPage, {city, clock = Dat
 }
 
 export async function auditEdition(locale, city, catalog, readPage, clock = Date.now, daily = false, {readSources, onEvent, onPageReceipt} = {}) {
-  const counts = {titles:0, summaries:0, both:0, reviewed:0, publisher:0, native:0};
+  const counts = {titles:0, summaries:0, both:0, reviewed:0, publisher:0, prepared:0, native:0};
   const reasons = {}, missing = [], unavailable = [];
   let geography, day, slots;
   let position = 0;
@@ -124,7 +123,8 @@ export async function auditEdition(locale, city, catalog, readPage, clock = Date
   const edition = await walkReadingEdition(checkedPage, async (page, pageSources) => {
     geography=page.coverage; day=page.day;
     slots ??= geographicPackageSlots(page.geographicPackages);
-    const expected = await expectedReadings(page, catalog, clock());
+    const observedAt = clock();
+    const expected = await expectedReadings(page, catalog, observedAt);
     const rows = [], pageSlots = new Map();
     if (page.positionLease === true) {
       for (const entry of page.resolution.entries) {
@@ -158,13 +158,14 @@ export async function auditEdition(locale, city, catalog, readPage, clock = Date
       });
       if (anySummary) sourceSummaries.present++;
       else sourceSummaries.absent++;
-      const title = availableReadingField(reading,'title',locale), summary = availableReadingField(reading,'summary',locale);
-      if (available.has(title)) counts.titles++;
-      if (available.has(summary)) counts.summaries++;
-      if (available.has(title) && available.has(summary)) {
+      const title = availableReadingField(reading,'title',locale,observedAt), summary = availableReadingField(reading,'summary',locale,observedAt);
+      if (availableReadingStatus(title)) counts.titles++;
+      if (availableReadingStatus(summary)) counts.summaries++;
+      if (availableReadingStatus(title) && availableReadingStatus(summary)) {
         counts.both++;
         if (title==='reviewed') counts.reviewed++;
         else if (title==='publisher') counts.publisher++;
+        else if (title==='prepared' || summary==='prepared') counts.prepared++;
         else counts.native++;
       }
       rows.push({key:item.key, title, summary});

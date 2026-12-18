@@ -1,4 +1,4 @@
-import { NEWS_MAX_RESPONSE_BYTES, NEWS_SERVER_PAGE_SIZE, newsEditionExpiry, validNewsPage } from './news-page-contracts.js';
+import { NEWS_READING_HEADERS, NEWS_MAX_RESPONSE_BYTES, NEWS_SERVER_PAGE_SIZE, newsEditionExpiry, validNewsPage } from './news-page-contracts.js';
 import { verifyPreparedEditorialReading } from './reviewed-event-briefs.js';
 const INITIAL = Object.freeze({ rows: Object.freeze([]), page: null, loading: false, failed: false });
 export function exploreReadingKey(context) {
@@ -25,7 +25,7 @@ function boundedResponse(fetcher, url, signal) {
             return;
         }
         signal.addEventListener('abort', abort, { once: true });
-        void fetcher(url, { method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', headers: { Accept: 'application/json', 'X-DLKT-Edition-Pairs': '1' }, signal }).then(response => {
+        void fetcher(url, { method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', headers: NEWS_READING_HEADERS, signal }).then(response => {
             signal.removeEventListener('abort', abort);
             if (signal.aborted) {
                 void response.body?.cancel().catch(() => undefined);

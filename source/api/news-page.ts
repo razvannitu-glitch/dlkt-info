@@ -6,7 +6,7 @@ import {createEditorialTranslationService} from '../src/iceo/editorial-translati
 import {createNewsPageService,parseNewsPageRequest,parseNewsSourcesRequest,parseNewsReferencesRequest,NewsPageError,pagePutMetrics,type NewsPageReader,type NewsPageFailurePhase} from '../src/iceo/news-page.js';
 import type {PlanPutMetrics} from '../src/iceo/news-reading-plan-store.js';
 import type {NewsReadFailureReason} from '../src/iceo/news-corpus-store.js';
-import {newsOriginalLanguage,validNewsPage,validNewsStorySourcesPage,validNewsPlanReferencesPage,NEWS_MAX_RESPONSE_BYTES,type NewsPage,type NewsPageItem,type NewsStorySourcesPage,type NewsPlanReferencesPage} from '../src/iceo/news-page-contracts.js';
+import {NEWS_GEOGRAPHIC_GENERATION,NEWS_GENERATION_HEADER,newsOriginalLanguage,validNewsPage,validNewsStorySourcesPage,validNewsPlanReferencesPage,NEWS_MAX_RESPONSE_BYTES,type NewsPage,type NewsPageItem,type NewsStorySourcesPage,type NewsPlanReferencesPage} from '../src/iceo/news-page-contracts.js';
 import {newsLanguageMatches} from '../src/iceo/news-sources.js';
 import {findCity} from '../src/local/cities.js';
 import {localeFromPreference, type Locale} from '../src/i18n/locale.js';
@@ -213,6 +213,7 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   }
   const now=clock(),remaining=expiresAt-now;
   if(remaining<=0)throw new NewsPageError('NEWS_EDITION_EXPIRED');
+  response.setHeader(NEWS_GENERATION_HEADER,String(NEWS_GEOGRAPHIC_GENERATION));
   response.setHeader('X-DLKT-News-Epoch',page.epoch);response.setHeader('X-DLKT-News-Revision',String(page.revision));
   response.setHeader('X-DLKT-News-Expires-At',page.expiresAt);
   const headers=request.headers??{},ttl=Math.min(10,Math.floor(remaining/1000));

@@ -1,4 +1,4 @@
-import {NEWS_MAX_RESPONSE_BYTES,NEWS_SERVER_PAGE_SIZE,newsEditionExpiry,validNewsPage,type NewsPage,type NewsPageItem} from '../iceo/news-page-contracts.js';
+import {NEWS_READING_HEADERS,NEWS_MAX_RESPONSE_BYTES,NEWS_SERVER_PAGE_SIZE,newsEditionExpiry,validNewsPage,type NewsPage,type NewsPageItem} from '../iceo/news-page-contracts.js';
 import type {NewsStreamFilter} from '../iceo/news-stream.js';
 import type {Locale} from '../i18n/locale.js';
 import type {City} from '../local/contracts.js';
@@ -30,7 +30,7 @@ function boundedResponse(fetcher:typeof fetch,url:string,signal:AbortSignal):Pro
  return new Promise((resolve,reject)=>{
   const abort=():void=>{reject(Error('EXPLORE_READING_ABORTED'));};
   if(signal.aborted){abort();return;}signal.addEventListener('abort',abort,{once:true});
-  void fetcher(url,{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',headers:{Accept:'application/json','X-DLKT-Edition-Pairs':'1'},signal}).then(response=>{
+  void fetcher(url,{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',headers:NEWS_READING_HEADERS,signal}).then(response=>{
    signal.removeEventListener('abort',abort);if(signal.aborted){void response.body?.cancel().catch(()=>undefined);abort();return;}resolve(response);
   },(error:unknown)=>{signal.removeEventListener('abort',abort);reject(error);});
  });

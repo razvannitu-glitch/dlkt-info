@@ -13,7 +13,8 @@ import {newsCategory} from './news-taxonomy.js';
 import {validNewsOrderEvidence,compareNewsOrderPriority,compareNewsOrderStable,type NewsOrderEvidence} from './news-order-evidence.js';
 import {isWithdrawnNewsUrl,newsLanguageMatches,selectNewsLanguage} from './news-sources.js';
 import {balanceNewsEdition,selectFiniteNewsEdition} from './news-edition-order.js';
-import {buildGeographicEdition,categoryCounts,groupEventGeography} from './iceo-edition-engine.js';
+import {immutableOriginalFields} from './news-page-contracts.js';
+import {buildGeographicEdition,categoryCounts,groupEventGeography,primaryCategory} from './iceo-edition-engine.js';
 import type {NewsStreamFilter} from './news-stream.js';
 import {NEWS_ORDER_VERSION,NEWS_CORPUS_MAX_AGE_MS,type NewsCorpusEpoch} from './news-corpus.js';
 import {createNewsCorpusStore,NewsCorpusStoreError,type NewsCorpusStore,type NewsReadFailureReason} from './news-corpus-store.js';
@@ -143,7 +144,6 @@ interface OrderedEdition {readonly legacyFinite:boolean;readonly epoch:Pick<News
 type ResolvedPlanGroup={readonly planned:NewsReadingPlanGroup;readonly group:NewsStoryGroup;readonly cause:null}
  |{readonly planned:NewsReadingPlanGroup;readonly group:null;readonly cause:NewsResolutionCause};
 const lexical=(a:string,b:string):number=>a<b?-1:a>b?1:0;
-const primaryCategory=(group:NewsStoryGroup)=>group.primary.category??group.categories[0]??'other';
 const matchesFilter=(group:Pick<NewsStoryGroup,'categories'>,filter:NewsStreamFilter):boolean=>
  filter==='all'||(filter==='other'?group.categories.length===0:group.categories.includes(filter));
 /** Keep each tier's ranked heads available by category. Prefer a different category
@@ -222,13 +222,8 @@ const sourceObserved=(source:NewsStorySource):number=>Date.parse(source.kind==='
 /** Only source-check timestamps may differ. The exact immutable content,
  * publisher, attribution, rights, geography and grouping inputs remain bound. */
 function immutableOriginalDigest(source:NewsStorySource):string|null {
- if(source.kind==='global'){
-  const {observedAt:_observed,...card}=source.card;return publicSnapshotDigest(card);
- }
- const {checkedAt:_checked,validFrom:_from,validTo:_to,news,...card}=source.card;
- if(!news)return null;
- const {checkedAt:_articleChecked,validUntil:_until,...article}=news;
- return publicSnapshotDigest({...card,news:article});
+ const fields=immutableOriginalFields(source);
+ return fields===null?null:publicSnapshotDigest(fields);
 }
 /** Durable plans bind the committed local article itself; its derived wrapper is checked separately. */
 function immutablePlanOriginalDigest(source:NewsStorySource):string|null {

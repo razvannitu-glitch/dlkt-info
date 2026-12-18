@@ -340,3 +340,21 @@ test('P0 catalogue recovery is fenced by edition lease and reset',async t=>{
  reader.sync(active,items);requests[2].resolve(batch('ro',[]));await delay(35);
  assert.equal(reader.sync(active,items),'ready');assert.equal(requests.length,3,'authoritative empty catalogue is not an outage');
 });
+
+test('a later public observation can retain an identical verified global singleton, never a corrected or withdrawn one',async t=>{
+ const item=structuredClone(fixture.items.find(i=>i.kind==='global')),items=[item],row=await editorialRow(item,'ro');
+ const cutoff=Date.parse(item.card.observedAt)+3600000,observed=cutoff-20000;
+ const active={...edition,editionExpiresAt:new Date(cutoff+3600000).toISOString()};
+ const {reader,requests,until}=stream(items);t.after(()=>reader.reset());
+ reader.sync(active,items);requests[0].resolve(batch('ro',[row]));await until(active);
+ const fresh={...item.card,observedAt:new Date(observed).toISOString()};
+ for(const delta of [{title:'Corrected title'},{sourceState:'stale'},{observedAt:new Date(observed+1).toISOString()},
+  {sourceUrl:'https://example.org/'},{id:'a'.repeat(24)},{attribution:'Different author'}]){
+  assert.equal(reader.renewGlobalEvidence(item,{...fresh,...delta},observed),false);
+ }
+ assert.equal(reader.reading(item,'ro',cutoff),null);
+ assert.equal(reader.renewGlobalEvidence(item,fresh,observed),true);
+ assert.equal(reader.renewGlobalEvidence(item,fresh,observed),false);
+ assert.equal(reader.reading(item,'ro',cutoff+5000)?.revision,row.revision);
+ assert.equal(reader.reading(item,'ro',observed+3600000),null);
+});
