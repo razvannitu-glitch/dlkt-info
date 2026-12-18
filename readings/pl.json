@@ -107,6 +107,24 @@
       ]
     },
     {
+      "key": "article:6b9502a0a342cb776937e8d8",
+      "url": "https://www.thehindu.com/news/cities/bangalore/bmrcl-clarifies-bengaluru-metros-revised-230-minute-journey-time-limit/article71827393.ece",
+      "evidenceSha256": "11fab3d1a0d52abf042084420a572e1acd85cab42e266d7229b8efe10e5bed6d",
+      "revision": "pl-daf112de11d517558f049763",
+      "title": "Pasażerowie metra w Bengaluru mają 230 minut na wyjście na innej stacji",
+      "summary": "Przy wyjściu ze strefy płatnej na tej samej stacji limit wynosi 60 minut. Za każdą godzinę ponad dozwolony czas operator pobiera 50 rupii, ale łącznie nie więcej niż 100 rupii.",
+      "evidence": [
+        {
+          "url": "https://www.thehindu.com/news/cities/bangalore/bmrcl-clarifies-bengaluru-metros-revised-230-minute-journey-time-limit/article71827393.ece",
+          "note": "Titlul original The Hindu, verificat de colectorul DLKT, identifică operatorul, rețeaua din Bengaluru și limita revizuită de 230 de minute. Articolul nu a fost accesibil direct la redactare. Toate regulile prezentate sunt confirmate separat de operator."
+        },
+        {
+          "url": "https://english.bmrc.co.in/fare-rules/",
+          "note": "BMRCL, operatorul metroului din Bengaluru, precizează în regulile tarifare, la depășirea timpului permis, durata de 230 de minute pentru ieșirea prin altă stație, 60 pentru aceeași stație și o penalizare de 50 de rupii pe oră, cel mult 100 de rupii în total."
+        }
+      ]
+    },
+    {
       "key": "article:8a8ab5990d4a2a0e478a85e8",
       "url": "https://www.nasa.gov/directorates/stmd/prizes-challenges-crowdsourcing-program/nasa-data-to-discovery-challenge/",
       "evidenceSha256": "c46c38eb12f9f6708ac62af9d799e55e237ae2d014904dc4f408ea7332510d7b",
@@ -297,6 +315,42 @@
         {
           "url": "https://hotnews.ro/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-in-cele-mai-geroase-zile-din-acest-sezon-2424677",
           "note": "Original HotNews interviews with the patients' representative and the Fundeni and C.C. Iliescu managers. The two managers described reduced heat supply and no disruption to their own services. HotNews did not reach the oncology institute's manager by publication."
+        }
+      ]
+    },
+    {
+      "key": "local:local-news:683506:bucharest-buletin:8b788dd050cd9a7ba9c00001",
+      "url": "https://buletin.de/bucuresti/biroul-cetateanului-din-sectorul-1-ajunge-in-zona-romana-pe-18-si-21-decembrie/",
+      "evidenceSha256": "c85169a2f8a71f0f9b871b4ef1b77db1991bf6ac6423fa7bedd2a2e531e8d3a1",
+      "revision": "pl-0fd348eed1d3706ae2fc3461",
+      "title": "Mieszkańcy pierwszego sektora Bukaresztu mogą zapłacić podatki w mobilnym punkcie urzędu w pobliżu Piața Romană",
+      "summary": "Punkt przy ulicy Căderea Bastiliei 2–10, obok uczelni ASE, będzie czynny 18 i 21 grudnia od 08:30 do 16:30. Można tam również złożyć wniosek o wydanie zaświadczenia urbanistycznego.",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/biroul-cetateanului-din-sectorul-1-ajunge-in-zona-romana-pe-18-si-21-decembrie/",
+          "note": "Buletin de București, 18 decembrie 2026. Am verificat în articol datele, adresa, programul și serviciile disponibile."
+        }
+      ]
+    },
+    {
+      "key": "story:24bf6567e58d0bb4cb22421b312db2e77031e6ef8fb647fdf8dc17cfa34ea3d5",
+      "url": "https://www.bbc.co.uk/news/articles/c6gree49gg9ro",
+      "evidenceSha256": "fb90382221edc34723f044c8511446ef68ad5a6b03ea25c84e4a99e5f23e16b9",
+      "revision": "pl-ea131f3202fd3c8700eb6905",
+      "title": "Brytyjska policja bada groźby wysłane pocztą elektroniczną do meczetów i szkół muzułmańskich",
+      "summary": "Według komunikatu londyńskiej policji z 17 grudnia celem gróźb mogło być około 40 placówek w Wielkiej Brytanii. Wstępne ustalenia nie dały podstaw do uznania gróźb za wiarygodne. Dochodzenie trwa.",
+      "evidence": [
+        {
+          "url": "https://www.bbc.co.uk/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live DLKT receipt; two checked aliases of the same BBC article, not two independent reports. The article body was not accessible to reviewer; factual content independently verified in primary police statement."
+        },
+        {
+          "url": "https://www.bbc.com/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live DLKT receipt; two checked aliases of the same BBC article, not two independent reports. The article body was not accessible to reviewer; factual content independently verified in primary police statement."
+        },
+        {
+          "url": "https://news.met.police.uk/news/counter-terrorism-policing-london-lead-response-to-email-threats-to-muslim-venues-516289",
+          "note": "Official police statement dated 17 December: approximately 40 venues including mosques and Islamic schools; initial assessment not credible; investigation continues."
         }
       ]
     },

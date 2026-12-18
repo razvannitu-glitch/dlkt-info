@@ -107,6 +107,24 @@
       ]
     },
     {
+      "key": "article:6b9502a0a342cb776937e8d8",
+      "url": "https://www.thehindu.com/news/cities/bangalore/bmrcl-clarifies-bengaluru-metros-revised-230-minute-journey-time-limit/article71827393.ece",
+      "evidenceSha256": "11fab3d1a0d52abf042084420a572e1acd85cab42e266d7229b8efe10e5bed6d",
+      "revision": "zh-Hant-83f90d2711671957c10449d9",
+      "title": "班加羅爾地鐵乘客在其他車站出站須於230分鐘內完成行程",
+      "summary": "乘客若從進站時的同一車站離開付費區，時限為60分鐘。超過規定時間後，每小時需繳納50印度盧比的罰款，總額上限為100印度盧比。",
+      "evidence": [
+        {
+          "url": "https://www.thehindu.com/news/cities/bangalore/bmrcl-clarifies-bengaluru-metros-revised-230-minute-journey-time-limit/article71827393.ece",
+          "note": "Titlul original The Hindu, verificat de colectorul DLKT, identifică operatorul, rețeaua din Bengaluru și limita revizuită de 230 de minute. Articolul nu a fost accesibil direct la redactare. Toate regulile prezentate sunt confirmate separat de operator."
+        },
+        {
+          "url": "https://english.bmrc.co.in/fare-rules/",
+          "note": "BMRCL, operatorul metroului din Bengaluru, precizează în regulile tarifare, la depășirea timpului permis, durata de 230 de minute pentru ieșirea prin altă stație, 60 pentru aceeași stație și o penalizare de 50 de rupii pe oră, cel mult 100 de rupii în total."
+        }
+      ]
+    },
+    {
       "key": "article:8a8ab5990d4a2a0e478a85e8",
       "url": "https://www.nasa.gov/directorates/stmd/prizes-challenges-crowdsourcing-program/nasa-data-to-discovery-challenge/",
       "evidenceSha256": "c46c38eb12f9f6708ac62af9d799e55e237ae2d014904dc4f408ea7332510d7b",
@@ -297,6 +315,42 @@
         {
           "url": "https://hotnews.ro/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-in-cele-mai-geroase-zile-din-acest-sezon-2424677",
           "note": "Original HotNews interviews with the patients' representative and the Fundeni and C.C. Iliescu managers. The two managers described reduced heat supply and no disruption to their own services. HotNews did not reach the oncology institute's manager by publication."
+        }
+      ]
+    },
+    {
+      "key": "local:local-news:683506:bucharest-buletin:8b788dd050cd9a7ba9c00001",
+      "url": "https://buletin.de/bucuresti/biroul-cetateanului-din-sectorul-1-ajunge-in-zona-romana-pe-18-si-21-decembrie/",
+      "evidenceSha256": "c85169a2f8a71f0f9b871b4ef1b77db1991bf6ac6423fa7bedd2a2e531e8d3a1",
+      "revision": "zh-Hant-9a121f63e8d53527617a6b54",
+      "title": "布加勒斯特第一區居民可在羅馬納廣場附近的流動服務站繳納地方稅",
+      "summary": "12月18日和21日，市政流動服務站將在布加勒斯特經濟研究學院附近的巴士底獄陷落街2–10號開放，服務時間為08:30至16:30。居民也可以在現場申請都市計畫證明。",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/biroul-cetateanului-din-sectorul-1-ajunge-in-zona-romana-pe-18-si-21-decembrie/",
+          "note": "Buletin de București, 18 decembrie 2026. Am verificat în articol datele, adresa, programul și serviciile disponibile."
+        }
+      ]
+    },
+    {
+      "key": "story:24bf6567e58d0bb4cb22421b312db2e77031e6ef8fb647fdf8dc17cfa34ea3d5",
+      "url": "https://www.bbc.co.uk/news/articles/c6gree49gg9ro",
+      "evidenceSha256": "fb90382221edc34723f044c8511446ef68ad5a6b03ea25c84e4a99e5f23e16b9",
+      "revision": "zh-Hant-970b3664f11d3d01d8bfcf8a",
+      "title": "英國警方調查寄給清真寺和伊斯蘭學校的恐嚇郵件",
+      "summary": "倫敦警方於12月17日表示，全英國約有40處場所可能成為恐嚇目標。初步評估未發現跡象顯示威脅屬實，警方仍在調查。",
+      "evidence": [
+        {
+          "url": "https://www.bbc.co.uk/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live DLKT receipt; two checked aliases of the same BBC article, not two independent reports. The article body was not accessible to reviewer; factual content independently verified in primary police statement."
+        },
+        {
+          "url": "https://www.bbc.com/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live DLKT receipt; two checked aliases of the same BBC article, not two independent reports. The article body was not accessible to reviewer; factual content independently verified in primary police statement."
+        },
+        {
+          "url": "https://news.met.police.uk/news/counter-terrorism-policing-london-lead-response-to-email-threats-to-muslim-venues-516289",
+          "note": "Official police statement dated 17 December: approximately 40 venues including mosques and Islamic schools; initial assessment not credible; investigation continues."
         }
       ]
     },

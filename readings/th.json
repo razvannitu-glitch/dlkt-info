@@ -107,6 +107,24 @@
       ]
     },
     {
+      "key": "article:6b9502a0a342cb776937e8d8",
+      "url": "https://www.thehindu.com/news/cities/bangalore/bmrcl-clarifies-bengaluru-metros-revised-230-minute-journey-time-limit/article71827393.ece",
+      "evidenceSha256": "11fab3d1a0d52abf042084420a572e1acd85cab42e266d7229b8efe10e5bed6d",
+      "revision": "th-77d1d411830c742c5d702ecc",
+      "title": "ผู้โดยสารรถไฟฟ้าเบงกาลูรูที่ออกจากสถานีอื่นต้องผ่านประตูทางออกภายใน 230 นาที",
+      "summary": "หากผู้โดยสารออกจากเขตชำระเงินที่สถานีเดียวกับที่เข้า จะมีเวลา 60 นาที ผู้ให้บริการคิดค่าปรับชั่วโมงละ 50 รูปีเมื่ออยู่เกินเวลาที่กำหนด โดยปรับรวมไม่เกิน 100 รูปี",
+      "evidence": [
+        {
+          "url": "https://www.thehindu.com/news/cities/bangalore/bmrcl-clarifies-bengaluru-metros-revised-230-minute-journey-time-limit/article71827393.ece",
+          "note": "Titlul original The Hindu, verificat de colectorul DLKT, identifică operatorul, rețeaua din Bengaluru și limita revizuită de 230 de minute. Articolul nu a fost accesibil direct la redactare. Toate regulile prezentate sunt confirmate separat de operator."
+        },
+        {
+          "url": "https://english.bmrc.co.in/fare-rules/",
+          "note": "BMRCL, operatorul metroului din Bengaluru, precizează în regulile tarifare, la depășirea timpului permis, durata de 230 de minute pentru ieșirea prin altă stație, 60 pentru aceeași stație și o penalizare de 50 de rupii pe oră, cel mult 100 de rupii în total."
+        }
+      ]
+    },
+    {
       "key": "article:8a8ab5990d4a2a0e478a85e8",
       "url": "https://www.nasa.gov/directorates/stmd/prizes-challenges-crowdsourcing-program/nasa-data-to-discovery-challenge/",
       "evidenceSha256": "c46c38eb12f9f6708ac62af9d799e55e237ae2d014904dc4f408ea7332510d7b",
@@ -301,6 +319,20 @@
       ]
     },
     {
+      "key": "local:local-news:683506:bucharest-buletin:8b788dd050cd9a7ba9c00001",
+      "url": "https://buletin.de/bucuresti/biroul-cetateanului-din-sectorul-1-ajunge-in-zona-romana-pe-18-si-21-decembrie/",
+      "evidenceSha256": "c85169a2f8a71f0f9b871b4ef1b77db1991bf6ac6423fa7bedd2a2e531e8d3a1",
+      "revision": "th-9b714aed52c47ba3fe004d4a",
+      "title": "ชาวเขตหนึ่งของกรุงบูคาเรสต์ชำระภาษีท้องถิ่นได้ที่สำนักงานเคลื่อนที่ใกล้จัตุรัสโรมานา",
+      "summary": "วันที่ 18 และ 21 ธันวาคม สำนักงานจะเปิดให้บริการตั้งแต่ 08:30 ถึง 16:30 น. ที่ถนน Căderea Bastiliei เลขที่ 2–10 ใกล้มหาวิทยาลัยเศรษฐศาสตร์ ผู้พักอาศัยสามารถยื่นคำขอหนังสือรับรองด้านผังเมืองได้ที่นี่ด้วย",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/biroul-cetateanului-din-sectorul-1-ajunge-in-zona-romana-pe-18-si-21-decembrie/",
+          "note": "Buletin de București, 18 decembrie 2026. Am verificat în articol datele, adresa, programul și serviciile disponibile."
+        }
+      ]
+    },
+    {
       "key": "local:local-news:683506:bucharest-buletin:c9034b3d56f9c338a3d2adf2",
       "url": "https://buletin.de/bucuresti/sectorul-4-investeste-inca-335-milioane-de-euro-in-reabilitarea-soselei-oltenitei-intrata-in-reparatii-capitale-si-in-2022/",
       "evidenceSha256": "e0ee7dcdace0ccd222f4028bf28b208031a2f8f00d6a1b3b8504a8aec1e62945",
@@ -319,6 +351,28 @@
         {
           "url": "https://ps4.ro/wp-content/uploads/2026/12/H_204-af.pdf",
           "note": "Official adopted resolution as linked by the register; scanned document, register independently provides identity and subject. No assertion of construction commencement or funding amount."
+        }
+      ]
+    },
+    {
+      "key": "story:24bf6567e58d0bb4cb22421b312db2e77031e6ef8fb647fdf8dc17cfa34ea3d5",
+      "url": "https://www.bbc.co.uk/news/articles/c6gree49gg9ro",
+      "evidenceSha256": "fb90382221edc34723f044c8511446ef68ad5a6b03ea25c84e4a99e5f23e16b9",
+      "revision": "th-5aff4382d808bc80dfd3ce42",
+      "title": "ตำรวจอังกฤษสอบสวนกรณีส่งอีเมลข่มขู่มัสยิดและโรงเรียนอิสลาม",
+      "summary": "ตำรวจลอนดอนระบุเมื่อวันที่ 17 ธันวาคมว่า สถานที่ราว 40 แห่งทั่วสหราชอาณาจักรอาจตกเป็นเป้าหมายของอีเมลเหล่านี้ การประเมินเบื้องต้นยังไม่พบข้อบ่งชี้ว่าคำขู่มีมูล ตำรวจยังคงสืบสวนต่อไป",
+      "evidence": [
+        {
+          "url": "https://www.bbc.co.uk/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live DLKT receipt; two checked aliases of the same BBC article, not two independent reports. The article body was not accessible to reviewer; factual content independently verified in primary police statement."
+        },
+        {
+          "url": "https://www.bbc.com/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live DLKT receipt; two checked aliases of the same BBC article, not two independent reports. The article body was not accessible to reviewer; factual content independently verified in primary police statement."
+        },
+        {
+          "url": "https://news.met.police.uk/news/counter-terrorism-policing-london-lead-response-to-email-threats-to-muslim-venues-516289",
+          "note": "Official police statement dated 17 December: approximately 40 venues including mosques and Islamic schools; initial assessment not credible; investigation continues."
         }
       ]
     },

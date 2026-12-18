@@ -147,6 +147,24 @@
       ]
     },
     {
+      "key": "article:6b9502a0a342cb776937e8d8",
+      "url": "https://www.thehindu.com/news/cities/bangalore/bmrcl-clarifies-bengaluru-metros-revised-230-minute-journey-time-limit/article71827393.ece",
+      "evidenceSha256": "11fab3d1a0d52abf042084420a572e1acd85cab42e266d7229b8efe10e5bed6d",
+      "revision": "en-40050db496e96443df678f60",
+      "title": "Bengaluru metro riders have 230 minutes to exit at a different station",
+      "summary": "Passengers who leave through the same station have 60 minutes to exit the paid area. The operator charges 50 rupees per extra hour, up to 100 rupees.",
+      "evidence": [
+        {
+          "url": "https://www.thehindu.com/news/cities/bangalore/bmrcl-clarifies-bengaluru-metros-revised-230-minute-journey-time-limit/article71827393.ece",
+          "note": "Titlul original The Hindu, verificat de colectorul DLKT, identifică operatorul, rețeaua din Bengaluru și limita revizuită de 230 de minute. Articolul nu a fost accesibil direct la redactare. Toate regulile prezentate sunt confirmate separat de operator."
+        },
+        {
+          "url": "https://english.bmrc.co.in/fare-rules/",
+          "note": "BMRCL, operatorul metroului din Bengaluru, precizează în regulile tarifare, la depășirea timpului permis, durata de 230 de minute pentru ieșirea prin altă stație, 60 pentru aceeași stație și o penalizare de 50 de rupii pe oră, cel mult 100 de rupii în total."
+        }
+      ]
+    },
+    {
       "key": "article:787ef72e0b5d6381e102e15a",
       "url": "https://www.politico.eu/article/uk-private-school-fined-nearly-150k-for-breaching-russia-sanctions/",
       "evidenceSha256": "7e339875b813d41bcf3fcf65e851b9e7bd569f91f7f7f81d384b1d6030f62dd4",
@@ -387,6 +405,20 @@
       ]
     },
     {
+      "key": "local:local-news:683506:bucharest-buletin:8b788dd050cd9a7ba9c00001",
+      "url": "https://buletin.de/bucuresti/biroul-cetateanului-din-sectorul-1-ajunge-in-zona-romana-pe-18-si-21-decembrie/",
+      "evidenceSha256": "c85169a2f8a71f0f9b871b4ef1b77db1991bf6ac6423fa7bedd2a2e531e8d3a1",
+      "revision": "en-ea0139370b7b1034425a1c4e",
+      "title": "Bucharest residents in Sector 1 can pay their taxes at the city’s mobile office near Piața Romană",
+      "summary": "The office will be at 2–10 Strada Căderea Bastiliei, near ASE, on 18 and 21 December from 08:30 to 16:30. Residents can also submit applications for urban planning certificates there.",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/biroul-cetateanului-din-sectorul-1-ajunge-in-zona-romana-pe-18-si-21-decembrie/",
+          "note": "Buletin de București, 18 decembrie 2026. Am verificat în articol datele, adresa, programul și serviciile disponibile."
+        }
+      ]
+    },
+    {
       "key": "local:local-news:683506:bucharest-buletin:c9034b3d56f9c338a3d2adf2",
       "url": "https://buletin.de/bucuresti/sectorul-4-investeste-inca-335-milioane-de-euro-in-reabilitarea-soselei-oltenitei-intrata-in-reparatii-capitale-si-in-2022/",
       "evidenceSha256": "e0ee7dcdace0ccd222f4028bf28b208031a2f8f00d6a1b3b8504a8aec1e62945",
@@ -405,6 +437,28 @@
         {
           "url": "https://ps4.ro/wp-content/uploads/2026/12/H_204-af.pdf",
           "note": "Official adopted resolution as linked by the register; scanned document, register independently provides identity and subject. No assertion of construction commencement or funding amount."
+        }
+      ]
+    },
+    {
+      "key": "story:24bf6567e58d0bb4cb22421b312db2e77031e6ef8fb647fdf8dc17cfa34ea3d5",
+      "url": "https://www.bbc.co.uk/news/articles/c6gree49gg9ro",
+      "evidenceSha256": "fb90382221edc34723f044c8511446ef68ad5a6b03ea25c84e4a99e5f23e16b9",
+      "revision": "en-380376f411edac99270a5056",
+      "title": "UK police investigate threatening emails sent to mosques and Islamic schools",
+      "summary": "London’s Metropolitan Police said on 17 December that about 40 sites across the UK may have been targeted. Initial checks found no indication the threats were credible. The investigation is continuing.",
+      "evidence": [
+        {
+          "url": "https://www.bbc.co.uk/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live DLKT receipt; two checked aliases of the same BBC article, not two independent reports. The article body was not accessible to reviewer; factual content independently verified in primary police statement."
+        },
+        {
+          "url": "https://www.bbc.com/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live DLKT receipt; two checked aliases of the same BBC article, not two independent reports. The article body was not accessible to reviewer; factual content independently verified in primary police statement."
+        },
+        {
+          "url": "https://news.met.police.uk/news/counter-terrorism-policing-london-lead-response-to-email-threats-to-muslim-venues-516289",
+          "note": "Official police statement dated 17 December: approximately 40 venues including mosques and Islamic schools; initial assessment not credible; investigation continues."
         }
       ]
     },

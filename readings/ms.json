@@ -107,6 +107,24 @@
       ]
     },
     {
+      "key": "article:6b9502a0a342cb776937e8d8",
+      "url": "https://www.thehindu.com/news/cities/bangalore/bmrcl-clarifies-bengaluru-metros-revised-230-minute-journey-time-limit/article71827393.ece",
+      "evidenceSha256": "11fab3d1a0d52abf042084420a572e1acd85cab42e266d7229b8efe10e5bed6d",
+      "revision": "ms-72bcc6bf1faecf010bef92fc",
+      "title": "Had masa yang telah ditetapkan bagi perjalanan di antara dua buah stesen metro yang berlainan di Bengaluru ialah 230 minit",
+      "summary": "Kadar denda bagi setiap jam tambahan ialah sebanyak 50 rupee dan jumlah keseluruhan denda tidak boleh melebihi 100 rupee.",
+      "evidence": [
+        {
+          "url": "https://www.thehindu.com/news/cities/bangalore/bmrcl-clarifies-bengaluru-metros-revised-230-minute-journey-time-limit/article71827393.ece",
+          "note": "Titlul original The Hindu, verificat de colectorul DLKT, identifică operatorul, rețeaua din Bengaluru și limita revizuită de 230 de minute. Articolul nu a fost accesibil direct la redactare. Toate regulile prezentate sunt confirmate separat de operator."
+        },
+        {
+          "url": "https://english.bmrc.co.in/fare-rules/",
+          "note": "BMRCL, operatorul metroului din Bengaluru, precizează în regulile tarifare, la depășirea timpului permis, durata de 230 de minute pentru ieșirea prin altă stație, 60 pentru aceeași stație și o penalizare de 50 de rupii pe oră, cel mult 100 de rupii în total."
+        }
+      ]
+    },
+    {
       "key": "article:90eca5958417ed3d33bf6d7b",
       "url": "https://www.bbc.com/sport/football/articles/c6792jjx47w4o",
       "evidenceSha256": "b4fcf89a501d7880d1502a8dc9e94f3d9e01ad03ee8c04b87f09bf6fcb76a8b5",

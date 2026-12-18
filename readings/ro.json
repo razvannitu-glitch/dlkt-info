@@ -485,6 +485,24 @@
       ]
     },
     {
+      "key": "article:6b9502a0a342cb776937e8d8",
+      "url": "https://www.thehindu.com/news/cities/bangalore/bmrcl-clarifies-bengaluru-metros-revised-230-minute-journey-time-limit/article71827393.ece",
+      "evidenceSha256": "11fab3d1a0d52abf042084420a572e1acd85cab42e266d7229b8efe10e5bed6d",
+      "revision": "ro-5216419ec3bc6a47bdd2120e",
+      "title": "Călătorii cu metroul din Bengaluru au la dispoziție 230 de minute pentru a ieși la o altă stație",
+      "summary": "Pentru cei care ies din zona de acces cu plată la stația de intrare, limita este de 60 de minute. Operatorul percepe 50 de rupii pentru fiecare oră de depășire, până la cel mult 100 de rupii.",
+      "evidence": [
+        {
+          "url": "https://www.thehindu.com/news/cities/bangalore/bmrcl-clarifies-bengaluru-metros-revised-230-minute-journey-time-limit/article71827393.ece",
+          "note": "Titlul original The Hindu, verificat de colectorul DLKT, identifică operatorul, rețeaua din Bengaluru și limita revizuită de 230 de minute. Articolul nu a fost accesibil direct la redactare. Toate regulile prezentate sunt confirmate separat de operator."
+        },
+        {
+          "url": "https://english.bmrc.co.in/fare-rules/",
+          "note": "BMRCL, operatorul metroului din Bengaluru, precizează în regulile tarifare, la depășirea timpului permis, durata de 230 de minute pentru ieșirea prin altă stație, 60 pentru aceeași stație și o penalizare de 50 de rupii pe oră, cel mult 100 de rupii în total."
+        }
+      ]
+    },
+    {
       "key": "article:75705c5a97b31dc8dd076c2d",
       "url": "https://stirileprotv.ro/stiri/international/moldova-cere-interpol-sa-l-dea-in-urmarire-pe-fostul-premier-condamnat-iurie-leanca-aflat-la-bucuresti-e-si-cetatean-roman.html",
       "evidenceSha256": "155d95278c2cc964439df05be6cab5af932427be1b125a00c1758d715ad28931",

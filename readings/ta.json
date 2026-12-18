@@ -107,6 +107,24 @@
       ]
     },
     {
+      "key": "article:6b9502a0a342cb776937e8d8",
+      "url": "https://www.thehindu.com/news/cities/bangalore/bmrcl-clarifies-bengaluru-metros-revised-230-minute-journey-time-limit/article71827393.ece",
+      "evidenceSha256": "11fab3d1a0d52abf042084420a572e1acd85cab42e266d7229b8efe10e5bed6d",
+      "revision": "ta-d0522fc9e0ac2b951aad4cd5",
+      "title": "பெங்களூரு மெட்ரோவில் வேறு நிலையம் வழியாக வெளியேறப் பயணிகளுக்கு 230 நிமிடங்கள் அவகாசம்",
+      "summary": "பயணிகள் நுழைந்த நிலையத்திலேயே வெளியேறுவதற்கான கால வரம்பு 60 நிமிடங்கள். அனுமதிக்கப்பட்ட நேரத்தைத் தாண்டி ஒவ்வொரு மணி நேரத்துக்கும் 50 ரூபாய் அபராதம் விதிக்கப்படும். மொத்த அபராதம் 100 ரூபாய்க்கு மேல் இருக்காது.",
+      "evidence": [
+        {
+          "url": "https://www.thehindu.com/news/cities/bangalore/bmrcl-clarifies-bengaluru-metros-revised-230-minute-journey-time-limit/article71827393.ece",
+          "note": "Titlul original The Hindu, verificat de colectorul DLKT, identifică operatorul, rețeaua din Bengaluru și limita revizuită de 230 de minute. Articolul nu a fost accesibil direct la redactare. Toate regulile prezentate sunt confirmate separat de operator."
+        },
+        {
+          "url": "https://english.bmrc.co.in/fare-rules/",
+          "note": "BMRCL, operatorul metroului din Bengaluru, precizează în regulile tarifare, la depășirea timpului permis, durata de 230 de minute pentru ieșirea prin altă stație, 60 pentru aceeași stație și o penalizare de 50 de rupii pe oră, cel mult 100 de rupii în total."
+        }
+      ]
+    },
+    {
       "key": "article:8a8ab5990d4a2a0e478a85e8",
       "url": "https://www.nasa.gov/directorates/stmd/prizes-challenges-crowdsourcing-program/nasa-data-to-discovery-challenge/",
       "evidenceSha256": "c46c38eb12f9f6708ac62af9d799e55e237ae2d014904dc4f408ea7332510d7b",
@@ -301,6 +319,20 @@
       ]
     },
     {
+      "key": "local:local-news:683506:bucharest-buletin:8b788dd050cd9a7ba9c00001",
+      "url": "https://buletin.de/bucuresti/biroul-cetateanului-din-sectorul-1-ajunge-in-zona-romana-pe-18-si-21-decembrie/",
+      "evidenceSha256": "c85169a2f8a71f0f9b871b4ef1b77db1991bf6ac6423fa7bedd2a2e531e8d3a1",
+      "revision": "ta-57282949ce518cf28ab1b1a3",
+      "title": "புகாரெஸ்ட் நகரின் முதல் பிரிவில் வசிப்பவர்கள் ரொமானா சதுக்கம் அருகே உள்ள நடமாடும் மாநகராட்சி அலுவலகத்தில் உள்ளூர் வரிகளைச் செலுத்தலாம்",
+      "summary": "டிசம்பர் 18 மற்றும் 21 ஆகிய நாட்களில் 08:30 முதல் 16:30 வரை பொருளாதாரப் பல்கலைக்கழகத்திற்கு அருகில் உள்ள Căderea Bastiliei தெருவில் 2–10 என்ற முகவரியில் இந்த அலுவலகம் செயல்படும். நகரத் திட்டமிடல் சான்றிதழுக்கான விண்ணப்பங்களையும் அங்கு சமர்ப்பிக்கலாம்.",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/biroul-cetateanului-din-sectorul-1-ajunge-in-zona-romana-pe-18-si-21-decembrie/",
+          "note": "Buletin de București, 18 decembrie 2026. Am verificat în articol datele, adresa, programul și serviciile disponibile."
+        }
+      ]
+    },
+    {
       "key": "local:local-news:683506:bucharest-buletin:c9034b3d56f9c338a3d2adf2",
       "url": "https://buletin.de/bucuresti/sectorul-4-investeste-inca-335-milioane-de-euro-in-reabilitarea-soselei-oltenitei-intrata-in-reparatii-capitale-si-in-2022/",
       "evidenceSha256": "e0ee7dcdace0ccd222f4028bf28b208031a2f8f00d6a1b3b8504a8aec1e62945",
@@ -319,6 +351,28 @@
         {
           "url": "https://ps4.ro/wp-content/uploads/2026/12/H_204-af.pdf",
           "note": "Official adopted resolution as linked by the register; scanned document, register independently provides identity and subject. No assertion of construction commencement or funding amount."
+        }
+      ]
+    },
+    {
+      "key": "story:24bf6567e58d0bb4cb22421b312db2e77031e6ef8fb647fdf8dc17cfa34ea3d5",
+      "url": "https://www.bbc.co.uk/news/articles/c6gree49gg9ro",
+      "evidenceSha256": "fb90382221edc34723f044c8511446ef68ad5a6b03ea25c84e4a99e5f23e16b9",
+      "revision": "ta-6445a60bd031ac801b7ab540",
+      "title": "பிரிட்டனில் மசூதிகளுக்கும் இஸ்லாமியப் பள்ளிகளுக்கும் அனுப்பப்பட்ட மிரட்டல் மின்னஞ்சல்கள் குறித்து காவல்துறை விசாரணை",
+      "summary": "நாடு முழுவதும் சுமார் 40 இடங்கள் குறிவைக்கப்பட்டிருக்கலாம் என்று லண்டன் காவல்துறை டிசம்பர் 17 அன்று தெரிவித்தது. மிரட்டல்கள் உண்மையானவை என்பதற்கான அறிகுறிகள் முதற்கட்ட ஆய்வில் தென்படவில்லை. விசாரணை தொடர்கிறது.",
+      "evidence": [
+        {
+          "url": "https://www.bbc.co.uk/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live DLKT receipt; two checked aliases of the same BBC article, not two independent reports. The article body was not accessible to reviewer; factual content independently verified in primary police statement."
+        },
+        {
+          "url": "https://www.bbc.com/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live DLKT receipt; two checked aliases of the same BBC article, not two independent reports. The article body was not accessible to reviewer; factual content independently verified in primary police statement."
+        },
+        {
+          "url": "https://news.met.police.uk/news/counter-terrorism-policing-london-lead-response-to-email-threats-to-muslim-venues-516289",
+          "note": "Official police statement dated 17 December: approximately 40 venues including mosques and Islamic schools; initial assessment not credible; investigation continues."
         }
       ]
     },

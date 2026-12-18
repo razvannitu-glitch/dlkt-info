@@ -107,6 +107,24 @@
       ]
     },
     {
+      "key": "article:6b9502a0a342cb776937e8d8",
+      "url": "https://www.thehindu.com/news/cities/bangalore/bmrcl-clarifies-bengaluru-metros-revised-230-minute-journey-time-limit/article71827393.ece",
+      "evidenceSha256": "11fab3d1a0d52abf042084420a572e1acd85cab42e266d7229b8efe10e5bed6d",
+      "revision": "hi-dc99b08543c0ad38bb968e99",
+      "title": "बेंगलुरु मेट्रो में किसी दूसरे स्टेशन से बाहर निकलने के लिए यात्रियों को 230 मिनट मिलते हैं",
+      "summary": "जिस स्टेशन से यात्री प्रवेश करते हैं, उसी से बाहर निकलने की समय सीमा 60 मिनट है। तय समय से अधिक रुकने पर प्रति घंटे 50 रुपये का जुर्माना लगता है, जो कुल मिलाकर 100 रुपये से अधिक नहीं हो सकता।",
+      "evidence": [
+        {
+          "url": "https://www.thehindu.com/news/cities/bangalore/bmrcl-clarifies-bengaluru-metros-revised-230-minute-journey-time-limit/article71827393.ece",
+          "note": "Titlul original The Hindu, verificat de colectorul DLKT, identifică operatorul, rețeaua din Bengaluru și limita revizuită de 230 de minute. Articolul nu a fost accesibil direct la redactare. Toate regulile prezentate sunt confirmate separat de operator."
+        },
+        {
+          "url": "https://english.bmrc.co.in/fare-rules/",
+          "note": "BMRCL, operatorul metroului din Bengaluru, precizează în regulile tarifare, la depășirea timpului permis, durata de 230 de minute pentru ieșirea prin altă stație, 60 pentru aceeași stație și o penalizare de 50 de rupii pe oră, cel mult 100 de rupii în total."
+        }
+      ]
+    },
+    {
       "key": "article:8a8ab5990d4a2a0e478a85e8",
       "url": "https://www.nasa.gov/directorates/stmd/prizes-challenges-crowdsourcing-program/nasa-data-to-discovery-challenge/",
       "evidenceSha256": "c46c38eb12f9f6708ac62af9d799e55e237ae2d014904dc4f408ea7332510d7b",
@@ -301,6 +319,20 @@
       ]
     },
     {
+      "key": "local:local-news:683506:bucharest-buletin:8b788dd050cd9a7ba9c00001",
+      "url": "https://buletin.de/bucuresti/biroul-cetateanului-din-sectorul-1-ajunge-in-zona-romana-pe-18-si-21-decembrie/",
+      "evidenceSha256": "c85169a2f8a71f0f9b871b4ef1b77db1991bf6ac6423fa7bedd2a2e531e8d3a1",
+      "revision": "hi-e90f3a8dfa3fa69982208658",
+      "title": "बुखारेस्ट के सेक्टर एक के निवासी रोमाना चौक के पास नगर निगम के मोबाइल कार्यालय में स्थानीय कर जमा कर सकेंगे",
+      "summary": "18 और 21 दिसंबर को 08:30 से 16:30 बजे तक यह कार्यालय अर्थशास्त्र अकादमी के पास Căderea Bastiliei सड़क पर नंबर 2–10 पर खुलेगा। यहां नगर नियोजन प्रमाणपत्र के लिए आवेदन भी जमा किए जा सकेंगे।",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/biroul-cetateanului-din-sectorul-1-ajunge-in-zona-romana-pe-18-si-21-decembrie/",
+          "note": "Buletin de București, 18 decembrie 2026. Am verificat în articol datele, adresa, programul și serviciile disponibile."
+        }
+      ]
+    },
+    {
       "key": "local:local-news:683506:bucharest-buletin:c9034b3d56f9c338a3d2adf2",
       "url": "https://buletin.de/bucuresti/sectorul-4-investeste-inca-335-milioane-de-euro-in-reabilitarea-soselei-oltenitei-intrata-in-reparatii-capitale-si-in-2022/",
       "evidenceSha256": "e0ee7dcdace0ccd222f4028bf28b208031a2f8f00d6a1b3b8504a8aec1e62945",
@@ -319,6 +351,28 @@
         {
           "url": "https://ps4.ro/wp-content/uploads/2026/12/H_204-af.pdf",
           "note": "Official adopted resolution as linked by the register; scanned document, register independently provides identity and subject. No assertion of construction commencement or funding amount."
+        }
+      ]
+    },
+    {
+      "key": "story:24bf6567e58d0bb4cb22421b312db2e77031e6ef8fb647fdf8dc17cfa34ea3d5",
+      "url": "https://www.bbc.co.uk/news/articles/c6gree49gg9ro",
+      "evidenceSha256": "fb90382221edc34723f044c8511446ef68ad5a6b03ea25c84e4a99e5f23e16b9",
+      "revision": "hi-98df49df1b3d73492cd74767",
+      "title": "ब्रिटेन में मस्जिदों और इस्लामी स्कूलों को भेजे गए धमकी भरे ईमेल की जांच जारी",
+      "summary": "लंदन पुलिस ने 17 दिसंबर को बताया कि ब्रिटेन में करीब 40 जगहों को निशाना बनाया गया हो सकता है। शुरुआती जांच में ऐसा कोई संकेत नहीं मिला कि धमकियां वास्तविक थीं। पुलिस मामले की जांच कर रही है।",
+      "evidence": [
+        {
+          "url": "https://www.bbc.co.uk/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live DLKT receipt; two checked aliases of the same BBC article, not two independent reports. The article body was not accessible to reviewer; factual content independently verified in primary police statement."
+        },
+        {
+          "url": "https://www.bbc.com/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live DLKT receipt; two checked aliases of the same BBC article, not two independent reports. The article body was not accessible to reviewer; factual content independently verified in primary police statement."
+        },
+        {
+          "url": "https://news.met.police.uk/news/counter-terrorism-policing-london-lead-response-to-email-threats-to-muslim-venues-516289",
+          "note": "Official police statement dated 17 December: approximately 40 venues including mosques and Islamic schools; initial assessment not credible; investigation continues."
         }
       ]
     },
