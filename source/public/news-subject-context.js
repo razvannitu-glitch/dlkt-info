@@ -264,9 +264,32 @@ function robberyEvidence(text, clause, role, question) {
     }
     return found;
 }
+// Public administration is the action of an identifiable civic service or
+// an explicit regulatory property sanction; a sector name alone is not a subject.
+const CIVIC_TAX_RO = /\b(?:cladir(?:i|ile)|imobil(?:e|ele)|proprietat(?:i|ile)|teren(?:uri|urile))\s+(?:neingrijite|neintretinute|degradate|abandonate|insalubre)\b(?:\s+(?:din|de pe)\s+(?:(?!(?:nu|ar|daca|pot|vor|sunt|au|fi)\b)[\p{L}\p{N}'-]+\s+){1,7})?\s*(?:vor fi|sunt|au fost)\s+supraimpozitat(?:e|i)\b/u;
+const CIVIC_TAX_EN = /\b(?:neglected|abandoned|dilapidated|poorly maintained)\s+(?:buildings?|properties)\b(?:\s+in\s+(?:(?!(?:not|may|might|could|would|will|are|were|face)\b)[\p{L}\p{N}'-]+\s+){1,7})?\s*(?:will face|face|are subject to|will be subject to)\s+(?:(?:an?|the)\s+)?(?:municipal|local council)\s+(?:property\s+)?tax\s+surcharge\b/u;
+const CIVIC_OFFICE_RO = /\b(?:biroul cetateanului|ghiseul mobil al primariei|centrul municipal de relatii cu cetatenii)\b(?:\s+(?:din|al|a)\s+(?:(?!(?:nu|ar|daca|poate|ajunge|se|va|primeste|deschide|extinde)\b)[\p{L}\p{N}'-]+\s+){1,7})?\s*(?:ajunge|se deplaseaza|va ajunge|isi muta temporar activitatea)\s+(?:in|la)\s+\p{L}|\b(?:biroul cetateanului|ghiseul mobil al primariei|centrul municipal de relatii cu cetatenii)\s+(?:primeste solicitari|primeste cereri|extinde programul|deschide un nou ghiseu)\b/u;
+const CIVIC_OFFICE_EN = /\b(?:municipal|local council)\s+(?:(?:mobile|public)\s+)?(?:citizen services? (?:office|desk|cent(?:er|re))|public service desk)\s+(?:visits?|moves? to|opens? in|extends? (?:its )?hours|accepts? applications)\b/u;
+function civicEvidence(text, clause, role, question) {
+    const found = [];
+    for (const [rule, pattern] of [['civic-property-tax', CIVIC_TAX_RO], ['civic-property-tax', CIVIC_TAX_EN], ['civic-service-delivery', CIVIC_OFFICE_RO], ['civic-service-delivery', CIVIC_OFFICE_EN]]) {
+        if (!pattern.test(text))
+            continue;
+        for (const match of text.matchAll(new RegExp(pattern.source, 'gu'))) {
+            const index = match.index ?? 0, prefix = text.slice(0, index), suffix = text.slice(index + match[0].length);
+            const contextual = question || creativeRepresentation(scopedPrefix(text, index), suffix) || unassertedIncident(prefix, suffix)
+                || /\b(?:film(?:ul)?|serial(?:ul)?|roman(?:ul)?|simulare|scenariu fictiv)\b[^;.!?]{0,80}\b(?:despre|cu|in care|privind)\b[^;.!?]{0,45}$/u.test(prefix)
+                || /\b(?:daca|ipotetic|posibil|presupus|nu este adevarat ca|dezminte|neaga)\b[^;.!?]{0,60}$/u.test(prefix)
+                || /^\s+(?:in|din)\s+(?:un\s+|noul\s+)?(?:film(?:ul)?|serial(?:ul)?|roman(?:ul)?|simulare)\b/u.test(suffix);
+            found.push({ category: '11000000', rule, clause, predicate: true, role: contextual ? 'context' : role });
+        }
+    }
+    return found;
+}
 function frames(text, clause, role, question = false) {
     const found = [];
     found.push(...robberyEvidence(text, clause, role, question));
+    found.push(...civicEvidence(text, clause, role, question));
     for (const frame of FRAMES) {
         if (frame.exclude?.test(text))
             continue;

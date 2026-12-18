@@ -1,6 +1,6 @@
 import { localeFromPreference } from './i18n-locale.js';
 import { newsroomRevisionPayload, validPreparedEditorialReading } from './newsroom-readings.js';
-import { newsEditionExpiry } from './news-page-contracts.js';
+import { completeEditorialSourceMembership, newsEditionExpiry } from './news-page-contracts.js';
 // DLKT-authored copy. The digest covers the exact reviewed articles, independent
 // of their display order and of unrelated changes elsewhere in a publisher feed.
 // The source URLs and revisions are reproducible from worksite-fire-originals.json.
@@ -76,9 +76,10 @@ export async function reviewedEvidenceDigest(sources) {
 }
 function completeSources(item) {
     const story = item.story;
-    if (story && (story.basis !== 'shared-event' || story.nextSourcesCursor !== null || story.sourceTotal !== 1 + story.related.length))
+    const sources = [item, ...(story?.related ?? [])];
+    if (story && (story.nextSourcesCursor !== null || !completeEditorialSourceMembership(story.basis, sources, story.sourceTotal)))
         return null;
-    return [item, ...(story?.related ?? [])];
+    return sources;
 }
 async function checkedBrief(item, locale, newsroom, bundled) {
     const key = item.story?.key ?? item.key;

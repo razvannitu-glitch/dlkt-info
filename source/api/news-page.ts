@@ -185,7 +185,16 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
     // its existing bounded prepared-catalogue recovery. A valid empty
     // catalogue (or an intentionally skipped short-lease read) stays explicit.
     if(snapshot!==null||!catalogueRequested){
-     const ready=await withPreparedEditorialReadings(delivery,snapshot,clock);
+     let ready=await withPreparedEditorialReadings(delivery,snapshot,clock);
+     // Older open tabs reject the entire page for a mirror-pair receipt.
+     // Negotiate only the projection. Every client gets both original URLs.
+     if(ready.items.some(item=>item.story?.basis==='matching-headlines'&&item.editorialReading)){
+      response.setHeader('Vary','X-DLKT-Edition-Pairs');
+      if(request.headers?.['x-dlkt-edition-pairs']!=='1'){
+       ready={...ready,items:ready.items.map(item=>item.story?.basis==='matching-headlines'&&item.editorialReading
+        ?{...item,editorialReading:null}:item)};
+      }
+     }
      if(ready!==delivery&&validNewsPage(ready,validateAt,city)){
       const enriched=JSON.stringify(ready);
       if(Buffer.byteLength(enriched,'utf8')<=NEWS_MAX_RESPONSE_BYTES){delivery=ready;body=enriched;}

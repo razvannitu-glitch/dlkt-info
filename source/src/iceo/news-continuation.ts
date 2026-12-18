@@ -84,7 +84,7 @@ function newsPageResponse(fetcher:typeof fetch,url:string,cache:RequestCache,sig
   const abort=():void=>{if(settled)return;settled=true;signal.removeEventListener('abort',abort);reject(Error('NEWS_PAGE_UNAVAILABLE'));};
   signal.addEventListener('abort',abort,{once:true});if(signal.aborted){abort();return;}
   const rejectFetch=(error:unknown):void=>{signal.removeEventListener('abort',abort);if(!settled){settled=true;reject(error);}};
-  try{void fetcher(url,{method:'GET',credentials:'omit',cache,headers:{Accept:'application/json'},signal}).then(response=>{
+  try{void fetcher(url,{method:'GET',credentials:'omit',cache,headers:{Accept:'application/json','X-DLKT-Edition-Pairs':'1'},signal}).then(response=>{
    signal.removeEventListener('abort',abort);
    if(settled||signal.aborted){void response.body?.cancel().catch(()=>undefined);abort();return;}
    settled=true;resolve(response);

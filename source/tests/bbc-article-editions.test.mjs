@@ -77,3 +77,68 @@ test('the actual news page counts BBC editions once and preserves both attribute
  assert.equal(JSON.stringify(stored),before);
 });
 
+
+test('current BBC article mirrors admit only exact, fully cited DLKT copy and retain both source links',async()=>{
+ const [{completeEditorialSourceMembership},{completeEditorialSourceMembership:browserMembership},{buildMultilingualCatalogs,pendingReviewedReadings},{withPreparedEditorialReadings},{reviewedEvidenceDigest,verifyPreparedEditorialReading},{verifyPreparedEditorialReading:browserVerify}]=await Promise.all([
+  import('../.build/src/iceo/news-page-contracts.js'),import('../public/news-page-contracts.js'),import('../../scripts/prepare-reviewed-readings.mjs'),import('../.build/src/iceo/newsroom-preparation.js'),import('../.build/src/iceo/reviewed-event-briefs.js'),import('../public/reviewed-event-briefs.js')]);
+ const title='Counter-terror police investigate email threats to mosques and Islamic schools';
+ const reportAt=(host,extra={})=>{const url='https://'+host+'/news/articles/c6gree49gg9ro';return report(host,{title,sourceUrl:url,identity:url,...extra});};
+ const originals=[reportAt('www.bbc.com'),reportAt('www.bbc.co.uk')];
+ const stored=epoch(originals,[],{now:NOW}),before=JSON.stringify(stored);
+ const service=new NewsPageService(new CorpusMemoryStore([stored]),'bbc-reviewed-editions-test-key-'.repeat(3),()=>NOW+1000);
+ const page=await service.read({language:'ro',sourceScope:'all',cityId:null,filter:'all',period:'recent',cursor:null});
+ const item=page.items[0],sources=[item,...item.story.related];
+ assert.equal(page.total,1);assert.equal(page.articleTotal,2);assert.equal(item.story.basis,'matching-headlines');
+ assert.ok(completeEditorialSourceMembership(item.story.basis,sources,item.story.sourceTotal));
+ assert.ok(browserMembership(item.story.basis,sources,item.story.sourceTotal));
+ assert.ok(completeEditorialSourceMembership(item.story.basis,[...sources].reverse(),item.story.sourceTotal));
+ const digest=await reviewedEvidenceDigest(sources),queue=(await pendingReviewedReadings([page])).find(r=>r.key===item.story.key);
+ assert.equal(queue.evidenceSha256,digest);
+ const review={url:item.card.sourceUrl,evidenceSha256:digest,evidence:sources.map(({card})=>({url:card.sourceUrl,note:'Exact controlled source evidence.'})),readings:[{locale:'ro',title:'Poliția britanică investighează amenințările adresate unor moschei și școli musulmane',summary:'Poliția Metropolitană a anunțat pe 17 decembrie că mesajele de amenințare ar fi vizat în jur de 40 de instituții din Regatul Unit. Verificările inițiale nu au indicat existența unui pericol credibil, însă ancheta continuă.'}]};
+ const empty={version:1,locale:'ro',rows:[]};
+ await assert.rejects(buildMultilingualCatalogs([page],[{...review,evidence:review.evidence.slice(0,1)}],()=>empty),/each reviewed original/u);
+ await assert.rejects(buildMultilingualCatalogs([page],[{...review,evidenceSha256:await reviewedEvidenceDigest([item])}],()=>empty),/exact current evidence digest/u);
+ const {ro:catalog}=await buildMultilingualCatalogs([page],[review],()=>empty),projected=await withPreparedEditorialReadings(page,catalog,()=>NOW+1000);
+ assert.ok(validNewsPage(projected,NOW+1000));assert.equal(projected.items[0].editorialReading.row.evidenceSha256,digest);
+ assert.equal(projected.items[0].editorialReading.row.key,item.story.key);
+ assert.deepEqual(new Set(sources.map(x=>x.card.sourceUrl)),new Set([projected.items[0],...projected.items[0].story.related].map(x=>x.card.sourceUrl)));
+ const {handleNewsPage}=await import('../.build/api/news-page.js');
+ for(const optIn of [false,true]){
+  const headers=optIn?{'x-dlkt-edition-pairs':'1'}:{};
+  const reply={headers:{},setHeader(k,v){this.headers[k]=v;},end(raw){this.value=JSON.parse(raw);}};
+  await handleNewsPage({method:'GET',url:'/api/news-page?lang=ro&category=all&sourceScope=all&period=recent&readingFields=3',headers},reply,
+   {read:async()=>page},()=>NOW+1000,async()=>new Response(JSON.stringify(catalog),{headers:{'Content-Type':'application/json'}}));
+  assert.equal(reply.statusCode,200);assert.equal(reply.headers.Vary,'X-DLKT-Edition-Pairs');
+  assert.equal(reply.value.articleTotal,2);assert.equal(reply.value.items[0].story.related.length,1);
+  assert.equal(reply.value.items[0].editorialReading?.row?.evidenceSha256??null,optIn?digest:null);
+ }
+ const receipt=projected.items[0].editorialReading;
+ const verified=await verifyPreparedEditorialReading(item,'ro',receipt);assert.equal(verified.brief.title,review.readings[0].title);
+ assert.equal((await browserVerify(item,'ro',receipt)).brief.summary,review.readings[0].summary);
+ assert.equal((await browserVerify(item,'ro',receipt)).expiry,verified.expiry);
+ assert.equal(JSON.stringify(stored),before,'no corpus or original metadata changed');
+ assert.equal(await verifyPreparedEditorialReading({...item,story:{...item.story,nextSourcesCursor:'not-complete'}},'ro',receipt),undefined);
+ for(const source of [
+  {kind:'global',card:reportAt('www.bbc.co.uk',{title:title+' corrected'})},
+  {kind:'global',card:reportAt('www.bbc.co.uk',{date:'2026-11-23T08:50:11.599Z'})},
+  {kind:'global',card:reportAt('www.bbc.co.uk',{summary:'The publisher corrected the information.'})},
+  {kind:'global',card:reportAt('www.bbc.co.uk',{byline:'Different writer'})},
+  {kind:'global',card:reportAt('www.bbc.co.uk',{licenseUrl:'https://example.org/license'})},
+  {kind:'global',card:reportAt('www.bbc.co.uk',{sourceState:'partial'})},
+  {kind:'global',card:reportAt('www.bbc.co.uk',{publisher:'Unreviewed'})},
+  {kind:'global',card:reportAt('www.bbc.co.uk',{identity:'https://www.bbc.co.uk/news/articles/c111111111111'})},
+  {kind:'global',card:reportAt('www.bbc.co.uk.example.org')},
+  {kind:'global',card:reportAt('bbc.co.uk')},
+  {kind:'global',card:reportAt('www.bbc.co.uk',{sourceUrl:'https://www.bbc.co.uk/news/articles/c111111111111',identity:'https://www.bbc.co.uk/news/articles/c111111111111'})},
+  {kind:'global',card:reportAt('www.bbc.co.uk',{sourceUrl:'https://www.bbc.co.uk/news/live/c6gree49gg9ro',identity:'https://www.bbc.co.uk/news/live/c6gree49gg9ro'})},
+  {kind:'global',card:reportAt('www.bbc.co.uk',{sourceUrl:'https://www.bbc.co.uk/news/articles/c6gree49gg9ro?edition=2',identity:'https://www.bbc.co.uk/news/articles/c6gree49gg9ro?edition=2'})},
+  {kind:'global',card:reportAt('www.bbc.co.uk',{sourceUrl:'https://www.bbc.co.uk:443/news/articles/c6gree49gg9ro',identity:'https://www.bbc.co.uk:443/news/articles/c6gree49gg9ro'})},
+ ]){
+  const pair=[{kind:'global',card:originals[0]},source];
+  assert.equal(completeEditorialSourceMembership('matching-headlines',pair,2),false,source.card.sourceUrl);
+  assert.equal(browserMembership('matching-headlines',pair,2),false,source.card.sourceUrl);
+ }
+ assert.equal(completeEditorialSourceMembership('matching-headlines',[...sources,sources[0]],3),false);
+ assert.equal(completeEditorialSourceMembership('matching-headlines',sources,3),false);
+ assert.equal(completeEditorialSourceMembership('matching-headlines',[sources[0],sources[0]],2),false);
+});

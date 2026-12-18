@@ -201,7 +201,9 @@ export async function newsroomQueue(page, assessment, verifiedSourceGroups, pres
     if (item.key !== row.key) throw Error('READING_QUEUE_ORDER_CHANGED');
     const sources=verifiedSourceGroups?.[index] ?? [item,...(item.story?.related??[])];
     // Only a grouping supported by the public reading renderer can receive an authoring digest.
-    const complete=!item.story || item.story.basis==='shared-event' && item.story.nextSourcesCursor===null && sources.length===item.story.sourceTotal;
+    const complete=!item.story || item.story.nextSourcesCursor===null && (typeof pageContracts.completeEditorialSourceMembership==='function'
+      ?pageContracts.completeEditorialSourceMembership(item.story.basis,sources,item.story.sourceTotal)
+      :item.story.basis==='shared-event'&&sources.length===item.story.sourceTotal);
     missing.push({key:item.story?.key??item.key,url:item.card.sourceUrl,sourceUrls:sources.map(source=>source.card.sourceUrl),
       evidenceSha256:complete?await reviewedEvidenceDigest(sources):null,titleStatus:row.title,summaryStatus:row.summary});
   }

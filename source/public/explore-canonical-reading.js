@@ -25,7 +25,7 @@ function boundedResponse(fetcher, url, signal) {
             return;
         }
         signal.addEventListener('abort', abort, { once: true });
-        void fetcher(url, { method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', headers: { Accept: 'application/json' }, signal }).then(response => {
+        void fetcher(url, { method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', headers: { Accept: 'application/json', 'X-DLKT-Edition-Pairs': '1' }, signal }).then(response => {
             signal.removeEventListener('abort', abort);
             if (signal.aborted) {
                 void response.body?.cancel().catch(() => undefined);

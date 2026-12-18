@@ -21,19 +21,19 @@ test('editorial stream precedes verified local utility cards in one scroll',()=>
  assert.doesNotMatch(reader,/home-local-more|remainingLocal|local\.supporting\.slice\(2\)/,'all selected local cards stay directly in the continuous grid');
 });
 test('backend groups the complete corpus before finite NF selection or browsing rounds and page projection',()=>{
- const grouping=backend.indexOf('groups=groupNewsStories(originals,eventGeography)'),scope=backend.indexOf('const scopedGroups=query.explore===true?groups.filter('),selection=backend.indexOf("selection==='nf'?selectFiniteNewsEdition(scopedGroups,"),balancing=backend.indexOf('balanceNewsEdition(scopedGroups,');
+ const engine=readFileSync(new URL('../src/iceo/iceo-edition-engine.ts',import.meta.url),'utf8');
+ const grouping=engine.indexOf('groupNewsStories(ordered,true)'),scope=engine.indexOf("if(ctx.view==='explore'&&proof.tier!==target)continue;");
+ const selection=engine.indexOf('ctx.finite?selectFiniteNewsEdition(eligible,'),balancing=engine.indexOf('planGeographicEdition(prepareAreaQueues(selected.map(');
  const projection=backend.indexOf('filtered=edition.items.filter('),pagination=backend.indexOf('visibleGroups=filtered.slice(');
- assert.match(backend,/const eventGeography=query\.geographicHome===true\|\|query\.explore===true;/,'Home and Explore use the same event grouping');
- assert.match(backend,/const scopedGroups=query\.explore===true\?groups\.filter\(group=>groupTiers\.get\(group\.storyKey\)===exploreScope\):groups;/,'only explicit Explore narrows complete groups to the selected event scope; Home retains every group');
- assert.ok(grouping>0&&scope>grouping&&selection>scope&&balancing>selection,'both finite NF and browsing rounds receive complete source groups after optional Explore scope filtering');
- assert.ok(projection>balancing&&pagination>projection,'the complete selected order is projected by category before taking the page');
+ const common=backend.indexOf('if(query.geographicHome===true||query.explore===true){'),call=backend.indexOf('plan=buildGeographicEdition(originals,{');
+ assert.ok(common>0&&call>common&&projection>call&&pagination>projection,'Home and Explore use the same complete compilation before category projection and pagination');
+ assert.ok(grouping>0&&scope>grouping&&selection>scope&&balancing>selection,'both finite NF and browsing rounds receive complete source groups after optional Explore scope');
  assert.match(backend,/selection=query.selection\?\?'browse'/,'omitted selection retains the browsing contract');
- const finite=backend.slice(selection,balancing);
- assert.match(finite,/newsCitationKeys\(group\.sources\)/,'reserve every source in the event');
- assert.match(finite,/newsSelectionIdentity\(group\.primary,group\.storyKey,[^;]+group\.primary\.category\?\?group\.categories\[0\]\?\?null\)/,'reserve the displayed category of the grouped event');
+ assert.match(engine.slice(scope,selection),/newsCitationKeys\(story\.sources\)/,'reserve every source in the event');
+ assert.match(engine.slice(selection,balancing),/newsSelectionIdentity\(story\.primary,story\.storyKey,[^;]+story\.primary\.category\?\?story\.categories\[0\]\?\?null\)/,'reserve the displayed category');
  assert.match(backend,/dlkt-nf-v2-finite-selection-20261216-r30-geo14/);
  assert.doesNotMatch(backend,/sort\(\(a,b\)=>scopePriority\(a\)-scopePriority\(b\)\)/,'complete selection is not replaced with per-page geography sorting');
- assert.match(backend,/this\.orders\.set\(key,result\)/,'the complete order remains immutable between pages');
+ assert.match(backend.slice(call,projection),/this\.orders\.set\(key,edition\);return edition;/,'the complete order remains immutable between pages');
 });
 test('redundant Use my location button is absent in all supported languages',()=>{
  const heading=html.match(/<section id="today-glance"[^>]*>([\s\S]*?)<\/section>/u)?.[1];

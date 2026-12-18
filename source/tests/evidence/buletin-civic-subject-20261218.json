@@ -1,0 +1,105 @@
+[
+  {
+    "epoch": "16872",
+    "generatedAt": "2026-12-18T07:46:57.734Z",
+    "card": {
+      "id": "local-news:683506:bucharest-buletin:f50c31ecdc3a2e82df9a66aa",
+      "kind": "local-news",
+      "title": "Sute de clădiri neîngrijite din Sectorul 1 vor fi supraimpozitate cu până la 500% în 2027. Lista completă",
+      "text": "Sute de clădiri din Sectorul 1 ce se află într-un stadiu avansat de degradare urmează să fie supraimpozitate din anul 2027, conform unei serii de proiecte de hotărâre ce se află pe ordinea de zi a ședinței Consiliului Local din data de 22 decembrie 2026.",
+      "publisher": "Buletin de București",
+      "sourceUrl": "https://buletin.de/bucuresti/sute-de-cladiri-din-sectorul-1-vor-fi-supraimpozitate-in-2027/",
+      "sourceUpdatedAt": null,
+      "checkedAt": "2026-12-18T07:44:51.586Z",
+      "validFrom": "2026-12-18T07:44:51.586Z",
+      "validTo": "2026-12-18T07:49:51.586Z",
+      "facts": [],
+      "boundary": "Publisher reporting with an explicit reference to this city. Publication time does not establish when the reported event happened; claims remain attributed to the publisher.",
+      "news": {
+        "id": "local-news:683506:bucharest-buletin:f50c31ecdc3a2e82df9a66aa",
+        "url": "https://buletin.de/bucuresti/sute-de-cladiri-din-sectorul-1-vor-fi-supraimpozitate-in-2027/",
+        "title": "Sute de clădiri neîngrijite din Sectorul 1 vor fi supraimpozitate cu până la 500% în 2027. Lista completă",
+        "topic": "city",
+        "byline": "By Deniz Garguli",
+        "cityId": "683506",
+        "summary": "Sute de clădiri din Sectorul 1 ce se află într-un stadiu avansat de degradare urmează să fie supraimpozitate din anul 2027, conform unei serii de proiecte de hotărâre ce se află pe ordinea de zi a ședinței Consiliului Local din data de 22 decembrie 2026.",
+        "sourceId": "bucharest-buletin",
+        "checkedAt": "2026-12-18T07:44:51.586Z",
+        "publisher": "Buletin de București",
+        "geoAnchors": [
+          "Sectorul 1"
+        ],
+        "validUntil": "2026-12-18T07:49:51.586Z",
+        "attribution": "Buletin de București · https://buletin.de/bucuresti/termeni-si-conditii/",
+        "documentUrl": "https://buletin.de/bucuresti/feed/",
+        "publishedAt": "2026-12-18T07:24:30.000Z",
+        "documentHash": "b9bc975449642c17305355ae2f6fca46dd0dc45f1a74cd3c60773617ca199f2b",
+        "geographyBasis": "article-place-reference"
+      },
+      "context": {
+        "section": "context",
+        "place": "Bucharest",
+        "when": "Published 2026-12-18T07:24:30.000Z",
+        "why": "The publisher headline or excerpt contains an explicit reference to this city. This is not a measured distance from you.",
+        "action": "Open the complete publisher report for the facts, context and any subsequent correction.",
+        "sourceDate": "2026-12-18",
+        "startsAt": null,
+        "status": "publisher-announcement",
+        "documentHash": "b9bc975449642c17305355ae2f6fca46dd0dc45f1a74cd3c60773617ca199f2b",
+        "documentUrl": "https://buletin.de/bucuresti/feed/"
+      }
+    }
+  },
+  {
+    "epoch": "16892",
+    "generatedAt": "2026-12-18T08:26:53.328Z",
+    "card": {
+      "id": "local-news:683506:bucharest-buletin:8b788dd050cd9a7ba9c00001",
+      "kind": "local-news",
+      "title": "Biroul Cetățeanului din Sectorul 1 ajunge în zona Romană, pe 18 și 21 decembrie",
+      "text": "În următoarele zile, Biroul Mobil al Cetățeanului, o inițiativă pornită de câteva luni în Sectorul 1, va ajunge într-o nouă zonă. Mai precis, pe 18 și 21 decembrie, acesta se va poposi în zona Romană, conform informațiilor transmise de Primăria Sectorului 1.",
+      "publisher": "Buletin de București",
+      "sourceUrl": "https://buletin.de/bucuresti/biroul-cetateanului-din-sectorul-1-ajunge-in-zona-romana-pe-18-si-21-decembrie/",
+      "sourceUpdatedAt": null,
+      "checkedAt": "2026-12-18T08:24:48.853Z",
+      "validFrom": "2026-12-18T08:24:48.853Z",
+      "validTo": "2026-12-18T08:29:48.853Z",
+      "facts": [],
+      "boundary": "Publisher reporting with an explicit reference to this city. Publication time does not establish when the reported event happened; claims remain attributed to the publisher.",
+      "news": {
+        "id": "local-news:683506:bucharest-buletin:8b788dd050cd9a7ba9c00001",
+        "url": "https://buletin.de/bucuresti/biroul-cetateanului-din-sectorul-1-ajunge-in-zona-romana-pe-18-si-21-decembrie/",
+        "title": "Biroul Cetățeanului din Sectorul 1 ajunge în zona Romană, pe 18 și 21 decembrie",
+        "topic": "city",
+        "byline": "By Deniz Garguli",
+        "cityId": "683506",
+        "summary": "În următoarele zile, Biroul Mobil al Cetățeanului, o inițiativă pornită de câteva luni în Sectorul 1, va ajunge într-o nouă zonă. Mai precis, pe 18 și 21 decembrie, acesta se va poposi în zona Romană, conform informațiilor transmise de Primăria Sectorului 1.",
+        "sourceId": "bucharest-buletin",
+        "checkedAt": "2026-12-18T08:24:48.853Z",
+        "publisher": "Buletin de București",
+        "geoAnchors": [
+          "Sectorul 1",
+          "Sectorului 1"
+        ],
+        "validUntil": "2026-12-18T08:29:48.853Z",
+        "attribution": "Buletin de București · https://buletin.de/bucuresti/termeni-si-conditii/",
+        "documentUrl": "https://buletin.de/bucuresti/feed/",
+        "publishedAt": "2026-12-18T08:00:43.000Z",
+        "documentHash": "7f068ac3877122b87180468fe293cc2ad7405a3b51559bce94bc2b642b361fb7",
+        "geographyBasis": "article-place-reference"
+      },
+      "context": {
+        "section": "context",
+        "place": "Bucharest",
+        "when": "Published 2026-12-18T08:00:43.000Z",
+        "why": "The publisher headline or excerpt contains an explicit reference to this city. This is not a measured distance from you.",
+        "action": "Open the complete publisher report for the facts, context and any subsequent correction.",
+        "sourceDate": "2026-12-18",
+        "startsAt": null,
+        "status": "publisher-announcement",
+        "documentHash": "7f068ac3877122b87180468fe293cc2ad7405a3b51559bce94bc2b642b361fb7",
+        "documentUrl": "https://buletin.de/bucuresti/feed/"
+      }
+    }
+  }
+]

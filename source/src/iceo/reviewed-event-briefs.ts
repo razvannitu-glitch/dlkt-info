@@ -1,6 +1,6 @@
 import {localeFromPreference,type Locale} from '../i18n/locale.js';
 import {newsroomRevisionPayload,validPreparedEditorialReading,type PreparedEditorialReading,type NewsroomReading,type NewsroomReadings} from './newsroom-readings.js';
-import {newsEditionExpiry, type NewsPage, type NewsPageItem, type NewsStorySource} from './news-page-contracts.js';
+import {completeEditorialSourceMembership, newsEditionExpiry, type NewsPage, type NewsPageItem, type NewsStorySource} from './news-page-contracts.js';
 
 export interface EventBrief {
   readonly title: string;
@@ -99,8 +99,9 @@ export async function reviewedEvidenceDigest(sources: readonly NewsStorySource[]
 
 function completeSources(item: NewsPageItem): readonly NewsStorySource[] | null {
   const story = item.story;
-  if (story && (story.basis !== 'shared-event' || story.nextSourcesCursor !== null || story.sourceTotal !== 1 + story.related.length)) return null;
-  return [item, ...(story?.related ?? [])];
+  const sources=[item, ...(story?.related ?? [])];
+  if(story&&(story.nextSourcesCursor!==null||!completeEditorialSourceMembership(story.basis,sources,story.sourceTotal)))return null;
+  return sources;
 }
 
 async function checkedBrief(item: NewsPageItem, locale: Locale, newsroom?: OriginalIndex, bundled?: OriginalIndex): Promise<VerifiedBrief | undefined> {

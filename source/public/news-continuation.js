@@ -100,7 +100,7 @@ function newsPageResponse(fetcher, url, cache, signal) {
             reject(error);
         } };
         try {
-            void fetcher(url, { method: 'GET', credentials: 'omit', cache, headers: { Accept: 'application/json' }, signal }).then(response => {
+            void fetcher(url, { method: 'GET', credentials: 'omit', cache, headers: { Accept: 'application/json', 'X-DLKT-Edition-Pairs': '1' }, signal }).then(response => {
                 signal.removeEventListener('abort', abort);
                 if (settled || signal.aborted) {
                     void response.body?.cancel().catch(() => undefined);

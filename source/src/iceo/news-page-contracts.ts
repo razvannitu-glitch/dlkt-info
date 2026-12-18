@@ -35,6 +35,28 @@ export type NewsStorySource=
  |{readonly kind:'global';readonly card:EvidenceCard}
  |{readonly kind:'local';readonly card:NewsPageLocalCard};
 
+/** Editorial synthesis of a complete story is allowed for established events,
+ * or narrowly for two checked editions of the very same BBC article. Matching
+ * headlines alone are insufficient. Keep both originals and their full digest;
+ * neither a publisher alias, normalized title nor partial source set is proof. */
+export function completeEditorialSourceMembership(basis:'matching-headlines'|'shared-event',sources:readonly NewsStorySource[],sourceTotal:number):boolean {
+ if(sources.length!==sourceTotal||sourceTotal<2)return false;
+ if(basis==='shared-event')return true;
+ if(basis!=='matching-headlines'||sourceTotal!==2)return false;
+ const left=sources[0],right=sources[1];
+ if(left?.kind!=='global'||right?.kind!=='global')return false;
+ const [a,b]=[left.card,right.card];
+ const alias=(card:EvidenceCard):RegExpExecArray|null=>{
+  if(card.kind!=='publication'||card.sourceState!=='verified'||card.publisher!=='BBC'||card.identity!==card.sourceUrl
+   ||publisherForNewsUrl(card.sourceUrl)?.id!=='bbc'||card.dateLabel!=='Published')return null;
+  return /^https:\/\/www\.bbc\.(com|co\.uk)\/news\/articles\/(c[a-z0-9]{12})$/u.exec(card.sourceUrl);
+ };
+ const x=alias(a),y=alias(b);
+ return x!==null&&y!==null&&x[1]!==y[1]&&x[2]===y[2]&&a.id!==b.id
+  &&a.title.trim().length>0&&a.title===b.title&&Number.isFinite(Date.parse(a.date))&&a.date===b.date
+  &&a.summary===b.summary&&a.byline===b.byline&&a.licenseUrl===b.licenseUrl;
+}
+
 /** Canonical publication identity shared by finite selection and complete reading rounds. */
 export function newsSourcePublisher(item:NewsStorySource):string|null {
  if(typeof item.card.publisher!=='string'||!item.card.publisher.trim())return null;
@@ -449,7 +471,7 @@ export function validNewsPageItem(value:unknown,now:number,city?:City,packages=f
    ||!visible.every(key=>keys.includes(key)))return false;
  }
  if(!validNativeReading(story.nativeReading,originals)||!validNativeOriginalReadings(value.nativeOriginalReadings,originals))return false;
- if(editorial!==undefined&&editorial!==null&&(story.basis!=='shared-event'||story.nextSourcesCursor!==null||!validPreparedEditorialReading(editorial,story.key,originals.map(source=>source.card.sourceUrl))))return false;
+ if(editorial!==undefined&&editorial!==null&&(story.nextSourcesCursor!==null||!completeEditorialSourceMembership(story.basis as 'matching-headlines'|'shared-event',originals,story.sourceTotal)||!validPreparedEditorialReading(editorial,story.key,originals.map(source=>source.card.sourceUrl))))return false;
  if(story.categories!==undefined&&!validStoryCategories(story.categories,originals,story.sourceTotal))return false;
  return translationMatches(originals)&&distinctSources(originals)&&(value.nf===undefined||orderMatchesOriginal(value.nf,originals));
 }
