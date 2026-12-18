@@ -287,6 +287,28 @@
       ]
     },
     {
+      "key": "story:24bf6567e58d0bb4cb22421b312db2e77031e6ef8fb647fdf8dc17cfa34ea3d5",
+      "url": "https://www.bbc.co.uk/news/articles/c6gree49gg9ro",
+      "evidenceSha256": "fb90382221edc34723f044c8511446ef68ad5a6b03ea25c84e4a99e5f23e16b9",
+      "revision": "id-e17ccf53c7939ffde60e8392",
+      "title": "Polisi Inggris mengusut kasus ancaman yang diterima tempat ibadah dan sekolah komunitas Muslim lewat surel",
+      "summary": "Dalam keterangan tertanggal 17 Desember, polisi London memperkirakan bahwa sekitar 40 lokasi menjadi sasaran. Sejauh ini belum ditemukan bukti yang menunjukkan bahwa ancaman itu nyata. Penyelidikan masih terus dilakukan.",
+      "evidence": [
+        {
+          "url": "https://www.bbc.co.uk/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live DLKT receipt; two checked aliases of the same BBC article, not two independent reports. The article body was not accessible to reviewer; factual content independently verified in primary police statement."
+        },
+        {
+          "url": "https://www.bbc.com/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live DLKT receipt; two checked aliases of the same BBC article, not two independent reports. The article body was not accessible to reviewer; factual content independently verified in primary police statement."
+        },
+        {
+          "url": "https://news.met.police.uk/news/counter-terrorism-policing-london-lead-response-to-email-threats-to-muslim-venues-516289",
+          "note": "Official police statement dated 17 December: approximately 40 venues including mosques and Islamic schools; initial assessment not credible; investigation continues."
+        }
+      ]
+    },
+    {
       "key": "story:93ca314b928e490bff649bfc85fd5b6b13e530710a034c69cab9d78ded466102",
       "url": "https://www.thehindu.com/sport/football/fifa-announces-netflix-wins-us-broadcast-rights-to-the-2030-and-2034-mens-world-cups/article71829894.ece",
       "evidenceSha256": "8bece8aa670403c9d7c0719aa1e107f57a65cfe4d16056f36418915c3939808f",

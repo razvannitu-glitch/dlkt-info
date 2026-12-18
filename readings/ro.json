@@ -395,6 +395,20 @@
       ]
     },
     {
+      "key": "article:4afda219226383772aba2927",
+      "url": "https://www.theguardian.com/environment/2026/dec/18/los-angeles-el-nino-rain-water",
+      "evidenceSha256": "b797ded402eb44ac8ae9d92223366b1c307729edbd7e0cd5f8f69c57cd84e92b",
+      "revision": "ro-4752814e120310bd56fd3cca",
+      "title": "Los Angeles a captat miliarde de galoane de apă în urma ploilor de la începutul lunii",
+      "summary": "Orașul a amenajat rezervoare subterane în parcuri și zone de agrement. Autoritățile estimează că volumul colectat, de 3,3 miliarde de galoane, ar acoperi timp de un an nevoile a peste 40.000 de gospodării.",
+      "evidence": [
+        {
+          "url": "https://www.theguardian.com/environment/2026/dec/18/los-angeles-el-nino-rain-water",
+          "note": "The Guardian, 18 December 2026. Verified the location of the capture projects, stored volume and the estimate attributed to the city."
+        }
+      ]
+    },
+    {
       "key": "article:4bbdad4564676f70f849701d",
       "url": "https://www.scientificamerican.com/article/astronomer-discovers-new-dwarf-planet-with-anthropics-claude/",
       "evidenceSha256": "f5142a749962c3eb6576cbe4b3857bfe986f7017512425d2fe60e6dfa653d352",
@@ -431,6 +445,20 @@
       ]
     },
     {
+      "key": "article:53ce8081ff5e11aaf0bf43e9",
+      "url": "https://www.theguardian.com/us-news/2026/dec/17/california-ban-artificial-stone-countertops-silicosis",
+      "evidenceSha256": "1703f90942f0ad179d789677c4787d3eebfc7411156dcede3a9867396975f081",
+      "revision": "ro-3aeb868003313b22deb7bd69",
+      "title": "California a votat restricții pentru piatra artificială folosită la blaturi",
+      "summary": "Consiliul pentru securitate în muncă a aprobat interzicerea prelucrării și montării produselor cu peste 1% silice cristalină. Măsura, propusă după creșterea cazurilor de silicoză, mai are nevoie de avizul administrativ al statului.",
+      "evidence": [
+        {
+          "url": "https://www.theguardian.com/us-news/2026/dec/17/california-ban-artificial-stone-countertops-silicosis",
+          "note": "The Guardian, 17 December 2026. Checked the report on the vote, the crystalline silica threshold, occupational exposure and the outstanding administrative review."
+        }
+      ]
+    },
+    {
       "key": "article:5723c616c74a43e8a0e4b526",
       "url": "https://hotnews.ro/filmul-care-a-pierdut-o-suma-colosala-i-a-adus-lui-tom-cruise-o-nominalizare-surpriza-la-globurile-de-aur-2424807",
       "evidenceSha256": "a18b4e14f227da3e1c8db72b9fcab33f9b0dd7cba09a0a7074749dcf12ccb5da",
@@ -441,6 +469,20 @@
         {
           "url": "https://hotnews.ro/filmul-care-a-pierdut-o-suma-colosala-i-a-adus-lui-tom-cruise-o-nominalizare-surpriza-la-globurile-de-aur-2424807",
           "note": "The story specifies the film, acting category and ceremony date."
+        }
+      ]
+    },
+    {
+      "key": "article:5a4dee17319b8867fe8e63d8",
+      "url": "https://www.wired.com/story/mistral-nano-flash-5-ai-models-china/",
+      "evidenceSha256": "b2e7b1028492c5f73806316aef0644374964e67a2516ed3d2e6b1f1a7eae68c9",
+      "revision": "ro-5db85660c08e43d0824239cf",
+      "title": "Mistral lansează două modele de inteligență artificială pentru sarcini de complexități diferite",
+      "summary": "Compania a conceput modelul Nano pentru un volum mare de cereri simple. Varianta Flash se adresează celor care au de rezolvat sarcini mai complexe, precum scrierea unor programe ample.",
+      "evidence": [
+        {
+          "url": "https://www.wired.com/story/mistral-nano-flash-5-ai-models-china/",
+          "note": "WIRED, 17 December 2026. Verified the release, model names and intended uses. Running costs are the company's claim."
         }
       ]
     },
@@ -499,6 +541,20 @@
         {
           "url": "https://english.bmrc.co.in/fare-rules/",
           "note": "BMRCL, operatorul metroului din Bengaluru, precizează în regulile tarifare, la depășirea timpului permis, durata de 230 de minute pentru ieșirea prin altă stație, 60 pentru aceeași stație și o penalizare de 50 de rupii pe oră, cel mult 100 de rupii în total."
+        }
+      ]
+    },
+    {
+      "key": "article:7274e25d45a96718980f06d2",
+      "url": "https://www.abc.net.au/news/2026-12-18/antisemitism-royal-commission-universities-findings/107518792",
+      "evidenceSha256": "212d6f9106a5de3f13bd9bbaa19eedb282a23669aa420361c544961013e34c79",
+      "revision": "ro-1c433b8bfda1dce64cea7219",
+      "title": "O comisie australiană recomandă interzicerea taberelor de protest în campusuri",
+      "summary": "În raportul despre antisemitism, comisia condusă de Virginia Bell critică reacția întârziată a universităților. Propunerea de a interzice taberele a stârnit obiecții privind libertatea de exprimare.",
+      "evidence": [
+        {
+          "url": "https://www.abc.net.au/news/2026-12-18/antisemitism-royal-commission-universities-findings/107518792",
+          "note": "ABC Australia, 18 December 2026. Checked the commission report coverage, Virginia Bell’s recommendation, its scope and the free speech objections."
         }
       ]
     },
@@ -567,6 +623,20 @@
       ]
     },
     {
+      "key": "article:807adbeda3ffd32d8185a545",
+      "url": "https://stirileprotv.ro/stiri/actualitate/zeci-de-copii-si-doi-profesori-au-iesit-in-miezul-noptii-din-hotelul-din-craiova-care-a-luat-foc-unde-a-pornit-incendiul.html",
+      "evidenceSha256": "d61e514616926d72821d008a1faabb50e7596fc8e13312875c799b43404a3c75",
+      "revision": "ro-4aecc8a963cffa3e0d728698",
+      "title": "Patruzeci de copii au ieșit în siguranță dintr-un hotel cuprins de flăcări la Craiova",
+      "summary": "Elevii din București veniseră în excursie la târgul de Crăciun. Potrivit Știrilor ProTV, focul ar fi pornit într-o magazie de la ultimul etaj al hotelului.",
+      "evidence": [
+        {
+          "url": "https://stirileprotv.ro/stiri/actualitate/zeci-de-copii-si-doi-profesori-au-iesit-in-miezul-noptii-din-hotelul-din-craiova-care-a-luat-foc-unde-a-pornit-incendiul.html",
+          "note": "Știrile ProTV, 17 decembrie 2026. Am verificat numărul copiilor, motivul excursiei, evacuarea și informația preliminară despre magazia de la ultimul etaj."
+        }
+      ]
+    },
+    {
       "key": "article:82cfd82cd9b3f7f1e6cc4592",
       "url": "https://hotnews.ro/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-in-cele-mai-geroase-zile-din-acest-sezon-2424677",
       "evidenceSha256": "66e24fa5e3b78d19802d2fdbbd7f8208aa564276ab31df9e30560f13e19c0c97",
@@ -595,6 +665,24 @@
         {
           "url": "https://www.nasa.gov/directorates/stmd/prizes-challenges-crowdsourcing-program/nasa-data-to-discovery-challenge/",
           "note": "NASA confirma concursul de reanaliza a datelor existente, cele doua directii de cercetare si termenul pentru propuneri."
+        }
+      ]
+    },
+    {
+      "key": "article:8fb371bb61374d01534f1ad4",
+      "url": "https://www.ign.com/articles/roblox-giftsplosion-returns-with-free-avatar-items-until-the-end-of-december",
+      "evidenceSha256": "4809db5a0fe4fec051bd587f327d8b7417ba06cda8e9ec46eaa6dd0e272a4651",
+      "revision": "ro-f8234bd2b71fcc2b9adb9a85",
+      "title": "Jucătorii Roblox pot pregăti cadouri pentru alți participanți până la 31 decembrie",
+      "summary": "În cadrul evenimentului Giftsplosion, fiecare jucător poate împacheta zilnic câte un obiect pentru avatarul altui participant. Cadourile se deschid în trei zile din decembrie, pe 21, 26 și 31.",
+      "evidence": [
+        {
+          "url": "https://www.ign.com/articles/roblox-giftsplosion-returns-with-free-avatar-items-until-the-end-of-december",
+          "note": "IGN headline and source identity verified in the edition. Dates and rules checked against the official Roblox event page."
+        },
+        {
+          "url": "https://www.roblox.com/games/132335197074703/Giftsplosion",
+          "note": "Roblox event listing. Daily wrapping and the three collective opening dates in December."
         }
       ]
     },
@@ -779,6 +867,20 @@
         {
           "url": "https://www.monash.edu/science/news-events/news/2026/old-stars%2C-new-arrivals-how-the-milky-way-sends-giant-planets-spiralling-towards-their-suns",
           "note": "The authors explain the sequence of gravitational interactions and why migration can take billions of years."
+        }
+      ]
+    },
+    {
+      "key": "article:a28f01e59efdf5c3ed248fbd",
+      "url": "https://www.aljazeera.com/news/2026/12/18/us-military-strike-on-boat-in-the-caribbean-kills-three-people",
+      "evidenceSha256": "8182e6619d42ecfd4ea8cb15483b8e67bebc7cc833b0ebe7cf819759a1461e9f",
+      "revision": "ro-aa8c6595cb91b4021c84ada1",
+      "title": "Armata americană anunță că a ucis trei persoane într-un atac asupra unei ambarcațiuni din Caraibe",
+      "summary": "Comandamentul american susține că ambarcațiunea era folosită pentru trafic de droguri. Potrivit Al Jazeera, militarii nu au prezentat dovezi în sprijinul acestei acuzații.",
+      "evidence": [
+        {
+          "url": "https://www.aljazeera.com/news/2026/12/18/us-military-strike-on-boat-in-the-caribbean-kills-three-people",
+          "note": "Al Jazeera, 18 December 2026. Verified the reported death toll and attribution to Southern Command. The report notes the absence of supporting evidence for the trafficking allegation."
         }
       ]
     },
@@ -973,6 +1075,24 @@
         {
           "url": "https://www.bundestag.de/dokumente/textarchiv/2026/kw46-de-nachrichtendienste-1231530",
           "note": "The Bundestag records the November vote on reforming the German intelligence services."
+        }
+      ]
+    },
+    {
+      "key": "article:c658b425ab1dfb2f664e80b1",
+      "url": "https://www.thehindu.com/sport/cricket/ishan-kishan-praises-mohd-siraj-for-his-mental-fortitude-in-win-over-sri-lanka-in-second-odi/article71827505.ece",
+      "evidenceSha256": "7650eb1b0dbbaf8118c6553047e10fca162a2bbd7c7cddd6b03d68292636c7d9",
+      "revision": "ro-bb78c2b074ec2c391f90250f",
+      "title": "Ishan Kishan a lăudat tăria de caracter a lui Mohammed Siraj după victoria Indiei la crichet",
+      "summary": "Lăsat pe bancă în primul meci cu Sri Lanka, Siraj a revenit în echipă la Bengaluru și a eliminat trei adversari. India a câștigat al doilea meci al seriei la o diferență de 96 de puncte.",
+      "evidence": [
+        {
+          "url": "https://www.thehindu.com/sport/cricket/ishan-kishan-praises-mohd-siraj-for-his-mental-fortitude-in-win-over-sri-lanka-in-second-odi/article71827505.ece",
+          "note": "The Hindu headline and original identity confirmed in the reading receipt. Match details checked with The Indian Express."
+        },
+        {
+          "url": "https://indianexpress.com/article/sports/cricket/i-am-also-happy-for-him-ishan-kishan-on-mohammed-siraj-11009389/",
+          "note": "The Indian Express, 17 December 2026. Match location, three wickets, previous omission from the starting side and margin of victory."
         }
       ]
     },
