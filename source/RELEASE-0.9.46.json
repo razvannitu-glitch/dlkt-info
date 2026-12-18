@@ -62,7 +62,7 @@
   "expectedSchemaFingerprint": "77d013fb91719594df00825de43db5a82126cd37342d4ad0d3f6c5387e183bea",
   "reviewPublicationMode": "human-review-private-no-auto-publication",
   "revision": "iceo-primary-mesh-1",
-  "createdAt": "2026-12-18T09:20:04.042Z",
+  "createdAt": "2026-12-18T09:25:03.793Z",
   "palette": {
     "black": "#000000",
     "white": "#FFFFFF",
@@ -1239,7 +1239,7 @@
     "tests/news-story-browser.test.mjs": "1a56451ba3a7d1a72b2f40063196462ec4e0651e42775fcdf145f2680cc6ed58",
     "tests/news-story-category-membership.test.mjs": "efd818f165401171d4398ace927d73c00aee9b18dd576f77506447352161c2f4",
     "tests/news-story.test.mjs": "ccef22cc9f36532c35e5d33d753ea1586026077ca3ea6de18d47fd8bbcdc18b9",
-    "tests/news-stream.test.mjs": "63bbd1c5d961063de853c1675433974c0b40ca74cb7d41a6d1e838d1fc9a273a",
+    "tests/news-stream.test.mjs": "c174c94d8cfa514bcbc188dd7080c352a8ae9e011fab84606973ba933031ec6c",
     "tests/news-subject-contract.test.mjs": "8beaa7a566aa4ccead9927c0e3278cccdae4a5bc0bde575801a75650eb3dcbb3",
     "tests/news-taxonomy-civic-subject.test.mjs": "248578d333d36d8ccbb6f39f7264cad7be1e8fe2090a0d95b52cd49349b7dcdb",
     "tests/news-taxonomy-context.test.mjs": "876d2ab5d73c5425ccaa28090453295253e6acaac9da3c605374e19e894ad973",

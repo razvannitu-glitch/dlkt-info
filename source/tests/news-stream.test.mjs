@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import {NewsContinuation} from '../.build/src/iceo/news-continuation.js';
+import {NewsContinuation as PublicContinuation} from '../public/news-continuation.js';
 import {selectNewsStream,newsStreamPage,NEWS_PAGE_SIZE} from '../.build/src/iceo/news-stream.js';
 import {NEWS_CATEGORIES,newsCategory} from '../.build/src/iceo/news-taxonomy.js';
 import {selectContextualToday} from '../.build/src/iceo/contextual-today.js';
@@ -458,7 +460,8 @@ for(const [name,source] of implementations){
  test(name+': the actual manual click handler remains independent of automatic intent',()=>{
   const h=harness(source),current=h.mount();current.observer.fire();let click,manual=0;
   const registration=browser.match(/required\s*\('#discovery'\)\.addEventListener\('click',\s*event\s*=>\s*\{[\s\S]*?\n\}\);/u)?.[0];assert.ok(registration,'actual browser click registration');
-  runInNewContext(registration,{Element,required:()=>({addEventListener(type,handler){assert.equal(type,'click');click=handler;}}),showNewsPage:focus=>{assert.equal(focus,true);manual++;}});
+  const newsContinuation=name==='typed'?new NewsContinuation():new PublicContinuation();
+  runInNewContext(registration,{Element,newsContinuation,required:()=>({addEventListener(type,handler){assert.equal(type,'click');click=handler;}}),showNewsPage:focus=>{assert.equal(focus,true);manual++;}});
   h.win.emit('keydown',{key:' ',target:current.sentinel});click({target:current.sentinel});current.observer.fire();
   assert.equal(manual,1);assert.equal(h.pages(),0,'button activation cannot also arm automatic continuation');current.stop();
  });
