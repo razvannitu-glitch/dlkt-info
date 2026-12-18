@@ -103,16 +103,20 @@ function buildEventCityTree():EventCityTree|null {
  for(let position=0;position<entries.length;position++){
   const entry=entries[position]!;
   if(entry.originalNames.length>eventCityMaxNames)return null;
-  const labels=new Set(entry.originalNames.map(foldEventPlace));
-  for(const name of labels){
+  for(const original of entry.originalNames){
+   // Already spaced ASCII text needs only English case folding. All other
+   // spelling, punctuation and marks go through the shared Unicode contract.
+   const name=/^[A-Za-z0-9]+(?: [A-Za-z0-9]+)*$/u.test(original)?original.toLowerCase():foldEventPlace(original);
    if(!name||name.length>100)continue;
    const prior=names.get(name);
    if(prior===undefined){if(names.size>=eventCityMaxLabels)return null;names.set(name,position);}
-   else if(typeof prior==='number')names.set(name,[prior,position]);
-   else prior.push(position);
+   // All aliases for this catalog position are consecutive. De-duplicate
+   // them against the last member, preserving every distinct city.
+   else if(typeof prior==='number'){if(prior!==position)names.set(name,[prior,position]);}
+   else if(prior.at(-1)!==position)prior.push(position);
   }
  }
- const labels=[...names.keys()].sort(compareEventText);
+ const labels=[...names.keys()].sort();
  if(labels.length!==EVENT_CITY_CATALOG_LEAVES)return null;
  const members=labels.map(label=>{
   const value=names.get(label)!;

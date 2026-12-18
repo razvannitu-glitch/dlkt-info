@@ -1965,12 +1965,13 @@ function contrastProbe({allCards=false,rootSelector=null}={}){
    photoUnavailable:Boolean(card.querySelector('.photo-unavailable')),validPhoto:[...card.querySelectorAll('img[data-article-photo]')].some(img=>img.complete&&img.naturalWidth>0)}))}:{})};
 };
 // Product-approved paints are checked against browser results, not re-derived from CSS tokens.
-const approvedPrismSurfaces={paper:'#F0EDE5',ivory:'#D8D6CD',coral:'#F66061',berry:'#142D44',wine:'#7D969B',gold:'#B7C4C3'};
+const approvedPrismSurfaces={paper:'#F0EDE5',ivory:'#D8D6CD',coral:'#F66061',berry:'#142D44',wine:'#7D969B',gold:'#B7C4C3',yellow:'#FFDE21'};
 function assertPaletteContrast(measured,fixture,{prism=false}={}){
  assert.equal(measured.theme,prism?'prism':'night');
  const news=measured.cards.filter(card=>card.kind==='news'),local=measured.cards.filter(card=>card.kind==='local');
  assert.equal(news.length,fixture.storyCount);assert.deepEqual(new Set(local.map(card=>card.id)),new Set(fixture.localIds));
- assert.deepEqual(new Set(news.slice(0,6).map(card=>card.surface)),new Set(Object.keys(approvedPrismSurfaces)),'the actual first news cycle paints all six approved variants');
+ const cycle=Object.keys(approvedPrismSurfaces);
+ assert.deepEqual(new Set(news.slice(0,cycle.length).map(card=>card.surface)),new Set(cycle),'the actual first news cycle paints all seven approved variants');
  for(const card of measured.cards){
   assert.equal(card.visible,true,'palette card is rendered: '+card.id);assert.ok(Object.hasOwn(approvedPrismSurfaces,card.surface),'card has an approved assigned surface');
   if(prism){

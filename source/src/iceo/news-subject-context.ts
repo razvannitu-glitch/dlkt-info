@@ -148,6 +148,9 @@ const contextual=(value:string):string=>{
 
 type Witness=Readonly<{subject:RegExpMatchArray;development:RegExpMatchArray}>;
 function witnesses(text:string,left:RegExp,right:RegExp):readonly Witness[] {
+ // The non-global /u rules can reject an absent actor or action without
+ // allocating two global match iterators. Keep all matches for every hit.
+ if(!left.test(text)||!right.test(text))return [];
  const subjects=[...text.matchAll(new RegExp(left.source,'gu'))],actions=[...text.matchAll(new RegExp(right.source,'gu'))];
  const result:Witness[]=[];
  for(const subject of subjects)for(const development of actions){
@@ -233,11 +236,11 @@ function frames(text:string,clause:number,role:SubjectEvidence['role']):SubjectE
     role:witnessRole(text,witness,frame.category,role)});
   }
  }
- for(const match of text.matchAll(new RegExp(LEGAL_EVENT.source,'gu'))){
+ if(LEGAL_EVENT.test(text))for(const match of text.matchAll(new RegExp(LEGAL_EVENT.source,'gu'))){
   const prefix=scopedPrefix(text,match.index??0),fiction=FICTION.test(prefix)&&/\b(?:films?|movies?|novels?|film\w*)\b/u.test(prefix);
   found.push({category:'02000000',rule:'explicit-judicial-event',clause,predicate:true,role:fiction?'context':role});
  }
- for(const relation of RELATIONS)for(const match of text.matchAll(new RegExp(relation.pattern.source,'gu'))){
+ for(const relation of RELATIONS)if(relation.pattern.test(text))for(const match of text.matchAll(new RegExp(relation.pattern.source,'gu'))){
   const position=match.index??0,prefix=scopedPrefix(text,position),suffix=text.slice(position+match[0].length);
   if(relation.excludePrefix?.test(prefix))continue;
   const represented=relation.incident===true
@@ -275,9 +278,11 @@ export function analyzeSubjectContext(projectedHeadline:string):SubjectDecision 
   const careConsequence=incident&&!NEW_CARE.test(clause);
   const contextualizeCare=(items:readonly SubjectEvidence[]):SubjectEvidence[]=>items.map(item=>
    careConsequence&&item.rule==='care-delivery'?{...item,role:'context'}:item);
-  const foreground=contextual(clause.trim()),focus=contextualizeCare(frames(foreground,index,'development'));
+  const trimmed=clause.trim(),foreground=contextual(trimmed);
+  // A second pass on an unchanged foreground cannot add evidence.
+  const focus=foreground===trimmed?[]:contextualizeCare(frames(foreground,index,'development'));
   // Only a supported independent development makes its complement/history secondary.
-  if(foreground!==clause.trim()&&focus.some(item=>item.role==='development')){
+  if(focus.some(item=>item.role==='development')){
    evidence.push(...focus,...frames(clause,index,'context'));
   }else evidence.push(...contextualizeCare(all));
  }

@@ -223,6 +223,20 @@ function nativeIncidentPlace(wording) {
 // quoted incident, an audience or a publisher cannot supply a country here.
 // This also permits uncased scripts that cannot match the properPlace grammar.
 const completeCountryIncident = /^(?:(?:fire|fires|flood|floods|earthquake|earthquakes|quake|quakes|storm|storms)\s+(?:in|across)|(?:floods?|storms?|earthquakes?|fires?)\s+(?:hit|strike|struck)|(?:incendiu|incendii|inunda[țt]ii|cutremur|cutremure)\s+în|(?:incendios?|inundaci[oó]n(?:es)?|terremotos?)\s+en|(?:incendi(?:o)?|alluvion[ei]|terremot[oi])\s+(?:a|in)|(?:incendies?|inondations?|[sS][eé]ismes?)\s+(?:à|en|au|aux)|(?:Brand|Brände|Erdbeben|Überschwemmung(?:en)?)\s+in)\s+(?<place>[^\u0000-\u001f?？؟]{1,100})$/iu;
+// Bind the entire assertion to its incident site. A victim's origin,
+// proximity or a speculative verb cannot introduce the location. The
+// Romanian form also permits an explicitly quoted method and a narrow
+// non-locative account of the loss, never arbitrary trailing sentences.
+const robberyReport = /^(?:(?:jaf|t[âa]lh[ăa]rie)\s+[îi]n|(?:armed\s+)?robbery\s+in|raub(?:überfall)?\s+in|vol\s+à\s+main\s+armée\s+à|robo\s+en|rapina\s+a|assalto\s+em)\s+([^?!;]{1,100}?)[.!]?$/iu;
+// March can be a town or a month. A lower-case common noun can also be
+// a catalog alias. Require explicit context for ambiguous bare operands.
+const ambiguousRobberySite = /^(?:january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|winter|fall|downtown|bank|metro|casa|piata)$/u;
+const robberyVictimsEnglish = /^(?:(?:a|an|two|three|four|[1-9]\d?)\s+)?(?:tourists?|visitors?|travellers?|travelers?|women|woman|men|man)\s+(?:(?:was|were)\s+)?robbed\s+in\s+([^?!;]{1,100}?)[.!]?$/iu;
+const robberyVictimsRomanian = String.raw `(?:un|o|doi|dou[ăa]|trei|patru|[1-9]\d?)\s+(?:turist(?:[ăa]|e)?|turi[șşs]ti|b[ăa]rba[țt]i?|femei(?:e)?|t[âa]n[ăa]r(?:[ăa])?|tiner[ie]|persoan[ăa]|persoane)`;
+const robberyPairRomanian = String.raw `(?:un|o)\s+\p{L}{2,25}\s+[șşs]i\s+(?:un|o)\s+\p{L}{2,25}`;
+const robberyMethodRomanian = String.raw `(?:\s+prin\s+[„“"]metoda\s+[\p{L}-]{2,30}(?:\s+[\p{L}-]{2,30})?[”"“])?`;
+const robberyLossRomanian = String.raw `(?:\.\s+Cum\s+(?:a|au)\s+fost\s+l[ăa]sa[țt](?:[ăa]|i|e)?\s+f[ăa]r[ăa]\s+bani)?`;
+const robberyPassiveRomanian = new RegExp(String.raw `^(?:${robberyVictimsRomanian}|${robberyPairRomanian}),?\s+(?:(?:a|au)\s+fost\s+)?jefui[țt](?:[ăa]|i|e)?${robberyMethodRomanian},?\s+[îi]n\s+([^.!?;]{1,100})${robberyLossRomanian}[.!]?$`, 'iu');
 const locationPrefix = /^(?:in|near|outside|across|throughout|to|în|la|lângă|langa|près de|dans|à)\s+/iu;
 const districtPrefix = /^(?:(?:cartierul|cartier|zona|district|neighborhood|neighbourhood|quartier)\s+)/u;
 // A complete original operand may explicitly name one or two parent territories.
@@ -304,6 +318,15 @@ function wordingTier(raw, publisher, scope, city, country, neighborhood, localAn
             return { tier: locatedScope(nativePlace.place, nativePlace.place), located: true };
         const verified = exactNativeEventPlace(nativePlace.place, city, country);
         return { tier: verified === 'city' ? 'local' : verified === 'country' ? 'national' : 'international', located: true };
+    }
+    if (identity && publisherlessWording(raw, publisher) === wording) {
+        const site = robberyReport.exec(wording)?.[1] ?? robberyVictimsEnglish.exec(wording)?.[1] ?? robberyPassiveRomanian.exec(wording)?.[1];
+        if (site) {
+            const operand = completePlace(site);
+            if (!operand || /^\p{Ll}/u.test(operand.place) || (!operand.qualifiers.length && ambiguousRobberySite.test(foldEventPlace(operand.place))))
+                return { tier: 'international', located: true };
+            return { tier: locatedScope(operand.place, operand.place, operand.qualifiers), located: true };
+        }
     }
     const countryPlace = completeCountryIncident.exec(wording)?.groups?.place;
     if (countryPlace && identity) {
