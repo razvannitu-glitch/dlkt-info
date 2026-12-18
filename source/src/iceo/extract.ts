@@ -139,26 +139,54 @@ function firstFeedParagraph(value:string,visualBreaks:boolean):string|undefined 
  if(ended&&(!/[.!?]$/u.test(summary)||/["“”„«»]|(?:^|\s)['‘][^\s]|\.{3}|…/u.test(summary)))return undefined;
  return summary;
 }
+function effSource(source:SourceDefinition):boolean {
+ return source.id==='eff-digital'&&source.publisher==='Electronic Frontier Foundation'
+  &&source.endpoint==='https://www.eff.org/rss/updates.xml'&&source.termsUrl==='https://www.eff.org/copyright'
+  &&source.feed?.credits==='creator'&&source.feed.licenseUrl==='https://creativecommons.org/licenses/by/4.0/';
+}
+
+/** EFF emits one Dublin Core element per author. Keep all names in source order
+ * or reject the row. A changed credit changes the hash of the same article. */
+function effCoauthors(creators:readonly unknown[],rss:unknown,channel:Record<string,unknown>,row:Record<string,unknown>):string {
+ if(object(rss)['@_xmlns:dc']!=='http://purl.org/dc/elements/1.1/'
+  ||Object.hasOwn(channel,'@_xmlns:dc')||Object.hasOwn(row,'@_xmlns:dc')||creators.length<2||creators.length>6)throw Error('SOURCE_CREDITS_INVALID');
+ const authors=creators.map(value=>{
+  const name=text(value,200);
+  if(!/^\p{L}[\p{L}\p{M} .'-]{2,199}$/u.test(name)||/\b(?:guest|anonymous|unknown|uncredited)\b/iu.test(name))throw Error('SOURCE_CREDITS_INVALID');
+  return name;
+ });
+ if(new Set(authors.map(name=>name.toLowerCase())).size!==authors.length)throw Error('SOURCE_CREDITS_INVALID');
+ return text(new Intl.ListFormat('en').format(authors),590);
+}
+
 /** EFF's published copyright policy permits attributed original material,
  * not material from third parties or explicitly excluded works.
  * The reviewed RSS endpoint supplies the article body rather than a short
  * description (observed 11 Dec 2026). Admit one intact author-attributed lead
  * only from the known body structure. Never cut to a character limit or infer
  * authority to transmit the article to a translation provider. */
-function effPublisherLead(value:unknown,source:SourceDefinition,credits:{readonly byline:string;readonly licenseUrl?:string}|null,sourceUrl:string):string|undefined {
- if(source.id!=='eff-digital'||source.publisher!=='Electronic Frontier Foundation'||source.endpoint!=='https://www.eff.org/rss/updates.xml'
-  ||source.termsUrl!=='https://www.eff.org/copyright'||credits?.licenseUrl!=='https://creativecommons.org/licenses/by/4.0/'
-  ||!/^By \p{L}[\p{L}\p{M} .'-]{2,589}$/u.test(credits.byline)
+function effPublisherLead(value:unknown,source:SourceDefinition,credits:{readonly byline:string;readonly licenseUrl?:string}|null,sourceUrl:string,coauthored:boolean):string|undefined {
+ if(!effSource(source)||credits?.licenseUrl!=='https://creativecommons.org/licenses/by/4.0/'
+  ||(!coauthored&&!/^By \p{L}[\p{L}\p{M} .'-]{2,589}$/u.test(credits.byline))
   ||!/^https:\/\/www\.eff\.org\/deeplinks\/20\d\d\/(?:0[1-9]|1[0-2])\/[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(sourceUrl)
   ||typeof value!=='string'||value.length>20000)return undefined;
  const document=parseDocument(value,{decodeEntities:true});
  const hasClass=(node:{readonly attribs?:Record<string,string>},name:string):boolean=>(node.attribs?.class??'').split(/\s+/u).includes(name);
  const bodies=DomUtils.findAll(n=>n.name==='div'&&hasClass(n,'field--name-body'),document.children);
- if(bodies.length!==1)return undefined;
- const body=bodies[0];if(!body)return undefined;
+ // The publisher sometimes embeds another node after the lead. Only the
+ // observed panel structure is secondary. Two peer bodies remain ambiguous.
+ const body=bodies[0];if(!body||bodies.length>2)return undefined;
+ const secondary=bodies[1];
  const items=DomUtils.findAll(n=>n.name==='div'&&hasClass(n,'field__item'),body.children);
- if(items.length!==1)return undefined;
  const entry=items[0];if(!entry)return undefined;
+ if(secondary){
+  const container=DomUtils.getParent(secondary);
+  if(!container||!('name' in container)||container.name!=='div'||!hasClass(container,'node__content'))return undefined;
+  const panel=DomUtils.getParent(container);
+  if(!panel||!('name' in panel)||panel.name!=='div'||!hasClass(panel,'panel-pane')||!hasClass(panel,'pane-entity-view')
+    ||!hasClass(panel,'pane-node')||DomUtils.getParent(panel)!==entry)return undefined;
+  if(items.slice(1).some(item=>!DomUtils.existsOne(n=>n===item,panel.children)))return undefined;
+ }else if(items.length!==1)return undefined;
  const exception=/\b(?:all rights reserved|except (?:where|as) (?:otherwise )?(?:noted|indicated)|used with permission|reprinted (?:from|with)|republished (?:from|with)|reproduced (?:from|with)|no derivatives|not (?:licensed|covered) (?:under|by)|guest (?:post|author)|cross[- ]posted)\b/iu;
  if(exception.test(DomUtils.textContent(document)))return undefined;
  const first=entry.children.find(node=>node.type==='tag'||node.type==='text'&&Boolean(node.data.trim()));
@@ -291,7 +319,9 @@ function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction
     if(Date.parse(published)<now-config.windowDays*86_400_000)continue;
     const categories:unknown[]=Array.isArray(row.category)?row.category:row.category===undefined?[]:[row.category];
     if(config.excludeCategories?.some(label=>categories.some(category=>typeof category==='string'&&feedText(category,200)===label)))continue;
-    const credits=feedCredits(row,source);
+    const creators=row['dc:creator'];
+    const coauthored=effSource(source)&&Array.isArray(creators);
+    const credits=feedCredits(coauthored?{...row,'dc:creator':effCoauthors(creators,root.rss,channel,row)}:row,source);
     const countryTags=categories.flatMap(category=>{
       if(typeof category==='string')return [category];
       if(category!==null&&typeof category==='object'&&!Array.isArray(category)){
@@ -324,7 +354,9 @@ function reviewedFeed(body:string,source:SourceDefinition,now:number):Extraction
        summary=firstFeedParagraph(value,source.id==='sanews'&&source.publisher==='SAnews'
         &&source.endpoint==='https://www.sanews.gov.za/south-africa-news-stories.xml');
       }else if(source.id==='eff-digital'){
-        try{summary=feedText(value,1000);}catch{summary=effPublisherLead(value,source,credits,sourceUrl);effLead=summary!==undefined;}
+        if(!coauthored)try{summary=feedText(value,1000);}catch{/* Check the structured lead below. */}
+        // Even a short coauthored item requires the same lead and exception checks.
+        if(summary===undefined){summary=effPublisherLead(value,source,credits,sourceUrl,coauthored);effLead=summary!==undefined;}
       }else summary=feedText(value,1000);
     }catch{/* Headline and source remain available. */}}
     const title=feedText(titleValue,4000);

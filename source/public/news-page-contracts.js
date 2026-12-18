@@ -19,7 +19,7 @@ export const NEWS_STORY_SOURCES_VERSION = 'dlkt-news-sources-1';
 export const NEWS_RESOLUTION_VERSION = 'dlkt-news-resolution-1';
 export const NEWS_PLAN_REFERENCES_VERSION = 'dlkt-news-references-1';
 export const NEWS_SERVER_PAGE_SIZE = 20, NEWS_SOURCE_PAGE_SIZE = 20, NEWS_STORY_PREVIEW_SIZE = 3, NEWS_MAX_RESPONSE_BYTES = 1_572_864;
-export const NEWS_GEOGRAPHIC_GENERATION = 15;
+export const NEWS_GEOGRAPHIC_GENERATION = 16;
 export const NEWS_GENERATION_HEADER = 'X-DLKT-Edition-Generation';
 /** One wire capability for Home, Explore and the independent public audit. */
 export const NEWS_READING_HEADERS = Object.freeze({ Accept: 'application/json', 'X-DLKT-Edition-Pairs': '1' });

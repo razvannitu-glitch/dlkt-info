@@ -1,5 +1,8 @@
 import type {SourceDefinition} from './contracts.js';
-const rights={rightsCheckedAt:'2026-11-17',rightsReviewBy:'2026-12-17'} as const;
+// Rechecked the registered GOV.UK and NCSC terms and exact 200 feed
+// identities on 2026-12-18. OGL v3, publisher text only. Atom updates
+// remain updates, never a new publication date or a product risk verdict.
+const rights={rightsCheckedAt:'2026-12-18',rightsReviewBy:'2027-01-17'} as const;
 export const CONSUMER_FEEDS:readonly SourceDefinition[]=Object.freeze([
  {...rights,id:'govuk-products',label:'UK product safety alerts and recalls',publisher:'UK Government',topic:'public-affairs',adapter:'reviewed-feed',endpoint:'https://www.gov.uk/product-safety-alerts-reports-recalls.atom',homepage:'https://www.gov.uk/product-safety-alerts-reports-recalls',termsUrl:'https://www.gov.uk/help/terms-conditions',
   attribution:'Contains public sector information licensed under the Open Government Licence v3.0 (https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Source: GOV.UK / Office for Product Safety and Standards. No third-party photos, logos or endorsement.',

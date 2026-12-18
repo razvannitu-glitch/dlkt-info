@@ -5,7 +5,7 @@ import * as pageContracts from '../source/public/news-page-contracts.js';
 import * as translationContracts from '../source/public/editorial-translation-contracts.js';
 const {prepareReviewedEventBriefs,reviewedEventBrief,reviewedEvidenceDigest}=reviewedReadings;
 import {LOCALES} from '../source/public/i18n-locale.js';
-import {confirmsFieldLanguage,confirmsPublisherFieldLanguage} from './qa-field-language.mjs';
+import {confirmsExpandedFieldLanguage,confirmsFieldLanguage,confirmsPublisherFieldLanguage} from './qa-field-language.mjs';
 
 const normalize = value => typeof value === 'string' ? value.trim().replace(/\s+/gu, ' ') : '';
 const successful = new Set(['source', 'reviewed', 'publisher', 'prepared']);
@@ -177,10 +177,12 @@ export async function expectedReadings(page, catalog, observedAt, presentationLo
     if(!sameLocale||!Object.hasOwn(item,'editorialReading'))brief=reviewedEventBrief(item,presentationLocale,at);
     else if(item.editorialReading!==null&&typeof reviewedReadings.verifyPreparedEditorialReading==='function'){
       const checked=await reviewedReadings.verifyPreparedEditorialReading(item,presentationLocale,item.editorialReading);
-      if(checked&&Number.isFinite(at)&&checked.expiry>at&&confirmsFieldLanguage(checked.brief.title,presentationLocale)
-        &&confirmsFieldLanguage(checked.brief.summary,presentationLocale))brief=checked.brief;
+      if(checked&&Number.isFinite(at)&&checked.expiry>at)brief=checked.brief;
     }
-    if(!sameLocale&&brief&&(!confirmsFieldLanguage(brief.title,presentationLocale)||!confirmsFieldLanguage(brief.summary,presentationLocale)))brief=null;
+    // Match production language preparation only after independently binding
+    // the copy to the exact originals. The compact model omits some locales.
+    if(brief&&(!await confirmsExpandedFieldLanguage(brief.title,presentationLocale)
+      ||!await confirmsExpandedFieldLanguage(brief.summary,presentationLocale)))brief=null;
     return {
       key:item.key, title:original.card.title, summary:text?.summary, language:newsOriginalLanguage(original),
       prepared:sameLocale?verifiedPreparedReading(item,page,at):null,

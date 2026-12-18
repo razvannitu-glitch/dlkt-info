@@ -163,9 +163,16 @@ test('current reviewed feed evidence restores collection without bypassing the n
   assert.equal(sourceRequest(source,Date.parse('2027-01-15T23:59:59Z')).href,source.endpoint);
   assert.throws(()=>sourceRequest(source,Date.parse('2027-01-16T00:00:00Z')),/RIGHTS_REVIEW_EXPIRED/);
  }
- for(const id of ['gv-world','gv-culture']){
+});
+
+test('December 18 publisher review restores only registered feeds through the inclusive UTC cutoff',()=>{
+ for(const id of ['gv-world','gv-culture','govuk-products','ncsc-news']){
   const source=ICEO_SOURCES.find(s=>s.id===id);
   assert.ok(source);
-  assert.throws(()=>sourceRequest(source,Date.parse('2026-12-17T00:00:00Z')),/RIGHTS_REVIEW_EXPIRED/);
+  assert.equal(sourceRequest(source,Date.parse('2026-12-18T12:00:00Z')).href,source.endpoint);
+  assert.equal(source.rightsCheckedAt,'2026-12-18');
+  assert.equal(sourceRequest(source,Date.parse('2027-01-17T23:59:59.999Z')).href,source.endpoint);
+  assert.throws(()=>sourceRequest(source,Date.parse('2027-01-18T00:00:00Z')),/RIGHTS_REVIEW_EXPIRED/);
+  assert.throws(()=>sourceRequest({...source,rightsReviewBy:'2028-01-01'},Date.parse('2027-01-18T00:00:00Z')),/SOURCE_NOT_REGISTERED/);
  }
 });

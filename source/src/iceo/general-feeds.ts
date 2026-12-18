@@ -1,12 +1,11 @@
 import type {SourceDefinition} from './contracts.js';
-// Global Voices: publisher RSS and site-wide CC BY 3.0 statement reviewed at
-// https://globalvoices.org/feeds/; exact current gv-world feed verified in
-// committed edition 15826 (2 articles). The separate attribution-policy page
-// remains inaccessible and the independent source probe timed out: keep the
-// existing boundary and do not widen the licensed text or translation rights.
+// Reviewed 2026-12-18 at https://globalvoices.org/feeds/ and the linked
+// attribution policy. Both registered RSS channels returned 200 and passed
+// extraction with author/translator credits. Text only, no new media or
+// external translation permission. Preserve the existing CC BY attribution.
 // EFF: https://www.eff.org/copyright grants CC BY 4.0 for original text only;
 // exact feed HTTP 200, identity accepted, in Actions 49903470057/job 153796744214.
-const rights={rightsCheckedAt:'2026-11-16',rightsReviewBy:'2026-12-16'} as const;
+const rights={rightsCheckedAt:'2026-12-18',rightsReviewBy:'2027-01-17'} as const;
 const effRights={rightsCheckedAt:'2026-12-16',rightsReviewBy:'2027-01-15'} as const;
 const gv={...rights,publisher:'Global Voices',adapter:'reviewed-feed',homepage:'https://globalvoices.org/feeds/',termsUrl:'https://globalvoices.org/about/global-voices-attribution-policy/',
  attribution:'Source: Global Voices, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/). A publisher-feed excerpt where available; original and translation credits are retained. Any displayed photograph has its own credit and usage terms, separate from this text license. No endorsement is implied.'} as const;

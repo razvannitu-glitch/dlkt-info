@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {handleNewsPage} from '../.build/api/news-page.js';
-import {NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page.js';
+import {NewsPageError,NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page.js';
 import {validNewsPage,NEWS_MAX_RESPONSE_BYTES} from '../.build/src/iceo/news-page-contracts.js';
 import {newsroomRevisionPayload} from '../.build/src/iceo/newsroom-readings.js';
 import {NewsroomEditionReadings,reviewedEvidenceDigest,verifyPreparedEditorialReading} from '../.build/src/iceo/reviewed-event-briefs.js';
@@ -206,4 +206,59 @@ test('ICEO 2 attaches the exact existing cached pair without another provider di
  item.setSource(null);
  const withdrawn=await call(BASE+'&readingFields=2',source,fetcher,item.clock,actual);
  assert.equal(withdrawn.statusCode,200);assert.equal(JSON.parse(withdrawn.body).items[0].preparedTranslation,undefined);assert.equal(paid,1);
+});
+
+test('a slow authenticated first page keeps the signed edition without waiting for a cold catalogue, but still uses verified warm copy',async t=>{
+ const url=BASE+'&period=recent&lease=page2&readingFields=3',raw=await service().read(parseNewsPageRequest(url));
+ const good=await rowFor(raw.items[0]),snapshot=catalogue([good]);
+ let elapsed=0,loads=0;
+ t.mock.method(performance,'now',()=>elapsed);
+ const slow={async read(){elapsed+=10_500;return raw;}};
+ const fetcher=async()=>{loads++;return Response.json(snapshot);};
+ const result=await call(url,slow,fetcher);
+ assert.equal(result.statusCode,200);assert.equal(loads,0);
+ const page=JSON.parse(result.body);
+ assert.ok(validNewsPage(page,NOW));assert.equal(page.nextCursor,raw.nextCursor);
+ assert.ok(page.items.every(item=>!Object.hasOwn(item,'editorialReading')));
+ const explicit=await call('/api/news-page?view=readings&lang=ro&prepared=1',slow,fetcher);
+ assert.equal(explicit.statusCode,200);assert.equal(loads,1);
+ const warm=await call(url,slow,fetcher);
+ assert.deepEqual(JSON.parse(warm.body).items[0].editorialReading,{locale:'ro',row:good});assert.equal(loads,1);
+});
+
+test('one stalled catalogue does not withhold an authenticated first page past its remaining optional work budget',async t=>{
+ const url=BASE+'&period=recent&lease=page2&readingFields=2',raw=await service().read(parseNewsPageRequest(url));
+ let elapsed=0,release,loads=0,finished=false;
+ t.mock.method(performance,'now',()=>elapsed);t.mock.timers.enable({apis:['setTimeout']});
+ const flush=()=>new Promise(resolve=>setImmediate(resolve));
+ const slow={async read(){elapsed+=9250;return raw;}};
+ const delayed=async()=>{loads++;await new Promise(resolve=>{release=resolve;});return Response.json(catalogue([]));};
+ const pending=call(url,slow,delayed).then(r=>{finished=true;return r;});
+ await flush();assert.equal(loads,1);
+ const direct=call('/api/news-page?view=readings&lang=ro',slow,delayed);
+ elapsed+=749;t.mock.timers.tick(749);await flush();assert.equal(finished,false);
+ elapsed++;t.mock.timers.tick(1);await flush();
+ const bounded=finished;release();
+ const result=await pending;
+ assert.equal(bounded,true);assert.equal(result.statusCode,200);assert.equal(loads,1);
+ assert.deepEqual(JSON.parse((await direct).body),catalogue([]));
+ const page=JSON.parse(result.body);
+ assert.ok(validNewsPage(page,NOW));assert.equal(page.nextCursor,raw.nextCursor);
+ assert.ok(page.items.every(item=>!Object.hasOwn(item,'editorialReading')));
+});
+
+test('no catalogue or translation lookup precedes a valid, committed positional page',async()=>{
+ const url=BASE+'&period=recent&lease=page2&readingFields=3';
+ const raw=await service().read(parseNewsPageRequest(url));
+ let lookups=0;
+ const unexpected=async()=>{lookups++;throw Error('unexpected lookup');};
+ const failed=code=>({async read(){throw new NewsPageError(code);}});
+ for(const [path,source,status] of [
+  [url+'&lang=ro',service(),400],[url,failed('NEWS_POSITION_LEASE_NOT_READY'),409],
+  [url,failed('NEWS_EDITION_EXPIRED'),410],[url,failed('NEWS_CORPUS_UNAVAILABLE'),503],
+  [url,{async read(){return {...raw,resolution:undefined};}},503],
+ ]){
+  const result=await call(path,source,unexpected,()=>NOW,{readPrepared:unexpected});
+  assert.equal(result.statusCode,status);assert.equal(lookups,0);
+ }
 });

@@ -66,18 +66,19 @@ async function readNewsroom(locale: Locale, fetcher: typeof fetch): Promise<News
 // lifetime. The explicit legacy catalogue route still sees sequential edits.
 const pendingNewsroomReads = new WeakMap<typeof fetch, Map<Locale, Promise<NewsroomReadings | null>>>();
 const recentNewsroomReads = new WeakMap<typeof fetch, Map<Locale,{value:NewsroomReadings;checkedAt:number;until:number}>>();
-function sharedNewsroomRead(locale: Locale, fetcher: typeof fetch, clock:()=>number=Date.now,reuse=false): Promise<NewsroomReadings | null> {
+function sharedNewsroomRead(locale: Locale, fetcher: typeof fetch, clock:()=>number=Date.now,reuse=false,allowCold=true): Promise<NewsroomReadings | null> {
   let pending = pendingNewsroomReads.get(fetcher);
   if (!pending) {
     pending = new Map();
     pendingNewsroomReads.set(fetcher, pending);
   }
   const existing = pending.get(locale);
-  if (existing) return existing;
+  if (existing) return allowCold?existing:Promise.resolve(null);
   let recent=recentNewsroomReads.get(fetcher);
   if(!recent){recent=new Map();recentNewsroomReads.set(fetcher,recent);}
   const cache=recent,cached=cache.get(locale),now=clock();
   if(reuse&&cached&&now>=cached.checkedAt&&now<cached.until)return Promise.resolve(cached.value);
+  if(!allowCold)return Promise.resolve(null);
   const read = readNewsroom(locale, fetcher).then(value=>{
     const checkedAt=clock();
     if(value&&Number.isFinite(checkedAt))cache.set(locale,{value,checkedAt,until:checkedAt+30_000});
@@ -86,6 +87,20 @@ function sharedNewsroomRead(locale: Locale, fetcher: typeof fetch, clock:()=>num
   }).finally(() => pending.delete(locale));
   pending.set(locale, read);
   return read;
+}
+
+// The reader's first request has 12s. Reserve the last 2s for the optional
+// 1.5s cache projection and serialization. Never cancel a shared public read
+// on behalf of one slow consumer or treat timeout as an empty catalogue.
+const INITIAL_ENRICHMENT_MS=10_000;
+async function beforeDeadline<T>(work:Promise<T>,deadline:number,fallback:T):Promise<T>{
+ if(!Number.isFinite(deadline))return work;
+ let timer:ReturnType<typeof setTimeout>|undefined;
+ try{
+  return await Promise.race([work,new Promise<T>(resolve=>{
+   timer=setTimeout(()=>resolve(fallback),Math.max(0,deadline-performance.now()));
+  })]);
+ }finally{clearTimeout(timer);}
 }
 
 // Earlier readers enforce exact wire keys and require a matching publisher edition for native pairs.
@@ -116,6 +131,7 @@ function preparedTranslationReader():PagePreparedTranslationReader|null {
 }
 /** News queries read the committed corpus. Reading queries serve only the vetted editorial feed. */
 export async function handleNewsPage(request:IncomingMessage,response:ServerResponse,reader?:NewsPageReader|null,clock:()=>number=Date.now,newsroomFetch:typeof fetch=fetch,preparedReader?:PagePreparedTranslationReader|null,observeFailure:(failure:NewsPageFailure)=>void=logFailure):Promise<void> {
+ const started=performance.now();
  response.setHeader('Content-Type','application/json; charset=utf-8');response.setHeader('X-Content-Type-Options','nosniff');
  response.setHeader('Cache-Control','no-store');response.setHeader('Referrer-Policy','no-referrer');
  const send=(status:number,value:unknown):void=>{response.statusCode=status;response.end(request.method==='HEAD'?'':JSON.stringify(value));};
@@ -167,13 +183,18 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
    // The optional catalogue fetch overlaps existing language verification.
    // Do not start it on a page about to expire. No provider dispatch occurs.
    const catalogueRequested=preparedDelivery&&page.items.length>0&&expiresAt-checkedAt>4500;
-   const catalogue=catalogueRequested?sharedNewsroomRead(page.language,newsroomFetch,clock,true):Promise.resolve(null);
+   const deadline=preparedDelivery&&request.method==='GET'&&query?.positionLease===true&&!continuation
+    ?started+INITIAL_ENRICHMENT_MS:Infinity;
+   const catalogue=catalogueRequested
+    ?beforeDeadline(sharedNewsroomRead(page.language,newsroomFetch,clock,true,performance.now()<deadline),deadline,null)
+    :Promise.resolve(null);
    const prepared=await withPreparedNativeReadings(page,readingMode==='3');
    if(!validNewsPage(prepared,validateAt,city))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
    let delivery=prepared;
    body=JSON.stringify(prepared);
    if(Buffer.byteLength(body,'utf8')>NEWS_MAX_RESPONSE_BYTES)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
-   const projected=await withCommissionReadings(prepared,newsroomFetch,clock);
+   const projected=performance.now()<deadline
+    ?await beforeDeadline(withCommissionReadings(prepared,newsroomFetch,clock),deadline,prepared):prepared;
    if(projected!==prepared && validNewsPage(projected,validateAt,city)){
     const enriched=JSON.stringify(projected);
     if(Buffer.byteLength(enriched,'utf8')<=NEWS_MAX_RESPONSE_BYTES){delivery=projected;body=enriched;}
@@ -201,7 +222,7 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
      }
     }
     // A HEAD request never consumes optional translation-cache reads.
-    const cached=request.method==='GET'?(preparedReader===undefined?(reader===undefined?preparedTranslationReader():null):preparedReader):null;
+    const cached=request.method==='GET'&&performance.now()<deadline?(preparedReader===undefined?(reader===undefined?preparedTranslationReader():null):preparedReader):null;
     if(cached)try{
      const translated=await withPreparedTranslations(delivery,cached,clock);
      if(translated!==delivery&&validNewsPage(translated,Math.min(clock(),expiresAt-1),city)){

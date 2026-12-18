@@ -9,6 +9,7 @@ import {NEWS_READING_PLAN_MAX_BYTES,newsReadingPlanDigest,newsReadingPlanScopeDi
 
 const WRITER=/^[A-Za-z0-9_-]{43,128}$/u,HASH=/^[a-f0-9]{64}$/u;
 const RPC='dlkt_info_news_reading_plan',TIMEOUT_MS=4000,MAX_IO_BYTES=NEWS_READING_PLAN_MAX_BYTES+1024;
+const LARGE_PLAN_BYTES=512*1024,CONFIRM_TIMEOUT_MS=1500;
 const CACHE_ENTRIES=4,CACHE_BYTES=8*1024*1024,CAPABILITY_CACHE_MS=10_000;
 export class NewsReadingPlanStoreError extends Error {
  constructor(readonly code:'NEWS_READING_PLAN_INVALID'|'NEWS_READING_PLAN_UNAVAILABLE',readonly reason:NewsReadFailureReason='unknown') {super(code);this.name='NewsReadingPlanStoreError';}
@@ -86,13 +87,13 @@ export function createNewsReadingPlanStore(environment:Readonly<Record<string,st
   while(cache.size>=CACHE_ENTRIES||cacheBytes+bytes>CACHE_BYTES){const first=cache.keys().next().value as string|undefined;if(first===undefined)break;forget(first);}
   cache.set(id,{plan,bytes,admission});cacheBytes+=bytes;return plan;
  }
- async function request(name:string,body:string,maximum=MAX_IO_BYTES,measurePut=false):Promise<unknown>{
+ async function request(name:string,body:string,maximum=MAX_IO_BYTES,mode:'read'|'put'|'confirm'='read'):Promise<unknown>{
   const requestBytes=Buffer.byteLength(body,'utf8');
   if(requestBytes>maximum)return fail(true);
   // Reserve two extra seconds for a large immutable plan, never retry a
   // timed-out write and never emit a cursor without its authenticated receipt.
-  const timeoutMs=measurePut&&requestBytes>=512*1024?6000:TIMEOUT_MS;
-  const progress=measurePut?new PutProgress():undefined;
+  const timeoutMs=mode==='confirm'?CONFIRM_TIMEOUT_MS:mode==='put'&&requestBytes>=LARGE_PLAN_BYTES?6000:TIMEOUT_MS;
+  const progress=mode==='put'?new PutProgress():undefined;
   const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined,headersReceived=false,timedOut=false;
   const timeoutReason=():NewsReadFailureReason=>headersReceived?'timeout-after-headers':'timeout-before-headers';
   try{
@@ -111,14 +112,29 @@ export function createNewsReadingPlanStore(environment:Readonly<Record<string,st
    throw failure;
   }finally{clearTimeout(timer);controller.abort();}
  }
- const rpc=(action:'put'|'read',id:string,plan:NewsReadingPlan|null):Promise<unknown>=>
-  request(RPC,JSON.stringify({p_action:action,p_id:id,p_plan:plan}),MAX_IO_BYTES,action==='put');
+ const rpc=(mode:'put'|'read'|'confirm',id:string,plan:NewsReadingPlan|null):Promise<unknown>=>
+  request(RPC,JSON.stringify({p_action:mode==='put'?'put':'read',p_id:id,p_plan:plan}),MAX_IO_BYTES,mode);
  async function commit(snapshot:NewsReadingPlan,draftKey:string):Promise<NewsReadingPlanCommit>{
-  const digest=newsReadingPlanDigest(snapshot),result=await rpc('put',digest,snapshot);
+  const digest=newsReadingPlanDigest(snapshot);
+  let result:unknown,timeout:NewsReadingPlanStoreError|undefined;
+  try{result=await rpc('put',digest,snapshot);}
+  catch(error){
+   if(!(error instanceof NewsReadingPlanStoreError)||error.reason!=='timeout-before-headers'
+     ||(planPutMetrics(error)?.requestBytes??0)<LARGE_PLAN_BYTES)throw error;
+   // The database may have committed before the connection was lost. Ask the
+   // authority once, by exact digest, without touching retention or writing again.
+   // A different canonical plan in this scope cannot confirm this particular put.
+   timeout=error;
+   const plan=await rpc('confirm',digest,null).catch(()=>null);
+   result={plan,handle:{id:digest,digest,expiresAt:snapshot.expiresAt}};
+  }
   if(result===null||typeof result!=='object'||Array.isArray(result)||Object.keys(result).length!==2||!('handle'in result)||!('plan'in result)
    ||!validNewsReadingPlanHandle(result.handle)||!validNewsReadingPlan(result.plan,clock())
    ||newsReadingPlanDigest(result.plan)!==result.handle.id||result.handle.expiresAt!==result.plan.expiresAt
-   ||newsReadingPlanScopeDigest(snapshot)!==newsReadingPlanScopeDigest(result.plan))return fail();
+   ||newsReadingPlanScopeDigest(snapshot)!==newsReadingPlanScopeDigest(result.plan)){
+   if(timeout)throw timeout;
+   return fail();
+  }
   const handle=Object.freeze({...result.handle});
   return Object.freeze({handle,plan:retain(result.plan,handle.id,{draftKey,handle})});
  }

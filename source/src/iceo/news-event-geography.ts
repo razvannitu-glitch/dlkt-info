@@ -46,6 +46,35 @@ const temperaturePrelude=/^(?:(?:dup[ăa] (?:(?:un episod|episoade) de )?(?:ger|
 const transitLaunch=/(?:^|[^\p{L}])(?:lanseaz[ăa]|inaugureaz[ăa])\s+(?:(?:un|o|doi|dou[ăa]|trei|patru|\d{1,3})\s+)?(?:noi\s+)?(?:autobuze|tramvaie|linii|rute|curse)(?:\s+(?:noi|electrice|speciale|tematice)){0,3}(?:\s+de\s+[\p{L}]+)?$/iu;
 const excavationSite=/(?:^|[^\p{L}])(?:discovered|unearthed|uncovered|excavated|found)\s+(?:in|at)\s+(?:(?:an?|the|lavish|ancient|historic|prehistoric|royal|roman|[\d,]+-year-old)\s+){0,5}(?:burial mound|tomb|grave|site)(?:\s+the\s+(?:length|size|width|height)\s+of\s+(?:an?|the)\s+(?:(?!in\b|at\b|from\b)[a-z-]+\s+){0,2}[a-z-]+)?$/iu;
 const properPlace=String.raw`[\p{Lu}][\p{L}\p{M}'’-]*(?:\s+(?:(?:of|de|da|do|del|della|di|des|du|es|am|an|auf|der|den|van|von|en|sur|la|le|las|los|el)\s+){0,3}[\p{Lu}][\p{L}\p{M}'’-]*){0,5}`;
+// A service jurisdiction is the operand of the decision, independent of
+// the publisher, the reader and the language of the current selection.
+// Keep the full assertion anchored. A later unrelated place, qualifier,
+// conditional or denial must not be discarded to manufacture a match.
+const serviceIssuer=String.raw`(?:[A-Z][A-Z-]{1,14}|(?:City |Municipal )?[Cc]ouncil|Public works department|Transport authority)`;
+const municipalDecisions=[
+ String.raw`(${properPlace}) Police (?:prohibit|ban|restrict) (?:drones|paragliders|kites)(?:(?:, | and )(?:drones|paragliders|kites)){0,2}(?: (?:during|ahead of) (?:${properPlace}[’']s visit|a state visit|elections))?`,
+ String.raw`Building (?:plan approvals|permits) in (${properPlace}) to be processed (?:with)?in [1-9]\d{0,2} (?:hours?|days?|weeks?)`,
+ String.raw`${serviceIssuer} invites (?:tenders|bids) for (?:white-topping|repairing|resurfacing|widening|paving) [1-9]\d{0,3}(?:\.\d{1,2})? km of roads (?:in|across) (${properPlace})`,
+ String.raw`(?:SIR: )?(${properPlace})[’']s electoral rolls (?:cut|reduced|increased) by (?:over |nearly )?\d{1,2}(?:\.\d+)?%`,
+ String.raw`${serviceIssuer} (?:clarifies|confirms|announces) (${properPlace}) metro[’']s (?:revised |new )?\d{1,3}-minute journey time limit`,
+ String.raw`(?:Private transport associations|Transport associations|Trade unions|Farmers|Teachers|Drivers|Workers) to (?:stage|hold) (?:a )?(?:protest|strike|rally) in (${properPlace}) on (?:January|February|March|April|May|June|July|August|September|October|November|December) (?:[1-9]|[12]\d|3[01])(?:; (?:women |union )?(?:drivers|members|workers) to lead (?:broom |mass )?(?:agitation|march|rally))?`,
+ String.raw`(${properPlace}) launches an? (?:new )?app for (?:public transport|parking|bus passes)(?: and (?:public transport|parking|bus passes))?`,
+ String.raw`(?:Municipiul |Orașul )?(${properPlace}) (?:lansează|va avea) o aplicație (?:unică )?pentru (?:parcări|transport(?: public)?|sesizări)(?:(?:, | și )(?:parcări|transport(?: public)?|sesizări|evenimente sportive și culturale)){0,4}`,
+ String.raw`(${properPlace}) lance une application pour (?:le stationnement|les transports en commun)`,
+ String.raw`(${properPlace}) lanza una aplicación para (?:el transporte público|el estacionamiento)`,
+ String.raw`(${properPlace}) lança um aplicativo para (?:o transporte público|estacionamento)`,
+].map(pattern=>new RegExp('^'+pattern+'[.!]?$','u'));
+const landAcquisition=new RegExp(String.raw`^Exproprieri(?: cu scandal)? în (Sectorul [1-6]) din (${properPlace})(?:[.!]|\. (?:Familii|Locuitori|Proprietari) (?:revoltate|revoltați|nemulțumiți|afectați)(?: pentru că (?:vor pierde|pierd) (?:o parte din )?(?:curți|terenuri|case))?(?:: „(?:Nu vrem|Refuzăm|Cerem) despăgubiri[.!]?”)?)?$`,'u');
+function municipalPlace(text:string):{place:string;district?:string}|null {
+ const district=landAcquisition.exec(text);
+ if(district)return {place:district[2]!,district:district[1]!};
+ for(const pattern of municipalDecisions){
+  const name=pattern.exec(text)?.[1];
+  if(name)return {place:name};
+ }
+ return null;
+}
+
 // These locatives require a named incident immediately before the place. Words like
 // Spanish “en” and Italian “a” also introduce audiences, destinations and bylines.
 const incidentLocation=new RegExp(String.raw`(?<![\p{L}\p{N}])(?:`+
@@ -297,6 +326,19 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
   if(identity&&(/[?？؟]/u.test(publisherlessWording(raw,publisher))||/^(?:no|not|false report of|rumou?r of|simulation of|exercise simulating|niciun|nicio|nu a avut loc|fals|simulare|exercițiu de)\s+/iu.test(wording)))return {tier:'international',located:true};
   if(commentary.test(wording))return {tier:'international',located:true};
   if(hasNativeIncidentNonAssertion(publisherlessWording(raw,publisher)))return {tier:'international',located:true};
+  if(identity&&publisherlessWording(raw,publisher)===wording){
+   const service=municipalPlace(wording);
+   if(service){
+    let target=identityPlaceTier(identity,service.place,[],city,country);
+    // Romanian definite suffix (-ul) is grammatical, not a second alias.
+    // Never strip it from a known or ambiguous catalog name.
+    if(!target.known&&country==='RO'&&service.place.endsWith('ul')&&/ (?:lansează|va avea) o aplicație /u.test(wording))
+     target=identityPlaceTier(identity,service.place.slice(0,-2),[],city,country);
+    const district=service.district!==undefined&&target.tier==='local'&&city!==null&&neighborhood!==undefined
+     &&validNewsNeighborhood(neighborhood,city)&&equivalentNeighborhood(service.district,neighborhood);
+    return {tier:district?'neighborhood':target.tier,located:true};
+   }
+  }
   const nativePlace=nativeIncidentPlace(wording);
   if(nativePlace!==null){
    // The narrow native grammar means a complete original assertion, not a

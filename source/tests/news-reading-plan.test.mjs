@@ -189,3 +189,67 @@ test('large edition can accept a slow authenticated acknowledgement without a se
  const result=await pending;
  assert.equal(result.handle.id,newsReadingPlanDigest(plan));assert.equal(calls,1);
 });
+
+test('Tokyo opens and continues the exact edition after the authority saved a large plan but its acknowledgement never arrived',async t=>{
+ const corpus=new CorpusMemoryStore([epoch(Array.from({length:1031},(_,i)=>article(20000+i)))]),authority=corpus.plans;
+ const query={language:'ja',sourceScope:'all',geographicHome:true,cityId:'1850147',cityConfirmed:true,countryCode:'JP',
+  filter:'all',cursor:null,period:'recent',pageLease:true,positionLease:true};
+ const clock=()=>NOW+60_000,calls=[];
+ let saved;
+ const reader=()=>{
+  const remote=createNewsReadingPlanStore(environment,async(_url,init)=>{
+   const args=JSON.parse(init.body);
+   calls.push({action:args.p_action,id:args.p_id,signal:init.signal,writer:init.headers['x-dlkt-share-write'],bytes:Buffer.byteLength(init.body)});
+   if(args.p_action==='read'){
+    assert.equal(args.p_plan,null);
+    return json(await authority.read({id:args.p_id,digest:args.p_id}));
+   }
+   saved=await authority.put(args.p_plan);
+   return new Promise(()=>{});
+  },clock);
+  return new NewsPageService({read:()=>corpus.read(),plans:{...remote,capability:authority.capability}},writer,clock);
+ };
+ t.mock.timers.enable({apis:['setTimeout']});
+ const service=reader(),pending=service.read(query);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.ok(calls[0].bytes>512*1024);assert.ok(saved);
+ t.mock.timers.tick(5999);assert.equal(calls.length,1);
+ t.mock.timers.tick(1);
+ const first=await pending;
+ assert.ok(first.nextCursor);assert.equal(first.items.length,20);
+ assert.equal(first.startedAt,saved.plan.startedAt);assert.equal(first.editionExpiresAt,saved.handle.expiresAt);
+ assert.deepEqual(calls.map(c=>c.action),['put','read']);
+ assert.equal(calls[0].signal.aborted,true);
+ assert.equal((await service.read(query)).nextCursor,first.nextCursor);assert.equal(calls.length,2);
+ const second=await reader().read({...query,cursor:first.nextCursor});
+ assert.equal(second.resolution.from,first.resolution.to);
+ assert.deepEqual(calls.map(c=>c.action),['put','read','read']);
+ assert.ok(calls.every(c=>c.id===saved.handle.id&&c.writer===writer));
+});
+
+test('confirmation of a timed-out large plan rejects missing, mismatched and late evidence without repeating the write',async t=>{
+ const plan=await planFixture(epoch(Array.from({length:720},(_,i)=>article(22000+i))));
+ assert.ok(Buffer.byteLength(JSON.stringify(plan))>512*1024);
+ const other={...plan,startedAt:new Date(Date.parse(plan.startedAt)+1).toISOString(),expiresAt:new Date(Date.parse(plan.expiresAt)+1).toISOString()};
+ assert.ok(validNewsReadingPlan(other,NOW+61_000));assert.equal(newsReadingPlanScopeDigest(plan),newsReadingPlanScopeDigest(other));
+ t.mock.timers.enable({apis:['setTimeout']});
+ for(const mode of ['missing','other','timeout','refused']){
+  const calls=[];
+  const remote=createNewsReadingPlanStore(environment,async(_url,init)=>{
+   const {p_action:action}=JSON.parse(init.body);calls.push({action,signal:init.signal});
+   if(mode==='refused')return new Response(null,{status:403});
+   if(action==='put'||mode==='timeout')return new Promise(()=>{});
+   return json(mode==='missing'?null:other);
+  },()=>NOW+61_000);
+  const failure=assert.rejects(remote.put(plan),{code:'NEWS_READING_PLAN_UNAVAILABLE',reason:mode==='refused'?'http-status':'timeout-before-headers'});
+  await new Promise(resolve=>setImmediate(resolve));
+  t.mock.timers.tick(6000);await new Promise(resolve=>setImmediate(resolve));
+  if(mode==='timeout'){
+   t.mock.timers.tick(1499);assert.equal(calls[1].signal.aborted,false);
+   t.mock.timers.tick(1);
+  }
+  await failure;
+  assert.deepEqual(calls.map(c=>c.action),mode==='refused'?['put']:['put','read']);
+  assert.ok(calls.every(c=>c.signal.aborted));
+ }
+});
