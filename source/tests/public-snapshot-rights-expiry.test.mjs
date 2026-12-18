@@ -14,8 +14,12 @@ import {ICEO_SOURCES} from '../.build/src/iceo/registry.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {article,hash,iso,snapshot} from './fixtures/news-corpus.mjs';
 
-const expiring=ICEO_SOURCES.find(source=>source.id==='govuk-products');
-const healthy=ICEO_SOURCES.find(source=>source.id==='govuk-news');
+// Review dates move independently. Exercise both sides of a real UTC cutoff
+// without assuming a fixed renewal order for feeds from the same publisher.
+const feeds=ICEO_SOURCES.filter(source=>['govuk-products','govuk-news'].includes(source.id))
+ .sort((a,b)=>a.rightsReviewBy.localeCompare(b.rightsReviewBy));
+assert.equal(feeds.length,2);
+const expiring=feeds[0],healthy=feeds.at(-1);
 assert.ok(expiring&&healthy);
 const reviewEnd=Date.parse(expiring.rightsReviewBy+'T00:00:00.000Z')+86_400_000;
 assert.ok(Date.parse(healthy.rightsReviewBy+'T00:00:00.000Z')+86_400_000>reviewEnd);

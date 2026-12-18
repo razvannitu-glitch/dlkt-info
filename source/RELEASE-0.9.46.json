@@ -62,7 +62,7 @@
   "expectedSchemaFingerprint": "77d013fb91719594df00825de43db5a82126cd37342d4ad0d3f6c5387e183bea",
   "reviewPublicationMode": "human-review-private-no-auto-publication",
   "revision": "iceo-primary-mesh-1",
-  "createdAt": "2026-12-18T10:26:58.472Z",
+  "createdAt": "2026-12-18T10:35:24.532Z",
   "palette": {
     "black": "#000000",
     "white": "#FFFFFF",
@@ -1289,7 +1289,7 @@
     "tests/provisioning-control.test.mjs": "199628a16e1c66852c497132e98e2248524620e61b92b2cb52748affe1736e5f",
     "tests/public-module-graph.test.mjs": "af3264dc1bc9db8f0484897341a30bd71aa562187170c0346bd6429c895f2d14",
     "tests/public-release-receipt.test.mjs": "91ed9aec4c5bf0128cc70e0667bb1e498df90071add5f1acdeb562558eceb297",
-    "tests/public-snapshot-rights-expiry.test.mjs": "27d254be3e5a7e644fad6a3dfdc64909cb3998b3d60a33ecfdc049714273fb47",
+    "tests/public-snapshot-rights-expiry.test.mjs": "dfad67f65dac2c95a27efa659fec8f4ec570a08fdfc7f68461ddaa5a5d796bcc",
     "tests/publisher-article-proof.test.mjs": "cb9c59ebf8f54190e53fdab392e68a4e8f805ecdfa6c26f6f2c87ffedda9d5aa",
     "tests/publisher-excerpt-value.test.mjs": "0e9d25a25bbe259584ba3c2b5895f60adf89b79e731f1269967b49d10577f728",
     "tests/publisher-headline-grouping.test.mjs": "dd8487f93b911de6d06520adc31a6c3cc9f0619e6aba657e34824e91be313302",
