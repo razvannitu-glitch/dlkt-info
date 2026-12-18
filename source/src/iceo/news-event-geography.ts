@@ -320,6 +320,10 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
     const verified=identityPlaceTier(identity,literal,[],city,country);
     if(verified.known)return {tier:verified.tier,located:true};
    }
+   // Only a confirmed road closure with an optional count of unnamed
+   // administrative divisions can follow the exact country operand here.
+   const closure=/^(.+?)\s+(?:close[sd]?|block(?:s|ed)?)\s+roads(?:\s+(?:in|across)\s+(?:several|multiple|two|three|four|five|[1-9]\d{0,2})\s+(?:counties|districts|regions|provinces))?[.!]?$/iu.exec(countryPlace);
+   if(closure&&isEventCountryLabel(closure[1]!))return {tier:identityPlaceTier(identity,closure[1]!,[],city,country).tier,located:true};
    // A narrow reporting suffix is not a second geographical operand. Do not
    // strip arbitrary prose, a phrase about an audience, or a further incident.
    const report=/^(.+?)(?:\s*\((?:VIDEO|PHOTO|FOTO|IMAGINI)\)|,\s*(?:(?:damaging (?:homes|roads)|(?:thousands|hundreds) evacuated|(?:mayor|officials?) confirms? closure|Reuters reports)))$/iu.exec(countryPlace.replace(/[.!。！]$/u,''));

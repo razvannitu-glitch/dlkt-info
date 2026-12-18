@@ -28,6 +28,14 @@ const expectSingle=async (id,title,cityId,countryCode,expected,extra={})=>{
  assert.equal(p.items[0].card.sourceUrl,source.sourceUrl);assert.equal(p.items[0].card.id,source.id);assert.equal(p.items[0].card.contentHash,source.contentHash);
 };
 const cases=[
+ ['confirmed road closure applies to the reported country','Floods in Romania close roads in several counties','683506','RO','national'],
+ ['same incident in a country-only edition','Floods in Romania close roads in several counties',null,'RO','national'],
+ ['confirmed road closure across administrative divisions','Storms in Canada blocked roads across three provinces.',null,'CA','national'],
+ ['a foreign road closure stays international','Floods in Romania close roads in several counties',null,'FR','international'],
+ ['a second named place cannot be stripped','Floods in Romania close roads in France',null,'RO','international'],
+ ['a possible consequence is not a confirmed incident','Floods in Romania may close roads in several counties',null,'RO','international'],
+ ['ambiguous name stays unresolved with a road closure','Floods in Georgia close roads in several counties',null,'GE','international'],
+ ['a simulation is not an incident','Floods in Romania close roads in several counties in a simulation',null,'RO','international'],
  ['same-country ambiguous name gives country, never selected city','Fire in Springfield','4409896','US','national'],
  ['same-country ambiguous name does not follow a second selected city','Fire in Springfield','4250542','US','national'],
  ['same-country ambiguous name, country-only','Fire in Springfield',null,'US','national'],
