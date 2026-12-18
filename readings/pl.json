@@ -139,6 +139,24 @@
       ]
     },
     {
+      "key": "article:99f3427053b1779a513dc4b2",
+      "url": "https://www.digi24.ro/stiri/accident-grav-cu-un-autocar-in-bacau-cinci-persoane-au-ajuns-la-spital-iar-soferul-a-ramas-incarcerat-4085525",
+      "evidenceSha256": "9c9e884b8811f10d95d233cb8e7dcaaf7434d01e61ffe57320e891fc7e57542b",
+      "revision": "pl-47d42992be56c27ab8965872",
+      "title": "Pięć osób trafiło do szpitala po wypadku autokaru na wyjeździe z Bacău",
+      "summary": "Autokarem jechały 22 osoby, gdy pojazd uderzył w środkową wyspę ronda. Ratownicy uwolnili kierowcę z uszkodzonej kabiny. Policja ustala przyczynę wypadku.",
+      "evidence": [
+        {
+          "url": "https://www.digi24.ro/stiri/accident-grav-cu-un-autocar-in-bacau-cinci-persoane-au-ajuns-la-spital-iar-soferul-a-ramas-incarcerat-4085525",
+          "note": "Digi24 confirmă locul accidentului, numărul persoanelor din autocar, intervenția de descarcerare și ancheta poliției."
+        },
+        {
+          "url": "https://www.radioromania.ro/stiri-locale/bacau-5-persoane-spitalizate-dupa-ce-un-autocar-a-lovit-un-sens-giratoriu-id251079.html",
+          "note": "Radio România confirmă, pe baza informațiilor transmise de pompieri, că cinci persoane au fost transportate la spital."
+        }
+      ]
+    },
+    {
       "key": "article:9ad88d32cbc8b741c6ece93c",
       "url": "https://www.digi24.ro/stiri/actualitate/politica/robert-negoita-despre-majorarea-taxelor-si-impozitelor-fix-cu-noi-nu-s-a-discutat-si-anul-trecut-am-incasat-mai-putin-4069345",
       "evidenceSha256": "d8dd6988a5a4195ae3570354c0cec3678d6879fc0e38656d48fe0bc756e20d1e",
@@ -211,6 +229,24 @@
       ]
     },
     {
+      "key": "article:fe27684546fabe6143574df5",
+      "url": "https://www.prosport.ro/diverse/mirel-radoi-afaceri-judetul-iasi-milioane-euro-20590606",
+      "evidenceSha256": "cbe3e3f7df27f88f10623beae8db776c72898ccad04c34c3974130a929ccef49",
+      "revision": "pl-b0baa7fd26935c9b2c17df97",
+      "title": "W rumuńskim okręgu Iași trwają prace nad projektem nowego parku handlowego",
+      "summary": "Działka w miejscowości Răducăneni przy drodze krajowej nr 28 ma 6638 metrów kwadratowych. Nad siecią parków handlowych pracują Hubix, Goldbach i spółka, którą zarządza Mirel Rădoi.",
+      "evidence": [
+        {
+          "url": "https://www.prosport.ro/diverse/mirel-radoi-afaceri-judetul-iasi-milioane-euro-20590606",
+          "note": "ProSport relatează despre proiectul comercial din județul Iași și despre parteneriatul pentru dezvoltarea parcurilor comerciale."
+        },
+        {
+          "url": "https://www.ziaruldeiasi.ro/stiri/fostul-selectioner-mirel-radoi-intra-in-afaceri-in-judetul-iasi-proiect-de-milioane-de-euro-la-raducaneni-in-parcuri-de-retail-cine-sunt-chiriasii--1919618.html",
+          "note": "Ziarul de Iași documentează amplasamentul, suprafața, societățile implicate și structura parteneriatului. Terenul nu este atribuit lui Rădoi."
+        }
+      ]
+    },
+    {
       "key": "local:local-news:683506:bucharest-b365:3af1ebb73f3f591c18c568d3",
       "url": "https://b365.ro/licitatia-pmb-pentru-cele-79-de-tramvaie-noi-isca-controverse-in-randul-producatorilor-europeni-ce-solutii-tehnice-au-fost-prezentate-pana-acum-631758/",
       "evidenceSha256": "4866060dedf660dfa2e2b575a6cd5c6e1754210d5d1d481fb01a76d4ef3adfab",
@@ -261,6 +297,28 @@
         {
           "url": "https://hotnews.ro/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-in-cele-mai-geroase-zile-din-acest-sezon-2424677",
           "note": "Original HotNews interviews with the patients' representative and the Fundeni and C.C. Iliescu managers. The two managers described reduced heat supply and no disruption to their own services. HotNews did not reach the oncology institute's manager by publication."
+        }
+      ]
+    },
+    {
+      "key": "story:93ca314b928e490bff649bfc85fd5b6b13e530710a034c69cab9d78ded466102",
+      "url": "https://www.thehindu.com/sport/football/fifa-announces-netflix-wins-us-broadcast-rights-to-the-2030-and-2034-mens-world-cups/article71829894.ece",
+      "evidenceSha256": "8bece8aa670403c9d7c0719aa1e107f57a65cfe4d16056f36418915c3939808f",
+      "revision": "pl-113f1eacc14bd8e9fd2c0e22",
+      "title": "Netflix pokaże w Stanach Zjednoczonych mistrzostwa świata w piłce nożnej mężczyzn w 2030 i 2034 roku",
+      "summary": "Każdy abonament obejmie transmisje na żywo wszystkich 104 meczów każdej edycji. Według FIFA Netflix uzyskał w Stanach Zjednoczonych wyłączne prawa do transmisji w językach angielskim i hiszpańskim.",
+      "evidence": [
+        {
+          "url": "https://www.thehindu.com/sport/football/fifa-announces-netflix-wins-us-broadcast-rights-to-the-2030-and-2034-mens-world-cups/article71829894.ece",
+          "note": "Titlul verificat al articolului din The Hindu identifică acordul pentru competițiile masculine din 2030 și 2034 și teritoriul american."
+        },
+        {
+          "url": "https://www.bbc.com/sport/football/articles/cmy9771elvwjo",
+          "note": "BBC Sport confirmă ambele ediții ale competiției masculine și numărul meciurilor difuzate."
+        },
+        {
+          "url": "https://inside.fifa.com/tournament-organisation/commercial/media-releases/netflix-2030-and-2034-editions-of-the-fifa-world-cup",
+          "note": "Comunicatul FIFA din 17 decembrie 2026 precizează limbile acoperite, exclusivitatea în Statele Unite și accesul în direct la toate meciurile pentru fiecare abonament."
         }
       ]
     }

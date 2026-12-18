@@ -139,6 +139,24 @@
       ]
     },
     {
+      "key": "article:99f3427053b1779a513dc4b2",
+      "url": "https://www.digi24.ro/stiri/accident-grav-cu-un-autocar-in-bacau-cinci-persoane-au-ajuns-la-spital-iar-soferul-a-ramas-incarcerat-4085525",
+      "evidenceSha256": "9c9e884b8811f10d95d233cb8e7dcaaf7434d01e61ffe57320e891fc7e57542b",
+      "revision": "zh-Hant-cb39b00f88b5b08a33cd650d",
+      "title": "羅馬尼亞巴克烏市郊發生巴士事故，五人送醫",
+      "summary": "一輛載有22人的巴士撞上圓環中央的安全島。救難人員從受損的駕駛室救出司機。警方正在調查肇事原因。",
+      "evidence": [
+        {
+          "url": "https://www.digi24.ro/stiri/accident-grav-cu-un-autocar-in-bacau-cinci-persoane-au-ajuns-la-spital-iar-soferul-a-ramas-incarcerat-4085525",
+          "note": "Digi24 confirmă locul accidentului, numărul persoanelor din autocar, intervenția de descarcerare și ancheta poliției."
+        },
+        {
+          "url": "https://www.radioromania.ro/stiri-locale/bacau-5-persoane-spitalizate-dupa-ce-un-autocar-a-lovit-un-sens-giratoriu-id251079.html",
+          "note": "Radio România confirmă, pe baza informațiilor transmise de pompieri, că cinci persoane au fost transportate la spital."
+        }
+      ]
+    },
+    {
       "key": "article:9ad88d32cbc8b741c6ece93c",
       "url": "https://www.digi24.ro/stiri/actualitate/politica/robert-negoita-despre-majorarea-taxelor-si-impozitelor-fix-cu-noi-nu-s-a-discutat-si-anul-trecut-am-incasat-mai-putin-4069345",
       "evidenceSha256": "d8dd6988a5a4195ae3570354c0cec3678d6879fc0e38656d48fe0bc756e20d1e",
@@ -211,6 +229,24 @@
       ]
     },
     {
+      "key": "article:fe27684546fabe6143574df5",
+      "url": "https://www.prosport.ro/diverse/mirel-radoi-afaceri-judetul-iasi-milioane-euro-20590606",
+      "evidenceSha256": "cbe3e3f7df27f88f10623beae8db776c72898ccad04c34c3974130a929ccef49",
+      "revision": "zh-Hant-6801981a61c43a92ad35cfea",
+      "title": "米雷爾·勒多伊的商業夥伴在羅馬尼亞雅西縣開發零售園區",
+      "summary": "開發用地位於拉杜克訥尼，緊鄰28號國道，面積為6638平方公尺。勒多伊管理的公司也與兩家合作夥伴共同開發多個零售園區。",
+      "evidence": [
+        {
+          "url": "https://www.prosport.ro/diverse/mirel-radoi-afaceri-judetul-iasi-milioane-euro-20590606",
+          "note": "ProSport relatează despre proiectul comercial din județul Iași și despre parteneriatul pentru dezvoltarea parcurilor comerciale."
+        },
+        {
+          "url": "https://www.ziaruldeiasi.ro/stiri/fostul-selectioner-mirel-radoi-intra-in-afaceri-in-judetul-iasi-proiect-de-milioane-de-euro-la-raducaneni-in-parcuri-de-retail-cine-sunt-chiriasii--1919618.html",
+          "note": "Ziarul de Iași documentează amplasamentul, suprafața, societățile implicate și structura parteneriatului. Terenul nu este atribuit lui Rădoi."
+        }
+      ]
+    },
+    {
       "key": "local:local-news:683506:bucharest-b365:3af1ebb73f3f591c18c568d3",
       "url": "https://b365.ro/licitatia-pmb-pentru-cele-79-de-tramvaie-noi-isca-controverse-in-randul-producatorilor-europeni-ce-solutii-tehnice-au-fost-prezentate-pana-acum-631758/",
       "evidenceSha256": "4866060dedf660dfa2e2b575a6cd5c6e1754210d5d1d481fb01a76d4ef3adfab",
@@ -261,6 +297,28 @@
         {
           "url": "https://hotnews.ro/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-in-cele-mai-geroase-zile-din-acest-sezon-2424677",
           "note": "Original HotNews interviews with the patients' representative and the Fundeni and C.C. Iliescu managers. The two managers described reduced heat supply and no disruption to their own services. HotNews did not reach the oncology institute's manager by publication."
+        }
+      ]
+    },
+    {
+      "key": "story:93ca314b928e490bff649bfc85fd5b6b13e530710a034c69cab9d78ded466102",
+      "url": "https://www.thehindu.com/sport/football/fifa-announces-netflix-wins-us-broadcast-rights-to-the-2030-and-2034-mens-world-cups/article71829894.ece",
+      "evidenceSha256": "8bece8aa670403c9d7c0719aa1e107f57a65cfe4d16056f36418915c3939808f",
+      "revision": "zh-Hant-c53a51220663a0f6d552e65b",
+      "title": "網飛將在美國直播2030年及2034年男子世界盃足球賽",
+      "summary": "美國所有訂戶都能收看每屆全部104場比賽的直播。國際足球總會宣布，網飛取得這兩屆賽事在美國的英語與西班牙語獨家轉播權。",
+      "evidence": [
+        {
+          "url": "https://www.thehindu.com/sport/football/fifa-announces-netflix-wins-us-broadcast-rights-to-the-2030-and-2034-mens-world-cups/article71829894.ece",
+          "note": "Titlul verificat al articolului din The Hindu identifică acordul pentru competițiile masculine din 2030 și 2034 și teritoriul american."
+        },
+        {
+          "url": "https://www.bbc.com/sport/football/articles/cmy9771elvwjo",
+          "note": "BBC Sport confirmă ambele ediții ale competiției masculine și numărul meciurilor difuzate."
+        },
+        {
+          "url": "https://inside.fifa.com/tournament-organisation/commercial/media-releases/netflix-2030-and-2034-editions-of-the-fifa-world-cup",
+          "note": "Comunicatul FIFA din 17 decembrie 2026 precizează limbile acoperite, exclusivitatea în Statele Unite și accesul în direct la toate meciurile pentru fiecare abonament."
         }
       ]
     }

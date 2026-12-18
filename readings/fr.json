@@ -601,6 +601,24 @@
       ]
     },
     {
+      "key": "article:99f3427053b1779a513dc4b2",
+      "url": "https://www.digi24.ro/stiri/accident-grav-cu-un-autocar-in-bacau-cinci-persoane-au-ajuns-la-spital-iar-soferul-a-ramas-incarcerat-4085525",
+      "evidenceSha256": "9c9e884b8811f10d95d233cb8e7dcaaf7434d01e61ffe57320e891fc7e57542b",
+      "revision": "fr-cc18a77ec2bc943bbb6c3592",
+      "title": "Cinq personnes transportées à l’hôpital après un accident d’autocar à la sortie de Bacău",
+      "summary": "L’autocar transportait 22 personnes lorsqu’il a heurté l’îlot central d’un rond-point. Les secours ont dégagé le conducteur de sa cabine endommagée. La police enquête sur les causes de l’accident.",
+      "evidence": [
+        {
+          "url": "https://www.digi24.ro/stiri/accident-grav-cu-un-autocar-in-bacau-cinci-persoane-au-ajuns-la-spital-iar-soferul-a-ramas-incarcerat-4085525",
+          "note": "Digi24 confirmă locul accidentului, numărul persoanelor din autocar, intervenția de descarcerare și ancheta poliției."
+        },
+        {
+          "url": "https://www.radioromania.ro/stiri-locale/bacau-5-persoane-spitalizate-dupa-ce-un-autocar-a-lovit-un-sens-giratoriu-id251079.html",
+          "note": "Radio România confirmă, pe baza informațiilor transmise de pompieri, că cinci persoane au fost transportate la spital."
+        }
+      ]
+    },
+    {
       "key": "article:9ad88d32cbc8b741c6ece93c",
       "url": "https://www.digi24.ro/stiri/actualitate/politica/robert-negoita-despre-majorarea-taxelor-si-impozitelor-fix-cu-noi-nu-s-a-discutat-si-anul-trecut-am-incasat-mai-putin-4069345",
       "evidenceSha256": "d8dd6988a5a4195ae3570354c0cec3678d6879fc0e38656d48fe0bc756e20d1e",
@@ -961,6 +979,24 @@
       ]
     },
     {
+      "key": "article:fe27684546fabe6143574df5",
+      "url": "https://www.prosport.ro/diverse/mirel-radoi-afaceri-judetul-iasi-milioane-euro-20590606",
+      "evidenceSha256": "cbe3e3f7df27f88f10623beae8db776c72898ccad04c34c3974130a929ccef49",
+      "revision": "fr-84c30a7de8a754797f7cfd4f",
+      "title": "Les partenaires commerciaux de Mirel Rădoi développent un parc commercial dans le département de Iași",
+      "summary": "Le projet occupe un terrain de 6 638 mètres carrés à Răducăneni, au bord de la route nationale 28. Hubix travaille avec Goldbach et la société dirigée par Rădoi pour créer un réseau de parcs commerciaux.",
+      "evidence": [
+        {
+          "url": "https://www.prosport.ro/diverse/mirel-radoi-afaceri-judetul-iasi-milioane-euro-20590606",
+          "note": "ProSport relatează despre proiectul comercial din județul Iași și despre parteneriatul pentru dezvoltarea parcurilor comerciale."
+        },
+        {
+          "url": "https://www.ziaruldeiasi.ro/stiri/fostul-selectioner-mirel-radoi-intra-in-afaceri-in-judetul-iasi-proiect-de-milioane-de-euro-la-raducaneni-in-parcuri-de-retail-cine-sunt-chiriasii--1919618.html",
+          "note": "Ziarul de Iași documentează amplasamentul, suprafața, societățile implicate și structura parteneriatului. Terenul nu este atribuit lui Rădoi."
+        }
+      ]
+    },
+    {
       "key": "local:local-news:683506:bucharest-b365:3af1ebb73f3f591c18c568d3",
       "url": "https://b365.ro/licitatia-pmb-pentru-cele-79-de-tramvaie-noi-isca-controverse-in-randul-producatorilor-europeni-ce-solutii-tehnice-au-fost-prezentate-pana-acum-631758/",
       "evidenceSha256": "4866060dedf660dfa2e2b575a6cd5c6e1754210d5d1d481fb01a76d4ef3adfab",
@@ -1265,6 +1301,28 @@
         {
           "url": "https://hotnews.ro/cauza-incendiului-de-la-hotelul-alpin-din-poiana-brasov-primele-concluzii-ale-anchetatorilor-2424686",
           "note": "HotNews also reports the prosecutor's findings via News.ro: the investigators consider a damaged or poorly insulated cable in the upper part of the hotel the probable source of ignition."
+        }
+      ]
+    },
+    {
+      "key": "story:93ca314b928e490bff649bfc85fd5b6b13e530710a034c69cab9d78ded466102",
+      "url": "https://www.thehindu.com/sport/football/fifa-announces-netflix-wins-us-broadcast-rights-to-the-2030-and-2034-mens-world-cups/article71829894.ece",
+      "evidenceSha256": "8bece8aa670403c9d7c0719aa1e107f57a65cfe4d16056f36418915c3939808f",
+      "revision": "fr-cb18fd2988292c6842bcf2db",
+      "title": "Netflix diffusera aux États-Unis les Coupes du monde masculines de football de 2030 et 2034",
+      "summary": "Quel que soit leur abonnement, les spectateurs pourront suivre en direct les 104 rencontres de chaque édition. La fédération internationale a confirmé que les droits de diffusion en anglais et en espagnol étaient exclusifs aux États-Unis.",
+      "evidence": [
+        {
+          "url": "https://www.thehindu.com/sport/football/fifa-announces-netflix-wins-us-broadcast-rights-to-the-2030-and-2034-mens-world-cups/article71829894.ece",
+          "note": "Titlul verificat al articolului din The Hindu identifică acordul pentru competițiile masculine din 2030 și 2034 și teritoriul american."
+        },
+        {
+          "url": "https://www.bbc.com/sport/football/articles/cmy9771elvwjo",
+          "note": "BBC Sport confirmă ambele ediții ale competiției masculine și numărul meciurilor difuzate."
+        },
+        {
+          "url": "https://inside.fifa.com/tournament-organisation/commercial/media-releases/netflix-2030-and-2034-editions-of-the-fifa-world-cup",
+          "note": "Comunicatul FIFA din 17 decembrie 2026 precizează limbile acoperite, exclusivitatea în Statele Unite și accesul în direct la toate meciurile pentru fiecare abonament."
         }
       ]
     },

@@ -139,6 +139,24 @@
       ]
     },
     {
+      "key": "article:99f3427053b1779a513dc4b2",
+      "url": "https://www.digi24.ro/stiri/accident-grav-cu-un-autocar-in-bacau-cinci-persoane-au-ajuns-la-spital-iar-soferul-a-ramas-incarcerat-4085525",
+      "evidenceSha256": "9c9e884b8811f10d95d233cb8e7dcaaf7434d01e61ffe57320e891fc7e57542b",
+      "revision": "ko-da47ba0a473b43525e3f9dfd",
+      "title": "루마니아 바커우 외곽에서 버스 사고로 5명 병원 이송",
+      "summary": "22명이 탄 버스가 회전교차로 중앙의 교통섬을 들이받았다. 구조대는 파손된 운전석에서 운전기사를 구조했다. 경찰은 사고 원인을 조사하고 있다.",
+      "evidence": [
+        {
+          "url": "https://www.digi24.ro/stiri/accident-grav-cu-un-autocar-in-bacau-cinci-persoane-au-ajuns-la-spital-iar-soferul-a-ramas-incarcerat-4085525",
+          "note": "Digi24 confirmă locul accidentului, numărul persoanelor din autocar, intervenția de descarcerare și ancheta poliției."
+        },
+        {
+          "url": "https://www.radioromania.ro/stiri-locale/bacau-5-persoane-spitalizate-dupa-ce-un-autocar-a-lovit-un-sens-giratoriu-id251079.html",
+          "note": "Radio România confirmă, pe baza informațiilor transmise de pompieri, că cinci persoane au fost transportate la spital."
+        }
+      ]
+    },
+    {
       "key": "article:9ad88d32cbc8b741c6ece93c",
       "url": "https://www.digi24.ro/stiri/actualitate/politica/robert-negoita-despre-majorarea-taxelor-si-impozitelor-fix-cu-noi-nu-s-a-discutat-si-anul-trecut-am-incasat-mai-putin-4069345",
       "evidenceSha256": "d8dd6988a5a4195ae3570354c0cec3678d6879fc0e38656d48fe0bc756e20d1e",
@@ -207,6 +225,24 @@
         {
           "url": "https://www.taipeitimes.com/News/front/archives/2026/12/07/2003869007",
           "note": "Taipei Times reports the ministry's statement on consultations and its cooperation with US investigators on suspected shipments to China via third countries."
+        }
+      ]
+    },
+    {
+      "key": "article:fe27684546fabe6143574df5",
+      "url": "https://www.prosport.ro/diverse/mirel-radoi-afaceri-judetul-iasi-milioane-euro-20590606",
+      "evidenceSha256": "cbe3e3f7df27f88f10623beae8db776c72898ccad04c34c3974130a929ccef49",
+      "revision": "ko-831c41e1513d604ba3ee8461",
+      "title": "미렐 러도이의 사업 파트너들, 루마니아 이아시주에 쇼핑 단지 개발",
+      "summary": "사업 부지는 러두커네니의 28번 국도 옆에 있으며 면적은 6,638제곱미터다. 후빅스는 골드바흐 및 러도이가 경영하는 회사와 함께 여러 지역에 쇼핑 단지를 조성하는 사업을 추진하고 있다.",
+      "evidence": [
+        {
+          "url": "https://www.prosport.ro/diverse/mirel-radoi-afaceri-judetul-iasi-milioane-euro-20590606",
+          "note": "ProSport relatează despre proiectul comercial din județul Iași și despre parteneriatul pentru dezvoltarea parcurilor comerciale."
+        },
+        {
+          "url": "https://www.ziaruldeiasi.ro/stiri/fostul-selectioner-mirel-radoi-intra-in-afaceri-in-judetul-iasi-proiect-de-milioane-de-euro-la-raducaneni-in-parcuri-de-retail-cine-sunt-chiriasii--1919618.html",
+          "note": "Ziarul de Iași documentează amplasamentul, suprafața, societățile implicate și structura parteneriatului. Terenul nu este atribuit lui Rădoi."
         }
       ]
     },
@@ -283,6 +319,28 @@
         {
           "url": "https://ps4.ro/wp-content/uploads/2026/12/H_204-af.pdf",
           "note": "Official adopted resolution as linked by the register; scanned document, register independently provides identity and subject. No assertion of construction commencement or funding amount."
+        }
+      ]
+    },
+    {
+      "key": "story:93ca314b928e490bff649bfc85fd5b6b13e530710a034c69cab9d78ded466102",
+      "url": "https://www.thehindu.com/sport/football/fifa-announces-netflix-wins-us-broadcast-rights-to-the-2030-and-2034-mens-world-cups/article71829894.ece",
+      "evidenceSha256": "8bece8aa670403c9d7c0719aa1e107f57a65cfe4d16056f36418915c3939808f",
+      "revision": "ko-4ba08897db5f1d7c9c1bb10b",
+      "title": "넷플릭스, 미국서 2030년과 2034년 남자 축구 월드컵 생중계",
+      "summary": "미국 내 모든 가입자가 대회마다 104경기 전부를 실시간으로 볼 수 있다. 국제축구연맹은 넷플릭스가 미국 내 영어와 스페인어 독점 중계권을 확보했다고 밝혔다.",
+      "evidence": [
+        {
+          "url": "https://www.thehindu.com/sport/football/fifa-announces-netflix-wins-us-broadcast-rights-to-the-2030-and-2034-mens-world-cups/article71829894.ece",
+          "note": "Titlul verificat al articolului din The Hindu identifică acordul pentru competițiile masculine din 2030 și 2034 și teritoriul american."
+        },
+        {
+          "url": "https://www.bbc.com/sport/football/articles/cmy9771elvwjo",
+          "note": "BBC Sport confirmă ambele ediții ale competiției masculine și numărul meciurilor difuzate."
+        },
+        {
+          "url": "https://inside.fifa.com/tournament-organisation/commercial/media-releases/netflix-2030-and-2034-editions-of-the-fifa-world-cup",
+          "note": "Comunicatul FIFA din 17 decembrie 2026 precizează limbile acoperite, exclusivitatea în Statele Unite și accesul în direct la toate meciurile pentru fiecare abonament."
         }
       ]
     }

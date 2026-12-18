@@ -139,6 +139,24 @@
       ]
     },
     {
+      "key": "article:99f3427053b1779a513dc4b2",
+      "url": "https://www.digi24.ro/stiri/accident-grav-cu-un-autocar-in-bacau-cinci-persoane-au-ajuns-la-spital-iar-soferul-a-ramas-incarcerat-4085525",
+      "evidenceSha256": "9c9e884b8811f10d95d233cb8e7dcaaf7434d01e61ffe57320e891fc7e57542b",
+      "revision": "te-197277eda64c3d3efef8c7b5",
+      "title": "బకావు నగర శివారులో బస్సు ప్రమాదం తర్వాత ఐదుగురిని ఆసుపత్రికి తరలించారు",
+      "summary": "బస్సులో 22 మంది ఉన్నారు. కూడలి మధ్యలోని ట్రాఫిక్ దీవిని బస్సు ఢీకొట్టడంతో దెబ్బతిన్న క్యాబిన్ నుంచి సహాయక సిబ్బంది డ్రైవర్‌ను బయటకు తీశారు. ప్రమాదానికి కారణాలపై పోలీసులు దర్యాప్తు చేస్తున్నారు.",
+      "evidence": [
+        {
+          "url": "https://www.digi24.ro/stiri/accident-grav-cu-un-autocar-in-bacau-cinci-persoane-au-ajuns-la-spital-iar-soferul-a-ramas-incarcerat-4085525",
+          "note": "Digi24 confirmă locul accidentului, numărul persoanelor din autocar, intervenția de descarcerare și ancheta poliției."
+        },
+        {
+          "url": "https://www.radioromania.ro/stiri-locale/bacau-5-persoane-spitalizate-dupa-ce-un-autocar-a-lovit-un-sens-giratoriu-id251079.html",
+          "note": "Radio România confirmă, pe baza informațiilor transmise de pompieri, că cinci persoane au fost transportate la spital."
+        }
+      ]
+    },
+    {
       "key": "article:9ad88d32cbc8b741c6ece93c",
       "url": "https://www.digi24.ro/stiri/actualitate/politica/robert-negoita-despre-majorarea-taxelor-si-impozitelor-fix-cu-noi-nu-s-a-discutat-si-anul-trecut-am-incasat-mai-putin-4069345",
       "evidenceSha256": "d8dd6988a5a4195ae3570354c0cec3678d6879fc0e38656d48fe0bc756e20d1e",
@@ -207,6 +225,24 @@
         {
           "url": "https://www.taipeitimes.com/News/front/archives/2026/12/07/2003869007",
           "note": "Taipei Times reports the ministry's statement on consultations and its cooperation with US investigators on suspected shipments to China via third countries."
+        }
+      ]
+    },
+    {
+      "key": "article:fe27684546fabe6143574df5",
+      "url": "https://www.prosport.ro/diverse/mirel-radoi-afaceri-judetul-iasi-milioane-euro-20590606",
+      "evidenceSha256": "cbe3e3f7df27f88f10623beae8db776c72898ccad04c34c3974130a929ccef49",
+      "revision": "te-deaa73bbbc45f48273a9300e",
+      "title": "రొమేనియాలోని యాష్ జిల్లాలో మిరెల్ రదోయ్ వ్యాపార భాగస్వాములు షాపింగ్ సముదాయం నిర్మిస్తున్నారు",
+      "summary": "రదుకనేనిలో జాతీయ రహదారి 28 పక్కన 6,638 చదరపు మీటర్ల స్థలంలో ఈ ప్రాజెక్టు చేపట్టారు. షాపింగ్ సముదాయాల శ్రేణిని అభివృద్ధి చేసేందుకు హ్యూబిక్స్ సంస్థ గోల్డ్‌బాఖ్‌తోనూ రదోయ్ నిర్వహించే సంస్థతోనూ కలిసి పనిచేస్తోంది.",
+      "evidence": [
+        {
+          "url": "https://www.prosport.ro/diverse/mirel-radoi-afaceri-judetul-iasi-milioane-euro-20590606",
+          "note": "ProSport relatează despre proiectul comercial din județul Iași și despre parteneriatul pentru dezvoltarea parcurilor comerciale."
+        },
+        {
+          "url": "https://www.ziaruldeiasi.ro/stiri/fostul-selectioner-mirel-radoi-intra-in-afaceri-in-judetul-iasi-proiect-de-milioane-de-euro-la-raducaneni-in-parcuri-de-retail-cine-sunt-chiriasii--1919618.html",
+          "note": "Ziarul de Iași documentează amplasamentul, suprafața, societățile implicate și structura parteneriatului. Terenul nu este atribuit lui Rădoi."
         }
       ]
     },
@@ -283,6 +319,28 @@
         {
           "url": "https://ps4.ro/wp-content/uploads/2026/12/H_204-af.pdf",
           "note": "Official adopted resolution as linked by the register; scanned document, register independently provides identity and subject. No assertion of construction commencement or funding amount."
+        }
+      ]
+    },
+    {
+      "key": "story:93ca314b928e490bff649bfc85fd5b6b13e530710a034c69cab9d78ded466102",
+      "url": "https://www.thehindu.com/sport/football/fifa-announces-netflix-wins-us-broadcast-rights-to-the-2030-and-2034-mens-world-cups/article71829894.ece",
+      "evidenceSha256": "8bece8aa670403c9d7c0719aa1e107f57a65cfe4d16056f36418915c3939808f",
+      "revision": "te-070bcf75ddd3cec9a19687fd",
+      "title": "అమెరికాలో 2030, 2034 ఫుట్‌బాల్ ప్రపంచకప్ మ్యాచ్‌లను ప్రసారం చేయనున్న నెట్‌ఫ్లిక్స్",
+      "summary": "ప్రతి టోర్నీలోని మొత్తం 104 మ్యాచ్‌లను చందాదారులందరూ ప్రత్యక్షంగా చూడవచ్చు. అమెరికాలో ఇంగ్లిష్, స్పానిష్ భాషల్లో ప్రసార హక్కులు నెట్‌ఫ్లిక్స్‌కు మాత్రమే ఇచ్చినట్లు ఫిఫా తెలిపింది.",
+      "evidence": [
+        {
+          "url": "https://www.thehindu.com/sport/football/fifa-announces-netflix-wins-us-broadcast-rights-to-the-2030-and-2034-mens-world-cups/article71829894.ece",
+          "note": "Titlul verificat al articolului din The Hindu identifică acordul pentru competițiile masculine din 2030 și 2034 și teritoriul american."
+        },
+        {
+          "url": "https://www.bbc.com/sport/football/articles/cmy9771elvwjo",
+          "note": "BBC Sport confirmă ambele ediții ale competiției masculine și numărul meciurilor difuzate."
+        },
+        {
+          "url": "https://inside.fifa.com/tournament-organisation/commercial/media-releases/netflix-2030-and-2034-editions-of-the-fifa-world-cup",
+          "note": "Comunicatul FIFA din 17 decembrie 2026 precizează limbile acoperite, exclusivitatea în Statele Unite și accesul în direct la toate meciurile pentru fiecare abonament."
         }
       ]
     }

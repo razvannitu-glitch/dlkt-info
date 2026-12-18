@@ -197,6 +197,24 @@
       ]
     },
     {
+      "key": "article:fe27684546fabe6143574df5",
+      "url": "https://www.prosport.ro/diverse/mirel-radoi-afaceri-judetul-iasi-milioane-euro-20590606",
+      "evidenceSha256": "cbe3e3f7df27f88f10623beae8db776c72898ccad04c34c3974130a929ccef49",
+      "revision": "ms-9fbd013ee17f537564fd6113",
+      "title": "Antara kemudahan yang akan disediakan bagi pusat beli-belah di Răducăneni ialah 77 petak letak kereta",
+      "summary": "Projek tersebut merupakan sebahagian daripada rancangan pembangunan pusat beli-belah oleh rakan niaga Mirel Rădoi. Keluasan tapak projek ialah 6,638 meter persegi.",
+      "evidence": [
+        {
+          "url": "https://www.prosport.ro/diverse/mirel-radoi-afaceri-judetul-iasi-milioane-euro-20590606",
+          "note": "ProSport relatează despre proiectul comercial din județul Iași și despre parteneriatul pentru dezvoltarea parcurilor comerciale."
+        },
+        {
+          "url": "https://www.ziaruldeiasi.ro/stiri/fostul-selectioner-mirel-radoi-intra-in-afaceri-in-judetul-iasi-proiect-de-milioane-de-euro-la-raducaneni-in-parcuri-de-retail-cine-sunt-chiriasii--1919618.html",
+          "note": "Ziarul de Iași documentează amplasamentul, suprafața, societățile implicate și structura parteneriatului. Terenul nu este atribuit lui Rădoi."
+        }
+      ]
+    },
+    {
       "key": "local:local-news:683506:bucharest-b365:3af1ebb73f3f591c18c568d3",
       "url": "https://b365.ro/licitatia-pmb-pentru-cele-79-de-tramvaie-noi-isca-controverse-in-randul-producatorilor-europeni-ce-solutii-tehnice-au-fost-prezentate-pana-acum-631758/",
       "evidenceSha256": "4866060dedf660dfa2e2b575a6cd5c6e1754210d5d1d481fb01a76d4ef3adfab",
@@ -247,6 +265,28 @@
         {
           "url": "https://hotnews.ro/trei-mari-spitale-din-bucuresti-fara-apa-calda-si-caldura-in-cele-mai-geroase-zile-din-acest-sezon-2424677",
           "note": "Original HotNews interviews with the patients' representative and the Fundeni and C.C. Iliescu managers. The two managers described reduced heat supply and no disruption to their own services. HotNews did not reach the oncology institute's manager by publication."
+        }
+      ]
+    },
+    {
+      "key": "story:93ca314b928e490bff649bfc85fd5b6b13e530710a034c69cab9d78ded466102",
+      "url": "https://www.thehindu.com/sport/football/fifa-announces-netflix-wins-us-broadcast-rights-to-the-2030-and-2034-mens-world-cups/article71829894.ece",
+      "evidenceSha256": "8bece8aa670403c9d7c0719aa1e107f57a65cfe4d16056f36418915c3939808f",
+      "revision": "ms-eba166447232705ed09be26f",
+      "title": "Hak penyiaran bagi kesemua perlawanan Piala Dunia lelaki di Amerika Syarikat diberikan kepada Netflix",
+      "summary": "FIFA memaklumkan bahawa pelanggan boleh menyaksikan kesemua perlawanan bagi kedua-dua edisi iaitu pada tahun 2030 dan 2034.",
+      "evidence": [
+        {
+          "url": "https://www.thehindu.com/sport/football/fifa-announces-netflix-wins-us-broadcast-rights-to-the-2030-and-2034-mens-world-cups/article71829894.ece",
+          "note": "Titlul verificat al articolului din The Hindu identifică acordul pentru competițiile masculine din 2030 și 2034 și teritoriul american."
+        },
+        {
+          "url": "https://www.bbc.com/sport/football/articles/cmy9771elvwjo",
+          "note": "BBC Sport confirmă ambele ediții ale competiției masculine și numărul meciurilor difuzate."
+        },
+        {
+          "url": "https://inside.fifa.com/tournament-organisation/commercial/media-releases/netflix-2030-and-2034-editions-of-the-fifa-world-cup",
+          "note": "Comunicatul FIFA din 17 decembrie 2026 precizează limbile acoperite, exclusivitatea în Statele Unite și accesul în direct la toate meciurile pentru fiecare abonament."
         }
       ]
     }
