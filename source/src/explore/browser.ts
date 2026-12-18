@@ -4,7 +4,7 @@ import {object,validCity,type City} from '../local/contracts.js';
 import {NEWS_CATEGORIES,newsCategoryLabel,isNewsCategoryId} from '../iceo/news-taxonomy.js';
 import {eventReadingOriginal,newsEditionExpiry,newsOriginalLanguage,type NewsPage,type NewsPageItem} from '../iceo/news-page-contracts.js';
 import {parseExploreState,exploreUrl,selectExploreCity,selectExploreCountry,selectExploreCategory,exploreCategoryFilter,type ExploreState} from './state.js';
-import {ExploreReading,EXPLORE_PAGE_SIZE} from './canonical-reading.js';
+import {ExploreReading,EXPLORE_PAGE_SIZE,type ExploreReadingRow} from './canonical-reading.js';
 import {NewsroomEditionReadings,type EventBrief} from '../iceo/reviewed-event-briefs.js';
 import {fetchNewsroomReadings} from '../iceo/news-continuation.js';
 
@@ -161,11 +161,14 @@ export function setupExplore(options:ExploreOptions):ExploreController {
   // An explicit null receipt is a preparation deficit, not permission to fetch
   // another catalogue in the same locale. On omitted receipts or a changed
   // presentation locale, use the same validated prepared catalogue as Home.
-  const needsCatalogue=rows.length>0&&(locale!==page.language||rows.some(({item})=>item.editorialReading===undefined));
-  if(needsCatalogue)newsroomEdition.sync(page,rows.map(row=>row.item),locale);
+  // The canonical reader has already checked every attached receipt.
+  const usesCatalogue=(row:ExploreReadingRow)=>row.page.language!==locale||row.item.editorialReading===undefined;
+  const catalogueItems=rows.filter(usesCatalogue).map(row=>row.item);
+  if(catalogueItems.length)newsroomEdition.sync(page,catalogueItems,locale);
   else newsroomEdition.reset();
-  const displayedRows=rows.map(row=>({...row,brief:row.page.language===locale&&row.reviewed&&row.reviewed.expiry>now
-   ?row.reviewed.brief:newsroomEdition.reading(row.item,locale,now)}));
+  const displayedRows=rows.map(row=>({...row,brief:usesCatalogue(row)
+   ?newsroomEdition.reading(row.item,locale,now)
+   :row.reviewed&&row.reviewed.expiry>now?row.reviewed.brief:null}));
   const scope=city?'city':state.countryCode?'country':'world';
   const placeLabel=scope==='city'?tr('city')+': '+city?.name:scope==='country'?tr('countryContext',{country:countryName(state.countryCode)}):'';
   const signature=JSON.stringify([locale,state.cityId,state.countryCode,state.category,page.filteredTotal,displayedRows.map(({item,page:receipt,brief})=>[item,receipt.epoch,receipt.revision,receipt.startedAt,receipt.expiresAt,brief?.revision??null])]);

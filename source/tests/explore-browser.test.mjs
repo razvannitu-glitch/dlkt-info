@@ -5,7 +5,7 @@ import {NewsPageService,parseNewsPageRequest} from '../.build/src/iceo/news-page
 import {NOW,article,local,epoch,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
 import {LOCALES,t as translate} from '../.build/src/i18n/locale.js';
 import {createHash} from 'node:crypto';
-import {reviewedEvidenceDigest} from '../.build/src/iceo/reviewed-event-briefs.js';
+import {NewsroomEditionReadings,reviewedEvidenceDigest} from '../.build/src/iceo/reviewed-event-briefs.js';
 import {newsroomRevisionPayload} from '../.build/src/iceo/newsroom-readings.js';
 
 // This event/DOM fixture exercises the actual controller and deferred responses.
@@ -42,7 +42,7 @@ async function waitFor(check){
 const response=data=>new Response(JSON.stringify(data),{headers:{'content-type':'application/json'}});
 const KEY='test-only-explore-browser-cursor-123456789012345678901234567890';
 
-function harness(t,url='https://www.dlkt.info/?explore=1',{records=[],locals=[],deferNews=false,deferCatalogue=false,attachNull=false}={}){
+function harness(t,url='https://www.dlkt.info/?explore=1',{records=[],locals=[],deferNews=false,deferCatalogue=false,attachNull=false,preparePage}={}){
  t.mock.method(Date,'now',()=>NOW+1000);
  const service=new NewsPageService(new CorpusMemoryStore([epoch(records,locals)]),KEY,()=>NOW+1000);
  const newsRequests=[],catalogueRequests=[],newsPages=[];
@@ -71,7 +71,7 @@ function harness(t,url='https://www.dlkt.info/?explore=1',{records=[],locals=[],
    assert.equal(parsed.searchParams.get('explore'),'1');assert.equal(parsed.searchParams.get('sourceScope'),'all');assert.equal(parsed.searchParams.get('readingFields'),'3');
    assert.equal(options.cache,'no-store');assert.equal(options.redirect,'error');
    const request=parseNewsPageRequest(parsed.href);
-   const completion=()=>service.read(request).then(raw=>{const page=attachNull?{...raw,items:raw.items.map(item=>({...item,editorialReading:null}))}:raw;newsPages.push(page);return response(page);});
+   const completion=()=>service.read(request).then(async raw=>{const page=preparePage?await preparePage(raw):attachNull?{...raw,items:raw.items.map(item=>({...item,editorialReading:null}))}:raw;newsPages.push(page);return response(page);});
    if(!deferNews){newsRequests.push({url:parsed,signal:options.signal});return completion();}
    return new Promise(resolve=>newsRequests.push({url:parsed,signal:options.signal,resolve:async()=>resolve(await completion()),fail:()=>resolve(new Response('',{status:503}))}));
   }
@@ -268,4 +268,32 @@ test('legacy omission uses the exact approved catalogue in Explore without repla
  await waitFor(()=>h.renderings.at(-1)?.[0]?.briefRevision===row.revision);
  assert.equal(h.newsRequests.length,1);assert.equal(h.renderings.at(-1)[0].id,item.card.id);
  assert.equal(h.renderedCards.at(-1).sourceUrl,item.card.sourceUrl);
+});
+
+test('Explore verifies attached receipts once and uses the catalogue only for omissions until the locale changes',async t=>{
+ const sync=t.mock.method(NewsroomEditionReadings.prototype,'sync');
+ const h=harness(t,'https://www.dlkt.info/?explore=1&lang=ro',{
+  records:[article(62301),article(62302),article(62303)],deferCatalogue:true,
+  async preparePage(page){
+   const [first,second,third]=page.items;
+   const row=await reviewedRow(first,'ro','Un titlu editorial aprobat.','Un rezumat verificat distinct.');
+   return {...page,items:[{...first,editorialReading:{locale:'ro',row}},{...second,editorialReading:null},third]};
+  }
+ });
+ await waitFor(()=>h.catalogueRequests.length===1);
+ const [first,second,third]=h.newsPages[0].items;
+ const requested=()=>sync.mock.calls.at(-1).arguments[1].map(item=>item.key);
+ assert.deepEqual(requested(),[third.key]);
+ const recovered=await reviewedRow(third,'ro','Un alt titlu aprobat.','O explicatie suplimentara pentru ultima stire.');
+ const absent=await reviewedRow(second,'ro','Titlu in afara editiei.','Textul exclus explicit nu poate fi recuperat.');
+ h.catalogueRequests[0].resolve({version:1,locale:'ro',rows:[absent,recovered]});
+ await waitFor(()=>h.renderings.at(-1)?.[2]?.briefRevision===recovered.revision);
+ assert.deepEqual(h.renderings.at(-1).map(row=>row.briefRevision),[first.editorialReading.row.revision,'',recovered.revision]);
+ assert.deepEqual(requested(),[third.key]);
+ h.win.location.searchParams.set('lang','fr');
+ h.doc.dispatchEvent(new CustomEvent('dlkt:language-changed',{detail:{locale:'fr'}}));
+ await waitFor(()=>h.catalogueRequests.length===2);
+ assert.deepEqual(requested(),[first.key,second.key,third.key]);
+ assert.equal(h.catalogueRequests.at(-1).url.searchParams.get('lang'),'fr');
+ assert.equal(h.newsRequests.length,1);
 });
