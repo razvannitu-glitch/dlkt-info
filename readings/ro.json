@@ -71,6 +71,20 @@
       ]
     },
     {
+      "key": "article:0fc8be17fc8442957cb8c615",
+      "url": "https://www.straitstimes.com/life/japan-restaurant-bans-singaporeans-doubles-down-on-decision-after-receiving-1-star-google-reviews",
+      "evidenceSha256": "dd3145dbc659932a523ef4d5f9e8b8565ed6bbd803ec51aca611fbd542d9799f",
+      "revision": "ro-f9881bdf6619b6e51bd6cba5",
+      "title": "Un restaurant din Japonia a anunțat că nu mai primește clienți din Singapore",
+      "summary": "Localul din Kumamoto a invocat anularea unei rezervări pentru patru persoane cu o oră înainte de sosire. După anunț, mai mulți utilizatori au acordat restaurantului o singură stea pe Google, relatează The Straits Times.",
+      "evidence": [
+        {
+          "url": "https://www.straitstimes.com/life/japan-restaurant-bans-singaporeans-doubles-down-on-decision-after-receiving-1-star-google-reviews",
+          "note": "The Straits Times, articol consultat la 18 decembrie 2026. Relatarea consemnează explicația restaurantului, locul și reacțiile din recenziile publice."
+        }
+      ]
+    },
+    {
       "key": "article:13d121b0574190db0c8e7e29",
       "url": "https://www.france24.com/fr/france/20261207-places-suppl%C3%A9mentaires-boursiers-les-annonces-de-lecornu-pour-les-lyc%C3%A9ens-et-%C3%A9tudiants",
       "evidenceSha256": "d904e96a44fd013ad56a7298c46e276f4ea28555a08982e0231b0cdb72835b0f",
@@ -449,6 +463,24 @@
         {
           "url": "https://www.kew.org/about-us/press-media/new-giant-waterlily",
           "note": "Comunicatul din 2022 confirmă identificarea speciei și contribuția ilustratoarei."
+        }
+      ]
+    },
+    {
+      "key": "article:673e68b1cc0f44aa5a781a6d",
+      "url": "https://hotnews.ro/romania-din-spatele-salariului-mediu-jumatate-dintre-angajati-castiga-cel-mult-4-095-de-lei-in-mana-2435874",
+      "evidenceSha256": "9b4d43ae00c4be74883748b404c1822edd3c1e049b766aa23eac3263120774e7",
+      "revision": "ro-c2188a63b67cbb10d7321621",
+      "title": "Salariul net este de cel mult 4.095 de lei pentru jumătate dintre angajații din România, potrivit HotNews",
+      "summary": "Pragul indicat în articol împarte salariații în două grupuri egale după câștig. Media se calculează altfel și poate crește atunci când se majorează doar salariile celor mai bine plătiți.",
+      "evidence": [
+        {
+          "url": "https://hotnews.ro/romania-din-spatele-salariului-mediu-jumatate-dintre-angajati-castiga-cel-mult-4-095-de-lei-in-mana-2435874",
+          "note": "Cifra și populația sunt atribuite explicit titlului HotNews din ediția DLKT 16903. Articolul integral nu a fost accesibil. Nu atribuim cifra unei instituții statistice."
+        },
+        {
+          "url": "https://ec.europa.eu/eurostat/statistics-explained/index.php?title=Wages_and_labour_costs",
+          "note": "Eurostat explică sensul medianei și al câștigurilor nete. Referință metodologică, fără a confirma valoarea din titlul HotNews."
         }
       ]
     },
@@ -1231,6 +1263,20 @@
       ]
     },
     {
+      "key": "local:local-news:683506:bucharest-buletin:8b788dd050cd9a7ba9c00001",
+      "url": "https://buletin.de/bucuresti/biroul-cetateanului-din-sectorul-1-ajunge-in-zona-romana-pe-18-si-21-decembrie/",
+      "evidenceSha256": "c85169a2f8a71f0f9b871b4ef1b77db1991bf6ac6423fa7bedd2a2e531e8d3a1",
+      "revision": "ro-b1d1b44b51718e0d5570ac78",
+      "title": "Locuitorii Sectorului 1 pot plăti taxele la biroul mobil din zona Pieței Romane",
+      "summary": "Pe 18 și 21 decembrie, între orele 8:30 și 16:30, biroul primăriei se află pe strada Căderea Bastiliei nr. 2–10, lângă ASE. Acolo se pot depune și cereri pentru certificate de urbanism.",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/biroul-cetateanului-din-sectorul-1-ajunge-in-zona-romana-pe-18-si-21-decembrie/",
+          "note": "Buletin de București, 18 decembrie 2026. Am verificat în articol datele, adresa, programul și serviciile disponibile."
+        }
+      ]
+    },
+    {
       "key": "local:local-news:683506:bucharest-buletin:f17b7758a4cb2dd990ecbc35",
       "url": "https://buletin.de/bucuresti/meteo-vremea-in-bucuresti-ramane-rece-in-urmatoarele-zile-de-miercuri-temperaturile-cresc-usor/",
       "evidenceSha256": "ac735fbf92e9509ee044094935aa8755b2e44d7823daf1c775390254445da2da",
@@ -1241,6 +1287,20 @@
         {
           "url": "https://buletin.de/bucuresti/meteo-vremea-in-bucuresti-ramane-rece-in-urmatoarele-zile-de-miercuri-temperaturile-cresc-usor/",
           "note": "The published ANM forecast specifies Tuesday and Wednesday daytime highs and below-freezing nighttime lows."
+        }
+      ]
+    },
+    {
+      "key": "local:local-news:683506:bucharest-buletin:f50c31ecdc3a2e82df9a66aa",
+      "url": "https://buletin.de/bucuresti/sute-de-cladiri-din-sectorul-1-vor-fi-supraimpozitate-in-2027/",
+      "evidenceSha256": "4bba9835e6dfd579cb01562fb3730a8af72502be44baabea1ecf26fb812c9034",
+      "revision": "ro-1b78e4afff7b31e59c1e4736",
+      "title": "Sectorul 1 propune impozite mai mari pentru clădirile neîngrijite în 2027",
+      "summary": "Consiliul Local urmează să discute pe 22 decembrie proiectele care prevăd majorări de până la 500% pentru sute de imobile degradate. Proprietarii au avut la dispoziție șase luni pentru a remedia problemele, potrivit Buletin de București.",
+      "evidence": [
+        {
+          "url": "https://buletin.de/bucuresti/sute-de-cladiri-din-sectorul-1-vor-fi-supraimpozitate-in-2027/",
+          "note": "Articol consultat integral, 18 decembrie 2026. Sunt proiecte aflate pe ordinea de zi. Majorările nu sunt prezentate drept măsuri deja adoptate."
         }
       ]
     },
@@ -1259,6 +1319,28 @@
         {
           "url": "https://spotmedia.ro/stiri/social/operatii-amanate-si-pacienti-care-cer-externarea-din-cauza-frigului-la-fundeni-se-cere-interventia-presedintelui-si-a-premierului",
           "note": "SpotMedia names the three Fundeni institutions and the addressees of the association's letter. It attributes reports of postponed surgery and requests for discharge to the association."
+        }
+      ]
+    },
+    {
+      "key": "story:24bf6567e58d0bb4cb22421b312db2e77031e6ef8fb647fdf8dc17cfa34ea3d5",
+      "url": "https://www.bbc.co.uk/news/articles/c6gree49gg9ro",
+      "evidenceSha256": "fb90382221edc34723f044c8511446ef68ad5a6b03ea25c84e4a99e5f23e16b9",
+      "revision": "ro-f2cdfa75f7aa67a47e2d5e61",
+      "title": "Poliția britanică investighează amenințările adresate unor moschei și școli musulmane",
+      "summary": "Poliția Metropolitană a anunțat pe 17 decembrie că mesajele de amenințare ar fi vizat în jur de 40 de instituții din Regatul Unit. Verificările inițiale nu au indicat existența unui pericol credibil, însă ancheta continuă.",
+      "evidence": [
+        {
+          "url": "https://www.bbc.co.uk/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live DLKT receipt; two checked aliases of the same BBC article, not two independent reports. The article body was not accessible to reviewer; factual content independently verified in primary police statement."
+        },
+        {
+          "url": "https://www.bbc.com/news/articles/c6gree49gg9ro",
+          "note": "Exact original headline and identity in the official live DLKT receipt; two checked aliases of the same BBC article, not two independent reports. The article body was not accessible to reviewer; factual content independently verified in primary police statement."
+        },
+        {
+          "url": "https://news.met.police.uk/news/counter-terrorism-policing-london-lead-response-to-email-threats-to-muslim-venues-516289",
+          "note": "Official police statement dated 17 December: approximately 40 venues including mosques and Islamic schools; initial assessment not credible; investigation continues."
         }
       ]
     },
