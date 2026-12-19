@@ -73,6 +73,24 @@ test('local history needs independent scoped permission and is isolated to the s
  assert.throws(()=>select(records,'2026-11-22',NOW+D,'not-a-city',rights),/NEWS_HISTORY_CITY_INVALID/);
 });
 
+test('author-only local credit retains its exact no-licence boundary and still requires independent archive rights',()=>{
+ const now=Date.parse('2026-12-19T12:00:00.000Z'),published=now-D,city='683506';
+ const entry=local(1,{now,published,sourceId:'bucharest-buletin'}),input=epoch([],[entry],{now});
+ const permission=grant({id:'controlled-author-only-history',kind:'local',publisher:'Buletin de București',origin:'https://buletin.de',pathPrefix:'/bucuresti/',sourceIds:['bucharest-buletin'],reviewedAt:iso(now-D),expiresAt:iso(now+3*D)});
+ assert.equal(captureNewsHistory(input,now).admitted,0);
+ assert.equal(captureNewsHistory(input,now,[grant()]).admitted,0);
+ const capture=captureNewsHistory(input,now,[permission]);
+ assert.deepEqual([capture.considered,capture.admitted,capture.omitted],[1,1,0]);
+ const record=capture.records[0];assert.equal(record.original.byline,'By Controlled Author');assert.equal(record.original.licenseUrl,null);
+ const date=iso(published).slice(0,10);
+ assert.deepEqual(select([record],date,now,city,[permission]).records,[record.original]);
+ assert.equal(select([record],date,now,city,[]).records.length,0);
+ for(const patch of [{byline:null},{byline:'Uncredited'}, {licenseUrl:'https://creativecommons.org/licenses/by/4.0/'},
+  {attribution:'Source: Buletin de București. CC BY 4.0. Publisher headline and optional excerpt selected from the feed; the excerpt may be shortened. Read the original article.'}]){
+  assert.equal(select([rehash(record,{original:{...record.original,...patch}})],date,now,city,[permission]).records.length,0);
+ }
+});
+
 test('historical results are always partial or unavailable; preserve dates and enforce current rights and retention',()=>{
  const original=globalCard(12),record=captureNewsHistory(epoch([original]),NOW,[grant()]).records[0];
  const result=select([record],'2026-11-22');

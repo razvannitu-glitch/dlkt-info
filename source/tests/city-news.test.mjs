@@ -101,6 +101,23 @@ test('unknown, future and old publication dates are never replaced with retrieva
  assert.throws(()=>parse(b365,feed(b365),Date.parse('2026-12-19T12:00:00Z'), '2026-12-19T12:00:00.000Z'),/NEWS_RIGHTS_EXPIRED/u);
 });
 
+test('the verified December 19 Buletin renewal restores current local news without reopening expired B365 rights',()=>{
+ const current=Date.parse('2026-12-19T12:00:00Z'),at=new Date(current).toISOString();
+ const currentFeed=feed(buletin,[item(buletin,{date:new Date(current-1000).toUTCString()})]);
+ const {articles,rejected}=parse(buletin,currentFeed,current,at);
+ assert.equal(articles.length,1);assert.equal(rejected,0);
+ assert.ok(validLocalNewsArticle(articles[0],city,current));
+ assert.equal(articles[0].byline,'By Autor Exemplu');
+ assert.ok(articles[0].title.length+1+(articles[0].summary?.length??0)<=500);
+ const legacy={...articles[0],attribution:'Source: Buletin de București. CC BY 4.0. Publisher headline and optional excerpt selected from the feed; the excerpt may be shortened. Read the original article.',licenseUrl:'https://creativecommons.org/licenses/by/4.0/'};
+ assert.equal(validLocalNewsArticle(legacy,city,current),false);
+ const previous=Date.parse('2026-12-18T23:59:59.999Z');
+ assert.equal(validLocalNewsArticle({...legacy,publishedAt:new Date(previous-1000).toISOString(),checkedAt:new Date(previous).toISOString(),validUntil:new Date(previous+NEWS_CHECK_MS).toISOString()},city,previous),true);
+ assert.throws(()=>parse(b365,feed(b365),current,at),/NEWS_RIGHTS_EXPIRED/u);
+ const expired=Date.parse('2027-01-19T12:00:00Z');
+ assert.throws(()=>parse(buletin,currentFeed,expired,new Date(expired).toISOString()),/NEWS_RIGHTS_EXPIRED/u);
+});
+
 test('duplicate URLs are collapsed and each source is capped without fabricated padding',()=>{
  const result=parse(b365,feed(b365,[item(b365),item(b365),item(b365,{index:2})]));
  assert.equal(result.articles.length,2);assert.equal(result.rejected,1);assert.equal(new Set(result.articles.map(a=>a.id)).size,2);

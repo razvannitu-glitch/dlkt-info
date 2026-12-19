@@ -197,3 +197,24 @@ test('private SQL validator accepts publisher terms and exact legacy Buletin art
   {byline:undefined},{byline:'By '},{sourceId:'bucharest-b365'},{documentUrl:source.termsUrl},{extra:true}])
   assert.equal(await valid({...row,...change}),false,JSON.stringify(change));
 });
+
+
+test('SQL local publisher deadlines renew independently without reopening the legacy licence',async()=>{
+ const priorAt=Date.parse('2026-12-18T23:59:59.999Z'),renewedAt=Date.parse('2026-12-19T00:00:00.000Z');
+ const finalAt=Date.parse('2027-01-18T23:59:59.999Z'),expiredAt=Date.parse('2027-01-19T00:00:00.000Z');
+ const b365=local(1,{now:priorAt,sourceId:'bucharest-b365'}),buletin=local(1,{now:priorAt,sourceId:'bucharest-buletin'});
+ const fresh=(article,at)=>({...article,publishedAt:iso(at-1000),checkedAt:iso(at),validUntil:iso(at+300000)});
+ const valid=async(article,at)=>(await db.query('select dlkt_info_private.valid_news_local_article($1::jsonb,$2::jsonb,$3::timestamptz) ok',
+  [JSON.stringify(fresh(article,at)),JSON.stringify(buletin.city),iso(at)])).rows[0].ok;
+ const older=b365.snapshot.articles[0],renewed=buletin.snapshot.articles[0];
+ const legacy={...renewed,attribution:'Source: Buletin de București. CC BY 4.0. Publisher headline and optional excerpt selected from the feed; the excerpt may be shortened. Read the original article.',licenseUrl:'https://creativecommons.org/licenses/by/4.0/'};
+ assert.equal(await valid(older,priorAt),true);
+ assert.equal(await valid(older,renewedAt),false);
+ assert.equal(await valid(renewed,priorAt),true);
+ assert.equal(await valid(legacy,priorAt),true);
+ assert.equal(await valid(renewed,renewedAt),true);
+ assert.equal(await valid(legacy,renewedAt),false);
+ assert.equal(await valid(renewed,Date.parse('2026-12-19T12:00:00Z')),true);
+ assert.equal(await valid(renewed,finalAt),true);
+ assert.equal(await valid(renewed,expiredAt),false);
+});
