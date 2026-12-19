@@ -751,12 +751,27 @@ function municipalEventBudget(title, summary, names, identity) {
 // ward office, staff negotiation or ceremony, and a complete announcement.
 // The registered literal does not by itself prove a territorial development.
 const nativeMunicipalFacility = /^立(?<name>[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー・]{0,30}(?:ミュージアム|博物館|美術館|図書館|体育館|公園|学校|文化会館))(?:(?:「(?<label>[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー・]{1,40})」))?が(?:\d{1,2}月\d{1,2}日(?:から|に))?(?:再オープン|開館|再開館|閉館|休館|再開)します$/u;
-const nativeMunicipalLabor = /^職員労働組合(?<name>[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー・]{1,30})支部と(?:令和\d{1,2}年度の)?要員配置にかかる職員の勤務労働条件について交渉を行います$/u;
+// Negotiation or receipt of a request from a municipal staff body concerns
+// its administrative jurisdiction. The complete topic must be staffing,
+// departmental operations, working conditions or occupational safety, not a
+// union's location as an observer of an unrelated event.
+const municipalStaffTopic = String.raw `(?:令和\d{1,2}年度(?:の)?)?(?:適正な)?(?:要員配置|要員確保|業務執行体制)(?:に関する申入れ)?(?:にかかる|にかかわる|に関わる)(?:職員の)?勤務労働条件(?:の確保)?(?:及び労働安全衛生・職場環境改善)?(?:等)?(?:に関する申入れ)?`;
+const nativeMunicipalLabor = new RegExp(String.raw `^職員労働組合(?<name>[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー・]{1,30})支部(?:と${municipalStaffTopic}について交渉を行います|から${municipalStaffTopic}について申入れを受けます)$`, 'u');
+const nativeMunicipalTeachers = /^(?<name>教職員組合(?:協議会)?)と(?:教育職員|教職員)の(?:人事給与制度|給与制度|人事制度|勤務労働条件)について交渉を行います$/u;
+// The municipality's own advisory/decision-making board can report an
+// answer or convene an official meeting. No physical meeting venue is
+// inferred; the local tier is the verified administrative jurisdiction.
+const nativeMunicipalBoard = /^(?<name>[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]{1,30})(?:審議会|委員会|協議会)(?<action>の答申について|を開催します)$/u;
 const nativeMunicipalTelephone = /^(?<name>[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー・]{1,15})区役所における電話不通(?:の一時的な復旧)?について(?:（第\d{1,2}報）)?$/u;
 const nativeMunicipalCeremony = /^「(?:令和\d{1,2}年)?(?<place>[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]{2,20}市)消防出初式」の詳細が決定しました$/u;
 function nativeMunicipalAnnouncement(title, anchor, cityId, country, identity) {
-    const subject = title.startsWith(anchor) ? title.slice(anchor.length) : undefined;
-    const found = subject === undefined ? undefined : nativeMunicipalFacility.exec(subject)?.groups ?? nativeMunicipalLabor.exec(subject)?.groups ?? nativeMunicipalTelephone.exec(subject)?.groups;
+    const ordinal = /^第[1-9]\d{0,3}回/u.exec(title)?.[0];
+    const owned = ordinal === undefined ? title : title.slice(ordinal.length);
+    const subject = owned.startsWith(anchor) ? owned.slice(anchor.length) : undefined;
+    const board = subject === undefined ? undefined : nativeMunicipalBoard.exec(subject)?.groups;
+    const found = ordinal !== undefined ? (board?.action === 'を開催します' ? board : undefined)
+        : subject === undefined ? undefined : nativeMunicipalFacility.exec(subject)?.groups ?? nativeMunicipalLabor.exec(subject)?.groups
+            ?? nativeMunicipalTeachers.exec(subject)?.groups ?? nativeMunicipalTelephone.exec(subject)?.groups ?? board;
     if (!found && nativeMunicipalCeremony.exec(title)?.groups?.place !== anchor)
         return false;
     const municipality = identity(anchor, []).resolved;
