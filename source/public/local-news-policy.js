@@ -11,7 +11,9 @@ const bucharestGeography = Object.freeze({ kind: 'folded-place-patterns',
 export const CITY_NEWS_FEEDS = Object.freeze([
     Object.freeze({ id: 'bucharest-b365', publisher: 'B365', language: 'ro', cityId: '683506', countryCode: 'RO', timezone: 'Europe/Bucharest',
         endpoint: 'https://b365.ro/feed/', home: 'https://b365.ro/', title: 'B365', articlePattern: /^\/[a-z0-9-]+-\d{4,}\/$/u,
-        termsUrl: 'https://b365.ro/despre-noi/', rightsCheckedAt: '2026-11-18', rightsReviewBy: '2026-12-18', quoteLimit: 250,
+        // Rechecked 2026-12-19: /despre-noi/ and /termeni-si-conditii/ retain the 250-character citation limit.
+        // Exact RSS/robots checked. Older terms contain broader restrictions; retain only the current citation exception, no reproduction, adaptation or archive rights.
+        termsUrl: 'https://b365.ro/despre-noi/', rightsCheckedAt: '2026-12-19', rightsReviewBy: '2027-01-18', quoteLimit: 250,
         geography: bucharestGeography,
         attribution: 'Source: B365. Publisher headline and optional short excerpt. Read the original article for its full context.' }),
     Object.freeze({ id: 'bucharest-buletin', publisher: 'Buletin de București', language: 'ro', cityId: '683506', countryCode: 'RO', timezone: 'Europe/Bucharest',

@@ -99,10 +99,10 @@ test('unknown, future and old publication dates are never replaced with retrieva
  assert.equal(parse(b365,feed(b365,[item(b365,{date:new Date(now-72*3600000-1000).toUTCString()})])).articles.length,0);
  assert.equal(parse(b365,feed(b365,[item(b365,{date:new Date(now-72*3600000).toUTCString()})])).articles.length,1);
  for(const at of [new Date(now-NEWS_CHECK_MS).toISOString(),new Date(now+5001).toISOString(),'2026-02-31T00:00:00.000Z','invalid'])assert.throws(()=>parse(b365,feed(b365),now,at),/NEWS_CHECK_EXPIRED/u);
- assert.throws(()=>parse(b365,feed(b365),Date.parse('2026-12-19T12:00:00Z'), '2026-12-19T12:00:00.000Z'),/NEWS_RIGHTS_EXPIRED/u);
+ assert.throws(()=>parse(b365,feed(b365),Date.parse('2027-01-19T00:00:00Z'), '2027-01-19T00:00:00.000Z'),/NEWS_RIGHTS_EXPIRED/u);
 });
 
-test('the verified December 19 Buletin renewal restores current local news without reopening expired B365 rights',()=>{
+test('the verified December 19 quote-only renewals restore current local news without reopening historical Buletin licensing',()=>{
  const current=Date.parse('2026-12-19T12:00:00Z'),at=new Date(current).toISOString();
  const currentFeed=feed(buletin,[item(buletin,{date:new Date(current-1000).toUTCString()})]);
  const {articles,rejected}=parse(buletin,currentFeed,current,at);
@@ -114,7 +114,20 @@ test('the verified December 19 Buletin renewal restores current local news witho
  assert.equal(validLocalNewsArticle(legacy,city,current),false);
  const previous=Date.parse('2026-12-18T23:59:59.999Z');
  assert.equal(validLocalNewsArticle({...legacy,publishedAt:new Date(previous-1000).toISOString(),checkedAt:new Date(previous).toISOString(),validUntil:new Date(previous+NEWS_CHECK_MS).toISOString()},city,previous),true);
- assert.throws(()=>parse(b365,feed(b365),current,at),/NEWS_RIGHTS_EXPIRED/u);
+ const b365Feed=feed(b365,[item(b365,{date:new Date(current-1000).toUTCString()})]);
+ const currentB365=parse(b365,b365Feed,current,at);
+ assert.equal(currentB365.rejected,0);assert.equal(currentB365.articles.length,1);
+ const original=currentB365.articles[0];assert.ok(validLocalNewsArticle(original,city,current));
+ assert.ok(original.title.length+(original.summary?1+original.summary.length:0)<=250);
+ assert.equal(Object.hasOwn(original,'licenseUrl'),false);assert.equal(Object.hasOwn(original,'byline'),false);
+ assert.equal(original.attribution,b365.attribution);assert.equal(original.documentUrl,b365.endpoint);
+ assert.equal(validLocalNewsArticle({...original,summary:'x'.repeat(250)},city,current),false);
+ assert.equal(validLocalNewsArticle({...original,licenseUrl:'https://creativecommons.org/licenses/by/4.0/'},city,current),false);
+ const last=Date.parse('2027-01-18T23:59:59.999Z'),lastAt=new Date(last).toISOString();
+ const lastArticle=parse(b365,feed(b365,[item(b365,{date:new Date(last-1000).toUTCString()})]),last,lastAt).articles[0];
+ assert.ok(validLocalNewsArticle(lastArticle,city,last));
+ assert.equal(validLocalNewsArticle(lastArticle,city,last+1),false);
+ assert.throws(()=>parse(b365,b365Feed,last+1,new Date(last+1).toISOString()),/NEWS_RIGHTS_EXPIRED/u);
  const expired=Date.parse('2027-01-19T12:00:00Z');
  assert.throws(()=>parse(buletin,currentFeed,expired,new Date(expired).toISOString()),/NEWS_RIGHTS_EXPIRED/u);
 });

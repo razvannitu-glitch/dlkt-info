@@ -14,7 +14,11 @@ import {newsFeed,validLocalNewsArticle} from '../../.build/src/local/news-policy
 import {findCity} from '../../.build/src/local/cities.js';
 import {article,snapshot,local,iso} from '../fixtures/news-corpus.mjs';
 const writer='test-only-news-corpus-writer-key-123456789012345678901234567890';
-let db;
+const b365RightsMigration='20261219123700_dlkt_info_b365_rights_renewal.sql';
+let db,b365Before,b365After;
+async function b365RightsMetadata(){
+ return (await db.query("select jsonb_build_object('metadata',to_jsonb(p)-'prosrc','sha',encode(sha256(convert_to(p.prosrc,'UTF8')),'hex'),'comment',obj_description(p.oid,'pg_proc'),'readiness',public.dlkt_info_read_database_readiness()) value from pg_proc p where p.oid='dlkt_info_private.valid_news_local_article(jsonb,jsonb,timestamptz)'::regprocedure")).rows[0].value;
+}
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 async function asRole(role,operation){await db.exec('set role '+role);try{return await operation();}finally{await db.exec('reset role');}}
 async function headers(value){await db.query("select set_config('request.headers',$1,false)",[JSON.stringify(value)]);}
@@ -31,7 +35,11 @@ function pair(now=Date.now(),locals=[],count=1){
 before(async()=>{
  db=new PGlite();await db.waitReady;
  await db.exec("create role anon noinherit;create role authenticated noinherit;create role service_role noinherit bypassrls;create role untrusted_visitor noinherit;grant usage on schema public to anon,authenticated,service_role,untrusted_visitor;alter default privileges in schema public grant all on tables to public,anon,authenticated,service_role;create schema auth;create table auth.users(id uuid primary key,raw_user_meta_data jsonb not null default '{}'::jsonb);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create function auth.role() returns text language sql stable as $$select nullif(current_setting('request.jwt.claim.role',true),'')$$;");
- for(const file of (await readdir('supabase/migrations')).filter(name=>name.endsWith('.sql')).sort())await db.exec(await readFile('supabase/migrations/'+file,'utf8'));
+ for(const file of (await readdir('supabase/migrations')).filter(name=>name.endsWith('.sql')).sort()){
+  if(file===b365RightsMigration)b365Before=await b365RightsMetadata();
+  await db.exec(await readFile('supabase/migrations/'+file,'utf8'));
+  if(file===b365RightsMigration)b365After=await b365RightsMetadata();
+ }
  await db.query('insert into dlkt_info_private.share_archive_writer(key_hash) values($1)',[createHash('sha256').update(writer).digest('hex')]);
 });
 beforeEach(async()=>{
@@ -210,7 +218,14 @@ test('SQL local publisher deadlines renew independently without reopening the le
  const older=b365.snapshot.articles[0],renewed=buletin.snapshot.articles[0];
  const legacy={...renewed,attribution:'Source: Buletin de București. CC BY 4.0. Publisher headline and optional excerpt selected from the feed; the excerpt may be shortened. Read the original article.',licenseUrl:'https://creativecommons.org/licenses/by/4.0/'};
  assert.equal(await valid(older,priorAt),true);
- assert.equal(await valid(older,renewedAt),false);
+ assert.equal(await valid(older,renewedAt),true);
+ assert.equal(await valid(older,finalAt),true);
+ assert.equal(await valid(older,expiredAt),false);
+ // Only the review deadline is renewed, never a broader licence, quote,
+ // publisher, place, or URL. These records remain rejected on the same day.
+ for(const change of [{summary:'x'.repeat(250)},{licenseUrl:'https://creativecommons.org/licenses/by/4.0/'},
+  {publisher:'Other'},{cityId:'1853909'},{documentUrl:'https://b365.ro/'},{byline:'By Another Author'}])
+  assert.equal(await valid({...older,...change},renewedAt),false,JSON.stringify(change));
  assert.equal(await valid(renewed,priorAt),true);
  assert.equal(await valid(legacy,priorAt),true);
  assert.equal(await valid(renewed,renewedAt),true);
@@ -220,6 +235,16 @@ test('SQL local publisher deadlines renew independently without reopening the le
  assert.equal(await valid(renewed,expiredAt),false);
 });
 
+
+test('B365 renewal changes only its existing review cutoff, keeps all function permissions/readiness and rejects replay',async()=>{
+ assert.equal(b365Before.sha,'ce2aa9cbddb9bf1dfc949eebc46bf819e90b3a79871c146ec73cc79446c1b622');
+ assert.equal(b365After.sha,'dc244aa08a2cd7962946b8f2461a1a86e41eb84c65ee4e88a3a9cd09bd2f137b');
+ assert.deepEqual(b365After.metadata,b365Before.metadata);
+ assert.equal(b365After.comment,b365Before.comment);
+ assert.deepEqual(b365After.readiness,b365Before.readiness);
+ await assert.rejects(db.exec(await readFile('supabase/migrations/'+b365RightsMigration,'utf8')),{code:'55000',message:'B365_RIGHTS_BASELINE_MISMATCH'});
+ assert.deepEqual(await b365RightsMetadata(),b365After);
+});
 
 function reviewedOsaka(now){
  const city=findCity('1853909'),source=newsFeed('osaka-city-press');

@@ -102,7 +102,9 @@ test('Sources describes geographic editions and multilingual reading and exact-a
  assert.match(local,/links to distinct originals, including when different publishers use the same headline/iu);
  assert.match(local,/City of Osaka.*municipal press-release headlines only/iu);
  assert.match(local,/www\.city\.osaka\.lg\.jp\/main\/site_policy\/0000000148\.html/u);
- assert.match(local,/B365:.*expired on 18 December 2026/iu);
+ assert.match(local,/B365: no more than 250 characters of headline and excerpt combined.*review renewed on 19 December 2026 retains only the existing bounded citation scope/iu);
+ assert.match(local,/b365\.ro\/termeni-si-conditii\//u);
+ assert.match(local,/not a reproduction, adaptation, translation or archival licence/iu);
  assert.match(local,/bounded quotation permission, not a blanket Creative Commons grant/u);
  assert.match(local,/18 January 2027/u);
  assert.match(local,/not a worldwide local-news network or a guarantee of available reporting/u);

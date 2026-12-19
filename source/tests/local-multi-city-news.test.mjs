@@ -6,8 +6,8 @@ import {newsFeed,newsFeedsFor,newsGeographicAnchors,newsSourceForUrl,validLocalN
 import {LocalNewsService,parseLocalNews} from '../.build/src/local/news-service.js';
 
 const osaka=findCity('1853909'),bucharest=findCity('683506'),tokyo=findCity('1850147');
-const source=newsFeed('osaka-city-press'),buletin=newsFeed('bucharest-buletin');
-assert.ok(osaka&&bucharest&&tokyo&&source&&buletin);
+const source=newsFeed('osaka-city-press'),b365=newsFeed('bucharest-b365'),buletin=newsFeed('bucharest-buletin');
+assert.ok(osaka&&bucharest&&tokyo&&source&&b365&&buletin);
 const now=Date.parse('2026-12-19T08:15:00Z'),checkedAt=new Date(now).toISOString();
 const xmlEscape=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 // Original item identity/title/date observed in the reviewed live municipal RSS,
@@ -66,21 +66,30 @@ test('exact RSS channel identity, reviewed HTTPS paths and current rights are en
  assert.throws(()=>parse(feed(),osaka,Date.parse('2027-01-19T00:00:00Z')),/NEWS_RIGHTS_EXPIRED/u);
 });
 
-test('one multi-city collector retains real independent city health without querying expired or uncovered sources',async()=>{
+test('one multi-city collector admits independently reviewed local sources and never queries expired or uncovered sources',async()=>{
  const buletinBody=`<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>${buletin.title}</title><link>${buletin.home}</link><item><title>București: Metrorex publică programul</title><link>https://buletin.de/bucuresti/program-metrorex-control/</link><description>Metrorex publică programul.</description><pubDate>${new Date(now-1000).toUTCString()}</pubDate><dc:creator>Autor Exemplu</dc:creator></item></channel></rss>`;
+ const b365Body=`<rss version="2.0"><channel><title>${b365.title}</title><link>${b365.home}</link><item><title>București: programul bibliotecii din Sectorul 6</title><link>https://b365.ro/program-biblioteca-sectorul-6-123456/</link><description>Biblioteca își modifică programul.</description><pubDate>${new Date(now-2000).toUTCString()}</pubDate></item></channel></rss>`;
+ let time=now;
  const calls=[],service=new LocalNewsService(async input=>{
   const url=String(input);calls.push(url);
   if(url.endsWith('/robots.txt'))return url.startsWith('https://www.city.osaka.lg.jp/')?new Response('Not found',{status:404}):new Response('User-agent: *\nAllow: /\n',{headers:{'content-type':'text/plain'}});
-  assert.ok([source.endpoint,buletin.endpoint].includes(url));
-  return new Response(url===source.endpoint?feed():buletinBody,{headers:{'content-type':'application/xml'}});
- },()=>now);
+  assert.ok([source.endpoint,b365.endpoint,buletin.endpoint].includes(url));
+  return new Response(url===source.endpoint?feed():url===b365.endpoint?b365Body:buletinBody,{headers:{'content-type':'application/xml'}});
+ },()=>time);
  const rows=await service.snapshotMany([osaka,bucharest,tokyo],{full:true});
  assert.deepEqual(rows.map(row=>row.city.id),[osaka.id,bucharest.id,tokyo.id]);
  assert.deepEqual(rows[0].snapshot.articles.map(a=>a.sourceId),[source.id]);
- assert.deepEqual(rows[1].snapshot.articles.map(a=>a.sourceId),[buletin.id]);
+ assert.deepEqual(rows[1].snapshot.articles.map(a=>a.sourceId),[buletin.id,b365.id]);
  assert.deepEqual(rows[2].snapshot,{articles:[],sources:[]});
  assert.deepEqual(rows[0].snapshot.sources.map(h=>[h.sourceId,h.state,h.count]),[[source.id,'ready',1]]);
- assert.deepEqual(rows[1].snapshot.sources.map(h=>[h.sourceId,h.state,h.count,h.error]),[['bucharest-b365','unavailable',0,'NEWS_RIGHTS_EXPIRED'],[buletin.id,'ready',1,null]]);
- assert.equal(calls.length,4);assert.ok(!calls.some(url=>url.includes('b365.ro')));
+ assert.deepEqual(rows[1].snapshot.sources.map(h=>[h.sourceId,h.state,h.count,h.error]),[[b365.id,'ready',1,null],[buletin.id,'ready',1,null]]);
+ assert.equal(calls.length,6);assert.ok(calls.includes(b365.endpoint));
  assert.ok(rows.every(row=>row.snapshot.articles.every(a=>validLocalNewsArticle(a,row.city,now))));
+ time=Date.parse('2027-01-19T00:00:00Z');
+ const expired=await service.snapshotMany([osaka,bucharest,tokyo],{full:true});
+ assert.equal(calls.length,6);
+ assert.deepEqual(expired[1].snapshot.articles,[]);
+ assert.deepEqual(expired[1].snapshot.sources.map(h=>[h.sourceId,h.state,h.count,h.error]),[[b365.id,'unavailable',0,'NEWS_RIGHTS_EXPIRED'],[buletin.id,'unavailable',0,'NEWS_RIGHTS_EXPIRED']]);
+ assert.deepEqual(expired[0].snapshot.sources.map(h=>[h.sourceId,h.state,h.count,h.error]),[[source.id,'unavailable',0,'NEWS_RIGHTS_EXPIRED']]);
+ assert.deepEqual(expired[2].snapshot,{articles:[],sources:[]});
 });
