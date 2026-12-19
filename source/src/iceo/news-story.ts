@@ -22,8 +22,9 @@ function headline(item:NewsPageOriginal):string|null {
  if(title.length<55||words.length<8||new Set(words.filter(word=>word.length>2)).size<7||!Number.isFinite(time))return null;
  return JSON.stringify([title,Math.floor(time/172800000)]);
 }
-function compatibleSummary(a:NewsPageOriginal,b:NewsPageOriginal):boolean {
- const left=normalized(summary(a)),right=normalized(summary(b));return !left||!right||left===right;
+function compatibleSummary(a:NewsPageOriginal,b:NewsPageOriginal,ambiguous:boolean):boolean {
+ const left=normalized(summary(a)),right=normalized(summary(b));
+ return left&&right?left===right:!ambiguous;
 }
 function printedLocalPlace(item:Extract<NewsPageOriginal,{kind:'local'}>):boolean {
  return printedLocalIncidentPlace(item.card.title,item.card.news!.geoAnchors);
@@ -66,6 +67,17 @@ export function groupNewsStories(items:readonly NewsPageOriginal[],preferLocalEv
   const bucket:Bucket={primary,thread:group.key,basis:group.basis,members,hasGlobal:true};buckets.push(bucket);
   for(const member of members){urls.set(member.card.sourceUrl,bucket);retained.add(member.card.id);}
  }
+ // A missing excerpt must not bridge different event details under one
+ // informative headline. Index the complete, retained originals before any
+ // local attachment, so a later incompatible excerpt cannot be hidden by
+ // iteration order or by an earlier excerpt-less match.
+ const headlineExcerpts=new Map<string,Set<string>>();
+ const indexExcerpt=(item:NewsPageOriginal):void=>{
+  const fingerprint=headline(item),excerpt=normalized(summary(item));
+  if(fingerprint!==null&&excerpt)add(headlineExcerpts,fingerprint,excerpt);
+ };
+ for(const bucket of buckets)for(const member of bucket.members)indexExcerpt(member);
+ for(const item of uniqueLocal.values())if(printedLocalPlace(item))indexExcerpt(item);
  const incidentKeys=resolvedRomanianIncidentKeys([
   ...global.filter(item=>retained.has(item.card.id)).map(item=>romanianIncidentRecord(item.card)),...incidentLocals,
  ]);
@@ -79,11 +91,12 @@ export function groupNewsStories(items:readonly NewsPageOriginal[],preferLocalEv
   // directly checked global original, without rewriting either stored record.
   if(urls.has(item.card.sourceUrl))continue;
   const fingerprint=headline(item),incident=incidentKeys.get('local:'+item.card.id);
+  const ambiguousExcerpt=fingerprint!==null&&(headlineExcerpts.get(fingerprint)?.size??0)>1;
   const localIncident=incident!==undefined&&(incidentLocalCities.get(incident)?.size??0)>1?JSON.stringify(['local-incident-city',incident,item.card.news!.cityId]):incident;
   const candidates=incident!==undefined?buckets.filter(bucket=>(bucket.thread===incident||bucket.thread===localIncident)&&(bucket.hasGlobal
    ?printedLocalPlace(item):bucket.members.every(member=>member.kind==='local'&&member.card.news!.cityId===item.card.news!.cityId)))
    :fingerprint===null?[]:buckets.filter(bucket=>bucket.hasGlobal
-   ?printedLocalPlace(item)&&bucket.members.some(member=>member.kind==='global'&&headline(member)===fingerprint&&compatibleSummary(member,item))
+   ?printedLocalPlace(item)&&bucket.members.some(member=>member.kind==='global'&&headline(member)===fingerprint&&compatibleSummary(member,item,ambiguousExcerpt))
    :bucket.members.every(member=>member.kind==='local'&&member.card.news!.cityId===item.card.news!.cityId&&headline(member)===fingerprint&&normalized(summary(member))===normalized(summary(item))));
   if(candidates.length===1){
    const bucket=candidates[0]!;bucket.members.push(item);

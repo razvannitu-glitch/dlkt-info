@@ -312,10 +312,9 @@ test('prepared editorial reading reuses only complete independently confirmed ca
  item.setSource(null);await assert.rejects(reader.readPrepared(item.query),{code:'TRANSLATION_SOURCE_UNAVAILABLE'});
  assert.equal(calls,1);
 });
-test('prepared mode never counts a single approved field or duplicated/ambiguous summary as complete',async()=>{
+test('prepared mode never counts a single approved field or ambiguous summary as complete',async()=>{
  const cases=[
   {grantPatch:{fields:['title']},fields:{title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.'}},
-  {grantPatch:{fields:['title','summary']},fields:{title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',summary:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.'}},
   {grantPatch:{fields:['title','summary']},fields:{title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',summary:'DLKT'}},
  ];
  for(const {grantPatch,fields} of cases){
@@ -325,6 +324,24 @@ test('prepared mode never counts a single approved field or duplicated/ambiguous
   assert.equal(await reader.readPrepared(item.query),null);assert.equal(calls,1);
   assert.equal((await item.budget()).charges.length,1);
  }
+});
+test('neither a fresh nor a cached reader result may publish duplicated transformed fields',async()=>{
+ const title='Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.';
+ for(const summary of [title,title.replace('un nou','un  nou')]){
+  const item=await fixture({grantPatch:{fields:['title','summary']}});let calls=0;
+  const reader=service(item,{async translate(request){calls++;return providerReply(request,{title,summary});}});
+  await assert.rejects(reader.read(item.query),{code:'TRANSLATION_OUTPUT_REJECTED'});
+  await assert.rejects(reader.read(item.query),{code:'TRANSLATION_OUTPUT_REJECTED'});
+  assert.equal(await reader.readPrepared(item.query),null);assert.equal(calls,1);
+  assert.equal((await item.budget()).charges.length,1);
+ }
+});
+test('a whitespace-only provider response is not a translation, either fresh or cached',async()=>{
+ const item=await fixture({originalPatch:{title:'NASA 42'}});let calls=0;
+ const reader=service(item,{async translate(request){calls++;return providerReply(request,{title:'NASA  42'});}});
+ await assert.rejects(reader.read(item.query),{code:'TRANSLATION_OUTPUT_REJECTED'});
+ await assert.rejects(reader.read(item.query),{code:'TRANSLATION_OUTPUT_REJECTED'});
+ assert.equal(calls,1);assert.equal((await item.budget()).charges.length,1);
 });
 test('a title-only grant cannot debit complete-pair cache reads, but keeps ordinary reader rights',async()=>{
  const item=await fixture(),provider=callsProvider(),reader=service(item,provider),before=await item.budget();

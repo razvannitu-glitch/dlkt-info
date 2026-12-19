@@ -331,6 +331,17 @@ test('visible exact title and excerpt leaves translate automatically while canon
  assert.equal(title.lang,'en');assert.equal(title.dir,'auto');assert.equal(row.querySelector('[data-editorial-reading-attribution]'),null);
 });
 
+test('automatic reading never replaces a distinct original pair with a collapsed transformed headline and excerpt',async t=>{
+ const original=completeOriginal(359),canonical={title:original.card.title,summary:original.card.summary};
+ const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  return completeReply(query,{fields:{title:'Un titlu tradus pentru verificare.',summary:'Un titlu  tradus pentru verificare.'}});
+ }});
+ const row=node(h.document,original);h.reader.register(row,original,'31');h.reader.afterRender();h.intersect(row);await flush();
+ assert.equal(h.calls.length,1);assert.deepEqual(displayedPair(row),canonical);
+ assert.equal(row.dataset.editorialReadingStatus,'unavailable');assert.equal(row.querySelector('[data-editorial-reading-attribution]').hidden,true);
+});
+
 test('all supported reading languages project a controlled foreign article and preserve its source',async t=>{
  for(const {code,direction} of LOCALES){
   const original={kind:'global',card:article(31,{language:code==='en'?'ro':'en'})};
@@ -1030,6 +1041,22 @@ test('partial verified headline survives a guarded reading, a translated excerpt
  assert.equal(summary.textContent,'Primăria va publica mâine toate documentele aprobate.');
  h.reader.dispose();assert.equal(summary.textContent,raw);assert.equal(heading.textContent,title);
  assert.equal(row.dataset.readingFields,'unavailable');assert.equal(row.dataset.readingSummary,'unavailable');
+});
+
+test('a partial translation cannot duplicate a retained native field or count the repeated pair as translated',async t=>{
+ for(const native of ['title','summary']){
+  const field=native==='title'?'summary':'title',verified='Primăria publică mâine documentele aprobate.',raw='A separate statement arrived on Tuesday.';
+  const original=source(4531);original.card={...original.card,[native]:verified,[field]:raw};
+  const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+   const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});const reply=await response(query).json();
+   return Response.json({...reply,fields:{[field]:verified.replace('publică mâine','publică  mâine')},sourceLanguages:{[field]:'en'},outcomes:{[field]:'translated'}});
+  }});
+  const row=readingCard(h.document,original);presentSourceReading(row,original,'ro',native);
+  h.reader.register(row,original,'19');h.reader.afterRender();h.intersect(row);await flush();
+  assert.equal(h.calls.length,1);assert.deepEqual(displayedPair(row),{title:original.card.title,summary:original.card.summary});
+  assert.equal(row.dataset.readingFields,'unavailable');assert.equal(row.dataset.editorialReadingStatus,'unavailable');
+  assert.equal(row.querySelector('[data-editorial-reading-attribution]').hidden,true);
+ }
 });
 
 test('verified native title-only readings do not request translation for a missing source excerpt',async t=>{

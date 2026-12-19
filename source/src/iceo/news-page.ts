@@ -451,6 +451,14 @@ export class NewsPageService implements NewsPageReader {
    throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','resolve','response-validation');
   }
   const primary=accepted[0];if(!primary)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','resolve','response-validation');
+  // The retained receipt must reserve the real citations of every current
+  // original, including related sources hidden behind the preview cursor.
+  // Every category facet must likewise be supported by a current original.
+  const citations=newsCitationKeys(accepted);
+  const categories=[...new Set(accepted.map(source=>newsCategory(source.card)).filter(category=>category!==null))].sort();
+  if(!citations||citations.length!==planned.citationKeys.length||citations.some((key,index)=>key!==planned.citationKeys[index])
+   ||newsCategory(primary.card)!==planned.primaryCategory||categories.length!==planned.categories.length||categories.some((category,index)=>category!==planned.categories[index]))
+   throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','resolve','response-validation');
   const original:NewsPageOriginal=primary.kind==='global'?{kind:'global',key:planned.key,category:planned.primaryCategory,card:primary.card}
    :{kind:'local',key:planned.key,category:planned.primaryCategory,card:primary.card};
   return {planned,cause:null,group:{primary:original,storyKey:planned.storyKey,basis:planned.basis,categories:planned.categories,sources:accepted}};

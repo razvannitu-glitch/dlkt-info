@@ -35,7 +35,7 @@ export type NewsStorySource=
  |{readonly kind:'global';readonly card:EvidenceCard}
  |{readonly kind:'local';readonly card:NewsPageLocalCard};
 
-export const NEWS_GEOGRAPHIC_GENERATION=19 as const;
+export const NEWS_GEOGRAPHIC_GENERATION=20 as const;
 export const NEWS_GENERATION_HEADER='X-DLKT-Edition-Generation';
 
 /** One wire capability for Home, Explore and the independent public audit. */
@@ -76,20 +76,24 @@ export function completeEditorialSourceMembership(basis:'matching-headlines'|'sh
 }
 
 /** Canonical publication identity shared by finite selection and complete reading rounds. */
+export function newsPublisherReference(kind:NewsStorySource['kind'],url:string,publisher:string):string|null {
+ if(typeof publisher!=='string'||!publisher.trim())return null;
+ if(kind==='local'){
+  const feed=newsSourceForUrl(url);
+  if(!feed||feed.publisher!==publisher)return null;
+ }else{
+  if(safeLink(url)===null)return null;
+  publisher=publisherForNewsUrl(url)?.label??publisher;
+ }
+ return publisher.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu,' ')||null;
+}
 export function newsSourcePublisher(item:NewsStorySource):string|null {
- if(typeof item.card.publisher!=='string'||!item.card.publisher.trim())return null;
- let publisher:string;
  if(item.kind==='local'){
   const article=item.card.news,feed=newsSourceForUrl(item.card.sourceUrl);
   if(!article||!feed||article.url!==item.card.sourceUrl||feed.id!==article.sourceId||feed.cityId!==article.cityId
    ||feed.publisher!==article.publisher||item.card.publisher!==article.publisher)return null;
-  publisher=feed.publisher;
- }else{
-  if(safeLink(item.card.sourceUrl)===null)return null;
-  const reviewed=publisherForNewsUrl(item.card.sourceUrl);
-  publisher=reviewed?.label??item.card.publisher;
  }
- return publisher.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu,' ');
+ return newsPublisherReference(item.kind,item.card.sourceUrl,item.card.publisher);
 }
 /** A story reserves all cited publications and topics, including originals on its source continuation. */
 export function newsCitationKeys(sources:readonly NewsStorySource[]):readonly string[]|null {
@@ -263,6 +267,31 @@ interface NewsResolutionPosition {
 export type NewsResolutionEntry=NewsResolutionPosition&(
  |{readonly outcome:'delivered';readonly itemKey:string}
  |{readonly outcome:'unavailable';readonly cause:NewsResolutionCause});
+/** Every planned position reserves its primary category and all cited topics
+ * and publishers until its geographic round ends. Filtered-out positions leave
+ * gaps, and historically unavailable positions still reserve their identities. */
+export function validGeographicResolutionDiversity(
+ entries:Iterable<Pick<NewsResolutionEntry,'scope'|'editionPosition'|'primaryCategory'|'citationKeys'>>,
+ packages:NewsGeographicPackages,
+):boolean {
+ const slots=geographicPackageSlots(packages),used=new Set<string>();
+ let position=-1,round=-1;
+ for(const entry of entries){
+  if(!Number.isSafeInteger(entry.editionPosition)||entry.editionPosition<=position)return false;
+  let slot:{scope:keyof NewsCountryCoverage;round:number}|undefined;
+  while(position<entry.editionPosition){
+   const next=slots.next();
+   if(next.done)return false;
+   slot=next.value;position++;
+  }
+  if(!slot||slot.scope!==entry.scope)return false;
+  if(slot.round!==round){round=slot.round;used.clear();}
+  const reserved=['category:'+entry.primaryCategory,...entry.citationKeys];
+  if(reserved.some(key=>used.has(key)))return false;
+  for(const key of reserved)used.add(key);
+ }
+ return true;
+}
 /** Negotiated page2 accounting. Every position in [from,to) appears exactly once. */
 export interface NewsPageResolution {
  readonly version:typeof NEWS_RESOLUTION_VERSION;readonly from:number;readonly to:number;readonly checkedAt:string;readonly entries:readonly NewsResolutionEntry[];
@@ -652,7 +681,8 @@ function validPageResolution(value:unknown,page:NewsPage,now:number,city?:City):
   const tier=page.geographicPackages===undefined?newsCoverageTier(item,page.countryCode):pageItemEventTier(item,city??null,page.countryCode,page.neighborhood);
   if(tier!==entry.scope)return false;
  }
- return itemIndex===page.items.length&&sources.size<=page.articleTotal;
+ return itemIndex===page.items.length&&sources.size<=page.articleTotal
+  &&(!page.geographicPackages||validGeographicResolutionDiversity(entries,page.geographicPackages));
 }
 /** Browser-safe boundary. Context continuity and cross-page duplicates are checked by the reader controller. */
 export function validNewsPage(value:unknown,now=Date.now(),city?:City):value is NewsPage {

@@ -16,7 +16,7 @@ import {
 import {
  EDITORIAL_TRANSLATION_FIELDS,EDITORIAL_TRANSLATION_PROVIDER,EDITORIAL_TRANSLATION_VERSION,EDITORIAL_TRANSLATION_MAX_INPUT_CODEPOINTS,
  EditorialTranslationError,editorialErrorCode,editorialHash,editorialInstant,editorialObject,editorialSameLanguage,validEditorialTranslationQuery,validEditorialTranslationReply,
- preparedTranslationShape,type PreparedTranslationShape,type EditorialTranslationErrorCode,type EditorialTranslationQuery,type EditorialTranslationSuccess,
+ collapsedEditorialTranslation,preparedTranslationShape,type PreparedTranslationShape,type EditorialTranslationErrorCode,type EditorialTranslationQuery,type EditorialTranslationSuccess,
 } from './editorial-translation-contracts.js';
 import {readEditorialTranslationConfiguration,EDITORIAL_TRANSLATION_TRANSLATOR_VERSION} from './editorial-translation-configuration.js';
 import {createEditorialTranslationRightsRegistry,type EditorialTranslationRightsSnapshot} from './editorial-translation-registry.js';
@@ -231,6 +231,7 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   * before a fresh or cached result crosses the public service boundary.
   * An exact separately reviewed invariant name retains its existing exception. */
  async function delivered(value:EditorialTranslationSuccess):Promise<EditorialTranslationSuccess>{
+  if(collapsedEditorialTranslation(value))throw new EditorialTranslationError('TRANSLATION_OUTPUT_REJECTED');
   if(needsExpandedLanguageEvidence(value.query.targetLanguage)){
    for(const field of EDITORIAL_TRANSLATION_FIELDS){
     const text=value.fields[field];

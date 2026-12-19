@@ -97,10 +97,19 @@ const hotelFireAftermath = /^(?:\.\s*(?:Focul a afectat (?:etajul|acoperi[șşs]
 const hotelFireEvacuationAftermath = /^(?:\.\s*(?:Unde a pornit incendiul\.?)?)?$/u;
 const uncertainHotelFire = /(?:^|[^\p{L}])(?:nu|dac[ăa]|ipotetic[ăa]?|fictiv[ăa]?|simulare|exerci[țţt]iu|ar fi|ar putea)(?=$|[^\p{L}])/iu;
 const territorialWithdrawal = new RegExp(String.raw `^(?:(?:[Uu]n|[Uu]na|[Aa]|[Tt]he)\s+)?(?:[\p{L}]+\s+){0,3}(?:post de radio|canal TV|serviciu|radio station|TV channel|service)\s+(?:dispare din|se retrage din|is withdrawn from|withdraws from|ceases operations in)\s+(${properPlace})`, 'u');
+const siteNonAssertionTail = /^\s*(?:[:;–—-]\s*)?(?:nu (?:a avut loc|s-a produs|s-a [îi]nt[âa]mplat|este real)|ar (?:putea fi|fi) (?:un |o )?(?:simulare|exerci[țt]iu|fictiv[ăa]?)|(?:este|a fost) (?:un |o )?(?:simulare|exerci[țt]iu|fictiv[ăa]?)|(?:only|merely) in (?:a |the )?(?:fictional )?(?:simulation|exercise|story)|(?:did not|never) (?:happen(?:ed)?|occur(?:red)?)|(?:is|was) (?:a )?(?:simulation|fictional|fiction|exercise))(?=$|[^\p{L}\p{M}])/iu;
 // A directly affected place (“floods hit Bucharest”) or a governing subject
 // (“Romania adopts …”, “Bucharest City Council approves …”) is also eligible.
 const affectedPlace = new RegExp(String.raw `(?:^|[^\p{L}])(?:hit|hits|strikes|struck|damages|affects|inundates|floods|evacuates|a lovit|a afectat|a inundat)\s+(${properPlace})`, 'gu');
-const governingPlace = new RegExp(String.raw `(?:^|[^\p{L}])(${properPlace})(?:['’]s)?(?:\s+(?:city council|government|parliament|council|voters))?\s+(?:approves?|adopts?|opens?|reopens?|closes?|launches|bans|votes|introduces|restricts|aprob[ăa]|adopt[ăa]|deschide|inaugureaz[ăa]|restric[țt]ioneaz[ăa])(?=$|[^\p{L}])`, 'gu');
+// The title-case role belongs to the actor, not the municipality's name.
+// A lazy place operand leaves an explicit civic role available to the grammar;
+// do not make the entire proper-place expression case-insensitive.
+const governingPlaceOperand = properPlace.replace(/\{0,5\}$/u, '{0,5}?');
+// A council can approve a real exercise; it cannot establish a real approval
+// when the headline explicitly situates the action itself in a simulation.
+const governingSimulationTail = /(?:^|\s)(?:in (?:a|the) (?:fictional )?(?:simulation|imaginary scenario)|[îi]ntr-o simulare|[îi]ntr-un scenariu fictiv)[.!]?\s*$/iu;
+const governingRole = String.raw `(?:[Cc]ity [Cc]ouncil|[Gg]overnment|[Pp]arliament|[Cc]ouncil|[Vv]oters)`;
+const governingPlace = new RegExp(String.raw `(?:^|[^\p{L}])(${governingPlaceOperand})(?:['’]s)?(?:\s+(${governingRole}))?\s+(?:[Aa]pproves?|[Aa]dopts?|[Oo]pens?|[Rr]eopens?|[Cc]loses?|[Ll]aunches|[Bb]ans|[Vv]otes|[Ii]ntroduces|[Rr]estricts|[Aa]prob[ăa]|[Aa]dopt[ăa]|[Dd]eschide|[Ii]naugureaz[ăa]|[Rr]estric[țt]ioneaz[ăa])(?=$|[^\p{L}])`, 'gu');
 // Read the expressly named deciding court. The country of the defendant, a
 // treaty partner or a newspaper never establishes the judicial jurisdiction.
 const courtName = String.raw `(?:(?:high|supreme|constitutional|federal|national)\s+)?court`;
@@ -287,9 +296,10 @@ const completeCountryIncident = /^(?:(?:fire|fires|flood|floods|earthquake|earth
 // Romanian form also permits an explicitly quoted method and a narrow
 // non-locative account of the loss, never arbitrary trailing sentences.
 const robberyReport = /^(?:(?:jaf|t[âa]lh[ăa]rie)\s+[îi]n|(?:armed\s+)?robbery\s+in|raub(?:überfall)?\s+in|vol\s+à\s+main\s+armée\s+à|robo\s+en|rapina\s+a|assalto\s+em)\s+([^?!;]{1,100}?)[.!]?$/iu;
-// March can be a town or a month. A lower-case common noun can also be
-// a catalog alias. Require explicit context for ambiguous bare operands.
-const ambiguousRobberySite = /^(?:january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|winter|fall|downtown|bank|metro|casa|piata)$/u;
+// A unique catalog candidate does not disambiguate a calendar term, season
+// or common noun in the original. Require a verified geographic qualifier
+// (or an explicitly named city council), not reader location or publisher.
+const ambiguousBareEventPlace = /^(?:january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|winter|fall|downtown|bank|metro|casa|piata)$/u;
 const robberyVictimsEnglish = /^(?:(?:a|an|two|three|four|[1-9]\d?)\s+)?(?:tourists?|visitors?|travellers?|travelers?|women|woman|men|man)\s+(?:(?:was|were)\s+)?robbed\s+in\s+([^?!;]{1,100}?)[.!]?$/iu;
 const robberyVictimsRomanian = String.raw `(?:un|o|doi|dou[ăa]|trei|patru|[1-9]\d?)\s+(?:turist(?:[ăa]|e)?|turi[șşs]ti|b[ăa]rba[țt]i?|femei(?:e)?|t[âa]n[ăa]r(?:[ăa])?|tiner[ie]|persoan[ăa]|persoane)`;
 const robberyPairRomanian = String.raw `(?:un|o)\s+\p{L}{2,25}\s+[șşs]i\s+(?:un|o)\s+\p{L}{2,25}`;
@@ -326,8 +336,8 @@ function strictLocationQualifiers(after) {
     const values = literal.split(',').map(value => value.trim());
     return values.length >= 1 && values.length <= 2 && values.every(value => value.length > 0 && value.length <= 100 && !/[()?!:;|]/u.test(value)) ? values : null;
 }
-function identityPlaceTier(identity, place, qualifiers, city, country) {
-    if (!qualifiers.length && isGuardedEventCountryLabel(place))
+function identityPlaceTier(identity, place, qualifiers, city, country, explicitCityCouncil = false) {
+    if (!qualifiers.length && (isGuardedEventCountryLabel(place) || !explicitCityCouncil && ambiguousBareEventPlace.test(foldEventPlace(place))))
         return { tier: 'international', known: true };
     const found = identity(place, qualifiers), resolved = found.resolved;
     // A complete country label takes precedence over a city's coincident alias.
@@ -388,9 +398,12 @@ function wordingTier(raw, publisher, scope, city, country, neighborhood, localAn
     const wording = geographicWording(raw, publisher);
     // Keep the surrounding original for homonym guards such as “Paris, Texas”.
     const full = scope(wording);
-    const locatedScope = (fragment, place, qualifiers = []) => {
+    const locatedScope = (fragment, place, qualifiers = [], explicitCityCouncil = false) => {
+        const operand = place ?? fragment;
+        if (!qualifiers.length && !explicitCityCouncil && ambiguousBareEventPlace.test(foldEventPlace(operand)))
+            return 'international';
         if (identity) {
-            const operand = place ?? fragment, verified = identityPlaceTier(identity, operand, qualifiers, city, country);
+            const verified = identityPlaceTier(identity, operand, qualifiers, city, country, explicitCityCouncil);
             // An omitted membership proof is not proof of absence. Never use an
             // unresolved operand to borrow a city's identity from the selected feed.
             return verified.tier;
@@ -438,7 +451,7 @@ function wordingTier(raw, publisher, scope, city, country, neighborhood, localAn
         const site = robberyReport.exec(wording)?.[1] ?? robberyVictimsEnglish.exec(wording)?.[1] ?? robberyPassiveRomanian.exec(wording)?.[1];
         if (site) {
             const operand = completePlace(site);
-            if (!operand || /^\p{Ll}/u.test(operand.place) || (!operand.qualifiers.length && ambiguousRobberySite.test(foldEventPlace(operand.place))))
+            if (!operand || /^\p{Ll}/u.test(operand.place))
                 return { tier: 'international', located: true };
             return { tier: locatedScope(operand.place, operand.place, operand.qualifiers), located: true };
         }
@@ -604,6 +617,11 @@ function wordingTier(raw, publisher, scope, city, country, neighborhood, localAn
     const exactSite = explicitFacilityIncident.exec(wording) ?? territorialWithdrawal.exec(wording);
     if (exactSite) {
         const place = exactSite[1], tail = wording.slice(exactSite[0].length), parent = placeQualifier(tail);
+        // These patterns identify a site from the headline prefix. A directly
+        // attached denial or simulation qualifier must not be discarded. Do not
+        // globally ban negation in factual incident details (e.g. nobody injured).
+        if (siteNonAssertionTail.test(tail))
+            return { tier: 'international', located: true };
         if (identity) {
             const qualified = /^\s*[,(/]|^\s+(?:din|in|în)\s/iu.test(tail) ? strictLocationQualifiers(tail) : [];
             return { tier: qualified === null ? 'international' : locatedScope(place, place, qualified), located: true };
@@ -681,17 +699,21 @@ function wordingTier(raw, publisher, scope, city, country, neighborhood, localAn
     // Reuse existing place aliases; unmatched ordinary subjects are not places.
     let unresolvedAffected = false;
     for (const part of subjects) {
-        const place = part[1];
+        const role = governing.includes(part) ? part[2] : undefined;
+        const place = role !== undefined ? part[1].replace(/['’]s$/iu, '') : part[1];
         const after = wording.slice(part.index + part[0].length);
+        if (role !== undefined && part.index === 0 && governingSimulationTail.test(after))
+            return { tier: 'international', located: true };
         const parent = part[0].endsWith(part[1]) && /^\s*[,(]/u.test(after) ? placeQualifier(after) : undefined;
         const qualified = identity && part[0].endsWith(part[1]) && /^\s*[,(]/u.test(after) ? strictLocationQualifiers(after) : parent === undefined ? [] : [parent];
-        let subject = qualified === null ? 'international' : locatedScope(place, place, qualified);
+        const explicitCityCouncil = part.index === 0 && role?.toLowerCase() === 'city council';
+        let subject = qualified === null ? 'international' : locatedScope(place, place, qualified, explicitCityCouncil);
         if (identity) {
             const terminal = /^[.!]?$/u.test(after.trim()) || parent !== undefined && /^[\s,(]/u.test(after);
             const incident = terminal && affected.includes(part)
                 && /^(?:(?:the|un|o)\s+)?(?:floods?|storms?|earthquakes?|quakes?|wildfires?|fires?|tornadoes?|inunda[țt]ii|furtuni|cutremur(?:ul|e)?|incendii|incendiul)$/iu.test(wording.slice(0, part.index).trim());
             const civic = terminal && civicJurisdictions.includes(part) && part.index === 0;
-            const council = governing.includes(part) && part.index === 0 && /^\s+(?:city council|government|parliament|council|voters)\s+/iu.test(part[0].slice(place.length));
+            const council = role !== undefined && part.index === 0;
             const sovereign = governing.includes(part) && part.index === 0 && namedCountryJurisdiction(place, country);
             const explicit = incident || civic || council || sovereign;
             if (!explicit)
@@ -717,8 +739,7 @@ function wordingTier(raw, publisher, scope, city, country, neighborhood, localAn
             const incident = terminal && affected.includes(part)
                 && /^(?:(?:the|un|o)\s+)?(?:floods?|storms?|earthquakes?|quakes?|wildfires?|fires?|tornadoes?|inunda[țt]ii|furtuni|cutremur(?:ul|e)?|incendii|incendiul)$/iu.test(wording.slice(0, part.index).trim());
             const civic = terminal && civicJurisdictions.includes(part) && part.index === 0;
-            const council = governing.includes(part) && part.index === 0 && phrases.length === 0
-                && /^\s+city council\s+/iu.test(part[0].slice(place.length));
+            const council = explicitCityCouncil && phrases.length === 0;
             if ((incident || civic || council) && domesticPlace(place))
                 subject = 'national';
         }

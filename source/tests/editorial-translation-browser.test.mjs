@@ -62,6 +62,15 @@ test('expired results are cleared and timeouts do not retry or publish eventual 
  assert.equal(states.includes('ready'),false);other.dispose();
 });
 
+test('a reply expiring between validation and presentation is never published even for a single render',async t=>{
+ const item=await fixture(),clock=timers(),states=[];let checks=0;
+ const controller=createEditorialTranslationController({enabled:true,now:()=>checks++===0?NOW:NOW+60000,schedule:clock.schedule,
+  fetcher:async()=>response(success(item.query))});
+ t.after(()=>controller.dispose());
+ controller.subscribe(state=>states.push(state.status));controller.setContext(context(item));await controller.load();
+ assert.equal(controller.state.status,'expired');assert.equal(controller.state.reply,null);assert.equal(states.includes('ready'),false);controller.dispose();
+});
+
 test('wrong revision, fake original, normalized no-op, extra fields and unsafe output preserve the original',async()=>{
  const item=await fixture(),good=success(item.query);
  for(const value of [
@@ -77,6 +86,31 @@ test('wrong revision, fake original, normalized no-op, extra fields and unsafe o
   assert.equal(controller.state.reply.code,'TRANSLATION_OUTPUT_REJECTED');controller.dispose();
  }
  assert.equal(item.source.card.title,'A controlled headline');
+});
+
+test('a transformed headline/excerpt collapsed into the same normalized text cannot reach a reading view',async t=>{
+ const item=await fixture({grantPatch:{fields:['title','summary']}}),title='Un titlu tradus pentru verificare.';
+ for(const [fields,expected] of [[{title,summary:title},'unavailable'],[{title,summary:'Un titlu  tradus pentru verificare.'},'unavailable'],
+  [{title,summary:'Un rezumat separat pentru verificare.'},'ready'],[{title},'ready']]){
+  const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async()=>response(success(item.query,fields))});
+  t.after(()=>controller.dispose());
+  controller.setContext(context(item));await controller.load();assert.equal(controller.state.status,expected);
+  if(expected==='unavailable')assert.equal(controller.state.reply.code,'TRANSLATION_OUTPUT_REJECTED');
+  else assert.deepEqual(controller.state.reply.fields,fields);
+  controller.dispose();
+ }
+});
+
+test('whitespace-only changes are not translations and a collapsed pair of reviewed invariant fields is not a reading',async t=>{
+ const item=await fixture(),check=async(originalFields,reply)=>{
+  const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async()=>response(reply)});
+  t.after(()=>controller.dispose());
+  controller.setContext({query:item.query,originalFields});await controller.load();
+  assert.equal(controller.state.status,'unavailable');assert.equal(controller.state.reply.code,'TRANSLATION_OUTPUT_REJECTED');controller.dispose();
+ };
+ await check({title:'NASA 42'},success(item.query,{title:'NASA  42'}));
+ const fields={title:'NASA 42',summary:'NASA  42'};
+ await check(fields,success(item.query,fields,{status:'reviewed',outcomes:{title:'unchanged',summary:'unchanged'}}));
 });
 
 test('pending, unavailable, malformed and HTTP mismatch replies are explicit and never auto-retried',async()=>{
@@ -139,6 +173,23 @@ const documentFixture=(theme='prism')=>{
 };
 const branding=Object.freeze({badgeUrl:'/google-translate-attribution.png',nightBadgeUrl:'/google-translate-attribution-night.png',noticeUrl:'/translation-notice.html'});
 const changeTheme=(document,theme)=>{document.documentElement.dataset.readerTheme=theme;document.dispatchEvent({type:'dlkt:theme-changed',detail:{theme}});};
+
+test('a same-language partial grant never claims the entire original is in the selected language',async t=>{
+ const item=await fixture({grantPatch:{fields:['title','summary']}}),document=documentFixture(),container=document.createElement('div');
+ const {title,summary}=context(item).originalFields;
+ for(const [fields,originalFields,expected] of [[{title},{title,summary},editorialTranslationMessages('ro').unavailable],
+  [{title},{title},editorialTranslationMessages('ro').alreadyOriginal],
+  [{title,summary},{title,summary},editorialTranslationMessages('ro').alreadyOriginal],
+  [{title,summary:title},{title,summary:title},editorialTranslationMessages('ro').unavailable]]){
+  const names=Object.keys(fields),reply=success(item.query,fields,{status:'original',provider:null,
+   sourceLanguages:Object.fromEntries(names.map(field=>[field,'ro'])),outcomes:Object.fromEntries(names.map(field=>[field,'original']))});
+  const controller=createEditorialTranslationController({enabled:true,now:()=>NOW,fetcher:async()=>response(reply)});
+  controller.setContext({query:item.query,originalFields});const dispose=mountEditorialTranslationView(container,controller,{locale:'ro',branding});
+  t.after(()=>{dispose();controller.dispose();});
+  await controller.load();assert.equal(controller.state.status,'ready');assert.deepEqual(controller.state.reply.fields,fields);
+  assert.equal(container.children[0].children[0].textContent,expected);dispose();controller.dispose();
+ }
+});
 
 test('localized DOM projection preserves original nodes, sets field-specific machine language/RTL and requires official attribution slots',async()=>{
  const item=await fixture({grantPatch:{targetLanguage:'ar',fields:['title','summary']}}),document=documentFixture();

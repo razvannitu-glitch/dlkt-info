@@ -4,7 +4,7 @@ import {editorialTranslationMessages} from '../i18n/editorial-translation-messag
 import {safeLink} from './card-validation.js';
 import {newsSourceForUrl,localNewsPublisherTerms} from '../local/news-policy.js';
 import {newsOriginalLanguage,newsTranslationContext,type NewsStorySource} from './news-page-contracts.js';
-import {editorialSameLanguage,matchesEditorialOriginal,preparedTranslationShape,validEditorialTranslationReply,type PreparedTranslationReading} from './editorial-translation-contracts.js';
+import {editorialSameLanguage,matchesEditorialOriginal,preparedTranslationShape,sameEditorialReadingText,validEditorialTranslationReply,type PreparedTranslationReading} from './editorial-translation-contracts.js';
 import {
  createEditorialTranslationController,mountEditorialTranslationView,validEditorialTranslationBranding,
  type EditorialTranslationBranding,type EditorialTranslationBrowserContext,type EditorialTranslationBrowserOptions,
@@ -191,16 +191,26 @@ function createAutomaticReader(
    if(entry.extraLanguage){entry.extraLanguage.textContent=description;entry.extraLanguage.dataset.detectedOriginalLanguage=source;entry.extraLanguage.hidden=false;}
   }
   if(reply.status==='original'&&!record?.guarded){entry.node.dataset.editorialReadingStatus='original';entry.status.textContent='';return;}
-  let projected=false;
-  for(const field of entry.fields){
+  const projection=entry.fields.flatMap(field=>{
    const text=reply.fields[field.field],source=reply.sourceLanguages[field.field];
    if(text===undefined||source===undefined||record?.guarded&&(field.native||(
-    reply.outcomes[field.field]==='original'?text!==record.context.originalFields[field.field]:text===record.context.originalFields[field.field])
-    ||field.field==='summary'&&text.trim()===(reply.fields.title??record.context.originalFields.title??'').trim())||(reply.outcomes[field.field]!=='translated'&&!(record?.guarded&&reply.outcomes[field.field]==='original'))
-    ||!owns(entry,field)||field.element.textContent!==field.initial)continue;
+    reply.outcomes[field.field]==='original'?text!==record.context.originalFields[field.field]:text===record.context.originalFields[field.field]))
+    ||(reply.outcomes[field.field]!=='translated'&&!(record?.guarded&&reply.outcomes[field.field]==='original'))||!owns(entry,field)||field.element.textContent!==field.initial)return [];
+   return [{field,text,source}];
+  });
+  // The actual displayed pair may combine a translated field and a previously
+  // verified native field. Check both before mutating either, in either order.
+  const displayed=(name:'title'|'summary'):string|undefined=>projection.find(item=>item.field.field===name)?.text
+   ??entry.fields.find(field=>field.field===name&&owns(entry,field))?.element.textContent??undefined;
+  const title=displayed('title'),summary=displayed('summary');
+  if(projection.length>0&&title!==undefined&&summary!==undefined&&sameEditorialReadingText(title,summary)){
+   restore(entry);entry.node.dataset.editorialReadingStatus='unavailable';entry.status.textContent=messages.unavailable;return;
+  }
+  const projected=projection.length>0;
+  for(const {field,text,source} of projection){
    field.element.textContent=text;field.element.lang=reply.outcomes[field.field]==='original'?reply.query.targetLanguage:reply.query.targetLanguage+'-x-mtfrom-'+source;
    field.element.dir=LOCALES.find(value=>value.code===reply.query.targetLanguage)?.direction??'auto';
-   field.element.setAttribute('translate','no');field.projected=text;projected=true;
+   field.element.setAttribute('translate','no');field.projected=text;
    if(record?.guarded)entry.node.dataset[field.field==='title'?'readingTitle':'readingSummary']=reply.outcomes[field.field]==='original'?'original':'translated';
   }
   // A headline reading never certifies a missing excerpt, even if a stale DOM
@@ -228,8 +238,7 @@ function createAutomaticReader(
   if(shape===null||!validEditorialTranslationReply(reply,context.query,clock())||!matchesEditorialOriginal(reply,context)
    ||typeof title!=='string'||(reply.outcomes.title!=='translated'&&reply.outcomes.title!=='original'))return false;
   if(shape==='headline')return summary===undefined;
-  const distinct=(a:string,b:string):boolean=>a.normalize('NFC').trim().replace(/\s+/gu,' ')!==b.normalize('NFC').trim().replace(/\s+/gu,' ');
-  return typeof summary==='string'&&distinct(title,summary)&&(reply.outcomes.summary==='translated'||reply.outcomes.summary==='original');
+  return typeof summary==='string'&&!sameEditorialReadingText(title,summary)&&(reply.outcomes.summary==='translated'||reply.outcomes.summary==='original');
  };
  const releaseController=(job:AutomaticJob):void=>{
   job.cancelExpiry?.();job.cancelExpiry=null;

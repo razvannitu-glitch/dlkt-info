@@ -4,12 +4,12 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {createHash} from 'node:crypto';
 import {NewsContinuation,continuationItems} from '../.build/src/iceo/news-continuation.js';
-import {NEWS_MAX_RESPONSE_BYTES,NEWS_RESOLUTION_VERSION,validNewsPage,newsCitationKeys,newsReadingRevision,newsEditionExpiry} from '../.build/src/iceo/news-page-contracts.js';
+import {NEWS_MAX_RESPONSE_BYTES,NEWS_RESOLUTION_VERSION,validNewsPage,validGeographicResolutionDiversity,newsCitationKeys,newsReadingRevision,newsEditionExpiry} from '../.build/src/iceo/news-page-contracts.js';
 import {NEWS_CATEGORIES} from '../.build/src/iceo/news-taxonomy.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {newsDayWindow} from '../.build/src/iceo/news-day.js';
-import {t} from '../.build/src/i18n/locale.js';
+import {LOCALES,t} from '../.build/src/i18n/locale.js';
 import {syntheticNF} from './fixtures/news-corpus.mjs';
 const now=Date.parse('2026-11-22T20:00:00.000Z'),iso=new Date(now).toISOString();
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -69,6 +69,68 @@ test('reading language selects a whole same-story report without changing the re
  assert.equal(JSON.stringify(grouped),originals);
 });
 const response=value=>new Response(JSON.stringify(value),{status:200,headers:{'content-type':'application/json'}});
+test('a current geographic page2 rejects repeat category, topic and publisher in the same round',()=>{
+ const valid=homepagePage(page(0,2,{sourceScope:'all',geographicPackages:{local:[],national:[],international:[1,1]}}));
+ assert.equal(validNewsPage({...valid,geographicPackages:{local:[],national:[],international:[2]}},now),false);
+ const packages={local:[1],national:[1],international:[1,1]};
+ const left={...valid.resolution.entries[0],scope:'local'};
+ const right={...valid.resolution.entries[1],scope:'international',editionPosition:2,primaryCategory:'07000000',
+  citationKeys:['publisher:bbc','topic:health']};
+ assert.equal(validGeographicResolutionDiversity([left,right],packages),true,'filtered gaps retain original geographic slots');
+ for(const conflicting of [
+  {...right,primaryCategory:left.primaryCategory},
+  {...right,citationKeys:['publisher:bbc','topic:business','topic:health']},
+  {...right,citationKeys:['publisher:bbc','publisher:the guardian','topic:health']},
+ ]){
+  assert.equal(validGeographicResolutionDiversity([left,conflicting],packages),false,'each key is independently reserved across all scopes');
+  assert.equal(validGeographicResolutionDiversity([left,{...conflicting,editionPosition:3}],packages),true,'the next declared round releases those keys');
+  assert.equal(validGeographicResolutionDiversity([{...left,outcome:'unavailable'},conflicting],packages),false,
+   'an unavailable historical position still reserves its declared round keys');
+ }
+});
+test('page2 continuation rejects a diversity violation crossing the page boundary and retains the exact accepted prefix',async()=>{
+ const selected={...context,sourceScope:'all',geographicHome:true,pageLease:true,positionLease:true};
+ const packages={local:[],national:[],international:[...Array(19).fill(1),2,...Array(19).fill(1)]};
+ const first=homepagePage(page(0,40,{sourceScope:'all',geographicPackages:packages}));
+ const second=homepagePage(page(20,40,{sourceScope:'all',geographicPackages:packages}),20);
+ let calls=0;
+ const model=new NewsContinuation(async()=>response(calls++===0?first:second),()=>now);
+ await model.start(selected);const prefix=model.view();assert.equal(prefix.error,null);assert.equal(prefix.items.length,20);
+ await model.next(true);
+ assert.equal(model.view().error,'invalid');
+ assert.deepEqual(model.view().items,prefix.items);
+ assert.equal(model.view().activeResolvedCount,20);
+ assert.equal(model.view().page,prefix.page);
+ assert.equal(calls,2);
+});
+test('all 30 presentation locales retain the original page2 order, citation ledger and transport cursor',async()=>{
+ const selected={...context,language:'ro',sourceScope:'all',geographicHome:true,pageLease:true,positionLease:true};
+ const packages={local:[],national:[],international:Array.from({length:60},()=>1)},requests=[];
+ const model=new NewsContinuation(async url=>{
+  const query=new URL(url,'https://www.dlkt.info').searchParams;requests.push(query);
+  const offset=query.get('cursor')===cursor(20)?20:query.get('cursor')===cursor(40)?40:0;
+  return response(homepagePage(page(offset,60,{language:query.get('lang'),sourceScope:'all',geographicPackages:packages}),offset));
+ },()=>now);
+ await model.start(selected);await model.next(true);
+ const prefix=model.view();assert.equal(prefix.items.length,40);
+ assert.equal(LOCALES.length,30);
+ for(const {code:language} of LOCALES){
+  await model.start({...selected,language});
+  const after=model.view();
+  assert.equal(after.error,null,language);
+  assert.equal(after.readingId,prefix.readingId,language);
+  assert.deepEqual(after.items,prefix.items,language);
+  assert.equal(after.activeResolvedCount,prefix.activeResolvedCount,language);
+  assert.equal(after.page,prefix.page,language);
+  assert.equal(requests.length,2,language);
+ }
+ await model.next(true);
+ assert.equal(model.view().error,null);
+ assert.equal(model.view().activeResolvedCount,60);
+ assert.deepEqual(model.view().items.slice(0,40),prefix.items);
+ assert.deepEqual(requests.map(query=>query.get('lang')),['ro','ro','ro']);
+ assert.equal(requests[2].get('cursor'),cursor(40));
+});
 test('receiver-sensitive browser fetch is called without binding the news controller',async()=>{
  const requests=[],receivers=[];
  const fetcher=async function(url,init){
@@ -324,7 +386,7 @@ test('all-category and category header and footer updates keep the reading prefi
   const selected={...context,sourceScope:'all',selection:'browse',geographicHome:true,pageLease:true,positionLease:true,filter,cityId:city.id,city,period:'recent'};
   let time=now,release;
   const requests=[];
-  const edition=(offset,total,extra={})=>homepagePage(page(offset,total,{geographicPackages:{local:[],national:[],international:Array.from({length:Math.ceil(total/2)},(_,i)=>Math.min(2,total-i*2))},sourceScope:selected.sourceScope,filter:selected.filter,cityId:city.id,countryCode:city.countryCode,...extra}),offset);
+  const edition=(offset,total,extra={})=>homepagePage(page(offset,total,{geographicPackages:{local:[],national:[],international:Array.from({length:total},()=>1)},sourceScope:selected.sourceScope,filter:selected.filter,cityId:city.id,countryCode:city.countryCode,...extra}),offset);
   const model=new NewsContinuation(async(url,init)=>{
    requests.push({url,init});
    if(requests.length<=2)return response(edition(requests.length===1?0:20,31));

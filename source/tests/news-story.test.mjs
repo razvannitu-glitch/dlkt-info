@@ -97,6 +97,31 @@ test('local duplicates require the same informative headline, city and excerpt; 
  assert.equal(groupNewsStories([original(report(27,noPlace.card.title,{language:'ro'})),noPlace]).length,2);
 });
 
+test('a missing global excerpt cannot bridge different local event details sharing one headline',()=>{
+ const title='Bucuresti: Consiliul aproba construirea a doua scoli noi dupa consultarea publica din aceasta saptamana';
+ const first=localOriginal(title,0,'Doua scoli in Sectorul 1, pe strada Lunga.');
+ const second=localOriginal(title,1,'Doua scoli in Sectorul 6, pe strada Scurta.');
+ const noExcerpt=original(report(28,title,{language:'ro'}));
+ const sourceUrls=groups=>groups.map(group=>group.sources.map(source=>source.card.sourceUrl).sort()).sort((a,b)=>a[0].localeCompare(b[0]));
+ const independent=sourceUrls(groupNewsStories([first,second]));assert.equal(independent.length,2);
+ const originalBefore=JSON.stringify([first,second,noExcerpt]);
+ for(const records of [[first,second,noExcerpt],[noExcerpt,second,first],[second,noExcerpt,first]]){
+  const groups=groupNewsStories(records);
+  assert.equal(groups.length,3,'missing excerpt is not evidence that separate addresses denote one event');
+  assert.equal(new Set(groups.map(group=>group.storyKey)).size,3);
+  assert.deepEqual(sourceUrls(groups),[...independent,[noExcerpt.card.sourceUrl]].sort((a,b)=>a[0].localeCompare(b[0])));
+ }
+ assert.equal(JSON.stringify([first,second,noExcerpt]),originalBefore);
+ const confirmed=original(report(29,title,{language:'ro',summary:first.card.news.summary}));
+ assert.equal(groupNewsStories([confirmed,first,second]).length,2,'a matching complete excerpt can still join the identical report');
+ const multiple=groupNewsStories([noExcerpt,first,confirmed,second]);
+ assert.equal(multiple.length,3,'another exact global report must not enable an excerpt-less bridge');
+ assert.deepEqual(sourceUrls(multiple),[[confirmed.card.sourceUrl,first.card.sourceUrl].sort(),[second.card.sourceUrl],[noExcerpt.card.sourceUrl]].sort((a,b)=>a[0].localeCompare(b[0])));
+ const joined=groupNewsStories([noExcerpt,first]);
+ assert.equal(joined.length,1,'a unique compatible excerpt can still join the same informative headline');
+ assert.equal(joined[0].sources.length,2);
+});
+
 test('whole-edition grouping precedes the twentieth card boundary and category filtering projects the same complete order',async()=>{
  const cards=Array.from({length:43},(_,index)=>article(100+index,{category:NEWS_CATEGORIES[index%NEWS_CATEGORIES.length].id}));
  cards.splice(19,0,report(200,guardian),report(201,bbc));

@@ -1,6 +1,6 @@
 import { parseNewsroomReadings, NEWSROOM_MAX_BYTES } from './newsroom-readings.js';
 import { pageItemEventTier } from './news-event-geography.js';
-import { NEWS_GEOGRAPHIC_GENERATION, NEWS_GENERATION_HEADER, NEWS_READING_HEADERS, newsEditionExpiry, validNewsPage, validNewsStorySourcesPage, validNewsPlanReferencesPage, newsPresentationCategory, eventReadingOriginal, newsSelectionIdentity, geographicPackageSlots, newsBrowseProjection, NEWS_MAX_RESPONSE_BYTES, NEWS_SERVER_PAGE_SIZE } from './news-page-contracts.js';
+import { NEWS_GEOGRAPHIC_GENERATION, NEWS_GENERATION_HEADER, NEWS_READING_HEADERS, newsEditionExpiry, validNewsPage, validNewsStorySourcesPage, validNewsPlanReferencesPage, newsPresentationCategory, eventReadingOriginal, newsSelectionIdentity, geographicPackageSlots, validGeographicResolutionDiversity, newsBrowseProjection, NEWS_MAX_RESPONSE_BYTES, NEWS_SERVER_PAGE_SIZE } from './news-page-contracts.js';
 import { newsEditionSession, newsEditionPageQuery, matchesNewsEditionContext } from './news-edition-context.js';
 import { readingCard } from './reader.js';
 import { editorialCategory } from './editorial-categories.js';
@@ -895,6 +895,8 @@ export class NewsContinuation {
                         return;
                     }
                     const resolution = value.resolution ? appendNewsReadingResolution(this.resolution, value) : EMPTY_NEWS_RESOLUTION;
+                    if (value.resolution && value.geographicPackages && !validGeographicResolutionDiversity(resolution.entries, value.geographicPackages))
+                        throw Error('NEWS_PAGE_INVALID');
                     const geographicHome = context.geographicHome === true;
                     const boundaries = new Map();
                     if (geographicHome) {

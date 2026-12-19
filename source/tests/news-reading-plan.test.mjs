@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {validNewsReadingPlan,newsReadingPlanDigest,newsReadingPlanScopeDigest,NEWS_READING_PLAN_TTL_MS} from '../.build/src/iceo/news-reading-plan.js';
 import {createHash} from 'node:crypto';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
+import {NEWS_SOURCES} from '../.build/src/iceo/news-sources.js';
 import {createNewsReadingPlanStore} from '../.build/src/iceo/news-reading-plan-store.js';
 import {createNewsCorpusStore} from '../.build/src/iceo/news-corpus-store.js';
 import {validNewsGlobalCard} from '../.build/src/iceo/news-page-contracts.js';
@@ -14,6 +15,29 @@ const environment={DLKT_INFO_SUPABASE_PROJECT_REF:'a'.repeat(20),DLKT_INFO_SUPAB
 const json=value=>Response.json(value);
 const handle=plan=>({id:newsReadingPlanDigest(plan),digest:newsReadingPlanDigest(plan),expiresAt:plan.expiresAt});
 const commit=plan=>({handle:handle(plan),plan});
+const geographicQuery={language:'en',cityId:null,countryCode:null,filter:'all',sourceScope:'all',period:'recent',cursor:null,geographicHome:true,pageLease:true,positionLease:true};
+function publication(index,category,topic,publisher='DW',url,title){
+ const original=article(index,{category}),sourceUrl=url??(publisher==='DW'?original.sourceUrl:'https://www.theguardian.com/news/2026/nov/22/controlled-article-'+index);
+ const binding=NEWS_SOURCES.find(source=>source.topic===topic&&source.id!=='editorial-frontpage');
+ assert.ok(binding);
+ const card={...original,id:hash(sourceUrl).slice(0,24),identity:sourceUrl,sourceUrl,publisher,topic,title:title??original.title,sourceIds:[binding.id],attribution:'Source: '+publisher+'. Open the original publication.'};
+ card.contentHash=hash(cardContent(card));return card;
+}
+async function geographicPlan(origin,query=geographicQuery){
+ const store=new CorpusMemoryStore([origin]),put=store.plans.put;let plan;
+ store.plans.put=async value=>{plan=structuredClone(value);return put(value);};
+ const page=await new NewsPageService(store,writer,()=>NOW+60_000).read(query);
+ assert.ok(plan);
+ assert.equal(validNewsReadingPlan(plan,NOW+60_000),true);
+ return {plan,page};
+}
+function groupedOriginals(){
+ return [
+  ['DW','https://www.dw.com/en/science/a-12516001','science'],['BBC','https://www.bbc.com/news/articles/controlled-16002','health'],
+  ['Reuters','https://www.reuters.com/technology/research-16003/','technology'],['The Guardian','https://www.theguardian.com/science/2026/nov/22/research-16004','work-education'],
+  ['CNBC','https://www.cnbc.com/2026/11/22/research-16005.html','travel'],
+ ].map(([publisher,url,topic],index)=>publication(16001+index,'13000000',topic,publisher,url,'Researchers disclose CVE-2026-43111 in a browser security report '+index));
+}
 
 test('a fixed receipt outlives its old epoch without extending any original evidence',async()=>{
  const original=epoch([article(101),article(102)]),startedAt=NOW+3_500_000,plan=await planFixture(original,{startedAt});
@@ -41,6 +65,64 @@ test('closed plan contract rejects hidden content, fake evidence, changed counts
   value=>{value.geographicPackages={title:'Hidden retained wording'};},
  ];
  for(const mutate of mutations){const invalid=structuredClone(plan);mutate(invalid);assert.equal(validNewsReadingPlan(invalid,NOW+60_000),false,mutate.toString());}
+});
+test('active receipts cannot merge geographic rounds with a repeated category, canonical publication or topic',async()=>{
+ const pairs=[
+  ['category',publication(10001,'13000000','science'),publication(10002,'13000000','technology','The Guardian')],
+  ['publisher',publication(10003,'13000000','science'),publication(10004,'07000000','health')],
+  ['topic',publication(10005,'13000000','technology'),publication(10006,'15000000','technology','The Guardian')],
+ ];
+ for(const [axis,first,second] of pairs){
+  const {plan}=await geographicPlan(epoch([first,second]));
+  assert.equal(plan.groups.length,2);
+  assert.deepEqual(plan.geographicPackages.international,[1,1],axis);
+  const wrong=structuredClone(plan);wrong.geographicPackages.international=[2];
+  assert.equal(validNewsReadingPlan(wrong,NOW+60_000),false,axis);
+  // Legitimate earlier manifests retain their existing historical schema.
+  const historical={...plan,orderVersion:plan.orderVersion.replace(/-geo\d+$/u,'-geo19')};
+  assert.equal(validNewsReadingPlan(historical,NOW+60_000),true);
+ }
+ const {plan}=await geographicPlan(epoch([publication(10007,'13000000','science'),publication(10008,'07000000','health','DW',undefined,'Hospitals reopen in Romania')]),
+  {...geographicQuery,cityId:'683506',countryCode:'RO',cityConfirmed:true});
+ assert.deepEqual(plan.geographicPackages,{local:[],national:[1],international:[0,1]});
+ const acrossScopes=structuredClone(plan);acrossScopes.geographicPackages.international=[1];
+ assert.equal(validNewsReadingPlan(acrossScopes,NOW+60_000),false,'a national and international card cannot reserve the same publication in one round');
+});
+test('active receipts bind every canonical publisher and verify the hidden original topics at resolution',async()=>{
+ const originals=groupedOriginals();
+ const origin=epoch(originals),{plan,page}=await geographicPlan(origin);
+ assert.equal(plan.groups.length,1);assert.equal(page.items.length,1);
+ assert.equal(page.items[0].story.sourceTotal,5);
+ const visible=new Set([page.items[0].card.topic,...page.items[0].story.related.map(source=>source.card.topic)]);
+ const hidden=originals.find(source=>!visible.has(source.topic));assert.ok(hidden);
+ for(const invalidate of [
+  keys=>keys.filter(key=>key!=='publisher:dw'),
+  keys=>keys.map(key=>key==='publisher:dw'?'publisher:invented':key).sort(),
+  keys=>keys.filter(key=>key.startsWith('publisher:')),
+ ]){
+  const wrong=structuredClone(plan);wrong.groups[0].citationKeys=invalidate(wrong.groups[0].citationKeys);
+  assert.equal(validNewsReadingPlan(wrong,NOW+60_000),false,'unbound publisher or no topic');
+ }
+ const forged=new CorpusMemoryStore([origin]);
+ forged.plans.put=async draft=>{
+  const wrong=structuredClone(draft);wrong.groups[0].citationKeys=wrong.groups[0].citationKeys.filter(key=>key!=='topic:'+hidden.topic);
+  assert.equal(validNewsReadingPlan(wrong,NOW+60_000),true,'topic identities require the actual source articles, not just receipt metadata');
+  return commit(wrong);
+ };
+ await assert.rejects(new NewsPageService(forged,writer,()=>NOW+60_000).read(geographicQuery),{code:'NEWS_CORPUS_UNAVAILABLE',phase:'resolve',reason:'response-validation'});
+});
+test('active grouped receipts cannot fabricate category facets behind a truncated preview',async()=>{
+ const origin=epoch(groupedOriginals()),{plan,page}=await geographicPlan(origin);
+ assert.deepEqual(plan.groups[0].categories,['13000000']);
+ assert.ok(page.items[0].story.related.length+1<page.items[0].story.sourceTotal);
+ const forged=new CorpusMemoryStore([origin]);
+ forged.plans.put=async draft=>{
+  const wrong=structuredClone(draft);wrong.groups[0].categories.push('15000000');
+  wrong.primaryCounts=structuredClone(wrong.counts);wrong.counts['15000000']++;
+  assert.equal(validNewsReadingPlan(wrong,NOW+60_000),true,'otherwise valid shape and counts cannot prove hidden source category');
+  return commit(wrong);
+ };
+ await assert.rejects(new NewsPageService(forged,writer,()=>NOW+60_000).read(geographicQuery),{code:'NEWS_CORPUS_UNAVAILABLE',phase:'resolve',reason:'response-validation'});
 });
 test('local source references preserve the existing five-minute evidence deadline and exact city',async()=>{
  const entry=local(2),plan=await planFixture(epoch([article(301)],[entry]),{context:{language:'ro',cityId:entry.city.id,countryCode:'RO',filter:'all',sourceScope:'all',period:'recent'}});

@@ -1,6 +1,6 @@
 import {parseNewsroomReadings,NEWSROOM_MAX_BYTES,type NewsroomReadings} from './newsroom-readings.js';
 import {pageItemEventTier} from './news-event-geography.js';
-import {NEWS_GEOGRAPHIC_GENERATION,NEWS_GENERATION_HEADER,NEWS_READING_HEADERS,newsEditionExpiry,validNewsPage,validNewsStorySourcesPage,validNewsPlanReferencesPage,newsPresentationCategory,eventReadingOriginal,newsSelectionIdentity,geographicPackageSlots,newsBrowseProjection,NEWS_MAX_RESPONSE_BYTES,NEWS_SERVER_PAGE_SIZE,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage,type NewsResolutionEntry,type NewsPlanReferencesPage} from './news-page-contracts.js';
+import {NEWS_GEOGRAPHIC_GENERATION,NEWS_GENERATION_HEADER,NEWS_READING_HEADERS,newsEditionExpiry,validNewsPage,validNewsStorySourcesPage,validNewsPlanReferencesPage,newsPresentationCategory,eventReadingOriginal,newsSelectionIdentity,geographicPackageSlots,validGeographicResolutionDiversity,newsBrowseProjection,NEWS_MAX_RESPONSE_BYTES,NEWS_SERVER_PAGE_SIZE,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage,type NewsResolutionEntry,type NewsPlanReferencesPage} from './news-page-contracts.js';
 import type {NewsStreamFilter,NewsStreamItem} from './news-stream.js';
 import type {City} from '../local/contracts.js';
 import type {NewsDayWindow} from './news-day.js';
@@ -644,6 +644,7 @@ export class NewsContinuation {
       this.error='expired';this.manualContinuation=true;return;
      }
      const resolution=value.resolution?appendNewsReadingResolution(this.resolution,value):EMPTY_NEWS_RESOLUTION;
+     if(value.resolution&&value.geographicPackages&&!validGeographicResolutionDiversity(resolution.entries,value.geographicPackages))throw Error('NEWS_PAGE_INVALID');
      const geographicHome=context.geographicHome===true;
      const boundaries=new Map<string,GeographicRoundBoundary>();
      if(geographicHome){

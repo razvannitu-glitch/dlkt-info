@@ -882,3 +882,81 @@ test('a legislative object accepts exact localized national labels in all suppor
   }
  }
 });
+
+test('ambiguous bare calendar and common nouns cannot manufacture a local event',async()=>{
+ const {resolveSourceGeography}=await import('../.build/src/iceo/news-event-geography.js');
+ const {resolveSourceGeography:browserResolve,pageItemEventTier:browserReplay}=await import('../public/news-event-geography.js');
+ for(const [id,country,bare,qualified] of [
+  ['2643071','GB','Fire in March','Fire in March, England'],
+  ['4733624','US','Storms in Spring','Storms in Spring, Texas'],
+  ['10689554','IN','Fire in Bank','Fire in Bank, Madhya Pradesh'],
+  ['1635283','ID','Fire in Metro','Fire in Metro, Lampung'],
+  ['2643071','GB','Hospitals reopen in March','Fire in March, England'],
+  ['2643071','GB','Public hospitals in March','Fire in March, England'],
+ ]){
+  const area=findCity(id);assert.ok(area,id);
+  const uncertain=global(bare),certain=global(qualified);
+  for(const resolve of [resolveSourceGeography,browserResolve]){
+   for(const selected of [area,null])assert.deepEqual(resolve(uncertain,selected,country,undefined,eventCityProof),{tier:'international',witness:null},bare);
+   const result=resolve(certain,area,country,undefined,eventCityProof);
+   assert.equal(result.tier,'local',qualified);
+   assert.ok(result.witness,qualified);
+   for(const replay of [pageItemEventTier,browserReplay]){
+    assert.equal(replay(uncertain,area,country),'international',bare);
+    assert.equal(replay({...certain,catalogCity:result.witness},area,country),'local',qualified);
+   }
+  }
+ }
+});
+
+test('title-case civic authority names bind the city without claiming a neighborhood',async()=>{
+ const {resolveSourceGeography}=await import('../.build/src/iceo/news-event-geography.js');
+ const {resolveSourceGeography:browserResolve,pageItemEventTier:browserReplay}=await import('../public/news-event-geography.js');
+ const march=findCity('2643071'),craiova=findCity('680332');
+ for(const [title,area,country,other] of [
+  ['Bucharest City Council approves new road repairs',city,'RO',craiova],
+  ['Bucharest City Council Approves New Road Repairs',city,'RO',craiova],
+  ['Bucharest City Council approves a training simulation for road crews',city,'RO',craiova],
+  ["Bucharest's City Council approves new road repairs",city,'RO',craiova],
+  ['March city council approves new road repairs',march,'GB',null],
+  ['March City Council approves new road repairs',march,'GB',null],
+ ]){
+  const source=global(title);
+  for(const resolve of [resolveSourceGeography,browserResolve]){
+   const result=resolve(source,area,country,area===city?'Sector 6':undefined,eventCityProof);
+   assert.equal(result.tier,'local',title);assert.ok(result.witness,title);
+   for(const replay of [pageItemEventTier,browserReplay])assert.equal(replay({...source,catalogCity:result.witness},area,country,area===city?'Sector 6':undefined),'local',title);
+   assert.equal(resolve(source,other,country,undefined,eventCityProof).tier,'national',title);
+  }
+ }
+ for(const title of ['Bucharest City Council approves road repairs in Madrid','Bucharest City Council approves a fictional plan in a simulation']){
+  for(const resolve of [resolveSourceGeography,browserResolve])assert.deepEqual(resolve(global(title),city,'RO',undefined,eventCityProof),{tier:'international',witness:null},title);
+ }
+});
+
+test('facility/withdrawal prefixes cannot hide directly attached denial or simulation',async()=>{
+ const {resolveSourceGeography}=await import('../.build/src/iceo/news-event-geography.js');
+ const {resolveSourceGeography:browserResolve,pageItemEventTier:browserReplay}=await import('../public/news-event-geography.js');
+ for(const title of [
+  'Panică la spitalul din București ar putea fi o simulare',
+  'Incendiu la spitalul din București nu a avut loc',
+  'Panică la spitalul din București: nu a avut loc',
+  'A radio station is withdrawn from Romania only in a fictional simulation',
+ ]){
+  const source=global(title);
+  for(const resolve of [resolveSourceGeography,browserResolve])assert.deepEqual(resolve(source,city,'RO',undefined,eventCityProof),{tier:'international',witness:null},title);
+  for(const replay of [pageItemEventTier,browserReplay])assert.equal(replay(source,city,'RO'),'international',title);
+ }
+ for(const [title,expect] of [
+  ['Panică la spitalul din București: incident în salon','local'],
+  ['Incendiu la spitalul din București: nimeni nu a fost rănit','local'],
+  ['A radio station is withdrawn from Romania after the licence expires','national'],
+ ]){
+  const source=global(title);
+  for(const resolve of [resolveSourceGeography,browserResolve]){
+   const result=resolve(source,city,'RO',undefined,eventCityProof);
+   assert.equal(result.tier,expect,title);
+   for(const replay of [pageItemEventTier,browserReplay])assert.equal(replay(result.witness?{...source,catalogCity:result.witness}:source,city,'RO'),expect,title);
+  }
+ }
+});

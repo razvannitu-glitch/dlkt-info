@@ -6,7 +6,7 @@ import {validNewsDayWindow,validNewsPeriod,type NewsDayWindow} from './news-day.
 import {validNewsOrderEvidence,type NewsOrderEvidence} from './news-order-evidence.js';
 import {NEWS_CATEGORIES,isNewsCategoryId,type NewsCategoryId} from './news-taxonomy.js';
 import {validNewsNeighborhood} from './news-event-geography.js';
-import {geographicHomeAvailable,geographicPackageSlots,validNewsCityId,validNewsCountryCode,validNewsEpochId,validNewsSourceScope,validNewsStreamFilter,type NewsCountryCoverage,type NewsGeographicPackages} from './news-page-contracts.js';
+import {geographicHomeAvailable,geographicPackageSlots,newsPublisherReference,validGeographicResolutionDiversity,validNewsCityId,validNewsCountryCode,validNewsEpochId,validNewsSourceScope,validNewsStreamFilter,type NewsCountryCoverage,type NewsGeographicPackages} from './news-page-contracts.js';
 import {PUBLIC_TOPICS} from './topics.js';
 import {safeLink} from './source-links.js';
 import type {NewsPageRequest} from './news-page.js';
@@ -100,7 +100,11 @@ function source(value:unknown,startedAt:number,cityId:string|null):value is News
  if(value.kind==='global'&&(published>startedAt||published<=startedAt-86_400_000||observed<=startedAt-3_600_000||expires>observed+3_600_000||expires>published+86_400_000))return false;
  return value.kind!=='local'||cityId!==null&&String(value.id).startsWith('local-news:'+cityId+':')&&published>=startedAt-NEWS_WINDOW_MS&&observed<=startedAt+5000&&observed>startedAt-NEWS_CHECK_MS&&expires<=observed+NEWS_CHECK_MS&&expires<=published+NEWS_WINDOW_MS+1;
 }
-function packages(value:unknown,coverage:NewsCountryCoverage,groups:readonly NewsReadingPlanGroup[]):value is NewsGeographicPackages {
+function* planPositions(groups:readonly NewsReadingPlanGroup[]) {
+ for(const [editionPosition,group] of groups.entries())yield {editionPosition,scope:group.scope,
+  primaryCategory:group.primaryCategory??group.categories[0]??'other' as const,citationKeys:group.citationKeys};
+}
+function packages(value:unknown,coverage:NewsCountryCoverage,groups:readonly NewsReadingPlanGroup[],strict:boolean):value is NewsGeographicPackages {
  const scopes=coverage.neighborhood===undefined?['local','national','international'] as const:['neighborhood','local','national','international'] as const;
  if(!object(value)||!exact(value,scopes))return false;
  const rounds:number[]=[];
@@ -111,9 +115,14 @@ function packages(value:unknown,coverage:NewsCountryCoverage,groups:readonly New
   }
   if(total!==coverage[scope])return false;
  }
- if(!rounds.every(length=>length>0&&length<=categoryKeys.length))return false;
- const slots=[...geographicPackageSlots(value as unknown as NewsGeographicPackages)];
- return slots.length===groups.length&&slots.every((slot,index)=>slot.scope===groups[index]?.scope);
+ if(!rounds.every(length=>length>0&&length<=categoryKeys.length)||rounds.reduce((sum,length)=>sum+length,0)!==groups.length)return false;
+ const schedule=value as unknown as NewsGeographicPackages;
+ // The plan uses the same cross-scope round invariant as delivery. All
+ // positions, including unavailable and hidden citations, reserve identities.
+ if(strict)return validGeographicResolutionDiversity(planPositions(groups),schedule);
+ let index=0;
+ for(const slot of geographicPackageSlots(schedule))if(slot.scope!==groups[index++]?.scope)return false;
+ return index===groups.length;
 }
 /** Time validates the receipt only. This never declares retained originals current. */
 export function validNewsReadingPlan(value:unknown,now=Date.now()):value is NewsReadingPlan {
@@ -127,6 +136,9 @@ export function validNewsReadingPlan(value:unknown,now=Date.now()):value is News
  // The source-bound format has been mandatory since geo13.
  // The page reader independently requires the active signed order for replay.
  const identityOrder=/-geo(?:1[3-9]|[2-9][0-9]|[1-9][0-9]{2,})$/u.test(value.orderVersion);
+ // Geo20 requires a complete diversity receipt. Historical plan storage keeps
+ // its existing format; the reader separately rejects old signed generations.
+ const strictCitations=/-geo(?:[2-9][0-9]|[1-9][0-9]{2,})$/u.test(value.orderVersion);
  if(generated>now+5000||started>now+5000||started<generated-5000||started>=generated+NEWS_READING_PLAN_TTL_MS||expires<=now)return false;
  let end=started+NEWS_READING_PLAN_TTL_MS;
  if((ctx.period??'recent')==='recent'){if(value.day!==null)return false;}
@@ -160,6 +172,16 @@ export function validNewsReadingPlan(value:unknown,now=Date.now()):value is News
   if(!Array.isArray(item.citationKeys)||item.citationKeys.length<2||item.citationKeys.length>sources.length*2
    ||!item.citationKeys.every((key,index,all)=>text(key,320)&&(index===0||key>all[index-1])
     &&(key.startsWith('topic:')?((PUBLIC_TOPICS as readonly string[]).includes(key.slice(6))||Object.hasOwn(NEWS_TOPIC_LABELS,key.slice(6))):key.startsWith('publisher:')&&key.length>10&&key.slice(10)===key.slice(10).normalize('NFKC').trim().toLowerCase().replace(/\s+/gu,' '))))return false;
+  if(strictCitations){
+   const publishers=new Set<string>();
+   for(const entry of sources){
+    const publisher=newsPublisherReference(entry.kind,entry.url,entry.publisher);
+    if(!publisher)return false;
+    publishers.add('publisher:'+publisher);
+   }
+   const declared=item.citationKeys.filter(key=>key.startsWith('publisher:'));
+   if(declared.length!==publishers.size||declared.length===item.citationKeys.length||declared.some(key=>!publishers.has(key)))return false;
+  }
   const catalog=item.catalogCity,witness=item.eventWitness;
   if(catalog!==undefined&&(identityOrder||!legacyPlanCatalogCity(catalog)||!sources.some(entry=>entry.id===catalog.sourceId&&entry.revision===catalog.revision)))return false;
   if(identityOrder&&ctx.geographicHome===true&&sources.length>1&&witness===undefined)return false;
@@ -172,7 +194,7 @@ export function validNewsReadingPlan(value:unknown,now=Date.now()):value is News
  if(originals!==value.articleTotal||!object(primaryCounts)||!exact(primaryCounts,categoryKeys)||!Object.values(primaryCounts).every(entry=>count(entry))
   ||categoryKeys.some(key=>observedCounts.get(key)!==counts[key]||primaries.get(key)!==primaryCounts[key])
   ||scopes.some(scope=>coverage.get(scope)!==coverageCounts[scope])||ctx.cityId===null&&value.coverage.local!==0||(ctx.countryCode??findCity(ctx.cityId??'')?.countryCode??null)===null&&value.coverage.national!==0)return false;
- if(ctx.geographicHome===true){if(!packages(value.geographicPackages,value.coverage as unknown as NewsCountryCoverage,value.groups as unknown as readonly NewsReadingPlanGroup[]))return false;}
+ if(ctx.geographicHome===true){if(!packages(value.geographicPackages,value.coverage as unknown as NewsCountryCoverage,value.groups as unknown as readonly NewsReadingPlanGroup[],strictCitations))return false;}
  else if(value.geographicPackages!==undefined)return false;
  try{return Buffer.byteLength(JSON.stringify(value),'utf8')<=NEWS_READING_PLAN_MAX_BYTES;}catch{return false;}
 }

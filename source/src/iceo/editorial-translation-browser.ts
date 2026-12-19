@@ -4,7 +4,7 @@ import {
  EDITORIAL_TRANSLATION_FIELDS,EDITORIAL_TRANSLATION_MARKER,EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES,EDITORIAL_ORIGINAL_CONTENT_HEADER,editorialHash,
  EditorialTranslationError,editorialExact,editorialInstant,editorialObject,editorialPlainText,
  editorialTranslationFailure,editorialTranslationUrl,sameEditorialQuery,validEditorialTranslationQuery,validEditorialTranslationReply,
- matchesEditorialOriginal,validPreparedTranslationReading,type PreparedTranslationReading,type EditorialTranslationReferenceContext,
+ matchesEditorialOriginal,preparedTranslationShape,validPreparedTranslationReading,type PreparedTranslationReading,type EditorialTranslationReferenceContext,
  type EditorialTranslationQuery,type EditorialTranslationReply,type EditorialTranslationSuccess,
 } from './editorial-translation-contracts.js';
 
@@ -14,6 +14,8 @@ export interface EditorialTranslationBrowserState {
  readonly status:'idle'|'loading'|'ready'|'pending'|'unavailable'|'expired';
  readonly query:EditorialTranslationQuery|null;
  readonly reply:EditorialTranslationReply|null;
+ /** True only when the successful reply includes every field of the bound original. */
+ readonly complete?:boolean;
 }
 export interface EditorialTranslationController {
  readonly state:EditorialTranslationBrowserState;
@@ -138,9 +140,14 @@ export function createEditorialTranslationController(options:EditorialTranslatio
      const reply=await Promise.race([fetchReply,timeout]);if(!current())return;
      if(!successfulReply(reply))emit({status:reply.status,query:source.query,reply});
      else{
+      if(editorialInstant(reply.expiresAt)<=clock()){
+       emit({status:'expired',query:source.query,reply:null});return;
+      }
       const frozen:EditorialTranslationSuccess=Object.freeze({...reply,query:Object.freeze({...reply.query}),fields:Object.freeze({...reply.fields}),
        outcomes:Object.freeze({...reply.outcomes}),sourceLanguages:Object.freeze({...reply.sourceLanguages})});
-      emit({status:'ready',query:source.query,reply:frozen});
+      const shape=preparedTranslationShape(source.originalFields);
+      const complete=shape!==null&&frozen.fields.title!==undefined&&(shape==='headline'?frozen.fields.summary===undefined:frozen.fields.summary!==undefined);
+      emit({status:'ready',query:source.query,reply:frozen,complete});
       if(current())cancelExpiry=schedule(()=>{if(current())emit({status:'expired',query:source.query,reply:null});},Math.max(0,editorialInstant(reply.expiresAt)-clock()));
      }
     }catch(error){
@@ -213,7 +220,7 @@ export function mountEditorialTranslationView(container:HTMLElement,controller:E
     :state.status==='pending'?messages.pending:state.status==='unavailable'||state.status==='expired'?messages.unavailable:'';
    const reply=state.reply;
    if(state.status!=='ready'||reply===null||!successfulReply(reply))return;
-   if(reply.status==='original'){status.textContent=messages.alreadyOriginal;return;}
+   if(reply.status==='original'){status.textContent=state.complete?messages.alreadyOriginal:messages.unavailable;return;}
    if(!validEditorialTranslationBranding(options.branding)){status.textContent=messages.unavailable;return;}
    status.textContent=reply.status==='reviewed'?messages.reviewed:messages.machine;
    for(const field of EDITORIAL_TRANSLATION_FIELDS){

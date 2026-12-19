@@ -19,7 +19,7 @@ export const NEWS_STORY_SOURCES_VERSION = 'dlkt-news-sources-1';
 export const NEWS_RESOLUTION_VERSION = 'dlkt-news-resolution-1';
 export const NEWS_PLAN_REFERENCES_VERSION = 'dlkt-news-references-1';
 export const NEWS_SERVER_PAGE_SIZE = 20, NEWS_SOURCE_PAGE_SIZE = 20, NEWS_STORY_PREVIEW_SIZE = 3, NEWS_MAX_RESPONSE_BYTES = 1_572_864;
-export const NEWS_GEOGRAPHIC_GENERATION = 19;
+export const NEWS_GEOGRAPHIC_GENERATION = 20;
 export const NEWS_GENERATION_HEADER = 'X-DLKT-Edition-Generation';
 /** One wire capability for Home, Explore and the independent public audit. */
 export const NEWS_READING_HEADERS = Object.freeze({ Accept: 'application/json', 'X-DLKT-Edition-Pairs': '1' });
@@ -63,24 +63,29 @@ export function completeEditorialSourceMembership(basis, sources, sourceTotal) {
         && a.summary === b.summary && a.byline === b.byline && a.licenseUrl === b.licenseUrl;
 }
 /** Canonical publication identity shared by finite selection and complete reading rounds. */
-export function newsSourcePublisher(item) {
-    if (typeof item.card.publisher !== 'string' || !item.card.publisher.trim())
+export function newsPublisherReference(kind, url, publisher) {
+    if (typeof publisher !== 'string' || !publisher.trim())
         return null;
-    let publisher;
+    if (kind === 'local') {
+        const feed = newsSourceForUrl(url);
+        if (!feed || feed.publisher !== publisher)
+            return null;
+    }
+    else {
+        if (safeLink(url) === null)
+            return null;
+        publisher = publisherForNewsUrl(url)?.label ?? publisher;
+    }
+    return publisher.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu, ' ') || null;
+}
+export function newsSourcePublisher(item) {
     if (item.kind === 'local') {
         const article = item.card.news, feed = newsSourceForUrl(item.card.sourceUrl);
         if (!article || !feed || article.url !== item.card.sourceUrl || feed.id !== article.sourceId || feed.cityId !== article.cityId
             || feed.publisher !== article.publisher || item.card.publisher !== article.publisher)
             return null;
-        publisher = feed.publisher;
     }
-    else {
-        if (safeLink(item.card.sourceUrl) === null)
-            return null;
-        const reviewed = publisherForNewsUrl(item.card.sourceUrl);
-        publisher = reviewed?.label ?? item.card.publisher;
-    }
-    return publisher.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu, ' ');
+    return newsPublisherReference(item.kind, item.card.sourceUrl, item.card.publisher);
 }
 /** A story reserves all cited publications and topics, including originals on its source continuation. */
 export function newsCitationKeys(sources) {
@@ -228,6 +233,37 @@ export function newsCoverageTier(source, countryCode) {
     if (source.kind === 'local')
         return 'local';
     return countryCode !== null && sourceEditionCountryCode(source.card) === countryCode ? 'national' : 'international';
+}
+/** Every planned position reserves its primary category and all cited topics
+ * and publishers until its geographic round ends. Filtered-out positions leave
+ * gaps, and historically unavailable positions still reserve their identities. */
+export function validGeographicResolutionDiversity(entries, packages) {
+    const slots = geographicPackageSlots(packages), used = new Set();
+    let position = -1, round = -1;
+    for (const entry of entries) {
+        if (!Number.isSafeInteger(entry.editionPosition) || entry.editionPosition <= position)
+            return false;
+        let slot;
+        while (position < entry.editionPosition) {
+            const next = slots.next();
+            if (next.done)
+                return false;
+            slot = next.value;
+            position++;
+        }
+        if (!slot || slot.scope !== entry.scope)
+            return false;
+        if (slot.round !== round) {
+            round = slot.round;
+            used.clear();
+        }
+        const reserved = ['category:' + entry.primaryCategory, ...entry.citationKeys];
+        if (reserved.some(key => used.has(key)))
+            return false;
+        for (const key of reserved)
+            used.add(key);
+    }
+    return true;
 }
 /** Browse projections retain edition context; ordinals and the page cursor belong to the original batch. */
 export function newsBrowseProjection(page, items) {
@@ -637,7 +673,8 @@ function validPageResolution(value, page, now, city) {
         if (tier !== entry.scope)
             return false;
     }
-    return itemIndex === page.items.length && sources.size <= page.articleTotal;
+    return itemIndex === page.items.length && sources.size <= page.articleTotal
+        && (!page.geographicPackages || validGeographicResolutionDiversity(entries, page.geographicPackages));
 }
 /** Browser-safe boundary. Context continuity and cross-page duplicates are checked by the reader controller. */
 export function validNewsPage(value, now = Date.now(), city) {
