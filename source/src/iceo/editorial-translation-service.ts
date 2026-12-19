@@ -2,7 +2,7 @@ import {grantListsTarget,grantForOriginal,reviewedSourceRule} from './editorial-
 import {assessFieldLanguage} from './field-language.js';
 import {needsExpandedLanguageEvidence} from './field-language-expanded.js';
 import {confirmPreparedReadingField,prepareReadingLanguage} from './reading-language-preparation.js';
-import {newsTranslationContext,type NewsStorySource} from './news-page-contracts.js';
+import {newsTranslationContext,NEWS_SERVER_PAGE_SIZE,type NewsStorySource} from './news-page-contracts.js';
 import {createNewsCorpusStore,validNewsCorpusEpoch,type NewsCorpusStore} from './news-corpus-store.js';
 import type {NewsCorpusEpoch} from './news-corpus.js';
 import {newsCard} from '../local/service.js';
@@ -74,10 +74,22 @@ export function reportEditorialTranslationFailure(phase:EditorialTranslationFail
 export interface EditorialTranslationReader {
  read(query:EditorialTranslationQuery,signal?:AbortSignal,expectedContentHash?:string):Promise<EditorialTranslationSuccess>;
 }
+export interface PreparedEditorialTranslationCandidate {
+ readonly query:EditorialTranslationQuery;
+ readonly expectedContentHash:string;
+ readonly shape:PreparedTranslationShape;
+}
+/** Request-local cache-only plan. A potential match is not a right to publish.
+ * The ordinary cache reader still checks the exact original and fresh rights. */
+export interface PreparedEditorialTranslationPlan {
+ readonly indexes:readonly number[];
+ read(index:number):Promise<EditorialTranslationSuccess|null>;
+}
 /** Internal prepared-edition consumer. Not an additional public route. */
 export interface PreparedEditorialTranslationReader extends EditorialTranslationReader {
  /** Bind the captured exact article bytes independently of a local feed document revision. */
  readPrepared(query:EditorialTranslationQuery,signal?:AbortSignal,expectedContentHash?:string,shape?:PreparedTranslationShape):Promise<EditorialTranslationSuccess|null>;
+ planPreparedReads(candidates:readonly PreparedEditorialTranslationCandidate[],signal:AbortSignal):Promise<PreparedEditorialTranslationPlan>;
 }
 /** Explicit private upstream preparation. Never exposed as an anonymous route.
  * The same pinned rights, source lookups, stable paid identity and shared budget
@@ -258,7 +270,8 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   return validEditorialTranslationReply(value,value.query,clock())?value:null;
  }
  async function read(query:EditorialTranslationQuery,externalSignal?:AbortSignal,mode:ReadingMode='reader',expectedContentHash?:string,
-  shape:PreparedTranslationShape='pair',onReadLimit?:(code:EditorialTranslationErrorCode)=>void):Promise<EditorialTranslationSuccess|null>{
+  shape:PreparedTranslationShape='pair',onReadLimit?:(code:EditorialTranslationErrorCode)=>void,
+  screenedRights?:EditorialTranslationRightsSnapshot):Promise<EditorialTranslationSuccess|null>{
   const cacheOnly=mode==='cache',preparation=mode!=='reader';
   if(!validEditorialTranslationQuery(query)||expectedContentHash!==undefined&&!editorialHash(expectedContentHash)
    ||mode==='prepare'&&!editorialHash(expectedContentHash)||shape!=='pair'&&shape!=='headline')throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
@@ -274,7 +287,8 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
    let reservation:EditorialTranslationReservation|null=null;
    try{
     // Prove provider/storage authority before budget writes; limit admitted reads before corpus RPCs.
-    phase='service-registry-read';const rights=await registry.read(clock());active();
+    phase='service-registry-read';const rights=cacheOnly&&screenedRights?screenedRights:await registry.read(clock());active();
+    const screenedAt=clock();if(!Number.isFinite(screenedAt)||Date.parse(rights.expiresAt)<=screenedAt)throw new EditorialTranslationError('TRANSLATION_RIGHTS_UNAVAILABLE');
     phase='service-grant-selection';const eligible=candidateAuthorities(rights,query,clock(),true);
     // Both preparation modes require exactly the requested field grant.
     // Negative candidates do not consume shared quota or corpus lookups.
@@ -359,6 +373,37 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   }catch(error){report(error instanceof EditorialTranslationError?error.code:'TRANSLATION_STORAGE_UNAVAILABLE');throw error;}
   finally{clearTimeout(timer);externalSignal?.removeEventListener('abort',stop);controller.abort();}
  }
+ /** Screen the whole committed page with one pinned registry read, before
+  * consuming the shared read quota or corpus lookups. Keep the snapshot only
+  * in this page-local closure. A successful lookup always revalidates the
+  * current registry and original through read(), including a cache hit. */
+ async function planPreparedReads(candidates:readonly PreparedEditorialTranslationCandidate[],signal:AbortSignal):Promise<PreparedEditorialTranslationPlan>{
+  if(candidates.length>NEWS_SERVER_PAGE_SIZE||candidates.some(candidate=>!validEditorialTranslationQuery(candidate.query)
+   ||!editorialHash(candidate.expectedContentHash)||candidate.shape!=='pair'&&candidate.shape!=='headline'))
+   throw new EditorialTranslationError('TRANSLATION_INVALID_REQUEST');
+  if(signal.aborted)throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
+  // Capture before the first asynchronous read; the plan is scoped to these
+  // exact candidate bytes and cannot acquire a different original or target.
+  const captured=candidates.map(candidate=>Object.freeze({...candidate,query:Object.freeze({...candidate.query})}));
+  const rights=await registry.read(clock()),now=clock();
+  if(signal.aborted)throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
+  if(!Number.isFinite(now)||Date.parse(rights.expiresAt)<=now)throw new EditorialTranslationError('TRANSLATION_RIGHTS_UNAVAILABLE');
+  const allowed=new Map<number,PreparedEditorialTranslationCandidate>();
+  for(const [index,candidate] of captured.entries()){
+   try{
+    const authorities=candidateAuthorities(rights,candidate.query,now,true);
+    if(authorities.some(grant=>grantFields(grant,candidate.shape)
+     &&(Object.hasOwn(grant,'type')||grant.contentHash===candidate.expectedContentHash)))allowed.set(index,candidate);
+   }catch(error){
+    if(!(error instanceof EditorialTranslationError)||!['TRANSLATION_NO_REVIEWED_GRANT','TRANSLATION_RIGHTS_UNAVAILABLE','TRANSLATION_SOURCE_UNAVAILABLE'].includes(error.code))throw error;
+   }
+  }
+  return Object.freeze({indexes:Object.freeze([...allowed.keys()]),async read(index:number):Promise<EditorialTranslationSuccess|null>{
+   if(signal.aborted)throw new EditorialTranslationError('TRANSLATION_TIMEOUT');
+   const candidate=allowed.get(index);if(!candidate)return null;
+   return read(candidate.query,signal,'cache',candidate.expectedContentHash,candidate.shape,undefined,rights);
+  }});
+ }
  /** Private scheduled preparation of a single exact original-target reading. No new cache,
   * publication path, provider, or ledger. The slot rotates the bounded candidate
   * order; this is a capacity-limited pilot, not a coverage claim. */
@@ -426,5 +471,5 @@ export function createEditorialTranslationService(environment:Readonly<Record<st
   return read(query,signal,'cache',expectedContentHash,shape);
  },prepareAuthorized(query:EditorialTranslationQuery,signal:AbortSignal|undefined,expectedContentHash:string):Promise<EditorialTranslationSuccess|null>{
   return read(query,signal,'prepare',expectedContentHash);
- },prepareCommittedCorpus});
+ },planPreparedReads,prepareCommittedCorpus});
 }

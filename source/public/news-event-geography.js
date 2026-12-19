@@ -394,6 +394,90 @@ function civicTerritorialSubject(wording, identity, city, country) {
         return identityPlaceTier(identity, place.slice(0, -2), [], city, country).tier;
     return target.tier;
 }
+// A proposal or funding decision has a territory even before it takes effect.
+// Determine the jurisdiction from the full subject and the same public authority,
+// never from a politician's name, the feed city, or the presence of a place token.
+const civicAppNeed = String.raw `(?:spune|declar[ăa]|afirm[ăa]|anun[țţt][ăa]) c[ăa] este (?:imperios )?necesar ca (?:municipiul |ora[șşs]ul )?(?<place>${properPlace}) s[ăa] aib[ăa] (?:propria aplica[țţt]ie|o aplica[țţt]ie proprie)`;
+const explicitMayorApp = new RegExp(String.raw `^(?:VIDEO\s*\|\s*)?Primarul din (?<issuer>${properPlace}) ${civicAppNeed}[.!]?$`, 'u');
+// A named actor alone does not establish a jurisdiction. This form must name
+// the same city's reviewed public authority in its second complete clause.
+// The negative evaluation of that authority's digitisation is not a denial
+// of the primary (explicitly future) civic proposal.
+const namedMayorApp = new RegExp(String.raw `^(?:VIDEO\s*\|\s*)?(?<actor>${properPlace}) ${civicAppNeed}\. [ÎI]ngrijorat de faptul c[ăa] (?<authority>PMB) nu st[ăa] prea bine cu digitalizarea, primarul cere ajutorul (?:companiilor private|speciali[șşs]tilor IT|firmelor de tehnologie)[.!]?$`, 'u');
+function municipalityIdentity(identity, place) {
+    const literal = identity(place, []);
+    // The Romanian definite suffix is grammatical only when the complete
+    // municipality operand has no competing catalog identity.
+    const confirmed = !literal.known && place.endsWith('ul') ? identity(place.slice(0, -2), []) : literal;
+    return confirmed.resolved?.cityId ? confirmed.resolved : null;
+}
+function municipalDigitalTier(wording, identity, city, country, reviewedAuthority) {
+    const match = explicitMayorApp.exec(wording)?.groups ?? namedMayorApp.exec(wording)?.groups;
+    if (!match?.place)
+        return undefined;
+    const target = municipalityIdentity(identity, match.place);
+    if (!target || target.countryCode !== country)
+        return 'international';
+    const authority = match.issuer ? municipalityIdentity(identity, match.issuer) : match.authority === 'PMB' ? reviewedAuthority : undefined;
+    if (authority?.cityId !== target.cityId || authority.countryCode !== target.countryCode)
+        return 'international';
+    return target.cityId === city?.id ? 'local' : 'national';
+}
+// A complete seismic report may put magnitude and time between its event and
+// geographic operand, or attach a time-only reporting continuation. Require
+// the whole original, not a directional substring or publisher's edition.
+const romanianDayPart = String.raw `${civilLocale}(?:\s+(?:diminea[țţt][ăa]|dup[ăa]-amiaz[ăa]|seara|noaptea))?`;
+const englishDayPart = String.raw `(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?:\s+(?:morning|afternoon|evening|night))?`;
+const seismicAssertions = Object.freeze([
+    new RegExp(String.raw `^Cutremur(?: de \d{1,2}(?:[.,]\d{1,2})? grade)? [îi]n (?<place>${properPlace})(?:, ${romanianDayPart})?(?:\. [ÎI]n ce jude[țţt] s-a produs seismul)?[.!]?$`, 'iu'),
+    new RegExp(String.raw `^Cutremur, ${romanianDayPart}, [îi]ntr-o zon[ăa] (?:neobi[șşs]nuit[ăa]|seismic[ăa]|muntoas[ăa]|de coast[ăa]) din (?<place>${properPlace})[.!]?$`, 'iu'),
+    new RegExp(String.raw `^(?:An? )?magnitude[- ]\d{1,2}(?:\.\d{1,2})? earthquake (?:in|hits|strikes) (?<place>${properPlace})(?:, ${englishDayPart})?[.!]?$`, 'iu'),
+    new RegExp(String.raw `^(?:Un )?s[eé]isme de magnitude \d{1,2}(?:[.,]\d{1,2})? (?:à|en|au|aux|frappe) (?<place>${properPlace})[.!]?$`, 'iu'),
+    new RegExp(String.raw `^(?:Un )?terremoto de magnitud \d{1,2}(?:[.,]\d{1,2})? (?:en|sacude) (?<place>${properPlace})[.!]?$`, 'iu'),
+]);
+// A named administrative county is not the city sharing its name. Prove the
+// county-country association from the same immutable catalog's exact regional
+// label and deliberately return country scope (even for its county capital).
+const roadIncidentActor = String.raw `(?:Un|Doi|Dou[ăa]|Trei|Patru|Cinci|Mai mul[țţt]i|Mai multe|\d{1,3}) (?:[șşs]oferi?|persoane?|oameni|pasageri?|victime)`;
+const countyRoadIncident = new RegExp(String.raw `^(?:(?:${roadIncidentActor}) (?:a murit|au murit|a fost r[ăa]nit[ăa]?|au fost r[ăa]ni[țţt]i|au fost r[ăa]nite) [îi]ntr-un accident produs|Accident (?:rutier )?produs) pe un drum din jude[țţt]ul (?<place>${properPlace})[.!]?$`, 'iu');
+function countyIncidentTier(place, identity, country) {
+    const region = identity(place, []).resolved;
+    const label = foldPlace(place);
+    const knownRegion = region?.region === undefined ? null : foldPlace(region.region);
+    return region?.countryCode === country && (knownRegion === label + ' county' || knownRegion === 'county of ' + label) ? 'national' : 'international';
+}
+// Named national beneficiaries of a public healthcare investment establish
+// its jurisdiction. An unspecified government, currency or language does not.
+const nationalHealthInvestment = new RegExp(String.raw `^Guvernul a aprobat construirea (?:primului|unui|unor|celui de-al doilea) (?:centru|centre) de (?:protonoterapie|radioterapie|oncologie|dializ[ăa]) pentru pacien[țţt]ii (?:oncologici|renali) din (?<place>${properPlace})[.!]?$`, 'iu');
+// Territorial waters, rather than a ship's flag or the adjacent sea, identify
+// the maritime jurisdiction. An expressly named country or the reviewed exact
+// Romanian territorial adjective may supply that operand.
+const romanianMaritimeTerritory = /^Alert[ăa] [îi]n Marea Neagr[ăa]\. (?:[ÎI]nc[ăa] )?(?:o nav[ăa] maritim[ăa]|(?:dou[ăa]|trei|patru|cinci|\d{1,3}|mai multe) nave maritime),? [îi]n pericol,? [îi]n apele teritoriale (?:ale Rom[âa]niei|rom[âa]ne[șşs]ti)[.!]?$/iu;
+function exactCountryTier(place, country) {
+    return !isGuardedEventCountryLabel(place) && eventCountryCode(place) === country ? 'national' : 'international';
+}
+function completeTerritorialAssertion(wording, identity, city, country) {
+    const municipal = municipalDigitalTier(wording, identity, city, country);
+    if (municipal !== undefined)
+        return municipal;
+    for (const assertion of seismicAssertions) {
+        const place = assertion.exec(wording)?.groups?.place;
+        if (place)
+            return identityPlaceTier(identity, place, [], city, country).tier;
+    }
+    const county = countyRoadIncident.exec(wording)?.groups?.place;
+    if (county)
+        return countyIncidentTier(county, identity, country);
+    const national = nationalHealthInvestment.exec(wording)?.groups?.place;
+    if (national)
+        return exactCountryTier(national, country);
+    // The complete sea must be compatible with the territorial claim. The
+    // supported Romanian construction names the Black Sea; do not discard an
+    // incompatible ocean or assume an unverified coast for other countries.
+    if (romanianMaritimeTerritory.test(wording))
+        return country === 'RO' ? 'national' : 'international';
+    return undefined;
+}
 function wordingTier(raw, publisher, scope, city, country, neighborhood, localAnchor, domesticPlace, identity, anchorScope) {
     const wording = geographicWording(raw, publisher);
     // Keep the surrounding original for homonym guards such as “Paris, Texas”.
@@ -420,6 +504,9 @@ function wordingTier(raw, publisher, scope, city, country, neighborhood, localAn
     if (hasNativeIncidentNonAssertion(publisherlessWording(raw, publisher)))
         return { tier: 'international', located: true };
     if (identity && publisherlessWording(raw, publisher) === wording) {
+        const assertion = completeTerritorialAssertion(wording, identity, city, country);
+        if (assertion !== undefined)
+            return { tier: assertion, located: true };
         const civic = civicTerritorialSubject(wording, identity, city, country);
         if (civic !== undefined)
             return { tier: civic, located: true };
@@ -1010,6 +1097,12 @@ export function newsSourceEventTier(source, city, countryCode, neighborhood, dom
         };
         const anchor = neighborhood && article.geoAnchors.find(name => equivalentNeighborhood(name, neighborhood));
         const original = publisherlessWording(article.title, article.publisher);
+        if (identity) {
+            const authority = article.cityId === '683506' && anchorSet.has('pmb') ? { cityId: article.cityId, countryCode: feed.countryCode } : undefined;
+            const municipal = municipalDigitalTier(original, identity, city, country, authority);
+            if (municipal !== undefined)
+                return municipal;
+        }
         if (identity && feed.language === 'ja' && feed.geography.kind === 'literal-title-anchor' && article.geoAnchors.length === 1
             && article.geoAnchors[0] === feed.geography.anchor && nativeMunicipalAnnouncement(original, feed.geography.anchor, article.cityId, country, identity))
             return cityTier;

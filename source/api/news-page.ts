@@ -126,7 +126,7 @@ function preparedTranslationReader():PagePreparedTranslationReader|null {
  try{
   const env=process.env.DLKT_INFO_TRANSLATION_STORE_ID?{...process.env,VERCEL_OIDC_TOKEN:getVercelOidcTokenSync()}:process.env;
   const service=createEditorialTranslationService(env,{observeFailure:()=>{}});
-  return service?Object.freeze({readPrepared:service.readPrepared}):null;
+  return service?Object.freeze({readPrepared:service.readPrepared,planPreparedReads:service.planPreparedReads}):null;
  }catch{return null;}
 }
 /** News queries read the committed corpus. Reading queries serve only the vetted editorial feed. */

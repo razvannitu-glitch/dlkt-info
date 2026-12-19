@@ -19,7 +19,8 @@ export const NEWS_STORY_SOURCES_VERSION = 'dlkt-news-sources-1';
 export const NEWS_RESOLUTION_VERSION = 'dlkt-news-resolution-1';
 export const NEWS_PLAN_REFERENCES_VERSION = 'dlkt-news-references-1';
 export const NEWS_SERVER_PAGE_SIZE = 20, NEWS_SOURCE_PAGE_SIZE = 20, NEWS_STORY_PREVIEW_SIZE = 3, NEWS_MAX_RESPONSE_BYTES = 1_572_864;
-export const NEWS_GEOGRAPHIC_GENERATION = 20;
+export const NEWS_GEOGRAPHIC_GENERATION = 21;
+export const NEWS_RECENT_WINDOW_MS = 86400000;
 export const NEWS_GENERATION_HEADER = 'X-DLKT-Edition-Generation';
 /** One wire capability for Home, Explore and the independent public audit. */
 export const NEWS_READING_HEADERS = Object.freeze({ Accept: 'application/json', 'X-DLKT-Edition-Pairs': '1' });
@@ -552,13 +553,13 @@ function sourceInContext(source, language, cityId, expiresAt, day, sourceScope =
     if (source.kind === 'global')
         return (sourceScope === 'all' || newsLanguageMatches(sourceLanguage(source.card), language))
             && (day === null || newsPublishedInDay(source.card.date, day))
-            && Date.parse(expiresAt) <= Math.min(Date.parse(source.card.observedAt) + 3600000, Date.parse(source.card.date) + 86400000);
+            && Date.parse(expiresAt) <= Math.min(Date.parse(source.card.observedAt) + 3600000, Date.parse(source.card.date) + NEWS_RECENT_WINDOW_MS);
     const article = source.card.news;
     return article !== undefined && (article.cityId === cityId || cityId === null && originCountry !== undefined && sourceScope === 'all'
         && source.card.originCity?.id === article.cityId && (originCountry === null || source.card.originCity.countryCode === originCountry))
         && (sourceScope === 'all' || newsLanguageMatches(newsFeed(article.sourceId)?.language ?? null, language))
         && (day === null || newsPublishedInDay(article.publishedAt, day))
-        && Date.parse(expiresAt) <= Math.min(Date.parse(article.validUntil), Date.parse(article.publishedAt) + NEWS_WINDOW_MS + 1);
+        && Date.parse(expiresAt) <= Math.min(Date.parse(article.validUntil), Date.parse(article.publishedAt) + (day === null ? NEWS_RECENT_WINDOW_MS : NEWS_WINDOW_MS + 1));
 }
 const sourceIdentityKey = (source) => source.kind + ':' + source.id;
 function validSourceIdentity(value) {

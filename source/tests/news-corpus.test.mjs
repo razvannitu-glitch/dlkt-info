@@ -72,10 +72,10 @@ test('the entire context expires at its earliest original validity without skipp
  const english=new NewsPageService(new CorpusMemoryStore([epoch(Array.from({length:25},(_,i)=>article(i+1)),[localEntry])]),KEY,()=>now);
  const en=await english.read(request('en','683506'));assert.equal(en.expiresAt,iso(NOW+3600000));assert.equal(en.total,25);
 });
-test('local72hour edge and original source-check expiry remain strict',async()=>{
- const entry=local(1,{published:NOW-72*3600000});const edition=epoch([],[entry]);let now=NOW;
- const service=new NewsPageService(new CorpusMemoryStore([edition]),KEY,()=>now);const page=await service.read(request('ro','683506'));assert.equal(page.expiresAt,iso(NOW+1));
- now++;assert.equal((await service.read(request('ro','683506'))).total,0);
+test('local 72hour collection retention never expands the recent publication window',async()=>{
+ const entry=local(1,{published:NOW-72*3600000});const edition=epoch([],[entry]);
+ assert.equal(edition.corpus.local[0].snapshot.articles.length,1);
+ const service=new NewsPageService(new CorpusMemoryStore([edition]),KEY,()=>NOW);const page=await service.read(request('ro','683506'));assert.equal(page.total,0);
 });
 test('completed collection time accepts later RSS checks without redating original observations',()=>{
  const entry=local(1,{now:NOW+10000}),card=article(1),raw=snapshot([card],NOW+12000),corpus=buildNewsCorpus(raw,[entry],NOW+12000);

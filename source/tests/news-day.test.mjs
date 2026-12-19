@@ -99,11 +99,13 @@ test('Today keeps the existing source freshness rules, including the unavailable
  const service=new NewsPageService(new CorpusMemoryStore([stored]),KEY,()=>now),page=await service.read(request('today',newYork.id));
  assert.equal(page.total,1);assert.equal(page.items[0].card,current);assert.deepEqual(page.day,day);assert.ok(validNewsPage(page,now,newYork));
 });
-test('Recent preserves 48-hour local reports while Today includes only the current city date',async()=>{
+test('48-hour local reports remain in collection but neither Recent nor Today displays expired publications',async()=>{
  const entry=local(4,{published:NOW-48*3600000}),records=[article(1,{language:'ro'}),article(2,{language:'ro'})];
- const service=new NewsPageService(new CorpusMemoryStore([epoch(records,[entry])]),KEY,()=>NOW+1000);
+ const stored=epoch(records,[entry]);assert.equal(stored.corpus.local[0].snapshot.articles.length,4);
+ const service=new NewsPageService(new CorpusMemoryStore([stored]),KEY,()=>NOW+1000);
  const today=await service.read(request('today',entry.city.id,'ro')),recent=await service.read(request('recent',entry.city.id,'ro'));
- assert.equal(today.total,2);assert.equal(today.coverage.local,0);assert.equal(recent.total,6);assert.equal(recent.coverage.local,4);
+ assert.equal(today.total,2);assert.equal(today.coverage.local,0);assert.equal(recent.total,2);assert.equal(recent.coverage.local,0);
+ assert.deepEqual(new Set(recent.items.map(item=>item.card.id)),new Set(records.map(card=>card.id)));
  assert.ok(validNewsPage(today,NOW+1000,entry.city));assert.ok(validNewsPage(recent,NOW+1000,entry.city));
 });
 test('a midnight boundary expires the cursor without changing its prefix, and an explicit restart selects the new date',async()=>{

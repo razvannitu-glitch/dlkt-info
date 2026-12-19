@@ -3,9 +3,9 @@ import {prepareReadingLanguage} from './reading-language-preparation.js';
 import {newsroomRevisionPayload,parseNewsroomReadings,type NewsroomReadings,type NewsroomReading} from './newsroom-readings.js';
 import type {Locale} from '../i18n/locale.js';
 import {NEWS_MAX_RESPONSE_BYTES,eventReadingOriginal,newsSourceEvidenceEpoch,newsTranslationContext,confirmedReadingFields,type NewsPage,type NewsPageItem} from './news-page-contracts.js';
-import {normalizeEditorialTranslationSource} from './editorial-translation.js';
-import {validPreparedTranslationReading,preparedTranslationShape,editorialErrorCode,type PreparedTranslationReading} from './editorial-translation-contracts.js';
-import type {PreparedEditorialTranslationReader} from './editorial-translation-service.js';
+import {normalizeEditorialTranslationSource,type EditorialTranslationSource} from './editorial-translation.js';
+import {validPreparedTranslationReading,preparedTranslationShape,editorialErrorCode,type EditorialTranslationReferenceContext,type PreparedTranslationReading} from './editorial-translation-contracts.js';
+import type {PreparedEditorialTranslationReader,PreparedEditorialTranslationCandidate,PreparedEditorialTranslationPlan} from './editorial-translation-service.js';
 import {verifyPreparedEditorialReading} from './reviewed-event-briefs.js';
 
 const byteLength=(value:unknown):number=>Buffer.byteLength(JSON.stringify(value),'utf8');
@@ -68,10 +68,24 @@ export async function withPreparedEditorialReadings(page:NewsPage,snapshot:Newsr
 /** Optional provider-cache projection. This capability cannot dispatch a paid
  * translation. Existing read limits still apply. Keep the independent page
  * deadline and the active slot even if an injected transport ignores abort. */
-export type PagePreparedTranslationReader=Pick<PreparedEditorialTranslationReader,'readPrepared'>;
+export type PagePreparedTranslationReader=Pick<PreparedEditorialTranslationReader,'readPrepared'>
+ &Partial<Pick<PreparedEditorialTranslationReader,'planPreparedReads'>>;
 const MAX_PAGE_CACHE_READS=4,MAX_ACTIVE_CACHE_READS=2,CACHE_DELIVERY_MS=1500;
 let activeCacheReads=0;
 type CacheProjection={readonly receipt:PreparedTranslationReading|null;readonly stop:boolean};
+type CacheCandidate={readonly index:number;readonly item:NewsPageItem;readonly original:EditorialTranslationSource;
+ readonly context:EditorialTranslationReferenceContext;readonly candidate:PreparedEditorialTranslationCandidate};
+/** A timeout never frees an underlying work slot until that work actually
+ * settles. Both registry screening and cache reads share the same limit. */
+async function cacheWork<T>(signal:AbortSignal,cancelled:T,work:()=>Promise<T>):Promise<T>{
+ if(signal.aborted||activeCacheReads>=MAX_ACTIVE_CACHE_READS)return cancelled;
+ activeCacheReads++;
+ const pending=(async()=>work())().finally(()=>{activeCacheReads--;});
+ let abort:()=>void=()=>{};
+ const cancel=new Promise<T>(resolve=>{abort=()=>resolve(cancelled);signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();});
+ try{return await Promise.race([pending,cancel]);}
+ finally{signal.removeEventListener('abort',abort);}
+}
 export async function withPreparedTranslations(page:NewsPage,reader:PagePreparedTranslationReader|null,clock:()=>number=Date.now,headlineCapable=false):Promise<NewsPage>{
  if(!reader||typeof reader.readPrepared!=='function'||!Number.isFinite(clock())||Date.parse(page.expiresAt)-clock()<=CACHE_DELIVERY_MS+15000)return page;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),CACHE_DELIVERY_MS),signal=controller.signal;
@@ -79,8 +93,9 @@ export async function withPreparedTranslations(page:NewsPage,reader:PagePrepared
  let attempts=0,bytes=byteLength(page),changed=false;
  const stopped=():boolean=>signal.aborted||clock()>=deadline||Date.parse(page.expiresAt)<=clock();
  try{
+  const candidates:CacheCandidate[]=[];
   for(const [index,item] of page.items.entries()){
-   if(stopped()||attempts>=MAX_PAGE_CACHE_READS||activeCacheReads>=MAX_ACTIVE_CACHE_READS)break;
+   if(stopped())break;
    if(item.editorialReading||item.publisherReading||item.preparedTranslation)continue;
    const source=eventReadingOriginal(item,page.language,page.countryCode);
    const native=confirmedReadingFields(item,source,page.language);
@@ -89,10 +104,27 @@ export async function withPreparedTranslations(page:NewsPage,reader:PagePrepared
    const context=newsTranslationContext(source,newsSourceEvidenceEpoch(source,page),page.language);
    const shape=original?preparedTranslationShape(original.fields):null;
    if(!original||!context||!shape||shape==='headline'&&(!headlineCapable||native==='title'))continue;
-   attempts++;activeCacheReads++;
-   const work=(async():Promise<CacheProjection>=>{
+   const candidate:PreparedEditorialTranslationCandidate={query:context.query,expectedContentHash:original.contentHash,shape};
+   candidates.push({index,item,original,context,candidate});
+  }
+  if(!candidates.length||stopped())return page;
+  // An ungranted prefix must not consume all four cache admissions or hide
+  // an already prepared, authorized original on a later page position.
+  let plan:PreparedEditorialTranslationPlan|null=null;
+  const planReads=reader.planPreparedReads;
+  if(planReads){
+   try{plan=await cacheWork<PreparedEditorialTranslationPlan|null>(signal,null,()=>planReads.call(reader,candidates.map(value=>value.candidate),signal));}
+   catch{return page;}
+   if(!plan||stopped())return page;
+  }
+  const allowed=plan?new Set(plan.indexes):null;
+  for(const [position,{index,item,original,context,candidate:{shape}}] of candidates.entries()){
+   if(stopped()||attempts>=MAX_PAGE_CACHE_READS||activeCacheReads>=MAX_ACTIVE_CACHE_READS)break;
+   if(allowed&&!allowed.has(position))continue;
+   attempts++;
+   const result=await cacheWork<CacheProjection>(signal,{receipt:null,stop:true},async()=>{
     try{
-     const reading=await reader.readPrepared(context.query,signal,original.contentHash,shape);
+     const reading=await (plan?plan.read(position):reader.readPrepared(context.query,signal,original.contentHash,shape));
      if(!reading||stopped())return {receipt:null,stop:stopped()};
      // Validate the unmodified cache response before clamping its lease.
      // Parsing and reformatting an invalid timestamp must never grant it validity.
@@ -110,10 +142,7 @@ export async function withPreparedTranslations(page:NewsPage,reader:PagePrepared
      const code=typeof error==='object'&&error!==null&&'code' in error&&editorialErrorCode(error.code)?error.code:'TRANSLATION_STORAGE_UNAVAILABLE';
      return {receipt:null,stop:['TRANSLATION_STORAGE_UNAVAILABLE','TRANSLATION_RATE_LIMITED','TRANSLATION_BUDGET_EXHAUSTED','TRANSLATION_DISABLED','TRANSLATION_TIMEOUT'].includes(code)};
     }
-   })().finally(()=>{activeCacheReads--;});
-   let abort:()=>void=()=>{};
-   const cancel=new Promise<CacheProjection>(resolve=>{abort=()=>resolve({receipt:null,stop:true});signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();});
-   const result=await Promise.race([work,cancel]);signal.removeEventListener('abort',abort);
+   });
    if(stopped()||result.stop)break;
    if(!result.receipt)continue;
    const candidate=Object.freeze({...item,preparedTranslation:result.receipt}),delta=byteLength(candidate)-byteLength(item);

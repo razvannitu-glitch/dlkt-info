@@ -481,3 +481,43 @@ test('private reuse and authorized preparation refuse replies that are not reada
   }
  }
 });
+
+test('page rights screening excludes missing, stale, wrong target, wrong hash and wrong shape grants without spending read quota',async()=>{
+ const item=await fixture({grantPatch:{fields:['title','summary']}}),provider=callsProvider(),reader=service(item,provider);
+ const candidate={query:{...item.query},expectedContentHash:item.request.reference.contentHash,shape:'pair'};
+ const absent=await fixture({registryPatch:{grants:[]}}),none=await service(absent,provider).planPreparedReads([candidate],new AbortController().signal);
+ assert.deepEqual(none.indexes,[]);assert.equal(absent.lookups.length,0);
+ const before=await item.budget(),controller=new AbortController();
+ const plan=await reader.planPreparedReads([
+  {...candidate,query:{...candidate.query,id:'a'.repeat(24)}},
+  {...candidate,query:{...candidate.query,revision:'a'.repeat(64)}},
+  {...candidate,query:{...candidate.query,targetLanguage:'fr'}},
+  {...candidate,expectedContentHash:'f'.repeat(64)},
+  {...candidate,shape:'headline'},candidate,
+ ],controller.signal);
+ assert.deepEqual(plan.indexes,[5]);
+ assert.equal(await plan.read(0),null);assert.equal(await plan.read(4),null);
+ assert.deepEqual(await item.budget(),before);assert.equal(item.lookups.length,0);assert.equal(provider.calls.length,0);
+ controller.abort();await assert.rejects(plan.read(5),{code:'TRANSLATION_TIMEOUT'});
+ await assert.rejects(reader.planPreparedReads([candidate],controller.signal),{code:'TRANSLATION_TIMEOUT'});
+ assert.deepEqual(await item.budget(),before);
+ const expiring=await reader.planPreparedReads([candidate],new AbortController().signal);
+ item.advance(120001);await assert.rejects(expiring.read(0),{code:'TRANSLATION_RIGHTS_UNAVAILABLE'});
+ assert.equal(item.lookups.length,0);assert.equal(provider.calls.length,0);
+});
+
+test('a page plan does not publish cache output after its registry is revoked and captures only the original candidate',async()=>{
+ const item=await fixture({originalPatch:{title:'The city council announced an updated public transport plan after a lengthy debate on Tuesday.',
+  summary:'Local residents will receive additional public transport services under the new investment programme.'},grantPatch:{fields:['title','summary']}});
+ let paid=0;
+ const reader=service(item,{async translate(request){paid++;return providerReply(request,{title:'Consiliul local a aprobat noul plan pentru transportul public după o dezbatere îndelungată.',
+  summary:'Locuitorii vor beneficia de servicii suplimentare de transport public în cadrul noului program de investiții.'});}});
+ await reader.read(item.query);assert.equal(paid,1);
+ const candidate={query:{...item.query},expectedContentHash:item.request.reference.contentHash,shape:'pair'};
+ const plan=await reader.planPreparedReads([candidate],new AbortController().signal);
+ candidate.query.targetLanguage='fr';candidate.expectedContentHash='a'.repeat(64);
+ assert.deepEqual(plan.indexes,[0]);assert.equal((await plan.read(0)).query.targetLanguage,'ro');
+ await item.replaceRights({...item.rights,revision:2,grants:[]});
+ await assert.rejects(plan.read(0),{code:'TRANSLATION_RIGHTS_UNAVAILABLE'});
+ assert.equal(paid,1);assert.equal((await item.budget()).charges.length,1);
+});

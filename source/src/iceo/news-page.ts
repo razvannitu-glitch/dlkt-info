@@ -13,7 +13,7 @@ import {newsCategory} from './news-taxonomy.js';
 import {validNewsOrderEvidence,compareNewsOrderPriority,compareNewsOrderStable,type NewsOrderEvidence} from './news-order-evidence.js';
 import {isWithdrawnNewsUrl,newsLanguageMatches,selectNewsLanguage} from './news-sources.js';
 import {balanceNewsEdition,selectFiniteNewsEdition} from './news-edition-order.js';
-import {immutableOriginalFields,NEWS_GEOGRAPHIC_GENERATION} from './news-page-contracts.js';
+import {immutableOriginalFields,NEWS_GEOGRAPHIC_GENERATION,NEWS_RECENT_WINDOW_MS} from './news-page-contracts.js';
 import {buildGeographicEdition,categoryCounts,groupEventGeography,primaryCategory} from './iceo-edition-engine.js';
 import type {NewsStreamFilter} from './news-stream.js';
 import {NEWS_ORDER_VERSION,NEWS_CORPUS_MAX_AGE_MS,type NewsCorpusEpoch} from './news-corpus.js';
@@ -208,13 +208,18 @@ function sourceProjection(group:NewsStoryGroup,filter:NewsStreamFilter,nf:NewsOr
   nativeReading:native&&revision?{locale:language,sourceId:native.card.id,revision,...(fields.length===1?{field:fields[0]!}:{})}:null};
 }
 const published=(item:NewsStorySource):string=>item.kind==='global'?item.card.date:item.card.news!.publishedAt;
-function itemExpires(item:NewsStorySource):number {
+// Local collection keeps 72h for the calendar-day reader. The rolling reader
+// delivers only the same strict 24h reporting window as global originals.
+function localPublicationExpiry(publishedAt:string,period:NewsPeriod):number {
+ return Date.parse(publishedAt)+(period==='recent'?NEWS_RECENT_WINDOW_MS:NEWS_WINDOW_MS+1);
+}
+function itemExpires(item:NewsStorySource,period:NewsPeriod):number {
  if(item.kind==='local'){
   const article=item.card.news!,source=newsFeed(article.sourceId);
-  return Math.min(Date.parse(article.validUntil),Date.parse(article.publishedAt)+NEWS_WINDOW_MS+1,source?Date.parse(source.rightsReviewBy+'T00:00:00.000Z')+86400000:0);
+  return Math.min(Date.parse(article.validUntil),localPublicationExpiry(article.publishedAt,period),source?Date.parse(source.rightsReviewBy+'T00:00:00.000Z')+86400000:0);
  }
  const rights=item.card.sourceIds.map(id=>ICEO_SOURCES.find(source=>source.id===id)?.rightsReviewBy).map(day=>day?Date.parse(day+'T00:00:00.000Z')+86400000:0);
- return Math.min(Date.parse(item.card.observedAt)+3600000,Date.parse(item.card.date)+86400000,...rights);
+ return Math.min(Date.parse(item.card.observedAt)+3600000,Date.parse(item.card.date)+NEWS_RECENT_WINDOW_MS,...rights);
 }
 type RenewedEvidence=ReadonlyMap<string,NewsStorySource>;
 const sourceEvidenceKey=(source:NewsStorySource):string=>source.kind+':'+source.card.id;
@@ -235,9 +240,9 @@ function sourceIdentity(source:NewsStorySource):NewsSourceIdentity {
  const revision=newsReadingRevision(source);if(!revision)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
  return {kind:source.kind,id:source.card.id,revision};
 }
-function planReference(source:NewsStorySource):NewsPlanSourceReference {
+function planReference(source:NewsStorySource,period:NewsPeriod):NewsPlanSourceReference {
  return {...sourceIdentity(source),url:source.card.sourceUrl,publisher:source.card.publisher,
-  publishedAt:new Date(published(source)).toISOString(),observedAt:new Date(sourceObserved(source)).toISOString(),expiresAt:new Date(itemExpires(source)).toISOString()};
+  publishedAt:new Date(published(source)).toISOString(),observedAt:new Date(sourceObserved(source)).toISOString(),expiresAt:new Date(itemExpires(source,period)).toISOString()};
 }
 function retainedReference(source:NewsReadingPlanSource):NewsPlanSourceReference {
  const {immutableDigest:_digest,...reference}=source;return reference;
@@ -287,7 +292,7 @@ export class NewsPageService implements NewsPageReader {
   if(cached)return cached;
   if(epoch.corpus.orderVersion!==NEWS_ORDER_VERSION)throw new NewsPageError('NEWS_EDITION_EXPIRED');
   const at=Date.parse(startedAt),day=period==='today'?newsDayWindow(at,timeZone):null;
-  const current=epoch.corpus.cards.filter(card=>(day===null||newsPublishedInDay(card.date,day))&&itemExpires({kind:'global',card})>at);
+  const current=epoch.corpus.cards.filter(card=>(day===null||newsPublishedInDay(card.date,day))&&itemExpires({kind:'global',card},period)>at);
   const eligible=sourceScope==='all'?current:selectNewsLanguage(current,query.language);
   // An explicitly selected/saved city is a reading preference, never GPS or event-location proof.
   const city=query.cityConfirmed===true&&query.cityId!==null?findCity(query.cityId):undefined;
@@ -297,7 +302,7 @@ export class NewsPageService implements NewsPageReader {
   const byId=new Map(ranked.map(view=>[view.card.id,view]));
   const broadExplore=query.explore===true&&query.cityId===null;
   const local=epoch.corpus.local.filter(entry=>entry.city.id===query.cityId||broadExplore&&(countryCode===null||entry.city.countryCode===countryCode)).flatMap(entry=>entry.snapshot.articles
-   .filter(article=>(day===null||newsPublishedInDay(article.publishedAt,day))&&validLocalNewsArticle(article,entry.city,at)&&(sourceScope==='all'||newsLanguageMatches(newsFeed(article.sourceId)?.language??null,query.language))).map(article=>{const card=newsCard(article,entry.city);return broadExplore?{...card,originCity:entry.city}:card;}));
+   .filter(article=>(day===null||newsPublishedInDay(article.publishedAt,day))&&localPublicationExpiry(article.publishedAt,period)>at&&validLocalNewsArticle(article,entry.city,at)&&(sourceScope==='all'||newsLanguageMatches(newsFeed(article.sourceId)?.language??null,query.language))).map(article=>{const card=newsCard(article,entry.city);return broadExplore?{...card,originCity:entry.city}:card;}));
   const originals:NewsPageOriginal[]=[
    ...ranked.map(view=>({kind:'global' as const,key:'article:'+view.card.id,category:newsCategory(view.card),card:view.card})),
    ...local.map(card=>({kind:'local' as const,key:'local:'+card.id,category:newsCategory(card),card})),
@@ -329,7 +334,7 @@ export class NewsPageService implements NewsPageReader {
     },evidenceFor);
    }catch{throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE','validation','response-validation');}
    const sources=plan.items.flatMap(group=>group.sources);
-   const expires=Math.min(Date.parse(epoch.expiresAt),Date.parse(epoch.generatedAt)+NEWS_CORPUS_MAX_AGE_MS,day===null?Infinity:Date.parse(day.end),...(query.pageLease===true?[]:sources.map(itemExpires)));
+   const expires=Math.min(Date.parse(epoch.expiresAt),Date.parse(epoch.generatedAt)+NEWS_CORPUS_MAX_AGE_MS,day===null?Infinity:Date.parse(day.end),...(query.pageLease===true?[]:sources.map(source=>itemExpires(source,period))));
    const edition={...plan,legacyFinite,epoch,articleTotal:sources.length,expiresAt:new Date(expires).toISOString(),period,day};
    if(this.orders.size>=16)this.orders.delete(this.orders.keys().next().value??'');
    this.orders.set(key,edition);return edition;
@@ -366,7 +371,7 @@ export class NewsPageService implements NewsPageReader {
   if(query.geographicHome==='single')items=geographicHomeOrder(tiers,coverage);
   if(query.geographicHome==='legacy')items=Object.freeze([...tiers.local,...tiers.national,...tiers.international]);
   const sources=items.flatMap(group=>group.sources),articleTotal=sources.length;
-  const expires=Math.min(Date.parse(epoch.expiresAt),Date.parse(epoch.generatedAt)+NEWS_CORPUS_MAX_AGE_MS,day===null?Infinity:Date.parse(day.end),...(query.pageLease===true?[]:sources.map(itemExpires)));
+  const expires=Math.min(Date.parse(epoch.expiresAt),Date.parse(epoch.generatedAt)+NEWS_CORPUS_MAX_AGE_MS,day===null?Infinity:Date.parse(day.end),...(query.pageLease===true?[]:sources.map(source=>itemExpires(source,period))));
   const result={legacyFinite,epoch,items,orderEvidence,articleTotal,...categoryCounts(items),coverage:Object.freeze(coverage),expiresAt:new Date(expires).toISOString(),period,day};
   if(this.orders.size>=16)this.orders.delete(this.orders.keys().next().value??'');
   this.orders.set(key,result);return result;
@@ -382,7 +387,7 @@ export class NewsPageService implements NewsPageReader {
    return {key:group.primary.key,storyKey:group.storyKey,basis:group.sources.length===1?'single':group.basis==='single'?'matching-headlines':group.basis,
     primaryCategory:group.primary.category,categories:group.categories,citationKeys,nf,scope,
     ...(eventWitness?{eventWitness:sourceIdentity(eventWitness)}:{}),
-    sources:group.sources.map(source=>{const digest=immutablePlanOriginalDigest(source);if(!digest)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');return {...planReference(source),immutableDigest:digest};})};
+    sources:group.sources.map(source=>{const digest=immutablePlanOriginalDigest(source);if(!digest)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');return {...planReference(source,edition.period),immutableDigest:digest};})};
   });
   const {cursor:_cursor,...context}=query;
   return {version:NEWS_READING_PLAN_VERSION,orderVersion:pageOrderVersion(query.geographicHome),epoch:edition.epoch.epoch,revision:edition.epoch.revision,
@@ -433,16 +438,16 @@ export class NewsPageService implements NewsPageReader {
   return sources;
  }
  private resolvePlanGroup(plan:NewsReadingPlan,planned:NewsReadingPlanGroup,current:NewsCorpusEpoch,sources:ReadonlyMap<string,NewsStorySource>,now:number):ResolvedPlanGroup {
-  const accepted:NewsStorySource[]=[],city=plan.context.cityId===null?undefined:findCity(plan.context.cityId)??undefined;
+  const accepted:NewsStorySource[]=[],city=plan.context.cityId===null?undefined:findCity(plan.context.cityId)??undefined,period=plan.context.period??'recent';
   for(const reference of planned.sources){
    const source=sources.get(reference.kind+':'+reference.id),digest=source&&immutablePlanOriginalDigest(source);
    const independentlyRenewed=Date.parse(reference.expiresAt)>now||source!==undefined&&sourceObserved(source)>Math.max(Date.parse(plan.generatedAt),Date.parse(reference.observedAt));
    if(source&&independentlyRenewed&&digest===reference.immutableDigest&&newsReadingRevision(source)===reference.revision&&sourceObserved(source)<=now
-    &&!isWithdrawnNewsUrl(source.card.sourceUrl)&&itemExpires(source)>now
+    &&!isWithdrawnNewsUrl(source.card.sourceUrl)&&itemExpires(source,period)>now
     &&(source.kind==='global'?source.card.sourceState==='verified'&&validNewsGlobalCard(source.card,now)
      :city!==undefined&&validNewsLocalCard(source.card,city.id,now,city))){accepted.push(source);continue;}
    if(Date.parse(reference.expiresAt)<=now)return {planned,group:null,cause:{...retainedReference(reference),reason:'evidence-expired'}};
-   if(source&&digest===reference.immutableDigest&&itemExpires(source)<=now)return {planned,group:null,cause:{...planReference(source),reason:'evidence-expired'}};
+   if(source&&digest===reference.immutableDigest&&itemExpires(source,period)<=now)return {planned,group:null,cause:{...planReference(source,period),reason:'evidence-expired'}};
    const newer=current.revision>plan.revision&&Date.parse(current.generatedAt)>Date.parse(plan.generatedAt),witness={epoch:current.epoch,revision:current.revision,generatedAt:current.generatedAt};
    if(!source&&newer)return {planned,group:null,cause:{...retainedReference(reference),reason:'not-in-current-corpus',witness}};
    if(source&&digest&&digest!==reference.immutableDigest&&newer)return {planned,group:null,cause:{...retainedReference(reference),reason:'original-changed',witness,
@@ -527,7 +532,7 @@ export class NewsPageService implements NewsPageReader {
   let nextEntryBytes:number|undefined;
   const build=():NewsPage=>{
    const items=records.flatMap(record=>record.item?[record.item]:[]),to=after+records.length;
-   const expiry=Math.min(Date.parse(plan.expiresAt),...records.flatMap(record=>record.resolved.group?.sources.map(itemExpires)??[]));
+   const expiry=Math.min(Date.parse(plan.expiresAt),...records.flatMap(record=>record.resolved.group?.sources.map(source=>itemExpires(source,edition.period))??[]));
    const positions=plan.geographicPackages&&query.filter!=='all'&&filtered.length!==plan.groups.length?records.flatMap(record=>record.item?[record.entry.editionPosition]:[]):undefined;
    return {version:NEWS_PAGE_VERSION,epoch:plan.epoch,revision:plan.revision,generatedAt:plan.generatedAt,startedAt:plan.startedAt,expiresAt:new Date(expiry).toISOString(),
     editionExpiresAt:plan.expiresAt,positionLease:true,language:query.language,sourceScope:query.sourceScope??'edition',cityId:query.cityId,
@@ -562,7 +567,7 @@ export class NewsPageService implements NewsPageReader {
  private async reobservedEvidence(edition:OrderedEdition,sources:readonly NewsStorySource[],enabled:boolean):Promise<RenewedEvidence>{
   const evidence=new Map<string,NewsStorySource>();
   if(!enabled)return evidence;
-  const stale=sources.filter(source=>itemExpires(source)<=this.clock());
+  const stale=sources.filter(source=>itemExpires(source,edition.period)<=this.clock());
   if(!stale.length)return evidence;
   let latest:NewsCorpusEpoch|null;
   try{latest=await this.store.read();}catch{return evidence;}
@@ -584,7 +589,7 @@ export class NewsPageService implements NewsPageReader {
      if(validNewsLocalCard(card,entry.city.id,now,old.card.originCity?undefined:entry.city,old.card.originCity?.countryCode))current={kind:'local',card};
     }
    }
-   if(!current||isWithdrawnNewsUrl(current.card.sourceUrl)||itemExpires(current)<=now
+   if(!current||isWithdrawnNewsUrl(current.card.sourceUrl)||itemExpires(current,edition.period)<=now
      ||sourceObserved(current)<=Math.max(generation,sourceObserved(old))||sourceObserved(current)>now
      ||immutableOriginalDigest(current)!==immutableOriginalDigest(old))continue;
    evidence.set(sourceEvidenceKey(old),current);
@@ -648,7 +653,7 @@ export class NewsPageService implements NewsPageReader {
   const pageCursor=(next:number):string|null=>next<filtered.length?this.sign({version:NEWS_CURSOR_VERSION,orderVersion:pageOrderVersion(query.geographicHome,query.explore),kind:'page',...(query.pageLease===true?{pageLease:true as const}:{}),...(legacyFinite?{legacyFinite:true}:{}),...(next%NEWS_SERVER_PAGE_SIZE?{byteLimitedPage:true as const}:{}),storyKey:null,epoch:epoch.epoch,revision:epoch.revision,digest:epoch.digest,
    language:query.language,cityId:query.cityId,cityConfirmed:query.cityConfirmed===true,...(query.neighborhood?{neighborhood:query.neighborhood}:{}),countryCode,filter:query.filter,after:next,startedAt,expiresAt:edition.expiresAt,period,sourceScope,selection,day:edition.day}):null;
   const pageExpiry=(count:number):string=>query.pageLease===true
-   ?new Date(Math.min(Date.parse(edition.expiresAt),...visibleGroups.slice(0,count).flatMap(group=>group.sources.map(source=>itemExpires(renewedSource(source,evidence)))))).toISOString():edition.expiresAt;
+   ?new Date(Math.min(Date.parse(edition.expiresAt),...visibleGroups.slice(0,count).flatMap(group=>group.sources.map(source=>itemExpires(renewedSource(source,evidence),edition.period))))).toISOString():edition.expiresAt;
   let page:NewsPage={version:NEWS_PAGE_VERSION,epoch:epoch.epoch,revision:epoch.revision,generatedAt:epoch.generatedAt,startedAt,expiresAt:pageExpiry(items.length),
    ...(query.pageLease===true?{editionExpiresAt:edition.expiresAt}:{}),
    language:query.language,sourceScope,...(query.explore===true?{explore:true as const}:{}),...(selection==='nf'?{selection}:{}),cityId:query.cityId,...(query.neighborhood?{neighborhood:query.neighborhood}:{}),...(query.cityConfirmed===true?{cityConfirmed:true}:{}),countryCode,coverage:edition.coverage,...(edition.geographicPackages?{geographicPackages:edition.geographicPackages}:{}),period,day:edition.day,filter:query.filter,items,...(geographicPositions?{geographicPositions:geographicPositions.slice(after,after+items.length)}:{}),total:edition.items.length,articleTotal:edition.articleTotal,filteredTotal:filtered.length,counts:edition.counts,...(edition.primaryCounts?{primaryCounts:edition.primaryCounts}:{}),nextCursor:pageCursor(after+items.length)};
@@ -693,7 +698,7 @@ export class NewsPageService implements NewsPageReader {
   const evidence=await this.reobservedEvidence(edition,group.sources,cursor.pageLease===true);
   let end=Math.min(cursor.after+NEWS_SOURCE_PAGE_SIZE,group.sources.length);
   const sourceExpiry=cursor.pageLease===true
-   ?new Date(Math.min(Date.parse(edition.expiresAt),...group.sources.map(source=>itemExpires(renewedSource(source,evidence))))).toISOString():edition.expiresAt;
+   ?new Date(Math.min(Date.parse(edition.expiresAt),...group.sources.map(source=>itemExpires(renewedSource(source,evidence),edition.period)))).toISOString():edition.expiresAt;
   const build=():NewsStorySourcesPage=>({version:NEWS_STORY_SOURCES_VERSION,epoch:committed.epoch,revision:committed.revision,
    generatedAt:committed.generatedAt,startedAt:cursor.startedAt,expiresAt:sourceExpiry,...(query.explore===true?{explore:true as const}:{}),...(cursor.pageLease===true?{editionExpiresAt:edition.expiresAt}:{}),language:cursor.language,sourceScope:cursor.sourceScope,...(cursor.selection==='nf'?{selection:cursor.selection}:{}),cityId:cursor.cityId,...(cursor.neighborhood?{neighborhood:cursor.neighborhood}:{}),...(cursor.cityConfirmed?{cityConfirmed:true}:{}),countryCode:cursor.countryCode,
    period:edition.period,day:edition.day,filter:cursor.filter,storyKey:group.storyKey,sourceTotal:group.sources.length,offset:cursor.after,
@@ -716,7 +721,7 @@ export class NewsPageService implements NewsPageReader {
   const edition=this.resolvedEdition(plan,handle,[resolved]),city=cursor.cityId===null?undefined:findCity(cursor.cityId)??undefined;
   const projection=sourceProjection(resolved.group,cursor.filter,planned.nf,cursor.language,cursor.countryCode,edition.eventWitnesses?.get(planned.storyKey));
   let end=Math.min(cursor.after+NEWS_SOURCE_PAGE_SIZE,projection.sources.length);
-  const expiresAt=new Date(Math.min(Date.parse(plan.expiresAt),...resolved.group.sources.map(itemExpires))).toISOString();
+  const expiresAt=new Date(Math.min(Date.parse(plan.expiresAt),...resolved.group.sources.map(source=>itemExpires(source,edition.period)))).toISOString();
   const build=():NewsStorySourcesPage=>({version:NEWS_STORY_SOURCES_VERSION,epoch:plan.epoch,revision:plan.revision,generatedAt:plan.generatedAt,startedAt:plan.startedAt,
    expiresAt,editionExpiresAt:plan.expiresAt,positionLease:true,language:cursor.language,sourceScope:cursor.sourceScope,cityId:cursor.cityId,
    ...(cursor.neighborhood?{neighborhood:cursor.neighborhood}:{}),...(cursor.cityConfirmed?{cityConfirmed:true}:{}),countryCode:cursor.countryCode,

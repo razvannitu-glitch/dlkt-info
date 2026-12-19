@@ -251,7 +251,8 @@ test('Osaka verified title-only local original schedules through the stable fenc
  const {newsFeed}=await import('../.build/src/local/news-policy.js');
  const {parseLocalNews}=await import('../.build/src/local/news-service.js');
  const {newsCard}=await import('../.build/src/local/service.js');
- const city=findCity('1853909'),feed=newsFeed('osaka-city-press'),time=Date.parse('2026-12-19T08:15:00Z');
+ // Observe the exact publisher timestamp inside the new rolling 24-hour reader window.
+ const city=findCity('1853909'),feed=newsFeed('osaka-city-press'),time=Date.parse('2026-12-19T04:15:00Z');
  const title='大阪市立住まいのミュージアム「大阪くらしの今昔館」が1月6日から再オープンします',url='https://www.city.osaka.lg.jp/hodoshiryo/toshiseibi/0000691623.html';
  const body=`<rss version="2.0"><channel><title>${feed.title}</title><link>${feed.home}</link><item><title>${title}</title><link>${url}</link><pubDate>Fri, 18 Dec 2026 14:00:00 +0900</pubDate></item></channel></rss>`;
  const parsed=parseLocalNews(body,feed.id,city,iso(time),time,{full:true});assert.equal(parsed.articles.length,1);
@@ -338,4 +339,46 @@ test('no catalogue or translation lookup precedes a valid, committed positional 
   const result=await call(path,source,unexpected,()=>NOW,{readPrepared:unexpected});
   assert.equal(result.statusCode,status);assert.equal(lookups,0);
  }
+});
+
+test('prepared delivery reaches an authorized pair after four ungranted originals without more provider work or changing the geographic order',async()=>{
+ const {fixture,original,hash,providerReply,NOW:time}=await import('./fixtures/editorial-translation.mjs');
+ const {createEditorialTranslationService}=await import('../.build/src/iceo/editorial-translation-service.js');
+ const titles=['Research team announces computing technology','Students receive new scholarships in local schools','Parliament debates budget proposal for regional services','Earthquake damages the coastal village and a bridge','Football club wins its opening match of the season','Inflation report records surprising price changes','Wildlife conservation project begins restoration efforts','Weather forecast predicts snow in nearby mountains'];
+ const cards=titles.map((title,i)=>{
+  const url='https://www.ecb.europa.eu/press/pr/date/2026/html/editorial-runtime-fixture-'+i+'.en.html';
+  return original('global',{id:hash(url).slice(0,24),identity:url,sourceUrl:url,title,
+   summary:'A distinct publisher excerpt about this specific report and its consequences for the local community.'}).card;
+ });
+ const source=new NewsPageService(new CorpusMemoryStore([epoch(cards,[],{now:time})]),KEY,()=>time);
+ const before=await source.read(parseNewsPageRequest(BASE)),immutable=JSON.stringify(before);
+ assert.equal(before.items.length,8);
+ const granted=before.items[6];
+ const item=await fixture({sourceOverride:{kind:'global',card:granted.card},grantPatch:{fields:['title','summary']}});
+ let paid=0,registryReads=0;
+ const storage={read(...args){if(args[0]===item.rightsPath)registryReads++;return item.storage.read(...args);},
+  create:(...args)=>item.storage.create(...args),compareAndSwap:(...args)=>item.storage.compareAndSwap(...args)};
+ const actual=createEditorialTranslationService(item.env,{corpus:item.corpus,storage,now:item.clock,
+  provider:{async translate(request){paid++;return providerReply(request,{title:roTitle,summary:roSummary});}},observeFailure:()=>{}});
+ await actual.read(item.query);assert.equal(paid,1);registryReads=0;item.lookups.length=0;
+ const budget=await item.budget();
+ const fetcher=async()=>new Response(JSON.stringify(catalogue([])),{headers:{'content-type':'application/json'}});
+ const response=await call(BASE+'&readingFields=4',source,fetcher,item.clock,actual);
+ assert.equal(response.statusCode,200);const page=JSON.parse(response.body);assert.ok(validNewsPage(page,time));
+ assert.ok(page.items[6].preparedTranslation,'an early ungranted card must not hide an already prepared, authorized later pair');
+ assert.deepEqual(page.items[6].preparedTranslation.reading.fields,{title:roTitle,summary:roSummary});
+ assert.equal(page.items.filter(value=>value.preparedTranslation).length,1);
+ assert.deepEqual(page.items.map(value=>value.card),before.items.map(value=>value.card));
+ assert.equal(page.nextCursor,before.nextCursor);assert.equal(JSON.stringify(before),immutable);
+ assert.equal(paid,1);assert.deepEqual((await item.budget()).charges,budget.charges);
+ assert.equal(registryReads,2,'one page rights inspection plus one successful fresh revalidation');
+ assert.equal(item.lookups.length,2,'only the authorized candidate reaches the corpus resolver');
+ let screened=0,reads=0;
+ const bounded={readPrepared(){assert.fail('the cache plan must own each actual read');},async planPreparedReads(candidates,signal){
+  screened=candidates.length;assert.equal(signal.aborted,false);
+  return {indexes:candidates.map((_,index)=>index),async read(index){assert.equal(index,reads++);return null;}};
+ }};
+ const unchanged=await call(BASE+'&readingFields=4',source,fetcher,item.clock,bounded);
+ assert.equal(unchanged.statusCode,200);assert.equal(screened,8);assert.equal(reads,4,'screening cannot raise the four admitted cache-read ceiling');
+ assert.deepEqual(JSON.parse(unchanged.body).items.map(value=>value.card),before.items.map(value=>value.card));
 });

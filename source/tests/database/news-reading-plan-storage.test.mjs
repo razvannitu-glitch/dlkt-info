@@ -87,10 +87,10 @@ test('exact canonical scope reuses the first start/order while distinct language
  assert.equal(await count(),3);assert.deepEqual(await put(plan),accepted);
 });
 
-for(const priorGeneration of ['geo13','geo14','geo15','geo16','geo17','geo18','geo19'])test('geo20 retains separate immutable scopes from '+priorGeneration+' for the same corpus and reader',async()=>{
+for(const priorGeneration of ['geo13','geo14','geo15','geo16','geo17','geo18','geo19','geo20'])test('geo21 retains separate immutable scopes from '+priorGeneration+' for the same corpus and reader',async()=>{
  const draft=await fixture();
  const older={...draft,orderVersion:'dlkt-nf-v2-finite-selection-20261216-r30-'+priorGeneration};
- const current={...draft,orderVersion:'dlkt-nf-v2-finite-selection-20261216-r30-geo20'};
+ const current={...draft,orderVersion:'dlkt-nf-v2-finite-selection-20261216-r30-geo21'};
  assert.ok(validNewsReadingPlan(older,Date.now())&&validNewsReadingPlan(current,Date.now()));
  assert.notEqual(newsReadingPlanScopeDigest(older),newsReadingPlanScopeDigest(current));
  const prior=await put(older),active=await put(current);
@@ -120,13 +120,13 @@ function geographicCard(id,now,publisher,url,category,topic,title){
  Object.assign(value,{publisher,sourceUrl:url,identity:url,id:hash(url).slice(0,24),topic,sourceIds:[source.id],attribution:'Source: '+publisher+'. Open the original publication.'},title?{title}:{});
  value.contentHash=hash(cardContent(value));return value;
 }
-for(const collision of ['category:13000000','publisher:dw','topic:science'])test('geo20 SQL rejects a repeated '+collision+' in one round while retaining genuine and geo19 receipts',async()=>{
+for(const collision of ['category:13000000','publisher:dw','topic:science'])test('geo21 SQL rejects a repeated '+collision+' in one round while retaining genuine and geo19 receipts',async()=>{
  const now=Date.now(),science=geographicCard(140,now,'DW','https://www.dw.com/en/science/a-12514100','13000000','science');
  const other=collision.startsWith('category:')?geographicCard(142,now,'The Guardian','https://www.theguardian.com/technology/2026/dec/19/control-142','13000000','technology','Scientists announce a protein quantum computing laboratory experiment 142'):
   collision.startsWith('publisher:')?geographicCard(143,now,'DW','https://www.dw.com/en/sport/a-12514103','15000000','sport'):
    geographicCard(144,now,'The Guardian','https://www.theguardian.com/sport/2026/dec/19/control-144','15000000','science');
  const genuine=await fixture({cards:[science,other],context:geographicContext});
- genuine.orderVersion='dlkt-home-diversity-20261215-r30-geo20';
+ genuine.orderVersion='dlkt-home-diversity-20261216-r30-geo21';
  const keys=group=>['category:'+(group.primaryCategory??group.categories[0]??'other'),...group.citationKeys];
  assert.equal(genuine.groups.length,2);assert.deepEqual(keys(genuine.groups[0]).filter(key=>keys(genuine.groups[1]).includes(key)),[collision]);
  assert.deepEqual(genuine.geographicPackages,{local:[],national:[],international:[1,1]});
@@ -135,7 +135,7 @@ for(const collision of ['category:13000000','publisher:dw','topic:science'])test
  // The only bad field is the merged round. Recompute the immutable digest via
  // put(), exercising the actual database boundary rather than a JS mock.
  for(const version of ['geo20','geo21','geo100']){
-  malformed.orderVersion='dlkt-home-diversity-20261215-r30-'+version;
+  malformed.orderVersion='dlkt-home-diversity-20261216-r30-'+version;
   await assert.rejects(put(malformed),{code:'22023',message:/NEWS_READING_PLAN_ROUND_CONFLICT/});
   assert.equal(await count(),0);
  }
@@ -145,12 +145,18 @@ for(const collision of ['category:13000000','publisher:dw','topic:science'])test
  assert.deepEqual(await put(genuine),accepted);assert.equal(await count(),2);
 });
 
-test('geo20 SQL admits a genuine multi-group geographic round with distinct keys',async()=>{
+test('geo21 SQL admits a genuine multi-group round while retaining the separate geo20 receipt',async()=>{
  const now=Date.now(),science=geographicCard(146,now,'DW','https://www.dw.com/en/science/a-12514106','13000000','science'),
   sport=geographicCard(145,now,'The Guardian','https://www.theguardian.com/sport/2026/dec/19/control-145','15000000','sport');
- const plan=await fixture({cards:[science,sport],context:geographicContext});plan.orderVersion='dlkt-home-diversity-20261215-r30-geo20';
+ const plan=await fixture({cards:[science,sport],context:geographicContext});plan.orderVersion='dlkt-home-diversity-20261216-r30-geo21';
  assert.equal(plan.groups.length,2);assert.deepEqual(plan.geographicPackages,{local:[],national:[],international:[2]});
- assert.equal(validNewsReadingPlan(plan,Date.now()),true);assert.deepEqual((await put(plan)).plan,plan);
+ assert.equal(validNewsReadingPlan(plan,Date.now()),true);
+ const previous={...plan,orderVersion:'dlkt-home-diversity-20261216-r30-geo20'};
+ assert.equal(validNewsReadingPlan(previous,Date.now()),true);
+ const historical=await put(previous),current=await put(plan);
+ assert.notEqual(historical.handle.id,current.handle.id);assert.equal(await count(),2);
+ assert.deepEqual(await read(historical.handle.id),previous);assert.deepEqual(await put(previous),historical);
+ assert.deepEqual(await read(current.handle.id),plan);assert.deepEqual(await put(plan),current);
 });
 
 test('source provenance includes local immutable content and forbidden retained publisher text fails atomically',async()=>{

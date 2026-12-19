@@ -35,7 +35,8 @@ export type NewsStorySource=
  |{readonly kind:'global';readonly card:EvidenceCard}
  |{readonly kind:'local';readonly card:NewsPageLocalCard};
 
-export const NEWS_GEOGRAPHIC_GENERATION=20 as const;
+export const NEWS_GEOGRAPHIC_GENERATION=21 as const;
+export const NEWS_RECENT_WINDOW_MS=86400000;
 export const NEWS_GENERATION_HEADER='X-DLKT-Edition-Generation';
 
 /** One wire capability for Home, Explore and the independent public audit. */
@@ -581,13 +582,13 @@ function validEditionLease(value:Record<string,unknown>):boolean {
 function sourceInContext(source:NewsStorySource,language:Locale,cityId:string|null,expiresAt:string,day:NewsDayWindow|null,sourceScope:NewsSourceScope='edition',originCountry?:string|null):boolean {
  if(source.kind==='global')return (sourceScope==='all'||newsLanguageMatches(sourceLanguage(source.card),language))
   &&(day===null||newsPublishedInDay(source.card.date,day))
-  &&Date.parse(expiresAt)<=Math.min(Date.parse(source.card.observedAt)+3600000,Date.parse(source.card.date)+86400000);
+  &&Date.parse(expiresAt)<=Math.min(Date.parse(source.card.observedAt)+3600000,Date.parse(source.card.date)+NEWS_RECENT_WINDOW_MS);
  const article=source.card.news;
  return article!==undefined&&(article.cityId===cityId||cityId===null&&originCountry!==undefined&&sourceScope==='all'
   &&source.card.originCity?.id===article.cityId&&(originCountry===null||source.card.originCity.countryCode===originCountry))
   &&(sourceScope==='all'||newsLanguageMatches(newsFeed(article.sourceId)?.language??null,language))
   &&(day===null||newsPublishedInDay(article.publishedAt,day))
-  &&Date.parse(expiresAt)<=Math.min(Date.parse(article.validUntil),Date.parse(article.publishedAt)+NEWS_WINDOW_MS+1);
+  &&Date.parse(expiresAt)<=Math.min(Date.parse(article.validUntil),Date.parse(article.publishedAt)+(day===null?NEWS_RECENT_WINDOW_MS:NEWS_WINDOW_MS+1));
 }
 const sourceIdentityKey=(source:NewsSourceIdentity):string=>source.kind+':'+source.id;
 function validSourceIdentity(value:unknown):value is NewsSourceIdentity {

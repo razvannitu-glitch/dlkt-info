@@ -9,7 +9,7 @@ import {newsroomRevisionPayload,parseNewsroomReadings,NEWSROOM_MAX_BYTES} from '
 import {NewsroomEditionReadings,reviewedEvidenceDigest} from '../.build/src/iceo/reviewed-event-briefs.js';
 import {prepareNewsroomCatalog,withPreparedEditorialReadings,withPreparedTranslations} from '../.build/src/iceo/newsroom-preparation.js';
 import {NOW,article,epoch,hash,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
-import {original,success,NOW as translationTime} from './fixtures/editorial-translation.mjs';
+import {original,success,deferred,until,NOW as translationTime} from './fixtures/editorial-translation.mjs';
 
 const key='newsroom-projection-synthetic-key-'.repeat(3);
 const title='Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.';
@@ -72,4 +72,22 @@ test('a verified cache pair cannot be rewritten through a field reference retain
  assert.ok(result.items[0].preparedTranslation);
  fields.summary='Replaced after preparation';
  assert.equal(result.items[0].preparedTranslation.reading.fields.summary,summary);
+});
+
+test('a stalled page rights screening returns the intact edition and retains its bounded slot until it settles',async t=>{
+ const page=await pageFor([original().card],translationTime),holds=[];
+ t.mock.timers.enable({apis:['setTimeout']});
+ const reader={readPrepared(){assert.fail('a stalled plan cannot start a cache read');},async planPreparedReads(_candidates,signal){
+  const hold=deferred();holds.push({hold,signal});await hold.promise;
+  return {indexes:[],async read(){assert.fail('an empty plan cannot start a cache read');}};
+ }};
+ const read=()=>withPreparedTranslations(page,reader,()=>translationTime);
+ const first=read(),second=read();await until(()=>holds.length===2);
+ t.mock.timers.tick(1500);
+ assert.equal(await first,page);assert.equal(await second,page);assert.ok(holds.every(value=>value.signal.aborted));
+ assert.equal(await read(),page);assert.equal(holds.length,2,'timeouts do not release work still in flight');
+ for(const {hold} of holds)hold.resolve();
+ await new Promise(resolve=>setImmediate(resolve));
+ const resumed=read();await until(()=>holds.length===3);holds[2].hold.resolve();
+ assert.equal(await resumed,page);
 });
