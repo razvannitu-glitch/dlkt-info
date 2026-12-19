@@ -219,7 +219,7 @@ test('ledger read carries no writer secret and validates exact public envelope',
   const calls=[],ledger=createRefreshLedger(environment,async(url,init)=>{calls.push({url:new URL(url),init});return new Response(JSON.stringify(empty()),{headers:{'content-type':'application/json'}});});
   assert.equal(ledger.writable,true);await ledger.read();
   assert.equal(calls[0].url.pathname,'/rest/v1/rpc/dlkt_info_read_public_snapshot');assert.equal(calls[0].init.headers['x-dlkt-share-write'],undefined);
-  assert.equal(calls[0].init.headers.Authorization,undefined);assert.equal(calls[0].init.redirect,'error');assert.equal(calls[0].init.credentials,'omit');
+  assert.equal(calls[0].init.headers.Authorization,undefined);assert.equal(calls[0].init.redirect,'manual');assert.equal(calls[0].init.credentials,'omit');
   const bad=createRefreshLedger(environment,async()=>new Response(JSON.stringify({...empty(),privateToken:'bad'}),{headers:{'content-type':'application/json'}}));
   await assert.rejects(bad.read(),/REFRESH_LEDGER_UNAVAILABLE/u);
   const oversized=createRefreshLedger(environment,async()=>new Response('{}',{headers:{'content-type':'application/json','content-length':'9999999'}}));
@@ -236,6 +236,79 @@ test('ledger writer calls use only fixed RPCs and reject bad triggers or missing
   await assert.rejects(ledger.claim('00000000-0000-4000-8000-000000000002',{...manual,privateAccount:'secret'}),/REFRESH_LEDGER_INVALID/u);assert.equal(calls.length,1);
   let mutations=0;const readOnly=createRefreshLedger({...environment,DLKT_INFO_SHARE_ARCHIVE_WRITE_KEY:undefined},async()=>{mutations++;throw Error('must not fetch');});
   assert.equal(readOnly.writable,false);await assert.rejects(readOnly.claim('00000000-0000-4000-8000-000000000002',manual),/REFRESH_LEDGER_UNAVAILABLE/u);assert.equal(mutations,0);
+});
+
+const recoveryEnvironment={DLKT_INFO_SUPABASE_PROJECT_REF:'abcdefghijklmnopqrst',DLKT_INFO_SUPABASE_URL:'https://abcdefghijklmnopqrst.supabase.co',DLKT_INFO_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_'+'x'.repeat(30),DLKT_INFO_SHARE_ARCHIVE_WRITE_KEY:'s'.repeat(43)};
+const recoveryWorker='00000000-0000-4000-8000-000000000002';
+const recoveryClaim=()=>({version:'iceo-refresh-claim-1',state:'claimed',slot:Math.floor(Date.now()/120_000),fence:17,leaseToken:'00000000-0000-4000-8000-000000000001',leaseExpiresAt:iso(Date.now()+90_000),retryAt:null});
+const ledgerJson=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json'}});
+
+test('claim recovers one lost acknowledgement with byte-identical worker, trigger, authority and RPC',async()=>{
+  const trigger=scheduled(Date.now()),durable=recoveryClaim(),requests=[];let committed=0;
+  const ledger=createRefreshLedger(recoveryEnvironment,async(url,init)=>{
+    requests.push({url:String(url),body:init.body,headers:{...init.headers}});
+    if(requests.length===1){committed++;throw Error('lost acknowledgement after commit');}
+    return ledgerJson(durable);
+  });
+  assert.deepEqual(await ledger.claim(recoveryWorker,trigger),durable);
+  assert.equal(committed,1);assert.equal(requests.length,2);assert.deepEqual(requests[0],requests[1]);
+  assert.deepEqual(JSON.parse(requests[0].body),{p_worker_id:recoveryWorker,p_trigger:trigger});
+  assert.equal(new URL(requests[0].url).pathname,'/rest/v1/rpc/dlkt_info_claim_public_refresh');
+  assert.equal(requests[0].headers['x-dlkt-share-write'],recoveryEnvironment.DLKT_INFO_SHARE_ARCHIVE_WRITE_KEY);
+});
+test('claim retries at most once after successful invalid acknowledgements or an ambiguous server error',async()=>{
+  const durable=recoveryClaim();
+  for(const first of [
+    ()=>ledgerJson({...durable,unexpected:true}),
+    ()=>new Response('{broken',{headers:{'content-type':'application/json'}}),
+    ()=>new Response('wrong response type',{headers:{'content-type':'text/plain'}}),
+    ()=>ledgerJson({error:'upstream unavailable'},503)
+  ]){
+    let calls=0;
+    const ledger=createRefreshLedger(recoveryEnvironment,async()=>++calls===1?first():ledgerJson(durable));
+    assert.deepEqual(await ledger.claim(recoveryWorker,manual),durable);assert.equal(calls,2);
+  }
+  for(const [failure,reason] of [[()=>{throw Error('network');},'transport'],[()=>ledgerJson({bad:true}),'invalid-response'],[()=>ledgerJson({},502),'server-error']]){
+    let calls=0;
+    const ledger=createRefreshLedger(recoveryEnvironment,async()=>{calls++;return failure();});
+    await assert.rejects(ledger.claim(recoveryWorker,manual),{code:'REFRESH_LEDGER_UNAVAILABLE',reason});assert.equal(calls,2);
+  }
+});
+test('claim timeout aborts the first hop and allows only one reconciliation attempt',async()=>{
+  const durable=recoveryClaim(),signals=[];let firstAborted=false;
+  const ledger=createRefreshLedger(recoveryEnvironment,async(_url,init)=>{
+    signals.push(init.signal);
+    if(signals.length===1)return new Promise((_resolve,reject)=>init.signal.addEventListener('abort',()=>{firstAborted=true;reject(Error('aborted'));},{once:true}));
+    return ledgerJson(durable);
+  });
+  assert.deepEqual(await ledger.claim(recoveryWorker,manual),durable);
+  assert.equal(firstAborted,true);assert.equal(signals.length,2);assert.notEqual(signals[0],signals[1]);
+});
+test('claim never retries definitive HTTP refusals, valid nonclaimed states or local validation failures',async()=>{
+  for(const status of [400,401,403,404,429]){
+    let calls=0;const ledger=createRefreshLedger(recoveryEnvironment,async()=>{calls++;return ledgerJson({error:'denied'},status);});
+    await assert.rejects(ledger.claim(recoveryWorker,manual),{code:'REFRESH_LEDGER_UNAVAILABLE',reason:'rejected'});assert.equal(calls,1);
+  }
+  for(const status of [301,302,307,308]){
+    let calls=0;
+    const ledger=createRefreshLedger(recoveryEnvironment,async(url,init)=>{
+      calls++;assert.equal(new URL(url).hostname,'abcdefghijklmnopqrst.supabase.co');assert.equal(init.redirect,'manual');
+      return new Response(null,{status,headers:{Location:'https://untrusted.invalid/redirect'}});
+    });
+    await assert.rejects(ledger.claim(recoveryWorker,manual),{code:'REFRESH_LEDGER_UNAVAILABLE',reason:'rejected'});assert.equal(calls,1);
+  }
+  for(const state of ['busy','complete','backoff']){
+    const value={...recoveryClaim(),state,leaseToken:null,leaseExpiresAt:null};let calls=0;
+    const ledger=createRefreshLedger(recoveryEnvironment,async()=>{calls++;return ledgerJson(value);});
+    assert.deepEqual(await ledger.claim(recoveryWorker,manual),value);assert.equal(calls,1);
+  }
+  let calls=0;const ledger=createRefreshLedger(recoveryEnvironment,async()=>{calls++;throw Error('unexpected');});
+  await assert.rejects(ledger.claim('invalid-worker',manual),{code:'REFRESH_LEDGER_INVALID'});assert.equal(calls,0);
+  const readOnly=createRefreshLedger({...recoveryEnvironment,DLKT_INFO_SHARE_ARCHIVE_WRITE_KEY:undefined},async()=>{calls++;throw Error('unexpected');});
+  await assert.rejects(readOnly.claim(recoveryWorker,manual),{code:'REFRESH_LEDGER_UNAVAILABLE',reason:'rejected'});assert.equal(calls,0);
+  await assert.rejects(ledger.read(),{code:'REFRESH_LEDGER_UNAVAILABLE',reason:'transport'});assert.equal(calls,1);
+  await assert.rejects(ledger.publish(recoveryClaim(),snapshot(),publicSnapshotDigest(snapshot())),{code:'REFRESH_LEDGER_UNAVAILABLE',reason:'transport'});assert.equal(calls,2);
+  await assert.rejects(ledger.fail(recoveryClaim(),'timeout'),{code:'REFRESH_LEDGER_UNAVAILABLE',reason:'transport'});assert.equal(calls,3);
 });
 
 test('official source abort stops network work without caching cancellation or canceling another waiter owner',async()=>{

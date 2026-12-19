@@ -57,7 +57,7 @@ import {safeLink,validCard} from './card-validation.js';
 import {pressReviewCitation} from './source-links.js';
 import {attachInsight,pruneInsights} from './insight-browser.js';
 import { selectReadingCards, savedReadingCards, type ReaderSettings, type ReadingCard } from './reader.js';
-import type { EvidenceCard, IceoSnapshot, SourceHealth, Topic } from './contracts.js';
+import {PUBLIC_SNAPSHOT_DEGRADED_MAX_AGE_MS,type EvidenceCard,type IceoSnapshot,type SourceHealth,type Topic} from './contracts.js';
 
 const readerCardMotion=new ReaderCardMotion(document.body);
 window.addEventListener('pagehide',event=>{
@@ -99,7 +99,8 @@ let savedUpdateExpiry:ReturnType<typeof setTimeout>|undefined;
 let lastPublicCheckAttempt=0;
 const PUBLIC_REFRESH_MS=PUBLIC_EDITION_POLL_MS;
 let publicRefreshFailures=0,publicEtag:string|null=null,automaticPublicLoad=false,applyPublicUpdate=false;
-const liveEdition=new LiveEdition();
+let liveEdition=new LiveEdition();
+let degradedReadExpiresAt:number|null=null,degradedReadTimer:ReturnType<typeof setTimeout>|undefined;
 const newsReading=new NewsReadingState();
 let newsMasonry:NewsMasonry|null=null;
 let displayedNewsReadingId:number|null=null;
@@ -129,6 +130,26 @@ const editorialTranslations=createEditorialTranslationReader({host:document.body
  branding:{badgeUrl:'/google-translate-attribution.png',nightBadgeUrl:'/google-translate-attribution-night.png',noticeUrl:'/translation-notice.html'}});
 const presentEditorialSource:NewsStorySourcePresentation=(node,source,edition)=>editorialTranslations.register(node,source,newsSourceEvidenceEpoch(source,edition));
 const presentEditorialSourceOnRequest:NewsStorySourcePresentation=(node,source,edition)=>editorialTranslations.register(node,source,newsSourceEvidenceEpoch(source,edition),'on-request');
+/** A degraded public read has its own hard delivery deadline. Its timer
+ * only removes this compatibility snapshot; it never fetches or resets the news corpus. */
+function discardExpiredDegradedRead():boolean {
+  if(degradedReadExpiresAt===null||Date.now()<degradedReadExpiresAt)return false;
+  setDegradedReadDeadline(null);snapshot=null;publicEtag=null;lastLoadFailed=true;applyPublicUpdate=false;
+  liveEdition=new LiveEdition();health.replaceChildren();checked.textContent='';
+  if(!savedView&&!changesView){
+    cards.replaceChildren();count.textContent='';status.dataset.level='warning';status.textContent=tr('storiesUnavailable');
+    empty.hidden=false;emptyCopy.textContent=tr('refreshHint');finish.hidden=true;more.hidden=true;
+  }
+  return true;
+}
+function setDegradedReadDeadline(deadline:number|null):void {
+  clearTimeout(degradedReadTimer);degradedReadExpiresAt=deadline;
+  if(deadline!==null)degradedReadTimer=setTimeout(()=>{
+    if(discardExpiredDegradedRead()){
+      renderReturnBrief();if(changesView)renderComparison();else if(savedView)savedCards();memoryControls();
+    }else if(degradedReadExpiresAt===deadline)setDegradedReadDeadline(deadline);
+  },Math.max(0,deadline-Date.now()));
+}
 function schedulePublicRefresh():void {
   clearTimeout(publicRefreshTimer);
   if(document.visibilityState!=='visible')return;
@@ -550,9 +571,9 @@ function render():void {
   heading.replaceChildren(document.createTextNode(mode==='briefing'?'Topic results':'Explore records'),make('span','title-dot','.'));
   count.textContent=`${selection.cards.length} cards`;
   const rejected=snapshot.sources.reduce((n,source)=>n+source.rejected,0);
-  status.dataset.level=snapshot.state==='unavailable'||snapshot.sources.some(source=>source.state!=='verified')||rejected?'warning':'normal';
+  status.dataset.level=lastLoadFailed||snapshot.state==='unavailable'||snapshot.sources.some(source=>source.state!=='verified')||rejected?'warning':'normal';
   const unavailable=snapshot.sources.some(source=>source.state==='unavailable'||source.state==='stale');
-  status.textContent=snapshot.state==='unavailable'?'Sources are unavailable. This is not a “nothing changed” result.'
+  status.textContent=lastLoadFailed?tr('homeRefreshRetained'):snapshot.state==='unavailable'?'Sources are unavailable. This is not a “nothing changed” result.'
     :unavailable?'Some sources are unavailable or older. See Sources & coverage.':rejected?'Coverage is partial. Incomplete records are excluded.':'Current source selection. Open Changes to compare a saved check.';
   feedback.textContent=mode==='briefing'?
     [selection.excludedNotices?`${selection.excludedNotices} closed or unconfirmed procurement notices kept in Explore.`:'',selection.excludedStale?`${selection.excludedStale} older source records kept in Explore.`:'',selection.groupedVersions?`${selection.groupedVersions} additional software versions grouped with their product.`:''].filter(Boolean).join(' '):'Includes closed and unconfirmed notices, each labelled with its available status.';
@@ -564,16 +585,27 @@ function render():void {
   briefing.setAttribute('aria-busy','false');memoryControls();
 }
 async function load(automatic=false,acceptUpdates=!automatic):Promise<void>{
-  if(loading)return;clearTimeout(publicRefreshTimer);lastPublicCheckAttempt=Date.now();initialCheckStarted=true;loading=true;discoveryLoading.begin();automaticPublicLoad=automatic;refresh.disabled=true;briefing.setAttribute('aria-busy','true');if(!automatic)status.textContent='Checking the available source snapshot…';renderDiscovery();if(savedView&&!automatic)savedCards();
+  discardExpiredDegradedRead();if(loading)return;clearTimeout(publicRefreshTimer);lastPublicCheckAttempt=Date.now();initialCheckStarted=true;loading=true;discoveryLoading.begin();automaticPublicLoad=automatic;refresh.disabled=true;briefing.setAttribute('aria-busy','true');if(!automatic)status.textContent='Checking the available source snapshot…';renderDiscovery();if(savedView&&!automatic)savedCards();
   try{
     const headers:Record<string,string>={Accept:'application/json'};if(publicEtag&&snapshot)headers['If-None-Match']=publicEtag;
     const response=await fetch('/api/iceo',{credentials:'omit',cache:'no-cache',headers,signal:AbortSignal.timeout(45000)});
-    if(response.status===304&&snapshot){lastLoadFailed=false;lastLoadRegressed=false;publicRefreshFailures=0;if(acceptUpdates)applyPublicUpdate=true;return;}
+    const degraded=response.headers.get('X-ICEO-Read-State')==='degraded';
+    if(degraded){lastLoadFailed=true;applyPublicUpdate=false;}
+    if(response.status===304&&snapshot&&!degraded){setDegradedReadDeadline(null);lastLoadFailed=false;lastLoadRegressed=false;publicRefreshFailures=0;if(acceptUpdates)applyPublicUpdate=true;return;}
     if(!response.ok)throw new Error('SNAPSHOT_UNAVAILABLE');
     const value:unknown=await response.json();if(!valid(value))throw new Error('SNAPSHOT_INVALID');
+    let degradedDeadline:number|null=null;
+    if(degraded){
+      const raw=response.headers.get('X-ICEO-Read-Expires-At')??'',deadline=Date.parse(raw);
+      if(!Number.isFinite(deadline)||new Date(deadline).toISOString()!==raw||deadline<=Date.now()||deadline>Date.parse(value.generatedAt)+PUBLIC_SNAPSHOT_DEGRADED_MAX_AGE_MS)throw new Error('SNAPSHOT_INVALID');
+      degradedDeadline=deadline;
+    }
     const progress=snapshotProgress.accept(value,Date.now());if(progress!=='accepted')throw new Error(progress==='regressed'?'SNAPSHOT_REGRESSED':'SNAPSHOT_INVALID');
-    snapshot=value;const etag=response.headers.get('etag');publicEtag=etag&&/^"[a-f0-9]{64}"$/u.test(etag)?etag:null;lastLoadFailed=false;lastLoadRegressed=false;publicRefreshFailures=0;if(acceptUpdates)applyPublicUpdate=true;
-    if(!automatic)render();else renderDiscovery();renderHealth();
+    snapshot=value;setDegradedReadDeadline(degradedDeadline);const etag=response.headers.get('etag');publicEtag=etag&&/^"[a-f0-9]{64}"$/u.test(etag)?etag:null;lastLoadFailed=degraded;lastLoadRegressed=false;
+    publicRefreshFailures=degraded?Math.min(2,publicRefreshFailures+1):0;if(acceptUpdates&&!degraded)applyPublicUpdate=true;
+    if(!automatic||degraded&&(changesView||savedView))render();else renderDiscovery();
+    if(degraded){status.dataset.level='warning';status.textContent=tr('homeRefreshRetained');}
+    renderHealth();
   }catch(error){
     publicRefreshFailures=Math.min(2,publicRefreshFailures+1);
     if(error instanceof Error&&error.message==='SNAPSHOT_REGRESSED'&&snapshot){
@@ -659,6 +691,7 @@ function retainedNewsSourcesNode(item:NewsPageItem,page:NewsPage,language:string
   details.append(summary,list,note);return details;
 }
 function renderDiscovery():void {
+  discardExpiredDegradedRead();
   const newsSelection=newsFilter==='all'&&!completeNewsEdition&&newsPeriod==='today'?'nf':'browse',categoryBrowsing=newsFilter!=='all';
   clearTimeout(discoveryExpiry);stopNewsObserver();stopKnowledgeObserver();
   worldExplorer?.update();

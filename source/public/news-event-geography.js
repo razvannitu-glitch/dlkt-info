@@ -163,6 +163,26 @@ function monetaryPolicyJurisdiction(raw, publisher) {
     }
     return undefined;
 }
+// A named country's own statutory or regulatory decision is a national
+// jurisdiction, even when the headline uses the country as the decision-maker.
+// The Portuguese constructions are complete assertions: do not infer a site
+// from an arbitrary actor, a foreign co-party or a place mentioned in the object.
+// Preserve case in the literal country operand and require a civic/legal object.
+const portugueseDecisionWord = String.raw `[\p{Ll}\p{M}][\p{Ll}\p{M}'’-]{0,40}`;
+const portugueseNationalDecisions = Object.freeze([
+    new RegExp(String.raw `^(?<place>${properPlace}) (?:amplia|ampliou|reduz|reduziu|restringe|restringiu|reforça|reforçou|limita|limitou) (?:os )?poderes (?:de|das|dos) (?:agências de (?:espionagem|inteligência|segurança)|autoridades (?:de saúde|policiais)|(?:órgãos|serviços) de (?:segurança|inteligência|fiscalização))[.!]?$`, 'u'),
+    new RegExp(String.raw `^(?<place>${properPlace}) (?:explicita|explicitou|determina|determinou|estabelece|estabeleceu) em lei que (?:${portugueseDecisionWord} ){1,6}(?:não )?(?:é|são|constitui|constituem) (?:uma? )?(?:obrigação|obrigações|direito|direitos|dever|deveres|crime|crimes|proibição|proibições)(?: ${portugueseDecisionWord}){0,3}[.!]?$`, 'u'),
+    new RegExp(String.raw `^(?<place>${properPlace}) (?:aprova|aprovam|aprovou|aprovaram|autoriza|autorizam|autorizou|autorizaram) (?:o |um )?(?:exames? de sangue|testes? (?:de sangue|genéticos?)) para detectar (?:câncer|cancro|doenças?)(?:, apesar de dúvidas sobre (?:a )?(?:eficácia|segurança|precisão))?[.!]?$`, 'u'),
+]);
+function portugueseNationalJurisdiction(raw, publisher) {
+    const complete = publisherlessWording(raw, publisher);
+    for (const pattern of portugueseNationalDecisions) {
+        const place = pattern.exec(complete)?.groups?.place;
+        if (place)
+            return place;
+    }
+    return undefined;
+}
 // Distinguish an expressly located diplomatic meeting from readers, a
 // commentary, a visitor's origin, a planned trip, or another place named
 // merely as the subject of talks. A complete named place is mandatory.
@@ -510,6 +530,16 @@ function wordingTier(raw, publisher, scope, city, country, neighborhood, localAn
     if (monetary) {
         // Use exact, guarded country identity, never a city or generic place match.
         const code = isGuardedEventCountryLabel(monetary) ? null : eventCountryCode(monetary);
+        return { tier: code !== null && code === country ? 'national' : 'international', located: true };
+    }
+    const portugueseDecision = portugueseNationalJurisdiction(raw, publisher);
+    if (portugueseDecision) {
+        // A country-subject decision cannot establish city or neighborhood scope;
+        // an unqualified city, guarded homonym or unknown alias fails closed.
+        // EUA is the Portuguese CLDR short name for the United States; it is
+        // ambiguous outside this complete Portuguese assertion. Do not admit it
+        // as a generic geographic alias, and do not fold the acronym's case.
+        const code = portugueseDecision === 'EUA' ? 'US' : isGuardedEventCountryLabel(portugueseDecision) ? null : eventCountryCode(portugueseDecision);
         return { tier: code !== null && code === country ? 'national' : 'international', located: true };
     }
     const meeting = directMeetingSite(wording);

@@ -143,6 +143,7 @@ test('the real startup load stages its first200 after local news is already read
   briefing:{setAttribute(){}},status:{textContent:''},savedView:false,publicEtag:null,snapshot:null,lastLoadFailed:true,lastLoadRegressed:false,
   publicRefreshFailures:0,applyPublicUpdate:false,changesView:false,organizationPreview:false,
   discoveryLoading:{begin(){},finish(){}},Date:class extends Date{static now(){return now;}},clearTimeout(){},
+  discardExpiredDegradedRead(){return false;},setDegradedReadDeadline(deadline){assert.equal(deadline,null);},
   AbortSignal:{timeout(ms){assert.equal(ms,45000);return {timeout:ms};}},
   fetch:async(url,options)=>{assert.equal(url,'/api/iceo');assert.equal(options.credentials,'omit');assert.equal(options.cache,'no-cache');requests++;return requests===1?initial:response;},
   valid:incoming=>{assert.strictEqual(incoming,value);return true;},snapshotProgress:{accept(incoming,at){assert.strictEqual(incoming,value);assert.equal(at,now);checks++;return 'accepted';}},

@@ -82,10 +82,10 @@ test('exact canonical scope reuses the first start/order while distinct language
  assert.equal(await count(),3);assert.deepEqual(await put(plan),accepted);
 });
 
-for(const priorGeneration of ['geo13','geo14','geo15','geo16','geo17'])test('geo18 retains separate immutable scopes from '+priorGeneration+' for the same corpus and reader',async()=>{
+for(const priorGeneration of ['geo13','geo14','geo15','geo16','geo17','geo18'])test('geo19 retains separate immutable scopes from '+priorGeneration+' for the same corpus and reader',async()=>{
  const draft=await fixture();
  const older={...draft,orderVersion:'dlkt-nf-v2-finite-selection-20261216-r30-'+priorGeneration};
- const current={...draft,orderVersion:'dlkt-nf-v2-finite-selection-20261216-r30-geo18'};
+ const current={...draft,orderVersion:'dlkt-nf-v2-finite-selection-20261216-r30-geo19'};
  assert.ok(validNewsReadingPlan(older,Date.now())&&validNewsReadingPlan(current,Date.now()));
  assert.notEqual(newsReadingPlanScopeDigest(older),newsReadingPlanScopeDigest(current));
  const prior=await put(older),active=await put(current);

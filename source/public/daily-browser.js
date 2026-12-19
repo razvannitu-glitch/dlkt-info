@@ -110,8 +110,10 @@ lengthNote.id = 'daily-length-note';
 lengthNote.hidden = true;
 get('daily-lengths').append(lengthNote);
 get('daily-recommended').addEventListener('click', () => { edited = true; sharedPreview = true; setTopics(RECOMMENDED_DAILY_TOPICS); get('daily-query').value = ''; get('daily-budget').value = '8'; syncSetup(); form.requestSubmit(); });
-async function json(path, signal) { const r = await fetch(path, { credentials: 'omit', headers: { Accept: 'application/json' }, signal }); if (!r.ok)
-    throw Error('DAILY_SOURCE_UNAVAILABLE'); const t = await r.text(); if (t.length > 1_500_000)
+async function json(path, signal) { const r = await fetch(path, { credentials: 'omit', headers: { Accept: 'application/json' }, signal }); if (!r.ok || path === '/api/iceo' && r.headers.get('X-ICEO-Read-State') === 'degraded') {
+    void r.body?.cancel().catch(() => undefined);
+    throw Error('DAILY_SOURCE_UNAVAILABLE');
+} const t = await r.text(); if (t.length > 1_500_000)
     throw Error('DAILY_RESPONSE_TOO_LARGE'); return JSON.parse(t); }
 function controls() { get('daily-refresh').disabled = busy || !profile; get('daily-save').disabled = busy || !profile || !selection || storageFailed || Boolean(!sharedPreview && saved && profile && profileKey(saved.profile) === profileKey(profile)); get('daily-edit').disabled = busy; get('daily-save').textContent = !sharedPreview && saved && profile && profileKey(saved.profile) === profileKey(profile) ? 'Saved as my briefing' : 'Save as my briefing'; get('daily-forget').hidden = !saved; get('daily-undo').hidden = !selection?.hidden; section.querySelectorAll('[data-daily-feedback],[data-daily-save]').forEach(b => b.disabled = busy); form.querySelectorAll('[data-daily-interest],[data-daily-length],#daily-recommended,[type=submit]').forEach(b => b.disabled = busy); }
 function populate(p) {

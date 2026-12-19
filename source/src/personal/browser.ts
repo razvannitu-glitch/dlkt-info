@@ -40,7 +40,7 @@ async function json(path: string, signal: AbortSignal, ownerId?: string): Promis
   });
   const maximum = ownerId === undefined ? 2_000_000 : 32_768;
   const length = response.headers.get('content-length');
-  if (!response.ok || !/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type') ?? '')
+  if (!response.ok || path==='/api/iceo'&&response.headers.get('X-ICEO-Read-State')==='degraded' || !/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type') ?? '')
     || (length !== null && (!/^\d+$/u.test(length) || Number(length) > maximum))) {
     void response.body?.cancel().catch(() => undefined);
     throw new Error(ownerId === undefined ? 'PERSONAL_SOURCE_UNAVAILABLE' : 'PERSONAL_PROFILE_CHANGED');

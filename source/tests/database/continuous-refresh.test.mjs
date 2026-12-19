@@ -26,7 +26,7 @@ async function asRole(role,fn){await db.exec(`set role ${role}`);try{return awai
 async function headers(value){await db.query("select set_config('request.headers',$1,false)",[JSON.stringify(value)]);}
 async function rpc(sql,args=[]){return (await asRole('anon',()=>db.query(sql,args))).rows[0].value;}
 async function read(){return rpc('select public.dlkt_info_read_public_snapshot() value');}
-async function claim(trigger={kind:'manual'}){return rpc('select public.dlkt_info_claim_public_refresh($1::uuid,$2::jsonb) value',[randomUUID(),JSON.stringify(trigger)]);}
+async function claim(trigger={kind:'manual'},worker=randomUUID()){return rpc('select public.dlkt_info_claim_public_refresh($1::uuid,$2::jsonb) value',[worker,JSON.stringify(trigger)]);}
 async function publish(lease,value=snapshot(),hash=digest(value)){return rpc('select public.dlkt_info_publish_public_snapshot($1::uuid,$2::bigint,$3::jsonb,$4) value',[lease.leaseToken,lease.fence,JSON.stringify(value),hash]);}
 async function fail(lease,error='collector-unavailable'){return rpc('select public.dlkt_info_fail_public_refresh($1::uuid,$2::bigint,$3) value',[lease.leaseToken,lease.fence,error]);}
 function scheduled(){return {kind:'scheduled',executionId:'urn:vercel:refresh/test-1',scheduleName:'iceo-daily-top',scheduledAt:new Date().toISOString(),namespace:'default',expression:'*/2 * * * *'};}
@@ -67,6 +67,48 @@ test('only one claim wins; other workers receive neither the active token nor a 
   const first=await claim(),second=await claim();assert.equal(first.state,'claimed');assert.equal(second.state,'busy');assert.equal(first.fence,1);assert.equal(second.fence,1);
   assert.ok(first.leaseToken);assert.equal(second.leaseToken,null);assert.equal(second.leaseExpiresAt,null);
   assert.equal((await read()).status,'refreshing');assert.equal((await db.query('select count(*)::int count from dlkt_info_private.public_refresh_runs')).rows[0].count,1);
+});
+test('lost claim acknowledgement returns the exact same live lease and original slot without changing any durable state',async()=>{
+  const worker=randomUUID(),trigger=scheduled(),first=await claim(trigger,worker);
+  const state=async()=> (await db.query('select to_jsonb(s) as value from dlkt_info_private.public_refresh_state s')).rows[0].value;
+  const runs=async()=> (await db.query('select to_jsonb(r) as value from dlkt_info_private.public_refresh_runs r order by fence')).rows.map(row=>row.value);
+  const original=await state(),receipts=await runs();
+  assert.deepEqual(await claim(trigger,worker),first);assert.deepEqual(await state(),original);assert.deepEqual(await runs(),receipts);
+  const competing=await claim(trigger);assert.equal(competing.state,'busy');assert.equal(competing.leaseToken,null);
+  await assert.rejects(claim({...trigger,executionId:'not-the-same-trigger'},worker),{code:'55000',message:'PUBLIC_REFRESH_CLAIM_REPLAY_UNAVAILABLE'});
+  await headers({});await assert.rejects(claim(trigger,worker),{code:'42501'});
+  await headers({'x-dlkt-share-write':key});assert.deepEqual(await state(),original);assert.deepEqual(await runs(),receipts);
+  // Model the boundary crossing deterministically without sleeping through a slot:
+  // the existing receipt and active lease belong to the immediately preceding slot.
+  await db.exec('update dlkt_info_private.public_refresh_state set active_slot=active_slot-1;update dlkt_info_private.public_refresh_runs set slot=slot-1');
+  const priorSlotState=await state(),priorSlotRuns=await runs();
+  assert.deepEqual(await claim(trigger,worker),{...first,slot:first.slot-1});
+  assert.deepEqual(await state(),priorSlotState);assert.deepEqual(await runs(),priorSlotRuns);
+});
+test('reused worker IDs cannot obtain a second lease after expiry, takeover, failure or publication',async()=>{
+  const firstWorker=randomUUID(),secondWorker=randomUUID(),thirdWorker=randomUUID(),trigger={kind:'manual'};
+  const first=await claim(trigger,firstWorker);
+  await db.exec("update dlkt_info_private.public_refresh_state set lease_expires_at=clock_timestamp()-interval '1 second'");
+  await assert.rejects(claim(trigger,firstWorker),{code:'55000',message:'PUBLIC_REFRESH_CLAIM_REPLAY_UNAVAILABLE'});
+  const next=await claim(trigger,secondWorker);assert.equal(next.fence,first.fence+1);assert.notEqual(next.leaseToken,first.leaseToken);
+  await assert.rejects(claim(trigger,firstWorker),{code:'55000',message:'PUBLIC_REFRESH_CLAIM_REPLAY_UNAVAILABLE'});
+  assert.equal((await fail(next)).recorded,true);await db.exec('update dlkt_info_private.public_refresh_state set retry_at=null');
+  await assert.rejects(claim(trigger,secondWorker),{code:'55000',message:'PUBLIC_REFRESH_CLAIM_REPLAY_UNAVAILABLE'});
+  const published=await claim(trigger,thirdWorker);assert.equal(published.fence,next.fence+1);await publish(published);
+  await db.exec('update dlkt_info_private.public_refresh_state set successful_slot=-1');
+  await assert.rejects(claim(trigger,thirdWorker),{code:'55000',message:'PUBLIC_REFRESH_CLAIM_REPLAY_UNAVAILABLE'});
+  assert.deepEqual((await db.query('select outcome from dlkt_info_private.public_refresh_runs order by fence')).rows.map(r=>r.outcome),['expired','failed','succeeded']);
+});
+test('claim acknowledgement recovery retains exact function authority and database readiness',async()=>{
+  const metadata=(await db.query(`select encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') hash,p.prosecdef,p.provolatile,p.proconfig,
+    has_function_privilege('anon',p.oid,'EXECUTE') anon_execute,
+    has_function_privilege('anon',p.oid,'EXECUTE WITH GRANT OPTION') anon_grant,
+    has_function_privilege('untrusted_visitor',p.oid,'EXECUTE') untrusted_execute
+    from pg_proc p where p.oid='public.dlkt_info_claim_public_refresh(uuid,jsonb)'::regprocedure`)).rows[0];
+  assert.equal(metadata.hash,'61c1dedfa73694c972f8c5d1c22403e8ccb637fd80bd41d488f5e17ced676f60');
+  assert.equal(metadata.prosecdef,true);assert.equal(metadata.provolatile,'v');assert.deepEqual(metadata.proconfig,['search_path=""']);
+  assert.equal(metadata.anon_execute,true);assert.equal(metadata.anon_grant,false);assert.equal(metadata.untrusted_execute,false);
+  const value=await readiness();assert.equal(value.ready,true);assert.equal(value.schemaFingerprint,EXPECTED_SCHEMA_FINGERPRINT);assert.equal(value.schemaRevision,DATABASE_READINESS_MIGRATION);
 });
 test('expired worker is fenced out after a fresh claim, including its failure receipt',async()=>{
   const old=await claim();await db.exec("update dlkt_info_private.public_refresh_state set lease_expires_at=clock_timestamp()-interval '1 second'");

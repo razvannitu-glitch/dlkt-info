@@ -3,7 +3,7 @@ import { getCache } from '@vercel/functions';
 import { getVercelOidcTokenSync } from '@vercel/oidc';
 import { cardValidationFailure, type CardValidationFailure } from './card-validation.js';
 import { DAILY_EDITION_POLICY, selectContextualToday } from './contextual-today.js';
-import type { EvidenceCard, IceoSnapshot, SourceHealth, Topic } from './contracts.js';
+import {PUBLIC_SNAPSHOT_DEGRADED_MAX_AGE_MS,type EvidenceCard,type IceoSnapshot,type SourceHealth,type Topic} from './contracts.js';
 import {publicEditorialCollection,type EditorialCollection} from './editorial-engine.js';
 import {createNewsCorpusStore,type NewsCorpusStore} from './news-corpus-store.js';
 import type {NewsCorpusEpoch} from './news-corpus.js';
@@ -18,6 +18,7 @@ import {CONTINUOUS_REFRESH_INTERVAL_MS,CONTINUOUS_REFRESH_DEADLINE_MS,createRefr
   type RefreshLedger,type RefreshTrigger,type RefreshFailure,type SharedSnapshotEnvelope} from './refresh-ledger.js';
 
 export const DAILY_CACHE_IO_TIMEOUT_MS = 1_000;
+export const PUBLIC_SNAPSHOT_MAX_AGE_MS = 3_600_000;
 const MAX_BYTES = 1_048_576;
 const PROJECT = 'prj_3JKAWw8EvzWKNPqFNFxk4iDL2l7P';
 const REGISTRY_REVISION = createHash('sha256').update(JSON.stringify({sources:ICEO_SOURCES,indexes:NEWS_DISCOVERY_INDEXES,classification:EDITORIAL_CATEGORIES_VERSION})).digest('hex').slice(0, 16);
@@ -124,7 +125,7 @@ export function dailySnapshotFailure(value:unknown,now:number):DailySnapshotFail
   if(!['current-official-records','current-source-records'].includes(String(value.mode)))return 'snapshot-mode';
   if(!stamp(value.generatedAt))return 'snapshot-generated-at';
   if(Date.parse(value.generatedAt)>now+300_000)return 'snapshot-future';
-  if(now-Date.parse(value.generatedAt)>=3_600_000)return 'snapshot-expired';
+  if(now-Date.parse(value.generatedAt)>=PUBLIC_SNAPSHOT_MAX_AGE_MS)return 'snapshot-expired';
   if(!['ready','partial','unavailable'].includes(String(value.state)))return 'snapshot-state';
   if(value.deltaAvailable!==false||value.scheduledDelivery!==false||value.accountPersistence!==false)return 'snapshot-flags';
   if(!integer(value.conflictCount))return 'snapshot-conflict-count';
@@ -189,6 +190,8 @@ const CONTINUOUS_PREPARATION_END_MS=65_000;
 export interface PublicIceoRead {
   readonly snapshot: IceoSnapshot;
   readonly collection: Omit<SharedSnapshotEnvelope,'snapshot'|'digest'|'version'>;
+  /** Only a transport-failed read may carry this original, bounded deadline. */
+  readonly degradedUntil?:number;
 }
 export interface ContinuousRefreshReceipt {
   readonly version: 'iceo-continuous-refresh-1';
@@ -213,7 +216,12 @@ export class ContinuousSnapshotService {
     private readonly deadlineMs:number=CONTINUOUS_REFRESH_DEADLINE_MS,private readonly corpusStore:NewsCorpusStore|null=null,
     private readonly prepare:ScheduledReadingPreparation|null=null){}
 
-  async snapshot():Promise<IceoSnapshot>{return (await this.read()).snapshot;}
+  async snapshot():Promise<IceoSnapshot>{
+    const result=await this.read();
+    // Plain-snapshot consumers have no degraded-delivery contract.
+    if(result.degradedUntil!==undefined)throw new Error('CONTINUOUS_SNAPSHOT_UNAVAILABLE');
+    return result.snapshot;
+  }
   async read():Promise<PublicIceoRead>{
     const now=this.clock();
     if(this.memory&&now>=this.memory.at&&now-this.memory.at<CONTINUOUS_PUBLIC_CACHE_MS&&validDailySnapshot(this.memory.result.snapshot,now))return this.delivered(this.memory.result);
@@ -222,7 +230,9 @@ export class ContinuousSnapshotService {
     try{return this.delivered(await pending);}finally{if(this.pendingRead===pending)this.pendingRead=undefined;}
   }
   private delivered(result:PublicIceoRead):PublicIceoRead {
-    const {snapshot}=projectPublicSnapshotRights(result.snapshot,this.clock());
+    const now=this.clock();
+    if(now>=Date.parse(result.snapshot.generatedAt)+PUBLIC_SNAPSHOT_MAX_AGE_MS||result.degradedUntil!==undefined&&now>=result.degradedUntil)throw new Error('CONTINUOUS_SNAPSHOT_UNAVAILABLE');
+    const {snapshot}=projectPublicSnapshotRights(result.snapshot,now);
     return snapshot===result.snapshot?result:Object.freeze({...result,snapshot});
   }
   private key():string{return `continuous-read:${Math.floor(this.clock()/CONTINUOUS_PUBLIC_CACHE_MS)}`;}
@@ -235,8 +245,8 @@ export class ContinuousSnapshotService {
     const {snapshot,digest:_digest,version:_version,...collection}=value;
     return Object.freeze({snapshot,collection:Object.freeze(collection)});
   }
-  private remember(result:PublicIceoRead):PublicIceoRead{
-    if(!this.memory||this.memory.result.collection.revision<=result.collection.revision)this.memory={at:this.clock(),result};
+  private remember(result:PublicIceoRead,at=this.clock()):PublicIceoRead{
+    if(!this.memory||this.memory.result.collection.revision<=result.collection.revision)this.memory={at,result};
     return this.memory.result;
   }
   private async readShared():Promise<PublicIceoRead>{
@@ -245,9 +255,23 @@ export class ContinuousSnapshotService {
       const value=await cacheIO(()=>this.cache!.read(key));
       if(object(value)&&exactKeys(value,['version','readAt','envelope'])&&value.version==='iceo-continuous-read-1'
         &&typeof value.readAt==='number'&&value.readAt<=now&&now-value.readAt<CONTINUOUS_PUBLIC_CACHE_MS)
-        return this.remember(this.publicView(value.envelope));
+        return this.remember(this.publicView(value.envelope),value.readAt);
     }catch{/* Cache eviction or outage never turns a reader into a source worker. */}
-    const envelope=await this.ledger.read(),result=this.publicView(envelope);
+    let envelope:SharedSnapshotEnvelope;
+    try{envelope=await this.ledger.read();}
+    catch(error){
+      // Do not admit malformed/rejected authority or treat a failed read as
+      // a successful check. Reuse only the previously validated in-memory view.
+      if(!(error instanceof RefreshLedgerError&&error.reason==='transport')){this.memory=undefined;throw error;}
+      const last=this.memory,checked=this.clock();
+      if(!last||checked<last.at||!validDailySnapshot(last.result.snapshot,checked))throw error;
+      const generated=Date.parse(last.result.snapshot.generatedAt);
+      const degradedUntil=Math.min(last.at,generated)+PUBLIC_SNAPSHOT_DEGRADED_MAX_AGE_MS;
+      if(checked<generated||checked>=degradedUntil)throw error;
+      return Object.freeze({...last.result,degradedUntil});
+    }
+    let result:PublicIceoRead;
+    try{result=this.publicView(envelope);}catch(error){this.memory=undefined;throw error;}
     if(this.cache){const entry:ContinuousReadEntry={version:'iceo-continuous-read-1',readAt:this.clock(),envelope};
       try{await cacheIO(()=>this.cache!.write(key,entry,CONTINUOUS_PUBLIC_CACHE_MS/1000));}catch{/* The durable read already succeeded. */}}
     return this.remember(result);

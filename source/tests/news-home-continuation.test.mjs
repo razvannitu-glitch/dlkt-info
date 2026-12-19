@@ -20,14 +20,15 @@ function section(start,end){
  assert.ok(first>=0&&last>first,'the regression executes the actual compiled browser block');
  return browser.slice(first,last);
 }
+const expiryGuard=section('function discardExpiredDegradedRead()','function setDegradedReadDeadline(');
 const selection=section('function renderDiscovery()','clearTimeout(discoveryExpiry)').replace(/^function renderDiscovery\(\)\s*\{/u,'');
 const startReading=section('void newsContinuation.start({','const server = newsContinuation.view()');
 function homeStart(model,{filter='all',language='ro',countryCode='RO',restart=false,selectedCity=null,location='selected',complete=true,period='recent'}={}){
  let work;
- const environment={completeNewsEdition:complete,contextualNeighborhood:undefined,newsFilter:filter,newsSourceScope:'all',language,newsPeriod:period,contextualCity:selectedCity,contextualLocation:selectedCity?location:'unknown',
+ const environment={degradedReadExpiresAt:null,completeNewsEdition:complete,contextualNeighborhood:undefined,newsFilter:filter,newsSourceScope:'all',language,newsPeriod:period,contextualCity:selectedCity,contextualLocation:selectedCity?location:'unknown',
   context:{countryCode},restartNewsEdition:restart,applyPublicUpdate:restart,
   newsContinuation:{start(context,renew){work=model.start(context,renew);}}};
- runInNewContext(selection+startReading,environment);
+ runInNewContext(expiryGuard+selection+startReading,environment);
  assert.ok(work);return work;
 }
 function reading(cards,Controller=NewsContinuation,locals=[]){
