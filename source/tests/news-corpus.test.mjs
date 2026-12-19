@@ -9,7 +9,7 @@ import {newsCategory} from '../.build/src/iceo/news-taxonomy.js';
 import {ICEO_SOURCES} from '../.build/src/iceo/registry.js';
 import {handleNewsPage} from '../.build/api/news-page.js';
 import {parseLocalNews,LocalNewsService} from '../.build/src/local/news-service.js';
-import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
+import {newsFeedsFor} from '../.build/src/local/news-policy.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {NOW,iso,article,snapshot,local,epoch,CorpusMemoryStore,CATEGORIES} from './fixtures/news-corpus.mjs';
 const KEY='test-only-news-cursor-writer-123456789012345678901234567890';
@@ -113,11 +113,11 @@ test('GET and HEAD only read the committed page service; query errors do not tou
 test('full collector option retains every validated feed item while existing local callers keep20perfeed/40percity',async()=>{
  const city=findCity('683506'),make=feed=>'<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>'+feed.title+'</title><link>'+feed.home+'</link>'+
   Array.from({length:35},(_,i)=>'<item><title>Bucuresti: Metrorex program '+i+'</title><link>'+(feed.id==='bucharest-b365'?'https://b365.ro/program-'+(123450+i)+'/':'https://buletin.de/bucuresti/program-control-'+i+'/')+'</link><pubDate>'+new Date(NOW-10000).toUTCString()+'</pubDate><dc:creator>Autor Test</dc:creator></item>').join('')+'</channel></rss>';
- const body=make(CITY_NEWS_FEEDS[0]);assert.equal(parseLocalNews(body,CITY_NEWS_FEEDS[0].id,city,iso(NOW),NOW).articles.length,20);
- assert.equal(parseLocalNews(body,CITY_NEWS_FEEDS[0].id,city,iso(NOW),NOW,{full:true}).articles.length,35);
+ const body=make(newsFeedsFor(city)[0]);assert.equal(parseLocalNews(body,newsFeedsFor(city)[0].id,city,iso(NOW),NOW).articles.length,20);
+ assert.equal(parseLocalNews(body,newsFeedsFor(city)[0].id,city,iso(NOW),NOW,{full:true}).articles.length,35);
  let requests=0;const service=new LocalNewsService(async input=>{requests++;const url=String(input);
   if(url.endsWith('/robots.txt'))return new Response('User-agent: *\nAllow: /\n',{headers:{'content-type':'text/plain'}});
-  const feed=CITY_NEWS_FEEDS.find(feed=>feed.endpoint===url);assert.ok(feed);return new Response(make(feed),{headers:{'content-type':'application/rss+xml'}});},()=>NOW);
+  const feed=newsFeedsFor(city).find(feed=>feed.endpoint===url);assert.ok(feed);return new Response(make(feed),{headers:{'content-type':'application/rss+xml'}});},()=>NOW);
  const small=await service.snapshot(city),full=await service.snapshot(city,{full:true});assert.equal(small.articles.length,40);assert.equal(full.articles.length,70);assert.equal(requests,4);
  assert.ok(full.sources.every(source=>source.count===35));assert.ok(full.articles.every(article=>article.checkedAt===iso(NOW)));
 });

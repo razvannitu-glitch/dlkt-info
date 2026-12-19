@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {findCity} from '../.build/src/local/cities.js';
-import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
+import {newsFeedsFor} from '../.build/src/local/news-policy.js';
 import {parseLocalNews} from '../.build/src/local/news-service.js';
 import {NewsPageService} from '../.build/src/iceo/news-page.js';
 import {validNewsPage} from '../.build/src/iceo/news-page-contracts.js';
@@ -20,7 +20,7 @@ const base={language:'ro',sourceScope:'all',cityId:city.id,countryCode:'RO',filt
 const home={...base,geographicHome:true,pageLease:true,positionLease:true};
 function service(rows){
  const articles=[],sources=[];
- for(const feed of CITY_NEWS_FEEDS){
+ for(const feed of newsFeedsFor(city)){
   const entries=rows.filter(({publisher})=>publisher===feed.id);
   const items=entries.map(({title},i)=>'<item><title>'+title+'</title><link>'+feed.home+'probe-anchor-'+(100000+i)+'/</link><pubDate>'+
     new Date(now-60_000-i*1000).toUTCString()+'</pubDate>'+(feed.creditAuthor?'<dc:creator>Test Reporter</dc:creator>':'')+'</item>');

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
 import {LocalNewsService,parseLocalNews} from '../.build/src/local/news-service.js';
-import {CITY_NEWS_FEEDS,NEWS_CHECK_MS,newsFeed,newsFeedsFor,newsGeographicAnchors,newsSourceForUrl,validLocalNewsArticle} from '../.build/src/local/news-policy.js';
+import {NEWS_CHECK_MS,newsFeed,newsFeedsFor,newsGeographicAnchors,newsSourceForUrl,validLocalNewsArticle} from '../.build/src/local/news-policy.js';
 
 const now=Date.parse('2026-11-18T20:30:00.000Z'),checkedAt=new Date(now).toISOString();
 const city={id:'683506',name:'Bucharest',countryCode:'RO',country:'Romania',region:'Bucuresti',lat:44.4323,lon:26.1063,timezone:'Europe/Bucharest'};
@@ -20,11 +20,12 @@ function feed(source,items=[item(source)],{title=source.title,home=source.home}=
 const parse=(source,body=feed(source),time=now,at=checkedAt)=>parseLocalNews(body,source.id,city,at,time);
 const xmlResponse=body=>new Response(body,{status:200,headers:{'content-type':'application/rss+xml; charset=UTF-8'}});
 const robotsResponse=(body='User-agent: *\nAllow: /\n',status=200)=>new Response(body,{status,headers:{'content-type':'text/plain'}});
-const sourceForRequest=url=>CITY_NEWS_FEEDS.find(source=>new URL(source.endpoint).origin===new URL(url).origin);
+const sourceForRequest=url=>newsFeedsFor(city).find(source=>new URL(source.endpoint).origin===new URL(url).origin);
 
 
 test('reviewed journalism keeps publisher dates, exact feed provenance, local anchors and reviewed publisher credits',()=>{
- for(const source of CITY_NEWS_FEEDS){
+ const feeds=newsFeedsFor(city);assert.deepEqual(feeds.map(source=>source.id),[b365.id,buletin.id]);
+ for(const source of feeds){
   const body=feed(source),result=parse(source,body);assert.equal(result.articles.length,1);assert.equal(result.rejected,0);
   const article=result.articles[0];assert.ok(validLocalNewsArticle(article,city,now));
   assert.equal(article.publishedAt,'2026-11-18T18:00:00.000Z');assert.equal(article.checkedAt,checkedAt);

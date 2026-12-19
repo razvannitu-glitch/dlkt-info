@@ -629,7 +629,72 @@ const uncertainService=/[?？؟]|\b(?:nu|niciun\w*|fals\w*|infirm\w*|zvon\w*|sim
 const indirectService=/\b(?:turist\w*|vizitator\w*|sportiv\w*|proprietari\w*|delegati\w*|rezident\w*|pacient\w*|compani\w* din|originar\w*|plecat\w*|tourists?|visitors?|players?|officials?|from|touristes?|visiteurs?|turistas?|touristen|turisti|compar\w*|spre deosebire|fata de|versus|unlike|contrairement|a diferencia|im vergleich|langa|aproape de|in apropierea|in strainatate|peste hotare|abroad|overseas|near|outside|pres de|cerca de|vicino a|nahe)\b/u;
 const localLocator=/(?<![\p{L}\p{N}])(?:[Ii]n|[Îî]n|[Dd]in|[Ll]a|[Ss]pre|[Aa]t|[Tt]o|[Aa]cross|[Dd]ans|[Àà]|[Ee]n|[Ee]m|[Bb]ei|[Aa]us)\s+(?:(?:ora[șşs]ul|municipiul|satul|localitatea|jude[țţt]ul|city of|town of|ville de)\s+)?([\p{Lu}][\p{L}\p{M}'’-]*(?:\s+(?:[\p{Lu}][\p{L}\p{M}'’-]*|\d+)){0,3})/gu;
 const serviceTerritory=/(?<![\p{L}\p{N}])([\p{Lu}][\p{L}\p{M}'’-]*(?:\s+[\p{Lu}][\p{L}\p{M}'’-]*){0,2})\s+(?:offices?|hospitals?|schools?|clinics?|museums?|shops?|stations?|bridges?|council)\b/gu;
-function localDevelopment(title:string,names:readonly string[],identity:IdentityLookup,country:string):'reject'|'supported'|'unknown' {
+// For a local public-expenditure report, a named facility is not itself a
+// city. Bind it instead to the same event, organizer and budget territory in
+// the publisher's retained original. Do not infer the site from the feed.
+const civicEventName=String.raw`(?:festivalul|concertul|concursul|turneul|spectacolul|târgul|targul|expoziția|expozitia)\s+[\p{L}\p{M}\p{N} '’\-]{2,70}?`;
+const civicVenue=String.raw`(?:hala|sala|arena|centrul|pavilionul|stadionul|teatrul|muzeul|parcul)\s+(?<venueName>[\p{L}\p{M}\p{N}'’-]+(?:\s+[\p{L}\p{M}\p{N}'’-]+){0,2})`;
+const fundedEventHeadline=new RegExp(String.raw`^(?:(?:aproape|peste|circa)\s+)?\d{1,3}(?:[.,]\d{1,3}){0,3}\s+(?:de\s+)?(?:euro|lei|dolari)\s+pentru\s+(?<event>${civicEventName})\s+(?:de\s+la|la)\s+(?<venue>${civicVenue})\.\s+(?:banii|fondurile)\s+(?:ajung\s+la\s+(?:o firm[ăa]|o companie|un prestator)\s+abonat[ăa]?\s+la\s+bugetul|provin\s+din\s+bugetul|sunt\s+alocate\s+din\s+bugetul)\s+(?:(?:local\s+al|din)\s+)?(?<territory>[^,.!?;|]{2,80})(?:,\s*(?<recipient>care\s+[^.!?;|]{1,100}))?[.!]?$`,'iu');
+const civicOrganizer=/^prim[ăa]ria(?:\s+condus[ăa]\s+de\s+[^,.!?;|]{2,60})?\s+organizeaz[ăa]\s+(?:un\s+(?:nou\s+)?eveniment|un\s+festival|un\s+concert|o\s+(?:nou[ăa]\s+)?competi[țt]ie)\s+(?:dedicat[ăa]?|pentru)\s+[^,.!?;|]{2,60}\s+din\s+([^,.!?;|]{2,80})$/iu;
+const eventAtVenue=new RegExp(String.raw`^(?<event>${civicEventName})\s+(?:are loc|se desf[ăa][șs]oar[ăa]|se [țt]ine)\s+(?:(?:ast[ăa]zi|m[âa]ine|[îi]n aceast[ăa] (?:sear[ăa]|diminea[țt][ăa]))(?:,\s*\d{1,2}\s+\p{L}{3,12},)?\s+)?la\s+(?<venue>${civicVenue})$`,'iu');
+function municipalEventBudget(title:string,summary:string|undefined,names:readonly string[],identity:IdentityLookup):'reject'|'supported'|'unknown' {
+ const match=fundedEventHeadline.exec(title)?.groups;
+ if(!match)return 'unknown';
+ const {event,venue,venueName,territory,recipient}=match;
+ if(!event||!venue||!venueName||!territory||!summary)return 'reject';
+ const site=foldPlace(venue),budget=foldPlace(territory);
+ const sameTerritory=(name:string)=>equivalentNeighborhood(name,budget);
+ if(!names.some(sameTerritory)||isKnownGeographicName(venue)||isKnownGeographicName(venueName)||identity(venue,[]).known||identity(venueName,[]).known)return 'reject';
+ const wording=title+' '+summary,folded=foldPlace(wording);
+ if(uncertainService.test(folded)||indirectService.test(folded)||commentary.test(wording)||aside.test(wording))return 'reject';
+ if(recipient&&(development.test(recipient)||civicAction.test(foldPlace(recipient))))return 'reject';
+ const clauses=summary.split(/[.!;|]+/u).map(clause=>clause.trim()).filter(Boolean);
+ const organizer=clauses[0]?civicOrganizer.exec(clauses[0])?.[1]:undefined;
+ const located=clauses[1]?eventAtVenue.exec(clauses[1])?.groups:undefined;
+ if(!organizer||!sameTerritory(organizer)||!located?.event||!located.venue||foldPlace(located.event)!==foldPlace(event)||foldPlace(located.venue)!==site)return 'reject';
+ // A programme description concerns the same event; a second development or
+ // an unrelated extra sentence is not part of this proof.
+ if(clauses.length>3||clauses[2]&&!/^programul include\s+/iu.test(clauses[2]))return 'reject';
+ for(const locator of wording.matchAll(localLocator)){
+  const place=foldPlace(locator[1]!);
+  if(place!==site&&!sameTerritory(place))return 'reject';
+ }
+ for(const extra of wording.matchAll(/(?:\s+(?:și|si|and|et|und|y|e)\s+|,\s*|\s*\()([\p{Lu}][\p{L}\p{M}'’-]*(?:\s+[\p{Lu}][\p{L}\p{M}'’-]*){0,2})/gu)){
+  if(!sameTerritory(extra[1]!)&&(isKnownGeographicName(extra[1]!)||identity(extra[1]!,[]).known))return 'reject';
+ }
+ return 'supported';
+}
+// Japanese municipal titles are often uninterrupted text. Require the exact
+// catalog-verified municipality as the grammatical owner of a facility,
+// ward office, staff negotiation or ceremony, and a complete announcement.
+// The registered literal does not by itself prove a territorial development.
+const nativeMunicipalFacility=/^立(?<name>[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー・]{0,30}(?:ミュージアム|博物館|美術館|図書館|体育館|公園|学校|文化会館))(?:(?:「(?<label>[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー・]{1,40})」))?が(?:\d{1,2}月\d{1,2}日(?:から|に))?(?:再オープン|開館|再開館|閉館|休館|再開)します$/u;
+const nativeMunicipalLabor=/^職員労働組合(?<name>[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー・]{1,30})支部と(?:令和\d{1,2}年度の)?要員配置にかかる職員の勤務労働条件について交渉を行います$/u;
+const nativeMunicipalTelephone=/^(?<name>[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー・]{1,15})区役所における電話不通(?:の一時的な復旧)?について(?:（第\d{1,2}報）)?$/u;
+const nativeMunicipalCeremony=/^「(?:令和\d{1,2}年)?(?<place>[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]{2,20}市)消防出初式」の詳細が決定しました$/u;
+function nativeMunicipalAnnouncement(title:string,anchor:string,cityId:string,country:string,identity:IdentityLookup):boolean {
+ const subject=title.startsWith(anchor)?title.slice(anchor.length):undefined;
+ const found=subject===undefined?undefined:nativeMunicipalFacility.exec(subject)?.groups??nativeMunicipalLabor.exec(subject)?.groups??nativeMunicipalTelephone.exec(subject)?.groups;
+ if(!found&&nativeMunicipalCeremony.exec(title)?.groups?.place!==anchor)return false;
+ const municipality=identity(anchor,[]).resolved;
+ if(municipality?.cityId!==cityId||municipality.countryCode!==country)return false;
+ // A facility or personnel label with a competing named geographic prefix
+ // cannot turn municipal ownership into an assumed physical location.
+ for(const name of [found?.name,found?.label])if(name){
+  if(/(?:海外|国外|市外|府外|県外|他都市|他市)/u.test(name))return false;
+  const characters=[...name];
+  for(let n=2;n<=Math.min(10,characters.length);n++){
+   const prefix=characters.slice(0,n).join(''),national=eventCountryCode(prefix);
+   if(national!==null&&national!==country)return false;
+   const place=identity(prefix,[]);
+   if(place.known&&(place.resolved?.cityId!==cityId||place.resolved.countryCode!==country))return false;
+  }
+ }
+ return true;
+}
+function localDevelopment(title:string,names:readonly string[],identity:IdentityLookup,country:string,summary?:string):'reject'|'supported'|'unknown' {
+ const budget=municipalEventBudget(title,summary,names,identity);
+ if(budget!=='unknown')return budget;
  const text=foldPlace(title);
  if(uncertainService.test(text)||indirectService.test(text)||commentary.test(title)||aside.test(title))return 'reject';
  const contains=(s:string,name:string)=>(' '+s.replace(/[^\p{L}\p{N}]+/gu,' ')+' ').includes(' '+name+' ');
@@ -697,10 +762,12 @@ export function newsSourceEventTier(source:NewsStorySource,city:City|null,countr
   };
   const anchor=neighborhood&&article.geoAnchors.find(name=>equivalentNeighborhood(name,neighborhood));
   const original=publisherlessWording(article.title,article.publisher);
+  if(identity&&feed.language==='ja'&&feed.geography.kind==='literal-title-anchor'&&article.geoAnchors.length===1
+   &&article.geoAnchors[0]===feed.geography.anchor&&nativeMunicipalAnnouncement(original,feed.geography.anchor,article.cityId,country,identity))return cityTier;
   const titleWords=' '+foldPlace(original).replace(/[^\p{L}\p{N}]+/gu,' ')+' ';
   const matching=[...anchorSet].filter(name=>titleWords.includes(' '+name+' '));
   if(identity&&matching.length){
-   const evidence=localDevelopment(original,matching,identity,country);
+   const evidence=localDevelopment(original,matching,identity,country,article.summary);
    if(evidence==='reject')return 'international';
    if(evidence==='supported'){
     for(const name of matching){

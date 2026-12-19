@@ -17,7 +17,7 @@ import {prepareNewsroomCatalog} from '../.build/src/iceo/newsroom-preparation.js
 import {reviewedBriefForCurrentSources} from '../.build/src/iceo/news-story-browser.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {parseLocalNews} from '../.build/src/local/news-service.js';
-import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
+import {newsFeedsFor} from '../.build/src/local/news-policy.js';
 import {newsCard} from '../.build/src/local/service.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {DAILY_FEEDS} from '../.build/src/iceo/daily-feeds.js';
@@ -39,13 +39,13 @@ const englishSummary='Local residents will receive additional public transport s
 const context={language:'en',sourceScope:'all',cityId:city.id,city,countryCode:'RO',cityConfirmed:true,geographicHome:true,filter:'all',period:'recent',pageLease:true};
 const base='/api/news-page?lang=en&category=all&sourceScope=all&city=683506&country=RO&cityConfirmed=1&geographicHome=3&lease=page';
 function localOriginals(rows=[{title,summary}]){
- const source=CITY_NEWS_FEEDS.find(value=>value.id==='bucharest-buletin');
+ const source=newsFeedsFor(city).find(value=>value.id==='bucharest-buletin');
  const xml='<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>'+source.title+'</title><link>'+source.home+'</link>'+rows.map((row,index)=>
   '<item><title>'+row.title+'</title><link>https://buletin.de/bucuresti/controlled-transport-reading-'+index+'/</link><pubDate>'+new Date(NOW-60_000).toUTCString()+'</pubDate>'+
   '<dc:creator>Controlled Author</dc:creator>'+(row.summary===undefined?'':'<description>'+row.summary+'</description>')+'</item>').join('')+'</channel></rss>';
  const extracted=parseLocalNews(xml,source.id,city,new Date(NOW).toISOString(),NOW,{full:true});
  assert.equal(extracted.articles.length,rows.length);
- return {city,snapshot:{articles:extracted.articles,sources:CITY_NEWS_FEEDS.map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,
+ return {city,snapshot:{articles:extracted.articles,sources:newsFeedsFor(city).map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,
   state:'ready',checkedAt:new Date(NOW).toISOString(),count:feed.id===source.id?rows.length:0,rejected:0,error:null}))}};
 }
 function service(cards=[],locals=[localOriginals()]){

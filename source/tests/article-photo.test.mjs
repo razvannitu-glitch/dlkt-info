@@ -5,7 +5,7 @@ import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
-import {articleImageUrl,readArticlePhoto} from '../.build/src/media/article-photo-source.js';
+import {articleImageUrl,photoPublisher,readArticlePhoto} from '../.build/src/media/article-photo-source.js';
 import {inspectPhotoRaster} from '../.build/src/media/article-photo-raster.js';
 import {ArticlePhotoService,PHOTO_IMAGE_LIMIT} from '../.build/src/media/article-photo-service.js';
 import {handleArticlePhoto,resolvePhotoArticle} from '../.build/api/article-photo.js';
@@ -50,6 +50,14 @@ const mock=(body=html(),options={})=>{
 test('original preview is associated with the exact article and never inherits article author/licence',()=>{
  const result=readArticlePhoto(html(),article);
  assert.equal(result.imageUrl,image);assert.equal(result.articleUrl,article.sourceUrl);assert.equal(result.credit,null);assert.equal(result.basis,'article-opengraph');assert.equal(result.license,undefined);
+});
+test('a title-only municipal news source does not authorize any image or article acquisition',async()=>{
+ const sourceUrl='https://www.city.osaka.lg.jp/hodoshiryo/toshiseibi/0000691623.html';
+ const municipal={...article,sourceUrl,publisher:'City of Osaka'};let calls=0;
+ const service=new ArticlePhotoService(async()=>{calls++;throw Error('unexpected fetch');},()=>now);
+ assert.equal(photoPublisher(sourceUrl),null);
+ assert.equal(articleImageUrl('https://www.city.osaka.lg.jp/img/photo.jpg',sourceUrl),null);
+ assert.equal(await service.read(municipal),null);assert.equal(calls,0);
 });
 test('conflicting canonical, OG binding and headline reject the photo',()=>{
  for(const document of [html('',{url:article.sourceUrl+'-other'}),html('<meta property="og:url" content="https://www.theguardian.com/world/other">'),html('',{title:'An unrelated story'})])assert.equal(readArticlePhoto(document,article),null);

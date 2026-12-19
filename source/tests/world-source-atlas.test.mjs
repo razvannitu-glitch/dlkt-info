@@ -3,13 +3,21 @@ import assert from 'node:assert/strict';
 import {worldSourceAtlas,stageSourceCandidate} from '../.build/src/iceo/world-source-atlas.js';
 import {ICEO_SOURCES} from '../.build/src/iceo/registry.js';
 import {NEWS_PUBLISHERS} from '../.build/src/iceo/news-sources.js';
+import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
 
 test('world atlas indexes configured feeds, reviewed origins and non-activated candidates separately',()=>{
  const entries=worldSourceAtlas();
  const configured=entries.filter(entry=>entry.status==='configured');
  const originReviewed=entries.filter(entry=>entry.status==='origin-reviewed');
  const candidate=entries.filter(entry=>entry.status==='candidate');
- assert.equal(configured.length,ICEO_SOURCES.length);
+ assert.equal(configured.length,ICEO_SOURCES.length+CITY_NEWS_FEEDS.length);
+ for(const feed of CITY_NEWS_FEEDS){
+  assert.deepEqual(configured.find(entry=>entry.id==='configured:'+feed.id),{
+   id:'configured:'+feed.id,name:feed.publisher,origin:new URL(feed.home).origin,vertical:'news',scope:'city',countryCode:feed.countryCode,
+   status:'configured',acquisition:'configured',rights:'reviewed-until-expiry',
+  });
+ }
+ assert.equal(configured.find(entry=>entry.id==='configured:osaka-city-press')?.countryCode,'JP');
  assert.equal(originReviewed.length,NEWS_PUBLISHERS.length);
  assert.ok(candidate.length>=40);
  assert.equal(new Set(entries.map(entry=>entry.id)).size,entries.length);

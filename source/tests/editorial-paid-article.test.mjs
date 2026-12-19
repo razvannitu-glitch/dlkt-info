@@ -11,9 +11,10 @@ import {NOW,iso,sha,hash,fixture,providerReply,original,grant,registry,configura
 import {prepareAuthorizedEditionReadings,reusePreparedEditionReadings} from '../../scripts/prepare-reviewed-readings.mjs';
 import {NewsPageService} from '../.build/src/iceo/news-page.js';
 import {epoch,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
+import {LOCALES} from '../.build/src/i18n/locale.js';
 
 const HOUR=3600000;
-const reader=(item,provider)=>createEditorialTranslationService(item.env,{storage:item.storage,corpus:item.corpus,now:item.clock,provider,observeFailure:()=>{}});
+const reader=(item,provider,patch={})=>createEditorialTranslationService(item.env,{storage:item.storage,corpus:item.corpus,now:item.clock,provider,observeFailure:()=>{},...patch});
 const supplier=()=>({calls:0,async translate(request){this.calls++;return providerReply(request);}});
 async function longRights(kind='global'){
  const ends=iso(NOW+6*HOUR);
@@ -266,9 +267,9 @@ const preparationFields={
  title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',
  summary:'Locuitorii vor beneficia de servicii suplimentare de transport public în cadrul noului program de investiții.',
 };
-async function preparationFixture(fields=['title','summary'],patch={}){
+async function preparationFixture(fields=['title','summary'],patch={},envPatch={}){
  const ends=iso(NOW+6*HOUR);
- return fixture({originalPatch:{...preparationOriginal,...patch},grantPatch:{fields,expiresAt:ends},
+ return fixture({originalPatch:{...preparationOriginal,...patch},grantPatch:{fields,expiresAt:ends},envPatch,
   registryPatch:{expiresAt:ends,provider:{...registry(configuration(),[]).provider,expiresAt:ends}}});
 }
 const preparationProvider=()=>({calls:0,async translate(request){this.calls++;return providerReply(request,preparationFields);}});
@@ -356,4 +357,32 @@ test('scheduled preparation never dispatches without a full pair, an exact grant
  assert.equal(await service.prepareCommittedCorpus(epoch([other.card],[],{now:NOW}),1,NOW+65000,active),'no-eligible-pair');
  await assert.rejects(service.prepareCommittedCorpus(epoch([item.source.card],[],{now:NOW}),1,NOW+65000,active),{code:'TRANSLATION_DISABLED'});
  assert.equal(provider.calls,0);assert.equal((await item.budget()).charges.length,0);
+});
+
+test('scheduled preparation reports read quota deferral without a debit, corpus lookup or dispatch',async()=>{
+ for(const [monthly,outcome] of [['1','deferred-read-month'],['5','deferred-rate']]){
+  const item=await preparationFixture(['title','summary'],{}, {
+   DLKT_INFO_TRANSLATION_AUTONOMOUS_PREPARATION:'1',DLKT_INFO_TRANSLATION_MONTHLY_READ_LIMIT:monthly,
+   DLKT_INFO_TRANSLATION_MINUTE_READ_LIMIT:'1',DLKT_INFO_TRANSLATION_MINUTE_PROVIDER_REQUEST_LIMIT:'1',
+  });
+  await beforeStory(item);await new EditorialTranslationStore(item.storage,item.config,item.clock).permitRead();
+  const provider=preparationProvider(),diagnostics=[],before=await item.budget();
+  const service=reader(item,provider,{observeScheduled:value=>diagnostics.push(value)});
+  assert.equal(await service.prepareCommittedCorpus(epoch([item.source.card],[],{now:NOW}),1,NOW+65000,new AbortController().signal),outcome);
+  assert.deepEqual(await item.budget(),before);assert.equal(item.lookups.length,0);assert.equal(provider.calls,0);
+  assert.deepEqual(diagnostics,[{outcome,registryExpiresAt:item.rights.expiresAt,registryGrants:1,fullPairGrantCandidates:1,
+   candidateOriginals:1,candidatePairs:1,candidateLocales:1,checkedPairs:1,nativePairs:0,rejectedPairs:0}]);
+ }
+});
+
+test('bounded schedule scanning cannot claim every supported locale was excluded when exact authority is ambiguous',async()=>{
+ const item=await preparationFixture(['title','summary'],{},{DLKT_INFO_TRANSLATION_AUTONOMOUS_PREPARATION:'1'});await beforeStory(item);
+ const grants=LOCALES.flatMap(({code})=>[{...item.approval,targetLanguage:code},{...item.approval,targetLanguage:code}]);
+ const rights={...item.rights,grants};await item.replaceRights(rights);item.env.DLKT_INFO_TRANSLATION_REGISTRY_SHA256=sha(JSON.stringify(rights));
+ const provider=preparationProvider(),diagnostics=[],before=await item.budget();
+ const service=reader(item,provider,{observeScheduled:value=>diagnostics.push(value)});
+ assert.equal(await service.prepareCommittedCorpus(epoch([item.source.card],[],{now:NOW}),Number.MAX_SAFE_INTEGER,NOW+65000,new AbortController().signal),'deferred-scan');
+ assert.deepEqual(await item.budget(),before);assert.equal(item.lookups.length,0);assert.equal(provider.calls,0);
+ assert.deepEqual(diagnostics,[{outcome:'deferred-scan',registryExpiresAt:item.rights.expiresAt,registryGrants:grants.length,fullPairGrantCandidates:grants.length,
+  candidateOriginals:1,candidatePairs:LOCALES.length,candidateLocales:LOCALES.length,checkedPairs:16,nativePairs:0,rejectedPairs:16}]);
 });

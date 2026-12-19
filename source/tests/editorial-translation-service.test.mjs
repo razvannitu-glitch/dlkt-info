@@ -326,6 +326,15 @@ test('prepared mode never counts a single approved field or duplicated/ambiguous
   assert.equal((await item.budget()).charges.length,1);
  }
 });
+test('a title-only grant cannot debit complete-pair cache reads, but keeps ordinary reader rights',async()=>{
+ const item=await fixture(),provider=callsProvider(),reader=service(item,provider),before=await item.budget();
+ assert.equal(await reader.readPrepared(item.query),null);
+ assert.deepEqual(await item.budget(),before);assert.equal(item.lookups.length,0);assert.equal(provider.calls.length,0);
+ const reading=await reader.read(item.query);
+ assert.deepEqual(Object.keys(reading.fields),['title']);assert.equal(provider.calls.length,1);
+ const debit=await item.budget();assert.equal(debit.counters.find(entry=>entry.key.startsWith('M:')).reads,1);
+ assert.equal(await reader.readPrepared(item.query),null);assert.deepEqual(await item.budget(),debit);
+});
 test('prepared native fields need no translation but remain bound to current rights and both actual fields',async()=>{
  const item=await fixture({grantPatch:{targetLanguage:'en',fields:['title','summary']},originalPatch:{
   title:'The city council approved a new public transport plan after a lengthy debate on Tuesday.',

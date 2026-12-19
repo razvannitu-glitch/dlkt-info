@@ -16,6 +16,7 @@ test('render ICEO directory from exact configured, reviewed and discovery-only p
  assert.ok(view.includes('Candidates are never enabled'));
  assert.equal((view.match(/<li>/gu)??[]).length,registry.length);
  assert.match(view,/GDELT Project/u);
+ assert.match(view,/City of Osaka<\/a> <small>\(news, city, JP\)/u);
  assert.match(view,/Fundatia Renasterea/u);
  assert.match(view,/HOSPICE Casa Sperantei/u);
  const page=readFileSync('public/sources.html','utf8');

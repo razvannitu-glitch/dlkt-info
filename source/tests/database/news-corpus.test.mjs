@@ -5,12 +5,13 @@ import {createHash,randomUUID} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {cardContent} from '../../.build/src/iceo/card-validation.js';
 import {ICEO_SOURCES} from '../../.build/src/iceo/registry.js';
-import {buildNewsCorpus} from '../../.build/src/iceo/news-corpus.js';
+import {buildNewsCorpus,validNewsCorpus} from '../../.build/src/iceo/news-corpus.js';
 import {validNewsCorpusEpoch} from '../../.build/src/iceo/news-corpus-store.js';
 import {publicSnapshotDigest} from '../../.build/src/iceo/refresh-ledger.js';
 import {validNewsDiagnostics} from '../../.build/src/iceo/news-diagnostics.js';
 import {parseLocalNews} from '../../.build/src/local/news-service.js';
-import {newsFeed} from '../../.build/src/local/news-policy.js';
+import {newsFeed,validLocalNewsArticle} from '../../.build/src/local/news-policy.js';
+import {findCity} from '../../.build/src/local/cities.js';
 import {article,snapshot,local,iso} from '../fixtures/news-corpus.mjs';
 const writer='test-only-news-corpus-writer-key-123456789012345678901234567890';
 let db;
@@ -217,4 +218,91 @@ test('SQL local publisher deadlines renew independently without reopening the le
  assert.equal(await valid(renewed,Date.parse('2026-12-19T12:00:00Z')),true);
  assert.equal(await valid(renewed,finalAt),true);
  assert.equal(await valid(renewed,expiredAt),false);
+});
+
+
+function reviewedOsaka(now){
+ const city=findCity('1853909'),source=newsFeed('osaka-city-press');
+ assert.ok(city);assert.ok(source);
+ const url='https://www.city.osaka.lg.jp/hodoshiryo/kankyo/0000000001.html';
+ // Controlled, publisher-specific headline-only wire record, not a live publication.
+ const article={id:'local-news:1853909:osaka-city-press:'+createHash('sha256').update(url).digest('hex').slice(0,24),sourceId:source.id,
+  title:'大阪市の市民向け施設に関するお知らせ',publisher:'City of Osaka',url,publishedAt:iso(now-1000),checkedAt:iso(now),validUntil:iso(now+300000),
+  topic:'city',cityId:city.id,geographyBasis:'article-place-reference',geoAnchors:['大阪市'],documentHash:'b'.repeat(64),documentUrl:'https://www.city.osaka.lg.jp/hodoshiryo/rss.xml',
+  attribution:'Source: City of Osaka (大阪市ホームページ). CC BY 4.0. Original publisher headline; read the linked original for full context.',
+  byline:'City of Osaka',licenseUrl:'https://creativecommons.org/licenses/by/4.0/'};
+ return {city,snapshot:{articles:[article],sources:[{sourceId:source.id,publisher:'City of Osaka',feedUrl:article.documentUrl,
+  termsUrl:'https://www.city.osaka.lg.jp/main/site_policy/0000000148.html',state:'ready',checkedAt:iso(now),count:1,rejected:0,error:null}]}};
+}
+
+test('SQL reviewed Osaka source requires the exact source, city, publisher-owned title, credit and independent deadline',async()=>{
+ const now=Date.parse('2026-12-19T12:00:00Z'),entry=reviewedOsaka(now),record=entry.snapshot.articles[0];
+ const valid=async(article,city=entry.city,at=now)=>(await db.query('select dlkt_info_private.valid_news_local_article($1::jsonb,$2::jsonb,$3::timestamptz) ok',
+  [JSON.stringify(article),JSON.stringify(city),iso(at)])).rows[0].ok;
+ const check=async(article,city=entry.city,at=now,expected=false)=>{
+  assert.equal(validLocalNewsArticle(article,city,at),expected);
+  assert.equal(await valid(article,city,at),expected);
+ };
+ await check(record,entry.city,now,true);
+ const fresh=(at)=>({...record,publishedAt:iso(at-1000),checkedAt:iso(at),validUntil:iso(at+300000)});
+ const finalAt=Date.parse('2027-01-18T23:59:59.999Z'),expiredAt=Date.parse('2027-01-19T00:00:00.000Z');
+ await check(fresh(finalAt),entry.city,finalAt,true);
+ await check(fresh(expiredAt),entry.city,expiredAt,false);
+ await check(record,entry.city,Date.parse(record.validUntil));
+ for(const city of [findCity('683506'),{...entry.city,countryCode:'ZZ'},{...entry.city,timezone:'Europe/Bucharest'}])await check(record,city);
+ for(const change of [
+  {title:'市民向け施設に関するお知らせ'},{geoAnchors:['大阪市','大阪']},{geoAnchors:['大阪']},{geoAnchors:[]},{topic:'transport'},
+  {summary:'A forged excerpt.'},{summary:null},{cityId:'683506'},{sourceId:'bucharest-buletin'},{publisher:'Other publisher'},
+  {documentUrl:'https://www.city.osaka.lg.jp/'},{byline:'By City of Osaka'},{byline:null},{licenseUrl:null},{licenseUrl:'https://example.com/license'},
+  {attribution:'Source: City of Osaka'},{url:'https://www.city.osaka.lg.jp/main/kankyo/0000000001.html'},
+  {url:record.url+'?tracking=1'},{url:'https://attacker.invalid/hodoshiryo/kankyo/0000000001.html'},
+  {title:'大阪市'+'a'.repeat(298)}
+ ])await check({...record,...change});
+ const noLicence={...record};delete noLicence.licenseUrl;await check(noLicence);
+ const noCredit={...record};delete noCredit.byline;await check(noCredit);
+});
+
+test('multi-city corpus admits exact reviewed records, rejects cross-city health and duplicate entries, and resolves both exact originals',async()=>{
+ const now=Date.now(),bucharest=local(1,{now}),osaka=reviewedOsaka(now),value=pair(now,[bucharest,osaka]),lease=await claim();
+ const sqlValid=async(value)=>(await db.query('select dlkt_info_private.valid_news_corpus($1::jsonb,$2::timestamptz) ok',[JSON.stringify(value),iso(now)])).rows[0].ok;
+ assert.equal(validNewsCorpus(value.corpus,now),true);
+ assert.equal(await sqlValid(value.corpus),true);
+ for(const entries of [[],[bucharest],[osaka]]){
+  const legacy=pair(now,entries).corpus;
+  assert.equal(validNewsCorpus(legacy,now),true);assert.equal(await sqlValid(legacy),true);
+ }
+ for(const mutation of [
+  c=>{c.local=[bucharest,bucharest];},c=>{c.local=[osaka,osaka];},c=>{c.local.push(osaka);},
+  c=>{c.local[1].city.name='Not Osaka';},c=>{c.local[1].city.lat=0;},c=>{c.local[1].city.id='1850147';},
+  c=>{c.local[1].snapshot.sources=bucharest.snapshot.sources;},c=>{c.local[0].snapshot.sources=[osaka.snapshot.sources[0]];},
+  c=>{c.local[1].snapshot.sources[0].sourceId='bucharest-buletin';},c=>{c.local[1].snapshot.sources[0].publisher='Other';},
+  c=>{c.local[1].snapshot.sources[0].feedUrl='https://www.city.osaka.lg.jp/';},c=>{c.local[1].snapshot.sources[0].termsUrl='https://www.city.osaka.lg.jp/';},
+  c=>{c.local[1].snapshot.sources[0].count=0;},c=>{c.local[1].snapshot.sources.push(c.local[1].snapshot.sources[0]);},
+  c=>{c.local[1].snapshot.articles=[bucharest.snapshot.articles[0]];},c=>{c.local[1].snapshot.articles[0].id='local-news:1853909:osaka-city-press:'+'a'.repeat(24);}
+ ]){
+  const invalid=structuredClone(value.corpus);mutation(invalid);
+  assert.equal(validNewsCorpus(invalid,now),false);assert.equal(await sqlValid(invalid),false);
+  await assert.rejects(stage(lease,invalid),{code:'22023'});
+ }
+ await stage(lease,value.corpus);assert.equal(await read(),null);
+ await publish(lease,value.snapshot);
+ assert.deepEqual((await read()).corpus,value.corpus);
+ for(const entry of [bucharest,osaka]){
+  const original=entry.snapshot.articles[0];
+  assert.deepEqual(await lookup(original,entry.city.id),{kind:'local',article:original,city:entry.city});
+  assert.equal(await lookup({...original,documentHash:'0'.repeat(64)},entry.city.id),null);
+ }
+ const original=osaka.snapshot.articles[0];
+ await assert.rejects(lookup(original,'683506'),{code:'22023'});await assert.rejects(lookup(bucharest.snapshot.articles[0],'1853909'),{code:'22023'});
+ await assert.rejects(lookup(original,'1850147'),{code:'22023'});
+ await headers({});await assert.rejects(lookup(original,'1853909'),{code:'42501'});
+});
+
+test('reviewed multi-city migration preserves the existing readiness and fails closed on a repeated body replacement',async()=>{
+ const before=(await db.query('select public.dlkt_info_read_database_readiness() value')).rows[0].value;
+ assert.equal(before.ready,true);assert.equal(before.schemaFingerprint,'77d013fb91719594df00825de43db5a82126cd37342d4ad0d3f6c5387e183bea');
+ assert.equal(before.schemaRevision,'20261214192834_dlkt_info_news_reading_plan');
+ await assert.rejects(db.exec(await readFile('supabase/migrations/20261219081120_dlkt_info_reviewed_local_multicity.sql','utf8')),
+  {code:'55000',message:'REVIEWED_LOCAL_MULTICITY_BASELINE_MISMATCH'});
+ assert.deepEqual((await db.query('select public.dlkt_info_read_database_readiness() value')).rows[0].value,before);
 });

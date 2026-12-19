@@ -6,7 +6,7 @@ import {GLANCE_VERSION,eligiblePublication,validGlance,validFx} from '../.build/
 import {sourceLanguage} from '../.build/src/iceo/news-sources.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {currentLocalSnapshot} from '../.build/src/local/contracts.js';
-import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
+import {newsFeedsFor} from '../.build/src/local/news-policy.js';
 import {parseLocalNews} from '../.build/src/local/news-service.js';
 import {newsCard} from '../.build/src/local/service.js';
 import {weatherCard} from '../.build/src/local/weather.js';
@@ -17,7 +17,7 @@ const originalTitle='Bucuresti: Metrorex publica programul magistralei 6';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function freeze(value){if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value);}return value;}
 function localFixture(temperatures=Array.from({length:7},()=>7)){
- const source=CITY_NEWS_FEEDS.find(feed=>feed.id==='bucharest-b365');
+ const source=newsFeedsFor(city).find(feed=>feed.id==='bucharest-b365');
  const xml='<rss><channel><title>B365</title><link>https://b365.ro/</link><item><title>'+originalTitle+'</title><link>https://b365.ro/ticker-language-control-123456/</link><pubDate>'+new Date(now-3600000).toUTCString()+'</pubDate></item></channel></rss>';
  const parsed=parseLocalNews(xml,source.id,city,checkedAt,now);assert.equal(parsed.rejected,0);assert.equal(parsed.articles.length,1);
  const start=Math.ceil(now/3600000)*3600000;
@@ -25,7 +25,7 @@ function localFixture(temperatures=Array.from({length:7},()=>7)){
  const forecast=weatherCard(payload,city,checkedAt,now);
  const snapshot=freeze({version:'dlkt-local-1',city,checkedAt,state:'partial',weatherState:'ready',transportState:'not-covered',
   cards:[forecast,...parsed.articles.map(article=>newsCard(article,city))],
-  newsSources:CITY_NEWS_FEEDS.map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,state:'ready',checkedAt,count:parsed.articles.filter(article=>article.sourceId===feed.id).length,rejected:0,error:null}))});
+  newsSources:newsFeedsFor(city).map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,state:'ready',checkedAt,count:parsed.articles.filter(article=>article.sourceId===feed.id).length,rejected:0,error:null}))});
  assert.equal(currentLocalSnapshot(snapshot,city,now),true);return snapshot;
 }
 function officialPublications(){
@@ -44,7 +44,7 @@ function officialPublications(){
 
 test('legacy local publication selection retains original news across reading languages without renewing evidence',()=>{
  const local=localFixture(),before=JSON.stringify(local),original=local.cards.find(card=>card.kind==='local-news');
- assert.equal(CITY_NEWS_FEEDS.find(feed=>feed.id===original.news.sourceId).language,'ro');
+ assert.equal(newsFeedsFor(city).find(feed=>feed.id===original.news.sourceId).language,'ro');
  for(const language of ['ro','ro-RO','en','fr','ja','ar']){
   const selected=keyThing([],local,city,[],now,city.timezone,language);
   assert.equal(selected.kind,'local-news');assert.strictEqual(selected.news,original);assert.equal(selected.title,originalTitle);

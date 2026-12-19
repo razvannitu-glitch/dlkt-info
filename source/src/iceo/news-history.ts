@@ -143,7 +143,7 @@ function validPayload(value:unknown):value is HistoricalNewsPayload{
   &&value.id==='local-news:'+city.id+':'+local.id+':'+createHash('sha256').update(value.sourceUrl as string).digest('hex').slice(0,24)
   // Author-only publisher terms must not manufacture a Creative Commons grant.
   // The committed original and the independent archive grant remain mandatory.
-  &&(local.creditAuthor||local.licenseUrl?text(value.byline,205)&&value.byline.startsWith('By ')&&value.byline.slice(3).trim().length>0&&!/[<>]/u.test(value.byline):value.byline===null)
+  &&(local.publisherCredit?value.byline===local.publisher:local.creditAuthor||local.licenseUrl?text(value.byline,205)&&value.byline.startsWith('By ')&&value.byline.slice(3).trim().length>0&&!/[<>]/u.test(value.byline):value.byline===null)
   &&value.attribution===local.attribution&&(value.licenseUrl??undefined)===local.licenseUrl;
 }
 function sourceRightsEnd(original:HistoricalNewsPayload):number{

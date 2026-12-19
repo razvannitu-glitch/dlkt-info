@@ -358,7 +358,7 @@ export class ContinuousSnapshotService {
     const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
     this.preparationActive=true;
     const work=Promise.resolve().then(()=>this.prepare!(committed,slot,deadline,controller.signal)).then(outcome=>{
-      if(!controller.signal.aborted&&['disabled','deferred','no-eligible-pair','prepared','unresolved'].includes(outcome))
+      if(!controller.signal.aborted&&['disabled','deferred','deferred-budget','deferred-rate','deferred-read-month','deferred-scan','no-eligible-pair','prepared','unresolved'].includes(outcome))
         console.info('DLKT_ICEO_SCHEDULED_READING',outcome);
     },()=>{if(!controller.signal.aborted)console.warn('DLKT_ICEO_SCHEDULED_READING_UNAVAILABLE');}).finally(()=>{this.preparationActive=false;});
     const timeout=new Promise<void>(resolve=>{timer=setTimeout(()=>{controller.abort();resolve();},remaining);});

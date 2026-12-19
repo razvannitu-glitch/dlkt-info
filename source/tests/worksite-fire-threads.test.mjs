@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {groupStories} from '../.build/src/iceo/story-grouping.js';
 import {NewsPageService} from '../.build/src/iceo/news-page.js';
 import {validNewsPage} from '../.build/src/iceo/news-page-contracts.js';
-import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
+import {newsFeedsFor} from '../.build/src/local/news-policy.js';
 import {CorpusMemoryStore,article,epoch} from './fixtures/news-corpus.mjs';
 
 const evidence=JSON.parse(readFileSync(new URL('./fixtures/worksite-fire-originals.json',import.meta.url)));
@@ -12,7 +12,7 @@ const [district,city,otherFire]=evidence.global,local=evidence.local.a;
 const time=Date.parse(local.checkedAt)+1000;
 const key='test-only-immutable-bookmarks-012345678901234567890123456789';
 function edition(){
- const sources=CITY_NEWS_FEEDS.map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,
+ const sources=newsFeedsFor(evidence.local.city).map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,
   state:'ready',checkedAt:local.checkedAt,count:feed.id===local.sourceId?1:0,rejected:0,error:null}));
  const locals=[{city:evidence.local.city,snapshot:{articles:[local],sources}}];
  return new NewsPageService(new CorpusMemoryStore([epoch([...evidence.global,...Array.from({length:33},(_,i)=>article(720+i,{now:time}))],locals,{now:time})]),key,()=>time+1);

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {HISTORY_DAYS,HISTORY_RETENTION_MS,HISTORY_RIGHTS_GRANTS,historicalNewsDays,historicalNewsDay,captureNewsHistory,selectHistoricalEdition} from '../.build/src/iceo/news-history.js';
 import {publicSnapshotDigest} from '../.build/src/iceo/refresh-ledger.js';
 import {article,epoch,local,NOW,iso} from './fixtures/news-corpus.mjs';
+import {findCity} from '../.build/src/local/cities.js';
+import {newsFeed} from '../.build/src/local/news-policy.js';
+import {parseLocalNews} from '../.build/src/local/news-service.js';
 
 const H=3600000,D=24*H;
 const grant=(patch={})=>({...{id:'controlled-dw-history',revision:1,kind:'global',publisher:'DW',origin:'https://www.dw.com',pathPrefix:'/en/',sourceIds:['news-unclassified'],evidenceUrl:'https://example.com/controlled-history-rights',reviewedAt:iso(NOW-2*D),expiresAt:iso(NOW+20*D),retentionApproved:true,commercialHistoricalDisplayApproved:true,fields:'original-title-link-metadata'},...patch});
@@ -89,6 +92,25 @@ test('author-only local credit retains its exact no-licence boundary and still r
   {attribution:'Source: Buletin de București. CC BY 4.0. Publisher headline and optional excerpt selected from the feed; the excerpt may be shortened. Read the original article.'}]){
   assert.equal(select([rehash(record,{original:{...record.original,...patch}})],date,now,city,[permission]).records.length,0);
  }
+});
+
+test('publisher-only local credit still needs an independent archive grant and cannot cross city boundaries',()=>{
+ const now=Date.parse('2026-12-19T08:15:00Z'),published=Date.parse('2026-12-18T05:00:00Z');
+ const city=findCity('1853909'),source=newsFeed('osaka-city-press');
+ const body=`<rss version="2.0"><channel><title>${source.title}</title><link>${source.home}</link><item><title>大阪市立住まいのミュージアム「大阪くらしの今昔館」が1月6日から再オープンします</title><link>https://www.city.osaka.lg.jp/hodoshiryo/toshiseibi/0000691623.html</link><pubDate>${new Date(published).toUTCString()}</pubDate></item></channel></rss>`;
+ const {articles,rejected}=parseLocalNews(body,source.id,city,iso(now),now,{full:true});
+ assert.equal(articles.length,1);
+ const input=epoch([],[{city,snapshot:{articles,sources:[{sourceId:source.id,publisher:source.publisher,feedUrl:source.endpoint,termsUrl:source.termsUrl,state:'ready',checkedAt:iso(now),count:1,rejected,error:null}]}}],{now});
+ const permission=grant({id:'controlled-osaka-archive',kind:'local',publisher:source.publisher,origin:new URL(source.home).origin,pathPrefix:'/hodoshiryo/',sourceIds:[source.id],reviewedAt:iso(now-D),expiresAt:iso(now+3*D)});
+ assert.equal(captureNewsHistory(input,now).admitted,0);
+ const result=captureNewsHistory(input,now,[permission]);
+ assert.equal(result.admitted,1);
+ const record=result.records[0];assert.equal(record.original.byline,source.publisher);assert.equal(record.original.licenseUrl,source.licenseUrl);
+ const date=iso(published).slice(0,10);
+ assert.deepEqual(select([record],date,now,city.id,[permission]).records,[record.original]);
+ assert.equal(select([record],date,now,'683506',[permission]).records.length,0);
+ assert.equal(select([record],date,now,city.id,[]).records.length,0);
+ for(const byline of [null,'By City of Osaka','Other publisher'])assert.equal(select([rehash(record,{original:{...record.original,byline}})],date,now,city.id,[permission]).records.length,0);
 });
 
 test('historical results are always partial or unavailable; preserve dates and enforce current rights and retention',()=>{

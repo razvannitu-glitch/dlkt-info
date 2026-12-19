@@ -21,12 +21,12 @@ function feedConfiguration(source:NewsFeedDefinition):SourceDefinition{
   const home=new URL(source.home);
   return {id:source.id,label:source.publisher+' local reporting',publisher:source.publisher,topic:'public-affairs',adapter:'reviewed-feed',
     endpoint:source.endpoint,homepage:source.home,termsUrl:source.termsUrl,attribution:source.attribution,
-    scope:'Publisher-provided local journalism with explicit article place references. Recent publication is not proof that a reported event happened today.',
+    scope:'Publisher-provided local reporting or official announcements with explicit article place references. Recent publication is not proof that a reported event happened today.',
     rightsCheckedAt:source.rightsCheckedAt,rightsReviewBy:source.rightsReviewBy,
-    feed:{format:'rss',title:source.title,homeOrigin:home.origin,homePath:home.pathname,articleOrigins:[home.origin],articlePaths:[home.pathname],
+    feed:{format:'rss',title:source.title,homeOrigin:home.origin,homePath:home.pathname,articleOrigins:[home.origin],articlePaths:source.articlePaths??[home.pathname],
       dateField:'pubDate',dateLabel:'Published',summary:'description',refreshSeconds:120,windowDays:3,requireDateTimezone:true,
       boundary:'Publisher headline or excerpt. Publication date is distinct from occurrence time. Claims remain attributed to the publisher; this is not independent confirmation or an emergency alert.',
-      ...(source.licenseUrl?{credits:'creator' as const,licenseUrl:source.licenseUrl}:source.creditAuthor?{credits:'author-only' as const}:{})}};
+      ...(source.licenseUrl?{credits:source.publisherCredit?'publisher' as const:'creator' as const,licenseUrl:source.licenseUrl}:source.creditAuthor?{credits:'author-only' as const}:{})}};
 }
 /** WordPress attribution trailers are not article location evidence. */
 function withoutTrailer(summary:string|undefined,title:string,source:NewsFeedDefinition):string|undefined{
@@ -65,12 +65,12 @@ export function parseLocalNews(body:string,sourceId:string,city:City,checkedAt:s
     seen.add(card.sourceUrl);
     if(newsSourceForUrl(card.sourceUrl)?.id!==source.id||card.title.length>Math.min(300,source.quoteLimit)){rejected++;continue;}
     const title=card.title;
-    const summary=boundedExcerpt(withoutTrailer(card.summary,title,source),source.quoteLimit-title.length-1);
+    const summary=source.titleOnly?undefined:boundedExcerpt(withoutTrailer(card.summary,title,source),source.quoteLimit-title.length-1);
     const geoAnchors=newsGeographicAnchors(title,summary,source.id,city);
     if(!geoAnchors.length){rejected++;continue;}
     const article:LocalNewsArticle={id:'local-news:'+city.id+':'+source.id+':'+sha(card.sourceUrl).slice(0,24),sourceId:source.id,title,
       ...(summary?{summary}:{}),publisher:source.publisher,url:card.sourceUrl,publishedAt:card.date,checkedAt,validUntil:iso(checked+NEWS_CHECK_MS),
-      topic:newsTopic(title,summary),cityId:city.id,geographyBasis:'article-place-reference',geoAnchors,documentHash,documentUrl:source.endpoint,attribution:source.attribution,
+      topic:newsTopic(title,summary,source.id),cityId:city.id,geographyBasis:'article-place-reference',geoAnchors,documentHash,documentUrl:source.endpoint,attribution:source.attribution,
       ...(card.byline?{byline:card.byline}:{}),...(source.licenseUrl?{licenseUrl:source.licenseUrl}:{})};
     if(!validLocalNewsArticle(article,city,now)){rejected++;continue;}
     articles.push(article);if(!options.full&&articles.length===20)break;
