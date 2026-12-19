@@ -69,8 +69,8 @@ export function success(query,fields={title:'Titlu tradus pentru verificare.'},p
  return {version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query,key:'b'.repeat(64),expiresAt:iso(NOW+60000),provider:EDITORIAL_TRANSLATION_PROVIDER,
   fields,outcomes:Object.fromEntries(Object.keys(fields).map(field=>[field,'translated'])),sourceLanguages:Object.fromEntries(Object.keys(fields).map(field=>[field,'en'])),...patch};
 }
-export async function fixture({kind='global',now=NOW,originalPatch={},grantPatch={},envPatch={},registryPatch={},storage=new InMemoryOperationalLedgerStorage()}={}){
- const source=original(kind,{now,...originalPatch}),approval=grant(source,{now,...grantPatch});
+export async function fixture({kind='global',now=NOW,originalPatch={},grantPatch={},envPatch={},registryPatch={},sourceOverride,storage=new InMemoryOperationalLedgerStorage()}={}){
+ const source=sourceOverride??original(kind,{now,...originalPatch}),approval=grant(source,{now,...grantPatch});
  const env=environment(envPatch),initial=configuration(env),rights=registry(initial,[approval],{now,...registryPatch});
  const body=JSON.stringify(rights);env.DLKT_INFO_TRANSLATION_REGISTRY_SHA256=sha(body);const config=configuration(env);
  const rightsPath=editorialTranslationRoot(config.instanceId)+'/rights.json',budgetPath=editorialTranslationBudgetRoot(config.projectId)+'/ledger.json';

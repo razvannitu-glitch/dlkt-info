@@ -221,3 +221,25 @@ test('a closer place in a paginated original invalidates the served package', as
   lastSource.card.title = 'Hospital reopens in London';
   await assert.rejects(run(async cursor => response(cursor === token(1) ? 4 : 5)), /PUBLIC_EDITION_PACKAGE_MISMATCH/u);
 });
+
+test('verified prepared pairs count exactly once in the same captured clock and expire independently of wall time',async()=>{
+ const {newsTranslationContext}=await import('../source/public/news-page-contracts.js');
+ const {EDITORIAL_TRANSLATION_VERSION,EDITORIAL_TRANSLATION_PROVIDER}=await import('../source/public/editorial-translation-contracts.js');
+ const {page,singleton}=sourceCapture();
+ singleton.card.summary='The council has published the agenda for the next meeting and invited local representatives.';
+ const context=newsTranslationContext(singleton,page.epoch,'ro');assert.ok(context);
+ const fields={title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',
+  summary:'Locuitorii vor beneficia de servicii suplimentare de transport public în cadrul noului program de investiții.'};
+ const reading={version:EDITORIAL_TRANSLATION_VERSION,status:'translated',query:context.query,key:'c'.repeat(64),expiresAt:new Date(now+60000).toISOString(),
+  provider:EDITORIAL_TRANSLATION_PROVIDER,fields,outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:'en',summary:'en'}};
+ const entry={...singleton,preparedTranslation:{contentHash:singleton.card.contentHash,reading}};
+ const fixture={...page,language:'ro',items:[entry],coverage:{national:0,local:0,international:1},geographicPackages:{local:[],national:[],international:[1]},
+  total:1,filteredTotal:1,articleTotal:1,counts:{...page.counts,[entry.category??'other']:1}};
+ assert.ok(validNewsPage(fixture,now,city));
+ const result=await auditEdition('ro',city,null,async()=>fixture,()=>now);
+ assert.equal(result.counts.both,1);
+ assert.equal(result.counts.prepared,1);
+ assert.equal(result.counts.native,0);
+ assert.equal(result.missing.length,0);
+ assert.equal(result.readingCoverage.status,'complete');
+});

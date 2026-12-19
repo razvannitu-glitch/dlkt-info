@@ -10,7 +10,7 @@ import {LiveEdition} from '../.build/src/iceo/live-edition.js';
 import {selectHomeLanguage} from '../.build/src/iceo/home-local.js';
 import {parseLocalNews} from '../.build/src/local/news-service.js';
 import {newsCard} from '../.build/src/local/service.js';
-import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
+import {newsFeedsFor} from '../.build/src/local/news-policy.js';
 import {findCity} from '../.build/src/local/cities.js';
 const now=Date.parse('2026-11-22T12:00:00.000Z'),checkedAt=new Date(now).toISOString(),city=findCity('683506');
 const global=(id,language='en')=>Object.freeze({id:id.toString(16).padStart(24,'0'),identity:'controlled:'+id,title:'Scientists publish research result '+id,topic:'science',kind:'publication',
@@ -19,13 +19,13 @@ const global=(id,language='en')=>Object.freeze({id:id.toString(16).padStart(24,'
  boundary:'Controlled test record, not live reporting.',deadline:null,version:null,attribution:'Controlled publisher',sourceState:'verified'});
 const view=card=>Object.freeze({...readingCard(card,now),reason:'Controlled current selection.',localMatch:false,grouping:'single'});
 function localSnapshot(count=18,published='Sun, 22 Nov 2026 10:00:00 +0000'){
- const source=CITY_NEWS_FEEDS.find(value=>value.id==='bucharest-b365');
+ const source=newsFeedsFor(city).find(value=>value.id==='bucharest-b365');
  const entries=Array.from({length:count},(_,i)=>'<item><title>Bucuresti: Metrorex publica programul liniei '+(i+1)+'</title><link>https://b365.ro/control-'+(123450+i)+'/</link><pubDate>'+published+'</pubDate><description>Consultati articolul pentru detalii.</description></item>').join('');
  const body='<rss version="2.0"><channel><title>'+source.title+'</title><link>'+source.home+'</link>'+entries+'</channel></rss>';
  const parsed=parseLocalNews(body,source.id,city,checkedAt,now);assert.equal(parsed.articles.length,count);assert.equal(parsed.rejected,0);
  const cards=parsed.articles.map(article=>newsCard(article,city));
  return {version:'dlkt-local-1',city,checkedAt,state:'partial',weatherState:'unavailable',transportState:'not-covered',cards,
- newsSources:CITY_NEWS_FEEDS.map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,state:'ready',checkedAt,count:feed.id===source.id?count:0,rejected:0,error:null}))};
+ newsSources:newsFeedsFor(city).map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,state:'ready',checkedAt,count:feed.id===source.id?count:0,rejected:0,error:null}))};
 }
 
 test('late local arrivals cannot reshuffle a visible global prefix between automatic pages',()=>{
@@ -143,6 +143,7 @@ test('the real startup load stages its first200 after local news is already read
   briefing:{setAttribute(){}},status:{textContent:''},savedView:false,publicEtag:null,snapshot:null,lastLoadFailed:true,lastLoadRegressed:false,
   publicRefreshFailures:0,applyPublicUpdate:false,changesView:false,organizationPreview:false,
   discoveryLoading:{begin(){},finish(){}},Date:class extends Date{static now(){return now;}},clearTimeout(){},
+  discardExpiredDegradedRead(){return false;},setDegradedReadDeadline(deadline){assert.equal(deadline,null);},
   AbortSignal:{timeout(ms){assert.equal(ms,45000);return {timeout:ms};}},
   fetch:async(url,options)=>{assert.equal(url,'/api/iceo');assert.equal(options.credentials,'omit');assert.equal(options.cache,'no-cache');requests++;return requests===1?initial:response;},
   valid:incoming=>{assert.strictEqual(incoming,value);return true;},snapshotProgress:{accept(incoming,at){assert.strictEqual(incoming,value);assert.equal(at,now);checks++;return 'accepted';}},

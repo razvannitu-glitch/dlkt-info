@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {findCity} from '../.build/src/local/cities.js';
 import {currentLocalSnapshot} from '../.build/src/local/contracts.js';
-import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
+import {newsFeedsFor} from '../.build/src/local/news-policy.js';
 import {parseLocalNews} from '../.build/src/local/news-service.js';
 import {LocalBriefingService,newsCard} from '../.build/src/local/service.js';
 import {parseCmteb,CMTEB_SOURCE} from '../.build/src/local/cmteb.js';
@@ -14,7 +14,7 @@ import {selectHomeLocal,selectHomeLanguage} from '../.build/src/iceo/home-local.
 import {keyThing} from '../.build/src/glance/presentation.js';
 
 const now=Date.parse('2026-11-18T20:30:00.000Z'),checkedAt=new Date(now).toISOString(),city=findCity('683506');
-const b365=CITY_NEWS_FEEDS.find(source=>source.id==='bucharest-b365'),buletin=CITY_NEWS_FEEDS.find(source=>source.id==='bucharest-buletin');
+const b365=newsFeedsFor(city).find(source=>source.id==='bucharest-b365'),buletin=newsFeedsFor(city).find(source=>source.id==='bucharest-buletin');
 const escape=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 function parsed(source,titles,offset=0,published='Wed, 18 Nov 2026 18:00:00 +0000'){
  const items=titles.map((title,index)=>{
@@ -27,7 +27,7 @@ function parsed(source,titles,offset=0,published='Wed, 18 Nov 2026 18:00:00 +000
  assert.equal(result.articles.length,titles.length);
  return result.articles;
 }
-function health(articles){return CITY_NEWS_FEEDS.map(source=>({sourceId:source.id,publisher:source.publisher,feedUrl:source.endpoint,termsUrl:source.termsUrl,state:'ready',checkedAt,count:articles.filter(article=>article.sourceId===source.id).length,rejected:0,error:null}));}
+function health(articles){return newsFeedsFor(city).map(source=>({sourceId:source.id,publisher:source.publisher,feedUrl:source.endpoint,termsUrl:source.termsUrl,state:'ready',checkedAt,count:articles.filter(article=>article.sourceId===source.id).length,rejected:0,error:null}));}
 function local(articles,support=[]){
  const cards=[...support,...articles.map(article=>newsCard(article,city))],coverage=[];
  if(support.some(card=>card.kind==='event'))coverage.push({domain:'events',state:'partial',checkedAt,sourceUrl:'https://arcub.ro/agenda',note:'Controlled ARCUB schedule.'});
@@ -182,7 +182,7 @@ test('Romanian local publications under24h join Top as the same checked records 
 test('reading language retains Romanian originals and an explicit edition filter narrows only source language',()=>{
  const snapshot=freeze(local(parsed(b365,['Bucuresti: Metrorex anunta programul magistralei 6'],60),[forecast(),event(42)]));
  const before=JSON.stringify(snapshot),original=snapshot.cards.find(card=>card.kind==='local-news');
- assert.equal(CITY_NEWS_FEEDS.find(feed=>feed.id===original.news.sourceId).language,'ro');
+ assert.equal(newsFeedsFor(city).find(feed=>feed.id===original.news.sourceId).language,'ro');
  for(const language of ['en','fr','ja','ar','ro']){
   const selected=selectHomeLanguage(snapshot,city,now,language);
   assert.equal(selected.cards.length,3,language);assert.deepEqual(selected.topNews,[original]);

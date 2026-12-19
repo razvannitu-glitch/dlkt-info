@@ -159,6 +159,10 @@ function acquisitionScore(value:NewsCandidate):number{
 function candidatePriority(value:NewsCandidate):number {
   return value.category===null?0:headlineDiscoveryPriority(value.title,value.category);
 }
+// Publisher labels are unique in the reviewed registry. A publisher with no
+// reviewed edition retains a discovery opportunity without a language claim.
+const publisherEditionKey=(label:string,language:NewsSourceLanguage|null):string=>label+'|'+(language??'');
+
 /** Categories balance observed subjects; they never decide admission or impose a per-category cap. */
 function fairNewsOrder(values:readonly NewsCandidate[],limit:number,featuredUrls:ReadonlySet<string>=new Set()):NewsCandidate[]{
   // Ranking is pure within this invocation. Compute each headline signal once,
@@ -173,17 +177,17 @@ function fairNewsOrder(values:readonly NewsCandidate[],limit:number,featuredUrls
   // Give each observed, reviewed edition one acquisition opportunity. Unknown
   // languages remain unknown; a single-language supply keeps its existing order.
   const firstByLanguage=new Map<NewsSourceLanguage,NewsCandidate>();
-  // At transport saturation only, protect the last discovery opportunity of
-  // a reviewed publication country. This is supply provenance, not event
-  // geography, article admission, or a new publisher permission.
-  const countryByRow=new Map<NewsCandidate,string>(),firstByCountry=new Map<string,NewsCandidate>();
+  // Each publisher has one publication country at most. Retaining each
+  // available publisher edition also keeps that country represented, even
+  // when its language is better supplied by another publisher.
+  const editionByRow=new Map<NewsCandidate,string>(),firstByEdition=new Map<string,NewsCandidate>();
   const saturated=values.length>limit;
   for(const row of values){
     const publication=sourcePublicationContext(row.sourceUrl),language=publication?.language??null;
-    if(saturated&&publication){
-      const country=publication.publisherCountryCode,previous=firstByCountry.get(country);
-      countryByRow.set(row,country);
-      if(!previous||compare(row,previous)<0)firstByCountry.set(country,row);
+    if(saturated){
+      const edition=publisherEditionKey(row.publisher,language),previous=firstByEdition.get(edition);
+      editionByRow.set(row,edition);
+      if(!previous||compare(row,previous)<0)firstByEdition.set(edition,row);
     }
     if(language===null)continue;
     const previous=firstByLanguage.get(language);
@@ -232,16 +236,15 @@ function fairNewsOrder(values:readonly NewsCandidate[],limit:number,featuredUrls
   // Removing only the promoted row references preserves the previous remaining
   // order and leaves canonical-URL deduplication to mergeNewsCandidates.
   const result=languageFirst.length?[...languageFirst,...selected.filter(row=>!promoted.has(row))].slice(0,limit):selected;
-  if(!saturated||firstByCountry.size===0)return result;
-  // Do not displace a promoted language, or the only retained candidate of
-  // another reviewed country. Leave the existing ranked order untouched
-  // unless a country would otherwise disappear from the capped durable pool.
+  if(!saturated)return result;
+  // Keep the promoted languages and the first representative of each
+  // edition. Replace only surplus rows at the tail of the capped pool.
   const protectedRows=new Set(languageFirst),present=new Set<string>();
   for(const row of result){
-    const country=countryByRow.get(row);
-    if(country!==undefined&&!present.has(country)){present.add(country);protectedRows.add(row);}
+    const edition=editionByRow.get(row)!;
+    if(!present.has(edition)){present.add(edition);protectedRows.add(row);}
   }
-  const missing=[...firstByCountry].filter(([country])=>!present.has(country)).map(([,row])=>row).sort(compare);
+  const missing=[...firstByEdition].filter(([edition])=>!present.has(edition)).map(([,row])=>row).sort(compare);
   if(!missing.length)return result;
   const replaced=new Set<NewsCandidate>(),additions:NewsCandidate[]=[];
   let tail=result.length-1;
@@ -450,14 +453,13 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
  const publisherCoverage=new Map<string,number>(),publisherEditionCoverage=new Map<string,number>(),countryCoverage=new Map<string,number>(),byPublisher=new Map<string,NewsCandidate[]>();
  // The same reviewed publisher can operate independent language editions.
  // Stock in one edition cannot prove that another has verified originals.
- const publisherEditionKey=(id:string,language:NewsSourceLanguage):string=>id+'|'+language;
  const countryBucket=(country:string|null):string=>country===null?'unreviewed':'country:'+country;
  for(const card of fresh.values()){
   const publisher=publisherForNewsUrl(card.sourceUrl);if(!publisher)continue;
   publisherCoverage.set(publisher.id,(publisherCoverage.get(publisher.id)??0)+1);
   const publication=sourcePublicationContext(card.sourceUrl),language=publication?.language??null;
   if(language!==null){
-   const key=publisherEditionKey(publisher.id,language);
+   const key=publisherEditionKey(publisher.label,language);
    publisherEditionCoverage.set(key,(publisherEditionCoverage.get(key)??0)+1);
   }
   const country=countryBucket(publication?.publisherCountryCode??null);
@@ -475,12 +477,12 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
  // A zero-stock reviewed edition participates in the existing publisher
  // opportunity even if another edition of that publisher is well supplied.
  // Unknown provenance retains its established publisher-level stock rule.
- const missingPublisherEdition=(id:string,row:NewsCandidate):boolean=>{
+ const missingPublisherEdition=(row:NewsCandidate):boolean=>{
   const language=facts(row).language;
-  return language!==null&&!publisherEditionCoverage.has(publisherEditionKey(id,language));
+  return language!==null&&!publisherEditionCoverage.has(publisherEditionKey(row.publisher,language));
  };
  const publisherStock=new Map([...byPublisher].map(([id,rows])=>[id,
-  rows.some(row=>missingPublisherEdition(id,row))?0:publisherCoverage.get(id)??0]));
+  rows.some(missingPublisherEdition)?0:publisherCoverage.get(id)??0]));
  const countryAttempts=new Map<string,number>();
  const reserveCountry=(row:NewsCandidate):void=>{
   const country=countryBucket(facts(row).country);
@@ -533,7 +535,7 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
   // Feed-only publishers advance once per index cycle.
   if(revalidateRetained&&row&&available.length>1){
    const emptyPublisher=!publisherCoverage.has(publisherId);
-   const sweepRows=emptyPublisher?available:available.filter(candidate=>missingPublisherEdition(publisherId,candidate));
+   const sweepRows=emptyPublisher?available:available.filter(missingPublisherEdition);
    const turn=currentFeedPublishers.has(publisherId)?Math.floor(slot/publisherCycleSlots):slot;
    if(turn%2===1&&sweepRows.length&&(sweepRows.length!==available.length||rank(row,available[available.length-1]!)!==0)){
     sweepRows.sort((a,b)=>a.sourceUrl<b.sourceUrl?-1:a.sourceUrl>b.sourceUrl?1:0);
@@ -576,6 +578,30 @@ export function newsAcquisitionOrder(values:readonly NewsCandidate[],limit:numbe
  for(const row of ordered){
   if(prioritySelections>=4||selected.length>=limit)break;
   if(!unchanged(row)&&(facts(row).priority===2||featuredUrls.has(row.sourceUrl))&&take(row))prioritySelections++;
+ }
+ // Publisher and language turns alone can both miss the same edition:
+ // a French original from one publisher and an English original from
+ // another leave the former's English edition without a verification.
+ // Use spare discovery capacity only, after urgent news, URL sweep, and
+ // renewals. Rotate both editions and original URLs on a stable pool.
+ if(revalidateRetained&&selected.length<limit){
+  const representedEditions=new Set(selected.map(row=>publisherEditionKey(row.publisher,facts(row).language)));
+  const gaps=new Map<string,NewsCandidate[]>();
+  for(const rows of byPublisher.values())for(const row of rows){
+   if(!missingPublisherEdition(row))continue;
+   const edition=publisherEditionKey(row.publisher,facts(row).language);
+   if(representedEditions.has(edition))continue;
+   const eligible=gaps.get(edition)??[];eligible.push(row);gaps.set(edition,eligible);
+  }
+  const keys=[...gaps.keys()].sort();
+  // When only a subset fits, advance the URL cursor per full edition
+  // cycle so equal-sized queues do not repeatedly offer the same URL.
+  const turn=keys.length>limit-selected.length?Math.floor(slot/keys.length):slot;
+  for(let i=0;i<keys.length&&selected.length<limit;i++){
+   const rows=gaps.get(keys[(slot+i)%keys.length]!)!;
+   rows.sort((a,b)=>a.sourceUrl<b.sourceUrl?-1:a.sourceUrl>b.sourceUrl?1:0);
+   take(rows[turn%rows.length]!);
+  }
  }
  for(const ceiling of [NEWS_CATEGORY_ACQUISITION_POLICY.minimum,NEWS_CATEGORY_ACQUISITION_POLICY.target]){
   for(;;){

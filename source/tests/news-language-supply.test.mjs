@@ -166,3 +166,44 @@ test('review expiry uses the same UTC calendar-day boundary as direct sources',a
   assert.equal(requests,0);
   assert.ok(after.every(result=>result.health.error==='RIGHTS_REVIEW_EXPIRED'&&result.health.verifiedAt===null));
 });
+
+const frenchTitle='Une enquête vise une entreprise de logiciels et d’intelligence artificielle';
+function france(lang,id,title){
+  const sourceUrl='https://www.france24.com/'+lang+'/article-'+id;
+  return {sourceUrl,title,publisher:'France 24',indexedAt:new Date(now).toISOString(),category:classifyNewsHeadline(title,sourceUrl)};
+}
+
+test('the 5000-URL pool preserves reviewed publisher editions even where country and language are already represented',()=>{
+  const strong=france('fr',1,frenchTitle),rare=france('en',2,'New artificial intelligence software launches for laptops');
+  const unknown={...rare,sourceUrl:'https://www.reuters.com/technology/controlled-source',publisher:'Reuters'};
+  const values=[...english(5000),strong,rare,unknown];
+  const pool=mergeNewsCandidates(values,now);
+  assert.equal(pool.length,5000);
+  assert.equal(new Set(pool.map(r=>r.sourceUrl)).size,5000);
+  for(const item of [strong,rare,unknown])assert.ok(pool.some(r=>r.sourceUrl===item.sourceUrl),'missing '+item.sourceUrl);
+  assert.equal(sourceLanguage(unknown),null);
+  assert.deepEqual(mergeNewsCandidates(values.reverse(),now),pool);
+});
+
+test('a publisher edition missing from a busy first pass can obtain a real verification after publisher and language turns',async()=>{
+  const rare=france('en',999,'New artificial intelligence software launches for laptops');
+  const common=[
+    ...Array.from({length:130},(_,i)=>france('fr',i,frenchTitle+' '+i)),
+    ...Array.from({length:240},(_,i)=>candidate('en',i,titles.en+' '+i)),
+  ];
+  const byUrl=new Map([...common,rare].map(r=>[r.sourceUrl,r]));
+  for(const valid of [false,true]){
+    const requested=[];
+    const results=await discoverNews(async input=>{
+      const url=String(input);
+      if(url===NEWS_INDEX_URL)return response(gal([...byUrl.values()]),'application/rss+xml');
+      const row=byUrl.get(url);assert.ok(row);
+      requested.push(url);
+      return response(!valid&&row===rare?'<html><head></head></html>':html(row),'text/html');
+    },now,[],undefined,{...options,maxArticleRequests:60,revalidateRetained:true});
+    assert.equal(requested.length,60);
+    assert.equal(new Set(requested).size,60);
+    assert.ok(requested.includes(rare.sourceUrl),'France 24 in French and DW in English cannot stand in for France 24 in English');
+    assert.equal(results.flatMap(r=>r.cards).some(card=>card.sourceUrl===rare.sourceUrl),valid,'only the verified original enters the edition');
+  }
+});

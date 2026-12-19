@@ -13,7 +13,7 @@ import {newsCard} from '../.build/src/local/service.js';
 import {validArchiveCard} from '../.build/src/share/archive.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {parseLocalNews} from '../.build/src/local/news-service.js';
-import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
+import {CITY_NEWS_FEEDS,newsFeedsFor} from '../.build/src/local/news-policy.js';
 import {NOW,iso,hash,article,local,epoch,CorpusMemoryStore,CATEGORIES,syntheticNF} from './fixtures/news-corpus.mjs';
 
 const KEY='nf-order-controlled-cursor-key-'.repeat(3),time=NOW+1000;
@@ -141,17 +141,17 @@ test('browser and server use identical priority and stable tie semantics',()=>{
 });
 test('pre-grouping page and source cursors expire before a corpus read',async()=>{
  const first=reader(Array.from({length:25},(_,i)=>article(500+i))),page=await first.service.read(query()),payload=decoded(page.nextCursor),reads=first.store.reads.length;
- assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261216-r30-geo13');assert.equal(payload.version,'news-cursor-12');assert.equal(payload.selection,'browse');
+ assert.equal(payload.orderVersion,'dlkt-nf-v2-finite-selection-20261216-r30-geo21');assert.equal(payload.version,'news-cursor-12');assert.equal(payload.selection,'browse');
  for(const version of ['news-cursor-8','news-cursor-9'])await assert.rejects(first.service.read(query({cursor:sign({...payload,version})})),/NEWS_EDITION_EXPIRED/);
  assert.equal(first.store.reads.length,reads);
  const previousOrders=['iptc17-local-national-world-publisher-rounds-20261202-r16','dlkt-nf-v1-global-category-rounds-20261202-r17','dlkt-nf-v2-finite-selection-20261202-r18','dlkt-nf-v2-finite-selection-20261203-r19','dlkt-nf-v2-finite-selection-20261203-r20','dlkt-nf-v2-finite-selection-20261203-r21','dlkt-nf-v2-finite-selection-20261206-r22','dlkt-geographic-home-20261206-r23',
-  'dlkt-nf-v2-finite-selection-20261206-r24','dlkt-geographic-home-20261206-r25','dlkt-geographic-home-20261207-r26','dlkt-home-diversity-20261207-r28'];
+  'dlkt-nf-v2-finite-selection-20261206-r24','dlkt-geographic-home-20261206-r25','dlkt-geographic-home-20261207-r26','dlkt-home-diversity-20261207-r28','dlkt-nf-v2-finite-selection-20261216-r30-geo13','dlkt-nf-v2-finite-selection-20261216-r30-geo14','dlkt-nf-v2-finite-selection-20261216-r30-geo15','dlkt-nf-v2-finite-selection-20261216-r30-geo16','dlkt-nf-v2-finite-selection-20261216-r30-geo17','dlkt-nf-v2-finite-selection-20261216-r30-geo18','dlkt-nf-v2-finite-selection-20261216-r30-geo19','dlkt-nf-v2-finite-selection-20261216-r30-geo20'];
  for(const orderVersion of previousOrders){
   await assert.rejects(first.service.read(query({cursor:sign({...payload,orderVersion})})),/NEWS_EDITION_EXPIRED/);assert.equal(first.store.reads.length,reads);
  }
  const second=reader(Array.from({length:6},(_,i)=>report(600+i,'CVE-2026-789012 cybersecurity report from publication '+i))),groupPage=await second.service.read(query()),group=groupPage.items[0];
  assert.ok(group.story.nextSourcesCursor);const sourcePayload=decoded(group.story.nextSourcesCursor),sourceReads=second.store.reads.length;
- assert.equal(sourcePayload.orderVersion,'dlkt-nf-v2-finite-selection-20261216-r30-geo13');assert.equal(sourcePayload.version,'news-cursor-12');assert.equal(sourcePayload.selection,'browse');
+ assert.equal(sourcePayload.orderVersion,'dlkt-nf-v2-finite-selection-20261216-r30-geo21');assert.equal(sourcePayload.version,'news-cursor-12');assert.equal(sourcePayload.selection,'browse');
  for(const version of ['news-cursor-8','news-cursor-9'])await assert.rejects(second.service.readSources(sign({...sourcePayload,version})),/NEWS_EDITION_EXPIRED/);
  assert.equal(second.store.reads.length,sourceReads);
  for(const orderVersion of previousOrders){
@@ -159,11 +159,11 @@ test('pre-grouping page and source cursors expire before a corpus read',async()=
  }
 });
 test('a local strongest original remains bound to its grouped source and every source is preserved',async()=>{
- const city=findCity('683506'),feed=CITY_NEWS_FEEDS[0],titles=Array.from({length:20},(_,i)=>'Bucuresti: Consiliul prezinta raportul pentru scolile din comunitate dupa consultarea publica numarul '+i);
+ const city=findCity('683506'),feed=newsFeedsFor(city)[0],titles=Array.from({length:20},(_,i)=>'Bucuresti: Consiliul prezinta raportul pentru scolile din comunitate dupa consultarea publica numarul '+i);
  const entries=titles.map((title,i)=>'<item><title>'+title+'</title><link>https://b365.ro/nf-control-'+(523450+i)+'/</link><pubDate>'+new Date(NOW-10000).toUTCString()+'</pubDate></item>').join('');
  const body='<rss version="2.0"><channel><title>'+feed.title+'</title><link>'+feed.home+'</link>'+entries+'</channel></rss>';
  const parsed=parseLocalNews(body,feed.id,city,iso(NOW),NOW,{full:true});assert.equal(parsed.articles.length,20);
- const entry={city,snapshot:{articles:parsed.articles,sources:CITY_NEWS_FEEDS.map(source=>({sourceId:source.id,publisher:source.publisher,feedUrl:source.endpoint,termsUrl:source.termsUrl,
+ const entry={city,snapshot:{articles:parsed.articles,sources:newsFeedsFor(city).map(source=>({sourceId:source.id,publisher:source.publisher,feedUrl:source.endpoint,termsUrl:source.termsUrl,
   state:'ready',checkedAt:iso(NOW),count:source.id===feed.id?20:0,rejected:0,error:null}))}};
  const records=titles.flatMap((title,i)=>Array.from({length:3},(_,j)=>report(1000+i*3+j,title,{language:'ro',boundary:'日'.repeat(3900),attribution:'文'.repeat(3900)})));
  const before=JSON.stringify([records,entry]),{service}=reader(records,[entry]),page=await service.read(query({language:'ro',cityId:city.id}));

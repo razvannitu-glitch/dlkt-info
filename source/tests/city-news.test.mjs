@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
 import {LocalNewsService,parseLocalNews} from '../.build/src/local/news-service.js';
-import {CITY_NEWS_FEEDS,NEWS_CHECK_MS,newsFeed,newsFeedsFor,newsGeographicAnchors,newsSourceForUrl,validLocalNewsArticle} from '../.build/src/local/news-policy.js';
+import {NEWS_CHECK_MS,newsFeed,newsFeedsFor,newsGeographicAnchors,newsSourceForUrl,validLocalNewsArticle} from '../.build/src/local/news-policy.js';
 
 const now=Date.parse('2026-11-18T20:30:00.000Z'),checkedAt=new Date(now).toISOString();
 const city={id:'683506',name:'Bucharest',countryCode:'RO',country:'Romania',region:'Bucuresti',lat:44.4323,lon:26.1063,timezone:'Europe/Bucharest'};
@@ -20,11 +20,12 @@ function feed(source,items=[item(source)],{title=source.title,home=source.home}=
 const parse=(source,body=feed(source),time=now,at=checkedAt)=>parseLocalNews(body,source.id,city,at,time);
 const xmlResponse=body=>new Response(body,{status:200,headers:{'content-type':'application/rss+xml; charset=UTF-8'}});
 const robotsResponse=(body='User-agent: *\nAllow: /\n',status=200)=>new Response(body,{status,headers:{'content-type':'text/plain'}});
-const sourceForRequest=url=>CITY_NEWS_FEEDS.find(source=>new URL(source.endpoint).origin===new URL(url).origin);
+const sourceForRequest=url=>newsFeedsFor(city).find(source=>new URL(source.endpoint).origin===new URL(url).origin);
 
 
 test('reviewed journalism keeps publisher dates, exact feed provenance, local anchors and reviewed publisher credits',()=>{
- for(const source of CITY_NEWS_FEEDS){
+ const feeds=newsFeedsFor(city);assert.deepEqual(feeds.map(source=>source.id),[b365.id,buletin.id]);
+ for(const source of feeds){
   const body=feed(source),result=parse(source,body);assert.equal(result.articles.length,1);assert.equal(result.rejected,0);
   const article=result.articles[0];assert.ok(validLocalNewsArticle(article,city,now));
   assert.equal(article.publishedAt,'2026-11-18T18:00:00.000Z');assert.equal(article.checkedAt,checkedAt);
@@ -98,7 +99,37 @@ test('unknown, future and old publication dates are never replaced with retrieva
  assert.equal(parse(b365,feed(b365,[item(b365,{date:new Date(now-72*3600000-1000).toUTCString()})])).articles.length,0);
  assert.equal(parse(b365,feed(b365,[item(b365,{date:new Date(now-72*3600000).toUTCString()})])).articles.length,1);
  for(const at of [new Date(now-NEWS_CHECK_MS).toISOString(),new Date(now+5001).toISOString(),'2026-02-31T00:00:00.000Z','invalid'])assert.throws(()=>parse(b365,feed(b365),now,at),/NEWS_CHECK_EXPIRED/u);
- assert.throws(()=>parse(b365,feed(b365),Date.parse('2026-12-19T12:00:00Z'), '2026-12-19T12:00:00.000Z'),/NEWS_RIGHTS_EXPIRED/u);
+ assert.throws(()=>parse(b365,feed(b365),Date.parse('2027-01-19T00:00:00Z'), '2027-01-19T00:00:00.000Z'),/NEWS_RIGHTS_EXPIRED/u);
+});
+
+test('the verified December 19 quote-only renewals restore current local news without reopening historical Buletin licensing',()=>{
+ const current=Date.parse('2026-12-19T12:00:00Z'),at=new Date(current).toISOString();
+ const currentFeed=feed(buletin,[item(buletin,{date:new Date(current-1000).toUTCString()})]);
+ const {articles,rejected}=parse(buletin,currentFeed,current,at);
+ assert.equal(articles.length,1);assert.equal(rejected,0);
+ assert.ok(validLocalNewsArticle(articles[0],city,current));
+ assert.equal(articles[0].byline,'By Autor Exemplu');
+ assert.ok(articles[0].title.length+1+(articles[0].summary?.length??0)<=500);
+ const legacy={...articles[0],attribution:'Source: Buletin de București. CC BY 4.0. Publisher headline and optional excerpt selected from the feed; the excerpt may be shortened. Read the original article.',licenseUrl:'https://creativecommons.org/licenses/by/4.0/'};
+ assert.equal(validLocalNewsArticle(legacy,city,current),false);
+ const previous=Date.parse('2026-12-18T23:59:59.999Z');
+ assert.equal(validLocalNewsArticle({...legacy,publishedAt:new Date(previous-1000).toISOString(),checkedAt:new Date(previous).toISOString(),validUntil:new Date(previous+NEWS_CHECK_MS).toISOString()},city,previous),true);
+ const b365Feed=feed(b365,[item(b365,{date:new Date(current-1000).toUTCString()})]);
+ const currentB365=parse(b365,b365Feed,current,at);
+ assert.equal(currentB365.rejected,0);assert.equal(currentB365.articles.length,1);
+ const original=currentB365.articles[0];assert.ok(validLocalNewsArticle(original,city,current));
+ assert.ok(original.title.length+(original.summary?1+original.summary.length:0)<=250);
+ assert.equal(Object.hasOwn(original,'licenseUrl'),false);assert.equal(Object.hasOwn(original,'byline'),false);
+ assert.equal(original.attribution,b365.attribution);assert.equal(original.documentUrl,b365.endpoint);
+ assert.equal(validLocalNewsArticle({...original,summary:'x'.repeat(250)},city,current),false);
+ assert.equal(validLocalNewsArticle({...original,licenseUrl:'https://creativecommons.org/licenses/by/4.0/'},city,current),false);
+ const last=Date.parse('2027-01-18T23:59:59.999Z'),lastAt=new Date(last).toISOString();
+ const lastArticle=parse(b365,feed(b365,[item(b365,{date:new Date(last-1000).toUTCString()})]),last,lastAt).articles[0];
+ assert.ok(validLocalNewsArticle(lastArticle,city,last));
+ assert.equal(validLocalNewsArticle(lastArticle,city,last+1),false);
+ assert.throws(()=>parse(b365,b365Feed,last+1,new Date(last+1).toISOString()),/NEWS_RIGHTS_EXPIRED/u);
+ const expired=Date.parse('2027-01-19T12:00:00Z');
+ assert.throws(()=>parse(buletin,currentFeed,expired,new Date(expired).toISOString()),/NEWS_RIGHTS_EXPIRED/u);
 });
 
 test('duplicate URLs are collapsed and each source is capped without fabricated padding',()=>{

@@ -42,6 +42,70 @@ test('one directly located development works across publishers and reading langu
  assert.equal(cityTier('VIDEO | Hospital reopens in Bucharest — Reuters'),'local');
 });
 
+test('complete Portuguese statutory and regulatory decisions bind the named country rather than the DW edition or reader',async()=>{
+ const {resolveSourceGeography}=await import('../.build/src/iceo/news-event-geography.js');
+ const {resolveSourceGeography:browserResolve}=await import('../public/news-event-geography.js');
+ const {eventCountryCode}=await import('../.build/src/explore/event-city-identity.js');
+ const {NewsPageService}=await import('../.build/src/iceo/news-page.js');
+ const {validNewsPage,validNewsGlobalCard}=await import('../.build/src/iceo/news-page-contracts.js');
+ const {validNewsPage:browserValidate}=await import('../public/news-page-contracts.js');
+ const {sourceLanguage}=await import('../.build/src/iceo/news-sources.js');
+ const {LOCALES}=await import('../.build/src/i18n/locale.js');
+ const {epoch,CorpusMemoryStore,NOW}=await import('./fixtures/news-corpus.mjs');
+ // Verified, title-only originals in production corpus revision 16957,
+ // 2026-12-19, DW Portuguese edition. Use fixtures with stable test dates.
+ const examples=[
+  ['Alemanha amplia poderes de agências de espionagem','DE'],
+  ['França explicita em lei que sexo não é obrigação conjugal','FR'],
+  ['EUA aprovam exame de sangue para detectar câncer, apesar de dúvidas sobre eficácia','US'],
+  ['Portugal reforça os poderes dos serviços de segurança','PT'],
+  ['Brasil estabelece em lei que o acesso ao ensino é um direito fundamental','BR'],
+  ['Estados Unidos autorizam teste de sangue para detectar doenças','US'],
+ ];
+ assert.equal(new Intl.DisplayNames(['pt'],{type:'region',style:'short'}).of('US'),'EUA');
+ assert.equal(eventCountryCode('EUA'),null);assert.equal(eventCountryCode('eua'),null);
+ const cards=examples.map(([title],index)=>{
+  const card={...article(47270+index,{language:'pt-br'}),title};card.contentHash=hash(cardContent(card));
+  assert.ok(validNewsGlobalCard(card,NOW+1000));assert.equal(sourceLanguage(card),'pt-BR');
+  return card;
+ });
+ for(const [index,[title,country]] of examples.entries()){
+  const source={kind:'global',card:cards[index]};
+  for(const resolve of [resolveSourceGeography,browserResolve]){
+   assert.deepEqual(resolve(source,null,country,undefined,eventCityProof),{tier:'national',witness:null},title);
+   assert.deepEqual(resolve(source,null,country==='DE'?'FR':'DE',undefined,eventCityProof),{tier:'international',witness:null},title);
+  }
+  assert.equal(newsSourceEventTier(source,null,country),'national',title);
+ }
+ for(const [title,at] of [
+  ['Portugal e França ampliam poderes de agências de espionagem','PT'],
+  ['Portugal amplia poderes de agências de inteligência em França','PT'],
+  ['Portugal amplia poderes de agências de inteligência em França','FR'],
+  ['Portugal não amplia poderes de agências de inteligência','PT'],
+  ['Portugal poderia ampliar poderes de agências de inteligência','PT'],
+  ['Portugal amplia poderes de agências de inteligência?','PT'],
+  ['Geórgia amplia poderes de agências de espionagem','GE'],
+  ['Lisboa amplia poderes de agências de espionagem','PT'],
+  ['Eua aprovam exame de sangue para detectar câncer','US'],
+  ['Fire in EUA','US'],
+  ['The average pay in EUA rose by 2%','US'],
+  ['France 24: Portugal amplia poderes de agências de espionagem','PT'],
+  ['França explicita em lei que sexo não é obrigação conjugal; país revoga norma','FR'],
+ ]){
+  const source=global(title);
+  for(const resolve of [resolveSourceGeography,browserResolve])assert.equal(resolve(source,null,at,undefined,eventCityProof).tier,'international',title);
+ }
+ const paris=findCity('2988507'),service=new NewsPageService(new CorpusMemoryStore([epoch(cards)]),'portuguese-country-decision-test-key-123456789012345678901234567890',()=>NOW+1000);
+ let order;
+ for(const {code:language} of LOCALES){
+  const page=await service.read({language,sourceScope:'all',geographicHome:true,cityId:paris.id,countryCode:'FR',filter:'all',cursor:null});
+  assert.deepEqual(page.coverage,{local:0,national:1,international:cards.length-1},language);
+  assert.equal(page.items[0].card.title,examples[1][0],language);
+  assert.ok(validNewsPage(page,NOW+1000,paris),language);assert.ok(browserValidate(page,NOW+1000,paris),language);
+  const keys=page.items.map(item=>item.key);if(order)assert.deepEqual(keys,order,language);else order=keys;
+ }
+});
+
 test('a complete, directly located incident recognizes exact country names in every supported locale',async()=>{
  const {LOCALES}=await import('../.build/src/i18n/locale.js');
  const {newsSourceEventTier:publicTier}=await import('../public/news-event-geography.js');
@@ -815,6 +879,84 @@ test('a legislative object accepts exact localized national labels in all suppor
   for(const tier of [newsSourceEventTier,publicTier]){
    assert.equal(tier(source,null,country),'national',locale+':'+label);
    assert.equal(tier(source,null,foreign),'international',locale+':'+foreign);
+  }
+ }
+});
+
+test('ambiguous bare calendar and common nouns cannot manufacture a local event',async()=>{
+ const {resolveSourceGeography}=await import('../.build/src/iceo/news-event-geography.js');
+ const {resolveSourceGeography:browserResolve,pageItemEventTier:browserReplay}=await import('../public/news-event-geography.js');
+ for(const [id,country,bare,qualified] of [
+  ['2643071','GB','Fire in March','Fire in March, England'],
+  ['4733624','US','Storms in Spring','Storms in Spring, Texas'],
+  ['10689554','IN','Fire in Bank','Fire in Bank, Madhya Pradesh'],
+  ['1635283','ID','Fire in Metro','Fire in Metro, Lampung'],
+  ['2643071','GB','Hospitals reopen in March','Fire in March, England'],
+  ['2643071','GB','Public hospitals in March','Fire in March, England'],
+ ]){
+  const area=findCity(id);assert.ok(area,id);
+  const uncertain=global(bare),certain=global(qualified);
+  for(const resolve of [resolveSourceGeography,browserResolve]){
+   for(const selected of [area,null])assert.deepEqual(resolve(uncertain,selected,country,undefined,eventCityProof),{tier:'international',witness:null},bare);
+   const result=resolve(certain,area,country,undefined,eventCityProof);
+   assert.equal(result.tier,'local',qualified);
+   assert.ok(result.witness,qualified);
+   for(const replay of [pageItemEventTier,browserReplay]){
+    assert.equal(replay(uncertain,area,country),'international',bare);
+    assert.equal(replay({...certain,catalogCity:result.witness},area,country),'local',qualified);
+   }
+  }
+ }
+});
+
+test('title-case civic authority names bind the city without claiming a neighborhood',async()=>{
+ const {resolveSourceGeography}=await import('../.build/src/iceo/news-event-geography.js');
+ const {resolveSourceGeography:browserResolve,pageItemEventTier:browserReplay}=await import('../public/news-event-geography.js');
+ const march=findCity('2643071'),craiova=findCity('680332');
+ for(const [title,area,country,other] of [
+  ['Bucharest City Council approves new road repairs',city,'RO',craiova],
+  ['Bucharest City Council Approves New Road Repairs',city,'RO',craiova],
+  ['Bucharest City Council approves a training simulation for road crews',city,'RO',craiova],
+  ["Bucharest's City Council approves new road repairs",city,'RO',craiova],
+  ['March city council approves new road repairs',march,'GB',null],
+  ['March City Council approves new road repairs',march,'GB',null],
+ ]){
+  const source=global(title);
+  for(const resolve of [resolveSourceGeography,browserResolve]){
+   const result=resolve(source,area,country,area===city?'Sector 6':undefined,eventCityProof);
+   assert.equal(result.tier,'local',title);assert.ok(result.witness,title);
+   for(const replay of [pageItemEventTier,browserReplay])assert.equal(replay({...source,catalogCity:result.witness},area,country,area===city?'Sector 6':undefined),'local',title);
+   assert.equal(resolve(source,other,country,undefined,eventCityProof).tier,'national',title);
+  }
+ }
+ for(const title of ['Bucharest City Council approves road repairs in Madrid','Bucharest City Council approves a fictional plan in a simulation']){
+  for(const resolve of [resolveSourceGeography,browserResolve])assert.deepEqual(resolve(global(title),city,'RO',undefined,eventCityProof),{tier:'international',witness:null},title);
+ }
+});
+
+test('facility/withdrawal prefixes cannot hide directly attached denial or simulation',async()=>{
+ const {resolveSourceGeography}=await import('../.build/src/iceo/news-event-geography.js');
+ const {resolveSourceGeography:browserResolve,pageItemEventTier:browserReplay}=await import('../public/news-event-geography.js');
+ for(const title of [
+  'Panică la spitalul din București ar putea fi o simulare',
+  'Incendiu la spitalul din București nu a avut loc',
+  'Panică la spitalul din București: nu a avut loc',
+  'A radio station is withdrawn from Romania only in a fictional simulation',
+ ]){
+  const source=global(title);
+  for(const resolve of [resolveSourceGeography,browserResolve])assert.deepEqual(resolve(source,city,'RO',undefined,eventCityProof),{tier:'international',witness:null},title);
+  for(const replay of [pageItemEventTier,browserReplay])assert.equal(replay(source,city,'RO'),'international',title);
+ }
+ for(const [title,expect] of [
+  ['Panică la spitalul din București: incident în salon','local'],
+  ['Incendiu la spitalul din București: nimeni nu a fost rănit','local'],
+  ['A radio station is withdrawn from Romania after the licence expires','national'],
+ ]){
+  const source=global(title);
+  for(const resolve of [resolveSourceGeography,browserResolve]){
+   const result=resolve(source,city,'RO',undefined,eventCityProof);
+   assert.equal(result.tier,expect,title);
+   for(const replay of [pageItemEventTier,browserReplay])assert.equal(replay(result.witness?{...source,catalogCity:result.witness}:source,city,'RO'),expect,title);
   }
  }
 });

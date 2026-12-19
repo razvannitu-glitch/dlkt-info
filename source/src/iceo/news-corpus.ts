@@ -114,10 +114,6 @@ export async function collectCorpusLocalNews(signal?:AbortSignal):Promise<readon
  if(signal?.aborted)throw Error('NEWS_CORPUS_ABORTED');
  const cities=[...new Set(CITY_NEWS_FEEDS.map(source=>source.cityId))].map(id=>findCity(id));
  if(cities.some(city=>city===null))throw Error('NEWS_CORPUS_CITY_INVALID');
- const pending=Promise.all(cities.map(async city=>({city:city!,snapshot:await localNewsService.snapshot(city!,{full:true})})));
- if(!signal)return pending;
- let abort:()=>void=()=>{};
- try{return await Promise.race([pending,new Promise<never>((_resolve,reject)=>{
-  abort=()=>reject(Error('NEWS_CORPUS_ABORTED'));signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();
- })]);}finally{signal.removeEventListener('abort',abort);}
+ try{return await localNewsService.snapshotMany(cities.map(city=>city!),{full:true,...(signal?{signal}:{})});}
+ catch(error){if(signal?.aborted)throw Error('NEWS_CORPUS_ABORTED');throw error;}
 }

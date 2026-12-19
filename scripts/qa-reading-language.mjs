@@ -5,7 +5,7 @@ import * as pageContracts from '../source/public/news-page-contracts.js';
 import * as translationContracts from '../source/public/editorial-translation-contracts.js';
 const {prepareReviewedEventBriefs,reviewedEventBrief,reviewedEvidenceDigest}=reviewedReadings;
 import {LOCALES} from '../source/public/i18n-locale.js';
-import {confirmsFieldLanguage,confirmsPublisherFieldLanguage} from './qa-field-language.mjs';
+import {confirmsExpandedFieldLanguage,confirmsFieldLanguage,confirmsPublisherFieldLanguage} from './qa-field-language.mjs';
 
 const normalize = value => typeof value === 'string' ? value.trim().replace(/\s+/gu, ' ') : '';
 const successful = new Set(['source', 'reviewed', 'publisher', 'prepared']);
@@ -109,6 +109,7 @@ export function verifiedPreparedReading(item,page,at) {
 }
 
 /** Availability in the captured public API and catalog, without a translation-provider request. */
+export const availableReadingStatus = value => successful.has(value);
 export function availableReadingField(expected, field, locale, at=Date.now()) {
   if (expected.brief) return 'reviewed';
   const publisher=expected.publisherReading;
@@ -149,9 +150,9 @@ export function assessReading(locale, expected, snapshot, eligibleEditionTotal=e
     return {key:item.key, title:classify('title', row, item, locale,at), summary:classify('summary', row, item, locale,at),
       sourcesMatch: Boolean(row) && JSON.stringify(row.sources) === JSON.stringify(item.sources)};
   });
-  const title = rows.filter(row => successful.has(row.title)).length;
-  const summary = rows.filter(row => successful.has(row.summary)).length;
-  const complete = rows.filter(row => successful.has(row.title) && successful.has(row.summary)).length;
+  const title = rows.filter(row => availableReadingStatus(row.title)).length;
+  const summary = rows.filter(row => availableReadingStatus(row.summary)).length;
+  const complete = rows.filter(row => availableReadingStatus(row.title) && availableReadingStatus(row.summary)).length;
   const sameOrder = expected.length === snapshot.cards.length && byKey.size === expected.length
     && new Set(expected.map(item => item.key)).size === expected.length
     && expected.every((item, index) => item.key === snapshot.cards[index].key);
@@ -176,10 +177,12 @@ export async function expectedReadings(page, catalog, observedAt, presentationLo
     if(!sameLocale||!Object.hasOwn(item,'editorialReading'))brief=reviewedEventBrief(item,presentationLocale,at);
     else if(item.editorialReading!==null&&typeof reviewedReadings.verifyPreparedEditorialReading==='function'){
       const checked=await reviewedReadings.verifyPreparedEditorialReading(item,presentationLocale,item.editorialReading);
-      if(checked&&Number.isFinite(at)&&checked.expiry>at&&confirmsFieldLanguage(checked.brief.title,presentationLocale)
-        &&confirmsFieldLanguage(checked.brief.summary,presentationLocale))brief=checked.brief;
+      if(checked&&Number.isFinite(at)&&checked.expiry>at)brief=checked.brief;
     }
-    if(!sameLocale&&brief&&(!confirmsFieldLanguage(brief.title,presentationLocale)||!confirmsFieldLanguage(brief.summary,presentationLocale)))brief=null;
+    // Match production language preparation only after independently binding
+    // the copy to the exact originals. The compact model omits some locales.
+    if(brief&&(!await confirmsExpandedFieldLanguage(brief.title,presentationLocale)
+      ||!await confirmsExpandedFieldLanguage(brief.summary,presentationLocale)))brief=null;
     return {
       key:item.key, title:original.card.title, summary:text?.summary, language:newsOriginalLanguage(original),
       prepared:sameLocale?verifiedPreparedReading(item,page,at):null,
@@ -196,12 +199,14 @@ export async function expectedReadings(page, catalog, observedAt, presentationLo
 export async function newsroomQueue(page, assessment, verifiedSourceGroups, presentationLocale=page.language) {
   const missing=[];
   for (const [index,row] of assessment.rows.entries()) {
-    if (successful.has(row.title) && successful.has(row.summary)) continue;
+    if (availableReadingStatus(row.title) && availableReadingStatus(row.summary)) continue;
     const item=page.items[index];
     if (item.key !== row.key) throw Error('READING_QUEUE_ORDER_CHANGED');
     const sources=verifiedSourceGroups?.[index] ?? [item,...(item.story?.related??[])];
     // Only a grouping supported by the public reading renderer can receive an authoring digest.
-    const complete=!item.story || item.story.basis==='shared-event' && item.story.nextSourcesCursor===null && sources.length===item.story.sourceTotal;
+    const complete=!item.story || item.story.nextSourcesCursor===null && (typeof pageContracts.completeEditorialSourceMembership==='function'
+      ?pageContracts.completeEditorialSourceMembership(item.story.basis,sources,item.story.sourceTotal)
+      :item.story.basis==='shared-event'&&sources.length===item.story.sourceTotal);
     missing.push({key:item.story?.key??item.key,url:item.card.sourceUrl,sourceUrls:sources.map(source=>source.card.sourceUrl),
       evidenceSha256:complete?await reviewedEvidenceDigest(sources):null,titleStatus:row.title,summaryStatus:row.summary});
   }
@@ -488,7 +493,7 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
         if(rejection)rejection={...rejection,...(matches&&!withinDeadline?{reason:'observation-deadline-exceeded'}:matches&&!recoveryReady?{reason:'recovery-unproved'}:{}),observation};
         if (matches&&recoveryReady&&withinDeadline) {
           const observed = traffic.readings(batch,locale);
-          const attached=entry.readingPage.language===locale&&['2','3'].includes(entry.query.readingFields)&&entry.readingPage.items.every(item=>Object.hasOwn(item,'editorialReading'));
+          const attached=entry.readingPage.language===locale&&['2','3','4'].includes(entry.query.readingFields)&&entry.readingPage.items.every(item=>Object.hasOwn(item,'editorialReading'));
           const attachedRows=attached?entry.readingPage.items.flatMap(item=>item.editorialReading===null?[]:[item.editorialReading.row]):null;
           const catalog=attached?null:observed?.catalog??(entry.readingPage.language===locale&&snapshot.newsroom===null?undefined:null);
           if (page !== entry.readingPage || previousCatalog !== catalog) {
@@ -502,7 +507,7 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
           const applicable = expected.filter(item=>published.has(item.brief?.revision));
           const shown = new Set(assessed.rows.filter(row=>row.title==='reviewed' && row.summary==='reviewed').map(row=>row.key));
           const preparedRows=expected.filter(item=>item.prepared!==null);
-          const preparedShown=preparedRows.filter(item=>{const row=assessed.rows.find(value=>value.key===item.key);return row&&successful.has(row.title)&&successful.has(row.summary);}).length;
+          const preparedShown=preparedRows.filter(item=>{const row=assessed.rows.find(value=>value.key===item.key);return row&&availableReadingStatus(row.title)&&availableReadingStatus(row.summary);}).length;
           receipt = {prepared:{attached:page.items.filter(item=>item.preparedTranslation!==undefined).length,verified:preparedRows.length,shown:preparedShown},
             reader:snapshot.newsroom,mode:attached?'attached':'catalogue',status:attached?entry.status:observed?.status??null,
             error:attached?entry.error:observed?.error??null,rows:attachedRows?.length??previousCatalog?.rows.length??null,

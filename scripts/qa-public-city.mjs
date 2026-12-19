@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {validCity} from '../source/public/local-contracts.js';
-import {validNewsCityId} from '../source/public/news-page-contracts.js';
+import {NEWS_READING_HEADERS,validNewsCityId} from '../source/public/news-page-contracts.js';
 
 const official = 'https://www.dlkt.info';
 
@@ -15,7 +15,11 @@ export async function publicGet(path, options) {
 }
 
 export async function publicJson(path, limit) {
-  const response = await publicGet(path);
+  // The reader opts into complete-source pair receipts. Without that signal,
+  // the server intentionally suppresses them for older tabs.
+  const url = new URL(path, official);
+  const pairs = url.origin === official && url.pathname === '/api/news-page' && ['3','4'].includes(url.searchParams.get('readingFields'));
+  const response = await publicGet(path, pairs ? {headers:NEWS_READING_HEADERS} : undefined);
   const chunks = [];
   let size = 0;
   assert.match(response.headers.get('content-type') ?? '', /^application\/json(?:;|$)/iu);

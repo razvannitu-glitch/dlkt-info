@@ -129,13 +129,13 @@ test('ICEO isolates duplicates from conflicting metadata and does not invent cor
 });
 test('ICEO public API never accepts private filters or writes',async()=>{
  const engine=new IceoEngine(async()=>http(),()=>now);const snapshot=reconcile([await engine.read(source)]);const load=async()=>snapshot;
- const result=out();await handleIceo({method:'GET',url:'/api/iceo',headers:{}},result.res,load);assert.equal(result.res.statusCode,200);assert.match(result.headers.get('cache-control'),/^public/);assert.equal(result.json().mode,'current-official-records');assert.equal(result.json().deltaAvailable,false);
- const second=out();await handleIceo({method:'GET',url:'/api/iceo',headers:{'if-none-match':result.headers.get('etag')}},second.res,load);assert.equal(second.res.statusCode,304);
+ const result=out();await handleIceo({method:'GET',url:'/api/iceo',headers:{}},result.res,load,()=>now);assert.equal(result.res.statusCode,200);assert.match(result.headers.get('cache-control'),/^public/);assert.equal(result.json().mode,'current-official-records');assert.equal(result.json().deltaAvailable,false);
+ const second=out();await handleIceo({method:'GET',url:'/api/iceo',headers:{'if-none-match':result.headers.get('etag')}},second.res,load,()=>now);assert.equal(second.res.statusCode,304);
  for(const [method,url,status] of [['POST','/api/iceo',405],['GET','/api/iceo?private=1',400]]){const r=out();await handleIceo({method,url,headers:{}},r.res,load);assert.equal(r.res.statusCode,status);}
 });
 test('ICEO public API reports total source outage without claiming caught up',async()=>{
  const engine=new IceoEngine(async()=>{throw new Error('offline');},()=>now);const snapshot=await engine.snapshot();assert.equal(snapshot.state,'unavailable');assert.equal(snapshot.cards.length,0);assert.equal(snapshot.sources.length,ICEO_SOURCES.filter(source=>source.adapter!=='news-index').length);
- const r=out();await handleIceo({method:'HEAD',url:'/api/iceo',headers:{}},r.res,async()=>snapshot);assert.equal(r.body(),'');assert.equal(r.headers.get('retry-after'),'60');
+ const r=out();await handleIceo({method:'HEAD',url:'/api/iceo',headers:{}},r.res,async()=>snapshot,()=>now);assert.equal(r.body(),'');assert.equal(r.headers.get('retry-after'),'60');
 });
 
 test('ICEO quarantines unresolved upstream title placeholders',()=>{

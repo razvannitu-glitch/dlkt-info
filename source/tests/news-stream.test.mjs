@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import {NewsContinuation} from '../.build/src/iceo/news-continuation.js';
+import {NewsContinuation as PublicContinuation} from '../public/news-continuation.js';
 import {selectNewsStream,newsStreamPage,NEWS_PAGE_SIZE} from '../.build/src/iceo/news-stream.js';
 import {NEWS_CATEGORIES,newsCategory} from '../.build/src/iceo/news-taxonomy.js';
 import {selectContextualToday} from '../.build/src/iceo/contextual-today.js';
@@ -11,7 +13,7 @@ import {readingCard} from '../.build/src/iceo/reader.js';
 import {selectHomeLanguage} from '../.build/src/iceo/home-local.js';
 import {parseLocalNews} from '../.build/src/local/news-service.js';
 import {newsCard} from '../.build/src/local/service.js';
-import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
+import {newsFeedsFor} from '../.build/src/local/news-policy.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {newsDayWindow,newsPublishedInDay} from '../.build/src/iceo/news-day.js';
 import {newsFilterControls} from './news-filter-controls-fixture.mjs';
@@ -22,13 +24,13 @@ const global=(id,language='en')=>Object.freeze({id:id.toString(16).padStart(24,'
  boundary:'Controlled test record, not live reporting.',deadline:null,version:null,attribution:'Controlled publisher',sourceState:'verified'});
 const view=card=>Object.freeze({...readingCard(card,now),reason:'Controlled current selection.',localMatch:false,grouping:'single'});
 function localSnapshot(count=18){
- const source=CITY_NEWS_FEEDS.find(value=>value.id==='bucharest-b365');
+ const source=newsFeedsFor(city).find(value=>value.id==='bucharest-b365');
  const entries=Array.from({length:count},(_,i)=>'<item><title>Bucuresti: Metrorex publica programul liniei '+(i+1)+'</title><link>https://b365.ro/control-'+(123450+i)+'/</link><pubDate>Sun, 22 Nov 2026 10:00:00 +0000</pubDate><description>Consultati articolul pentru detalii.</description></item>').join('');
  const body='<rss version="2.0"><channel><title>'+source.title+'</title><link>'+source.home+'</link>'+entries+'</channel></rss>';
  const parsed=parseLocalNews(body,source.id,city,checkedAt,now);assert.equal(parsed.articles.length,count);assert.equal(parsed.rejected,0);
  const cards=parsed.articles.map(article=>newsCard(article,city));
  return {version:'dlkt-local-1',city,checkedAt,state:'partial',weatherState:'unavailable',transportState:'not-covered',cards,
- newsSources:CITY_NEWS_FEEDS.map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,state:'ready',checkedAt,count:feed.id===source.id?count:0,rejected:0,error:null}))};
+ newsSources:newsFeedsFor(city).map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,state:'ready',checkedAt,count:feed.id===source.id?count:0,rejected:0,error:null}))};
 }
 
 const subjectTitles=Object.freeze({
@@ -458,7 +460,8 @@ for(const [name,source] of implementations){
  test(name+': the actual manual click handler remains independent of automatic intent',()=>{
   const h=harness(source),current=h.mount();current.observer.fire();let click,manual=0;
   const registration=browser.match(/required\s*\('#discovery'\)\.addEventListener\('click',\s*event\s*=>\s*\{[\s\S]*?\n\}\);/u)?.[0];assert.ok(registration,'actual browser click registration');
-  runInNewContext(registration,{Element,required:()=>({addEventListener(type,handler){assert.equal(type,'click');click=handler;}}),showNewsPage:focus=>{assert.equal(focus,true);manual++;}});
+  const newsContinuation=name==='typed'?new NewsContinuation():new PublicContinuation();
+  runInNewContext(registration,{Element,newsContinuation,required:()=>({addEventListener(type,handler){assert.equal(type,'click');click=handler;}}),showNewsPage:focus=>{assert.equal(focus,true);manual++;}});
   h.win.emit('keydown',{key:' ',target:current.sentinel});click({target:current.sentinel});current.observer.fire();
   assert.equal(manual,1);assert.equal(h.pages(),0,'button activation cannot also arm automatic continuation');current.stop();
  });

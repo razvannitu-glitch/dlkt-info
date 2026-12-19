@@ -105,3 +105,33 @@ test('a retained page uses only the explicitly selected language catalog without
  assert.equal(queue.locale,'en');assert.equal(page.language,'ro');assert.equal(JSON.stringify(page),before);
  await assert.rejects(expectedReadings(page,catalog,Date.now(),'made-up'),/READING_LOCALE_INVALID/);
 });
+
+test('reviewed Swahili pairs require independent language, exact visible copy and source evidence on load and language change',async()=>{
+ const id='c'.repeat(24),url='https://www.dw.com/en/controlled-language/a-12345681',date=new Date().toISOString();
+ const item={key:'article:'+id,kind:'global',card:{id,identity:url,sourceUrl:url,sourceIds:['news-unclassified'],publisher:'DW',
+  title:'All matches will be shown live in the United States',date,observedAt:date,contentHash:'c'.repeat(64)}};
+ const raw={key:item.key,url,evidenceSha256:await reviewedEvidenceDigest([item]),evidence:[{url,note:'Controlled test of language evidence.'}],
+  title:'Wateja wa Netflix nchini Marekani wataweza kufuatilia mechi zote za kombe la dunia la soka mwaka 2030 na 2034',
+  summary:'Mechi zote 104 za kila toleo zitaonyeshwa moja kwa moja kwa wateja wote. Kwa mujibu wa shirikisho la soka duniani, haki za matangazo kwa Kiingereza na Kihispania nchini Marekani ni za Netflix pekee.'};
+ const sign=value=>({...value,revision:'sw-'+createHash('sha256').update(newsroomRevisionPayload(value)).digest('hex').slice(0,24)});
+ const row=sign(raw);
+ for(const language of ['sw','ro']){
+  const observe=async(copy,base=item)=>{
+   const receipt=language==='sw'?{locale:'sw',row:copy}:null;
+   const page={items:[{...base,editorialReading:receipt}],language,countryCode:'RO'};
+   const catalog=receipt?null:{version:1,locale:'sw',rows:[copy]};
+   return (await expectedReadings(page,catalog,Date.now(),'sw'))[0];
+  };
+  const expected=await observe(row);
+  assert.equal(expected.brief?.revision,row.revision,language);
+  const card={key:item.key,title:{text:row.title,lang:'sw'},titleLang:'sw',summary:{text:row.summary,lang:'sw'},
+   credit:expected.brief.credit,reviewed:row.revision,sources:[url]};
+  const check=value=>assessReading('sw',[expected],{cards:[value],locale:'sw'},1).pass;
+  assert.equal(check(card),true);
+  assert.equal(check({...card,summary:{text:'A different summary.',lang:'sw'}}),false);
+  for(const field of ['title','summary']){
+   assert.equal((await observe(sign({...raw,[field]:'This is an English report about the football championship.'}))).brief,null);
+  }
+  assert.equal((await observe(row,{...item,card:{...item.card,contentHash:'d'.repeat(64)}})).brief,null);
+ }
+});

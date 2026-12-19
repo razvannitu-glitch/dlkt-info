@@ -38,7 +38,7 @@ export interface NewsCategoryDefinition {
  readonly id:NewsCategoryId; readonly qcode:`medtop:${NewsCategoryId}`; readonly uri:string;
  readonly iptcLabel:string; readonly label:string; readonly labelRo:string;
 }
-export const NEWS_TAXONOMY_VERSION='iptc-media-topics-top-level-2026-10-16-dlkt-9' as const;
+export const NEWS_TAXONOMY_VERSION='iptc-media-topics-top-level-2026-10-16-dlkt-10' as const;
 export const NEWS_CATEGORIES:readonly NewsCategoryDefinition[]=Object.freeze(DEFINITIONS.map(([id,iptcLabel,label,labelRo])=>
  Object.freeze({id,qcode:('medtop:'+id) as `medtop:${NewsCategoryId}`,uri:'http://cv.iptc.org/newscodes/mediatopic/'+id,iptcLabel,label,labelRo})));
 const ids:ReadonlySet<string>=new Set(NEWS_CATEGORIES.map(category=>category.id));
@@ -119,6 +119,7 @@ const MEDICAL=/\b(?:retail medicine|healthcare|health care|health insurance|asig
 const TECH=/\b(?:machine learning|deep learning|artificial intelligence|inteligenta artificiala|semiconductors?|software|web development|software development|programming languages?|javascript|typescript|devops|information technology|cybersecurity|dezvoltare web|limbaje de programare|securitate cibernetica|quantum computing)\b/u;
 // Explicit sector context is needed: a hobby, personal story or legal action is not an industry report.
 // IPTC animal (including pets) sits under environment/nature; industry regulation sits under government.
+const BUSINESS_VALUE_RO=/\bafacere(?:a)? de (?:(?:[0-9]+ )?(?:milioane|miliarde)|un (?:milion|miliard)) de (?:euro|lei|dolari|lire)\b/u;
 const INDUSTRY=/\b(?:manufacturing|industrial production|automotive industry|motorcycle industry|transport industry|transport sector|freight|logistics|insurance|insurers?|business opportunities|antreprenoriat|oportunitati de afaceri|productie industriala|industria auto|industria transporturilor|transportul de marfa|logistica|asigurari|asiguratori|investitii)\b/u;
 const ADULT_BUSINESS=/\b(?:(?:adult(?: entertainment|[- ]content)?|porn|pornography) (?:industry|industries|business(?:es)?|companies|platforms|websites)|industria(?: de divertisment)? pentru adulti|industria pornografica|platforme(?:le)? pentru adulti)\b/u;
 const SECTOR_REGULATION=/\b(?:regulations?|regulators?|regulatory|legislation|laws?|rules|legal requirements?|reglement\w*|legislati\w*|legi|legea|norme legale)\b/u;
@@ -215,7 +216,7 @@ function headlineEvidence(title:string,originalTitle:string):SubjectDecision {
     &&DIRECT.slice(4).some(([other,candidate])=>other!=='17000000'&&candidate.test(title)))continue;
   add(category,'narrative-topic');
  }
- if(MARKET_SUBJECT.test(title)||adultBusiness||INDUSTRY.test(title))add('04000000','economic-topic');
+ if(MARKET_SUBJECT.test(title)||adultBusiness||INDUSTRY.test(title)||BUSINESS_VALUE_RO.test(title))add('04000000','economic-topic');
  if(TECH.test(title))add('13000000','technical-topic');
  if(MEDICAL.test(title)&&!/\b(?:medical school|medical students?|medical education|facultatea de medicina)\b/u.test(title))add('07000000','medical-topic');
  const selected=resolveSubjectEvidence(evidence);

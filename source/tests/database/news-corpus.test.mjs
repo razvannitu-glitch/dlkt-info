@@ -5,15 +5,20 @@ import {createHash,randomUUID} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {cardContent} from '../../.build/src/iceo/card-validation.js';
 import {ICEO_SOURCES} from '../../.build/src/iceo/registry.js';
-import {buildNewsCorpus} from '../../.build/src/iceo/news-corpus.js';
+import {buildNewsCorpus,validNewsCorpus} from '../../.build/src/iceo/news-corpus.js';
 import {validNewsCorpusEpoch} from '../../.build/src/iceo/news-corpus-store.js';
 import {publicSnapshotDigest} from '../../.build/src/iceo/refresh-ledger.js';
 import {validNewsDiagnostics} from '../../.build/src/iceo/news-diagnostics.js';
 import {parseLocalNews} from '../../.build/src/local/news-service.js';
-import {newsFeed} from '../../.build/src/local/news-policy.js';
+import {newsFeed,validLocalNewsArticle} from '../../.build/src/local/news-policy.js';
+import {findCity} from '../../.build/src/local/cities.js';
 import {article,snapshot,local,iso} from '../fixtures/news-corpus.mjs';
 const writer='test-only-news-corpus-writer-key-123456789012345678901234567890';
-let db;
+const b365RightsMigration='20261219123700_dlkt_info_b365_rights_renewal.sql';
+let db,b365Before,b365After;
+async function b365RightsMetadata(){
+ return (await db.query("select jsonb_build_object('metadata',to_jsonb(p)-'prosrc','sha',encode(sha256(convert_to(p.prosrc,'UTF8')),'hex'),'comment',obj_description(p.oid,'pg_proc'),'readiness',public.dlkt_info_read_database_readiness()) value from pg_proc p where p.oid='dlkt_info_private.valid_news_local_article(jsonb,jsonb,timestamptz)'::regprocedure")).rows[0].value;
+}
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 async function asRole(role,operation){await db.exec('set role '+role);try{return await operation();}finally{await db.exec('reset role');}}
 async function headers(value){await db.query("select set_config('request.headers',$1,false)",[JSON.stringify(value)]);}
@@ -30,7 +35,11 @@ function pair(now=Date.now(),locals=[],count=1){
 before(async()=>{
  db=new PGlite();await db.waitReady;
  await db.exec("create role anon noinherit;create role authenticated noinherit;create role service_role noinherit bypassrls;create role untrusted_visitor noinherit;grant usage on schema public to anon,authenticated,service_role,untrusted_visitor;alter default privileges in schema public grant all on tables to public,anon,authenticated,service_role;create schema auth;create table auth.users(id uuid primary key,raw_user_meta_data jsonb not null default '{}'::jsonb);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create function auth.role() returns text language sql stable as $$select nullif(current_setting('request.jwt.claim.role',true),'')$$;");
- for(const file of (await readdir('supabase/migrations')).filter(name=>name.endsWith('.sql')).sort())await db.exec(await readFile('supabase/migrations/'+file,'utf8'));
+ for(const file of (await readdir('supabase/migrations')).filter(name=>name.endsWith('.sql')).sort()){
+  if(file===b365RightsMigration)b365Before=await b365RightsMetadata();
+  await db.exec(await readFile('supabase/migrations/'+file,'utf8'));
+  if(file===b365RightsMigration)b365After=await b365RightsMetadata();
+ }
  await db.query('insert into dlkt_info_private.share_archive_writer(key_hash) values($1)',[createHash('sha256').update(writer).digest('hex')]);
 });
 beforeEach(async()=>{
@@ -196,4 +205,151 @@ test('private SQL validator accepts publisher terms and exact legacy Buletin art
  for(const change of [{attribution},{licenseUrl},{attribution,licenseUrl:null},{attribution,licenseUrl:source.termsUrl},
   {byline:undefined},{byline:'By '},{sourceId:'bucharest-b365'},{documentUrl:source.termsUrl},{extra:true}])
   assert.equal(await valid({...row,...change}),false,JSON.stringify(change));
+});
+
+
+test('SQL local publisher deadlines renew independently without reopening the legacy licence',async()=>{
+ const priorAt=Date.parse('2026-12-18T23:59:59.999Z'),renewedAt=Date.parse('2026-12-19T00:00:00.000Z');
+ const finalAt=Date.parse('2027-01-18T23:59:59.999Z'),expiredAt=Date.parse('2027-01-19T00:00:00.000Z');
+ const b365=local(1,{now:priorAt,sourceId:'bucharest-b365'}),buletin=local(1,{now:priorAt,sourceId:'bucharest-buletin'});
+ const fresh=(article,at)=>({...article,publishedAt:iso(at-1000),checkedAt:iso(at),validUntil:iso(at+300000)});
+ const valid=async(article,at)=>(await db.query('select dlkt_info_private.valid_news_local_article($1::jsonb,$2::jsonb,$3::timestamptz) ok',
+  [JSON.stringify(fresh(article,at)),JSON.stringify(buletin.city),iso(at)])).rows[0].ok;
+ const older=b365.snapshot.articles[0],renewed=buletin.snapshot.articles[0];
+ const legacy={...renewed,attribution:'Source: Buletin de București. CC BY 4.0. Publisher headline and optional excerpt selected from the feed; the excerpt may be shortened. Read the original article.',licenseUrl:'https://creativecommons.org/licenses/by/4.0/'};
+ assert.equal(await valid(older,priorAt),true);
+ assert.equal(await valid(older,renewedAt),true);
+ assert.equal(await valid(older,finalAt),true);
+ assert.equal(await valid(older,expiredAt),false);
+ // Only the review deadline is renewed, never a broader licence, quote,
+ // publisher, place, or URL. These records remain rejected on the same day.
+ for(const change of [{summary:'x'.repeat(250)},{licenseUrl:'https://creativecommons.org/licenses/by/4.0/'},
+  {publisher:'Other'},{cityId:'1853909'},{documentUrl:'https://b365.ro/'},{byline:'By Another Author'}])
+  assert.equal(await valid({...older,...change},renewedAt),false,JSON.stringify(change));
+ assert.equal(await valid(renewed,priorAt),true);
+ assert.equal(await valid(legacy,priorAt),true);
+ assert.equal(await valid(renewed,renewedAt),true);
+ assert.equal(await valid(legacy,renewedAt),false);
+ assert.equal(await valid(renewed,Date.parse('2026-12-19T12:00:00Z')),true);
+ assert.equal(await valid(renewed,finalAt),true);
+ assert.equal(await valid(renewed,expiredAt),false);
+});
+
+
+test('B365 renewal changes only its existing review cutoff, keeps all function permissions/readiness and rejects replay',async()=>{
+ assert.equal(b365Before.sha,'ce2aa9cbddb9bf1dfc949eebc46bf819e90b3a79871c146ec73cc79446c1b622');
+ assert.equal(b365After.sha,'dc244aa08a2cd7962946b8f2461a1a86e41eb84c65ee4e88a3a9cd09bd2f137b');
+ assert.deepEqual(b365After.metadata,b365Before.metadata);
+ assert.equal(b365After.comment,b365Before.comment);
+ assert.deepEqual(b365After.readiness,b365Before.readiness);
+ await assert.rejects(db.exec(await readFile('supabase/migrations/'+b365RightsMigration,'utf8')),{code:'55000',message:'B365_RIGHTS_BASELINE_MISMATCH'});
+ assert.deepEqual(await b365RightsMetadata(),b365After);
+});
+
+function reviewedOsaka(now){
+ const city=findCity('1853909'),source=newsFeed('osaka-city-press');
+ assert.ok(city);assert.ok(source);
+ const url='https://www.city.osaka.lg.jp/hodoshiryo/kankyo/0000000001.html';
+ // Controlled, publisher-specific headline-only wire record, not a live publication.
+ const article={id:'local-news:1853909:osaka-city-press:'+createHash('sha256').update(url).digest('hex').slice(0,24),sourceId:source.id,
+  title:'大阪市の市民向け施設に関するお知らせ',publisher:'City of Osaka',url,publishedAt:iso(now-1000),checkedAt:iso(now),validUntil:iso(now+300000),
+  topic:'city',cityId:city.id,geographyBasis:'article-place-reference',geoAnchors:['大阪市'],documentHash:'b'.repeat(64),documentUrl:'https://www.city.osaka.lg.jp/hodoshiryo/rss.xml',
+  attribution:'Source: City of Osaka (大阪市ホームページ). CC BY 4.0. Original publisher headline; read the linked original for full context.',
+  byline:'City of Osaka',licenseUrl:'https://creativecommons.org/licenses/by/4.0/'};
+ return {city,snapshot:{articles:[article],sources:[{sourceId:source.id,publisher:'City of Osaka',feedUrl:article.documentUrl,
+  termsUrl:'https://www.city.osaka.lg.jp/main/site_policy/0000000148.html',state:'ready',checkedAt:iso(now),count:1,rejected:0,error:null}]}};
+}
+
+test('SQL reviewed Osaka source requires the exact source, city, publisher-owned title, credit and independent deadline',async()=>{
+ const now=Date.parse('2026-12-19T12:00:00Z'),entry=reviewedOsaka(now),record=entry.snapshot.articles[0];
+ const valid=async(article,city=entry.city,at=now)=>(await db.query('select dlkt_info_private.valid_news_local_article($1::jsonb,$2::jsonb,$3::timestamptz) ok',
+  [JSON.stringify(article),JSON.stringify(city),iso(at)])).rows[0].ok;
+ const check=async(article,city=entry.city,at=now,expected=false)=>{
+  assert.equal(validLocalNewsArticle(article,city,at),expected);
+  assert.equal(await valid(article,city,at),expected);
+ };
+ await check(record,entry.city,now,true);
+ const fresh=(at)=>({...record,publishedAt:iso(at-1000),checkedAt:iso(at),validUntil:iso(at+300000)});
+ const finalAt=Date.parse('2027-01-18T23:59:59.999Z'),expiredAt=Date.parse('2027-01-19T00:00:00.000Z');
+ await check(fresh(finalAt),entry.city,finalAt,true);
+ await check(fresh(expiredAt),entry.city,expiredAt,false);
+ await check(record,entry.city,Date.parse(record.validUntil));
+ for(const city of [findCity('683506'),{...entry.city,countryCode:'ZZ'},{...entry.city,timezone:'Europe/Bucharest'}])await check(record,city);
+ for(const change of [
+  {title:'市民向け施設に関するお知らせ'},{geoAnchors:['大阪市','大阪']},{geoAnchors:['大阪']},{geoAnchors:[]},{topic:'transport'},
+  {summary:'A forged excerpt.'},{summary:null},{cityId:'683506'},{sourceId:'bucharest-buletin'},{publisher:'Other publisher'},
+  {documentUrl:'https://www.city.osaka.lg.jp/'},{byline:'By City of Osaka'},{byline:null},{licenseUrl:null},{licenseUrl:'https://example.com/license'},
+  {attribution:'Source: City of Osaka'},{url:'https://www.city.osaka.lg.jp/main/kankyo/0000000001.html'},
+  {url:record.url+'?tracking=1'},{url:'https://attacker.invalid/hodoshiryo/kankyo/0000000001.html'},
+  {title:'大阪市'+'a'.repeat(298)}
+ ])await check({...record,...change});
+ const noLicence={...record};delete noLicence.licenseUrl;await check(noLicence);
+ const noCredit={...record};delete noCredit.byline;await check(noCredit);
+});
+
+test('multi-city corpus admits exact reviewed records, rejects cross-city health and duplicate entries, and resolves both exact originals',async()=>{
+ const now=Date.now(),bucharest=local(1,{now}),osaka=reviewedOsaka(now),value=pair(now,[bucharest,osaka]),lease=await claim();
+ const sqlValid=async(value)=>(await db.query('select dlkt_info_private.valid_news_corpus($1::jsonb,$2::timestamptz) ok',[JSON.stringify(value),iso(now)])).rows[0].ok;
+ assert.equal(validNewsCorpus(value.corpus,now),true);
+ assert.equal(await sqlValid(value.corpus),true);
+ for(const entries of [[],[bucharest],[osaka]]){
+  const legacy=pair(now,entries).corpus;
+  assert.equal(validNewsCorpus(legacy,now),true);assert.equal(await sqlValid(legacy),true);
+ }
+ for(const mutation of [
+  c=>{c.local=[bucharest,bucharest];},c=>{c.local=[osaka,osaka];},c=>{c.local.push(osaka);},
+  c=>{c.local[1].city.name='Not Osaka';},c=>{c.local[1].city.lat=0;},c=>{c.local[1].city.id='1850147';},
+  c=>{c.local[1].snapshot.sources=bucharest.snapshot.sources;},c=>{c.local[0].snapshot.sources=[osaka.snapshot.sources[0]];},
+  c=>{c.local[1].snapshot.sources[0].sourceId='bucharest-buletin';},c=>{c.local[1].snapshot.sources[0].publisher='Other';},
+  c=>{c.local[1].snapshot.sources[0].feedUrl='https://www.city.osaka.lg.jp/';},c=>{c.local[1].snapshot.sources[0].termsUrl='https://www.city.osaka.lg.jp/';},
+  c=>{c.local[1].snapshot.sources[0].count=0;},c=>{c.local[1].snapshot.sources.push(c.local[1].snapshot.sources[0]);},
+  c=>{c.local[1].snapshot.articles=[bucharest.snapshot.articles[0]];},c=>{c.local[1].snapshot.articles[0].id='local-news:1853909:osaka-city-press:'+'a'.repeat(24);}
+ ]){
+  const invalid=structuredClone(value.corpus);mutation(invalid);
+  assert.equal(validNewsCorpus(invalid,now),false);assert.equal(await sqlValid(invalid),false);
+  await assert.rejects(stage(lease,invalid),{code:'22023'});
+ }
+ await stage(lease,value.corpus);assert.equal(await read(),null);
+ await publish(lease,value.snapshot);
+ assert.deepEqual((await read()).corpus,value.corpus);
+ for(const entry of [bucharest,osaka]){
+  const original=entry.snapshot.articles[0];
+  assert.deepEqual(await lookup(original,entry.city.id),{kind:'local',article:original,city:entry.city});
+  assert.equal(await lookup({...original,documentHash:'0'.repeat(64)},entry.city.id),null);
+ }
+ const original=osaka.snapshot.articles[0];
+ await assert.rejects(lookup(original,'683506'),{code:'22023'});await assert.rejects(lookup(bucharest.snapshot.articles[0],'1853909'),{code:'22023'});
+ await assert.rejects(lookup(original,'1850147'),{code:'22023'});
+ await headers({});await assert.rejects(lookup(original,'1853909'),{code:'42501'});
+});
+
+test('reviewed multi-city migration preserves the existing readiness and fails closed on a repeated body replacement',async()=>{
+ const before=(await db.query('select public.dlkt_info_read_database_readiness() value')).rows[0].value;
+ assert.equal(before.ready,true);assert.equal(before.schemaFingerprint,'77d013fb91719594df00825de43db5a82126cd37342d4ad0d3f6c5387e183bea');
+ assert.equal(before.schemaRevision,'20261214192834_dlkt_info_news_reading_plan');
+ await assert.rejects(db.exec(await readFile('supabase/migrations/20261219081120_dlkt_info_reviewed_local_multicity.sql','utf8')),
+  {code:'55000',message:'REVIEWED_LOCAL_MULTICITY_BASELINE_MISMATCH'});
+ assert.deepEqual((await db.query('select public.dlkt_info_read_database_readiness() value')).rows[0].value,before);
+});
+
+test('corpus-stage timeout is function-scoped, preserves the exact writer body and readiness, and refuses replay',async()=>{
+ const functions=(await db.query("select proname,proconfig,encode(sha256(convert_to(prosrc,'UTF8')),'hex') as body_hash,prosecdef,provolatile from pg_proc where oid=any(array['public.dlkt_info_stage_news_corpus(uuid,bigint,jsonb,text,jsonb)'::regprocedure,'public.dlkt_info_publish_public_snapshot(uuid,bigint,jsonb,text)'::regprocedure,'public.dlkt_info_read_public_snapshot()'::regprocedure,'public.dlkt_info_claim_public_refresh(uuid,jsonb)'::regprocedure,'public.dlkt_info_fail_public_refresh(uuid,bigint,text)'::regprocedure])")).rows;
+ const byName=new Map(functions.map(row=>[row.proname,row]));
+ assert.deepEqual(byName.get('dlkt_info_stage_news_corpus'),{proname:'dlkt_info_stage_news_corpus',
+  proconfig:['search_path=""','statement_timeout=6s'],body_hash:'d87856e74045901170126efddbcf6763272b8e7527952c1268ba9f4e79ff6c17',prosecdef:true,provolatile:'v'});
+ assert.deepEqual(byName.get('dlkt_info_publish_public_snapshot').proconfig,['search_path=""','statement_timeout=12s']);
+ for(const name of ['dlkt_info_read_public_snapshot','dlkt_info_claim_public_refresh','dlkt_info_fail_public_refresh'])assert.deepEqual(byName.get(name).proconfig,['search_path=""']);
+ const before=(await db.query('select public.dlkt_info_read_database_readiness() value')).rows[0].value;
+ assert.equal(before.ready,true);assert.equal(before.schemaFingerprint,'77d013fb91719594df00825de43db5a82126cd37342d4ad0d3f6c5387e183bea');
+ assert.equal(before.schemaRevision,'20261214192834_dlkt_info_news_reading_plan');
+ await assert.rejects(db.exec(await readFile('supabase/migrations/20261219092033_dlkt_info_stage_rpc_timeout.sql','utf8')),
+  {code:'55000',message:'STAGE_RPC_TIMEOUT_BASELINE_MISMATCH'});
+ assert.deepEqual((await db.query('select public.dlkt_info_read_database_readiness() value')).rows[0].value,before);
+ // Timeout only changes operational waiting. Missing writer authority, invalid
+ // lease and immutable staging/publication checks remain exactly as before.
+ const now=Date.now(),value=pair(now),lease=await claim();
+ await headers({});await assert.rejects(stage(lease,value.corpus),{code:'42501'});
+ await headers({'x-dlkt-share-write':writer});await assert.rejects(stage({...lease,leaseToken:randomUUID()},value.corpus),{code:'55000'});
+ await stage(lease,value.corpus);assert.equal(await read(),null);
+ await publish(lease,value.snapshot);assert.deepEqual((await read()).corpus,value.corpus);
 });

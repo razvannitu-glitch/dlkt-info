@@ -20,14 +20,15 @@ function section(start,end){
  assert.ok(first>=0&&last>first,'the regression executes the actual compiled browser block');
  return browser.slice(first,last);
 }
+const expiryGuard=section('function discardExpiredDegradedRead()','function setDegradedReadDeadline(');
 const selection=section('function renderDiscovery()','clearTimeout(discoveryExpiry)').replace(/^function renderDiscovery\(\)\s*\{/u,'');
 const startReading=section('void newsContinuation.start({','const server = newsContinuation.view()');
 function homeStart(model,{filter='all',language='ro',countryCode='RO',restart=false,selectedCity=null,location='selected',complete=true,period='recent'}={}){
  let work;
- const environment={completeNewsEdition:complete,contextualNeighborhood:undefined,newsFilter:filter,newsSourceScope:'all',language,newsPeriod:period,contextualCity:selectedCity,contextualLocation:selectedCity?location:'unknown',
+ const environment={degradedReadExpiresAt:null,completeNewsEdition:complete,contextualNeighborhood:undefined,newsFilter:filter,newsSourceScope:'all',language,newsPeriod:period,contextualCity:selectedCity,contextualLocation:selectedCity?location:'unknown',
   context:{countryCode},restartNewsEdition:restart,applyPublicUpdate:restart,
   newsContinuation:{start(context,renew){work=model.start(context,renew);}}};
- runInNewContext(selection+startReading,environment);
+ runInNewContext(expiryGuard+selection+startReading,environment);
  assert.ok(work);return work;
 }
 function reading(cards,Controller=NewsContinuation,locals=[]){
@@ -50,7 +51,7 @@ async function exhaust(model,maxPages=8){
 }
 function refreshHome(model){
  let work,loads=0;
- const environment={restartNewsEdition:false,applyPublicUpdate:false,contextualCity:null,contextualLocalState:'loaded',
+ const environment={newsContinuation:model,restartNewsEdition:false,applyPublicUpdate:false,contextualCity:null,contextualLocalState:'loaded',
   renderDiscovery(){work=homeStart(model,{restart:environment.restartNewsEdition});environment.restartNewsEdition=false;},
   load(){loads++;}};
  runInNewContext(section('function refreshNewsEdition()','async function showNewsPage(')+'\nrefreshNewsEdition();',environment);
@@ -342,6 +343,19 @@ test('trusted scroll re-arms after explicit page2 renewal and reaches 520 distin
  assert.deepEqual(new Set(final.items.map(item=>item.card.sourceUrl)),new Set(cards.map(card=>card.sourceUrl)));
  assert.equal(final.page.nextCursor,null);assert.equal(final.newsExhausted,true);
  assert.equal(requests.filter(({query})=>query.cursor===null).length,1+explicitRenewals,'initial load and explicit actions are the only head requests');
- assert.ok(requests.every(({query,url})=>query.positionLease===true&&new URL(url,'https://controlled.invalid').searchParams.get('readingFields')==='3'
+ assert.ok(requests.every(({query,url})=>query.positionLease===true&&new URL(url,'https://controlled.invalid').searchParams.get('readingFields')==='4'
   &&query.cityId===city.id&&query.countryCode==='RO'&&query.language==='ro'&&query.period==='recent'&&query.geographicHome===true));
+});
+
+test('the existing user refresh action reloads an incompatible empty reader once without starting a second edition',async()=>{
+ const {NEWS_GEOGRAPHIC_GENERATION:gen,NEWS_GENERATION_HEADER:header}=await import('../.build/src/iceo/news-page-contracts.js');
+ const model=new PublicContinuation(async()=>Response.json({invalid:true},{headers:{[header]:String(gen+1)}}),()=>NOW);
+ await homeStart(model);
+ assert.equal(model.view().error,'invalid');
+ assert.equal(model.needsReaderUpdate,true);
+ let navigations=0;
+ const env={newsContinuation:model,window:{location:{reload(){navigations++;}}},renderDiscovery(){assert.fail('two paths for one refresh');}};
+ const refresh=section('function refreshNewsEdition()','async function showNewsPage(');
+ runInNewContext(refresh+'\nrefreshNewsEdition();',env);
+ assert.equal(navigations,1);
 });

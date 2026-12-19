@@ -2,6 +2,7 @@ import type { Topic } from './topics.js';
 export type { Topic } from './topics.js';
 /** Public, source-backed publication metadata. No account or preference data. */
 export const ICEO_VERSION = 'iceo-primary-mesh-1' as const;
+export const PUBLIC_SNAPSHOT_DEGRADED_MAX_AGE_MS=240_000;
 export type SourceState = 'verified' | 'partial' | 'stale' | 'unavailable';
 export interface SourceDefinition {
   readonly id: string; readonly label: string; readonly publisher: string;

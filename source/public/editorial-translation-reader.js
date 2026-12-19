@@ -4,7 +4,7 @@ import { editorialTranslationMessages } from './i18n-editorial-translation-messa
 import { safeLink } from './card-validation.js';
 import { newsSourceForUrl, localNewsPublisherTerms } from './local-news-policy.js';
 import { newsOriginalLanguage, newsTranslationContext } from './news-page-contracts.js';
-import { editorialSameLanguage, matchesEditorialOriginal, validEditorialTranslationReply } from './editorial-translation-contracts.js';
+import { editorialSameLanguage, matchesEditorialOriginal, preparedTranslationShape, sameEditorialReadingText, validEditorialTranslationReply } from './editorial-translation-contracts.js';
 import { createEditorialTranslationController, mountEditorialTranslationView, validEditorialTranslationBranding, } from './editorial-translation-browser.js';
 /** Reviewed build choice. URL parameters, browser storage and DOM data cannot enable this feature. */
 export const EDITORIAL_TRANSLATION_READER_ENABLED = true;
@@ -68,8 +68,8 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
     let mutations = null;
     const connected = (node) => node.isConnected && host.contains(node);
     const jobKey = (record) => JSON.stringify([{ ...record.context.query, targetLanguage: currentLocale() }, record.fingerprint]);
-    // A user-requested complete pair is also prepared for this exact card and
-    // locale. It may be projected without opening a new automatic request.
+    // An exact user-requested pair or a genuine headline-only original can be
+    // projected for this card and locale without a new automatic request.
     const eligible = (record) => record !== undefined && !nativeOriginal(record, currentLocale())
         && (record.activation === 'automatic' || record.activation === 'prepared-only' && (record.prepared?.reading.query.targetLanguage === currentLocale()
             || jobs.get(jobKey(record))?.delivery === 'manual'));
@@ -122,6 +122,9 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             entry.node.dataset.readingFields = 'unavailable';
             for (const field of entry.fields)
                 entry.node.dataset[field.field === 'title' ? 'readingTitle' : 'readingSummary'] = field.native ? 'original' : 'unavailable';
+            const record = originals.get(entry.node);
+            if (record?.fingerprint === entry.fingerprint && record.context.originalFields.summary === undefined)
+                entry.node.dataset.readingSummary = 'unavailable';
         }
         updateOriginalNote(entry);
         const record = originals.get(entry.node);
@@ -167,23 +170,38 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             entry.status.textContent = '';
             return;
         }
-        let projected = false;
-        for (const field of entry.fields) {
+        const projection = entry.fields.flatMap(field => {
             const text = reply.fields[field.field], source = reply.sourceLanguages[field.field];
-            if (text === undefined || source === undefined || record?.guarded && (field.native || (reply.outcomes[field.field] === 'original' ? text !== record.context.originalFields[field.field] : text === record.context.originalFields[field.field])
-                || field.field === 'summary' && text.trim() === (reply.fields.title ?? record.context.originalFields.title ?? '').trim()) || (reply.outcomes[field.field] !== 'translated' && !(record?.guarded && reply.outcomes[field.field] === 'original'))
-                || !owns(entry, field) || field.element.textContent !== field.initial)
-                continue;
+            if (text === undefined || source === undefined || record?.guarded && (field.native || (reply.outcomes[field.field] === 'original' ? text !== record.context.originalFields[field.field] : text === record.context.originalFields[field.field]))
+                || (reply.outcomes[field.field] !== 'translated' && !(record?.guarded && reply.outcomes[field.field] === 'original')) || !owns(entry, field) || field.element.textContent !== field.initial)
+                return [];
+            return [{ field, text, source }];
+        });
+        // The actual displayed pair may combine a translated field and a previously
+        // verified native field. Check both before mutating either, in either order.
+        const displayed = (name) => projection.find(item => item.field.field === name)?.text
+            ?? entry.fields.find(field => field.field === name && owns(entry, field))?.element.textContent ?? undefined;
+        const title = displayed('title'), summary = displayed('summary');
+        if (projection.length > 0 && title !== undefined && summary !== undefined && sameEditorialReadingText(title, summary)) {
+            restore(entry);
+            entry.node.dataset.editorialReadingStatus = 'unavailable';
+            entry.status.textContent = messages.unavailable;
+            return;
+        }
+        const projected = projection.length > 0;
+        for (const { field, text, source } of projection) {
             field.element.textContent = text;
             field.element.lang = reply.outcomes[field.field] === 'original' ? reply.query.targetLanguage : reply.query.targetLanguage + '-x-mtfrom-' + source;
             field.element.dir = LOCALES.find(value => value.code === reply.query.targetLanguage)?.direction ?? 'auto';
             field.element.setAttribute('translate', 'no');
             field.projected = text;
-            projected = true;
             if (record?.guarded)
                 entry.node.dataset[field.field === 'title' ? 'readingTitle' : 'readingSummary'] = reply.outcomes[field.field] === 'original' ? 'original' : 'translated';
         }
-        if (record?.guarded && projected && entry.node.dataset.readingTitle !== 'unavailable' && entry.node.dataset.readingSummary !== 'unavailable') {
+        // A headline reading never certifies a missing excerpt, even if a stale DOM
+        // receipt left a positive summary flag. Aggregate coverage still requires both fields.
+        if (record?.guarded && projected && record.context.originalFields.summary !== undefined
+            && entry.node.dataset.readingTitle !== 'unavailable' && entry.node.dataset.readingSummary !== 'unavailable') {
             entry.node.dataset.readingFields = reply.status;
         }
         updateOriginalNote(entry);
@@ -205,18 +223,22 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
         if (entry?.job === job.key)
             show(entry, job.state);
     } };
-    const completeReading = (context, state) => {
+    /** Retain only the exact, validated reading for the fields that genuinely
+     * exist. A missing source summary is not a complete pair. Conversely a
+     * title-only reply for an original with a summary remains a partial pair. */
+    const reusableReading = (context, state) => {
         if (state?.status !== 'ready' || !state.reply || !('fields' in state.reply) || !context.contentBinding)
             return false;
         const reply = state.reply;
         if (reply.status !== 'translated' && reply.status !== 'original')
             return false;
-        const { title, summary } = reply.fields, original = context.originalFields;
-        const distinct = (a, b) => a.normalize('NFC').trim().replace(/\s+/gu, ' ') !== b.normalize('NFC').trim().replace(/\s+/gu, ' ');
-        return validEditorialTranslationReply(reply, context.query, clock()) && matchesEditorialOriginal(reply, context)
-            && typeof title === 'string' && typeof summary === 'string' && distinct(title, summary)
-            && typeof original.title === 'string' && typeof original.summary === 'string' && distinct(original.title, original.summary)
-            && [reply.outcomes.title, reply.outcomes.summary].every(outcome => outcome === 'translated' || outcome === 'original');
+        const { title, summary } = reply.fields, shape = preparedTranslationShape(context.originalFields);
+        if (shape === null || !validEditorialTranslationReply(reply, context.query, clock()) || !matchesEditorialOriginal(reply, context)
+            || typeof title !== 'string' || (reply.outcomes.title !== 'translated' && reply.outcomes.title !== 'original'))
+            return false;
+        if (shape === 'headline')
+            return summary === undefined;
+        return typeof summary === 'string' && !sameEditorialReadingText(title, summary) && (reply.outcomes.summary === 'translated' || reply.outcomes.summary === 'original');
     };
     const releaseController = (job) => {
         job.cancelExpiry?.();
@@ -251,7 +273,7 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             if (job.delivery === 'prepared' && state.status === 'ready')
                 for (const node of job.nodes)
                     completedPrepared.set(node, job.key);
-            if (job.delivery === 'request' && completeReading(job.context, state))
+            if (job.delivery === 'request' && reusableReading(job.context, state))
                 job.completed = true;
             job.state = state;
             expireCompleted(job);
@@ -277,7 +299,7 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             const job = jobs.get(entry.job);
             job?.nodes.delete(entry.node);
             if (job && job.nodes.size === 0) {
-                // Both request attempts and accepted manual pairs have bounded ownership.
+                // Both request attempts and accepted manual readings have bounded ownership.
                 // Their controllers already validated exact content, rights receipt and expiry.
                 if (job.completed && job.settled) {
                     expireCompleted(job);
@@ -396,7 +418,7 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
         const context = Object.freeze({ ...record.context, query });
         const key = jobKey(record);
         let job = jobs.get(key);
-        // A later validated manual pair also belongs to an exact shared copy whose
+        // A later validated manual reading also belongs to an exact shared copy whose
         // earlier preflight denial survived its offscreen projection being recycled.
         if (preflightDenied.get(entry.node) === key && job?.delivery !== 'manual')
             return;
@@ -521,11 +543,11 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             if (disposed || !connected(node) || record?.fingerprint !== fingerprint || nativeOriginal(record, currentLocale()) || record.activation === 'on-request')
                 return;
             const context = Object.freeze({ ...record.context, query: Object.freeze({ ...record.context.query, targetLanguage: currentLocale() }) });
-            if (!completeReading(context, state) || !state?.reply || !('expiresAt' in state.reply))
+            if (!reusableReading(context, state) || !state?.reply || !('expiresAt' in state.reply))
                 return;
             const key = jobKey(record);
             let job = jobs.get(key);
-            // Manual clicks do not replenish request attempts. Their retained pairs use
+            // Manual clicks do not replenish request attempts. Their retained readings use
             // a separate fixed memory bound, including expired attempt markers.
             if (job?.delivery !== 'manual' && [...jobs.values()].filter(value => value.delivery === 'manual').length >= EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts)
                 return;
@@ -535,7 +557,7 @@ function createAutomaticReader(host, originals, options, branding, currentLocale
             }
             else {
                 // Preserve the job identity: an older load still owns its active slot until
-                // its finally callback settles, but cannot overwrite this validated pair.
+                // its finally callback settles, but cannot overwrite this validated reading.
                 releaseController(job);
                 const queued = queue.indexOf(job);
                 if (queued >= 0)

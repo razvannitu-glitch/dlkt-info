@@ -312,10 +312,9 @@ test('prepared editorial reading reuses only complete independently confirmed ca
  item.setSource(null);await assert.rejects(reader.readPrepared(item.query),{code:'TRANSLATION_SOURCE_UNAVAILABLE'});
  assert.equal(calls,1);
 });
-test('prepared mode never counts a single approved field or duplicated/ambiguous summary as complete',async()=>{
+test('prepared mode never counts a single approved field or ambiguous summary as complete',async()=>{
  const cases=[
   {grantPatch:{fields:['title']},fields:{title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.'}},
-  {grantPatch:{fields:['title','summary']},fields:{title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',summary:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.'}},
   {grantPatch:{fields:['title','summary']},fields:{title:'Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.',summary:'DLKT'}},
  ];
  for(const {grantPatch,fields} of cases){
@@ -325,6 +324,33 @@ test('prepared mode never counts a single approved field or duplicated/ambiguous
   assert.equal(await reader.readPrepared(item.query),null);assert.equal(calls,1);
   assert.equal((await item.budget()).charges.length,1);
  }
+});
+test('neither a fresh nor a cached reader result may publish duplicated transformed fields',async()=>{
+ const title='Consiliul local a aprobat un nou plan pentru transportul public după o dezbatere îndelungată.';
+ for(const summary of [title,title.replace('un nou','un  nou')]){
+  const item=await fixture({grantPatch:{fields:['title','summary']}});let calls=0;
+  const reader=service(item,{async translate(request){calls++;return providerReply(request,{title,summary});}});
+  await assert.rejects(reader.read(item.query),{code:'TRANSLATION_OUTPUT_REJECTED'});
+  await assert.rejects(reader.read(item.query),{code:'TRANSLATION_OUTPUT_REJECTED'});
+  assert.equal(await reader.readPrepared(item.query),null);assert.equal(calls,1);
+  assert.equal((await item.budget()).charges.length,1);
+ }
+});
+test('a whitespace-only provider response is not a translation, either fresh or cached',async()=>{
+ const item=await fixture({originalPatch:{title:'NASA 42'}});let calls=0;
+ const reader=service(item,{async translate(request){calls++;return providerReply(request,{title:'NASA  42'});}});
+ await assert.rejects(reader.read(item.query),{code:'TRANSLATION_OUTPUT_REJECTED'});
+ await assert.rejects(reader.read(item.query),{code:'TRANSLATION_OUTPUT_REJECTED'});
+ assert.equal(calls,1);assert.equal((await item.budget()).charges.length,1);
+});
+test('a title-only grant cannot debit complete-pair cache reads, but keeps ordinary reader rights',async()=>{
+ const item=await fixture(),provider=callsProvider(),reader=service(item,provider),before=await item.budget();
+ assert.equal(await reader.readPrepared(item.query),null);
+ assert.deepEqual(await item.budget(),before);assert.equal(item.lookups.length,0);assert.equal(provider.calls.length,0);
+ const reading=await reader.read(item.query);
+ assert.deepEqual(Object.keys(reading.fields),['title']);assert.equal(provider.calls.length,1);
+ const debit=await item.budget();assert.equal(debit.counters.find(entry=>entry.key.startsWith('M:')).reads,1);
+ assert.equal(await reader.readPrepared(item.query),null);assert.deepEqual(await item.budget(),debit);
 });
 test('prepared native fields need no translation but remain bound to current rights and both actual fields',async()=>{
  const item=await fixture({grantPatch:{targetLanguage:'en',fields:['title','summary']},originalPatch:{
@@ -454,4 +480,44 @@ test('private reuse and authorized preparation refuse replies that are not reada
    assert.deepEqual(result.unresolved,response===base?[]:[{key:page.items[0].key,reason:'unconfirmed-output'}]);
   }
  }
+});
+
+test('page rights screening excludes missing, stale, wrong target, wrong hash and wrong shape grants without spending read quota',async()=>{
+ const item=await fixture({grantPatch:{fields:['title','summary']}}),provider=callsProvider(),reader=service(item,provider);
+ const candidate={query:{...item.query},expectedContentHash:item.request.reference.contentHash,shape:'pair'};
+ const absent=await fixture({registryPatch:{grants:[]}}),none=await service(absent,provider).planPreparedReads([candidate],new AbortController().signal);
+ assert.deepEqual(none.indexes,[]);assert.equal(absent.lookups.length,0);
+ const before=await item.budget(),controller=new AbortController();
+ const plan=await reader.planPreparedReads([
+  {...candidate,query:{...candidate.query,id:'a'.repeat(24)}},
+  {...candidate,query:{...candidate.query,revision:'a'.repeat(64)}},
+  {...candidate,query:{...candidate.query,targetLanguage:'fr'}},
+  {...candidate,expectedContentHash:'f'.repeat(64)},
+  {...candidate,shape:'headline'},candidate,
+ ],controller.signal);
+ assert.deepEqual(plan.indexes,[5]);
+ assert.equal(await plan.read(0),null);assert.equal(await plan.read(4),null);
+ assert.deepEqual(await item.budget(),before);assert.equal(item.lookups.length,0);assert.equal(provider.calls.length,0);
+ controller.abort();await assert.rejects(plan.read(5),{code:'TRANSLATION_TIMEOUT'});
+ await assert.rejects(reader.planPreparedReads([candidate],controller.signal),{code:'TRANSLATION_TIMEOUT'});
+ assert.deepEqual(await item.budget(),before);
+ const expiring=await reader.planPreparedReads([candidate],new AbortController().signal);
+ item.advance(120001);await assert.rejects(expiring.read(0),{code:'TRANSLATION_RIGHTS_UNAVAILABLE'});
+ assert.equal(item.lookups.length,0);assert.equal(provider.calls.length,0);
+});
+
+test('a page plan does not publish cache output after its registry is revoked and captures only the original candidate',async()=>{
+ const item=await fixture({originalPatch:{title:'The city council announced an updated public transport plan after a lengthy debate on Tuesday.',
+  summary:'Local residents will receive additional public transport services under the new investment programme.'},grantPatch:{fields:['title','summary']}});
+ let paid=0;
+ const reader=service(item,{async translate(request){paid++;return providerReply(request,{title:'Consiliul local a aprobat noul plan pentru transportul public după o dezbatere îndelungată.',
+  summary:'Locuitorii vor beneficia de servicii suplimentare de transport public în cadrul noului program de investiții.'});}});
+ await reader.read(item.query);assert.equal(paid,1);
+ const candidate={query:{...item.query},expectedContentHash:item.request.reference.contentHash,shape:'pair'};
+ const plan=await reader.planPreparedReads([candidate],new AbortController().signal);
+ candidate.query.targetLanguage='fr';candidate.expectedContentHash='a'.repeat(64);
+ assert.deepEqual(plan.indexes,[0]);assert.equal((await plan.read(0)).query.targetLanguage,'ro');
+ await item.replaceRights({...item.rights,revision:2,grants:[]});
+ await assert.rejects(plan.read(0),{code:'TRANSLATION_RIGHTS_UNAVAILABLE'});
+ assert.equal(paid,1);assert.equal((await item.budget()).charges.length,1);
 });

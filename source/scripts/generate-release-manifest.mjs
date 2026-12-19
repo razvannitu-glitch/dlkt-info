@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ICEO_SOURCES } from '../.build/src/iceo/registry.js';
+import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
 import {NEWS_PUBLISHERS} from '../.build/src/iceo/news-sources.js';
 import {PUBLIC_EDITORIAL_CATEGORIES} from '../.build/src/iceo/editorial-categories.js';
 import {SCHEMA_MANIFEST_VERSION,DATABASE_READINESS_MIGRATION,EXPECTED_SCHEMA_FINGERPRINT} from '../.build/src/provisioning/readiness-manifest.js';
@@ -49,7 +50,7 @@ const manifest = {
   publicDailyTarget: 30,
   publicDailyMaximum: 40,
   publicDailyRefreshSchedule: '*/2 * * * *',
-  localNewsSourceCount: 2,
+  localNewsSourceCount: CITY_NEWS_FEEDS.length,
   engineVersion: '0.1.0',
   dataFoundationVersion: 'dlkt-info-data-1',
   companionVersion: 'dlkt-info-companion-1',

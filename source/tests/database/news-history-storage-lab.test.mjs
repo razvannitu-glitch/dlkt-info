@@ -130,9 +130,11 @@ test('new committed revision replaces the old calendar day; revocation blocks re
 });
 
 test('local originals require their own rights and remain scoped to city; rights change fails closed',async()=>{
- const now=Date.now(),yesterday=todayStart(now)-1,global=rights(now),localRights=rights(now,{id:'controlled-local-history',kind:'local',publisher:'B365',origin:'https://b365.ro',pathPrefix:'/',sourceIds:['bucharest-b365']});
+ const now=Date.now(),yesterday=todayStart(now)-1,global=rights(now),entry=local(2,{now,published:yesterday});
+ const source=CITY_NEWS_FEEDS.find(feed=>feed.id===entry.snapshot.articles[0].sourceId);assert.ok(source);
+ const home=new URL(source.home),localRights=rights(now,{id:'controlled-local-history',kind:'local',publisher:source.publisher,origin:home.origin,pathPrefix:home.pathname,sourceIds:[source.id]});
  await grant(global);await grant(localRights);
- const committed=await publish(await stage([article(104,{now,published:yesterday})],[local(2,{now,published:yesterday})],now));
+ const committed=await publish(await stage([article(104,{now,published:yesterday})],[entry],now));
  const batch=payload(committed,[global,localRights]);assert.equal(batch.admitted,3);
  await capture(batch);
  assert.equal((await page(dayAt(yesterday))).length,1);

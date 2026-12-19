@@ -1,6 +1,6 @@
 import { LOCALES } from './i18n-locale.js';
 import { editorialTranslationMessages } from './i18n-editorial-translation-messages.js';
-import { EDITORIAL_TRANSLATION_FIELDS, EDITORIAL_TRANSLATION_MARKER, EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES, EDITORIAL_ORIGINAL_CONTENT_HEADER, editorialHash, EditorialTranslationError, editorialExact, editorialInstant, editorialObject, editorialPlainText, editorialTranslationFailure, editorialTranslationUrl, sameEditorialQuery, validEditorialTranslationQuery, validEditorialTranslationReply, matchesEditorialOriginal, validPreparedTranslationReading, } from './editorial-translation-contracts.js';
+import { EDITORIAL_TRANSLATION_FIELDS, EDITORIAL_TRANSLATION_MARKER, EDITORIAL_TRANSLATION_MAX_RESPONSE_BYTES, EDITORIAL_ORIGINAL_CONTENT_HEADER, editorialHash, EditorialTranslationError, editorialExact, editorialInstant, editorialObject, editorialPlainText, editorialTranslationFailure, editorialTranslationUrl, sameEditorialQuery, validEditorialTranslationQuery, validEditorialTranslationReply, matchesEditorialOriginal, preparedTranslationShape, validPreparedTranslationReading, } from './editorial-translation-contracts.js';
 const idle = (query) => Object.freeze({ status: 'idle', query, reply: null });
 const scheduleDefault = (callback, delay) => {
     const timer = setTimeout(callback, delay);
@@ -165,9 +165,15 @@ export function createEditorialTranslationController(options = {}) {
                     if (!successfulReply(reply))
                         emit({ status: reply.status, query: source.query, reply });
                     else {
+                        if (editorialInstant(reply.expiresAt) <= clock()) {
+                            emit({ status: 'expired', query: source.query, reply: null });
+                            return;
+                        }
                         const frozen = Object.freeze({ ...reply, query: Object.freeze({ ...reply.query }), fields: Object.freeze({ ...reply.fields }),
                             outcomes: Object.freeze({ ...reply.outcomes }), sourceLanguages: Object.freeze({ ...reply.sourceLanguages }) });
-                        emit({ status: 'ready', query: source.query, reply: frozen });
+                        const shape = preparedTranslationShape(source.originalFields);
+                        const complete = shape !== null && frozen.fields.title !== undefined && (shape === 'headline' ? frozen.fields.summary === undefined : frozen.fields.summary !== undefined);
+                        emit({ status: 'ready', query: source.query, reply: frozen, complete });
                         if (current())
                             cancelExpiry = schedule(() => { if (current())
                                 emit({ status: 'expired', query: source.query, reply: null }); }, Math.max(0, editorialInstant(reply.expiresAt) - clock()));
@@ -261,7 +267,7 @@ export function mountEditorialTranslationView(container, controller, options) {
             if (state.status !== 'ready' || reply === null || !successfulReply(reply))
                 return;
             if (reply.status === 'original') {
-                status.textContent = messages.alreadyOriginal;
+                status.textContent = state.complete ? messages.alreadyOriginal : messages.unavailable;
                 return;
             }
             if (!validEditorialTranslationBranding(options.branding)) {

@@ -25,7 +25,7 @@ function url(value:unknown,base?:string):URL|null {
 export function photoPublisher(articleUrl:string):string|null {
  const parsed=url(articleUrl);if(!parsed||parsed.hash||parsed.href!==articleUrl||parsed.pathname==='/')return null;
  if(parsed.origin==='https://arcub.ro'&&!parsed.search&&/^\/eveniment\/[a-z0-9-]+$/u.test(parsed.pathname))return'bucharest-arcub';
- const local=newsSourceForUrl(articleUrl);if(local)return local.id;
+ const local=newsSourceForUrl(articleUrl);if(local)return Object.hasOwn(ASSET_PATHS,local.id)?local.id:null;
  const reviewed=publisherForNewsUrl(articleUrl);if(reviewed)return Object.hasOwn(ASSET_PATHS,reviewed.id)?reviewed.id:null;
  if(['www.nasa.gov','science.nasa.gov'].includes(parsed.hostname))return'nasa';
  return null;

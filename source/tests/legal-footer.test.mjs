@@ -82,7 +82,7 @@ test('Sources describes geographic editions and multilingual reading and exact-a
  const doc=LEGAL_DOCUMENTS.find(value=>value.slug==='sources');assert.ok(doc);
  const section=id=>doc.sections.find(value=>value.id===id).paragraphs.join(' ');
  const top=section('daily-top'),local=section('local-reporting'),photos=section('photographs'),publishers=section('news-publishers');
- assert.equal(doc.updated,'7 December 2026');assert.equal(NEWS_CATEGORIES.length,17);
+ assert.equal(doc.updated,'19 December 2026');assert.equal(NEWS_CATEGORIES.length,17);
  for(const category of NEWS_CATEGORIES)assert.ok(top.includes(category.iptcLabel),category.id);
  assert.match(top,/editorial inference, not an IPTC certification/u);
  assert.match(top,/neighborhood, city, country and international packages in that order/u);
@@ -100,6 +100,14 @@ test('Sources describes geographic editions and multilingual reading and exact-a
  assert.match(selection,/language selected by the reader applies to the card title and summary across all packages/u);
  assert.match(top,/Other topics/u);assert.match(top,/original observation timestamps and content hashes/u);
  assert.match(local,/links to distinct originals, including when different publishers use the same headline/iu);
+ assert.match(local,/City of Osaka.*municipal press-release headlines only/iu);
+ assert.match(local,/www\.city\.osaka\.lg\.jp\/main\/site_policy\/0000000148\.html/u);
+ assert.match(local,/B365: no more than 250 characters of headline and excerpt combined.*review renewed on 19 December 2026 retains only the existing bounded citation scope/iu);
+ assert.match(local,/b365\.ro\/termeni-si-conditii\//u);
+ assert.match(local,/not a reproduction, adaptation, translation or archival licence/iu);
+ assert.match(local,/bounded quotation permission, not a blanket Creative Commons grant/u);
+ assert.match(local,/18 January 2027/u);
+ assert.match(local,/not a worldwide local-news network or a guarantee of available reporting/u);
  assert.match(photos,/exact article/u);assert.match(photos,/original publisher metadata/u);
  assert.match(photos,/does not substitute a category image, stock photograph, contextual picture or unrelated portrait/u);
  assert.match(photos,/does not invent an author or infer a photo licence/u);assert.match(photos,/title and source actions remain visible/u);

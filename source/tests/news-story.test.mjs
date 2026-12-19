@@ -9,7 +9,7 @@ import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {newsCategory,NEWS_CATEGORIES} from '../.build/src/iceo/news-taxonomy.js';
 import {newsCard} from '../.build/src/local/service.js';
 import {parseLocalNews} from '../.build/src/local/news-service.js';
-import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
+import {newsFeedsFor} from '../.build/src/local/news-policy.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {NOW,iso,hash,article,epoch,CorpusMemoryStore} from './fixtures/news-corpus.mjs';
 
@@ -26,7 +26,7 @@ const original=card=>({kind:'global',key:'article:'+card.id,category:newsCategor
 const service=cards=>new NewsPageService(new CorpusMemoryStore([epoch(cards)]),KEY,()=>NOW);
 const response=value=>new Response(JSON.stringify(value),{status:200,headers:{'content-type':'application/json'}});
 function localOriginal(title,index=0,summary=''){
- const city=findCity('683506'),feed=CITY_NEWS_FEEDS[index];
+ const city=findCity('683506'),feed=newsFeedsFor(city)[index];
  const url=feed.id==='bucharest-b365'?'https://b365.ro/stire-control-123456/':'https://buletin.de/bucuresti/stire-control-123456/';
  const body='<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>'+feed.title+'</title><link>'+feed.home+'</link><item><title>'+title+'</title><link>'+url+'</link><pubDate>'+new Date(NOW-10000).toUTCString()+'</pubDate>'+(feed.creditAuthor?'<dc:creator>Autor Test</dc:creator>':'')+(summary?'<description>'+summary+'</description>':'')+'</item></channel></rss>';
  const parsed=parseLocalNews(body,feed.id,city,iso(NOW),NOW,{full:true});assert.equal(parsed.articles.length,1);assert.equal(parsed.rejected,0);
@@ -95,6 +95,31 @@ test('local duplicates require the same informative headline, city and excerpt; 
  groups=groupNewsStories([original(sameUrl),one]);assert.equal(groups.length,1);assert.equal(groups[0].sources.length,1);
  const noPlace={...one,card:{...one.card,title:title.replace('Bucuresti: ',''),news:{...one.card.news,title:title.replace('Bucuresti: ','')}}};
  assert.equal(groupNewsStories([original(report(27,noPlace.card.title,{language:'ro'})),noPlace]).length,2);
+});
+
+test('a missing global excerpt cannot bridge different local event details sharing one headline',()=>{
+ const title='Bucuresti: Consiliul aproba construirea a doua scoli noi dupa consultarea publica din aceasta saptamana';
+ const first=localOriginal(title,0,'Doua scoli in Sectorul 1, pe strada Lunga.');
+ const second=localOriginal(title,1,'Doua scoli in Sectorul 6, pe strada Scurta.');
+ const noExcerpt=original(report(28,title,{language:'ro'}));
+ const sourceUrls=groups=>groups.map(group=>group.sources.map(source=>source.card.sourceUrl).sort()).sort((a,b)=>a[0].localeCompare(b[0]));
+ const independent=sourceUrls(groupNewsStories([first,second]));assert.equal(independent.length,2);
+ const originalBefore=JSON.stringify([first,second,noExcerpt]);
+ for(const records of [[first,second,noExcerpt],[noExcerpt,second,first],[second,noExcerpt,first]]){
+  const groups=groupNewsStories(records);
+  assert.equal(groups.length,3,'missing excerpt is not evidence that separate addresses denote one event');
+  assert.equal(new Set(groups.map(group=>group.storyKey)).size,3);
+  assert.deepEqual(sourceUrls(groups),[...independent,[noExcerpt.card.sourceUrl]].sort((a,b)=>a[0].localeCompare(b[0])));
+ }
+ assert.equal(JSON.stringify([first,second,noExcerpt]),originalBefore);
+ const confirmed=original(report(29,title,{language:'ro',summary:first.card.news.summary}));
+ assert.equal(groupNewsStories([confirmed,first,second]).length,2,'a matching complete excerpt can still join the identical report');
+ const multiple=groupNewsStories([noExcerpt,first,confirmed,second]);
+ assert.equal(multiple.length,3,'another exact global report must not enable an excerpt-less bridge');
+ assert.deepEqual(sourceUrls(multiple),[[confirmed.card.sourceUrl,first.card.sourceUrl].sort(),[second.card.sourceUrl],[noExcerpt.card.sourceUrl]].sort((a,b)=>a[0].localeCompare(b[0])));
+ const joined=groupNewsStories([noExcerpt,first]);
+ assert.equal(joined.length,1,'a unique compatible excerpt can still join the same informative headline');
+ assert.equal(joined[0].sources.length,2);
 });
 
 test('whole-edition grouping precedes the twentieth card boundary and category filtering projects the same complete order',async()=>{

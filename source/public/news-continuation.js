@@ -1,6 +1,6 @@
 import { parseNewsroomReadings, NEWSROOM_MAX_BYTES } from './newsroom-readings.js';
 import { pageItemEventTier } from './news-event-geography.js';
-import { newsEditionExpiry, validNewsPage, validNewsStorySourcesPage, validNewsPlanReferencesPage, newsPresentationCategory, eventReadingOriginal, newsSelectionIdentity, geographicPackageSlots, newsBrowseProjection, NEWS_MAX_RESPONSE_BYTES, NEWS_SERVER_PAGE_SIZE } from './news-page-contracts.js';
+import { NEWS_GEOGRAPHIC_GENERATION, NEWS_GENERATION_HEADER, NEWS_READING_HEADERS, newsEditionExpiry, validNewsPage, validNewsStorySourcesPage, validNewsPlanReferencesPage, newsPresentationCategory, eventReadingOriginal, newsSelectionIdentity, geographicPackageSlots, validGeographicResolutionDiversity, newsBrowseProjection, NEWS_MAX_RESPONSE_BYTES, NEWS_SERVER_PAGE_SIZE } from './news-page-contracts.js';
 import { newsEditionSession, newsEditionPageQuery, matchesNewsEditionContext } from './news-edition-context.js';
 import { readingCard } from './reader.js';
 import { editorialCategory } from './editorial-categories.js';
@@ -100,7 +100,7 @@ function newsPageResponse(fetcher, url, cache, signal) {
             reject(error);
         } };
         try {
-            void fetcher(url, { method: 'GET', credentials: 'omit', cache, headers: { Accept: 'application/json' }, signal }).then(response => {
+            void fetcher(url, { method: 'GET', credentials: 'omit', cache, headers: NEWS_READING_HEADERS, signal }).then(response => {
                 signal.removeEventListener('abort', abort);
                 if (settled || signal.aborted) {
                     void response.body?.cancel().catch(() => undefined);
@@ -455,6 +455,12 @@ export class NewsContinuation {
     fetcher;
     clock;
     changed;
+    newerContract = false;
+    // A user-triggered retry may refresh an empty, incompatible tab. Never
+    // navigate on a transport error or discard an already displayed reading.
+    get needsReaderUpdate() {
+        return this.newerContract && this.error === 'invalid' && !this.loading && this.items.length === 0 && this.page === null;
+    }
     context = null;
     key = '';
     readingKey = '';
@@ -690,6 +696,7 @@ export class NewsContinuation {
             return;
         const generation = this.generation, context = this.context, actionStartCount = this.items.length, recoveryRevision = this.recoveryRevision, actionStartedAt = this.clock();
         // The owner stays stable across both I/O windows and the separate cooldown.
+        this.newerContract = false;
         const owner = new AbortController();
         this.controller = owner;
         this.loading = true;
@@ -859,7 +866,13 @@ export class NewsContinuation {
                         this.manualContinuation = true;
                         return;
                     }
-                    if (!validNewsPage(value, validationNow, context.city) || !matchesNewsEditionContext(value, wireContext))
+                    if (!validNewsPage(value, validationNow, context.city)) {
+                        const generationHeader = response.headers.get(NEWS_GENERATION_HEADER);
+                        this.newerContract = cursor === null && !response.redirected && generationHeader !== null &&
+                            /^[1-9][0-9]{0,5}$/u.test(generationHeader) && Number(generationHeader) > NEWS_GEOGRAPHIC_GENERATION;
+                        throw Error('NEWS_PAGE_INVALID');
+                    }
+                    if (!matchesNewsEditionContext(value, wireContext))
                         throw Error('NEWS_PAGE_INVALID');
                     if (controller.signal.aborted)
                         throw Error('NEWS_PAGE_UNAVAILABLE');
@@ -882,6 +895,8 @@ export class NewsContinuation {
                         return;
                     }
                     const resolution = value.resolution ? appendNewsReadingResolution(this.resolution, value) : EMPTY_NEWS_RESOLUTION;
+                    if (value.resolution && value.geographicPackages && !validGeographicResolutionDiversity(resolution.entries, value.geographicPackages))
+                        throw Error('NEWS_PAGE_INVALID');
                     const geographicHome = context.geographicHome === true;
                     const boundaries = new Map();
                     if (geographicHome) {

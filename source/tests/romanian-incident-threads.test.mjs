@@ -195,10 +195,10 @@ const findings=december.global.filter(card=>card!==heating);
 test('Bucharest Home groups each observed December 7 story once and preserves all four cited originals',async()=>{
  const {NewsPageService}=await import('../.build/src/iceo/news-page.js');
  const {CorpusMemoryStore,epoch}=await import('./fixtures/news-corpus.mjs');
- const {CITY_NEWS_FEEDS}=await import('../.build/src/local/news-policy.js');
+ const {newsFeedsFor}=await import('../.build/src/local/news-policy.js');
  const {findCity}=await import('../.build/src/local/cities.js');
  const article=december.local,city=findCity(article.cityId),now=Date.parse(december.startedAt);
- const sources=CITY_NEWS_FEEDS.map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,
+ const sources=newsFeedsFor(city).map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,
   state:'ready',checkedAt:article.checkedAt,count:Number(feed.id===article.sourceId),rejected:0,error:null}));
  const snapshot=epoch(december.global,[{city,snapshot:{articles:[article],sources}}],{now:Date.parse(december.generatedAt)});
  const reader=new NewsPageService(new CorpusMemoryStore([snapshot]),'regression-december-cluster-0123456789012345678901234567890',()=>now);

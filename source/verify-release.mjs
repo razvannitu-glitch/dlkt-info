@@ -69,7 +69,7 @@ if (manifest.product !== 'dlkt-info'
   || manifest.publicEditorialCategoryCount !== 20
   || manifest.publicDailyTarget !== 30 || manifest.publicDailyMaximum !== 40
   || manifest.publicDailyRefreshSchedule !== '*/2 * * * *'
-  || manifest.localNewsSourceCount !== 2) {
+  || manifest.localNewsSourceCount !== 3) {
   throw new Error('RELEASE_IDENTITY');
 }
 

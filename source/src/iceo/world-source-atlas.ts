@@ -1,5 +1,6 @@
 import {ICEO_SOURCES} from './registry.js';
 import {NEWS_PUBLISHERS} from './news-sources.js';
+import {CITY_NEWS_FEEDS} from '../local/news-policy.js';
 
 /**
  * Dynamic source inventory. "Configured" is not a claim that a feed returned
@@ -81,6 +82,13 @@ export function worldSourceAtlas():readonly SourceAtlasEntry[]{
  for(const source of ICEO_SOURCES)existing.push({
   id:'configured:'+source.id,name:source.publisher,origin:new URL(source.homepage).origin,
   vertical:'news',scope:'unknown',countryCode:null,status:'configured',
+  acquisition:'configured',rights:'reviewed-until-expiry',
+ });
+ // Registered city scope is a source capability, not a claim about a specific
+ // story, geographic completeness, current availability or unexpired rights.
+ for(const source of CITY_NEWS_FEEDS)existing.push({
+  id:'configured:'+source.id,name:source.publisher,origin:new URL(source.home).origin,
+  vertical:'news',scope:'city',countryCode:source.countryCode,status:'configured',
   acquisition:'configured',rights:'reviewed-until-expiry',
  });
  for(const publisher of NEWS_PUBLISHERS)existing.push({

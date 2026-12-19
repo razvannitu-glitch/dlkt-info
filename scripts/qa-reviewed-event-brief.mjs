@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {NewsPageService} from '../source/.build/src/iceo/news-page.js';
-import {CITY_NEWS_FEEDS} from '../source/.build/src/local/news-policy.js';
+import {newsFeedsFor} from '../source/.build/src/local/news-policy.js';
 import {CorpusMemoryStore,epoch} from '../source/tests/fixtures/news-corpus.mjs';
 
 /** Real browser, packaged reader modules and a fixed observed three-source corpus. */
 export async function verifyReviewedEventBrief({openIsolated,origin,evaluate,loaded}){
  const fixture=JSON.parse(readFileSync(new URL('../source/tests/fixtures/worksite-fire-originals.json',import.meta.url),'utf8'));
  const {a:article,city}=fixture.local,now=Date.parse(article.checkedAt)+1001;
- const sources=CITY_NEWS_FEEDS.map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,
+ const sources=newsFeedsFor(city).map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,
   state:'ready',checkedAt:article.checkedAt,count:Number(feed.id===article.sourceId),rejected:0,error:null}));
  const snapshot={articles:[article],sources};
  const service=new NewsPageService(new CorpusMemoryStore([epoch(fixture.global,[{city,snapshot}],{now})]),'test-only-reviewed-event-brief-source-identity-01234567890123456789',()=>now);

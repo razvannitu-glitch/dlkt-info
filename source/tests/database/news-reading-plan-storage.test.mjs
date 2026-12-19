@@ -6,6 +6,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {publicSnapshotDigest} from '../../.build/src/iceo/refresh-ledger.js';
 import {buildNewsCorpus} from '../../.build/src/iceo/news-corpus.js';
 import {cardContent} from '../../.build/src/iceo/card-validation.js';
+import {NEWS_SOURCES} from '../../.build/src/iceo/news-sources.js';
 import {newsReadingPlanDigest,newsReadingPlanScopeDigest,validNewsReadingPlan,NEWS_READING_PLAN_MAX_ROWS,NEWS_READING_PLAN_TOTAL_BYTES} from '../../.build/src/iceo/news-reading-plan.js';
 import {createNewsReadingPlanStore} from '../../.build/src/iceo/news-reading-plan-store.js';
 import {EXPECTED_SCHEMA_FINGERPRINT} from '../../.build/src/provisioning/readiness-manifest.js';
@@ -14,7 +15,9 @@ import {planFixture} from '../fixtures/news-reading-plan.mjs';
 
 const writer='test-only-reading-plan-writer-123456789012345678901234567890';
 const sha=text=>createHash('sha256').update(text).digest('hex');
-let db,baseline,latest;
+const roundMigration='20261219105100_dlkt_info_reading_plan_round_integrity.sql';
+let db,baseline,latest,beforeRoundRpc,afterRoundRpc,beforeRoundReadiness;
+const roundRpcMetadata=()=>scalar("select jsonb_build_object('metadata',to_jsonb(p)-'prosrc','sha',encode(sha256(convert_to(p.prosrc,'UTF8')),'hex'),'comment',obj_description(p.oid,'pg_proc')) value from pg_proc p where p.oid='public.dlkt_info_news_reading_plan(text,text,jsonb)'::regprocedure");
 const scalar=async(sql,args=[])=>(await db.query(sql,args)).rows[0].value;
 async function asRole(role,fn){await db.exec('set role '+role);try{return await fn();}finally{await db.exec('reset role');}}
 const rpc=(sql,args=[])=>asRole('anon',()=>scalar(sql,args));
@@ -38,7 +41,9 @@ before(async()=>{
  await db.exec("create role anon noinherit;create role authenticated noinherit;create role service_role noinherit bypassrls;create role untrusted_visitor noinherit;grant usage on schema public to anon,authenticated,service_role,untrusted_visitor;alter default privileges in schema public grant all on tables to public,anon,authenticated,service_role;create schema auth;create table auth.users(id uuid primary key,raw_user_meta_data jsonb not null default '{}'::jsonb);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create function auth.role() returns text language sql stable as $$select nullif(current_setting('request.jwt.claim.role',true),'')$$;");
  for(const name of (await readdir('supabase/migrations')).filter(name=>name.endsWith('.sql')).sort()){
   if(name==='20261214192834_dlkt_info_news_reading_plan.sql')baseline=await scalar('select public.dlkt_info_read_database_readiness() value');
+  if(name===roundMigration){beforeRoundRpc=await roundRpcMetadata();beforeRoundReadiness=await scalar('select public.dlkt_info_read_database_readiness() value');}
   await db.exec(await readFile('supabase/migrations/'+name,'utf8'));
+  if(name===roundMigration)afterRoundRpc=await roundRpcMetadata();
  }
  latest=await scalar('select public.dlkt_info_read_database_readiness() value');
  await db.query('insert into dlkt_info_private.share_archive_writer(key_hash) values($1)',[sha(writer)]);
@@ -80,6 +85,78 @@ test('exact canonical scope reuses the first start/order while distinct language
  const reused=await put(next);assert.deepEqual(reused,accepted);assert.equal(await count(),1);
  for(const language of ['zh-Hans','zh-Hant']){const other=structuredClone(next);other.context.language=language;assert.equal(validNewsReadingPlan(other,Date.now()),true);assert.equal((await put(other)).plan.context.language,language);}
  assert.equal(await count(),3);assert.deepEqual(await put(plan),accepted);
+});
+
+for(const priorGeneration of ['geo13','geo14','geo15','geo16','geo17','geo18','geo19','geo20'])test('geo21 retains separate immutable scopes from '+priorGeneration+' for the same corpus and reader',async()=>{
+ const draft=await fixture();
+ const older={...draft,orderVersion:'dlkt-nf-v2-finite-selection-20261216-r30-'+priorGeneration};
+ const current={...draft,orderVersion:'dlkt-nf-v2-finite-selection-20261216-r30-geo21'};
+ assert.ok(validNewsReadingPlan(older,Date.now())&&validNewsReadingPlan(current,Date.now()));
+ assert.notEqual(newsReadingPlanScopeDigest(older),newsReadingPlanScopeDigest(current));
+ const prior=await put(older),active=await put(current);
+ assert.notEqual(prior.handle.id,active.handle.id);
+ assert.deepEqual(await read(prior.handle.id),older);
+ assert.deepEqual(await read(active.handle.id),current);
+ assert.deepEqual(await put(current),active);
+ assert.equal(await count(),2);
+});
+
+test('append-only round admission patch preserves exact function metadata, ACL, comment and v12 readiness; rerun fails closed',async()=>{
+ assert.equal(beforeRoundRpc.sha,'af0ee8f24425d342f533339759f56676eebf77098ce2b5f85544efdbc6ee2530');
+ assert.equal(afterRoundRpc.sha,'567d2d5514e7ff70689351169e19e0ef23bc791c43b7731439132d5783b79234');
+ assert.deepEqual(afterRoundRpc.metadata,beforeRoundRpc.metadata);assert.equal(afterRoundRpc.comment,beforeRoundRpc.comment);
+ assert.deepEqual(latest,beforeRoundReadiness);
+ await assert.rejects(db.exec(await readFile('supabase/migrations/'+roundMigration,'utf8')),{code:'55000',message:'NEWS_READING_PLAN_ROUND_BASELINE_MISMATCH'});
+ assert.deepEqual(await roundRpcMetadata(),afterRoundRpc);assert.deepEqual(await scalar('select public.dlkt_info_read_database_readiness() value'),latest);
+});
+
+// Real origin cards, individually distinct categories/publishers/topics except
+// for the explicitly selected collision. Use the planner's admitted ordering,
+// then alter only the package boundaries (no synthetic original or source key).
+const geographicContext={language:'en',cityId:null,countryCode:'GB',filter:'all',sourceScope:'all',period:'recent',geographicHome:true};
+function geographicCard(id,now,publisher,url,category,topic,title){
+ const value=article(id,{now,category});
+ const source=NEWS_SOURCES.find(source=>source.topic===topic&&source.id!=='editorial-frontpage');assert.ok(source);
+ Object.assign(value,{publisher,sourceUrl:url,identity:url,id:hash(url).slice(0,24),topic,sourceIds:[source.id],attribution:'Source: '+publisher+'. Open the original publication.'},title?{title}:{});
+ value.contentHash=hash(cardContent(value));return value;
+}
+for(const collision of ['category:13000000','publisher:dw','topic:science'])test('geo21 SQL rejects a repeated '+collision+' in one round while retaining genuine and geo19 receipts',async()=>{
+ const now=Date.now(),science=geographicCard(140,now,'DW','https://www.dw.com/en/science/a-12514100','13000000','science');
+ const other=collision.startsWith('category:')?geographicCard(142,now,'The Guardian','https://www.theguardian.com/technology/2026/dec/19/control-142','13000000','technology','Scientists announce a protein quantum computing laboratory experiment 142'):
+  collision.startsWith('publisher:')?geographicCard(143,now,'DW','https://www.dw.com/en/sport/a-12514103','15000000','sport'):
+   geographicCard(144,now,'The Guardian','https://www.theguardian.com/sport/2026/dec/19/control-144','15000000','science');
+ const genuine=await fixture({cards:[science,other],context:geographicContext});
+ genuine.orderVersion='dlkt-home-diversity-20261216-r30-geo21';
+ const keys=group=>['category:'+(group.primaryCategory??group.categories[0]??'other'),...group.citationKeys];
+ assert.equal(genuine.groups.length,2);assert.deepEqual(keys(genuine.groups[0]).filter(key=>keys(genuine.groups[1]).includes(key)),[collision]);
+ assert.deepEqual(genuine.geographicPackages,{local:[],national:[],international:[1,1]});
+ assert.ok(validNewsReadingPlan(genuine,Date.now()));
+ const malformed=structuredClone(genuine);malformed.geographicPackages.international=[2];
+ // The only bad field is the merged round. Recompute the immutable digest via
+ // put(), exercising the actual database boundary rather than a JS mock.
+ for(const version of ['geo20','geo21','geo100']){
+  malformed.orderVersion='dlkt-home-diversity-20261216-r30-'+version;
+  await assert.rejects(put(malformed),{code:'22023',message:/NEWS_READING_PLAN_ROUND_CONFLICT/});
+  assert.equal(await count(),0);
+ }
+ const legacy={...malformed,orderVersion:'dlkt-home-diversity-20261215-r30-geo19'};
+ const old=await put(legacy);assert.deepEqual(await read(old.handle.id),legacy);assert.deepEqual(await put(legacy),old);
+ const accepted=await put(genuine);assert.deepEqual(accepted.plan,genuine);assert.deepEqual(await read(accepted.handle.id),genuine);
+ assert.deepEqual(await put(genuine),accepted);assert.equal(await count(),2);
+});
+
+test('geo21 SQL admits a genuine multi-group round while retaining the separate geo20 receipt',async()=>{
+ const now=Date.now(),science=geographicCard(146,now,'DW','https://www.dw.com/en/science/a-12514106','13000000','science'),
+  sport=geographicCard(145,now,'The Guardian','https://www.theguardian.com/sport/2026/dec/19/control-145','15000000','sport');
+ const plan=await fixture({cards:[science,sport],context:geographicContext});plan.orderVersion='dlkt-home-diversity-20261216-r30-geo21';
+ assert.equal(plan.groups.length,2);assert.deepEqual(plan.geographicPackages,{local:[],national:[],international:[2]});
+ assert.equal(validNewsReadingPlan(plan,Date.now()),true);
+ const previous={...plan,orderVersion:'dlkt-home-diversity-20261216-r30-geo20'};
+ assert.equal(validNewsReadingPlan(previous,Date.now()),true);
+ const historical=await put(previous),current=await put(plan);
+ assert.notEqual(historical.handle.id,current.handle.id);assert.equal(await count(),2);
+ assert.deepEqual(await read(historical.handle.id),previous);assert.deepEqual(await put(previous),historical);
+ assert.deepEqual(await read(current.handle.id),plan);assert.deepEqual(await put(plan),current);
 });
 
 test('source provenance includes local immutable content and forbidden retained publisher text fails atomically',async()=>{

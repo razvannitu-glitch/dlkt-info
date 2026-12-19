@@ -1,6 +1,6 @@
 import {parseNewsroomReadings,NEWSROOM_MAX_BYTES,type NewsroomReadings} from './newsroom-readings.js';
 import {pageItemEventTier} from './news-event-geography.js';
-import {newsEditionExpiry,validNewsPage,validNewsStorySourcesPage,validNewsPlanReferencesPage,newsPresentationCategory,eventReadingOriginal,newsSelectionIdentity,geographicPackageSlots,newsBrowseProjection,NEWS_MAX_RESPONSE_BYTES,NEWS_SERVER_PAGE_SIZE,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage,type NewsResolutionEntry,type NewsPlanReferencesPage} from './news-page-contracts.js';
+import {NEWS_GEOGRAPHIC_GENERATION,NEWS_GENERATION_HEADER,NEWS_READING_HEADERS,newsEditionExpiry,validNewsPage,validNewsStorySourcesPage,validNewsPlanReferencesPage,newsPresentationCategory,eventReadingOriginal,newsSelectionIdentity,geographicPackageSlots,validGeographicResolutionDiversity,newsBrowseProjection,NEWS_MAX_RESPONSE_BYTES,NEWS_SERVER_PAGE_SIZE,type NewsSourceScope,type NewsPage,type NewsPageItem,type NewsStorySummary,type NewsStorySource,type NewsStorySourcesPage,type NewsResolutionEntry,type NewsPlanReferencesPage} from './news-page-contracts.js';
 import type {NewsStreamFilter,NewsStreamItem} from './news-stream.js';
 import type {City} from '../local/contracts.js';
 import type {NewsDayWindow} from './news-day.js';
@@ -84,7 +84,7 @@ function newsPageResponse(fetcher:typeof fetch,url:string,cache:RequestCache,sig
   const abort=():void=>{if(settled)return;settled=true;signal.removeEventListener('abort',abort);reject(Error('NEWS_PAGE_UNAVAILABLE'));};
   signal.addEventListener('abort',abort,{once:true});if(signal.aborted){abort();return;}
   const rejectFetch=(error:unknown):void=>{signal.removeEventListener('abort',abort);if(!settled){settled=true;reject(error);}};
-  try{void fetcher(url,{method:'GET',credentials:'omit',cache,headers:{Accept:'application/json'},signal}).then(response=>{
+  try{void fetcher(url,{method:'GET',credentials:'omit',cache,headers:NEWS_READING_HEADERS,signal}).then(response=>{
    signal.removeEventListener('abort',abort);
    if(settled||signal.aborted){void response.body?.cancel().catch(()=>undefined);abort();return;}
    settled=true;resolve(response);
@@ -373,6 +373,12 @@ function emitFiniteReading(
 
 /** Fresh editions are validated independently; an explicit refresh preserves the reading prefix. */
 export class NewsContinuation {
+ private newerContract=false;
+ // A user-triggered retry may refresh an empty, incompatible tab. Never
+ // navigate on a transport error or discard an already displayed reading.
+ get needsReaderUpdate():boolean {
+  return this.newerContract&&this.error==='invalid'&&!this.loading&&this.items.length===0&&this.page===null;
+ }
  private context:NewsEditionContext|null=null;
  private key='';private readingKey='';private generation=0;
  private presentationKey='';private recoveryRevision=0;
@@ -518,6 +524,7 @@ export class NewsContinuation {
   if(!expired&&this.activePage?.nextCursor===null)return;
   const generation=this.generation,context=this.context,actionStartCount=this.items.length,recoveryRevision=this.recoveryRevision,actionStartedAt=this.clock();
   // The owner stays stable across both I/O windows and the separate cooldown.
+  this.newerContract=false;
   const owner=new AbortController();this.controller=owner;this.loading=true;this.error=null;this.recovery=null;this.manualContinuation=false;
   let controller=new AbortController(),timedOut=false,retried=false;
   let deadline=performance.now()+NEWS_READING_ACTION_TIMEOUT_MS;
@@ -618,7 +625,13 @@ export class NewsContinuation {
       if(recover())continue;
       this.error='expired';this.manualContinuation=true;return;
      }
-     if(!validNewsPage(value,validationNow,context.city)||!matchesNewsEditionContext(value,wireContext))throw Error('NEWS_PAGE_INVALID');
+     if(!validNewsPage(value,validationNow,context.city)){
+      const generationHeader=response.headers.get(NEWS_GENERATION_HEADER);
+      this.newerContract=cursor===null&&!response.redirected&&generationHeader!==null&&
+       /^[1-9][0-9]{0,5}$/u.test(generationHeader)&&Number(generationHeader)>NEWS_GEOGRAPHIC_GENERATION;
+      throw Error('NEWS_PAGE_INVALID');
+     }
+     if(!matchesNewsEditionContext(value,wireContext))throw Error('NEWS_PAGE_INVALID');
      if(controller.signal.aborted)throw Error('NEWS_PAGE_UNAVAILABLE');
      if(this.dayWindow!==null&&(value.day?.date!==this.dayWindow.date||value.day.timeZone!==this.dayWindow.timeZone||this.dayChanged(this.clock())))throw Error('NEWS_PAGE_INVALID');
      if(Date.parse(value.expiresAt)<=this.clock()){
@@ -631,6 +644,7 @@ export class NewsContinuation {
       this.error='expired';this.manualContinuation=true;return;
      }
      const resolution=value.resolution?appendNewsReadingResolution(this.resolution,value):EMPTY_NEWS_RESOLUTION;
+     if(value.resolution&&value.geographicPackages&&!validGeographicResolutionDiversity(resolution.entries,value.geographicPackages))throw Error('NEWS_PAGE_INVALID');
      const geographicHome=context.geographicHome===true;
      const boundaries=new Map<string,GeographicRoundBoundary>();
      if(geographicHome){

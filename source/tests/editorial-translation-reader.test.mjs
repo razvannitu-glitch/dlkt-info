@@ -331,6 +331,17 @@ test('visible exact title and excerpt leaves translate automatically while canon
  assert.equal(title.lang,'en');assert.equal(title.dir,'auto');assert.equal(row.querySelector('[data-editorial-reading-attribution]'),null);
 });
 
+test('automatic reading never replaces a distinct original pair with a collapsed transformed headline and excerpt',async t=>{
+ const original=completeOriginal(359),canonical={title:original.card.title,summary:original.card.summary};
+ const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});
+  return completeReply(query,{fields:{title:'Un titlu tradus pentru verificare.',summary:'Un titlu  tradus pentru verificare.'}});
+ }});
+ const row=node(h.document,original);h.reader.register(row,original,'31');h.reader.afterRender();h.intersect(row);await flush();
+ assert.equal(h.calls.length,1);assert.deepEqual(displayedPair(row),canonical);
+ assert.equal(row.dataset.editorialReadingStatus,'unavailable');assert.equal(row.querySelector('[data-editorial-reading-attribution]').hidden,true);
+});
+
 test('all supported reading languages project a controlled foreign article and preserve its source',async t=>{
  for(const {code,direction} of LOCALES){
   const original={kind:'global',card:article(31,{language:code==='en'?'ro':'en'})};
@@ -1032,6 +1043,22 @@ test('partial verified headline survives a guarded reading, a translated excerpt
  assert.equal(row.dataset.readingFields,'unavailable');assert.equal(row.dataset.readingSummary,'unavailable');
 });
 
+test('a partial translation cannot duplicate a retained native field or count the repeated pair as translated',async t=>{
+ for(const native of ['title','summary']){
+  const field=native==='title'?'summary':'title',verified='Primăria publică mâine documentele aprobate.',raw='A separate statement arrived on Tuesday.';
+  const original=source(4531);original.card={...original.card,[native]:verified,[field]:raw};
+  const h=mounted(t,{automatic:true,fetcher:async(url,options)=>{
+   const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});const reply=await response(query).json();
+   return Response.json({...reply,fields:{[field]:verified.replace('publică mâine','publică  mâine')},sourceLanguages:{[field]:'en'},outcomes:{[field]:'translated'}});
+  }});
+  const row=readingCard(h.document,original);presentSourceReading(row,original,'ro',native);
+  h.reader.register(row,original,'19');h.reader.afterRender();h.intersect(row);await flush();
+  assert.equal(h.calls.length,1);assert.deepEqual(displayedPair(row),{title:original.card.title,summary:original.card.summary});
+  assert.equal(row.dataset.readingFields,'unavailable');assert.equal(row.dataset.editorialReadingStatus,'unavailable');
+  assert.equal(row.querySelector('[data-editorial-reading-attribution]').hidden,true);
+ }
+});
+
 test('verified native title-only readings do not request translation for a missing source excerpt',async t=>{
  const h=mounted(t,{automatic:true});
  const title='Ședința consiliului începe luni dimineață.';
@@ -1419,4 +1446,81 @@ test('prepared-only Explore never applies a partial manual translation inline',a
  h.document.body.querySelector('dialog').querySelector('button').fire('click');h.intersect(row);await flush();
  assert.deepEqual(displayedPair(row),canonical);assert.equal(h.calls.length,1);
  assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
+});
+
+
+function assertHeadlineOnly(row,title,locale,translated=true){
+ assert.deepEqual(displayedPair(row),{title,summary:''});
+ const headline=row.querySelector('[data-reading-field="title"]');
+ assert.equal(row.dataset.readingTitle,translated?'translated':'unavailable');
+ assert.equal(row.dataset.readingSummary,'unavailable','a missing excerpt cannot become a reading');
+ assert.equal(row.dataset.readingFields,'unavailable','headline success is never aggregate pair coverage');
+ if(translated){
+  assert.equal(headline.lang,locale+'-x-mtfrom-en');
+  assert.equal(headline.getAttribute('translate'),'no');
+  assert.equal(row.querySelector('[data-editorial-reading-attribution]').hidden,false);
+ }else assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
+}
+
+test('prepared-only attached headline receipt localizes an exact title-only original without a POST or fabricated excerpt',async t=>{
+ let now=TIME,calls=0;
+ const h=mounted(t,{automatic:true,now:()=>now,fetcher:async()=>{calls++;assert.fail('attached headline must not fetch');}});
+ const original=translationOriginal('global',{summary:undefined}),canonical=JSON.stringify(original);
+ const context=editorialTranslationReaderContext(original,'917','ro');assert.ok(context);assert.equal(context.originalFields.summary,undefined);
+ const reading=await response(context.query).json(),prepared={contentHash:original.card.contentHash,reading};
+ const render=locale=>{
+  const row=readingCard(h.document,original);presentSourceReading(row,original,locale,null);
+  h.reader.register(row,original,'917','prepared-only',prepared);h.reader.afterRender();h.intersect(row);return row;
+ };
+ let row=render('ro');await settled(()=>displayedPair(row).title===reading.fields.title);
+ assertHeadlineOnly(row,reading.fields.title,'ro');assert.equal(calls,0);
+ for(const locale of ['it','ro']){
+  h.reader.setLocale(locale);row.remove();row=render(locale);await flush();
+  if(locale==='it')assertHeadlineOnly(row,original.card.title,locale,false);
+  else{await settled(()=>displayedPair(row).title===reading.fields.title);assertHeadlineOnly(row,reading.fields.title,locale);}
+ }
+ now=TIME+61000;h.reader.afterRender();h.intersect(row);await flush();
+ assertHeadlineOnly(row,original.card.title,'ro',false);assert.equal(calls,0);
+ assert.equal(JSON.stringify(original),canonical);assert.ok(row.querySelectorAll('a').some(link=>link.href===original.card.sourceUrl));
+});
+
+test('prepared-only rejects an attached title-only reply for an original that has a real excerpt',async t=>{
+ let calls=0;const h=mounted(t,{automatic:true,fetcher:async()=>{calls++;assert.fail('prepared-only cannot fetch');}});
+ const original=translationOriginal('global'),canonical={title:original.card.title,summary:original.card.summary};
+ const context=editorialTranslationReaderContext(original,'918','ro');assert.ok(context);
+ const reading=await response(context.query).json(),row=readingCard(h.document,original);
+ presentSourceReading(row,original,'ro',null);
+ h.reader.register(row,original,'918','prepared-only',{contentHash:original.card.contentHash,reading});h.reader.afterRender();h.intersect(row);await flush();
+ assert.deepEqual(displayedPair(row),canonical);assert.equal(row.dataset.readingTitle,'unavailable');assert.equal(row.dataset.readingFields,'unavailable');
+ assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);assert.equal(calls,0);
+});
+
+for(const activation of ['automatic','prepared-only'])test('a validated exact headline-only '+activation+' reading survives locale remounts until expiry without another POST',async t=>{
+ let now=TIME;
+ const h=mounted(t,{automatic:true,now:()=>now,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});return response(query);
+ }});
+ const original=translationOriginal('global',{summary:undefined}),canonical=JSON.stringify(original);
+ const render=locale=>{
+  const row=readingCard(h.document,original);presentSourceReading(row,original,locale,locale==='en'?'title':null);
+  h.reader.register(row,original,'919',activation);h.reader.afterRender();return row;
+ };
+ let row=render('ro');h.intersect(row);await flush();
+ if(activation==='prepared-only'){
+  assert.equal(h.calls.length,0);trigger(row).fire('click');await settled(()=>h.document.body.querySelector('[data-editorial-field="title"]')!==null);
+  h.document.body.querySelector('dialog').querySelector('button').fire('click');h.intersect(row);
+ }
+ const title='Controlled translated wording '+original.card.id;
+ await settled(()=>displayedPair(row).title===title);assertHeadlineOnly(row,title,'ro');assert.equal(h.calls.length,1);
+ for(const locale of ['en','ro']){
+  h.reader.setLocale(locale);row.remove();row=render(locale);h.intersect(row);await flush();
+  if(locale==='en'){
+   assert.deepEqual(displayedPair(row),{title:original.card.title,summary:''});assert.equal(trigger(row).hidden,true);
+   assert.equal(row.dataset.readingTitle,'original');assert.equal(row.dataset.readingSummary,'unavailable');assert.equal(row.dataset.readingFields,'unavailable');
+  }else{await settled(()=>displayedPair(row).title===title);assertHeadlineOnly(row,title,'ro');}
+ }
+ assert.equal(h.calls.length,1);
+ now=TIME+61000;h.reader.afterRender();h.intersect(row);await flush();
+ assertHeadlineOnly(row,original.card.title,'ro',false);assert.equal(h.calls.length,1);
+ assert.equal(JSON.stringify(original),canonical);
 });

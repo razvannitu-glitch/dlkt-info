@@ -1,0 +1,32 @@
+{
+  "snapshotGeneratedAt": "2026-12-18T08:10:56.403Z",
+  "card": {
+    "id": "0f3835218b9cd96f3afe4112",
+    "date": "2026-12-17T09:05:27.000Z",
+    "kind": "publication",
+    "title": "Un nepalez și un indian, jefuiți prin „metoda Maradona”, în București. Cum au fost lăsați fără bani",
+    "topic": "other",
+    "version": null,
+    "boundary": "Original publisher headline and publication metadata checked. Discovery uses GDELT and reviewed publisher news indexes; not independent corroboration of the reported facts.",
+    "deadline": null,
+    "identity": "https://stirileprotv.ro/stiri/actualitate/metoda-maradona-update-in-2026-cum-functioneaza-hotia-pe-strainii-din-bucuresti.html",
+    "dateLabel": "Published",
+    "publisher": "Știrile ProTV",
+    "sourceIds": [
+      "news-unclassified"
+    ],
+    "sourceUrl": "https://stirileprotv.ro/stiri/actualitate/metoda-maradona-update-in-2026-cum-functioneaza-hotia-pe-strainii-din-bucuresti.html",
+    "observedAt": "2026-12-18T07:50:46.571Z",
+    "attribution": "Source: Știrile ProTV. News discovery: GDELT (https://www.gdeltproject.org/) and public publisher indexes. No article body or images republished.",
+    "contentHash": "e3e590e4c01354a24294c9df4e5bca89aed5d8459158f574c21f828458763883",
+    "sourceState": "verified",
+    "articleSubject": {
+      "basis": "publisher-jsonld",
+      "keywords": [],
+      "sections": [
+        "Știri Actuale"
+      ],
+      "articleUrl": "https://stirileprotv.ro/stiri/actualitate/metoda-maradona-update-in-2026-cum-functioneaza-hotia-pe-strainii-din-bucuresti.html"
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import { NEWS_MAX_RESPONSE_BYTES, NEWS_SERVER_PAGE_SIZE, newsEditionExpiry, validNewsPage } from './news-page-contracts.js';
+import { NEWS_READING_HEADERS, NEWS_MAX_RESPONSE_BYTES, NEWS_SERVER_PAGE_SIZE, newsEditionExpiry, validNewsPage } from './news-page-contracts.js';
 import { verifyPreparedEditorialReading } from './reviewed-event-briefs.js';
 const INITIAL = Object.freeze({ rows: Object.freeze([]), page: null, loading: false, failed: false });
 export function exploreReadingKey(context) {
@@ -8,7 +8,7 @@ function samePlaceSelection(a, b) {
     return a.city?.id === b.city?.id && a.countryCode === b.countryCode && a.category === b.category;
 }
 function explorePageUrl(context, cursor) {
-    const query = new URLSearchParams({ explore: '1', lang: context.locale, sourceScope: 'all', selection: 'browse', period: 'recent', category: context.category, readingFields: '3' });
+    const query = new URLSearchParams({ explore: '1', lang: context.locale, sourceScope: 'all', selection: 'browse', period: 'recent', category: context.category, readingFields: '4' });
     if (context.city)
         query.set('city', context.city.id);
     if (context.countryCode)
@@ -25,7 +25,7 @@ function boundedResponse(fetcher, url, signal) {
             return;
         }
         signal.addEventListener('abort', abort, { once: true });
-        void fetcher(url, { method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', headers: { Accept: 'application/json' }, signal }).then(response => {
+        void fetcher(url, { method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', headers: NEWS_READING_HEADERS, signal }).then(response => {
             signal.removeEventListener('abort', abort);
             if (signal.aborted) {
                 void response.body?.cancel().catch(() => undefined);

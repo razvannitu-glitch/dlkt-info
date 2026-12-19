@@ -6,7 +6,7 @@ import {publicSnapshotDigest} from '../../.build/src/iceo/refresh-ledger.js';
 import {buildNewsCorpus} from '../../.build/src/iceo/news-corpus.js';
 import {findCity} from '../../.build/src/local/cities.js';
 import {parseLocalNews} from '../../.build/src/local/news-service.js';
-import {CITY_NEWS_FEEDS} from '../../.build/src/local/news-policy.js';
+import {newsFeedsFor} from '../../.build/src/local/news-policy.js';
 import {newsReadingPlanDigest,validNewsReadingPlan} from '../../.build/src/iceo/news-reading-plan.js';
 export const NOW=Date.parse('2026-11-22T12:00:00.000Z');
 export const iso=value=>new Date(value).toISOString();
@@ -34,13 +34,18 @@ export function snapshot(cards,now=NOW){
    scope:source.scope,termsUrl:source.termsUrl,windowed:true})),conflictCount:0,duplicateCount:0,
   deltaAvailable:false,scheduledDelivery:false,accountPersistence:false,coverage:[...new Set(cards.map(card=>card.topic))]};
 }
-export function local(count=6,{now=NOW,published=now-10000}={}){
- const city=findCity('683506'),source=CITY_NEWS_FEEDS[0];
- const entries=Array.from({length:count},(_,id)=>'<item><title>Bucuresti: Metrorex publica programul liniei '+id+'</title><link>https://b365.ro/program-control-'+(123450+id)+'/</link><pubDate>'+new Date(published).toUTCString()+'</pubDate></item>').join('');
- const body='<rss version="2.0"><channel><title>'+source.title+'</title><link>'+source.home+'</link>'+entries+'</channel></rss>';
+export function local(count=6,{now=NOW,published=now-10000,sourceId}={}){
+ const day=iso(now).slice(0,10),city=findCity('683506');
+ // Fixed historical fixtures retain their exact B365 bytes. Real-clock SQL
+ // fixtures may only use a source whose configured rights have not expired.
+ const source=sourceId===undefined?newsFeedsFor(city).find(feed=>day<=feed.rightsReviewBy):newsFeedsFor(city).find(feed=>feed.id===sourceId);
+ assert.ok(source,'Controlled local fixture requires a registered source with current rights');
+ const entries=Array.from({length:count},(_,id)=>'<item><title>Bucuresti: Metrorex publica programul liniei '+id+'</title><link>'+source.home+'program-control-'+(123450+id)+'/</link><pubDate>'+new Date(published).toUTCString()+'</pubDate>'+(source.creditAuthor?'<dc:creator>Controlled Author</dc:creator>':'')+'</item>').join('');
+ const body=(source.creditAuthor?'<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">':'<rss version="2.0">')+'<channel><title>'+source.title+'</title><link>'+source.home+'</link>'+entries+'</channel></rss>';
  const result=parseLocalNews(body,source.id,city,iso(now),now,{full:true});assert.equal(result.articles.length,count);
- return {city,snapshot:{articles:result.articles,sources:CITY_NEWS_FEEDS.map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,
-  state:'ready',checkedAt:iso(now),count:feed.id===source.id?count:0,rejected:0,error:null}))}};
+ return {city,snapshot:{articles:result.articles,sources:newsFeedsFor(city).map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,
+  ...(day<=feed.rightsReviewBy?{state:'ready',checkedAt:iso(now),count:feed.id===source.id?count:0,rejected:0,error:null}
+   :{state:'unavailable',checkedAt:null,count:0,rejected:0,error:'NEWS_RIGHTS_EXPIRED'})}))}};
 }
 export function epoch(cards,locals=[],{now=NOW,id='1',revision=1}={}){
  const corpus=buildNewsCorpus(snapshot(cards,now),locals,now);

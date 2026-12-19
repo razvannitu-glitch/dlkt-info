@@ -3,7 +3,7 @@ import {readFileSync,statSync,writeFileSync,openSync,closeSync,fsyncSync} from '
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {prepareReviewedEventBriefs,reviewedEventBrief,reviewedEvidenceDigest} from '../source/.build/src/iceo/reviewed-event-briefs.js';
-import {newsOriginalLanguage,eventReadingOriginal,validNewsPage,newsSourceEvidenceEpoch,newsTranslationContext} from '../source/.build/src/iceo/news-page-contracts.js';
+import {newsOriginalLanguage,eventReadingOriginal,validNewsPage,newsSourceEvidenceEpoch,newsTranslationContext,completeEditorialSourceMembership} from '../source/.build/src/iceo/news-page-contracts.js';
 import {normalizeEditorialTranslationSource} from '../source/.build/src/iceo/editorial-translation.js';
 import {prepareReadingLanguage} from '../source/.build/src/iceo/reading-language-preparation.js';
 import {validPreparedTranslationReading,editorialInstant,editorialErrorCode} from '../source/.build/src/iceo/editorial-translation-contracts.js';
@@ -124,8 +124,8 @@ async function captureIndex(capture) {
     if (previous && previous !== digest) throw Error('Conflicting source revisions: ' + url);
     sourceRevisions.set(url, digest);
    }
-   const complete = !item.story || (item.story.basis === 'shared-event' && (receipt!==undefined||item.story.nextSourcesCursor === null)
-    && sources.length === item.story.sourceTotal);
+   const complete = !item.story || ((receipt!==undefined||item.story.nextSourcesCursor === null)
+    && completeEditorialSourceMembership(item.story.basis,sources,item.story.sourceTotal));
    const withdrawn = sources.some(source => isWithdrawnNewsUrl(source.card.sourceUrl));
    const digest = complete && !withdrawn ? await reviewedEvidenceDigest(sources) : null;
    const prior = byKey.get(key);
@@ -220,8 +220,8 @@ function recordedSource({byKey, byUrl}, url) {
 // without restricting authoring against the complete captured evidence.
 function inlineEditorialMembership(item) {
  const story=item.story;
- return !story||(story.basis==='shared-event'&&story.nextSourcesCursor===null
-  &&story.sourceTotal===1+story.related.length);
+ return !story||(story.nextSourcesCursor===null
+  &&completeEditorialSourceMembership(story.basis,[item,...story.related],story.sourceTotal));
 }
 
 function mergeReviewedDrafts(index, locale, drafts, previous) {

@@ -125,10 +125,9 @@ function validPayload(value:unknown):value is HistoricalNewsPayload{
  if(!object(value)||!exact(value,payloadKeys)||!['global','local'].includes(String(value.kind))||!identifier(value.id)||!isHash(value.originalRevision)
   ||!text(value.title,4000)||!text(value.publisher,300)||!https(value.sourceUrl)||!validIds(value.sourceIds)||!stamp(value.publishedAt)||!stamp(value.sourceCheckedAt)
   ||(value.sourceEditionLanguage!==null&&!text(value.sourceEditionLanguage,35))||(value.category!==null&&!isNewsCategoryId(value.category))
-  ||!text(value.attribution,4000)||(value.byline!==null&&!text(value.byline,600))||(value.licenseUrl!==null&&!https(value.licenseUrl))
-  ||(value.byline===null)!==(value.licenseUrl===null))return false;
+  ||!text(value.attribution,4000)||(value.byline!==null&&!text(value.byline,600))||(value.licenseUrl!==null&&!https(value.licenseUrl)))return false;
  if(value.kind==='global'){
-  if(value.cityId!==null||safeLink(value.sourceUrl)!==value.sourceUrl||value.id!==hash(value.sourceUrl as string).slice(0,24)
+  if((value.byline===null)!==(value.licenseUrl===null)||value.cityId!==null||safeLink(value.sourceUrl)!==value.sourceUrl||value.id!==hash(value.sourceUrl as string).slice(0,24)
    ||value.sourceEditionLanguage!==sourceLanguage({sourceUrl:value.sourceUrl as string,sourceIds:value.sourceIds}))return false;
   return value.sourceIds.every(id=>{
    const source=ICEO_SOURCES.find(entry=>entry.id===id);
@@ -142,6 +141,9 @@ function validPayload(value:unknown):value is HistoricalNewsPayload{
  return local!==undefined&&city!==null&&local.cityId===city.id&&local.publisher===value.publisher
   &&value.sourceIds.length===1&&value.sourceIds[0]===local.id&&value.sourceEditionLanguage===local.language
   &&value.id==='local-news:'+city.id+':'+local.id+':'+createHash('sha256').update(value.sourceUrl as string).digest('hex').slice(0,24)
+  // Author-only publisher terms must not manufacture a Creative Commons grant.
+  // The committed original and the independent archive grant remain mandatory.
+  &&(local.publisherCredit?value.byline===local.publisher:local.creditAuthor||local.licenseUrl?text(value.byline,205)&&value.byline.startsWith('By ')&&value.byline.slice(3).trim().length>0&&!/[<>]/u.test(value.byline):value.byline===null)
   &&value.attribution===local.attribution&&(value.licenseUrl??undefined)===local.licenseUrl;
 }
 function sourceRightsEnd(original:HistoricalNewsPayload):number{

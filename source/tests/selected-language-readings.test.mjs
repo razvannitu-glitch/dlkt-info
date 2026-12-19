@@ -17,7 +17,7 @@ import {prepareNewsroomCatalog} from '../.build/src/iceo/newsroom-preparation.js
 import {reviewedBriefForCurrentSources} from '../.build/src/iceo/news-story-browser.js';
 import {findCity} from '../.build/src/local/cities.js';
 import {parseLocalNews} from '../.build/src/local/news-service.js';
-import {CITY_NEWS_FEEDS} from '../.build/src/local/news-policy.js';
+import {newsFeedsFor} from '../.build/src/local/news-policy.js';
 import {newsCard} from '../.build/src/local/service.js';
 import {cardContent} from '../.build/src/iceo/card-validation.js';
 import {DAILY_FEEDS} from '../.build/src/iceo/daily-feeds.js';
@@ -39,13 +39,13 @@ const englishSummary='Local residents will receive additional public transport s
 const context={language:'en',sourceScope:'all',cityId:city.id,city,countryCode:'RO',cityConfirmed:true,geographicHome:true,filter:'all',period:'recent',pageLease:true};
 const base='/api/news-page?lang=en&category=all&sourceScope=all&city=683506&country=RO&cityConfirmed=1&geographicHome=3&lease=page';
 function localOriginals(rows=[{title,summary}]){
- const source=CITY_NEWS_FEEDS.find(value=>value.id==='bucharest-buletin');
+ const source=newsFeedsFor(city).find(value=>value.id==='bucharest-buletin');
  const xml='<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>'+source.title+'</title><link>'+source.home+'</link>'+rows.map((row,index)=>
   '<item><title>'+row.title+'</title><link>https://buletin.de/bucuresti/controlled-transport-reading-'+index+'/</link><pubDate>'+new Date(NOW-60_000).toUTCString()+'</pubDate>'+
   '<dc:creator>Controlled Author</dc:creator>'+(row.summary===undefined?'':'<description>'+row.summary+'</description>')+'</item>').join('')+'</channel></rss>';
  const extracted=parseLocalNews(xml,source.id,city,new Date(NOW).toISOString(),NOW,{full:true});
  assert.equal(extracted.articles.length,rows.length);
- return {city,snapshot:{articles:extracted.articles,sources:CITY_NEWS_FEEDS.map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,
+ return {city,snapshot:{articles:extracted.articles,sources:newsFeedsFor(city).map(feed=>({sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,
   state:'ready',checkedAt:new Date(NOW).toISOString(),count:feed.id===source.id?rows.length:0,rejected:0,error:null}))}};
 }
 function service(cards=[],locals=[localOriginals()]){
@@ -134,25 +134,26 @@ test('a verified selected-language catalog remains displayable on its retained E
  reader.reset();assert.equal(loads,1);assert.equal(JSON.stringify(page),original);
 });
 
-test('readingFields3 is additive while1and2 retain exact shapes, originals and signed context',async()=>{
+test('readingFields3 and 4 are additive while1and2 retain exact shapes, originals and signed context',async()=>{
  const {source}=service(),fetcher=catalogueFetcher(),bodies=[];
- for(const mode of ['1','2','3']){
+ for(const mode of ['1','2','3','4']){
   assert.deepEqual(parseNewsPageRequest(base+'&readingFields='+mode),parseNewsPageRequest(base));
   const response=await call(base+'&readingFields='+mode,source,fetcher);assert.equal(response.statusCode,200,response.body);
   const page=JSON.parse(response.body);assert.ok(contracts.validNewsPage(page,NOW,city));bodies.push(page);
   assert.ok(Buffer.byteLength(response.body)<=contracts.NEWS_MAX_RESPONSE_BYTES);
-  assert.equal(Object.hasOwn(page.items[0],'nativeOriginalReadings'),mode==='3');
+  assert.equal(Object.hasOwn(page.items[0],'nativeOriginalReadings'),mode==='3'||mode==='4');
   assert.equal(Object.hasOwn(page.items[0],'editorialReading'),mode!=='1');
  }
  const strip=page=>({...page,items:page.items.map(({nativeOriginalReadings,...item})=>item)});
  assert.deepEqual(strip(bodies[2]),bodies[1]);
- assert.deepEqual(bodies.map(page=>page.items.map(item=>item.card)),[bodies[0].items.map(item=>item.card),bodies[0].items.map(item=>item.card),bodies[0].items.map(item=>item.card)]);
+ assert.deepEqual(bodies[3],bodies[2]);
+ assert.deepEqual(bodies.map(page=>page.items.map(item=>item.card)),Array.from({length:4},()=>bodies[0].items.map(item=>item.card)));
  const replay={read:async()=>bodies[2]};
  for(const suffix of ['', '&readingFields=1','&readingFields=2']){
   const response=await call(base+suffix,replay,fetcher);assert.equal(response.statusCode,200,response.body);
   assert.ok(JSON.parse(response.body).items.every(item=>!Object.hasOwn(item,'nativeOriginalReadings')),'old transports also strip auxiliary evidence on reused input');
  }
- for(const mode of ['0','4','', '3&readingFields=3'])assert.throws(()=>parseNewsPageRequest(base+'&readingFields='+mode),/NEWS_PAGE_QUERY_INVALID/);
+ for(const mode of ['0','5','', '3&readingFields=3'])assert.throws(()=>parseNewsPageRequest(base+'&readingFields='+mode),/NEWS_PAGE_QUERY_INVALID/);
 });
 
 test('auxiliary proof rejects changed local text under the same feed hash and every mismatched reference',async()=>{
