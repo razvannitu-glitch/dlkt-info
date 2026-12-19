@@ -493,7 +493,7 @@ export async function observeReadingJourney({origin,cdp,traffic,evaluate,pause,c
         if(rejection)rejection={...rejection,...(matches&&!withinDeadline?{reason:'observation-deadline-exceeded'}:matches&&!recoveryReady?{reason:'recovery-unproved'}:{}),observation};
         if (matches&&recoveryReady&&withinDeadline) {
           const observed = traffic.readings(batch,locale);
-          const attached=entry.readingPage.language===locale&&['2','3'].includes(entry.query.readingFields)&&entry.readingPage.items.every(item=>Object.hasOwn(item,'editorialReading'));
+          const attached=entry.readingPage.language===locale&&['2','3','4'].includes(entry.query.readingFields)&&entry.readingPage.items.every(item=>Object.hasOwn(item,'editorialReading'));
           const attachedRows=attached?entry.readingPage.items.flatMap(item=>item.editorialReading===null?[]:[item.editorialReading.row]):null;
           const catalog=attached?null:observed?.catalog??(entry.readingPage.language===locale&&snapshot.newsroom===null?undefined:null);
           if (page !== entry.readingPage || previousCatalog !== catalog) {

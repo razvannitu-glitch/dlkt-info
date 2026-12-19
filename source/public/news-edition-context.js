@@ -53,7 +53,7 @@ export function newsEditionSession(input, now, previousDay = null) {
 /** URL construction and the response envelope use the same normalized fields. */
 export function newsEditionPageQuery(context, cursor) {
     const query = new URLSearchParams({ lang: context.language, category: context.filter, period: context.period, sourceScope: context.sourceScope });
-    query.set('readingFields', '3');
+    query.set('readingFields', '4');
     if (context.pageLease === true)
         query.set('lease', context.positionLease === true ? 'page2' : 'page');
     if (context.selection === 'nf')

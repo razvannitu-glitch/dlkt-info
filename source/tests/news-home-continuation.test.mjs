@@ -342,7 +342,7 @@ test('trusted scroll re-arms after explicit page2 renewal and reaches 520 distin
  assert.deepEqual(new Set(final.items.map(item=>item.card.sourceUrl)),new Set(cards.map(card=>card.sourceUrl)));
  assert.equal(final.page.nextCursor,null);assert.equal(final.newsExhausted,true);
  assert.equal(requests.filter(({query})=>query.cursor===null).length,1+explicitRenewals,'initial load and explicit actions are the only head requests');
- assert.ok(requests.every(({query,url})=>query.positionLease===true&&new URL(url,'https://controlled.invalid').searchParams.get('readingFields')==='3'
+ assert.ok(requests.every(({query,url})=>query.positionLease===true&&new URL(url,'https://controlled.invalid').searchParams.get('readingFields')==='4'
   &&query.cityId===city.id&&query.countryCode==='RO'&&query.language==='ro'&&query.period==='recent'&&query.geographicHome===true));
 });
 

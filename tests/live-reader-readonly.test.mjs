@@ -219,8 +219,8 @@ test('the daily homepage is tied to the local day, DOM order and all cited publi
   items:[{key:'a',urls:['https://one.example/a'],selectionIdentity:{category:'sport',topic:'sport',publisher:'one',story:'a',citationKeys:['publisher:also-cited']}},
    {key:'b',urls:['https://two.example/b'],selectionIdentity:{category:'culture',topic:'arts',publisher:'two',story:'b'}}]}};
  const state={locale:'ro',selection:'nf',period:'today',busy:'false',stream:entry.page.items.map(item=>({key:item.key,urls:item.urls,category:item.selectionIdentity.category}))};
- for(const readingFields of ['1','2','3'])assert.equal(checkDailyHome(state,{...entry,query:{...entry.query,readingFields}}).stories,2);
- assert.throws(()=>checkDailyHome(state,{...entry,query:{...entry.query,readingFields:'4'}}),/DAILY_HOME_FIELD_CONTRACT/);
+ for(const readingFields of ['1','2','3','4'])assert.equal(checkDailyHome(state,{...entry,query:{...entry.query,readingFields}}).stories,2);
+ assert.throws(()=>checkDailyHome(state,{...entry,query:{...entry.query,readingFields:'5'}}),/DAILY_HOME_FIELD_CONTRACT/);
  assert.throws(()=>checkDailyHome({...state,period:'recent'},entry));
  assert.throws(()=>checkDailyHome({...state,stream:[...state.stream].reverse()},entry),/DAILY_HOME_STORY_ORDER/);
  const collision=structuredClone(entry);collision.page.items[1].selectionIdentity.publisher='also-cited';

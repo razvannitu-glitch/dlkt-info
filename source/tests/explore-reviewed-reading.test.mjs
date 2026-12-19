@@ -30,7 +30,7 @@ test('Explore admits only cryptographically bound attached editorial readings, p
  const settled=new Promise(done=>{resolve=done;});
  reader=new ExploreReading(()=>{const view=reader.view();if(!view.loading)resolve(view);},async(url,options)=>{
   requests.push(url);assert.equal(options.credentials,'omit');
-  assert.equal(new URL(url,'https://reader.invalid').searchParams.get('readingFields'),'3');
+  assert.equal(new URL(url,'https://reader.invalid').searchParams.get('readingFields'),'4');
   return new Response(JSON.stringify(page),{headers:{'content-type':'application/json'}});
  },()=>NOW);
  reader.select({locale:'ro',city:null,countryCode:null,category:'all'});

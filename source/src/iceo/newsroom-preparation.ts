@@ -4,7 +4,7 @@ import {newsroomRevisionPayload,parseNewsroomReadings,type NewsroomReadings,type
 import type {Locale} from '../i18n/locale.js';
 import {NEWS_MAX_RESPONSE_BYTES,eventReadingOriginal,newsSourceEvidenceEpoch,newsTranslationContext,confirmedReadingFields,type NewsPage,type NewsPageItem} from './news-page-contracts.js';
 import {normalizeEditorialTranslationSource} from './editorial-translation.js';
-import {validPreparedTranslationReading,editorialErrorCode,type PreparedTranslationReading} from './editorial-translation-contracts.js';
+import {validPreparedTranslationReading,preparedTranslationShape,editorialErrorCode,type PreparedTranslationReading} from './editorial-translation-contracts.js';
 import type {PreparedEditorialTranslationReader} from './editorial-translation-service.js';
 import {verifyPreparedEditorialReading} from './reviewed-event-briefs.js';
 
@@ -72,7 +72,7 @@ export type PagePreparedTranslationReader=Pick<PreparedEditorialTranslationReade
 const MAX_PAGE_CACHE_READS=4,MAX_ACTIVE_CACHE_READS=2,CACHE_DELIVERY_MS=1500;
 let activeCacheReads=0;
 type CacheProjection={readonly receipt:PreparedTranslationReading|null;readonly stop:boolean};
-export async function withPreparedTranslations(page:NewsPage,reader:PagePreparedTranslationReader|null,clock:()=>number=Date.now):Promise<NewsPage>{
+export async function withPreparedTranslations(page:NewsPage,reader:PagePreparedTranslationReader|null,clock:()=>number=Date.now,headlineCapable=false):Promise<NewsPage>{
  if(!reader||typeof reader.readPrepared!=='function'||!Number.isFinite(clock())||Date.parse(page.expiresAt)-clock()<=CACHE_DELIVERY_MS+15000)return page;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),CACHE_DELIVERY_MS),signal=controller.signal;
  const deadline=clock()+CACHE_DELIVERY_MS,items=[...page.items];
@@ -83,15 +83,16 @@ export async function withPreparedTranslations(page:NewsPage,reader:PagePrepared
    if(stopped()||attempts>=MAX_PAGE_CACHE_READS||activeCacheReads>=MAX_ACTIVE_CACHE_READS)break;
    if(item.editorialReading||item.publisherReading||item.preparedTranslation)continue;
    const source=eventReadingOriginal(item,page.language,page.countryCode);
-   if(confirmedReadingFields(item,source,page.language)==='both')continue;
+   const native=confirmedReadingFields(item,source,page.language);
+   if(native==='both')continue;
    const original=normalizeEditorialTranslationSource(source.kind==='global'?{kind:'global',card:source.card}:{kind:'local',card:source.card},clock());
    const context=newsTranslationContext(source,newsSourceEvidenceEpoch(source,page),page.language);
-   if(!original||!context||typeof original.fields.title!=='string'||typeof original.fields.summary!=='string'
-    ||original.fields.title.normalize('NFC').trim().replace(/\s+/gu,' ')===original.fields.summary.normalize('NFC').trim().replace(/\s+/gu,' '))continue;
+   const shape=original?preparedTranslationShape(original.fields):null;
+   if(!original||!context||!shape||shape==='headline'&&(!headlineCapable||native==='title'))continue;
    attempts++;activeCacheReads++;
    const work=(async():Promise<CacheProjection>=>{
     try{
-     const reading=await reader.readPrepared(context.query,signal,original.contentHash);
+     const reading=await reader.readPrepared(context.query,signal,original.contentHash,shape);
      if(!reading||stopped())return {receipt:null,stop:stopped()};
      // Validate the unmodified cache response before clamping its lease.
      // Parsing and reformatting an invalid timestamp must never grant it validity.
@@ -102,7 +103,7 @@ export async function withPreparedTranslations(page:NewsPage,reader:PagePrepared
      const receipt=Object.freeze({contentHash:original.contentHash,reading:Object.freeze({...reading,fields,
       query:Object.freeze({...reading.query}),outcomes:Object.freeze({...reading.outcomes}),
       sourceLanguages:Object.freeze({...reading.sourceLanguages}),expiresAt:new Date(expiry).toISOString()})});
-     if((await prepareReadingLanguage(fields.title,fields.summary,page.language)).length!==2||stopped())return {receipt:null,stop:stopped()};
+     if((await prepareReadingLanguage(fields.title,fields.summary,page.language)).length!==(shape==='headline'?1:2)||stopped())return {receipt:null,stop:stopped()};
      if(!validPreparedTranslationReading(receipt,context,clock())||expiry<=clock()+15000)return {receipt:null,stop:false};
      return {receipt,stop:false};
     }catch(error){

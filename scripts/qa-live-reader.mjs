@@ -1208,7 +1208,7 @@ async function inspectDefaultBrowseReader(call,traffic,batch,initial,view,destin
 export function checkDailyHome(state, entry) {
  assert.equal(entry?.status,200,'DAILY_HOME_HTTP');
  assert.equal(entry.error,null,'DAILY_HOME_RESPONSE');
- assert.ok(['1','2','3'].includes(entry.query.readingFields),'DAILY_HOME_FIELD_CONTRACT');
+ assert.ok(['1','2','3','4'].includes(entry.query.readingFields),'DAILY_HOME_FIELD_CONTRACT');
  const page=entry.page;
  assert.ok(page&&page.selection==='nf'&&entry.query.selection==='nf','DAILY_HOME_SELECTION');
  assert.ok(page.context.period==='today'&&entry.query.period==='today'&&page.context.day?.date,'DAILY_HOME_DATE');

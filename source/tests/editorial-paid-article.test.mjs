@@ -359,6 +359,52 @@ test('scheduled preparation never dispatches without a full pair, an exact grant
  assert.equal(provider.calls,0);assert.equal((await item.budget()).charges.length,0);
 });
 
+test('scheduled preparation of an exact headline-only original shares one durable approved title charge with cache and ordinary readers',async()=>{
+ const item=await preparationFixture(['title'],{summary:undefined},{DLKT_INFO_TRANSLATION_AUTONOMOUS_PREPARATION:'1'});
+ const committed=epoch([item.source.card],[],{now:NOW}),original=JSON.stringify(committed),diagnostics=[];
+ const provider={calls:0,async translate(request){this.calls++;assert.deepEqual(request.input.fields,{title:preparationOriginal.title});return providerReply(request,{title:preparationFields.title});}};
+ const active=new AbortController().signal,service=reader(item,provider,{observeScheduled:value=>diagnostics.push(value)});
+ await assert.rejects(service.prepareCommittedCorpus(committed,1,NOW+65000,active),{code:'TRANSLATION_DISABLED'});
+ assert.equal(provider.calls,0);await beforeStory(item);
+ assert.equal(await service.prepareCommittedCorpus(committed,1,NOW+65000,active),'prepared-title');
+ assert.equal(diagnostics.at(-1).titleGrantCandidates,1);assert.equal(diagnostics.at(-1).candidateTitlePairs,1);
+ const reading=await service.readPrepared(item.query,undefined,item.source.card.contentHash,'headline');
+ assert.deepEqual(reading.fields,{title:preparationFields.title});assert.deepEqual(reading.outcomes,{title:'translated'});
+ assert.equal(await service.readPrepared(item.query,undefined,item.source.card.contentHash),null,'legacy strict pair reader declines headline-only');
+ assert.deepEqual(await service.read(item.query),reading);
+ assert.equal(await service.prepareCommittedCorpus(committed,2,NOW+65000,active),'prepared-title');
+ assert.equal(provider.calls,1);assert.equal((await item.budget()).counters.find(entry=>entry.key.startsWith('M:')).providers,1);
+ assert.equal(Object.keys((await item.budget()).tombstones).length,1);assert.equal(JSON.stringify(committed),original);
+});
+
+test('a summary authorization cannot be projected onto a headline-only source; headline mode also cannot translate a partial pair',async()=>{
+ const item=await preparationFixture(['title'],{summary:undefined},{DLKT_INFO_TRANSLATION_AUTONOMOUS_PREPARATION:'1'});await beforeStory(item);
+ const active=new AbortController().signal,committed=epoch([item.source.card],[],{now:NOW}),provider=preparationProvider();
+ for(const fields of [['title','summary'],['summary']]){
+  const rights={...item.rights,grants:[{...item.approval,fields}]};
+  await item.replaceRights(rights);item.env.DLKT_INFO_TRANSLATION_REGISTRY_SHA256=sha(JSON.stringify(rights));
+  const before=await item.budget(),service=reader(item,provider);
+  assert.equal(await service.prepareCommittedCorpus(committed,1,NOW+65000,active),'no-eligible-pair');
+  assert.equal(await service.readPrepared(item.query,undefined,item.source.card.contentHash,'headline'),null);
+  assert.deepEqual(await item.budget(),before);assert.equal(item.lookups.length,0);assert.equal(provider.calls,0);
+ }
+ const pair=await preparationFixture(['title'],{},{DLKT_INFO_TRANSLATION_AUTONOMOUS_PREPARATION:'1'});await beforeStory(pair);
+ assert.equal(await reader(pair,provider).readPrepared(pair.query,undefined,pair.source.card.contentHash,'headline'),null);
+ assert.equal(provider.calls,0);
+});
+
+test('scheduled headline candidates that cannot make a new provider reading do not consume admissions',async()=>{
+ const large=await preparationFixture(['title'],{summary:undefined},{DLKT_INFO_TRANSLATION_AUTONOMOUS_PREPARATION:'1',DLKT_INFO_TRANSLATION_MINUTE_CODEPOINT_LIMIT:'1'});
+ const native=await preparationFixture(['title'],{summary:undefined},{DLKT_INFO_TRANSLATION_AUTONOMOUS_PREPARATION:'1'});
+ const natural={...native.rights,grants:[{...native.approval,sourceLanguage:'ro'}]};
+ await native.replaceRights(natural);native.env.DLKT_INFO_TRANSLATION_REGISTRY_SHA256=sha(JSON.stringify(natural));
+ for(const item of [large,native]){
+  await beforeStory(item);const before=await item.budget(),provider=preparationProvider();
+  assert.equal(await reader(item,provider).prepareCommittedCorpus(epoch([item.source.card],[],{now:NOW}),1,NOW+65000,new AbortController().signal),'no-eligible-pair');
+  assert.deepEqual(await item.budget(),before);assert.equal(item.lookups.length,0);assert.equal(provider.calls,0);
+ }
+});
+
 test('scheduled preparation reports read quota deferral without a debit, corpus lookup or dispatch',async()=>{
  for(const [monthly,outcome] of [['1','deferred-read-month'],['5','deferred-rate']]){
   const item=await preparationFixture(['title','summary'],{}, {
@@ -370,8 +416,8 @@ test('scheduled preparation reports read quota deferral without a debit, corpus 
   const service=reader(item,provider,{observeScheduled:value=>diagnostics.push(value)});
   assert.equal(await service.prepareCommittedCorpus(epoch([item.source.card],[],{now:NOW}),1,NOW+65000,new AbortController().signal),outcome);
   assert.deepEqual(await item.budget(),before);assert.equal(item.lookups.length,0);assert.equal(provider.calls,0);
-  assert.deepEqual(diagnostics,[{outcome,registryExpiresAt:item.rights.expiresAt,registryGrants:1,fullPairGrantCandidates:1,
-   candidateOriginals:1,candidatePairs:1,candidateLocales:1,checkedPairs:1,nativePairs:0,rejectedPairs:0}]);
+  assert.deepEqual(diagnostics,[{outcome,registryExpiresAt:item.rights.expiresAt,registryGrants:1,fullPairGrantCandidates:1,titleGrantCandidates:0,
+   candidateOriginals:1,candidatePairs:1,candidateTitlePairs:0,candidateLocales:1,checkedPairs:1,nativePairs:0,rejectedPairs:0}]);
  }
 });
 
@@ -383,6 +429,6 @@ test('bounded schedule scanning cannot claim every supported locale was excluded
  const service=reader(item,provider,{observeScheduled:value=>diagnostics.push(value)});
  assert.equal(await service.prepareCommittedCorpus(epoch([item.source.card],[],{now:NOW}),Number.MAX_SAFE_INTEGER,NOW+65000,new AbortController().signal),'deferred-scan');
  assert.deepEqual(await item.budget(),before);assert.equal(item.lookups.length,0);assert.equal(provider.calls,0);
- assert.deepEqual(diagnostics,[{outcome:'deferred-scan',registryExpiresAt:item.rights.expiresAt,registryGrants:grants.length,fullPairGrantCandidates:grants.length,
-  candidateOriginals:1,candidatePairs:LOCALES.length,candidateLocales:LOCALES.length,checkedPairs:16,nativePairs:0,rejectedPairs:16}]);
+ assert.deepEqual(diagnostics,[{outcome:'deferred-scan',registryExpiresAt:item.rights.expiresAt,registryGrants:grants.length,fullPairGrantCandidates:grants.length,titleGrantCandidates:0,
+  candidateOriginals:1,candidatePairs:LOCALES.length,candidateTitlePairs:0,candidateLocales:LOCALES.length,checkedPairs:16,nativePairs:0,rejectedPairs:16}]);
 });

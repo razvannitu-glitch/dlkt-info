@@ -157,8 +157,9 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
   const referencesCursor=parseNewsReferencesRequest(request.url??''),sourcesCursor=referencesCursor===null?parseNewsSourcesRequest(request.url??''):null;
   const query=referencesCursor===null&&sourcesCursor===null?parseNewsPageRequest(request.url??''):null;
   const readingMode=query===null?null:new URL(request.url??'','https://www.dlkt.info').searchParams.get('readingFields');
-  const readingFields=readingMode==='1'||readingMode==='2'||readingMode==='3';
-  const preparedDelivery=readingMode==='2'||readingMode==='3';
+  const headlineCapable=readingMode==='4';
+  const readingFields=readingMode==='1'||readingMode==='2'||readingMode==='3'||headlineCapable;
+  const preparedDelivery=readingMode==='2'||readingMode==='3'||headlineCapable;
   phase='configuration';const source=reader===undefined?publicReader():reader;
   if(!source)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
   phase='reader';
@@ -175,6 +176,13 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
    ||query.positionLease===true&&page.resolution===undefined||query.positionLease!==true&&page.resolution!==undefined))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
   if(query!==null&&'items' in page&&((query.explore===true)!==(page.explore===true)))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
   if(expiresAt<=checkedAt)throw new NewsPageError('NEWS_EDITION_EXPIRED');
+  // Old open readers validate prepared translations as complete pairs. Never
+  // send them a valid headline-only receipt, even from a reused page.
+  if('items' in page&&!headlineCapable&&page.items.some(item=>item.preparedTranslation&&item.preparedTranslation.reading.fields.summary===undefined))
+   page={...page,items:page.items.map(item=>{
+    if(!item.preparedTranslation||item.preparedTranslation.reading.fields.summary!==undefined)return item;
+    const {preparedTranslation:_headline,...original}=item;return original;
+   })};
   let body=JSON.stringify(page);
   if(Buffer.byteLength(body,'utf8')>NEWS_MAX_RESPONSE_BYTES)throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
   if('items' in page&&!readingFields)body=JSON.stringify(legacyNewsPage(page));
@@ -188,7 +196,7 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
    const catalogue=catalogueRequested
     ?beforeDeadline(sharedNewsroomRead(page.language,newsroomFetch,clock,true,performance.now()<deadline),deadline,null)
     :Promise.resolve(null);
-   const prepared=await withPreparedNativeReadings(page,readingMode==='3');
+   const prepared=await withPreparedNativeReadings(page,readingMode==='3'||headlineCapable);
    if(!validNewsPage(prepared,validateAt,city))throw new NewsPageError('NEWS_CORPUS_UNAVAILABLE');
    let delivery=prepared;
    body=JSON.stringify(prepared);
@@ -224,7 +232,7 @@ export async function handleNewsPage(request:IncomingMessage,response:ServerResp
     // A HEAD request never consumes optional translation-cache reads.
     const cached=request.method==='GET'&&performance.now()<deadline?(preparedReader===undefined?(reader===undefined?preparedTranslationReader():null):preparedReader):null;
     if(cached)try{
-     const translated=await withPreparedTranslations(delivery,cached,clock);
+     const translated=await withPreparedTranslations(delivery,cached,clock,headlineCapable);
      if(translated!==delivery&&validNewsPage(translated,Math.min(clock(),expiresAt-1),city)){
       const enriched=JSON.stringify(translated);
       if(Buffer.byteLength(enriched,'utf8')<=NEWS_MAX_RESPONSE_BYTES)body=enriched;

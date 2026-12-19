@@ -147,7 +147,8 @@ export function editorialTranslationFailure(code:EditorialTranslationErrorCode):
   retryAfter:code==='TRANSLATION_PENDING'?3:code==='TRANSLATION_RATE_LIMITED'?60:null});
 }
 
-/** A prepared provider pair is neither an authored brief nor a translation grant. */
+/** An exact prepared provider reading is neither an authored brief nor a translation grant.
+ * A headline-only receipt is possible only for an original without any summary. */
 export interface PreparedTranslationReading {
  readonly contentHash:string;
  readonly reading:EditorialTranslationSuccess;
@@ -157,6 +158,15 @@ export interface EditorialTranslationReferenceContext {
  readonly query:EditorialTranslationQuery;
  readonly originalFields:Readonly<Partial<Record<TranslationField,string>>>;
  readonly contentBinding?:EditorialOriginalContentBinding;
+}
+export type PreparedTranslationShape='pair'|'headline';
+/** Missing summary is distinct from a duplicate or unsupported summary, which
+ * must not be quietly turned into a headline-only reading. */
+export function preparedTranslationShape(fields:Readonly<Partial<Record<TranslationField,string>>>):PreparedTranslationShape|null {
+ const {title,summary}=fields;
+ if(!editorialPlainText(title,4000))return null;
+ if(summary===undefined)return 'headline';
+ return editorialPlainText(summary,1000)&&title.normalize('NFC').trim().replace(/\s+/gu,' ')!==summary.normalize('NFC').trim().replace(/\s+/gu,' ')?'pair':null;
 }
 export function matchesEditorialOriginal(reply:EditorialTranslationSuccess,context:EditorialTranslationReferenceContext):boolean {
  return EDITORIAL_TRANSLATION_FIELDS.every(field=>{
@@ -173,11 +183,9 @@ export function validPreparedTranslationReading(value:unknown,context:EditorialT
   ||!validEditorialTranslationReply(value.reading,context.query,now))return false;
  const reading=value.reading;
  if(reading.status!=='translated'&&reading.status!=='original'||reading.status==='original'&&reading.provider!==null)return false;
+ const shape=preparedTranslationShape(context.originalFields);
+ if(shape===null||typeof reading.fields.title!=='string'||reading.outcomes.title!=='translated'&&reading.outcomes.title!=='original')return false;
  const {title,summary}=reading.fields;
- const distinct=(a:string,b:string):boolean=>a.normalize('NFC').trim().replace(/\s+/gu,' ')!==b.normalize('NFC').trim().replace(/\s+/gu,' ');
- return typeof title==='string'&&typeof summary==='string'&&distinct(title,summary)
-  &&typeof context.originalFields.title==='string'&&typeof context.originalFields.summary==='string'
-  &&distinct(context.originalFields.title,context.originalFields.summary)
-  &&EDITORIAL_TRANSLATION_FIELDS.every(field=>reading.outcomes[field]==='translated'||reading.outcomes[field]==='original')
-  &&matchesEditorialOriginal(reading,context);
+ return (shape==='headline'?summary===undefined:typeof summary==='string'&&title.normalize('NFC').trim().replace(/\s+/gu,' ')!==summary.normalize('NFC').trim().replace(/\s+/gu,' ')
+  &&(reading.outcomes.summary==='translated'||reading.outcomes.summary==='original'))&&matchesEditorialOriginal(reading,context);
 }

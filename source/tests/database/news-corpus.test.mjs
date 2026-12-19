@@ -306,3 +306,25 @@ test('reviewed multi-city migration preserves the existing readiness and fails c
   {code:'55000',message:'REVIEWED_LOCAL_MULTICITY_BASELINE_MISMATCH'});
  assert.deepEqual((await db.query('select public.dlkt_info_read_database_readiness() value')).rows[0].value,before);
 });
+
+test('corpus-stage timeout is function-scoped, preserves the exact writer body and readiness, and refuses replay',async()=>{
+ const functions=(await db.query("select proname,proconfig,encode(sha256(convert_to(prosrc,'UTF8')),'hex') as body_hash,prosecdef,provolatile from pg_proc where oid=any(array['public.dlkt_info_stage_news_corpus(uuid,bigint,jsonb,text,jsonb)'::regprocedure,'public.dlkt_info_publish_public_snapshot(uuid,bigint,jsonb,text)'::regprocedure,'public.dlkt_info_read_public_snapshot()'::regprocedure,'public.dlkt_info_claim_public_refresh(uuid,jsonb)'::regprocedure,'public.dlkt_info_fail_public_refresh(uuid,bigint,text)'::regprocedure])")).rows;
+ const byName=new Map(functions.map(row=>[row.proname,row]));
+ assert.deepEqual(byName.get('dlkt_info_stage_news_corpus'),{proname:'dlkt_info_stage_news_corpus',
+  proconfig:['search_path=""','statement_timeout=6s'],body_hash:'d87856e74045901170126efddbcf6763272b8e7527952c1268ba9f4e79ff6c17',prosecdef:true,provolatile:'v'});
+ assert.deepEqual(byName.get('dlkt_info_publish_public_snapshot').proconfig,['search_path=""','statement_timeout=12s']);
+ for(const name of ['dlkt_info_read_public_snapshot','dlkt_info_claim_public_refresh','dlkt_info_fail_public_refresh'])assert.deepEqual(byName.get(name).proconfig,['search_path=""']);
+ const before=(await db.query('select public.dlkt_info_read_database_readiness() value')).rows[0].value;
+ assert.equal(before.ready,true);assert.equal(before.schemaFingerprint,'77d013fb91719594df00825de43db5a82126cd37342d4ad0d3f6c5387e183bea');
+ assert.equal(before.schemaRevision,'20261214192834_dlkt_info_news_reading_plan');
+ await assert.rejects(db.exec(await readFile('supabase/migrations/20261219092033_dlkt_info_stage_rpc_timeout.sql','utf8')),
+  {code:'55000',message:'STAGE_RPC_TIMEOUT_BASELINE_MISMATCH'});
+ assert.deepEqual((await db.query('select public.dlkt_info_read_database_readiness() value')).rows[0].value,before);
+ // Timeout only changes operational waiting. Missing writer authority, invalid
+ // lease and immutable staging/publication checks remain exactly as before.
+ const now=Date.now(),value=pair(now),lease=await claim();
+ await headers({});await assert.rejects(stage(lease,value.corpus),{code:'42501'});
+ await headers({'x-dlkt-share-write':writer});await assert.rejects(stage({...lease,leaseToken:randomUUID()},value.corpus),{code:'55000'});
+ await stage(lease,value.corpus);assert.equal(await read(),null);
+ await publish(lease,value.snapshot);assert.deepEqual((await read()).corpus,value.corpus);
+});

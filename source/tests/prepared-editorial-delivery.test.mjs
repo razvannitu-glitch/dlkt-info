@@ -208,6 +208,83 @@ test('ICEO 2 attaches the exact existing cached pair without another provider di
  assert.equal(withdrawn.statusCode,200);assert.equal(JSON.parse(withdrawn.body).items[0].preparedTranslation,undefined);assert.equal(paid,1);
 });
 
+test('exact cached headline-only originals are delivered with title evidence, never a manufactured summary or partial pair',async()=>{
+ const {fixture,providerReply,NOW:time}=await import('./fixtures/editorial-translation.mjs');
+ const {createEditorialTranslationService}=await import('../.build/src/iceo/editorial-translation-service.js');
+ const item=await fixture({originalPatch:{title:'The city council approved a new public transport plan after a lengthy debate on Tuesday.',summary:undefined}});
+ let paid=0;
+ const actual=createEditorialTranslationService(item.env,{corpus:item.corpus,storage:item.storage,now:item.clock,
+  provider:{async translate(request){paid++;return providerReply(request,{title:roTitle});}},observeFailure:()=>{}});
+ const source=new NewsPageService(new CorpusMemoryStore([epoch([item.source.card],[],{now:time})]),KEY,item.clock);
+ const fetcher=async()=>new Response(JSON.stringify(catalogue([])),{headers:{'content-type':'application/json'}});
+ const before=await source.read(parseNewsPageRequest(BASE)),immutable=JSON.stringify(before);
+ const miss=await call(BASE+'&readingFields=4',source,fetcher,item.clock,actual);
+ assert.equal(miss.statusCode,200);assert.equal(JSON.parse(miss.body).items[0].preparedTranslation,undefined);assert.equal(paid,0);
+ await actual.read(item.query);
+ {
+  const response=await call(BASE+'&readingFields=4',source,fetcher,item.clock,actual);assert.equal(response.statusCode,200);
+  const page=JSON.parse(response.body),receipt=page.items[0].preparedTranslation;
+  assert.ok(receipt);assert.deepEqual(receipt.reading.fields,{title:roTitle});assert.equal(receipt.contentHash,item.source.card.contentHash);
+  assert.deepEqual(receipt.reading.outcomes,{title:'translated'});assert.equal(Object.hasOwn(page.items[0].card,'summary'),false);
+  assert.ok(validNewsPage(page,time));assert.equal(JSON.stringify(before),immutable);assert.equal(paid,1);
+  const fabricated={...receipt,reading:{...receipt.reading,fields:{title:roTitle,summary:roSummary},outcomes:{title:'translated',summary:'translated'},sourceLanguages:{title:'en',summary:'en'}}};
+  assert.equal(validNewsPage({...page,items:[{...page.items[0],preparedTranslation:fabricated}]},time),false);
+  const replay={read:async()=>page};
+  const budget=await item.budget();
+  for(const mode of ['1','2','3']){
+   const legacy=await call(BASE+'&readingFields='+mode,source,fetcher,item.clock,actual);
+   assert.equal(legacy.statusCode,200);assert.equal(JSON.parse(legacy.body).items[0].preparedTranslation,undefined);
+   const reused=await call(BASE+'&readingFields='+mode,replay,fetcher,item.clock,actual);
+   assert.equal(reused.statusCode,200);assert.equal(JSON.parse(reused.body).items[0].preparedTranslation,undefined);
+  }
+  assert.deepEqual(await item.budget(),budget,'old clients do not consume headline-only cache admissions');
+ }
+ item.setSource(null);const withheld=await call(BASE+'&readingFields=4',source,fetcher,item.clock,actual);
+ assert.equal(JSON.parse(withheld.body).items[0].preparedTranslation,undefined);assert.equal(paid,1);
+});
+
+test('Osaka verified title-only local original schedules through the stable fence and only v4 exposes its exact bound title',async()=>{
+ const {fixture,providerReply,registry,configuration,sha,iso}=await import('./fixtures/editorial-translation.mjs');
+ const {createEditorialTranslationService}=await import('../.build/src/iceo/editorial-translation-service.js');
+ const {enableEditorialArticleDedupe}=await import('../.build/src/iceo/editorial-translation-store.js');
+ const {findCity}=await import('../.build/src/local/cities.js');
+ const {newsFeed}=await import('../.build/src/local/news-policy.js');
+ const {parseLocalNews}=await import('../.build/src/local/news-service.js');
+ const {newsCard}=await import('../.build/src/local/service.js');
+ const city=findCity('1853909'),feed=newsFeed('osaka-city-press'),time=Date.parse('2026-12-19T08:15:00Z');
+ const title='大阪市立住まいのミュージアム「大阪くらしの今昔館」が1月6日から再オープンします',url='https://www.city.osaka.lg.jp/hodoshiryo/toshiseibi/0000691623.html';
+ const body=`<rss version="2.0"><channel><title>${feed.title}</title><link>${feed.home}</link><item><title>${title}</title><link>${url}</link><pubDate>Fri, 18 Dec 2026 14:00:00 +0900</pubDate></item></channel></rss>`;
+ const parsed=parseLocalNews(body,feed.id,city,iso(time),time,{full:true});assert.equal(parsed.articles.length,1);
+ const original=parsed.articles[0];assert.equal(original.summary,undefined);assert.equal(original.documentHash,sha(body));
+ const snapshot={articles:parsed.articles,sources:[{sourceId:feed.id,publisher:feed.publisher,feedUrl:feed.endpoint,termsUrl:feed.termsUrl,state:'ready',checkedAt:iso(time),count:1,rejected:0,error:null}]};
+ const ends=iso(time+3600000),item=await fixture({kind:'local',now:time,sourceOverride:{kind:'local',card:newsCard(original,city)},
+  grantPatch:{sourceLanguage:'ja',targetLanguage:'ro',fields:['title'],expiresAt:ends},envPatch:{DLKT_INFO_TRANSLATION_AUTONOMOUS_PREPARATION:'1'},
+  registryPatch:{expiresAt:ends,provider:{...registry(configuration(),[],{now:time}).provider,expiresAt:ends}}});
+ const priorTime=Date.parse(original.publishedAt)-3600000,stored=await item.storage.read(item.budgetPath),prior=JSON.stringify({...JSON.parse(stored.body),updatedAt:priorTime});
+ await item.storage.compareAndSwap(item.budgetPath,prior,stored.etag);
+ await enableEditorialArticleDedupe(item.storage,item.config,sha(prior),priorTime+360000,()=>priorTime);
+ const committed=epoch([],[{city,snapshot}],{now:time}),source=new NewsPageService(new CorpusMemoryStore([committed]),KEY,item.clock);
+ const translated='Muzeul vieții și locuințelor din Osaka se va redeschide la 6 ianuarie.';
+ let paid=0;
+ const actual=createEditorialTranslationService(item.env,{corpus:item.corpus,storage:item.storage,now:item.clock,provider:{async translate(request){
+  paid++;assert.deepEqual(request.input.fields,{title});assert.equal(request.reference.cityId,city.id);assert.equal(request.reference.revision,original.documentHash);return providerReply(request,{title:translated});
+ }},observeFailure:()=>{}});
+ assert.equal(await actual.prepareCommittedCorpus(committed,1,time+65000,new AbortController().signal),'prepared-title');
+ const budget=await item.budget();
+ await assert.rejects(actual.readPrepared({...item.query,cityId:'1850147'},undefined,item.request.reference.contentHash,'headline'),{code:'TRANSLATION_INVALID_REQUEST'});
+ await assert.rejects(actual.readPrepared({...item.query,id:item.query.id.replace(':1853909:',':1850147:'),cityId:'1850147'},undefined,item.request.reference.contentHash,'headline'),{code:'TRANSLATION_NO_REVIEWED_GRANT'});
+ assert.deepEqual(await item.budget(),budget);assert.equal(paid,1);
+ const endpoint=BASE+'&city='+city.id+'&country=JP&cityConfirmed=1',fetcher=async()=>new Response(JSON.stringify(catalogue([])),{headers:{'content-type':'application/json'}});
+ const legacy=await call(endpoint+'&readingFields=3',source,fetcher,item.clock,actual);assert.equal(legacy.statusCode,200);assert.equal(JSON.parse(legacy.body).items[0].preparedTranslation,undefined);
+ assert.deepEqual(await item.budget(),budget);
+ const modern=await call(endpoint+'&readingFields=4',source,fetcher,item.clock,actual);assert.equal(modern.statusCode,200);
+ const page=JSON.parse(modern.body),receipt=page.items[0].preparedTranslation;
+ assert.ok(validNewsPage(page,time,city));assert.deepEqual(receipt.reading.fields,{title:translated});assert.equal(receipt.contentHash,item.request.reference.contentHash);
+ assert.equal(receipt.reading.query.cityId,city.id);assert.equal(receipt.reading.query.revision,original.documentHash);
+ assert.equal(page.items[0].card.news.summary,undefined);assert.equal(page.items[0].card.sourceUrl,url);assert.equal(paid,1);
+ assert.equal((await item.budget()).counters.find(entry=>entry.key.startsWith('M:')).providers,1);
+});
+
 test('a slow authenticated first page keeps the signed edition without waiting for a cold catalogue, but still uses verified warm copy',async t=>{
  const url=BASE+'&period=recent&lease=page2&readingFields=3',raw=await service().read(parseNewsPageRequest(url));
  const good=await rowFor(raw.items[0]),snapshot=catalogue([good]);

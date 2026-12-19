@@ -4,7 +4,7 @@ import {editorialTranslationMessages} from '../i18n/editorial-translation-messag
 import {safeLink} from './card-validation.js';
 import {newsSourceForUrl,localNewsPublisherTerms} from '../local/news-policy.js';
 import {newsOriginalLanguage,newsTranslationContext,type NewsStorySource} from './news-page-contracts.js';
-import {editorialSameLanguage,matchesEditorialOriginal,validEditorialTranslationReply,type PreparedTranslationReading} from './editorial-translation-contracts.js';
+import {editorialSameLanguage,matchesEditorialOriginal,preparedTranslationShape,validEditorialTranslationReply,type PreparedTranslationReading} from './editorial-translation-contracts.js';
 import {
  createEditorialTranslationController,mountEditorialTranslationView,validEditorialTranslationBranding,
  type EditorialTranslationBranding,type EditorialTranslationBrowserContext,type EditorialTranslationBrowserOptions,
@@ -120,8 +120,8 @@ function createAutomaticReader(
  let mutations:MutationObserver|null=null;
  const connected=(node:HTMLElement):boolean=>node.isConnected&&host.contains(node);
  const jobKey=(record:RegisteredOriginal):string=>JSON.stringify([{...record.context.query,targetLanguage:currentLocale()},record.fingerprint]);
- // A user-requested complete pair is also prepared for this exact card and
- // locale. It may be projected without opening a new automatic request.
+ // An exact user-requested pair or a genuine headline-only original can be
+ // projected for this card and locale without a new automatic request.
  const eligible=(record:RegisteredOriginal|undefined):boolean=>record!==undefined&&!nativeOriginal(record,currentLocale())
   &&(record.activation==='automatic'||record.activation==='prepared-only'&&(record.prepared?.reading.query.targetLanguage===currentLocale()
    ||jobs.get(jobKey(record))?.delivery==='manual'));
@@ -159,6 +159,8 @@ function createAutomaticReader(
   if(entry.node.dataset.readingGuard){
    entry.node.dataset.readingFields='unavailable';
    for(const field of entry.fields)entry.node.dataset[field.field==='title'?'readingTitle':'readingSummary']=field.native?'original':'unavailable';
+   const record=originals.get(entry.node);
+   if(record?.fingerprint===entry.fingerprint&&record.context.originalFields.summary===undefined)entry.node.dataset.readingSummary='unavailable';
   }
   updateOriginalNote(entry);
   const record=originals.get(entry.node);
@@ -201,7 +203,10 @@ function createAutomaticReader(
    field.element.setAttribute('translate','no');field.projected=text;projected=true;
    if(record?.guarded)entry.node.dataset[field.field==='title'?'readingTitle':'readingSummary']=reply.outcomes[field.field]==='original'?'original':'translated';
   }
-  if(record?.guarded&&projected&&entry.node.dataset.readingTitle!=='unavailable'&&entry.node.dataset.readingSummary!=='unavailable'){
+  // A headline reading never certifies a missing excerpt, even if a stale DOM
+  // receipt left a positive summary flag. Aggregate coverage still requires both fields.
+  if(record?.guarded&&projected&&record.context.originalFields.summary!==undefined
+   &&entry.node.dataset.readingTitle!=='unavailable'&&entry.node.dataset.readingSummary!=='unavailable'){
    entry.node.dataset.readingFields=reply.status;
   }
   updateOriginalNote(entry);
@@ -213,15 +218,18 @@ function createAutomaticReader(
   }
  };
  const update=(job:AutomaticJob):void=>{for(const node of job.nodes){const entry=nodes.get(node);if(entry?.job===job.key)show(entry,job.state);}};
- const completeReading=(context:EditorialTranslationBrowserContext,state:AutomaticJob['state']):boolean=>{
+ /** Retain only the exact, validated reading for the fields that genuinely
+  * exist. A missing source summary is not a complete pair. Conversely a
+  * title-only reply for an original with a summary remains a partial pair. */
+ const reusableReading=(context:EditorialTranslationBrowserContext,state:AutomaticJob['state']):boolean=>{
   if(state?.status!=='ready'||!state.reply||!('fields' in state.reply)||!context.contentBinding)return false;
   const reply=state.reply;if(reply.status!=='translated'&&reply.status!=='original')return false;
-  const {title,summary}=reply.fields,original=context.originalFields;
+  const {title,summary}=reply.fields,shape=preparedTranslationShape(context.originalFields);
+  if(shape===null||!validEditorialTranslationReply(reply,context.query,clock())||!matchesEditorialOriginal(reply,context)
+   ||typeof title!=='string'||(reply.outcomes.title!=='translated'&&reply.outcomes.title!=='original'))return false;
+  if(shape==='headline')return summary===undefined;
   const distinct=(a:string,b:string):boolean=>a.normalize('NFC').trim().replace(/\s+/gu,' ')!==b.normalize('NFC').trim().replace(/\s+/gu,' ');
-  return validEditorialTranslationReply(reply,context.query,clock())&&matchesEditorialOriginal(reply,context)
-   &&typeof title==='string'&&typeof summary==='string'&&distinct(title,summary)
-   &&typeof original.title==='string'&&typeof original.summary==='string'&&distinct(original.title,original.summary)
-   &&[reply.outcomes.title,reply.outcomes.summary].every(outcome=>outcome==='translated'||outcome==='original');
+  return typeof summary==='string'&&distinct(title,summary)&&(reply.outcomes.summary==='translated'||reply.outcomes.summary==='original');
  };
  const releaseController=(job:AutomaticJob):void=>{
   job.cancelExpiry?.();job.cancelExpiry=null;
@@ -243,7 +251,7 @@ function createAutomaticReader(
   const unsubscribe=controller.subscribe(state=>{
    if(disposed||token!==generation)return;
    if(job.delivery==='prepared'&&state.status==='ready')for(const node of job.nodes)completedPrepared.set(node,job.key);
-   if(job.delivery==='request'&&completeReading(job.context,state))job.completed=true;
+   if(job.delivery==='request'&&reusableReading(job.context,state))job.completed=true;
    job.state=state;expireCompleted(job);update(job);
   });
   if(job.controller===controller)job.unsubscribe=unsubscribe;else unsubscribe();
@@ -255,7 +263,7 @@ function createAutomaticReader(
   if(entry.job!==null){
    const job=jobs.get(entry.job);job?.nodes.delete(entry.node);
    if(job&&job.nodes.size===0){
-    // Both request attempts and accepted manual pairs have bounded ownership.
+    // Both request attempts and accepted manual readings have bounded ownership.
     // Their controllers already validated exact content, rights receipt and expiry.
     if(job.completed&&job.settled){expireCompleted(job);return;}
     // Network work retains its attempt. A prepared pair can be validated again
@@ -329,7 +337,7 @@ function createAutomaticReader(
   const context=Object.freeze({...record.context,query});
   const key=jobKey(record);
   let job=jobs.get(key);
-  // A later validated manual pair also belongs to an exact shared copy whose
+  // A later validated manual reading also belongs to an exact shared copy whose
   // earlier preflight denial survived its offscreen projection being recycled.
   if(preflightDenied.get(entry.node)===key&&job?.delivery!=='manual')return;
   if(!job){
@@ -412,9 +420,9 @@ function createAutomaticReader(
    const record=originals.get(node);
    if(disposed||!connected(node)||record?.fingerprint!==fingerprint||nativeOriginal(record,currentLocale())||record.activation==='on-request')return;
    const context=Object.freeze({...record.context,query:Object.freeze({...record.context.query,targetLanguage:currentLocale()})});
-   if(!completeReading(context,state)||!state?.reply||!('expiresAt' in state.reply))return;
+   if(!reusableReading(context,state)||!state?.reply||!('expiresAt' in state.reply))return;
    const key=jobKey(record);let job=jobs.get(key);
-   // Manual clicks do not replenish request attempts. Their retained pairs use
+   // Manual clicks do not replenish request attempts. Their retained readings use
    // a separate fixed memory bound, including expired attempt markers.
    if(job?.delivery!=='manual'&&[...jobs.values()].filter(value=>value.delivery==='manual').length>=EDITORIAL_TRANSLATION_AUTO_LIMITS.attempts)return;
    if(!job){
@@ -422,7 +430,7 @@ function createAutomaticReader(
     jobs.set(key,job);
    }else{
     // Preserve the job identity: an older load still owns its active slot until
-    // its finally callback settles, but cannot overwrite this validated pair.
+    // its finally callback settles, but cannot overwrite this validated reading.
     releaseController(job);
     const queued=queue.indexOf(job);if(queued>=0)queue.splice(queued,1);
     job.started=true;job.settled=true;job.completed=true;job.delivery='manual';

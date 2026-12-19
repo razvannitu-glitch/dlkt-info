@@ -18,7 +18,7 @@ export async function publicJson(path, limit) {
   // The reader opts into complete-source pair receipts. Without that signal,
   // the server intentionally suppresses them for older tabs.
   const url = new URL(path, official);
-  const pairs = url.origin === official && url.pathname === '/api/news-page' && url.searchParams.get('readingFields') === '3';
+  const pairs = url.origin === official && url.pathname === '/api/news-page' && ['3','4'].includes(url.searchParams.get('readingFields'));
   const response = await publicGet(path, pairs ? {headers:NEWS_READING_HEADERS} : undefined);
   const chunks = [];
   let size = 0;

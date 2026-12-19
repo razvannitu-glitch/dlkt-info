@@ -1420,3 +1420,80 @@ test('prepared-only Explore never applies a partial manual translation inline',a
  assert.deepEqual(displayedPair(row),canonical);assert.equal(h.calls.length,1);
  assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
 });
+
+
+function assertHeadlineOnly(row,title,locale,translated=true){
+ assert.deepEqual(displayedPair(row),{title,summary:''});
+ const headline=row.querySelector('[data-reading-field="title"]');
+ assert.equal(row.dataset.readingTitle,translated?'translated':'unavailable');
+ assert.equal(row.dataset.readingSummary,'unavailable','a missing excerpt cannot become a reading');
+ assert.equal(row.dataset.readingFields,'unavailable','headline success is never aggregate pair coverage');
+ if(translated){
+  assert.equal(headline.lang,locale+'-x-mtfrom-en');
+  assert.equal(headline.getAttribute('translate'),'no');
+  assert.equal(row.querySelector('[data-editorial-reading-attribution]').hidden,false);
+ }else assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);
+}
+
+test('prepared-only attached headline receipt localizes an exact title-only original without a POST or fabricated excerpt',async t=>{
+ let now=TIME,calls=0;
+ const h=mounted(t,{automatic:true,now:()=>now,fetcher:async()=>{calls++;assert.fail('attached headline must not fetch');}});
+ const original=translationOriginal('global',{summary:undefined}),canonical=JSON.stringify(original);
+ const context=editorialTranslationReaderContext(original,'917','ro');assert.ok(context);assert.equal(context.originalFields.summary,undefined);
+ const reading=await response(context.query).json(),prepared={contentHash:original.card.contentHash,reading};
+ const render=locale=>{
+  const row=readingCard(h.document,original);presentSourceReading(row,original,locale,null);
+  h.reader.register(row,original,'917','prepared-only',prepared);h.reader.afterRender();h.intersect(row);return row;
+ };
+ let row=render('ro');await settled(()=>displayedPair(row).title===reading.fields.title);
+ assertHeadlineOnly(row,reading.fields.title,'ro');assert.equal(calls,0);
+ for(const locale of ['it','ro']){
+  h.reader.setLocale(locale);row.remove();row=render(locale);await flush();
+  if(locale==='it')assertHeadlineOnly(row,original.card.title,locale,false);
+  else{await settled(()=>displayedPair(row).title===reading.fields.title);assertHeadlineOnly(row,reading.fields.title,locale);}
+ }
+ now=TIME+61000;h.reader.afterRender();h.intersect(row);await flush();
+ assertHeadlineOnly(row,original.card.title,'ro',false);assert.equal(calls,0);
+ assert.equal(JSON.stringify(original),canonical);assert.ok(row.querySelectorAll('a').some(link=>link.href===original.card.sourceUrl));
+});
+
+test('prepared-only rejects an attached title-only reply for an original that has a real excerpt',async t=>{
+ let calls=0;const h=mounted(t,{automatic:true,fetcher:async()=>{calls++;assert.fail('prepared-only cannot fetch');}});
+ const original=translationOriginal('global'),canonical={title:original.card.title,summary:original.card.summary};
+ const context=editorialTranslationReaderContext(original,'918','ro');assert.ok(context);
+ const reading=await response(context.query).json(),row=readingCard(h.document,original);
+ presentSourceReading(row,original,'ro',null);
+ h.reader.register(row,original,'918','prepared-only',{contentHash:original.card.contentHash,reading});h.reader.afterRender();h.intersect(row);await flush();
+ assert.deepEqual(displayedPair(row),canonical);assert.equal(row.dataset.readingTitle,'unavailable');assert.equal(row.dataset.readingFields,'unavailable');
+ assert.notEqual(row.querySelector('[data-editorial-reading-attribution]')?.hidden,false);assert.equal(calls,0);
+});
+
+for(const activation of ['automatic','prepared-only'])test('a validated exact headline-only '+activation+' reading survives locale remounts until expiry without another POST',async t=>{
+ let now=TIME;
+ const h=mounted(t,{automatic:true,now:()=>now,fetcher:async(url,options)=>{
+  const query=parseEditorialTranslationQuery(url);h.calls.push({query,options});return response(query);
+ }});
+ const original=translationOriginal('global',{summary:undefined}),canonical=JSON.stringify(original);
+ const render=locale=>{
+  const row=readingCard(h.document,original);presentSourceReading(row,original,locale,locale==='en'?'title':null);
+  h.reader.register(row,original,'919',activation);h.reader.afterRender();return row;
+ };
+ let row=render('ro');h.intersect(row);await flush();
+ if(activation==='prepared-only'){
+  assert.equal(h.calls.length,0);trigger(row).fire('click');await settled(()=>h.document.body.querySelector('[data-editorial-field="title"]')!==null);
+  h.document.body.querySelector('dialog').querySelector('button').fire('click');h.intersect(row);
+ }
+ const title='Controlled translated wording '+original.card.id;
+ await settled(()=>displayedPair(row).title===title);assertHeadlineOnly(row,title,'ro');assert.equal(h.calls.length,1);
+ for(const locale of ['en','ro']){
+  h.reader.setLocale(locale);row.remove();row=render(locale);h.intersect(row);await flush();
+  if(locale==='en'){
+   assert.deepEqual(displayedPair(row),{title:original.card.title,summary:''});assert.equal(trigger(row).hidden,true);
+   assert.equal(row.dataset.readingTitle,'original');assert.equal(row.dataset.readingSummary,'unavailable');assert.equal(row.dataset.readingFields,'unavailable');
+  }else{await settled(()=>displayedPair(row).title===title);assertHeadlineOnly(row,title,'ro');}
+ }
+ assert.equal(h.calls.length,1);
+ now=TIME+61000;h.reader.afterRender();h.intersect(row);await flush();
+ assertHeadlineOnly(row,original.card.title,'ro',false);assert.equal(h.calls.length,1);
+ assert.equal(JSON.stringify(original),canonical);
+});

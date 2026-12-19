@@ -321,12 +321,12 @@ test('the real journey observer measures RO to EN to RO over one captured page a
     const changed=/picker\.value=("[^"]+")/u.exec(expression);if(changed)locale=JSON.parse(changed[1]);return true;
    },pause:async()=>{throw Error('Reader evidence did not match in the controlled observer');},saveStage:async(observed,queue)=>exports.push({transport:observed.language,locale:queue.locale})})};
  }
- const accepted=await journey({readingFields:'3'});assert.equal(accepted.result.pass,true,JSON.stringify(accepted.result));
+ const accepted=await journey({readingFields:'4'});assert.equal(accepted.result.pass,true,JSON.stringify(accepted.result));
  const compatible=await journey();assert.equal(compatible.result.pass,true,'readingFields2 remains measurable');
  assert.deepEqual(accepted.result.stages.map(stage=>[stage.locale,stage.transportLocale,stage.retainedTransport]),[['ro','ro',false],['en','ro',true],['ro','ro',true]]);
  assert.deepEqual(accepted.exports,[{transport:'ro',locale:'ro'},{transport:'ro',locale:'en'},{transport:'ro',locale:'ro'}]);
  for(const fault of [{missingCatalog:true},{changedSource:true},{extraRequests:[{query:{},status:503,error:'failed new request'}]}]){
-  for(const readingFields of ['2','3']){
+  for(const readingFields of ['2','3','4']){
    const rejected=await journey({...fault,readingFields});assert.equal(rejected.result.pass,false);assert.equal(rejected.result.status,'READING_NOT_MEASURED');
   }
  }

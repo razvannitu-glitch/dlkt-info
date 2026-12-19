@@ -68,7 +68,7 @@ function harness(t,url='https://www.dlkt.info/?explore=1',{records=[],locals=[],
     if(deferCatalogue)return new Promise(resolve=>catalogueRequests.push({url:parsed,signal:options.signal,resolve:data=>resolve(response(data))}));
     catalogueRequests.push({url:parsed,signal:options.signal});return Promise.resolve(response({version:1,locale:parsed.searchParams.get('lang'),rows:[]}));
    }
-   assert.equal(parsed.searchParams.get('explore'),'1');assert.equal(parsed.searchParams.get('sourceScope'),'all');assert.equal(parsed.searchParams.get('readingFields'),'3');
+   assert.equal(parsed.searchParams.get('explore'),'1');assert.equal(parsed.searchParams.get('sourceScope'),'all');assert.equal(parsed.searchParams.get('readingFields'),'4');
    assert.equal(options.cache,'no-store');assert.equal(options.redirect,'error');
    const request=parseNewsPageRequest(parsed.href);
    const completion=()=>service.read(request).then(async raw=>{const page=preparePage?await preparePage(raw):attachNull?{...raw,items:raw.items.map(item=>({...item,editorialReading:null}))}:raw;newsPages.push(page);return response(page);});

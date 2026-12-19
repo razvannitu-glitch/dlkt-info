@@ -160,6 +160,16 @@ export function editorialTranslationFailure(code) {
     return Object.freeze({ version: EDITORIAL_TRANSLATION_VERSION, status: code === 'TRANSLATION_PENDING' ? 'pending' : 'unavailable', code,
         retryAfter: code === 'TRANSLATION_PENDING' ? 3 : code === 'TRANSLATION_RATE_LIMITED' ? 60 : null });
 }
+/** Missing summary is distinct from a duplicate or unsupported summary, which
+ * must not be quietly turned into a headline-only reading. */
+export function preparedTranslationShape(fields) {
+    const { title, summary } = fields;
+    if (!editorialPlainText(title, 4000))
+        return null;
+    if (summary === undefined)
+        return 'headline';
+    return editorialPlainText(summary, 1000) && title.normalize('NFC').trim().replace(/\s+/gu, ' ') !== summary.normalize('NFC').trim().replace(/\s+/gu, ' ') ? 'pair' : null;
+}
 export function matchesEditorialOriginal(reply, context) {
     return EDITORIAL_TRANSLATION_FIELDS.every(field => {
         const text = reply.fields[field];
@@ -181,11 +191,10 @@ export function validPreparedTranslationReading(value, context, now) {
     const reading = value.reading;
     if (reading.status !== 'translated' && reading.status !== 'original' || reading.status === 'original' && reading.provider !== null)
         return false;
+    const shape = preparedTranslationShape(context.originalFields);
+    if (shape === null || typeof reading.fields.title !== 'string' || reading.outcomes.title !== 'translated' && reading.outcomes.title !== 'original')
+        return false;
     const { title, summary } = reading.fields;
-    const distinct = (a, b) => a.normalize('NFC').trim().replace(/\s+/gu, ' ') !== b.normalize('NFC').trim().replace(/\s+/gu, ' ');
-    return typeof title === 'string' && typeof summary === 'string' && distinct(title, summary)
-        && typeof context.originalFields.title === 'string' && typeof context.originalFields.summary === 'string'
-        && distinct(context.originalFields.title, context.originalFields.summary)
-        && EDITORIAL_TRANSLATION_FIELDS.every(field => reading.outcomes[field] === 'translated' || reading.outcomes[field] === 'original')
-        && matchesEditorialOriginal(reading, context);
+    return (shape === 'headline' ? summary === undefined : typeof summary === 'string' && title.normalize('NFC').trim().replace(/\s+/gu, ' ') !== summary.normalize('NFC').trim().replace(/\s+/gu, ' ')
+        && (reading.outcomes.summary === 'translated' || reading.outcomes.summary === 'original')) && matchesEditorialOriginal(reading, context);
 }

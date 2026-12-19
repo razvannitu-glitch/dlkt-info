@@ -91,7 +91,7 @@ export function parseNewsPageRequest(input:string|URL):NewsPageRequest {
  if(url.href.length>4096||url.hash||entries.some(([key])=>!keys.includes(key))||keys.some(key=>url.searchParams.getAll(key).length>1)
   ||url.searchParams.has('lease')&&!['page','page2'].includes(url.searchParams.get('lease')??'')
   ||url.searchParams.has('renew')&&(url.searchParams.get('renew')!=='1'||!url.searchParams.has('lease')||url.searchParams.has('cursor')||url.searchParams.get('selection')==='nf')
-  ||url.searchParams.has('readingFields')&&!['1','2','3'].includes(url.searchParams.get('readingFields')??'')
+  ||url.searchParams.has('readingFields')&&!['1','2','3','4'].includes(url.searchParams.get('readingFields')??'')
   ||url.searchParams.getAll('lang').length!==1||url.searchParams.has('cityConfirmed')&&url.searchParams.get('cityConfirmed')!=='1'
    ||url.searchParams.has('explore')&&url.searchParams.get('explore')!=='1'
    ||url.searchParams.has('geographicHome')&&!['1','2','3'].includes(url.searchParams.get('geographicHome')??''))throw new NewsPageError('NEWS_PAGE_QUERY_INVALID');

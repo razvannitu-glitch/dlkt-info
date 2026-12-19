@@ -17,10 +17,12 @@ const agencies=new Set(['reuters','afp','ap','associated press','agence france-p
 const originOfActor=/(?:^|[^\p{L}])(?:tourists?|visitors?|players?|athletes?|runners?|officials?|turi[sș]t(?:ul|a|i|ii|ele)?|sportiv(?:ul|a|i|ii|ele)?)\s+(?:from|din)\s+[\p{Lu}][\p{L}\p{M}'’-]*(?:\s+[\p{Lu}][\p{L}\p{M}'’-]*)*/gu;
 const aside=/\s*(?:[,;–—]\s*)?(?:according to|compared (?:with|to)|spre deosebire de|potrivit unui raport din)\s+/iu;
 function publisherlessWording(value:string,publisher:string):string {
- const ending=/\s+[|｜–—-]\s+([^|｜–—]+)$/u.exec(value);
- if(ending){
-  const tail=ending[1]!.trim().toLowerCase();
-  if(agencies.has(tail)||tail===publisher.trim().toLowerCase())value=value.slice(0,ending.index);
+ // A headline may contain a semantic dash before its final publisher
+ // suffix. Inspect final delimiters backwards and remove only an exact
+ // publisher/agency name, preserving the complete intervening assertion.
+ for(const ending of [...value.matchAll(/\s+[|｜–—-]\s+/gu)].reverse()){
+  const tail=value.slice(ending.index+ending[0].length).trim().toLowerCase();
+  if(agencies.has(tail)||tail===publisher.trim().toLowerCase())return value.slice(0,ending.index);
  }
  return value;
 }
@@ -308,6 +310,42 @@ function identityPlaceTier(identity:IdentityLookup,place:string,qualifiers:reado
  if(!qualifiers.length&&isEventCountryLabel(place))return {tier:'international',known:true};
  return {tier:resolved?.countryCode===country?(resolved.cityId!==null&&resolved.cityId===city?.id?'local':'national'):'international',known:found.known};
 }
+// A civic operation may have a geographically certain jurisdiction even if
+// its implementation is scheduled or a regulation is still a proposal.
+// Match the complete territorial SUBJECT and its action, rather than a city
+// token in an actor's name, a publisher section, or an arbitrary locative.
+const civicNumber=String.raw`(?:one|two|three|four|five|six|seven|eight|nine|ten|\d{1,4})`;
+const civicAmount=String.raw`\d{1,4}(?:[.,]\d{1,3}){0,3}(?:\s+(?:de\s+)?(?:milioane|miliarde))?\s+(?:de\s+)?(?:lei|euro|dolari)`;
+const civilLocale=String.raw`(?:luni|mar[țţt]i|miercuri|joi|vineri|s[âa]mb[ăa]t[ăa]|duminic[ăa])`;
+const civicTerritorialAssertions:readonly RegExp[]=Object.freeze([
+ // The actor is a territorial police authority, not a tourist or visitor.
+ new RegExp(String.raw`^(?<place>${properPlace}) police (?:arrest|detain|charge) ${civicNumber} (?:individuals|suspects|people|men|women)(?: (?:evading court sessions|wanted in criminal cases|absconding from court proceedings))?[.!]?$`,'iu'),
+ new RegExp(String.raw`^${civicNumber} police commissionerates mark (?:a )?(?:major )?(?:shift|change) in (?<place>${properPlace})[’']s policing(?: amid (?:rising|falling|increasing|declining) crime(?: in \d{4})?)?[.!]?$`,'iu'),
+ new RegExp(String.raw`^${civicNumber} (?:held|arrested|detained) in raids on (?:illegal )?[\p{L}\p{M} -]{0,40}(?:gambling|betting)(?:, [\p{L}\p{M} -]{1,35}(?:gambling|betting))? in (?<place>${properPlace})[.!]?$`,'iu'),
+ // A public-service route or supply interruption is expressly scoped to a
+ // territory. Keep planned route changes distinct from completed outages.
+ new RegExp(String.raw`^traseele a \d{1,3} linii de transport public din (?<place>${properPlace}) vor fi modificate ${civilLocale}(?: [șşs]i ${civilLocale})?(?:\. Str[ăa]zile pe care traficul va fi restric[țţt]ionat)?[.!]?$`,'iu'),
+ new RegExp(String.raw`^(?:peste\s+)?\d{1,4}(?:[.,]\d{3}){0,3}\s+(?:de\s+)?(?:blocuri|locuin[țţt]e|cl[ăa]diri) din (?<place>${properPlace}) (?:au r[ăa]mas|sunt) f[ăa]r[ăa] (?:c[ăa]ldur[ăa]|ap[ăa]|electricitate)(?:\. (?<actor1>${properPlace}) [șşs]i (?<actor2>${properPlace}) se acuz[ăa] reciproc)?[.!]?$`,'iu'),
+ new RegExp(String.raw`^(?:taximetri[șşs]tii|[șşs]oferii de taxi) din (?<place>${properPlace}),? obliga[țţt]i s[ăa] accepte plata cu cardul\s+[–—-]\s+proiect (?:oficial )?de regulament pentru (?:POS obligatoriu|plata cu cardul) [îi]n taxi[.!]?$`,'iu'),
+ new RegExp(String.raw`^(?:\d{1,4}(?:,\d{3})*|${civicNumber}) (?:homes|apartments|buildings) in (?<place>${properPlace}) (?:are|left) without (?:heat|water|electricity|power)[.!]?$`,'iu'),
+ new RegExp(String.raw`^(?:public transport|bus|tram) routes in (?<place>${properPlace}) will be (?:changed|modified|rerouted) on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?: and (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))?[.!]?$`,'iu'),
+ new RegExp(String.raw`^\d{1,4}(?:[.,]\d{3})* (?:viviendas|edificios) (?:de|en) (?<place>${properPlace}) (?:se quedaron|están) sin (?:agua|electricidad|calefacción)[.!]?$`,'iu'),
+ new RegExp(String.raw`^\d{1,4}(?:[., ]\d{3})* (?:logements|immeubles) (?:à|dans) (?<place>${properPlace}) (?:sont privés d['’](?:eau|électricité)|sont sans chauffage)[.!]?$`,'iu'),
+]);
+const civicSpending=new RegExp(String.raw`^(?<place>${properPlace}) (?:a pl[ăa]tit|a cheltuit|a alocat) ${civicAmount} (?:pe|pentru) [\p{Ll}\p{M} -]{2,60}(?:\. (?<opinion>(?:Mai bine (?:[îi]mi|mi)|Cred c[ăa]|[Îî]n opinia mea)\s+[^.!?;|]{1,180}))?[.!]?$`,'u');
+function civicTerritorialSubject(wording:string,identity:IdentityLookup,city:City|null,country:string):NewsEventTier|undefined {
+ const match=civicTerritorialAssertions.map(pattern=>pattern.exec(wording)?.groups).find(Boolean)??civicSpending.exec(wording)?.groups;
+ if(!match?.place)return undefined;
+ const {place,actor1,actor2,opinion}=match;
+ // A trailing accusation or opinion cannot add an independently located
+ // development. Do not elide a named foreign city to fit the main clause.
+ if([actor1,actor2].some(actor=>actor!==undefined&&(isKnownGeographicName(actor)||identity(actor,[]).known)))return 'international';
+ if(opinion&&([...opinion.matchAll(localLocator)].length>0||development.test(opinion)))return 'international';
+ const target=identityPlaceTier(identity,place,[],city,country);
+ // Romanian definite articles are grammatical, not a fuzzy city match.
+ if(!target.known&&country==='RO'&&place.endsWith('ul')&&civicSpending.test(wording))return identityPlaceTier(identity,place.slice(0,-2),[],city,country).tier;
+ return target.tier;
+}
 function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null,country:string,neighborhood?:string,localAnchor?:string,domesticPlace?:(name:string)=>boolean,identity?:IdentityLookup,anchorScope?:PlaceScope):{tier:NewsEventTier;located:boolean} {
   const wording=geographicWording(raw,publisher);
   // Keep the surrounding original for homonym guards such as “Paris, Texas”.
@@ -327,6 +365,8 @@ function wordingTier(raw:string,publisher:string,scope:PlaceScope,city:City|null
   if(commentary.test(wording))return {tier:'international',located:true};
   if(hasNativeIncidentNonAssertion(publisherlessWording(raw,publisher)))return {tier:'international',located:true};
   if(identity&&publisherlessWording(raw,publisher)===wording){
+   const civic=civicTerritorialSubject(wording,identity,city,country);
+   if(civic!==undefined)return {tier:civic,located:true};
    const service=municipalPlace(wording);
    if(service){
     let target=identityPlaceTier(identity,service.place,[],city,country);
@@ -629,6 +669,37 @@ const uncertainService=/[?？؟]|\b(?:nu|niciun\w*|fals\w*|infirm\w*|zvon\w*|sim
 const indirectService=/\b(?:turist\w*|vizitator\w*|sportiv\w*|proprietari\w*|delegati\w*|rezident\w*|pacient\w*|compani\w* din|originar\w*|plecat\w*|tourists?|visitors?|players?|officials?|from|touristes?|visiteurs?|turistas?|touristen|turisti|compar\w*|spre deosebire|fata de|versus|unlike|contrairement|a diferencia|im vergleich|langa|aproape de|in apropierea|in strainatate|peste hotare|abroad|overseas|near|outside|pres de|cerca de|vicino a|nahe)\b/u;
 const localLocator=/(?<![\p{L}\p{N}])(?:[Ii]n|[Îî]n|[Dd]in|[Ll]a|[Ss]pre|[Aa]t|[Tt]o|[Aa]cross|[Dd]ans|[Àà]|[Ee]n|[Ee]m|[Bb]ei|[Aa]us)\s+(?:(?:ora[șşs]ul|municipiul|satul|localitatea|jude[țţt]ul|city of|town of|ville de)\s+)?([\p{Lu}][\p{L}\p{M}'’-]*(?:\s+(?:[\p{Lu}][\p{L}\p{M}'’-]*|\d+)){0,3})/gu;
 const serviceTerritory=/(?<![\p{L}\p{N}])([\p{Lu}][\p{L}\p{M}'’-]*(?:\s+[\p{Lu}][\p{L}\p{M}'’-]*){0,2})\s+(?:offices?|hospitals?|schools?|clinics?|museums?|shops?|stations?|bridges?|council)\b/gu;
+// Civic plans can concern a geographically definite public asset or
+// beneficiary group without becoming a confirmed outcome. Bind the same
+// territorial subject to a municipal actor or budget in the retained excerpt.
+const civicLocalTerritory=String.raw`(?:Sector(?:ul|ului)?\s+[1-6]|${properPlace})`;
+const civicAffectedSubject=new RegExp(String.raw`\b(?<subject>(?:(?:clubul|centrul|biblioteca|muzeul|teatrul|[șşs]coala)\s+[\p{L}\p{M}'’-]{2,45}(?:\s+[\p{L}\p{M}'’-]{2,30}){0,3}|(?:dou[ăa]|trei|patru|cinci|\d{1,3})\s+(?:biserici|[șşs]coli|biblioteci|centre|cl[ăa]diri publice)|(?:sportivii|elevii) de performan[țţt][ăa]|elevii olimpici))\s+din\s+(?<place>${civicLocalTerritory})(?=$|[,.;]|\s+(?:ar|va|vor|a|au|este|sunt|se|pot|urmeaz[ăa]))`,'iu');
+const civicMunicipalActor=new RegExp(String.raw`\bprim[ăa]ria din (?<place>${civicLocalTerritory})(?=\s+(?:ar|va|a|se|urmeaz[ăa])|[,.;]|$)`,'iu');
+const civicPublicDecision=/\b(?:primaria|consiliul local|bugetul local|consilierilor locali)\b/u;
+const civicFundingOrWorks=/\b(?:finant\w*|buget\w*|supliment\w*|consolid\w*|restaur\w*|renov\w*|reabilit\w*|recompens\w*|aloc\w*|bani mai multi)\b/u;
+const infrastructureSubject=/\bsistemul de (?:taxare|acces) din \d{1,3} sta[țţt]ii de metrou\b/iu;
+const signedInfrastructureContract=new RegExp(String.raw`(?<operator>${properPlace}) a semnat (?:un |contractul|contracte)`,'u');
+const transportInsolvency=/^Insolven[țţt]a (?<operator>[A-Z]{2,12})\b/u;
+const transportOperator=new RegExp(String.raw`Societ[ăa][țţt]ii de Transport (?<place>${properPlace}) \((?<operator>[A-Z]{2,12})(?: SA)?\)`,'u');
+const localCourt=new RegExp(String.raw`\bpe rolul Tribunalului (?<place>${properPlace})(?=[,.;]|$)`,'u');
+function localCivicTerritory(title:string,summary:string|undefined):string|undefined {
+ if(!summary)return undefined;
+ const words=title+' '+summary,text=foldPlace(words);
+ if(/[?？؟]|\b(?:nu|niciun\w*|infirm\w*|neag\w*|retras\w*|anulat\w*|fals\w*|simular\w*|incendi\w*|cutremur\w*|accident\w*|exploz\w*|jaf\w*)\b/u.test(text))return undefined;
+ const exclusive=(territory:string)=>[...words.matchAll(localLocator)].every(match=>equivalentNeighborhood(territory,match[1]!));
+ const first=civicAffectedSubject.exec(title)?.groups,second=civicAffectedSubject.exec(summary)?.groups,actor=civicMunicipalActor.exec(summary)?.groups;
+ if(first?.place&&first.subject&&civicPublicDecision.test(foldPlace(summary))&&civicFundingOrWorks.test(foldPlace(title))&&civicFundingOrWorks.test(foldPlace(summary))&&exclusive(first.place)){
+  const same=second?.place&&second.subject&&equivalentNeighborhood(first.place,second.place)&&foldPlace(first.subject)===foldPlace(second.subject);
+  const actorConfirms=actor?.place&&equivalentNeighborhood(first.place,actor.place)&&foldPlace(summary).includes(foldPlace(first.subject));
+  if(same||actorConfirms)return first.place;
+ }
+ const service=infrastructureSubject.exec(title)?.[0],confirmation=infrastructureSubject.exec(summary)?.[0];
+ const operator=signedInfrastructureContract.exec(title)?.groups?.operator,confirmed=signedInfrastructureContract.exec(summary)?.groups?.operator;
+ if(service&&confirmation&&foldPlace(service)===foldPlace(confirmation)&&operator&&confirmed===operator&&exclusive(operator))return operator;
+ const legal=transportInsolvency.exec(title)?.groups,expanded=transportOperator.exec(summary)?.groups,court=localCourt.exec(summary)?.groups;
+ if(legal?.operator&&expanded?.operator===legal.operator&&expanded.place&&court?.place&&foldPlace(expanded.place)===foldPlace(court.place)&&/\bcontesta[țţt]ii\b/iu.test(title)&&/\bcontesta[țţt]ii\b/iu.test(summary)&&exclusive(expanded.place))return expanded.place;
+ return undefined;
+}
 // For a local public-expenditure report, a named facility is not itself a
 // city. Bind it instead to the same event, organizer and budget territory in
 // the publisher's retained original. Do not infer the site from the feed.
@@ -779,6 +850,18 @@ export function newsSourceEventTier(source:NewsStorySource,city:City|null,countr
   const original=publisherlessWording(article.title,article.publisher);
   if(identity&&feed.language==='ja'&&feed.geography.kind==='literal-title-anchor'&&article.geoAnchors.length===1
    &&article.geoAnchors[0]===feed.geography.anchor&&nativeMunicipalAnnouncement(original,feed.geography.anchor,article.cityId,country,identity))return cityTier;
+  if(identity){
+   const territory=localCivicTerritory(original,article.summary);
+   if(territory!==undefined){
+    const name=foldPlace(territory),bound=[...anchorSet].find(value=>equivalentNeighborhood(value,name));
+    if(bound===undefined)return 'international';
+    if(!reviewedLocalAnchor(bound)){
+     const place=identity(territory,[]).resolved;
+     if(place?.cityId!==article.cityId||place.countryCode!==country)return 'international';
+    }
+    return cityTier==='local'&&city&&neighborhood&&validNewsNeighborhood(neighborhood,city)&&reviewedLocalAnchor(bound)&&equivalentNeighborhood(bound,neighborhood)?'neighborhood':cityTier;
+   }
+  }
   const titleWords=' '+foldPlace(original).replace(/[^\p{L}\p{N}]+/gu,' ')+' ';
   const matching=[...anchorSet].filter(name=>titleWords.includes(' '+name+' '));
   if(identity&&matching.length){

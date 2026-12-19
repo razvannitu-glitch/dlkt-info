@@ -70,7 +70,7 @@ for(const [label,Controller] of [['source',NewsContinuation],['browser',BrowserC
   assert.equal(view.unavailableCount,50);assert.equal(view.unavailableSourceCount,50);assert.equal(view.queuedCount,0);
   assert.equal(reader.requests.length,30);assert.equal(reader.requests.filter(request=>request.cursor===null).length,1);
   assert.equal(reader.requests.every(request=>request.lease==='page2'&&request.status===200),true);
-  assert.equal(reader.requests.every(request=>request.readingFields==='3'),true,'the real browser transport negotiates page2 and readingFields=3 together');
+  assert.equal(reader.requests.every(request=>request.readingFields==='4'),true,'the real browser transport negotiates page2 and readingFields=4 together');
   assert.equal(reader.requests.slice(1).every(request=>request.renew===null),true);
   assert.equal(new Set(view.items.map(item=>item.key)).size,550);
   const expectedDelivered=cards.filter((_,index)=>index<200||index>=250);

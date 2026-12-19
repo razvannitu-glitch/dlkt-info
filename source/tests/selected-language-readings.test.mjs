@@ -134,25 +134,26 @@ test('a verified selected-language catalog remains displayable on its retained E
  reader.reset();assert.equal(loads,1);assert.equal(JSON.stringify(page),original);
 });
 
-test('readingFields3 is additive while1and2 retain exact shapes, originals and signed context',async()=>{
+test('readingFields3 and 4 are additive while1and2 retain exact shapes, originals and signed context',async()=>{
  const {source}=service(),fetcher=catalogueFetcher(),bodies=[];
- for(const mode of ['1','2','3']){
+ for(const mode of ['1','2','3','4']){
   assert.deepEqual(parseNewsPageRequest(base+'&readingFields='+mode),parseNewsPageRequest(base));
   const response=await call(base+'&readingFields='+mode,source,fetcher);assert.equal(response.statusCode,200,response.body);
   const page=JSON.parse(response.body);assert.ok(contracts.validNewsPage(page,NOW,city));bodies.push(page);
   assert.ok(Buffer.byteLength(response.body)<=contracts.NEWS_MAX_RESPONSE_BYTES);
-  assert.equal(Object.hasOwn(page.items[0],'nativeOriginalReadings'),mode==='3');
+  assert.equal(Object.hasOwn(page.items[0],'nativeOriginalReadings'),mode==='3'||mode==='4');
   assert.equal(Object.hasOwn(page.items[0],'editorialReading'),mode!=='1');
  }
  const strip=page=>({...page,items:page.items.map(({nativeOriginalReadings,...item})=>item)});
  assert.deepEqual(strip(bodies[2]),bodies[1]);
- assert.deepEqual(bodies.map(page=>page.items.map(item=>item.card)),[bodies[0].items.map(item=>item.card),bodies[0].items.map(item=>item.card),bodies[0].items.map(item=>item.card)]);
+ assert.deepEqual(bodies[3],bodies[2]);
+ assert.deepEqual(bodies.map(page=>page.items.map(item=>item.card)),Array.from({length:4},()=>bodies[0].items.map(item=>item.card)));
  const replay={read:async()=>bodies[2]};
  for(const suffix of ['', '&readingFields=1','&readingFields=2']){
   const response=await call(base+suffix,replay,fetcher);assert.equal(response.statusCode,200,response.body);
   assert.ok(JSON.parse(response.body).items.every(item=>!Object.hasOwn(item,'nativeOriginalReadings')),'old transports also strip auxiliary evidence on reused input');
  }
- for(const mode of ['0','4','', '3&readingFields=3'])assert.throws(()=>parseNewsPageRequest(base+'&readingFields='+mode),/NEWS_PAGE_QUERY_INVALID/);
+ for(const mode of ['0','5','', '3&readingFields=3'])assert.throws(()=>parseNewsPageRequest(base+'&readingFields='+mode),/NEWS_PAGE_QUERY_INVALID/);
 });
 
 test('auxiliary proof rejects changed local text under the same feed hash and every mismatched reference',async()=>{

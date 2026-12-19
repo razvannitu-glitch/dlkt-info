@@ -23,7 +23,7 @@ function reading(t,originals=cards(100),lease='page2'){
   const query=new URL(url,'https://www.dlkt.info').searchParams;
   const request={url,init,at:Date.now(),cursor:query.get('cursor'),renew:query.get('renew'),status:null,page:null};requests.push(request);
   assert.equal(init.method,'GET');assert.equal(init.credentials,'omit');assert.equal(init.body,undefined);
-  assert.equal(query.get('lease'),lease);assert.equal(query.get('readingFields'),'3');
+  assert.equal(query.get('lease'),lease);assert.equal(query.get('readingFields'),'4');
   if(override){const response=await override(request,requests.length);if(response){request.status=response.status;return response;}}
   try{
    const page=await service.read(parseNewsPageRequest(url));assert.equal(validNewsPage(page,Date.now()),true);

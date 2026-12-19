@@ -20,7 +20,7 @@ function samePlaceSelection(a:ExploreReadingContext,b:ExploreReadingContext):boo
  return a.city?.id===b.city?.id&&a.countryCode===b.countryCode&&a.category===b.category;
 }
 function explorePageUrl(context:ExploreReadingContext,cursor:string|null):string{
- const query=new URLSearchParams({explore:'1',lang:context.locale,sourceScope:'all',selection:'browse',period:'recent',category:context.category,readingFields:'3'});
+ const query=new URLSearchParams({explore:'1',lang:context.locale,sourceScope:'all',selection:'browse',period:'recent',category:context.category,readingFields:'4'});
  if(context.city)query.set('city',context.city.id);
  if(context.countryCode)query.set('country',context.countryCode);
  if(cursor!==null)query.set('cursor',cursor);
